@@ -3,6 +3,7 @@
 #include "load_timing.hpp"
 #include "convolver/engine.hpp"
 #include "convolver/host.hpp"
+#include "test_log.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -16,7 +17,9 @@
 #include <iostream>
 #include <mutex>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
+#include <tuple>
 #include <utility>
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -229,6 +232,10 @@ class Renderer final : public Audio {
         fill_ = n;
         changed_.wait(lock, [&] { return fill_ == 0; });
     }
+    // Seconds since the run began, in the callbacks' time (PERF-16).
+    double now() const {
+        return at(Clock::now());
+    }
     // How the audio thread waits for each callback (PERF-69), in words.
     std::string scheduling() {
         std::lock_guard lock(mutex_);
@@ -393,6 +400,26 @@ void report(const std::string& format, const Workload& w, const std::string& ent
         std::cout << "      " << p.dropped << " callbacks beyond what the renderer records\n";
     if (!note.empty())
         std::cout << "      " << note << '\n';
+    // PERF-16: where a load's time went, and when its filter was heard.
+    if (p.held && (p.prepared || p.heard)) {
+        std::string text = "      ";
+        char part[128];
+        if (p.prepared) {
+            std::snprintf(part, sizeof part,
+                          " Of the %.1f ms held, the rest (reading, decoding, logging) took "
+                          "%.1f ms.",
+                          *p.held * 1000, (*p.held - *p.prepared) * 1000);
+            text += "plug-in:" + p.stages + part;
+        }
+        if (p.heard) {
+            std::snprintf(part, sizeof part,
+                          "%sHeard in full by %.1f ms after the call began (preparation and the "
+                          "crossfade).",
+                          p.prepared ? " " : "", *p.heard * 1000);
+            text += part;
+        }
+        std::cout << text << '\n';
+    }
     std::cout << std::flush;
 }
 
@@ -413,6 +440,38 @@ std::string callbacks_text(std::size_t late, std::size_t slow) {
     return text;
 }
 } // namespace
+
+std::pair<std::string, std::optional<double>> stages_in(const std::string& log) {
+    constexpr std::string_view start = " Preparing it took ";
+    const auto at = log.rfind(start);
+    if (at == std::string::npos)
+        return {};
+    auto end = log.find(").", at);
+    if (end == std::string::npos)
+        return {};
+    auto sentence = log.substr(at, end + 2 - at);
+    const char* number = sentence.c_str() + start.size();
+    char* after = nullptr;
+    const double ms = std::strtod(number, &after);
+    if (after == number)
+        return {sentence, std::nullopt};
+    return {sentence, ms / 1000};
+}
+
+std::size_t crossfade_frames(int rate) {
+    return std::max<std::size_t>(1, (static_cast<std::size_t>(rate) * 256 + 24000) / 48000);
+}
+
+std::optional<double> heard_after(const std::vector<CallbackRecord>& callbacks, double begun,
+                                  double ended, std::size_t block, std::size_t crossfade) {
+    const auto first = std::find_if(callbacks.begin(), callbacks.end(),
+                                    [&](const CallbackRecord& c) { return c.entered >= ended; });
+    const auto needed =
+        static_cast<std::ptrdiff_t>((crossfade + block - 1) / std::max<std::size_t>(1, block));
+    if (block == 0 || callbacks.end() - first < needed)
+        return std::nullopt;
+    return (first + needed - 1)->returned - begun;
+}
 
 std::vector<float> quiet_noise(std::size_t channel, std::size_t frames) {
     std::vector<float> v(frames);
@@ -550,10 +609,18 @@ Judged judge(const RunRecord& rec, const Limits& l) {
         const bool hold_limited = p.held && l.host_thread && l.held;
         hold_judged = hold_judged || hold_limited;
         if (hold_limited && *p.held > *l.held) {
-            char text[96];
+            char text[160];
             std::snprintf(text, sizeof text, "held the host's thread %.1f ms, over %.0f ms",
                           *p.held * 1000, *l.held * 1000);
-            over.emplace_back(text);
+            std::string why = text;
+            // PERF-16: which stage took the time.
+            if (p.prepared) {
+                std::snprintf(text, sizeof text,
+                              " (the rest, reading, decoding and logging, %.1f ms)",
+                              (*p.held - *p.prepared) * 1000);
+                why += ":" + p.stages + text;
+            }
+            over.push_back(std::move(why));
             hold_over = true;
         }
         if (!p.audio_held) {
@@ -809,6 +876,9 @@ void write_records(std::ostream& out, const std::string& format, const Result& r
                 << ", \"audio_held\": " << (p.audio_held ? "true" : "false")
                 << ", \"reported\": " << (p.reported ? "true" : "false")
                 << ", \"dropped\": " << p.dropped << ", \"error\": " << quoted(p.error)
+                << ", \"stages\": " << quoted(p.stages)
+                << ", \"prepared\": " << (p.prepared ? number(*p.prepared) : std::string("null"))
+                << ", \"heard\": " << (p.heard ? number(*p.heard) : std::string("null"))
                 << ",\n       \"summary\": {\"count\": " << c.count << ", \"failed\": " << c.failed
                 << ", \"late\": " << c.late << ", \"late_scheduling\": " << c.late_scheduling
                 << ", \"slow\": " << c.slow << ", \"slow_off_cpu\": " << c.slow_off_cpu
@@ -945,10 +1015,18 @@ Result run(lifecycle::Driver& driver, const std::vector<Entry>& entries,
                             warm("warm first");
                         Outcome outcome;
                         Seconds held{0};
+                        // PERF-16: the plug-in's log lines meanwhile, and
+                        // the call's start and end in the callbacks' time.
+                        std::optional<test_log::LogSince> logged;
+                        if (const auto* log = std::getenv("CONVOLVER_LOG"); log && *log)
+                            logged.emplace(log);
+                        double begun_at = 0, ended_at = 0;
                         const auto timed = [&] {
+                            begun_at = audio.now();
                             const auto begun = Clock::now();
                             outcome = e.load(*f, audio);
                             held = outcome.held.value_or(Clock::now() - begun);
+                            ended_at = audio.now();
                         };
                         if (e.audio_waits) {
                             std::lock_guard hold(audio.gate()); // Timed once audio has stopped.
@@ -960,6 +1038,11 @@ Result run(lifecycle::Driver& driver, const std::vector<Entry>& entries,
                         p.held = held.count();
                         p.accepted = outcome.accepted;
                         p.audio_held = e.audio_waits;
+                        if (logged)
+                            std::tie(p.stages, p.prepared) = stages_in(logged->text());
+                        if (p.accepted && !e.audio_waits)
+                            p.heard = heard_after(p.callbacks, begun_at, ended_at, w.block,
+                                                  crossfade_frames(w.host.sample_rate));
                         rec.phases.push_back(std::move(p));
                     }
                     if (o.warm)

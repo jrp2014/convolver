@@ -49,7 +49,8 @@ class HostLines {
     using Line = std::pair<std::string, bool>; // The text, and whether it is a problem.
     // Queues `line`, a string or a callable that returns one, which is called
     // here. Left out: an empty line, the line queued last, and a problem
-    // that repeats the last line under another request number (GarageBand
+    // that repeats the last line under another request number, whatever
+    // its preparation time (load_time_sentence(), PERF-16) (GarageBand
     // restored one preset five times in a second on a mono track, and five
     // identical failures pushed the useful lines out of Copy diagnostics,
     // jrp's run of AU-6).

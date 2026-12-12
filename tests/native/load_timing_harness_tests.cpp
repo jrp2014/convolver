@@ -162,6 +162,8 @@ struct Spec {
                                         after = steady(50);
     bool accepted = true, saved = true, audio_held = false;
     std::size_t dropped = 0;
+    std::string stages; // PERF-16: the plug-in's sentence, with `prepared`.
+    std::optional<double> prepared;
 };
 
 timing::RunRecord record(const Spec& s) {
@@ -181,6 +183,8 @@ timing::RunRecord record(const Spec& s) {
         p.accepted = s.accepted;
         p.audio_held = s.audio_held;
         p.dropped = s.dropped;
+        p.stages = s.stages;
+        p.prepared = s.prepared;
         r.phases.push_back(std::move(p));
     }
     auto reset = phase("reset", false, steady(30));
@@ -425,7 +429,10 @@ void records_json() {
               json.find("\"audio_thread\": \"the thread's standard scheduling\"") !=
                   std::string::npos &&
               json.find("\"thread\": \"a \\\"probe\\\"\"") != std::string::npos &&
-              json.find("\"wakes\": [0.001000, 0.002000]") != std::string::npos,
+              json.find("\"wakes\": [0.001000, 0.002000]") != std::string::npos &&
+              // PERF-16: none of these made-up loads gave stages or a time heard.
+              json.find("\"stages\": \"\", \"prepared\": null, \"heard\": null") !=
+                  std::string::npos,
           "records: fields and escapes");
     // Each phase's callbacks less one separator each: 50 + 30 + 30 + 30 + 50.
     check(rows == 190 - 5, "records: every callback, " + std::to_string(rows) + " separators");
@@ -657,9 +664,59 @@ void integration() {
 }
 } // namespace
 
+// PERF-16: the plug-in's account of a load's stages, read from its log
+// line, named when the hold is over its limit; and when the new filter is
+// heard in full.
+void load_stages() {
+    const std::string line =
+        "Request 3: Loaded a filter for 48000 Hz, 2 in, 2 out. Preparing it took 41.3 ms (checks "
+        "0.3 ms, gain figures 15.0 ms, building the playback 26.0 ms).";
+    const auto [sentence, prepared] =
+        timing::stages_in("Request 2: older. Preparing it took 9.0 ms (checks 9.0 ms).\n" + line +
+                          "\nStarted at 48000 Hz.\n");
+    check(sentence == " Preparing it took 41.3 ms (checks 0.3 ms, gain figures 15.0 ms, building "
+                      "the playback 26.0 ms)." &&
+              prepared && std::abs(*prepared - 0.0413) < 1e-9,
+          "the last load's stages: " + sentence);
+    check(timing::stages_in("Request 1: Loaded a filter.").first.empty() &&
+              !timing::stages_in("").second,
+          "stages without the sentence");
+    Spec s;
+    s.held = 0.4;
+    s.stages = sentence;
+    s.prepared = 0.3;
+    const auto r = judged(s);
+    check(r.verdict == timing::Verdict::failed &&
+              says(r, "held the host's thread 400.0 ms, over 100 ms: Preparing it took 41.3 ms "
+                      "(checks 0.3 ms") &&
+              says(r, "(the rest, reading, decoding and logging, 100.0 ms)"),
+          "slow loader names its stages: " + text(r));
+    check(timing::crossfade_frames(48000) == 256 && timing::crossfade_frames(44100) == 235 &&
+              timing::crossfade_frames(96000) == 512 && timing::crossfade_frames(8000) == 43,
+          "crossfade lengths");
+    // Callbacks every 10 ms from 0; the load ran from 0.001 to 0.0215 s. The
+    // first callback entering after it, at 30 ms, ends the 256-frame
+    // crossfade at 512 frames; at 64 frames it takes four callbacks.
+    const auto callbacks = steady(40);
+    const auto heard = timing::heard_after(callbacks, 0.001, 0.0215, 512, 256);
+    check(heard && std::abs(*heard - (callbacks[3].returned - 0.001)) < 1e-12,
+          "heard in full at 512 frames");
+    std::vector<timing::CallbackRecord> small;
+    for (std::size_t k = 0; k < 40; ++k)
+        small.push_back({k * 64 / 48000.0, k * 64 / 48000.0, k * 64 / 48000.0,
+                         k * 64 / 48000.0 + 0.0001, -1, true});
+    const auto heard_small = timing::heard_after(small, 0, 0.0101, 64, 256);
+    // Callback 8 (at 10.67 ms) is the first after the call; 8 to 11 cover 256 frames.
+    check(heard_small && std::abs(*heard_small - small[11].returned) < 1e-12,
+          "heard in full at 64 frames");
+    check(!timing::heard_after(callbacks, 0, callbacks.back().entered + 1, 512, 256),
+          "no callback after the load");
+}
+
 int main() {
     try {
         input_is_quiet_noise();
+        load_stages();
         verdict_table();
         summaries();
         records();

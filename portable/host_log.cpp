@@ -263,7 +263,17 @@ std::string accepted_line(const HostFilter& filter, const std::optional<HostLayo
                       "still change; Convolver keeps it and checks it each time the host starts "
                       "the plug-in."
                     : kept_restored_sentence;
-    return line;
+    return line + load_time_sentence(filter);
+}
+
+std::string load_time_sentence(const HostFilter& filter) {
+    const auto& t = filter.load_times();
+    if (t.total() <= 0)
+        return {};
+    const auto ms = [](double seconds) { return detail::fixed_text(seconds * 1000, 1) + " ms"; };
+    return std::string(load_time_start) + ms(t.total()) + " (checks " + ms(t.checks) +
+           ", gain figures " + ms(t.figures) +
+           (t.installed ? ", building the playback " + ms(t.playback) : std::string()) + ").";
 }
 
 std::string rejected_line(const HostFilter& filter, bool started, bool bypassed) {

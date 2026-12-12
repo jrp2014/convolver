@@ -149,9 +149,33 @@ half a second of filter, for 130 ms (run 42522591379, 8 November 2026).
 That limit stays below the 0.3 s each load's phase waits afterwards, so a
 hold timed over that wait would still fail. It takes about 13 seconds in a
 local sanitizer build (about 30 on macOS CI), where the first version,
-which slept and spun, took 40 to 60. It also checks the input the audio
-thread plays: noise from -0.1 to 0.1 of both signs (PERF-11; the first
+which slept and spun, took 40 to 60. PERF-16's parts are checked on made-up
+input too: the last stages sentence read from log lines, a hold over its
+limit naming the stages and the rest, the crossfade's length at four rates,
+and the time until heard at 512 and 64-frame callbacks. It also checks the
+input the audio thread plays: noise from -0.1 to 0.1 of both signs (PERF-11; the first
 version wrapped its negative half to about 1.8e15).
+
+Each load phase also says where its time went and when its filter was
+heard (PERF-16). With `CONVOLVER_LOG` set, as CTest sets it, the harness
+reads the line the plug-in logged for the load, which ends with its own
+stages (`Preparing it took 109.1 ms (checks 6.2 ms, gain figures 63.0 ms,
+building the playback 39.9 ms).`; [the plug-in's log](plugin-diagnostics.md)),
+and prints it under the phase with the rest of the hold: reading the file or
+decoding the state, and logging. A hold over its limit names them in its
+reason. LV2 logs no line for an accepted load, so its phases have no
+stages. Each load the host does not hold audio back for also gets the time
+from the start of its call until its filter is heard in full: from the first
+callback that entered after the call returned (an earlier one may have
+taken the filter sooner, so this is an upper bound) through the 5.33 ms
+crossfade at zero Latency, to the return of the callback in which it ends.
+Neither has a limit; both are reported. On a 4-core Linux cloud machine
+(Release, Clang 23, FFTW, VST3, 12 December 2026) the 30 s filter's
+`setState` held the thread 126.5 ms, of which 63.0 ms were the gain figures,
+39.9 ms building the playback, 6.2 ms the checks and 17.4 ms decoding and
+logging, and it was heard in full 127.8 ms after the call began; the
+window's file, whose figures were already cached from that state (PERF-47),
+was prepared in 49.8 ms.
 
 Each test also writes every run's records as JSON (PERF-13), as
 `FORMAT-load-timing.json` in its work folder (`vst3-load-timing/` and the
@@ -160,7 +184,8 @@ compiler, the FFT backend, the operating system and processor count, the
 time, the overall result and the count of entries by verdict, the audio
 thread's scheduling, the bare scheduler probe with every wake (PERF-69),
 and for each run its workload, limits, verdict and reasons, and for
-each phase its hold, a summary and every callback (due, wake, entry, return,
+each phase its hold, the plug-in's stages and their total (`stages`,
+`prepared`), the time until heard (`heard`), a summary and every callback (due, wake, entry, return,
 CPU time and success, in seconds). The Release jobs of the VST3 and Audio
 Unit workflows keep these files as a `load-timing-*` artifact, and a failed
 job keeps them with its test evidence.

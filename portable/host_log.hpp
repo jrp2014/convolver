@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 // DIAG-1: the Convolver log, where plug-ins without a host log interface (VST3,
@@ -86,6 +87,15 @@ inline constexpr const char* kept_restored_sentence =
 std::string accepted_line(const HostFilter&, const std::optional<HostLayout>& known,
                           const HostLayout& current, HostRequestKind, HostLoadCheck,
                           bool settings_applied, const HostSettings& settings, bool bypassed);
+// PERF-16: " Preparing it took 41.3 ms (checks 0.3 ms, gain figures 15.0 ms,
+// building the playback 25.1 ms)." from HostFilter::load_times(), for the
+// line after an accepted load (accepted_line() ends with it); empty before
+// any load. Reading the file or state before the load is not in it.
+std::string load_time_sentence(const HostFilter&);
+// How load_time_sentence() starts, so that a line can be compared without it
+// (HostLines leaves out a problem repeated but for its request number and
+// this time).
+inline constexpr std::string_view load_time_start = " Preparing it took ";
 // After a rejected load: what plays instead and HostFilter::rejection()'s
 // message, numbered as loaded_line() numbers accepted ones ("Request 3: ");
 // empty if there is none. `started` says whether the host has started the

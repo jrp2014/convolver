@@ -145,7 +145,7 @@ Media Foundation items are parked by owner decision instead.
 | Items | Note |
 | --- | --- |
 | **ROBUST-1** | Robustness and lifecycle corner cases |
-| **PERF-16**, **PERF-17** | Profiling and measurement-only work |
+| **PERF-17** | Profiling and measurement-only work |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
@@ -426,10 +426,6 @@ relevant to a convolver unless the product changes.
   **Done when** the benchmark and jrp's Audacity test show the gain, output
   is bit-identical, and the VST3 adapter and load-timing tests still
   pass.
-- [ ] **PERF-16 — Loading stages timed inside the plug-in.** Split a load's
-  hold into its stages outside the audio path, so a failed run names the
-  stage, and report the time from choosing a filter until it is fully
-  heard (preparation plus the crossfade) beside the host-thread limits.
 - [ ] **PERF-17 — Platform audio scheduling in the measurement host.**
   Audio workgroups on macOS and MMCSS on Windows, in the test host only.
 - [ ] **PERF-34 — Accumulate in cache-sized tiles.** Tiles of 512 to 1,024
