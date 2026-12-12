@@ -449,12 +449,17 @@ takes none.
 
 ## Exit status
 
-| Tool and mode | 0 | 1 | 2 |
-| --- | --- | --- | --- |
-| `convolver`, rendering and `--tune-fft` | Finished | Any failure, including a mistake in the options | Not used |
-| `convolver --inspect`, `--validate` | Valid | Invalid, unreadable, or the report could not be written | A mistake in the options |
-| `convolver --compare` | The files match | They differ, or a file cannot be read | A mistake in the options |
-| `convolver-preset`, `convolver-equalizer-apo` | Written | Any failure once the options are understood | A mistake in the options, or no options |
+Every Convolver command-line tool, in every mode, exits with one of three
+statuses:
+
+| Status | Meaning |
+| --- | --- |
+| `0` | Success: the render, preset or export is written, the configuration is valid, or the compared files match |
+| `1` | An operational failure: a file that cannot be read or written, an invalid filter configuration, a render error, an output that already exists, or files that differ under `--compare` |
+| `2` | Incorrect command-line usage: a missing argument, an unknown option, an option value the tool does not take, or options that cannot be used together |
+
+Status 2 means the command line itself is wrong, whatever the files hold;
+status 1 means the command was understood and the work failed.
 
 Every failure prints its reason on standard error
 ([reading Convolver's messages](troubleshooting.md#reading-convolvers-messages)).

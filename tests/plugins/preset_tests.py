@@ -35,8 +35,11 @@ def four_char(code):
     return int.from_bytes(code.encode('ascii'), 'big')
 
 
-def run(*args, ok=True):
+def run(*args, ok=True, status=None):
     result = subprocess.run([TOOL, *map(str, args)], capture_output=True, text=True, check=False)
+    # DIAG-35: 2 for a mistake on the command line, 1 for a file or filter problem.
+    if status is not None and result.returncode != status:
+        raise AssertionError(f'{args}: exit status {result.returncode}, not {status}: {result.stderr}')
     if ok and result.returncode != 0:
         raise AssertionError(f'{args}: {result.stderr}')
     if not ok and result.returncode == 0:
@@ -331,33 +334,38 @@ def main():
         before = sorted(p.name for p in root.iterdir())
         result = run(root / 'three.cfg', root / 'three.vstpreset', root / 'three.preset.lv2', ok=False)
         assert '2->6' in result.stderr and '3 inputs' in result.stderr, result.stderr
-        result = run(CROSSOVER / 'filter.cfg', root / 'a.vstpreset', root / names[1], ok=False)
+        result = run(CROSSOVER / 'filter.cfg', root / 'a.vstpreset', root / names[1], ok=False, status=1)
         assert 'already exists' in result.stderr, result.stderr
         # PERF-37: an existing output is refused before the filter is read,
         # so a filter that would fail to load is never opened.
         result = run(root / 'missing.cfg', root / names[1], ok=False)
         assert 'already exists' in result.stderr and 'missing.cfg' not in result.stderr, result.stderr
-        result = run(CROSSOVER / 'filter.cfg', root / 'filter.txt', ok=False)
+        result = run(CROSSOVER / 'filter.cfg', root / 'filter.txt', ok=False, status=2)
         assert '.aupreset' in result.stderr, result.stderr
-        result = run('--sample-rate', 48000, root / names[0], root / 'b.aupreset', ok=False)
+        result = run('--sample-rate', 48000, root / names[0], root / 'b.aupreset', ok=False, status=2)
         assert 'choose an entry from' in result.stderr and 'configuration list' in result.stderr, result.stderr
-        result = run('--name', 'a\tb', CROSSOVER / 'filter.cfg', root / 'c.aupreset', ok=False)
+        result = run('--name', 'a\tb', CROSSOVER / 'filter.cfg', root / 'c.aupreset', ok=False, status=2)
         assert 'control characters' in result.stderr, result.stderr
         foreign = bytearray((root / names[0]).read_bytes())
         foreign[8:40] = b'0123456789ABCDEF0123456789ABCDEF'
         (root / 'foreign.vstpreset').write_bytes(bytes(foreign))
-        result = run(root / 'foreign.vstpreset', root / 'd.aupreset', ok=False)
+        result = run(root / 'foreign.vstpreset', root / 'd.aupreset', ok=False, status=1)
         assert 'another plug-in' in result.stderr, result.stderr
         (root / 'foreign.vstpreset').unlink()
-        result = run('--name', 'a\ufffeb', CROSSOVER / 'filter.cfg', root / 'e.aupreset', ok=False)
+        result = run('--name', 'a\ufffeb', CROSSOVER / 'filter.cfg', root / 'e.aupreset', ok=False, status=2)
         assert '--name' in result.stderr, result.stderr
+        # DIAG-35: a name from the output's file name that AU presets cannot
+        # store is a command-line mistake, refused before the filter is read.
+        for source in (CROSSOVER / 'filter.cfg', root / 'missing.cfg'):
+            result = run(source, root / 'a\tb.aupreset', ok=False, status=2)
+            assert 'control characters' in result.stderr and 'missing.cfg' not in result.stderr, result.stderr
         # PLUG-54 (jrp's review of 7bd024f): a --name the filter's state
         # cannot hold is refused for every format, a .vstpreset included,
         # instead of a preset written without it.
-        result = run('--name', 'x' * 201, CROSSOVER / 'filter.cfg', root / 'long.vstpreset', ok=False)
+        result = run('--name', 'x' * 201, CROSSOVER / 'filter.cfg', root / 'long.vstpreset', ok=False, status=2)
         assert '201 bytes long; a preset keeps at most 200' in result.stderr, result.stderr
         assert 'shorter name with --name' in result.stderr, result.stderr
-        result = run('--name', 'a\tb', CROSSOVER / 'filter.cfg', root / 'tab.vstpreset', ok=False)
+        result = run('--name', 'a\tb', CROSSOVER / 'filter.cfg', root / 'tab.vstpreset', ok=False, status=2)
         assert 'given with --name contains control characters' in result.stderr, result.stderr
         # AU and LV2 too (0.18.29 wrote these), and 201 bytes in letters of
         # more than one byte.
@@ -371,10 +379,10 @@ def main():
                 capture_output=True,
                 check=False,
             )
-            assert done.returncode != 0 and b'given with --name cannot be stored' in done.stderr, done.stderr
+            assert done.returncode == 2 and b'given with --name cannot be stored' in done.stderr, done.stderr
         # A failure part-way (a missing folder) removes what the run wrote,
         # names the output, and reports nothing as created.
-        result = run(CROSSOVER / 'filter.cfg', root / 'f.vstpreset', root / 'nodir' / 'f.aupreset', ok=False)
+        result = run(CROSSOVER / 'filter.cfg', root / 'f.vstpreset', root / 'nodir' / 'f.aupreset', ok=False, status=1)
         assert 'Created' not in result.stdout, result.stdout
         assert 'f.aupreset' in result.stderr and 'No presets were kept' in result.stderr, result.stderr
         assert sorted(p.name for p in root.iterdir()) == before, 'refusals wrote nothing'
