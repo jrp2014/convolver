@@ -55,7 +55,7 @@ Contents: [file rendering](#file-rendering) ·
 
 The examples assume `convolver` is on your `PATH`; from a source build, use
 `./build/convolver`. `convolver --version` names the FFT library it was built
-with and the CPU kernels it uses, and `convolver --help` (or `-h`) lists every option.
+with and which of the processor's vector instructions it uses, and `convolver --help` (or `-h`) lists every option.
 
 ## File rendering
 
@@ -65,11 +65,13 @@ convolver --filter impulse.wav --input music.wav --output corrected.wav --block-
 ```
 
 Each run renders one file on one processor core. To render a folder of files
-on every core, run several at once, for example eight at a time:
+on every core, run several at once, for example eight at a time (names with
+spaces are safe):
 
 ```sh
 mkdir -p out
-ls *.wav | xargs -P 8 -I{} convolver --filter room.cfg --input {} --output out/{}
+find . -maxdepth 1 -name '*.wav' -print0 |
+  xargs -0 -P 8 -I{} convolver --filter room.cfg --input {} --output out/{}
 ```
 
 The filter may be an IR file, a [configuration](configuration.md) (`.cfg`), or a
@@ -334,13 +336,9 @@ sox in.flac -t raw -e signed -b 16 -L - \
 `--raw-input RATE CHANNELS` also works on a RAW file. The output rate and channel
 count come from the selected configuration. No diagnostics are written to binary
 stdout during rendering. Incomplete RAW frames, nonfinite samples, broken pipes,
-short writes and detected finalization failures are errors. Caller-owned standard
-descriptors are not closed by the I/O wrappers.
-
-On Windows, RAW stdin uses the binary CRT reader to handle normal pipe EOF;
-libsndfile 1.2.2's Windows reader reports that condition as a system error. Files
-and output streams still use libsndfile. Partial-byte reads are accumulated before
-checking complete frames, so fragmented writes do not lose audio.
+short writes and detected finalization failures are errors. On Windows too,
+the end of a pipe ends the input normally, and audio that arrives in small,
+uneven pieces is put back together into whole frames, so none is lost.
 
 ### With FFmpeg
 

@@ -191,9 +191,9 @@ A project saved by this version may not open in an earlier one:
   The first preview, 0.12.12, had no Latency 0, so it refuses a project
   saved at Latency 0 (the default) as damaged, plays silence and says so in
   the log; a build from before the settings existed refuses any such
-  project as a newer state.
+  project as saved by a newer version.
 - A project saved with Gain mode Estimated or Clip-safe needs a build with
-  the Gain mode: earlier VST3 builds refuse it as a newer state. The Audio
+  the Gain mode: earlier VST3 builds refuse it as saved by a newer version. The Audio
   Unit and LV2 plug-ins of earlier builds have no Gain mode either, but
   they play such a project at its Gain setting instead of refusing it,
   which can be louder.

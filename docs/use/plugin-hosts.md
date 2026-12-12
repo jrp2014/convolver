@@ -55,17 +55,16 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
   ([Convolver's window](plugin-window.md)).
 - It runs plug-ins in Apple's separate plug-in process and in a sandbox,
   so the log file may be inside its own container (GarageBand 10.4.15 on
-  macOS 27.2 wrote the usual file); the system log has the same lines ([status and the Convolver log](plugin-status.md)).
+  macOS 27.2 writes the usual file); the system log has the same lines ([status and the Convolver log](plugin-status.md)).
 - That sandbox never lets a plug-in read the Downloads or Desktop folder,
   even a file chosen in Convolver's window. A filter, a sound file or a
   preset there is refused: the window's red box asks for a copy in Music,
   and its Technical details say that macOS never lets the host's plug-in
-  process read that folder (12 December 2026). Dragging such a file onto the window did
-  nothing in the same test. Copy the filter's folder, with
+  process read that folder. Dragging such a file onto the window does
+  nothing. Copy the filter's folder, with
   every sound file its `.cfg` names, into your Music folder (for example
   `Music/Convolver`), keeping the folders inside it as they are, and choose
-  the copy. Music and the installed examples load (GarageBand 10.4.15 on
-  macOS 27.2.1, 11 December 2026).
+  the copy. Music and the installed examples load.
 - It starts the plug-in before restoring the project, so the log lists the
   settings when the plug-in starts and again when they are restored
   ([settings](plugin-settings.md#settings)).
@@ -121,8 +120,8 @@ names the channels Ardour gave it
 - **Settings.** Ardour leaves Gain mode and Latency out of its own controls
   for the VST3 plug-in, because they cannot be automated; Gain and Mix are
   there. On macOS and Windows, Convolver's window has all four. On Linux the VST3 plug-in has no window, so Ardour's
-  controls cannot change those two: they keep what the plug-in's saved
-  state or preset gives them, or their defaults. Ardour shows all four of
+  controls cannot change those two: they keep what the saved project
+  or preset gives them, or their defaults. Ardour shows all four of
   the LV2 plug-in's settings by name.
 - **Which to use.** On Linux, use the LV2 plug-in for a crossover or to
   reach every setting. Convolver's macOS and Windows packages have no LV2

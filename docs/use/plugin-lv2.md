@@ -48,7 +48,7 @@ URIs are `https://github.com/jrp2014/convolver/lv2#discrete-N-M`.
 | then | `mix` | Control input | Mix, 0 to 100% (default 100) |
 | then | `latency_frames` | Control input | Latency, one of 0, 64, 128, 256, 512, 1024, 2048 and 4096 frames (default 0); another value counts as the nearest |
 | then | `gain_mode` | Control input | Gain mode: 0 Manual, 1 Auto (Estimated), 2 Clip-safe (Static) (default 0) |
-| then | `output_peak` | Control output | Output peak: the loudest output's level now, in dBFS, a peak meter that falls 20 dB a second; −100 for silence, at most +24 |
+| then | `output_peak` | Control output | Output peak: the loudest output's level now, in dBFS, a peak meter that falls 20 dB a second, not the held Peak that Convolver's window shows; −100 for silence, at most +24 |
 | last | `overs` | Control output | Samples over full scale on any output since the filter or the Latency changed or the host started the plug-in |
 
 The LV2 plug-in has no window, so its two meter ports take the place of the
@@ -100,7 +100,7 @@ once and the log says why; presets and saved sessions still work there. If no
 filter was playing, the plug-in falls silent at once, as for any first filter
 that cannot be used.
 
-**Resetting.** A host that restores a state or preset holding none of
+**Resetting.** A host that restores a saved session or preset holding none of
 Convolver's settings (only control values, or nothing at all) resets the
 plug-in, as LV2 requires: the filter and its file are dropped, any failure is
 cleared, a file still loading is abandoned, and the plug-in plays as if no

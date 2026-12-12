@@ -9,7 +9,8 @@ formats, line by line.
 A configuration describes how to route and filter audio. It does not contain
 the IR samples themselves: it names the IR files holding them. Keep the
 configuration and those files together when moving a setup to another computer.
-This page describes the current portable parser, not the old Windows installer.
+This page describes how today's Convolver reads it; where the old Windows
+Convolver read a file differently, [other programs](other-programs.md#configurations-from-the-old-windows-convolver) says so.
 
 **In short:**
 

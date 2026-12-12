@@ -24,6 +24,9 @@ helps you choose how to run it and points to the page for each step.
   only where the plug-in has no file chooser ([plug-in presets](presets.md)).
 - The filter must be made for the audio's sample rate and channel counts.
   Convolver never resamples or adapts a filter's channels.
+- Download it from the
+  [releases page](https://github.com/jrp2014/convolver/releases/latest), then
+  [install](install.md) it.
 
 **Status:** the release notes identify signed Mac downloads. The project has tried the plug-ins in only a few hosts. The
 [status page](../project/status.md) says which, and what is ready.

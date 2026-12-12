@@ -18,7 +18,7 @@ Contents: [opening it](#opening-the-window) · [what it shows](#what-the-window-
 ## Opening the window
 
 The Audio Unit, and the VST3 plug-in on macOS and Windows, offer hosts a
-window of their own (`auval` lists the Audio Unit's as a Cocoa view). Hosts that show plug-in
+window of their own. Hosts that show plug-in
 views open it from the plug-in's slot; if a host shows its generic sliders
 instead, choose the plug-in's own view in the plug-in window, where the host
 offers the choice. GarageBand opens it from the plug-in's button in the
@@ -386,7 +386,9 @@ above, except:
   it is the same as the host's own bypass button, which it follows, and the
   host's undo and automation record it. The Audio Unit's window has none,
   since Audio Unit hosts show their own bypass button.
-- The filter's name after reopening comes from that record, whether or
+- The filter's name after reopening comes from the small record of the
+  file's name that VST3 keeps with the project and its presets (see the
+  title line, above), whether or
   not the window was open, and is shown only while the filter saved with it
   plays: a preset or an undo that brings another filter shows "Saved filter
   (no name)", unless it holds a preset's own name, which it shows instead. A

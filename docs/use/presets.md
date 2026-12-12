@@ -93,7 +93,7 @@ convolver-preset --name "Living room" impulse.wav living.aupreset
   letters of other scripts two to four), without control characters: a
   longer or unstorable `--name` is refused for every format, and nothing is
   written. A name taken from a `.vstpreset` file name, or a longer one taken
-  from an AU or LV2 file name, is left out of the filter's state instead,
+  from an AU or LV2 file name, is not saved with the filter,
   and the window shows the filter file's name. Presets with a name open only in
   this version of Convolver or later: the previews up to 0.18.29 refuse
   them as made by a newer version.

@@ -116,7 +116,7 @@ the plug-in, for example when the sample rate changes.
 | Symptom | Next step |
 | --- | --- |
 | Rate or channel mismatch | Read the error: it lists each candidate filter and what differs. Choose the matching configuration or generate the right IR |
-| Cannot find an IR | Check its name relative to the configuration, including upper and lower case; run `--profile portable-paths` |
+| Cannot find an IR | Check its name relative to the configuration, including upper and lower case; run `convolver --inspect FILE.cfg --profile portable-paths`, which also warns about names that work only on some systems |
 | A Windows drive path fails on a Mac or Linux | Copy the IRs beside the configuration and replace the drive path with a relative path |
 | An old configuration is rejected for missing delays | Add input and output delay lines ([old Windows configurations](other-programs.md#configurations-from-the-old-windows-convolver)) |
 | The output is too loud | Check summed routes and lower the [gain](command-line.md#gain-and-attenuation); integer output clips |
