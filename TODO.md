@@ -10,10 +10,12 @@ keep the evidence. The longer text the items had until 20 November 2026 is
 items are listed under [done](#done).
 
 **In short:** jrp published
-[1.2.7](https://github.com/jrp2014/convolver/releases/tag/v1.2.7) on
-10 December 2026, the first full release after
+[1.2.19](https://github.com/jrp2014/convolver/releases/tag/v1.2.19) on
+12 December 2026, a maintenance release after
+[1.2.7](https://github.com/jrp2014/convolver/releases/tag/v1.2.7)
+(10 December), the first full release after
 [1.0.0](https://github.com/jrp2014/convolver/releases/tag/v1.0.0) (6 December,
-after eighteen developer previews), both treated as betas, with signed and
+after eighteen developer previews), all treated as betas, with signed and
 notarized Mac downloads and a 32-bit Windows package. The
 [order after 1.0](#order-after-10) sets the work; its main feature, a
 configuration list that follows the host's sample rate and channels
