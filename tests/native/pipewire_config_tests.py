@@ -66,6 +66,18 @@ def positions(text, props):
     return m.group(1).split()
 
 
+def names(out, path):
+    """Whether the configuration names `path` by an absolute path to the same file.
+
+    The tool writes the path made absolute, not resolved, so compare the files:
+    a temporary folder may be reached through a link (macOS) or a short name (Windows).
+    """
+    written = value(out, f'"{BASE}filter"')
+    assert written.startswith('"') and written.endswith('"'), written
+    written = Path(written[1:-1])
+    return written.is_absolute() and written.resolve() == path.resolve()
+
+
 def config(args, cwd=None):
     out, err = call(['--pipewire-config', *args], 0, cwd)
     balanced(out)
@@ -77,7 +89,7 @@ def examples():
     stereo = EXAMPLES / 'stereo' / 'filter.cfg'
     out = config([str(stereo), '--name', 'Room correction'])
     assert value(out, 'plugin') == f'"{BASE}discrete-2-2"', out
-    assert value(out, f'"{BASE}filter"') == f'"{stereo.resolve().as_posix()}"', out
+    assert names(out, stereo), out
     assert value(out, 'node.description') == '"Room correction"', out
     assert value(out, 'node.name') == '"convolver_room_correction"', out
     assert positions(out, 'capture.props') == ['FL', 'FR'] == positions(out, 'playback.props'), out
@@ -102,7 +114,7 @@ def examples():
     formats = EXAMPLES / 'formats' / 'formats.txt'
     for rate in ('48000', '96000'):
         out = config([str(formats), '--sample-rate', rate])
-        assert value(out, f'"{BASE}filter"') == f'"{formats.resolve().as_posix()}"', out
+        assert names(out, formats), out
 
 
 def made_here():
@@ -112,7 +124,7 @@ def made_here():
         # A relative name is written as an absolute path: PipeWire starts elsewhere.
         (d / 'mono.cfg').write_text('48000 1 1 0\n0\n0\nir.wav\n0\n0\n0\n', encoding='utf-8')
         out = config(['mono.cfg'], cwd=d)
-        assert value(out, f'"{BASE}filter"') == f'"{(d / "mono.cfg").resolve().as_posix()}"', out
+        assert names(out, d / 'mono.cfg'), out
         # The speaker mask (hexadecimal in a .cfg) names the outputs: 33 is FL FR RL RR.
         quad = '48000 2 4 33\n0 0\n0 0 0 0\n' + ''.join(f'ir.wav\n0\n{i % 2}\n{i}\n' for i in range(4))
         (d / 'quad.cfg').write_text(quad, encoding='utf-8')

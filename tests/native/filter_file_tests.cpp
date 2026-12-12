@@ -1101,6 +1101,9 @@ void linked_sources(const fs::path& dir) {
         std::ofstream(real / "room.cfg") << "48000 1 1 0\n0\n0\nlink.wav\n0\n0\n0\n";
     }
     fs::create_symlink(real / "room.cfg", beside / "room.cfg");
+    // The .cfg's names resolve beside the real file (CFG-5), so its IR link is
+    // named in the real folder, through any link to that folder (macOS's
+    // /var is one).
     for (const auto* list : {"", "list.txt"}) {
         auto named = beside / "room.cfg";
         if (*list) {
@@ -1116,7 +1119,7 @@ void linked_sources(const fs::path& dir) {
         require(watched(fs::canonical(real / "room.cfg")) &&
                     watched(fs::absolute(beside / "room.cfg").lexically_normal()) &&
                     watched(fs::canonical(real / "room.wav")) &&
-                    watched(fs::absolute(real / "link.wav").lexically_normal()),
+                    watched(fs::canonical(real) / "link.wav"),
                 std::string("the window watches each link and the file it leads to") +
                     (*list ? ", through a list" : ""));
     }
