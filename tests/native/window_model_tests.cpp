@@ -568,7 +568,8 @@ void meter_tests() {
     const auto playing = reader.read(m);
     require(playing.available && playing.over &&
                 playing.summary == "Peak +3.5 dBFS on Out 2 in 12 s; 14 samples over full scale" &&
-                playing.advice.find("Clip-safe") != std::string::npos,
+                playing.advice.find("Clip-safe") != std::string::npos &&
+                playing.advice.find("lower the level coming into the plug-in") != std::string::npos,
             "summary: " + playing.summary);
     require(
         playing.rows.size() == 4 &&

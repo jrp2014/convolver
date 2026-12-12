@@ -553,7 +553,10 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
         content.advice = "Samples over full scale clip where the audio becomes fixed point, as "
                          "for a sound card or a 16- or 24-bit file. Choose Gain mode Clip-safe "
                          "(Static), or set a lower Gain in Manual, then press " +
-                         std::string(words::reset_peaks) + ".";
+                         std::string(words::reset_peaks) +
+                         ". Gain does not reach the unfiltered input that Bypass or a Mix "
+                         "below 100% plays: if that is over full scale, lower the level "
+                         "coming into the plug-in.";
     const auto active = static_cast<float>(std::pow(10.0, meter_active_db / 20));
     for (std::size_t c = 0; c < m.outputs.size() && c < meter_rows; ++c) {
         const auto& o = m.outputs[c];

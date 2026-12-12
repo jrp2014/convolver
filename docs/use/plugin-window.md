@@ -313,7 +313,9 @@ From the top, the window has:
     after a warning sign, and a note under it says what to do: samples over
     full scale clip where the audio becomes fixed point (a sound card, a 16-
     or 24-bit file), so choose Gain mode Clip-safe (Static) or set a lower
-    Manual Gain, then press Reset Peaks.
+    Manual Gain, then press Reset Peaks. Gain does not reach the unfiltered
+    input that Bypass or a Mix below 100% plays, so if that input is over
+    full scale, the note says to lower the level coming into the plug-in.
   - Then a line for each output: its level now and its own peak, such as
     `Out 1: −12.0 dBFS now, peak −3.5 dBFS`. An output whose level is below
     −80 dBFS, or one the host has stopped sending audio through for a
