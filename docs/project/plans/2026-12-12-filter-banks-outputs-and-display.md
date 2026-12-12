@@ -1,10 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Filter banks, an Outputs panel and the filter display: design
 
-For jrp, who approves the design and answers the open decisions, and for
-whoever then builds it. It proposes no code until jrp approves it. It
-answers three requests jrp made on 12 December 2026, posted in the
-project's discussion rather than in the repository:
+For whoever builds these features, and for jrp, who approved the design's
+direction on 12 December 2026 with qualifications that this version
+includes ([his decisions](#jrps-decisions)). It answers three requests jrp
+made on 12 December 2026, posted in the project's discussion rather than in
+the repository:
 
 - his review "Convolver: what makes it worth installing?", which asked to
   show what a filter does (EDGE-2) and to compare the previous filter with
@@ -15,7 +16,7 @@ project's discussion rather than in the repository:
   banks with level-matched comparison** (EDGE-4 with VST3-2), second
   **individual output mute, solo, trim and delay** (new, building on
   PLUG-10's meters), third the display (EDGE-2), and adds a
-  **processing-load display** (new) further down. That study replaces the
+  **processing-time display** (new) further down. That study replaces the
   narrower A/B design of this plan's first draft: the comparison of a
   reloaded filter with its previous version is now one use of a bank.
 
@@ -32,49 +33,58 @@ and positioning) still open.
   (original correction, revised, quiet listening, cinema, an uncorrected
   reference); configuration lists keep choosing the variant for the
   *format*, and the two stay separate. A bank of one slot is today's
-  instance, so nothing changes for anyone who does not add a slot.
+  instance, so nothing changes for anyone who does not add a slot; a bank of
+  two gets a one-click switch between them.
 - **Switching.** From the window at once; from host automation, VST3
-  program changes and an LV2 port once every slot is prepared, so that a
-  host-driven switch lands where the format allows (the sample on VST3) and
-  the same in every render, a bounce included.
-  Every switch uses the existing crossfade. **Match levels** plays every
-  slot at slot A's loudness, by the K-weighted measure jrp chose for
-  EDGE-14; **Blind** hides which slot plays.
+  program changes and an LV2 port only for a bank whose every slot is
+  prepared inside the load, so that a host-driven switch lands where the
+  format allows (the sample on VST3) and the same in every render, a bounce
+  included. Whether a bank qualifies follows from its sizes alone, never
+  from how busy the machine is, and a host switch is never late: one the
+  bank cannot honour is refused and explained.
+  Every switch uses the existing crossfade. **Match levels** turns the
+  louder slots down to the quietest one's loudness, by the K-weighted
+  measure jrp chose for EDGE-14, never up; **Blind** hides which slot plays.
 - **The previous version, kept.** When Auto-Reload replaces the playing
-  slot's file, the version before is kept beside it as a temporary
-  **Before** slot, so the user can switch Before and Now, matched and
-  blind if they like, then **Keep Now** or **Keep Before**.
-- **Outputs panel.** The window's Output meters become a table with, for
-  each output, **Trim**, **Delay**, **Polarity**, **Mute** and **Solo**,
-  applied after the filter, ramped so that nothing clicks, and never letting
-  unfiltered audio reach a crossover's driver.
+  filter, the version before is kept beside it, so the user can compare
+  **A · Before (19:42)** and **B · Now (19:47)**, matched and blind if they
+  like, then **Keep A** or **Keep B**. Once the user starts comparing,
+  Auto-Reload pauses.
+- **Recall.** A project reopens sounding exactly as it did when saved,
+  whichever version was selected, comparison included.
+- **Outputs panel.** The window's Output meters become a compact table with,
+  for each output, **Trim**, **Delay**, **Polarity**, **Mute** and
+  **Solo**, applied after the filter, ramped so that nothing clicks, never
+  letting unfiltered audio reach a crossover's driver, and never applied to
+  a filter with a different speaker layout.
 - **The display.** A disclosure section with **Impulse**, **Frequency**,
   **Phase**, **Decay** and **Routing** views of each input-to-output
   response as it plays, with written summaries, a keyboard cursor and
   macOS Audio Graphs, computed in double precision on a background thread
   and checked against a direct DFT. `--inspect --response` gives the same
   data on the command line.
-- **Processing load** under Technical details: Convolver's own time per
-  callback against the time the host allows, with a plain caution that the
-  host and the device are not measured.
+- **Processing time** under Technical details: Convolver's own time per
+  callback against the time the host allows, as figures, with a plain
+  caution that the host and the device are not measured.
 - **Look.** A measurement instrument, not a product skin: native controls,
   system colours, a plain plot with a hairline grid and engineering scales
-  ([visual style](#visual-style)).
-- **Delivery.** Eight steps in jrp's order, each a pull request. The audio
+  ([visual style](#visual-style)), adopted throughout the window.
+- **Delivery.** The whole window's visual design first, then eight steps in
+  jrp's order, each a pull request. The audio
   path gains three things, each bit-identical while unused: a fixed gain per
   filter (level matching), prepared slots switched by the audio thread, and
-  an output stage. The saved state gains one new version, for the bank and
-  the output settings together.
+  an output stage. The saved state gains one new version, CNVS 7, for the
+  bank and the output settings together, written only when they are used.
 
 Contents: [the gate](#the-gate) · [filter banks](#filter-banks) ·
 [level matching and blind mode](#level-matching-and-blind-mode) ·
 [the outputs panel](#the-outputs-panel) ·
 [the filter display](#the-filter-display) ·
-[processing load](#processing-load) · [the window](#the-window) ·
+[processing time](#processing-time) · [the window](#the-window) ·
 [visual style](#visual-style) · [accessibility](#accessibility) ·
 [memory and the saved-state limit](#memory-and-the-saved-state-limit) ·
 [phased delivery](#phased-delivery) · [deferred](#deferred) ·
-[risks](#risks) · [decisions for jrp](#decisions-for-jrp)
+[risks](#risks) · [jrp's decisions](#jrps-decisions)
 
 ## The gate
 
@@ -94,8 +104,11 @@ before it starts; the new items need the same.
 
 A bank is an ordered set of up to eight **slots**, lettered **A** to **H**.
 Each slot holds what an instance holds today: one filter file, `.cfg` or
-configuration list, with its name and the files it was read from. One slot
-**plays**. A configuration list inside a slot still chooses its entry for
+configuration list, with the files it was read from, and a name the user
+can edit (the file's name until they do). One slot **plays**. A slot's
+letter is its identity: removing a slot empties it and leaves every other
+slot's letter, so automation and program changes that chose C still choose
+the same filter. A configuration list inside a slot still chooses its entry for
 the host's rate and channels, as EDGE-1 does; the bank chooses between
 slots, never between formats. A switch to a slot that does not suit the
 host is refused; if the host's format changes so that the playing slot no
@@ -104,12 +117,15 @@ does today.
 
 A bank of one slot is today's instance: the window shows no bank controls
 and, unless the Outputs panel has been changed, the saved state is today's,
-so nothing changes for a user who never adds a slot.
+so nothing changes for a user who never adds a slot. A bank of two filled
+slots, the commonest comparison, gets a one-click **Switch** button beside
+the two segments, so comparing needs no aiming at a letter.
 
 **Building one.** In the window, Choose Filter's menu gains **Add Slot
 from File…** (a new slot, which then plays), **Replace Slot from File…**
 (today's Choose File…, renamed only once a bank has two slots),
-**Rename Slot…** and **Remove Slot**. On the command line,
+**Rename Slot…** and **Remove Slot** (which empties the slot; the others
+keep their letters). On the command line,
 `convolver-preset` gains a way to write a preset holding a bank, so LV2
 users, who have no window, can build one too (the option's name is a
 decision).
@@ -163,26 +179,38 @@ inside the load** that restores or builds it:
   No allocation, lock or I/O, in every processing mode, so realtime,
   anticipative and offline processing all render the same.
 - Every slot is prepared in the load, so a render started the moment a
-  project opens finds them ready. That makes the load as long as preparing
-  every slot, so host switching is offered only when the bank's total
-  preparation fits the [load-timing limits](../../develop/load-timing.md)
-  and its prepared memory fits a budget (both a decision: the limits as
-  they stand, 100 ms for filters up to 10 s and 250 ms for 30 s, and
-  256 MiB proposed). A bank of room corrections fits easily (a 65,536-tap
-  correction prepares in about a millisecond and takes a few MiB); two
-  30 s true-stereo reverbs (76 MiB each prepared) do not. Past either
-  limit, the Status says host switching is off and why, naming the sizes,
-  and switching from the window still works by re-preparing.
-- Each prepared slot's Gain-mode figures (Estimated, Clip-safe) are found
-  in the same load, since a slot without its figure would play silence in
-  those modes; since PLUG-87 the estimate is in closed form, a pass over
-  the taps like the bound. Matching figures come from the worker and are
-  found again when a list in a slot chooses another entry for a new rate.
+  project opens finds them ready. There is no later preparation that a
+  switch could overtake: a slot is either prepared when the load is
+  accepted or not offered to the host at all.
+- **Which banks qualify follows from their sizes alone.** Host switching
+  is on for a bank of two or more slots whose prepared memory, computed
+  from each slot's length, paths and channels and the Latency by the same
+  closed form as the [memory table](#memory-and-the-saved-state-limit),
+  is within a budget, and whose taps (every path of every slot) are within
+  the largest workload the [load-timing limits](../../develop/load-timing.md)
+  cover (100 ms for filters up to 10 s, 250 ms for 30 s), so the load stays
+  within them. Both are fixed constants, so a bank qualifies or not the
+  same way on every machine and at every moment, never because of how busy
+  the machine is or how long a load took. The budget starts at 256 MiB;
+  step 3 measures preparation and memory for banks at the limits and fixes
+  both constants before host switching ships. A bank of room corrections
+  fits easily (a 65,536-tap correction prepares in about a millisecond and
+  takes a few MiB); two 30 s true-stereo reverbs (76 MiB each prepared) do
+  not.
+- **A bank that does not qualify** says so in the bank bar and the Status,
+  with the sizes ("Host switching is off: this bank's prepared filters
+  would need 340 MiB, and at most 256 MiB is prepared for host
+  switching"). The window still switches it, and the bank bar says that
+  each switch prepares the filter first, so it takes a moment.
+- Each prepared slot's Gain-mode figures (Estimated, Clip-safe) and its
+  loudness for level matching are found in the same load, so neither a
+  switch nor ticking **Match levels** ever waits for a figure; the
+  qualifying sizes count that work. Since PLUG-87 the estimate is in
+  closed form, a pass over the taps like the bound.
 - A Latency or sample-rate change rebuilds the processor, preparing every
-  slot again, and a list in a slot chooses its entry for the new rate. A
-  slot with no entry for the host's format is unavailable (its parameter
-  value keeps the playing slot, and the Status says why); the others stay
-  switchable.
+  slot again with its figures, and a list in a slot chooses its entry for
+  the new rate. A slot with no entry for the host's format is unavailable;
+  the others stay switchable.
 
 **Where a host switch lands.**
 
@@ -195,7 +223,11 @@ inside the load** that restores or builds it:
 A switch asked for during another switch's warm-up and crossfade (one
 Latency block and 5.33 ms) waits for that crossfade to end, the newest
 request winning, since `HostProcessor` adopts a new filter only when no
-crossfade is running. That is the same in every render.
+crossfade is running. That wait is counted in samples, so it is the same in
+every render. Step 3's tests switch rapidly (every block, and faster than
+the crossfade), with filters of long delay, and render the same automation
+in real time and offline at several callback sizes, comparing the outputs
+sample for sample.
 
 ### Which slot plays: one record
 
@@ -207,59 +239,90 @@ what is heard:
   (`beginEdit`, `performEdit` and `endEdit` on VST3; a parameter set with
   gesture events on the Audio Unit), as the window's other settings do
   (PLUG-93's `SettingEdits`).
-- The processor acts on a parameter change by the fastest path it has: the
-  prepared engine when host switching is on, otherwise a request to the
-  control side to re-prepare that slot (the new request kind above), so a
-  host switch of a bank too large to prepare still plays, late and logged
-  as late.
-- Each format saves the parameter as it saves the others (VST3's component
-  state, the Audio Unit's class info, LV2 hosts' port values), and the
-  state saves the slots, not which plays. On restore the parameter decides.
-- The Before slot is a window-only override that leaves the parameter on
-  its slot: the parameter says what the project will hold, which is Now.
+- The processor switches on a parameter change only to a prepared slot.
+  With host switching off, a window switch is a load by the control side
+  (the new request kind above), which sets the parameter once the load is
+  accepted, so the processor finds the parameter already naming what plays.
+- **A selection that cannot be honoured** (an empty slot, a slot with no
+  entry for the host's format, any slot while host switching is off) leaves
+  the accepted filter playing, and the Status and log say why ("Filter Slot
+  chose E, which is empty; A plays"). It is refused the same way in every
+  render, so a bounce matches playback.
+- **Recall.** Each format saves the parameter as it saves the others
+  (VST3's component state, the Audio Unit's class info, LV2 hosts' port
+  values), and the state also records the slot that plays. On restore the
+  parameter decides when it names an available slot; otherwise the recorded
+  slot plays, as it did when the project was saved.
+- During a Before and Now comparison the window chooses between the two
+  versions without moving the parameter, which stays on the slot whose
+  file was reloaded; the state saves whichever version is selected
+  ([saving](#saving)).
 
 The host controls:
 
-- **A Filter slot parameter** (VST3 and the Audio Unit), discrete, eight
+- **A Filter Slot parameter** (VST3 and the Audio Unit), discrete, eight
   values A to H whatever the bank holds (so its information never
-  changes), its value strings the slots' names, "(empty)" for an empty
-  one; automation that chooses an empty slot keeps the playing one and the
-  Status says why.
-- **VST3 program changes** (VST3-2): a program list of eight entries over
-  the slots (`IUnitInfo`, with that parameter flagged `kIsProgramChange`),
-  so a host maps MIDI program changes to it and lists the slots as
-  programs. The present VST3-2 entry, a program list over a configuration
-  list's entries, becomes this, since lists choose by format.
-- **An LV2 control port** with eight enumerated values, appended after the
-  present ports in `plugins/lv2/plugin.hpp` and `generate_ttl.py`.
+  changes), default A, its value strings the letter and the slot's name
+  ("C · Quiet listening"), "C · (empty)" for an empty one.
+- **VST3 program changes** (VST3-2): a program list named **Filter Bank**
+  of eight entries over the slots (`IUnitInfo`, with that parameter flagged
+  `kIsProgramChange`), so a host maps MIDI program changes to it and lists
+  the slots as programs. This replaces the present VST3-2 entry, a program
+  list over a configuration list's entries, since lists choose by format.
+- **An LV2 control port**, symbol `filter_slot`, with eight enumerated
+  values (0 to 7, labelled A to H), default 0, appended after the present
+  ports in `plugins/lv2/plugin.hpp` and `generate_ttl.py`.
 - **Audio Unit effects** receive no MIDI, so program changes reach the slot
   parameter through the host's own MIDI assignment (Logic's Learn, for
   example).
 
-The VST3 and Audio Unit parameters are permanent identities
-(`plugins/identities.json`), as the LV2 port's symbol and index are, so
-they need jrp's decision.
+**Identities reserved.** jrp approved the names; these numbers, checked
+against `plugins/identities.json` and the open pull requests on
+12 December 2026, are reserved for them, and step 3 adds them to the
+registry and [plug-in identities](../../develop/plugin-identities.md):
+
+| Format | Identity | Value |
+| --- | --- | --- |
+| VST3 | Filter Slot parameter ID | `1005` (after Latency's `1004`; IDs 1 and 2 stay free for VST3-6) |
+| VST3 | Filter Bank program list ID (`IUnitInfo`, on the root unit) | `1` |
+| Audio Unit | Filter Slot parameter ID (global scope) | `1005`, as on VST3 |
+| LV2 | Port symbol and index | `filter_slot`, the port after `overs` (`overs_port(inputs, outputs) + 1`) |
+| Saved state | Version | CNVS `7` (versions 1 to 6 exist) |
 
 ### Auto-Reload keeps the version before
 
 When Auto-Reload loads a changed file for the playing slot and the load is
-accepted, the version before is kept as a temporary **Before** slot beside
-it, and the revised version plays as a reload plays today. The window shows
-the pair as **Before** and **Now** with the files' times ("Before, 19:42";
-"Now, 19:47") and offers **Keep Now** and **Keep Before**; the user can
-switch them, match them and go blind like any slots. Further reloads
-replace Now and leave Before, so the comparison stays against the version
-the user started from, until they keep one.
+accepted, the version before is kept automatically beside it, and the
+revised version plays as a reload plays today. The window shows the pair
+with the files' times, **A · Before (19:42)** and **B · Now (19:47)**, and
+offers **Keep A** and **Keep B**; the user can switch them, match them and
+go blind like any slots.
 
-The Before slot is not one of A to H: host switching ignores it, it is never
-saved (a project saved meanwhile holds Now, which the parameter names), and it ends
+- **Until the user compares**, further reloads replace Now and leave
+  Before, so the comparison stays against the version the user started
+  from.
+- **Once the user compares** (switches to Before, or ticks **Match levels**
+  or **Blind**), Auto-Reload pauses, so what they are comparing does not
+  change under them. A change to the file meanwhile is noted, not loaded
+  ("Paused while you compare: Living room.cfg changed at 19:51"), and
+  Auto-Reload resumes when they keep one.
+- **Keeping never writes or reloads the file.** Keep B ends the comparison
+  with Now playing; Keep A ends it with Before playing in place of Now. In
+  both cases Auto-Reload takes the file as it now stands as seen, so only a
+  later change reloads it: keeping Before does not bring Now straight back.
+  Convolver never writes a filter file.
+- **In a bank of two or more slots**, where A and B already name slots, the
+  pair takes the slot's letter instead: **C · Before (19:42)** and
+  **C · Now (19:47)**, with **Keep Before** and **Keep Now**.
+
+The version before is not one of the slots A to H: host switching ignores
+it, and it is not saved as a version of its own (a project saved during the
+comparison holds whichever version is selected, [saving](#saving)). It ends
 when the user keeps one, chooses another file, or a host restores a
 different filter. A restore of the filter that already plays (PLUG-38's
 `keep()`, such as an undo of an unrelated change) leaves it. Closing the
 window leaves it too: hosts close plug-in windows casually, and Auto-Reload
-stops with the window, so nothing replaces Now meanwhile. With a bank of one
-slot this is exactly jrp's A and B: Before is A, the previous filter; Now is
-B, the newly generated one.
+stops with the window, so nothing replaces Now meanwhile.
 
 Today Auto-Reload and Choose File… load through the same entry point (the
 window's `loadFile:`, the Audio Unit's `load_property` with a path, VST3's
@@ -281,8 +344,8 @@ at once and is [deferred](#deferred).
 
 `HostInstance` (PLUG-90), which holds each instance's `HostFilter` in every
 format, gains a `HostBank` beside it: the slots as shared snapshots with
-their names and files, which plays, the Before slot, the matching figures
-and the blind round. The window sends its bank commands (switch, add,
+their names and files, which plays, the version before, the matching
+figures and the blind round. The window sends its bank commands (switch, add,
 replace, rename, remove, keep, match, blind, reveal) through a new Audio
 Unit property (set only) and a matching `Controller` call on VST3 that the
 bridge passes to the processor's control side, as `load_file()` does; the
@@ -291,44 +354,81 @@ the status does.
 
 ### Saving
 
-A bank of two or more slots, or any instance whose Outputs panel is not
-neutral, is saved in a new state version holding the slots, **Match
-levels** and the output settings below, so the format changes once for
-both features. Which slot plays is the host's parameter
-([one record](#which-slot-plays-one-record)). PLUG-12's rule that what is
-accepted can always be saved holds: slot names are at most 64 bytes of
-UTF-8, and they and the fixed-size output settings fit in the room the
-state already keeps beside the settings (`host_settings_room_bytes`,
-4096 bytes, of which the preset name uses at most 200), so a rename or an
-output change never makes a project unsaveable. Every slot's samples count against
-the 64 MiB limit together; adding a slot that would pass it is refused,
-naming the sizes ("Adding Cinema.cfg would make the bank 71 MiB; a project
-holds at most 64 MiB"). The project is marked changed whenever the bank
-or the output settings change, or the window switches slots (VST3's
-`setDirty`; the Audio Unit's present preset, as a chosen file marks a
-GarageBand project changed); a switch by automation does not, as no
-automated parameter does.
+jrp's rule: **a project reopens sounding exactly as it did when saved.**
+
+- **CNVS version 7** holds the bank and the output settings together, so
+  the format changes once for both features. It is written only when they
+  are used (a bank of two or more slots, **Match levels** ticked, or an
+  output setting away from neutral); otherwise Convolver goes on writing
+  the version it writes today, so a project that uses neither opens in an
+  earlier release as before.
+- **Every slot is saved whole**, its samples included, as a single filter
+  is today, so a project never depends on the files still being there.
+- **What is heard is what is saved**: the slot that plays (beside the
+  host's parameter, [recall](#which-slot-plays-one-record)), during a
+  Before and Now comparison whichever version is selected (saved as that
+  slot's filter), **Match levels** with each slot's figure, and the output
+  settings, Mute included. The comparison itself is not saved: the version
+  not selected, the blind round and its labels, and a Solo, which is a
+  temporary audition. A project saved while an output is soloed reopens
+  with every unmuted output playing, the one exception, which the Solo
+  control's tooltip states.
+- **The whole state is measured before a change is accepted.** Adding,
+  replacing or reloading a slot, and any change to names or output
+  settings, is accepted only once the complete encoded state, every slot
+  together, is known to fit the 64 MiB limit, so what is accepted can
+  always be saved (PLUG-12's rule). A change that would pass it is refused,
+  naming the sizes ("Adding Cinema.cfg would make the bank 71 MiB; a
+  project holds at most 64 MiB"), and what plays is unchanged. Slot names
+  are at most 64 bytes of UTF-8; they and the fixed-size output settings
+  fit in the room the state already keeps beside the settings
+  (`host_settings_room_bytes`, 4096 bytes, of which the preset name uses at
+  most 200), so a rename or an output change never makes a project
+  unsaveable.
+- **The project is marked changed** whenever the bank or the output
+  settings change, or the window switches slots or versions (VST3's
+  `setDirty`; the Audio Unit's present preset, as a chosen file marks a
+  GarageBand project changed); a switch by automation does not, as no
+  automated parameter does.
 
 ## Level matching and blind mode
 
 **Measure.** jrp chose K-weighted loudness of pink noise for
 [EDGE-14](2026-11-06-edges-over-other-convolvers.md#automatic-gain)
-(7 November 2026); unlike energy it is the same at every rate. Proposed
-here for more than one channel: uncorrelated pink noise on every input,
-the K-weighted power summed over all outputs with equal weight (BS.1770
+(7 November 2026); unlike energy it is the same at every rate. For more
+than one channel (jrp approved this on 12 December 2026): uncorrelated
+pink noise on every input, the K-weighted power summed over all outputs
+with equal weight (BS.1770
 weights surround channels by 1.41, but Convolver does not know which
 outputs are surrounds), computed from the magnitude response between 20 Hz
 and 20 kHz by the analysis library below. EDGE-14's Match loudness checkbox
 can then use the same function.
 
-**What it does.** With **Match levels** ticked, every slot plays at slot
-A's loudness (for Before and Now, Now plays at Before's): a slot's gain is
-offset by `(L_A + g_A) − (L_s + g_s)` dB, where `L` is a slot's loudness
-and `g` the gain its Gain mode plays (in Manual mode both are the Gain
-setting, which cancels). The bank shows each slot's offset ("C −2.3 dB to
-match A"). It matches the filtered signal; with Mix below 100% the dry
-share is the same for every slot, so the outputs differ by less than the
-offset, and the tooltip says so.
+**What it does.** Off by default. With **Match levels** ticked, every
+slot being compared (every filled slot of the bank, or Before and Now) is
+turned down to the **quietest** one's effective level, and none is ever
+turned up, so matching cannot raise a peak. A slot's effective level is
+`L_s + g_s`, where `L` is its loudness and `g` the gain its Gain mode plays
+(in Manual mode the Gain setting, the same for every slot); its offset is
+the quietest effective level minus its own, zero or less. For example,
+with effective levels A 0.0, B −1.6 and C +2.4 dB, A plays 1.6 dB down, B
+unchanged and C 4.0 dB down.
+
+- **The adjustment is shown**: each slot's offset in the bank bar ("A
+  −1.6 dB, B 0.0 dB, C −4.0 dB"), and the playing slot's in the Status
+  and in Technical details. A slot reopened with an offset from a saved
+  comparison shows it beside Choose Filter, with **Clear Matching**.
+- **Clip-safe stays safe**: an offset only attenuates, so a slot playing
+  in Clip-safe mode keeps its guarantee, and the theoretical peak shown
+  includes the offset.
+- **A silent filter** (every path zero, or a loudness more than
+  100 dB below full-scale pink noise, so it has no level to match) is left
+  out of the matching and plays at its own gain, marked "silent: not
+  matched", rather than pulling every other slot down to silence.
+- **Only the filtered signal is matched.** With Mix below 100% the dry
+  share is the same for every slot, so the outputs differ by less than the
+  offset; the checkbox's label says "Match filtered levels" and its tooltip
+  explains the Mix case.
 
 **Where it is applied.** A fixed gain per filter, carried in its
 `HostPlayback` beside the Gain-mode figures (`FilterGains`). Two things
@@ -342,77 +442,106 @@ which neither allocates nor blocks. While no offset is set the gain is
 multiplied by exactly 1, so the output is bit-identical to today's, which
 the oracle tests and a render comparison check.
 
-**When it is computed.** When a slot is added or reloaded with **Match
-levels** ticked, and for every slot when it is ticked, on the worker; a
-slot is not offered for switching until its figure is known, so it is never
-heard unmatched. Everyday loads are unchanged.
+**When it is computed.** In the load that adds, replaces or reloads a
+slot of a bank of two or more, or keeps a version before, with the slot's
+other figures, so ticking **Match levels** applies at once and a slot is
+never heard unmatched. A single filter's everyday load is unchanged.
 
-**Blind.** **Blind** relabels the slots **1** to **n** (or the pair **1**
-and **2**) in a random order, hides names, times and every fact that would
-tell them apart in the window (the heading reads "Blind comparison"), sets
-the Status to "Blind comparison: 1 plays", forces **Match levels** on (a
-level difference is the easiest tell), hides the display for the round
-(**Hide display**, ticked by default, since curves can give the answer
-away) and offers **Reveal**. During a round the slot parameter's value
-strings and the VST3 program names read "Blind 1" to "Blind n" too
-(VST3's `restartComponent(kParamValuesChanged)` and
-`notifyProgramListChange`; the Audio Unit's parameter-value-strings
-property change), since a host shows them. It is a listening aid, not a
-guarantee: the log keeps recording the truth for diagnostics, and a host
-may show facts it learns, such as a changed tail length.
+**Blind.** Starting a blind round first offers level matching if it is
+off ("Match levels for the blind comparison? A level difference is the
+easiest tell", **Match** as the default button, **Don't Match**). Then
+**Blind** relabels the slots **1** to **n** (or the pair **1** and **2**)
+in a random order, hides names, times, offsets and every other fact that
+would tell them apart in the window (the heading reads "Blind
+comparison"), sets the Status to "Blind comparison: 1 plays", hides the
+display for the round (**Hide display**, ticked by default, since curves
+can give the answer away) and offers an obvious **Reveal** button. During a
+round the slot parameter's value strings and the VST3 program names read
+"Blind 1" to "Blind n" too (VST3's `restartComponent(kParamValuesChanged)`
+and `notifyProgramListChange`; the Audio Unit's parameter-value-strings
+property change), since a host shows them. **Reveal** shows which number
+was which, and ending the round restores the settings it changed (**Match
+levels** and the display) to what they were before it. It is a listening
+aid, not a guarantee: the log keeps recording the truth for diagnostics,
+and a host may show facts it learns, such as a changed tail length. ABX
+with a score is [deferred](#deferred).
 
 ## The outputs panel
 
-The window's **Output** section (PLUG-10's meters) becomes a table, one row
-per output, so the user can isolate a driver, measure it, align it and
-listen again without editing the `.cfg`:
+The window's **Output** section (PLUG-10's meters) becomes a compact table,
+one row per output, so the user can isolate a driver, measure it, align it
+and listen again without editing the `.cfg`. The settings belong to the
+instance, not to a slot: speaker alignment applies to every treatment.
 
 | Output | Now | Peak | Trim | Delay | Polarity | Mute | Solo |
 | --- | ---: | ---: | ---: | ---: | :---: | :---: | :---: |
-| Out 1 (Left bass) | −12.3 dBFS | −3.5 dBFS | 0.0 dB | 0.00 ms | + | ☐ | ☐ |
-| Out 3 (Left treble) | −28.7 dBFS | −20.1 dBFS | −2.0 dB | 0.45 ms | − | ☐ | ☐ |
+| Out 1 (Left bass) | −12.3 dBFS | −3.5 dBFS | 0.0 dB | 0.00 ms | Normal | ☐ | ☐ |
+| Out 3 (Left treble) | −28.7 dBFS | −20.1 dBFS | −2.0 dB | 0.45 ms (22 smp) | Inverted | ☐ | ☐ |
 
 (Figures illustrative.) Output names come from the filter's speaker names
 where it gives them.
 
+- **Compact.** Trim, Delay and Polarity are plain text in the table; the
+  selected row's are edited in one line of controls under it (Trim, Delay
+  in ms and in samples, Polarity), so eight outputs show 16 check boxes and
+  one editing line, not forty editable fields. Mute and Solo are check
+  boxes in each row, as they are toggled often.
+- **Ranges** (jrp, 12 December 2026): Trim −24 to +12 dB in 0.1 dB steps;
+  Delay 0 to 50 ms (17 m of sound travel) in whole samples, entered in ms or
+  in samples, its stepper moving one sample, as `.cfg` delays are whole
+  samples (EDGE-9's fractional delays come later); Polarity Normal or
+  Inverted. Delays are kept in milliseconds and rounded to whole samples at
+  each rate, so a rate change keeps the time. The delay line is allocated
+  for 50 ms at the host's rate when the processor is built.
+- **Mute and Solo.** Mute is saved with the project. Solo is a temporary
+  audition, not saved: soloing outputs plays only them, and **Mute takes
+  precedence over Solo**, so a muted output stays silent when soloed. While
+  any output is soloed a **Clear Solo** button shows above the table.
+- **Resets.** **Reset Peaks** resets the meters, as today; **Reset
+  Alignment** returns every Trim, Delay and Polarity to neutral and
+  unmutes every output, after a confirmation that names what will change.
 - **Where it acts.** A new output stage in `HostProcessor`, after the
   filter, the Mix and Bypass, before the meters, so the meters show what
-  leaves. Bypass passes through the stage too, so the speakers' alignment
-  holds when comparing corrected and uncorrected sound, and Mix at 0% and
-  Bypass sound the same, as today.
-  For each output: gain (trim, times −1 for inverted polarity, times 0 when
-  muted or not soloed), then a whole-sample delay. The stage belongs to the
-  instance, not to a slot: speaker alignment applies to every treatment.
+  leaves. For each output: gain (trim, times −1 for inverted polarity,
+  times 0 when muted or not soloed), then a whole-sample delay.
+- **Alignment stays on during Bypass**, so the speakers stay aligned when
+  comparing corrected and uncorrected sound, and Mix at 0% and Bypass sound
+  the same, as today. It is clearly indicated: while bypassed and any
+  output setting is away from neutral, the Outputs heading reads "Outputs
+  (alignment still applies while bypassed)", and the Status says so too.
 - **Safe by construction.** It only scales, inverts and delays each output
   of what the processor made: it never routes, so solo never sends
   unfiltered audio to a driver, and a crossover's filtering stays
   throughout. What Bypass and a failure play is unchanged before the stage
   (silence where there is no dry signal), so a crossover stays silent.
+- **One layout's calibration never reaches another.** The settings record
+  the layout they were made for: the output count and the filter's speaker
+  names. When the playing filter's layout differs (another slot, a reload,
+  a list entry for another format), the settings are held but not applied:
+  the outputs play as the filter makes them, and the Outputs heading and
+  the Status say why ("Output settings were made for 6 outputs (Left bass,
+  …); this filter has 2, so they are not applied"), with **Apply Anyway**
+  for a user who renamed speakers on purpose and **Reset Alignment**.
+- **Peaks include the trim.** The theoretical peak in Technical details and
+  the Clip-safe gain use each output's bound times its trim, so a positive
+  trim lowers the Clip-safe gain and Clip-safe stays safe. A trim change
+  changes the Clip-safe figure, which ramps like a Gain change.
 - **No clicks.** Gain, mute, solo and polarity ramp over the 1.33 ms gain
   ramp (PLUG-17); polarity ramps through zero. A delay change crossfades
   between the old and new read positions over 5.33 ms. All are audio-thread
   changes of preallocated state.
-- **Ranges** (a decision): Trim −24 to +12 dB in 0.1 dB steps; Delay 0 to
-  50 ms (17 m of sound travel), shown in ms and in samples at the host's
-  rate, whole samples only, as `.cfg` delays are (EDGE-9's fractional delays
-  come later). Delays are kept in milliseconds and rounded to whole samples
-  at each rate, so a rate change keeps the time. The delay line is
-  allocated for 50 ms at the host's rate when the processor is built.
 - **Latency.** Output delays shift outputs against each other and add no
   reported latency, as `.cfg` output delays do today; the Tail grows by the
   longest delay.
-- **Bit-identical at neutral.** With every row at 0 dB, 0 ms, +, unmuted
-  and no solo, the stage is skipped and the output is bit-identical to
-  today's, which the oracle tests check.
-- **Saved** in the new state version with the bank, at the instance's
-  neutral values otherwise. **Host parameters** for them (up to eight
-  outputs times five controls) would be permanent identities; offering
-  them, and in which formats, is a decision. Until then LV2 users, who have
-  no window, cannot reach the panel. On VST3 the window's changes reach the
-  processor's control side through the bridge, as `load_file()` does, and
-  travel in the component state, so a processor the host never pairs with
-  a controller plays what its state holds.
-- **Reset All** puts every row back to neutral in one action.
+- **Bit-identical at neutral.** With every row at 0 dB, 0 ms, Normal,
+  unmuted and no solo, the stage is skipped and the output is bit-identical
+  to today's, which the oracle tests check.
+- **Saved** in CNVS 7 with the bank ([saving](#saving)). **Host
+  automation** of the output settings is deferred (jrp, 12 December 2026),
+  so LV2 users, who have no window, cannot reach the panel yet. On VST3 the
+  window's changes reach the processor's control side through the bridge,
+  as `load_file()` does, and travel in the component state, so a processor
+  the host never pairs with a controller plays what its state holds.
 
 ## The filter display
 
@@ -426,9 +555,18 @@ what a listener hears from that input at that output; a single path would
 hide a crossover leg's summing. A picker chooses the input; every output
 that input reaches is drawn, up to eight curves, told apart by line style
 and a label at each curve's end as well as colour. The display shows the
-playing slot's filter as designed: not the Gain, Gain mode, Mix or the
-Outputs panel, which its tooltip says. During a comparison it overlays the
-other slot ([the overlay](#the-overlay)).
+playing slot's filter as designed, with its routing gains and delays, and a
+caption under the plot says what it leaves out: "The filter as designed,
+with its routing gains and delays; not including Gain, level matching, Mix
+or the output settings." During a comparison it overlays the other slot
+([the overlay](#the-overlay)).
+
+**Contributing paths stay identifiable.** Where a pair is the sum of more
+than one path (a `.cfg` that routes two IR channels to one output, a
+crossover leg), **Show Paths** draws each path's curve thinly under the
+pair's, labelled with its file, channel, gain and delay, and the Routing
+view and the JSON list every path. A single file has one path per pair,
+so the option is hidden.
 
 The **first arrival** of a pair is its first sample whose magnitude reaches
 20 dB below the pair's peak, the onset ISO 3382-1 uses.
@@ -451,8 +589,11 @@ above the floor, T20 (labelled as such) for 35 to 45 dB, and otherwise
 "Reverberation time not measurable (the decay reaches only 28 dB above the
 noise)".
 
-**Which view opens first.** The view last chosen in this plug-in session;
-the first time, **Frequency** for a filter whose decay ends within 0.5 s (a
+**Which view opens first.** The user's preference is remembered across
+sessions and hosts, beside the Recent Filters list in the Convolver log's
+folder and never in a project: whether the display is open, the view, the
+smoothing and **Show difference**. Until the user chooses a view,
+**Frequency** opens for a filter whose decay ends within 0.5 s (a
 correction, a crossover, a cabinet) and **Decay** for a longer one.
 
 ### The overlay
@@ -463,7 +604,7 @@ playing one solid, both labelled. **Frequency** adds the difference in a
 strip under the plot, ±6 dB unless it needs more (**Show difference**, on
 by default); **Impulse** and **Decay** overlay both; **Routing** marks the
 cells whose file, gain or delay differ. The summary becomes a comparison:
-"Now vs Before: +1.8 dB at 63 Hz, within ±0.3 dB above 200 Hz; first
+"B · Now vs A · Before: +1.8 dB at 63 Hz, within ±0.3 dB above 200 Hz; first
 arrival 0.21 ms later; T30 at 1 kHz 1.92 s → 2.05 s."
 
 ### Computing the analysis
@@ -477,6 +618,11 @@ the installed library until someone asks for it there, after API-1.
 ```cpp
 // portable/response.hpp (sketch)
 struct ResponseOptions { std::size_t max_pairs = 64; };
+struct PathResponse {                           // One route that feeds a pair.
+    std::string file; std::size_t channel;      // Where its samples came from.
+    double gain, delay_s;                       // As routed, sign included.
+    std::vector<float> magnitude_db;            // Per grid cell.
+};
 struct PairResponse {
     std::size_t input, output;                  // 0-based.
     std::vector<float> magnitude_db, phase_deg, group_delay_ms; // Per grid cell.
@@ -484,6 +630,7 @@ struct PairResponse {
     std::array<std::vector<float>, 8> decay_db; // Broadband, then 125 Hz to 8 kHz.
     double first_arrival_s, peak_s;
     std::array<std::optional<double>, 8> t30_s, t20_s, edt_s;
+    std::vector<PathResponse> paths;            // When more than one path makes the pair.
 };
 struct FilterResponse {
     int sample_rate;
@@ -522,7 +669,8 @@ std::vector<std::string> response_summaries(const FilterResponse&); // Per view 
   counted, in the window and the JSON.
 - **Cost.** One pair of a 30 s filter at 48 kHz is two transforms of 2^21
   points, a few tens of milliseconds, with one pair's buffers (about
-  32 MiB) at a time. The first step measures it for PERF-3's workloads.
+  32 MiB) at a time; a pair of several paths adds one transform a path.
+  The first step measures it for PERF-3's workloads.
 - **Cancellation** between pairs and transforms, so a closed window or a
   replaced filter stops it promptly.
 
@@ -540,8 +688,9 @@ within 10^−9 s; T30 of a synthetic exponential decay of RT60 2.0 s within
 0.01 dB of the oracle's integral.
 
 **On the command line**, `--response` adds a `response` object to each
-configuration `--inspect --json` inspects in detail, and the summaries to
-the text report. It is opt-in because plain inspection promises no FFT work
+configuration `--inspect --json` inspects in detail (each pair's impulse,
+magnitude, phase, group delay, decay curves and decay times, its paths, and
+the routing), and the summaries to the text report. It is opt-in because plain inspection promises no FFT work
 and a quick answer (`include/convolver/inspection.hpp`); added keys keep
 the report at schema 1, as [the JSON rules](../../use/command-line-checks.md)
 allow.
@@ -585,18 +734,19 @@ flowchart LR
    its users have `--inspect --response`.
 6. **Meanwhile** the plot and the summary say "Analysing room.cfg…".
 
-## Processing load
+## Processing time
 
 BruteFIR reports a real-time index; Convolver's measurements of callback
-time stay in developer pages. Under **Technical details** a **Processing**
-line gives, since the last Reset Peaks:
+time stay in developer pages. Under **Technical details** a **Processing
+time** line gives these figures, since the last Reset Peaks, as plain
+numbers with no gauge, bar or coloured indicator (jrp, 12 December 2026):
 
 | Fact | Example |
 | --- | --- |
-| Host block and time allowed | 128 frames, 2.67 ms |
-| Convolver's time per block, average and longest | 0.08 ms, 0.42 ms |
-| Longest as a share of the time allowed | 16% |
-| Blocks that took longer than the time allowed | 0 |
+| Callback budget: the host's block and the time it allows | 128 frames, 2.67 ms |
+| Convolver's time per callback, average and maximum | 0.08 ms, 0.42 ms |
+| Maximum as a share of the budget | 16% |
+| Overruns: callbacks that took longer than the budget | 0 |
 
 - **Measured per host callback** in each adapter (VST3's `process()`, the
   Audio Unit's render, LV2's `run()`), which also knows the block and the
@@ -617,45 +767,57 @@ line gives, since the last Reset Peaks:
 
 ## The window
 
-The window keeps the single 560-point column and content height of
-PLUG-73's shared layout (`view::layout` in `portable/window_model.hpp`).
-Top to bottom, the new parts are:
+The window keeps the single 560-point column of PLUG-73's shared layout
+(`view::layout` in `portable/window_model.hpp`) and must stay usable on a
+laptop screen. Top to bottom:
 
-1. **The bank bar**, under Choose Filter, only when the bank has two slots
-   or a Before slot: the slots as a row of native radio-style segments
-   (letters, with the playing slot's name beside the row), **Match levels**,
-   **Blind**, and during a Before and Now comparison **Keep Now** and
-   **Keep Before**.
-2. **Filter display**, a disclosure section, open by default while a filter
-   is loaded, adding about 280 points.
-3. The message and the settings, as today.
-4. **Outputs**, the Output section grown into the table above, with
-   **Reset Peaks** and **Reset All**.
-5. **Technical details**, as today, with the Processing line.
+1. The heading, the facts line and **Choose Filter**, as today.
+2. **The refusal note and message**, immediately beneath Choose Filter, as
+   today, so a refusal is always next to the control that caused it.
+3. **The bank bar**, only when the bank has two slots or a version before:
+   the slots as a row of native radio-style segments (letters, with the
+   playing slot's name beside the row), **Switch** for a bank of two,
+   **Match levels** with the offsets, **Blind**, and during a Before and
+   Now comparison **Keep A** and **Keep B**. It also says when host
+   switching is off and why.
+4. **Filter display**, a disclosure section of about 280 points. It opens
+   by default when the host's window and the screen's visible height can
+   hold the whole window with it open, and otherwise starts collapsed; once
+   the user opens or closes it, their choice is remembered
+   ([which view opens first](#what-it-shows)).
+5. The settings, as today.
+6. **Outputs**, the Output section grown into the table above, with
+   **Reset Peaks**, **Reset Alignment** and, while any output is soloed,
+   **Clear Solo**.
+7. **Technical details**, as today, with the Processing time line.
 
 ```text
   Living room 48k.cfg                                       ● Active
   Sample rate 48000 Hz   Channels 2 in → 6 out   Length 0.34 s
   [Choose Filter ▾]  Reloads when Living room 48k.cfg changes.
+  (refusal note and message, only when there is something to say)
 
   Filter:  [ A | B | C | D ]  B  Revised correction
-           [x] Match levels (B −1.6 dB)   [ ] Blind
+           [x] Match filtered levels (A −1.6, B 0.0, C −4.0 dB)   [ ] Blind
 
   ▾ Filter display
     [Impulse | Frequency | Phase | Decay | Routing]      Input [In 1 ▾]
     (plot, 520 × 200, then the summary, the cursor line, Copy Data)
 
-  [the message, Gain, Gain mode, Mix, Latency]
+  [Gain, Gain mode, Mix, Latency]
 
-  ▾ Outputs                                    [Reset Peaks] [Reset All]
-    Output          Now      Peak    Trim     Delay    Pol  Mute Solo
-    Out 1 Left bass −12.3    −3.5    [ 0.0]   [0.00]   [+]  [ ]  [ ]
+  ▾ Outputs                              [Reset Peaks] [Reset Alignment]
+    Output            Now     Peak    Trim    Delay     Polarity  Mute Solo
+    Out 1 Left bass   −12.3   −3.5    0.0     0.00 ms   Normal    [ ]  [ ]
+    Out 3 Left treble −28.7  −20.1   −2.0     0.45 ms   Inverted  [ ]  [ ]
     …
+    Out 3:  Trim [ −2.0 ] dB   Delay [ 0.45 ] ms [ 22 ] samples   [Inverted ▾]
   ▸ Host and signal    ▸ Technical details
 ```
 
 A rendered mock-up of the display and the comparison bar, in Light and Dark
-mode with synthetic data, is attached to pull request #638.
+mode with synthetic data, is attached to pull request #638; jrp adopted it
+as the visual baseline on 12 December 2026.
 
 - **Controls are native** (`NSSegmentedControl`, `NSPopUpButton`,
   `NSButton`, `NSTextField` with a stepper; on Windows push-like radio
@@ -666,15 +828,19 @@ mode with synthetic data, is attached to pull request #638.
   ticks and labels come from shared C++ (`portable/window_model`, with the
   analysis library's text), and each system only draws, the
   [PLUG-34 split](2026-11-10-windows-linux-plugin-windows.md#what-comes-first).
-- **Disclosure states** are remembered for the plug-in library's session,
-  not saved in projects.
+- **Disclosure states** are remembered, never saved in projects: the
+  Filter display's across sessions with the user's other display
+  preferences, the others for the plug-in library's session as today.
 
 ## Visual style
 
 jrp asked on 12 December 2026 for an interface that is professional and
-functional, "not cyberpunk candy for kids". The model is a measurement
-instrument or a system settings panel: everything drawn carries data or is
-a control, and it matches the window around it and the host's own panels.
+functional, "not cyberpunk candy for kids", and later that day adopted the
+mock-up's visual language for the whole of Convolver's window, the
+existing controls included. The model is a measurement instrument or a
+system settings panel: everything drawn carries data or is a control, and
+it matches the window around it and the host's own panels. Light and Dark
+mode get equal care.
 
 - **Nothing decorative.** No skins, textures, gradients, glows, shadows,
   bevels, drawn knobs or LEDs, neon colours, logos, background images or
@@ -699,10 +865,17 @@ a control, and it matches the window around it and the host's own panels.
   decay times. The Outputs table's numbers are plain text, not bars.
 - **Typography and spacing.** The system font at the window's existing
   sizes, the same 20-point margins and 10-point gaps, controls aligned with
-  the form above them.
-- **The look is checked.** Each window step's pull request includes Light
-  and Dark screenshots at the default size, for jrp's review before it is
-  marked ready.
+  the form above them, tabular digits wherever numbers line up (meters,
+  tables, facts).
+- **Plain language.** Every control and figure has a plain explanation in
+  its label or tooltip; no gratuitous graphics or animation.
+- **Designed together, then checked.** The whole window, with all four
+  features and the present controls brought into the same language, is
+  designed first as one set of mock-ups (Light and Dark, at the default
+  size and at a laptop's height) for jrp's approval
+  ([step 0](#phased-delivery)). Each window step's pull request then
+  includes Light and Dark screenshots at the default size, for jrp's review
+  before it is marked ready.
 
 ## Accessibility
 
@@ -742,8 +915,8 @@ and the tests check accessible names and the summary text.
 | What | When | Memory |
 | --- | --- | --- |
 | A bank's slots | While the instance holds them | Each slot's samples as 32-bit floats, shared and never copied; together at most the 64 MiB the saved state holds |
-| The Before slot | During a comparison | The version before, likewise (22 MiB for a 30 s true-stereo filter at 48 kHz) |
-| Prepared slots, for host switching | While host switching is on | Each slot's prepared filter (76 MiB for a 30 s true-stereo reverb; a few MiB for a 65,536-tap correction), within the budget in [decision 6](#decisions-for-jrp) |
+| The version before | During a comparison | Its samples, likewise (22 MiB for a 30 s true-stereo filter at 48 kHz); only the selected version is saved, so it never counts twice against the limit |
+| Prepared slots, for host switching | While host switching is on | Each slot's prepared filter (76 MiB for a 30 s true-stereo reverb; a few MiB for a 65,536-tap correction), within the budget ([which banks qualify](#switching)) |
 | A switch from the window | For the switch | What any replacement uses today: 76 MiB playing and 165 MiB while being replaced for that reverb ([measurements](../../develop/fft-measurements.md#supported-workloads)) |
 | The display's results | While shown | About 30 KiB a pair; 2 MiB for an 8 × 8 matrix |
 | The analysis's buffers | While the worker runs | One pair's transforms: about 32 MiB for a 30 s filter at 48 kHz |
@@ -758,20 +931,20 @@ and covers the macOS and Windows windows unless it says otherwise.
 
 | Step | What | Audio path | Effort | Verified by |
 | --- | --- | --- | --- | --- |
-| 1. Banks in the window (EDGE-4) | Slots, the new state version (bank and neutral output settings), re-prepared switching through the new request kind, Before and Now on Auto-Reload, the bank bar, `convolver-preset` banks | None: a switch is an ordinary replacement | M | `native.journeys` (add, switch, refuse unsuited, Before kept and ended, same-filter restore), state round trips and the 64 MiB refusal, a render test of a switch (crossfade, no gap), `native.window_model` |
-| 2. Level matching and blind (EDGE-4, the EDGE-14 measure) | `convolver_analysis` with the double-precision transform and loudness; the per-filter gain | A fixed gain per filter, bit-identical while unset | S–M | Oracle tests with the worst error reported; loudness against the oracle; matched slots within 0.1 dB; blind hides names in the window and Status |
-| 3. Host switching (EDGE-4, VST3-2) | Prepared slots in `HostProcessor`, the Filter slot parameter as the one record of what plays, the VST3 program list, the LV2 port | Prepared engines chosen by index and reset on the audio thread | M–L | A switch lands at its format's precision (the sample on VST3) in renders at several block sizes, real-time and offline equal; a switch during a switch; `engine_tests.cpp`'s allocation check; `vst3.unload` and lifecycle tests; jrp's REAPER program-change check |
-| 4. Outputs panel (new item) | The output stage, its saved settings, the table in both windows | A per-output gain and delay, skipped at neutral | M | Exact gain, delay and polarity against the oracle; bit-identical at neutral; ramps without clicks (render test); solo never passes unfiltered audio |
-| 5. Analysis on the command line (EDGE-2) | `analyse_response()`, `response_summaries()`, `--inspect --response` | None | M | The direct-DFT oracle; the cost for PERF-3's workloads |
-| 6. The display on macOS (EDGE-2) | Disclosure, five views, cursor, Audio Graph, Copy Data, the overlay | None | M | `vst3.editor` and `au.editor`; `vst3.unload` with an analysis running; Light and Dark screenshots; jrp's check with VoiceOver |
+| 0. The window's design | Mock-ups of the whole window with the bank bar, the Outputs table, the display and Processing time, and the present controls in the same visual language; Light and Dark; default size and a laptop's height | None (no code) | S | jrp's approval of the mock-ups |
+| 1. Banks in the window (EDGE-4) | Slots with stable letters and names, CNVS 7 (bank and neutral output settings, written only when used), re-prepared switching through the new request kind, Before and Now on Auto-Reload with the pause and Keep, the bank bar, `convolver-preset` banks, the present controls restyled to step 0 | None: a switch is an ordinary replacement | M | `native.journeys` (add, remove keeping letters, switch, refuse unsuited, Before kept, paused and ended, Keep A not reloading, same-filter restore), state round trips (saving during a comparison reopens the selected version; earlier versions written while unused) and the 64 MiB refusal, a render test of a switch (crossfade, no gap), `native.window_model` |
+| 2. Level matching and blind (EDGE-4, the EDGE-14 measure) | `convolver_analysis` with the double-precision transform and loudness; the per-filter offset, attenuation only | A fixed gain per filter, bit-identical while unset | S–M | Oracle tests with the worst error reported; loudness against the oracle; matched slots within 0.1 dB of the quietest and never raised; silent slots left out; Clip-safe peaks still within full scale; blind hides names in the window and Status and restores the settings after |
+| 3. Host switching (EDGE-4, VST3-2) | Prepared slots in `HostProcessor` with their figures, the size rule's constants fixed by measurement, the Filter Slot parameter and its recall, the Filter Bank program list, the `filter_slot` port, the identities registered | Prepared engines chosen by index and reset on the audio thread | M–L | A switch lands at its format's precision (the sample on VST3) in renders at several callback sizes, real-time and offline sample-identical; rapid switching and a switch during a switch; filters of long delay; refused selections keep playing and recall correctly; `engine_tests.cpp`'s allocation check; `vst3.unload` and lifecycle tests; jrp's REAPER program-change check |
+| 4. Outputs panel (new item) | The output stage, its saved settings and layout check, peaks with trim, the compact table in both windows | A per-output gain and delay, skipped at neutral | M | Exact gain, delay and polarity against the oracle; bit-identical at neutral; ramps without clicks (render test); solo never passes unfiltered audio and mute wins over solo; settings withheld for another layout; Clip-safe with positive trim |
+| 5. Analysis on the command line (EDGE-2) | `analyse_response()`, `response_summaries()`, `--inspect --response` with paths and routing | None | M | The direct-DFT oracle; plain `--inspect` no slower; the cost for PERF-3's workloads |
+| 6. The display on macOS (EDGE-2) | Disclosure with the height rule, five views, paths, cursor, Audio Graph, Copy Data, the overlay, remembered preferences | None | M | `vst3.editor` and `au.editor`; `vst3.unload` with an analysis running; Light and Dark screenshots; jrp's check with VoiceOver |
 | 7. The display on Windows (EDGE-2) | The same from the shared model | None | M | The Windows editor tests; `vst3.unload` on Windows; a tester's Narrator or NVDA check |
-| 8. Processing load (new item) | The timing atomics and the Technical details line | Two clock reads a callback | S | Counts and resets in `native.host_report`; the line's wording |
+| 8. Processing time (new item) | The timing atomics and the Technical details line | Two clock reads a callback | S | Counts and resets in `native.host_report`; the line's wording |
 
-Steps 1 and 4 need jrp's decisions on the state version and ranges first,
-and step 3 on the parameter identities. The window steps wait for pull
-requests #633, #634 and #637, which change the same files. jrp's other ranked items stay
-separate designs: the filter's own delay and alignment (EDGE-13, EDGE-9),
-runtime control from other applications, and combining filters offline.
+The window steps wait for pull requests #633, #634 and #637, which change
+the same files. jrp's other ranked items stay separate designs: the
+filter's own delay and alignment (EDGE-13, EDGE-9), runtime control from
+other applications, and combining filters offline.
 
 ## Deferred
 
@@ -779,7 +952,7 @@ runtime control from other applications, and combining filters offline.
   reverb is already built when chosen. Its processor time grows with the
   number of slots.
 - **Hearing the difference** between two slots. Needs both running.
-- **ABX with a score**, and saving blind results.
+- **ABX with a score**, and saving blind results (jrp, 12 December 2026).
 - **Volume-dependent correction** chosen automatically by playback level
   (jrp's study): a plug-in cannot tell the listening level from its input.
   A bank of loudness-compensation filters switched by the user, or by host
@@ -788,7 +961,9 @@ runtime control from other applications, and combining filters offline.
   control interface for the command-line engine, a separate design.
 - **Fractional output delays** (EDGE-9), and the filter's own delay
   (EDGE-13).
-- **Saving the Before slot** in the project.
+- **Saving the comparison** (both versions) in the project: the project
+  holds the version selected.
+- **Host automation of the output settings** (jrp, 12 December 2026).
 - **LV2 and the Linux VST3 plug-in windows**: neither has one (the Linux
   window, VST3-13, is not built); LV2 gets banks through presets and its
   slot port, and `--inspect --response`.
@@ -800,8 +975,11 @@ runtime control from other applications, and combining filters offline.
 
 | Risk | Effect | Mitigation |
 | --- | --- | --- |
-| A bounce switches late | The same project renders differently from playback | Host switching only when every slot is prepared inside the load; engines reset on the audio thread in every mode; a render test compares real-time and offline output |
-| A bank too large to prepare in the load | Host switching is off for it; a host switch re-prepares and lands late | The Status says so with the sizes; the window still switches |
+| A bounce switches late | The same project renders differently from playback | Host switching only when every slot is prepared inside the load; never a late switch, a selection that cannot be honoured is refused the same way every time; engines reset on the audio thread in every mode; render tests compare real-time and offline output |
+| A bank too large to prepare in the load | Host switching is off for it | Decided by sizes alone, so the same on every machine; the bank bar and Status say so with the sizes; the window still switches |
+| Saving during a comparison | The project reopens with a different version | The version selected is saved, and a test reopens it |
+| Matching hides a level problem | A slot sounds quieter than it plays outside the comparison | The offsets are always shown; matching only attenuates; off by default |
+| Output settings on another layout | A delay or trim meant for a tweeter reaches another driver | Settings record their layout and are withheld when it differs |
 | A switch during a switch | The second switch waits for the first crossfade (one Latency block and 5.33 ms) | Stated; the same in every render; newest request wins |
 | Preparing every slot | Memory and load time grow with the bank, and a Latency or rate change prepares every slot again | Host switching only within the load-timing limits and a memory budget, refused clearly past them |
 | The 64 MiB limit with several reverbs | A bank of long reverbs does not fit | Refused with the sizes; EDGE-12 raises the limit later |
@@ -815,46 +993,80 @@ runtime control from other applications, and combining filters offline.
 | Blind mode leaks | A determined user can find out | Stated as a listening aid; the log keeps the truth |
 | Overlap with open pull requests | Conflicts in the window and TODO | Window steps start after #633, #634 and #637; TODO links follow #639 |
 
-## Decisions for jrp
+## jrp's decisions
 
-1. **Scope and order.** Banks (steps 1 to 3), then the Outputs panel
-   (step 4), then the display (steps 5 to 7), then processing load
-   (step 8), as your study ranks them? Recommended: yes, with the Outputs
-   panel and processing load as new TODO items.
-2. **Slots.** Eight slots, A to H (recommended; your example used six),
-   each holding a filter, `.cfg` or list, with banks and lists kept
-   separate?
-3. **The state.** One new state version for the bank and the output
-   settings together, with every slot inside the 64 MiB limit and the
-   Before slot not saved (recommended)?
-4. **Before and Now.** Kept automatically on every accepted Auto-Reload
-   (recommended), with Before staying the version the user started from
-   until they keep one, and carrying on when the window closes?
-5. **Host control identities.** A Filter slot parameter (VST3, Audio
-   Unit), a VST3 program list replacing VST3-2's list-entry design, and an
-   LV2 port: new permanent identities, and their names.
-6. **Prepared slots.** Host switching on automatically for any bank of two
-   or more slots whose every slot can be prepared inside the load, within
-   the load-timing limits as they stand and a memory budget per instance
-   (256 MiB proposed), and off with a Status line otherwise (recommended);
-   or prepare the rest after the load and accept that a switch right after
-   opening may land late?
-7. **Level matching.** Off by default (as for EDGE-14), every slot matched
-   to slot A, with the proposed multichannel measure (uncorrelated inputs,
-   outputs summed in power with equal weight)?
-8. **Blind.** Hides names in the window and Status but not the log, forces
-   matching, hides the display during a round?
-9. **The Outputs panel.** Per instance rather than per slot; after Bypass
-   as well as the filter, so alignment holds in every comparison
-   (recommended), or Bypass untouched by it; Trim −24 to +12 dB; Delay 0 to
-   50 ms in whole samples, kept in milliseconds; window-only at first, with
-   host parameters for it a later decision?
-10. **The display.** A disclosure under the bank bar, open by default; it
-    includes the `.cfg`'s route gains and delays but not Gain, Mix or the
-    Outputs panel; all five views in the first macOS step?
-11. **EDGE-2's acceptance.** TODO says `--inspect --json` "and the library"
-    report "each path's" response. Recommended: "**Done when**
-    `--inspect --response` reports each input-to-output pair's magnitude,
-    phase, group delay, decay and decay times, checked against a direct
-    double-precision computation, and the macOS and Windows windows show
-    them; the installed library offers them after API-1, on request."
+jrp approved the design's direction on 12 December 2026 and asked for his
+qualifications to be part of the plan before implementation; the sections
+above now carry them, and `changes/EDGE-4-design.md` records them for the
+[decisions log](../decisions.md). In short:
+
+1. **Scope and order.** Banks and level-matched comparison, the Outputs
+   panel, the display, then processing time, with the visual design for
+   all four developed together ([step 0](#phased-delivery)).
+2. **Slots.** Eight, A to H, with names the user can edit, each a filter,
+   `.cfg` or list; lists keep following the host's format; a slot's letter
+   stays when another is removed; a single filter stays as simple as today,
+   and two get a one-click switch.
+3. **Saved state.** CNVS version 7 for the bank and the output settings,
+   written only when they are used; the 64 MiB limit for the whole state,
+   checked before any change is accepted; every slot saved whole; the
+   project reopens sounding exactly as it did when saved, a comparison
+   saving whichever version is selected; the comparison itself not saved.
+4. **Before and Now.** Labelled **A · Before (19:42)** and **B · Now
+   (19:47)** with **Keep A** and **Keep B**; kept automatically after an
+   accepted Auto-Reload; later revisions replace Now until the user
+   compares, then Auto-Reload pauses; keeping never writes the file or
+   reloads it; closing the window keeps the comparison.
+5. **Host control identities.** **Filter Slot** parameter, **Filter Bank**
+   VST3 program list, LV2 port `filter_slot`, default A, eight stable named
+   values, replacing VST3-2's list-entry programs; an unavailable selection
+   keeps the accepted filter, explains why and recalls correctly; numbers
+   reserved [above](#which-slot-plays-one-record).
+6. **Prepared slots.** Every selectable slot prepared, with its gain and
+   matching figures, in the load when host switching is on; never a late
+   switch; eligibility by sizes, independent of machine load, with 256 MiB
+   as the first memory target, fixed by measurement; window switching for
+   larger banks, clearly marked. Tests: rapid switching, delayed filters,
+   offline renders at different callback sizes. "Repeatable rendering is
+   fundamental."
+7. **Level matching.** The K-weighted pink-noise measure, uncorrelated
+   inputs, equal output weighting, off by default; matched to the quietest
+   effective level, attenuation only; the adjustment shown; Clip-safe kept;
+   silent filters handled; matching stated to apply to the filtered signal.
+8. **Blind.** Random labels, information hidden, the display hidden by
+   default, the log kept, an obvious Reveal, matching offered (and
+   declinable) when a round starts, settings restored when it ends; ABX
+   deferred.
+9. **Outputs panel.** Per instance; after the filter, Mix and Bypass,
+   alignment staying on during Bypass and saying so; Trim −24 to +12 dB in
+   0.1 dB steps; Delay 0 to 50 ms in whole samples, entered in ms or
+   samples with single-sample steps; Polarity Normal or Inverted; Mute
+   saved, Solo temporary, Mute over Solo, Clear Solo; Reset Peaks and
+   Reset Alignment; protection against another layout; peaks including
+   trim; a compact table; host automation deferred.
+10. **The display.** The mock-up is the visual baseline; all five views
+    with the overlay, difference, summary, cursor, smoothing and Copy Data;
+    the designed response with routing gains and delays, its exclusions
+    stated; preferences remembered; Frequency first for corrections, Decay
+    for reverbs; messages kept under Choose Filter; open by default only
+    where the height allows.
+11. **EDGE-2's acceptance**, to replace TODO's wording: "**Done when**
+    `--inspect --response` reports each input-to-output pair's impulse
+    response, magnitude, phase, group delay, decay, decay times and
+    routing, with text and JSON output checked against independent
+    double-precision calculations. The macOS and Windows plug-in windows
+    present the same information graphically and accessibly, including
+    comparisons between filters. Individual contributing paths remain
+    identifiable where the source information is available. The installed
+    library API is considered separately after API-1." Plain `--inspect`
+    stays fast.
+
+Also decided: the load figures are called **Processing time** and shown as
+figures only, with no gauge or traffic-light colours; and the mock-up's
+visual language applies throughout Convolver's window.
+
+**Still open**, for the step that needs it: the name of
+`convolver-preset`'s bank option (step 1), and the constants of the size
+rule, which step 3 fixes by measurement and reports to jrp. TODO's EDGE-2
+and EDGE-4 lines take this plan's link and EDGE-2's new wording once pull
+request #639, which renames EDGE-4, is merged.
