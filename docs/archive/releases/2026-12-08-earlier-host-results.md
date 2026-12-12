@@ -2,7 +2,8 @@
 # Earlier host and candidate results
 
 > **Archived 8 December 2026** (DOC-80); 1.0.0's results added 10 December
-> 2026, when 1.2.7's replaced them. The [status page](../../project/status.md)
+> 2026, when 1.2.7's replaced them, and 1.2.7's on 12 December 2026, when
+> 1.2.19's replaced them. The [status page](../../project/status.md)
 > listed every package's result in its feature table, its checks left and its
 > performance notes. It now keeps the newest result for each, those of the
 > newest published release's files, and the older results moved here unchanged apart
@@ -12,7 +13,9 @@
 ## VST3 in a named host
 
 From the "Named host" column of the status page's VST3 row, after the
-1.2.7 result (moved 10 December 2026):
+1.2.19 result (1.2.7's moved 12 December 2026, 1.0.0's 10 December 2026):
+
+In REAPER 7.86 on Apple silicon, the signed 1.2.7, installed from its installers, rendered, saved and reopened the stereo example as its `expected.wav` has it, three times natively, the first under `auval`'s load (ROBUST-16), and once under Rosetta; it reopened a project saved with 1.0.0 with its echo and Gain, and played a configuration list's entry for each rate with the window closed, also after reopening without its files, and `formats.txt`'s entries at both rates and on a six-channel track ([record](../reviews/2026-12-10-release-evidence-1.2.7.md#host-smoke-test)).
 
 In REAPER 7.86 on Apple silicon, the signed 1.0.0, installed from its installers, rendered, saved and reopened the stereo example as its `expected.wav` has it, natively and under Rosetta, once natively with a silent render after reopening (ROBUST-16), and reopened a project saved with 0.23.2 with a largest difference of 0 from 0.23.2's render ([record](../reviews/2026-12-06-release-evidence-1.0.0.md#host-smoke-test)).
 
@@ -28,7 +31,10 @@ frame (measured, not listened to), as the signed 0.22.68 did; the signed
 ## The Audio Unit in a named host
 
 From the "Named host" column of the status page's Audio Unit row, after
-the 1.2.7 result (moved 10 December 2026):
+the 1.2.19 result (1.2.7's moved 12 December 2026, 1.0.0's 10 December
+2026):
+
+In GarageBand 10.4.15, the signed 1.2.7 exported the 44.1 kHz echo, and none when bypassed, from a copy of the example outside Downloads, having refused it chosen in Downloads (AU-22), and its Intel package played the echo at 48 kHz in REAPER 7.86 under Rosetta and passed `auval` there ([record](../reviews/2026-12-10-release-evidence-1.2.7.md#host-smoke-test)).
 
 In GarageBand 10.4.15, the signed 1.0.0 exported the 44.1 kHz echo, and none when bypassed, and its Intel package did the same at 48 kHz in REAPER 7.86 under Rosetta ([record](../reviews/2026-12-06-release-evidence-1.0.0.md#host-smoke-test)).
 
@@ -64,8 +70,11 @@ jobs verified the signed downloads and exercised each installer.
 
 ## Check 2: REAPER render, save and reopen
 
-From the "Latest result" column of check 2, after the 1.2.7 result
-(moved 10 December 2026). Step 9 is the wrong host rate.
+From the "Latest result" column of check 2, after the 1.2.19 result
+(1.2.7's moved 12 December 2026, 1.0.0's 10 December 2026). Step 9 is the
+wrong host rate.
+
+With the signed 1.2.7 installers, 10 December 2026 ([record](../reviews/2026-12-10-release-evidence-1.2.7.md#host-smoke-test)): `reaper_check.py` passed 8 of 8 at 48 kHz natively three times, the first while `auval` ran in another process, and with the Intel VST3 under Rosetta, every render within −135.52 dB of `expected.wav`; a project saved with 1.0.0 reopened at −3 dB with its echo; with the audible list, the wrong host rate (44.1 kHz) showed Mismatch and silence and recovered at 48 kHz, and a refused 44.1 kHz file left the list playing.
 
 With the signed 1.0.0 installers, 6 December 2026 ([record](../reviews/2026-12-06-release-evidence-1.0.0.md#host-smoke-test)): `reaper_check.py` passed 8 of 8 at 48 kHz with the Intel VST3 under Rosetta, and natively 7 of 8 on its first run, the render after reopening silent although Status showed the filter loaded (ROBUST-16), then 8 of 8 three times (within −135.52 dB of `expected.wav`); a project saved with 0.23.2 reopened at −3 dB and rendered with a largest difference of 0 from 0.23.2's render, also after Bypass was switched off and on during playback; the refused preset and the wrong host rate not run.
 
@@ -114,8 +123,10 @@ passed
 
 ## Check 5: GarageBand
 
-From the "Latest result" column of check 5, after the 1.2.7 result
-(moved 10 December 2026):
+From the "Latest result" column of check 5, after the 1.2.19 result
+(1.2.7's moved 12 December 2026, 1.0.0's 10 December 2026):
+
+On the signed 1.2.7 installer, 10 December 2026 ([record](../reviews/2026-12-10-release-evidence-1.2.7.md#host-smoke-test)): a fresh window read 1.2.7 and "No filter loaded"; the 44.1 kHz echo chosen in the window from a folder in Downloads was refused ("cannot read this file", AU-22), and a byte-identical copy in `/private/tmp` loaded: exports held repeats at 0.3, 0.6 and 0.9 s on both channels, each half the one before, and none with the header's bypass; listening, Latency, save and reopen and the recent files not checked.
 
 On the signed 1.0.0 installer, 6 December 2026 ([record](../reviews/2026-12-06-release-evidence-1.0.0.md#host-smoke-test)): a fresh window read 1.0.0 and "No filter loaded"; with the 44.1 kHz echo chosen in the window, exports held repeats at 0.3, 0.6 and 0.9 s on both channels, each half the one before, and none with the header's bypass; one System Overload alert while another host was starting, none in 14 s of bypassed playback alone; listening, Latency, save and reopen and the recent files not checked.
 

@@ -24,6 +24,8 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [1.2.19] - 2026-12-12
+
 ### Changed
 
 - Plug-ins on macOS (AU-22): GarageBand runs plug-ins in Apple's Audio Unit
@@ -8156,7 +8158,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.2.7...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.2.19...HEAD
+[1.2.19]: https://github.com/jrp2014/convolver/compare/v1.2.7...v1.2.19
 [1.2.7]: https://github.com/jrp2014/convolver/compare/v1.0.0...v1.2.7
 [1.0.0]: https://github.com/jrp2014/convolver/compare/v0.23.2...v1.0.0
 [0.23.2]: https://github.com/jrp2014/convolver/compare/v0.22.87...v0.23.2
