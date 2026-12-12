@@ -668,8 +668,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _outputAdviceField = wrapping(small_font(), [NSColor systemRedColor], inner);
     _outputAdviceField.hidden = YES;
     _outputRowsField = wrapping(small_font(), [NSColor labelColor], inner);
-    _outputRowsField.accessibilityLabel = @"Output levels";
     _outputRowsField.allowsEditingTextAttributes = YES; // Keeps the colours when selected.
+    _outputRowsField.accessibilityLabel = @"Output levels";
     output_ = stack(@[ output_title, _outputSummaryField, _outputAdviceField, _outputRowsField ],
                     NSUserInterfaceLayoutOrientationVertical, 4);
     output_.alignment = NSLayoutAttributeLeading;
