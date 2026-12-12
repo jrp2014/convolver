@@ -316,6 +316,11 @@ constexpr CGFloat unit_field = layout::unit_width;
         [field abortEditing];
 }
 
+- (void)dropAllTyping {
+    for (NSUInteger i = 0; i < _values.count; ++i)
+        [self dropTyping:i];
+}
+
 - (void)resetSetting:(NSUInteger)i {
     if (i >= settings_.count || ![controls_[i] isKindOfClass:[NSSlider class]])
         return;

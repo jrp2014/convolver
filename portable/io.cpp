@@ -4,6 +4,7 @@
 #include "audio_output.hpp"
 #include "bytes.hpp"
 #include "denormals.hpp"
+#include "immortal.hpp"
 #include "sound_files.hpp"
 #include "utf8.hpp"
 #include <algorithm>
@@ -201,9 +202,11 @@ SNDFILE* open(const std::filesystem::path& path, int mode, SF_INFO& info) {
 // globals, so opens are serialized together with reading that failure:
 // LV2 instances load filter files on several worker threads at once. Other
 // code in the same process that uses libsndfile is beyond this lock.
+// ROBUST-21: never destroyed, as a filter may load on a host's thread while
+// the process exits.
 std::mutex& opening() {
-    static std::mutex lock;
-    return lock;
+    static detail::Immortal<std::mutex> lock;
+    return lock.get();
 }
 SNDFILE* open_or_throw(const std::filesystem::path& path, int mode, SF_INFO& info,
                        const std::string& action) {
@@ -597,7 +600,7 @@ void open_reading(Reading& r, const std::filesystem::path& path, std::optional<R
         if (const auto& stored = header->stored) {
             r.stored = detail::open_stored_samples(path, *stored, false);
             r.info = stored->info;
-            r.frames = static_cast<std::size_t>(stored->frames);
+            r.frames = detail::declared_count(stored->frames);
             return;
         }
     }
@@ -640,7 +643,10 @@ void open_reading(Reading& r, const std::filesystem::path& path, std::optional<R
     if (raw) {
         r.info = *raw;
         if (path != "-" && sf.frames >= 0 && sf.frames != SF_COUNT_MAX)
-            r.frames = static_cast<std::size_t>(sf.frames) / (r.sample_bytes * raw->channels);
+            // In 64 bits, then the frames: a 32-bit build would cut the
+            // byte count of a RAW file over 4 GiB first (ROBUST-21).
+            r.frames = detail::declared_count(static_cast<std::uint64_t>(sf.frames) /
+                                              (r.sample_bytes * raw->channels));
         return;
     }
     // IO-12: from a named pipe, an extensible Wave64 file's format chunk
@@ -667,7 +673,7 @@ void open_reading(Reading& r, const std::filesystem::path& path, std::optional<R
     r.info = {sf.samplerate, static_cast<std::size_t>(sf.channels)};
     detail::validate_file_info(path, r.info);
     if (path != "-" && sf.frames >= 0 && sf.frames != SF_COUNT_MAX)
-        r.frames = static_cast<std::size_t>(sf.frames);
+        r.frames = detail::declared_count(static_cast<std::uint64_t>(sf.frames));
 }
 std::size_t read_frames(Reading& r, std::span<float> data) {
     if (r.stored)

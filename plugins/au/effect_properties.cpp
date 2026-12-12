@@ -216,6 +216,13 @@ bool Effect::observe_faults(bool now) noexcept {
                 add_line(lines, "The last render it refused came without its time stamp or "
                                 "buffer list.");
                 break;
+            case refused_buffer_size:
+                add_line(lines, "The last render it refused had an input or output buffer too "
+                                "small for its " +
+                                    frames +
+                                    " frames, or holding more than one channel; Convolver "
+                                    "takes one channel in each buffer.");
+                break;
             default:
                 break;
             }
@@ -501,9 +508,12 @@ OSStatus Effect::GetParameterValueStrings(AudioUnitScope scope, AudioUnitParamet
 AUSDK_BEGIN_NO_RT_NOEXCEPT_WARNINGS
 OSStatus Effect::SetParameter(AudioUnitParameterID id, AudioUnitScope scope,
                               AudioUnitElement element, AudioUnitParameterValue value,
-                              UInt32 offset) AUSDK_RTSAFE {
+                              UInt32 /*offset*/) AUSDK_RTSAFE {
+    // ROBUST-21: the unit has parameters only in the global scope. AUBase
+    // would add one to another scope's map, allocating, perhaps on the audio
+    // thread.
     if (scope != kAudioUnitScope_Global || element != 0)
-        return AUBase::SetParameter(id, scope, element, value, offset);
+        return kAudioUnitErr_InvalidParameter;
     if (id == status_parameter)
         return noErr;
     if (id != gain_parameter && id != mix_parameter && id != latency_parameter &&
@@ -703,10 +713,7 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
             const auto value =
                 request->inValue ? *request->inValue : Globals()->GetParameter(latency_parameter);
             // The host's rate once it has initialized the unit (PLUG-44).
-            const int rate =
-                IsInitialized()
-                    ? static_cast<int>(std::lround(Output(0).GetStreamFormat().mSampleRate))
-                    : 0;
+            const int rate = IsInitialized() ? static_cast<int>(std::lround(host_rate_.load())) : 0;
             try {
                 request->outString =
                     cf_string(latency_name(host_latencies[latency_index(value)], rate)).release();
@@ -731,7 +738,10 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
             const auto line = status_line(*diagnostics());
             const auto current = static_cast<AudioUnitParameterValue>(line.status);
             const auto value = request->inValue ? *request->inValue : current;
-            const auto index = static_cast<long>(std::lround(value));
+            // ROBUST-21: no value out of lround()'s range reaches it.
+            const bool listed = std::isfinite(value) && value > -1 &&
+                                value < static_cast<AudioUnitParameterValue>(status_names.size());
+            const auto index = listed ? static_cast<long>(std::lround(value)) : -1;
             if (value == current)
                 text = line.text;
             else if (index >= 0 && index < static_cast<long>(status_names.size()))

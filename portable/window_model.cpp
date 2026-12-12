@@ -720,24 +720,12 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
     }
     const bool stopped = now - changed_ >= std::chrono::milliseconds(meter_stop_ms);
     content.available = true;
-    std::size_t loudest = 0;
-    std::uint64_t overs = 0;
-    for (std::size_t c = 0; c < m.outputs.size(); ++c) {
-        if (m.outputs[c].peak > m.outputs[loudest].peak)
-            loudest = c;
-        overs += m.outputs[c].overs;
-    }
+    const auto overs = m.total_overs();
     const auto time = measured_time(m);
-    const auto over_words = [](std::uint64_t n) {
-        return std::to_string(n) + (n == 1 ? " sample" : " samples") + " over full scale";
-    };
-    if (m.outputs.empty() || m.outputs[loudest].peak == 0)
-        content.summary = "No audio";
-    else
-        content.summary =
-            "Peak " + dbfs_text(m.outputs[loudest].peak) + " on Out " + std::to_string(loudest + 1);
+    const auto loudest = loudest_words(m);
+    content.summary = loudest.empty() ? std::string("No audio") : "Peak " + loudest;
     content.summary += (time.empty() ? std::string() : " in " + time) + "; " +
-                       (overs ? over_words(overs) : std::string("no samples over full scale"));
+                       (overs ? overs_words(overs) : std::string("no samples over full scale"));
     content.over = overs != 0;
     if (content.over)
         content.advice = "Samples over full scale clip where the audio becomes fixed point, as "
@@ -754,7 +742,6 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
         // Just after Reset Peaks the level can still be high from before
         // it: an output is receiving audio only once it has played since.
         row.active = !stopped && o.peak > 0 && o.level >= active;
-        row.over = o.overs != 0;
         row.text = "Out " + std::to_string(c + 1) + ": ";
         if (o.peak == 0) {
             row.text += "no audio yet";
@@ -762,7 +749,7 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
             row.text += (row.active ? dbfs_text(o.level) + " now" : std::string("no audio now")) +
                         ", peak " + dbfs_text(o.peak);
             if (o.overs)
-                row.text += ", " + over_words(o.overs);
+                row.text += ", " + overs_words(o.overs);
         }
         content.rows.push_back(std::move(row));
     }
@@ -772,7 +759,6 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
         for (std::size_t c = meter_rows; c < m.outputs.size(); ++c) {
             more.active =
                 more.active || (!stopped && m.outputs[c].peak > 0 && m.outputs[c].level >= active);
-            more.over = more.over || m.outputs[c].overs != 0;
         }
         more.text = "Out " + std::to_string(meter_rows + 1) + " to Out " +
                     std::to_string(m.outputs.size()) + ": " + std::to_string(rest) +

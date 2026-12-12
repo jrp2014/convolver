@@ -29,8 +29,8 @@
 # project part B saves; by default the latest published release.
 #
 # Order: (A) automatic signing, Gatekeeper and command-line checks; (B) the
-# previous release, installed by its own installer, saves a REAPER project
-# (your password, for sudo); (C) the new Apple silicon installer over it;
+# previous release, installed by its own installer, saves a REAPER project;
+# (C) the new Apple silicon installer over it;
 # (D) REAPER from one command, three times, the first under load
 # (ROBUST-16); (E) the old project reopened, and Auto
 # (Estimated); (F) a list that follows the host's format in REAPER: 48 and
@@ -39,6 +39,12 @@
 # under Rosetta; (I) corner cases: no entry for 44.1 kHz shows Mismatch, and
 # a file that does not fit is refused while the list plays; (J) your own
 # copies back and the session's Convolver log saved.
+#
+# Every installer installs for you only, in ~/Library, which needs no
+# password (HOST-19). Hosts would also load a copy installed for all users
+# in /Library, so before parts B and H the script looks there too and
+# removes any copy with its uninstaller: the one step that asks for your
+# password, after a line naming what it removes.
 set -u
 
 REPO=jrp2014/convolver
@@ -49,11 +55,14 @@ mkdir -p "$DIR" || exit 1
 DIR=$(cd "$DIR" && pwd) || exit 1
 LOG="$DIR/smoke-log.txt"
 WORK="$DIR/work"
-SUPPORT="/Library/Application Support/Convolver"
+SYS_SUPPORT="/Library/Application Support/Convolver"
 SYS_VST3=/Library/Audio/Plug-Ins/VST3/Convolver.vst3
 SYS_AU=/Library/Audio/Plug-Ins/Components/Convolver.component
+SUPPORT="$HOME/Library/Application Support/Convolver"
 USER_VST3_DIR="$HOME/Library/Audio/Plug-Ins/VST3"
 USER_AU_DIR="$HOME/Library/Audio/Plug-Ins/Components"
+USER_VST3="$USER_VST3_DIR/Convolver.vst3"
+USER_AU="$USER_AU_DIR/Convolver.component"
 CONVOLVER_LOG="$HOME/Library/Logs/Convolver/Convolver.log"
 REAPER_BUNDLE=/Applications/REAPER.app
 [ -d "$REAPER_BUNDLE" ] || REAPER_BUNDLE=/Applications/REAPER64.app
@@ -132,6 +141,39 @@ collect_log() {
   fi
   cat "$CONVOLVER_LOG"
 }
+# HOST-19: hosts load a copy installed for all users as well as yours, so
+# any copy in /Library goes, by the uninstaller installed with it and then
+# rm for a plug-in it leaves, and for the script and empty folder an older
+# uninstaller leaves behind. The only step that needs sudo: it asks once,
+# after a line naming what it removes. Files you added to the tools' folder
+# stay; hosts never read them.
+uninstall_for_all_users() {
+  local item found=""
+  for item in "$SYS_VST3" "$SYS_AU" "$SYS_SUPPORT/uninstall.sh"; do
+    [ -e "$item" ] || continue
+    [ -n "$found" ] || say "Convolver is also installed for all users. Hosts may load it instead of the copy this session installs in your own Library:"
+    found=yes
+    case "$item" in
+      */uninstall.sh) say "  $SYS_SUPPORT (tools and examples)" ;;
+      *) say "  $item ($(version_of "$item"))" ;;
+    esac
+  done
+  [ -n "$found" ] || return 0
+  say "Removing them needs an administrator, so sudo asks once for your Mac login password"
+  say "(typing shows nothing). It runs the uninstaller in $SYS_SUPPORT, then removes any plug-in left."
+  if ! run sudo -p "Mac login password, to remove Convolver from /Library: " /bin/sh -c \
+    'if [ -f "$1/uninstall.sh" ]; then /bin/sh "$1/uninstall.sh" && rm -f "$1/uninstall.sh"; fi
+     rm -rf "$2" "$3"; find "$1" -depth -type d -empty -delete 2>/dev/null; :' \
+    uninstall-convolver "$SYS_SUPPORT" "$SYS_VST3" "$SYS_AU" ||
+    [ -e "$SYS_VST3" ] || [ -e "$SYS_AU" ] || [ -e "$SYS_SUPPORT/uninstall.sh" ]; then
+    say "Could not remove Convolver from /Library. Remove it in Finder, or with"
+    say "sudo sh \"$SYS_SUPPORT/uninstall.sh\" if that file is there, and run the script again."
+    return 1
+  fi
+  reset_au_cache
+  [ ! -e "$SYS_SUPPORT" ] || say "Left $SYS_SUPPORT, which holds files no uninstaller removes; hosts never load them."
+}
+no_copies_for_all_users() { [ ! -e "$SYS_VST3" ] && [ ! -e "$SYS_AU" ]; }
 AUVAL_PID=""
 INTEL_INSTALLED=""
 stop_auval() {
@@ -141,16 +183,46 @@ stop_auval() {
   wait "$AUVAL_PID" 2>/dev/null
   AUVAL_PID=""
 }
+# True when version $1 is newer than $2, by their first three numbers.
+newer_version() {
+  local IFS=. i
+  local -a a b
+  read -r -a a <<<"${1%%[!0-9.]*}"
+  read -r -a b <<<"${2%%[!0-9.]*}"
+  for i in 0 1 2; do
+    if [ "${a[i]:-0}" -gt "${b[i]:-0}" ]; then return 0; fi
+    if [ "${a[i]:-0}" -lt "${b[i]:-0}" ]; then return 1; fi
+  done
+  return 1
+}
+# Your own copy goes back in place of the one the session installed there
+# only if it is newer, or its version cannot be read: the session leaves the
+# candidate in ~/Library, and the next release's run parks it like your own
+# (HOST-19). An older copy stays parked, and the script says where.
 restore_parked() {
   [ -d "$PARKED" ] || return 0
-  local failed=0
+  local failed=0 bundle target own session
   for bundle in "$PARKED"/*; do
     case "$bundle" in
-      *.vst3) run mv "$bundle" "$USER_VST3_DIR/" || failed=1 ;;
-      *.component) run mv "$bundle" "$USER_AU_DIR/" || failed=1 ;;
+      *.vst3) target="$USER_VST3_DIR/${bundle##*/}" ;;
+      *.component) target="$USER_AU_DIR/${bundle##*/}" ;;
+      *) continue ;;
     esac
+    if [ -e "$target" ]; then
+      own=$(version_of "$bundle")
+      session=$(version_of "$target")
+      if [ "$own" != none ] && ! newer_version "$own" "$session"; then
+        say "Kept the session's $target ($session): your own copy ($own) is no newer. It stays in $PARKED; delete it when you like."
+        continue
+      fi
+      say "Your own $target ($own) goes back in place of the session's ($session)."
+      if ! run rm -rf "$target"; then
+        failed=1
+        continue
+      fi
+    fi
+    run mv "$bundle" "$target" || failed=1
   done
-  [ -d "$PARKED/replaced" ] && say "Delete $PARKED/replaced when you like (sudo rm -rf): it holds what was installed before part B."
   rmdir "$PARKED" 2>/dev/null || :
   if [ "$failed" -ne 0 ]; then say "Restore failed. Check $PARKED before starting a host."; fi
   return "$failed"
@@ -310,28 +382,22 @@ say "Automatic part done: $PASSED passed, $FAILED failed so far."
 
 say ""
 say "== B. The published $PREVIOUS, installed by its own installer, saves a REAPER project"
-for bundle in "$USER_VST3_DIR/Convolver.vst3" "$USER_AU_DIR/Convolver.component"; do
+uninstall_for_all_users || exit 1
+# An installer never replaces a newer plug-in with an older one.
+for bundle in "$USER_VST3" "$USER_AU"; do
   if [ -e "$bundle" ]; then
     mkdir -p "$PARKED" || exit 1
-    say "Parking your own copy $bundle ($(version_of "$bundle")): hosts would load it instead."
+    say "Parking your own copy $bundle ($(version_of "$bundle")) in $PARKED until part J."
     run mv "$bundle" "$PARKED/" || exit 1
   fi
 done
-say "Installed now: VST3 $(version_of "$SYS_VST3"), Audio Unit $(version_of "$SYS_AU")"
-if [ "$(version_of "$SYS_VST3")" != "$PREVIOUS" ] || [ "$(version_of "$SYS_AU")" != "$PREVIOUS" ]; then
-  OLD_PKG="$WORK/Convolver-$PREVIOUS-macos-arm64.pkg"
-  run curl -fsSL -o "$OLD_PKG" "https://github.com/$REPO/releases/download/v$PREVIOUS/Convolver-$PREVIOUS-macos-arm64.pkg" || exit 1
-  say "An installer never replaces a newer plug-in with an older one, so what is installed"
-  say "now moves to $PARKED/replaced first (delete it afterwards). Your password, for sudo:"
-  mkdir -p "$PARKED/replaced" || exit 1
-  for item in "$SYS_VST3" "$SYS_AU"; do
-    if [ -e "$item" ]; then run sudo mv "$item" "$PARKED/replaced/" || exit 1; fi
-  done
-  run sudo installer -pkg "$OLD_PKG" -target / || exit 1
-  reset_au_cache
-fi
-check "VST3 is $PREVIOUS before the upgrade" test "$(version_of "$SYS_VST3")" = "$PREVIOUS"
-check "Audio Unit is $PREVIOUS before the upgrade" test "$(version_of "$SYS_AU")" = "$PREVIOUS"
+OLD_PKG="$WORK/Convolver-$PREVIOUS-macos-arm64.pkg"
+run curl -fsSL -o "$OLD_PKG" "https://github.com/$REPO/releases/download/v$PREVIOUS/Convolver-$PREVIOUS-macos-arm64.pkg" || exit 1
+say "Installing $PREVIOUS for you only, in ~/Library (no password)."
+run installer -pkg "$OLD_PKG" -target CurrentUserHomeDirectory || exit 1
+reset_au_cache
+check "VST3 is $PREVIOUS before the upgrade" test "$(version_of "$USER_VST3")" = "$PREVIOUS"
+check "Audio Unit is $PREVIOUS before the upgrade" test "$(version_of "$USER_AU")" = "$PREVIOUS"
 SAVED="$WORK/saved-with-$PREVIOUS.rpp"
 pause "Open REAPER; dismiss anything it or macOS asks first (microphone, audio device, evaluation screen), and set the audio device to 48 kHz. New project at 48 kHz: put $WORK/transients-48000-stereo.wav on a stereo track, insert Convolver (VST3), load $WORK/echo-48000-stereo/echo-48000-stereo.vstpreset from the preset menu, set Gain to -3 dB, save as $SAVED and quit REAPER."
 ask "B1. Echo on the meter (each click back 3 times, 0.3 s apart)? Gain -3 dB? Saved?"
@@ -339,13 +405,14 @@ ask "B1. Echo on the meter (each click back 3 times, 0.3 s apart)? Gain -3 dB? S
 say ""
 say "== C. The new Apple silicon installer over it, as a user would run it"
 run open "$ARM_PKG"
-pause "Click through the installer (all users, the default). If macOS shows any warning, note its exact words first."
+pause "Click through the installer. In Destination Select choose Install for me only (not the default, all users): it needs no password. Keep the selected items. If macOS shows any warning, note its exact words first."
 ask "C1. Installer warnings (exact text), or none"
-check "VST3 is $VERSION" test "$(version_of "$SYS_VST3")" = "$VERSION"
-check "Audio Unit is $VERSION" test "$(version_of "$SYS_AU")" = "$VERSION"
-check "installed VST3 is arm64" test "$(lipo -archs "$SYS_VST3/Contents/MacOS/Convolver")" = arm64
-check "installed VST3 signature holds" codesign --verify --strict "$SYS_VST3"
-check "installed Audio Unit signature holds" codesign --verify --strict "$SYS_AU"
+check "installed for you only: nothing in /Library" no_copies_for_all_users
+check "VST3 is $VERSION" test "$(version_of "$USER_VST3")" = "$VERSION"
+check "Audio Unit is $VERSION" test "$(version_of "$USER_AU")" = "$VERSION"
+check "installed VST3 is arm64" test "$(lipo -archs "$USER_VST3/Contents/MacOS/Convolver")" = arm64
+check "installed VST3 signature holds" codesign --verify --strict "$USER_VST3"
+check "installed Audio Unit signature holds" codesign --verify --strict "$USER_AU"
 reset_au_cache
 check "auval passes" auval -v aufx Conv CONV
 check "examples/ installed" test -d "$SUPPORT/examples"
@@ -425,8 +492,8 @@ fi
 pause "Quit GarageBand (don't save)."
 
 restore_arm() {
-  say "Putting the Apple silicon $VERSION back with its installer (sudo)."
-  if ! run sudo rm -rf "$SYS_VST3" "$SYS_AU" || ! run sudo installer -pkg "$ARM_PKG" -target /; then
+  say "Putting the Apple silicon $VERSION back in ~/Library with its installer (no password)."
+  if ! run rm -rf "$USER_VST3" "$USER_AU" || ! run installer -pkg "$ARM_PKG" -target CurrentUserHomeDirectory; then
     INTEL_INSTALLED=""
     say "Restore failed. Reinstall $ARM_PKG before starting a host."
     return 1
@@ -438,17 +505,18 @@ restore_arm() {
 if [ -n "$ROSETTA" ]; then
   say ""
   say "== H. The Intel installer, in REAPER under Rosetta (about 8 minutes)"
-  say "The Apple silicon plug-ins are removed (put back at the end of this part) and"
-  say "the Intel installer installs its own. Your password, for sudo:"
+  uninstall_for_all_users || exit 1
+  say "The Apple silicon plug-ins in ~/Library are removed (put back at the end of this part)"
+  say "and the Intel installer installs its own there, for you only (no password)."
   INTEL_INSTALLED=yes
-  run sudo rm -rf "$SYS_VST3" "$SYS_AU" || exit 1
-  run sudo installer -pkg "$X86_PKG" -target / || exit 1
+  run rm -rf "$USER_VST3" "$USER_AU" || exit 1
+  run installer -pkg "$X86_PKG" -target CurrentUserHomeDirectory || exit 1
   reset_au_cache
-  check "Intel VST3 is $VERSION" test "$(version_of "$SYS_VST3")" = "$VERSION"
-  check "installed Intel VST3 is x86_64 only" test "$(lipo -archs "$SYS_VST3/Contents/MacOS/Convolver")" = x86_64
-  check "installed Intel Audio Unit is x86_64 only" test "$(lipo -archs "$SYS_AU/Contents/MacOS/Convolver")" = x86_64
-  check "installed Intel VST3 signature holds" codesign --verify --strict "$SYS_VST3"
-  check "installed Intel Audio Unit signature holds" codesign --verify --strict "$SYS_AU"
+  check "Intel VST3 is $VERSION" test "$(version_of "$USER_VST3")" = "$VERSION"
+  check "installed Intel VST3 is x86_64 only" test "$(lipo -archs "$USER_VST3/Contents/MacOS/Convolver")" = x86_64
+  check "installed Intel Audio Unit is x86_64 only" test "$(lipo -archs "$USER_AU/Contents/MacOS/Convolver")" = x86_64
+  check "installed Intel VST3 signature holds" codesign --verify --strict "$USER_VST3"
+  check "installed Intel Audio Unit signature holds" codesign --verify --strict "$USER_AU"
   check "auval passes the Intel Audio Unit under Rosetta" arch -x86_64 auval -v aufx Conv CONV
   WRAPPER="$WORK/reaper-under-rosetta.sh"
   printf '#!/bin/bash\nexec arch -x86_64 "%s" "$@"\n' "$REAPER_APP" >"$WRAPPER"
@@ -465,8 +533,8 @@ if [ -n "$ROSETTA" ]; then
   ask "H1. REAPER's Kind is Intel? Window says $VERSION, badge Active, Sample rate 48000 Hz? Echo staircase on the meter, gone when bypassed?"
   pause "Quit REAPER (don't save)."
   restore_arm || exit 1
-  check "Apple silicon VST3 $VERSION in place" test "$(version_of "$SYS_VST3")" = "$VERSION"
-  check "Apple silicon VST3 is arm64 again" test "$(lipo -archs "$SYS_VST3/Contents/MacOS/Convolver")" = arm64
+  check "Apple silicon VST3 $VERSION in place" test "$(version_of "$USER_VST3")" = "$VERSION"
+  check "Apple silicon VST3 is arm64 again" test "$(lipo -archs "$USER_VST3/Contents/MacOS/Convolver")" = arm64
 else
   say "Part H skipped: no Rosetta."
 fi
