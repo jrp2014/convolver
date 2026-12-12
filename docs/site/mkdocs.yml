@@ -44,6 +44,7 @@ markdown_extensions:
 nav:
   - Using Convolver: index.md
   - Concepts: concepts.md
+  - How Convolver processes audio: processing.md
   - Get started:
       - Install: install.md
       - Your first filter: first-filter.md
@@ -58,6 +59,7 @@ nav:
       - Plug-in presets: presets.md
       - Equalizer APO export: equalizer-apo.md
       - System-wide filtering with PipeWire: pipewire.md
+      - Configuration examples: configuration-examples.md
       - Other programs: other-programs.md
       - Free impulse responses to try: free-impulse-responses.md
       - Publish filters for Convolver: publish-filters.md
@@ -77,3 +79,4 @@ nav:
       - Notes for particular hosts: plugin-hosts.md
       - The LV2 plug-in: plugin-lv2.md
       - Limits: limits.md
+      - Index: index-of-terms.md

@@ -39,7 +39,7 @@ the gain, read input and write to a pipe. New to it? Start with
 
 | Page | What it covers |
 | --- | --- |
-| This page | Rendering a file, gain, output safety, input files, RAW streams and FFmpeg, limits |
+| This page | Every option and exit status, rendering a file, gain, output safety, input files, RAW streams and FFmpeg, limits |
 | [Output formats and dither](command-line-formats.md) | Every container and sample type, FLAC and Ogg, integer output with dither and noise shaping, speaker labels |
 | [Inspecting and comparing files](command-line-checks.md) | `--inspect` and `--validate` for a configuration, `--compare` for a render |
 | [FFTW plan tuning](command-line-fft-tuning.md) | Saving and reusing tuned FFT plans in FFTW builds |
@@ -47,7 +47,8 @@ the gain, read input and write to a pipe. New to it? Start with
 Contents: [file rendering](#file-rendering) ·
 [gain](#gain-and-attenuation) · [output safety](#output-safety) ·
 [input files](#input-files) · [RAW streams](#raw-streams) and
-[FFmpeg](#with-ffmpeg) · [limits](#limits)
+[FFmpeg](#with-ffmpeg) · [every option](#options) ·
+[exit status](#exit-status) · [limits](#limits)
 
 The examples assume `convolver` is on your `PATH`; from a source build, use
 `./build/convolver`. `convolver --version` names the FFT library it was built
@@ -368,9 +369,124 @@ The new audio keeps the filter tail, so it can run past the video; add
 audio starts late. FFmpeg has no built-in Convolver filter; this pipe is the way
 to use the two together.
 
+## Options
+
+`convolver` runs in one of four modes, chosen by its options:
+
+```text
+convolver --filter FILTER --input FILE --output FILE [options]
+convolver --inspect FILTER [options]
+convolver --validate FILTER [options]
+convolver --compare OUTPUT EXPECTED
+convolver --tune-fft NEW_WISDOM_FILE --block-size N [--fft-plan MODE] [--fft-time-limit S]
+```
+
+`--compare` must come first. Otherwise the options may come in any order,
+and each takes the value that follows it; a rendering or inspection option
+given twice keeps its last value, except `--inspect` and `--validate`, of
+which only one may be given. An unknown option, a missing value or a value
+out of range stops with the reason, and nothing is written.
+
+**Rendering** (`--filter`, `--input` and `--output` are required):
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
+| `--filter FILTER` | An IR file, a `.cfg` or a configuration list | Required | The filter ([configuration files](configuration.md)) |
+| `--input FILE` | A sound file, or `-` for [RAW samples](#raw-streams) on standard input | Required | The audio to filter ([input files](#input-files)) |
+| `--output FILE` | A path, or `-` for RAW samples on standard output, which needs a `raw-` `--output-format` | Required | Where the result goes; an existing file is replaced ([output safety](#output-safety)) |
+| `--block-size N` | 0 to 1048576 frames | 0 | The engine's latency, which a larger value trades for less processor time ([file rendering](#file-rendering)) |
+| `--keep-latency` | None | Off | Keep the leading latency instead of trimming it |
+| `--gain-db DB` | Decibels, `auto` or `no-clip` | 0 | Output gain, or one Convolver works out ([gain](#gain-and-attenuation)) |
+| `--output-format F` | `CONTAINER-TYPE`, such as `wav-pcm24` | From the output's name: `.flac` is `flac-pcm24`, any other known extension float, an unknown one `wav-float` | Container and sample type ([output formats](command-line-formats.md#output-formats)) |
+| `--dither D` | `triangular`, `triangular-highpass` or `none` | `triangular` below 20 significant bits, `none` from 20 | Integer output only ([dither](command-line-formats.md#integer-formats-dither-and-noise-shaping)) |
+| `--dither-seed N` | A whole number, 0 or more | 0 | Seed for the dither, so a render can be repeated exactly |
+| `--noise-shaping S` | `none`, `simple`, `third-order` or `ninth-order` | `none` | Integer output only ([dither](command-line-formats.md#integer-formats-dither-and-noise-shaping)) |
+| `--valid-bits N` | 8 to the container's bits | The container's | Integer output only: quantize to N bits, stored left-justified |
+| `--speaker-map cfg` | `cfg` | Off | Label WAV or RF64 channels with the configuration's speaker mask ([speaker labels](command-line-formats.md#speaker-labels)) |
+| `--output-channels N` | 1 to 256 | Any | From a list, choose an entry with N outputs ([lists](configuration.md#paths-and-configuration-lists)) |
+| `--raw-input RATE CHANNELS` | 1 to 768000 Hz, 1 to 256 channels | None | Read headerless input of this rate and channel count ([RAW streams](#raw-streams)) |
+| `--raw-format F` | `f32le`, `f64le`, `s16le`, `s24le`, `s32le`, or the same ending in `be` | `f32le` | Sample type of `--raw-input`; needs it |
+| `--raw-filter-format F` | As `--raw-format` | `f32le` | Sample type of headerless `.pcm` and `.raw` filters ([IR file formats](configuration.md#ir-file-formats)) |
+| `--fft-plan MODE` | `estimate`, `measure`, `patient` or `exhaustive` | `estimate` | How FFTW chooses its plans ([FFTW plan tuning](command-line-fft-tuning.md)) |
+| `--fft-time-limit S` | Seconds, above 0 and at most 86400 | None | Bound each plan search; needs a `--fft-plan` other than `estimate` |
+| `--fft-wisdom FILE` | A file `--tune-fft` saved | None | Load tuned plans, and stop if a plan it needs is missing |
+
+**Inspecting and validating** (`--inspect FILTER` or `--validate FILTER`;
+`convolver --inspect --help` lists these):
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
+| `--sample-rate HZ` | 1 to 768000 | Any | Choose a list entry as a render at this rate would |
+| `--input-channels N` | 1 to 256 | Any | Choose a list entry as a render with N input channels would |
+| `--output-channels N` | 1 to 256 | Any | Choose a list entry with N outputs |
+| `--block-size N` | 0 to 1048576 frames | 0 | The latency used for the reported latency, tail and storage |
+| `--all-configurations` | None | Off | Check every entry of a list; not with the three selectors above |
+| `--syntax-only` | None | Off | Check one `.cfg`'s text without opening its IR files |
+| `--profile P` | `convolver` or `portable-paths` | `convolver` | Add warnings for paths that will not travel ([profiles](other-programs.md#check-that-a-configuration-will-travel)) |
+| `--raw-filter-format F` | As `--raw-format` | `f32le` | As for rendering |
+| `--warnings-as-errors` | None | Off | Fail when any warning is reported |
+| `--json` | None | Off | Print one JSON report on standard output ([inspecting](command-line-checks.md#inspecting-and-validating-configurations)) |
+
+**Comparing** takes no options: `convolver --compare OUTPUT EXPECTED`
+([comparing two files](command-line-checks.md#comparing-two-files)).
+
+**Tuning** (`--tune-fft NEW_WISDOM_FILE`) takes only `--block-size`,
+`--fft-plan` (`measure`, `patient` or `exhaustive`; default `patient`) and
+`--fft-time-limit`, and never replaces a file ([FFTW plan tuning](command-line-fft-tuning.md)).
+
+The FFT options work only in builds that use FFTW. Other builds, which
+include the tools in the packages, refuse `--tune-fft`, `--fft-wisdom` and
+any `--fft-plan` other than `estimate`, and say why.
+
+`--help` (or `-h`) and `--version` print and exit with status 0. The other
+two tools in a package have options of their own:
+[`convolver-preset`](presets.md#make-a-preset) takes `--sample-rate`,
+`--input-channels` and `--output-channels` to choose a list entry, and
+`--name`; [`convolver-equalizer-apo`](equalizer-apo.md#make-the-export)
+takes none.
+
+## Exit status
+
+| Tool and mode | 0 | 1 | 2 |
+| --- | --- | --- | --- |
+| `convolver`, rendering and `--tune-fft` | Finished | Any failure, including a mistake in the options | Not used |
+| `convolver --inspect`, `--validate` | Valid | Invalid, unreadable, or the report could not be written | A mistake in the options |
+| `convolver --compare` | The files match | They differ, or a file cannot be read | A mistake in the options |
+| `convolver-preset`, `convolver-equalizer-apo` | Written | Any failure once the options are understood | A mistake in the options, or no options |
+
+Every failure prints its reason on standard error
+([reading Convolver's messages](troubleshooting.md#reading-convolvers-messages)).
+A render that fails after it has started writing leaves an incomplete
+output file ([output safety](#output-safety)).
+
 ## Limits
 
-Up to 256 channels, sample rates up to 768 kHz and latencies (`--block-size`)
-up to 1048576 frames. A configuration has at most 4096 paths, each delay at most 16777216 frames,
-and all its IRs together at most 67108864 samples; the [library guide](../develop/library.md#resource-limits) has
-the complete list. What Convolver does not do is in [limits](limits.md).
+Every limit but the output file's size is checked before rendering starts,
+and a filter or option past one is refused with a message that names the
+limit. What Convolver does not
+do at all is in [limits](limits.md); the plug-ins' own limits, such as 8
+channels and the size a project can hold, are in
+[when a filter does not fit](plugin-filters.md#when-a-filter-does-not-fit).
+
+| What | Limit |
+| --- | --- |
+| Channels, in or out | 1 to 256 |
+| Sample rate | 1 to 768000 Hz, a whole number |
+| Latency (`--block-size`) | 0 to 1048576 frames |
+| Filter paths in one `.cfg` | 4096 |
+| Channels on one route line | 1 to 4096 |
+| IR channel of a path | 0 to 255 |
+| One delay | 16777216 frames (about 349 s at 48 kHz) |
+| The delays on one delay line of a `.cfg`, added up | 67108864 frames |
+| IR samples of one configuration, over all its paths | 67108864 (a file named by several paths counts once for each) |
+| Storage the engine prepares for one filter | 268435456 floats (1 GiB) |
+| One `.cfg` or list file | 1 MiB |
+| All the text one filter reads, over a list and its entries | 16 MiB |
+| Lists inside lists | 16 files from the outermost list to the filter, so at most 15 lists |
+| List entries visited to choose one | 4096 |
+| `--all-configurations` in one check | 1 Gi IR samples decoded, 16384 paths, 131072 routes |
+| WAV and AIFF output | 4 GiB; use RF64, W64, CAF, FLAC or raw beyond that |
+| FFTW wisdom file | 1 MiB |
+
+Programs that use Convolver as a library meet the same limits
+([library guide](../develop/library.md#resource-limits)).
