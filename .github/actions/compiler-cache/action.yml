@@ -21,3 +21,5 @@ runs:
         key: ${{ inputs.key }}
         max-size: ${{ inputs.max-size }}
         save: ${{ github.ref == 'refs/heads/main' }}
+        # Saves only what this job compiled or reused, not older versions.
+        evict-old-files: job

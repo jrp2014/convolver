@@ -693,20 +693,23 @@ manual runs there) save one (CI-102), so a pull request cannot change what
 
 The repository's caches share 10 GB, and GitHub removes the least recently
 used once they exceed it, as well as any unused for seven days. Each save is a
-new entry, named by the time, so a full run on `main` adds about 4.5 GB
-(12 December 2026: the Audio Unit job 1.8 GB, the macOS native job 0.9 GB,
-the others 0.5 GB or less) and the cache holds about two such runs. Tag and
-branch runs restore `main`'s cache but do not save, because no other run
-could read what they save. Before CI-102 they saved too: on 12 December,
-within 25 minutes of `main` saving the macOS VST3 job's cache, manual runs on
-two branches saved about 4 GB and pushed it out, so that job on `main` and
-on the release tag each recompiled 204 or 205 of its 213 files, and the
-release tag's own runs then added another 4.5 GB. The macOS native and
-Audio Unit caches stay at their size limits (1 GB and 2 GB), but raising them
-would not help: in the same four runs on `main` on 11 and 12 December, the
-macOS native job reused 53 to 85 % of its compilations and the Linux Clang
-job, whose cache was under half full, 40 to 85 %, both rising and falling
-with how much code had changed; larger entries would also leave room for fewer runs.
+new entry, named by the time. Tag and branch runs restore `main`'s cache but
+do not save, because no other run could read what they save. Before
+CI-102 they saved too: on 12 December, within 25 minutes of `main` saving the
+macOS VST3 job's cache, manual runs on two branches saved about 4 GB and
+pushed it out, so that job on `main` and on the release tag each recompiled
+204 or 205 of its 213 files.
+
+ccache also keeps older versions of objects until the cache reaches its size
+limit, so before CI-102 a full run on `main` saved about 4.5 GB, mostly stale
+objects. One build fills far less: from a cold start on 12 December the
+Audio Unit job wrote 48 MB into a 2 GB cache and the two Linux Clang parts
+110 MB together. Since CI-102 each job drops, before saving, every object it
+neither compiled nor reused (`evict-old-files: job`), so a saved cache holds
+one build. A full macOS cache had not cost hits: in four runs on `main` on
+11 and 12 December, the macOS native job reused 53 to 85 % of its
+compilations and the Linux Clang job, whose cache was under half full, 40 to
+85 %, both rising and falling with how much code had changed.
 
 The Windows jobs use the Visual Studio generator, which takes no compiler
 launcher, and the release candidates are built without a cache, from the
