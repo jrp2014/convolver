@@ -20,3 +20,5 @@ Convolver behaves now.
 | [Finished items through 0.22.0](2026-11-29-done-items.md) | 99 entries already listed as done in 0.22.0, moved from TODO at 0.22.17 |
 | [Finished items, 29 November to 5 December 2026](2026-12-05-done-items.md) | The 166 entries of TODO's done list at the fold for the preview after 0.22.79 (0.22.86), moved from TODO unchanged apart from relative links |
 | [Finished items, 5 to 8 December 2026](2026-12-08-done-items.md) | The 48 entries of TODO's done list after the fold for the release after 1.0.0 (1.2.2), moved from TODO unchanged apart from relative links |
+| [Finished items, 8 to 11 December 2026](2026-12-12-done-items.md) | The 22 entries of TODO's done list at `74c0e61` (1.2.24), moved from TODO unchanged apart from relative links in DOC-84's spring-clean |
+| [Open items before DOC-84](2026-12-12-open-item-history.md) | The 26 open items DOC-84 cut back, merged or closed on 12 December 2026, as written at `74c0e61` (1.2.24) |
