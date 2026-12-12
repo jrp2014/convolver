@@ -159,7 +159,13 @@ LV2-4's host matrix. A result counts only for the host version named.
 | PipeWire 1.6.8 `filter-chain` | By hand in a cloud session, 12 November 2026, on virtual devices ([below](#pipewire-filter-chain)) | Works: the first-use stereo and crossover examples match `expected.wav`; a list switches entries when the rate changes; a filter that does not fit is silent and explained in the log |
 | PipeWire 1.0.5 (Ubuntu 24.04) | Same session | Does not work: Ubuntu builds it without LV2 support. With the LV2 module built from the same source, the plug-in starts but receives no filter (it plays as with no filter), because PipeWire before 1.6 ignores `config` for LV2 |
 | PipeWire 1.6.0 and 1.6.1 | Not tried | Not recommended: 1.6.2 fixed the default and range values PipeWire gives LV2 controls |
-| Jalv, Carla, REAPER (Linux), Qtractor | Not yet tried | |
+| Jalv 1.6.8 (Ubuntu 24.04), console and `jalv.gtk3 -g` | By hand in a cloud session, 12 December 2026, on JACK's dummy driver and under Xvfb ([below](#jalv-and-carla)) | Works: stereo and crossover match `expected.wav`; status, Output peak, Samples over full scale and the Filter chooser work. Jalv tells JACK the plug-in's latency on the wrong ports, so set Latency to 0 |
+| Jalv 1.8.2 | Same session, built from source | Does not work: Jalv crashes in its process callback as the plug-in starts (Jalv's fault, fixed in 1.10.0) |
+| Jalv 1.10.0 | Same session, built from source | Plays correctly, but shows no status or meters and tells JACK no latency: Jalv passes only event outputs back from the audio thread |
+| Carla 2.5.8 (Ubuntu 24.04), headless | Same session, through Carla's Python backend | Works since a linked `.cfg` resolves beside the real file: stereo and crossover match `expected.wav`, and status and Output peak update. Its window was not tried |
+| PipeWire 1.6.11 `filter-chain` | Same session, on virtual devices, with configurations written by `convolver --pipewire-config` | Works: stereo and crossover match `expected.wav` |
+| Jalv 1.6.8 through PipeWire 1.6.11's JACK layer (`pw-jack`) | Same session | Works: stereo matches `expected.wav`, in time |
+| REAPER (Linux), Qtractor; any of these on a desktop with a real sound card | Not yet tried | |
 
 ### PipeWire filter-chain
 
@@ -198,6 +204,48 @@ device and recorded the null sink's monitor.
   rest of the tail arrived one quantum early). With trailing silence the
   tail matched, so this is in PipeWire or `pw-cat` when a stream stops, not
   in the plug-in's output; the run did not tell those two apart.
+
+### Jalv and Carla
+
+The runs on 12 December 2026 used Ubuntu 24.04 x86-64 in a cloud session,
+with no sound card: `jackd` 1.9.21 with its dummy driver at 48 kHz and 1024
+frames, and Xvfb for the window. The console runs of Jalv 1.6.8 used the
+published 1.2.19 Linux package; the window and the other hosts used Release
+source builds of the LV2 bundle (FFTW backend) from `main` at `e4be6ce` and
+from the branch that recorded these results. Jalv 1.8.2 and
+1.10.0 were built from their GitLab sources. A small JACK client played each
+first-use example's `input.wav` into the plug-in's inputs and recorded its
+outputs from the same cycle, and the recording was compared with
+`expected.wav` after finding the offset by cross-correlation.
+
+- **Audio:** stereo (`discrete-2-2`) worst error 1.4e-7 and crossover
+  (`discrete-2-6`) 3.3e-7 or less, relative to the output peak, at offset
+  0, in every host that played. Through PipeWire 1.6.11's JACK layer, Jalv
+  1.6.8 gave the same.
+- **Settings:** Gain −6 gave −6.000 dB; Enabled off passed the input
+  through exactly; Latency 256 moved the output 256 frames later and the
+  `latency` port said 256.
+- **Latency in JACK:** Jalv 1.6.8 reports the plug-in's latency on its
+  inputs' capture range and outputs' playback range, the reverse of what
+  JACK expects, so a JACK graph does not compensate; Jalv 1.10.0's source
+  has the same callback and reports nothing. Jalv users should keep Latency
+  at 0. Carla's report to JACK was not checked.
+- **Status and meters:** Jalv 1.6.8 showed Active, No filter and Load
+  failed as they happened, and with Gain +24 the over count (6263) matched
+  the samples over full scale in the recording. The window showed every
+  port and the Filter chooser. A refused file left the chooser on the
+  refused name until this branch's fix; with the fix it returns to the file
+  that plays.
+- **A filter that does not fit** (the crossover in `discrete-2-2`) gave
+  status Load failed, silence, and the reason in Jalv's output.
+- **Carla** saves a project's file paths as links in its own project
+  folder, so a `.cfg` restored from a project is opened through a link.
+  Before a linked `.cfg` resolved its IR names beside the real file, the
+  project reopened with "IR file 'room.wav' not found"; afterwards both
+  examples matched. Setting the path with Carla's `set_custom_data` alone
+  did not reach the plug-in; loading a project did.
+- **Not checked:** a person using the Jalv window or Carla's window, a real
+  sound card, PipeWire on a desktop session, REAPER and Qtractor.
 
 ## Every report
 

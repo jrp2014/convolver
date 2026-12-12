@@ -105,7 +105,8 @@ goes first whenever one is found.
 | **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9 | jrp's Mac session; after 1.0, apart from what each preview's short smoke test covers (jrp, 5 December 2026) |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
-| **LV2-4** | Desktop LV2 hosts and PipeWire on a real sound card | A Linux tester |
+| **LV2-4** | The Jalv and Carla windows, REAPER and Qtractor on a Linux desktop; PipeWire on a real sound card | A Linux tester |
+| **HOST-20**, **HOST-21**, **HOST-22** | Convolver without a plug-in host: a JACK client, a PipeWire device, then ALSA alone | A user whom Jalv and PipeWire's `filter-chain` do not serve; for HOST-22, a user with a dedicated ALSA installation |
 | **HOST-8** | Ardour 9.0's abort as `new_session` exits | A fixed Ardour on `ubuntu-latest` |
 | **CFG-1**, then **CFG-2** | Other `.cfg` readers, then importing and exporting their formats | Access to Roon, JRiver or Audiolense workflows |
 | **VST3-5** | Progress for slow filter preparation | A workload that needs it; PERF-3's [measurements](docs/develop/fft-measurements.md#supported-workloads) showed none, though 60 s and large 96 kHz multichannel filters may |
@@ -214,6 +215,31 @@ Media Foundation items are parked by owner decision instead.
   automatically or recorded from a host as
   [every report](docs/develop/host-testing.md#every-report) asks, with an
   item for each defect found.
+- [ ] **HOST-20 — Convolver as a JACK client.** A program that plays a
+  filter as its own JACK client, without a plug-in host: ports named and
+  counted from the filter, its latency told to JACK on the right ports, a
+  configuration list chosen by JACK's rate, the file read again when it
+  changes, and a refused filter explained. Today Jalv hosting the LV2
+  plug-in does this, short of the latency
+  ([Jalv and Carla](docs/develop/host-testing.md#jalv-and-carla)). Control
+  from other programs belongs to the runtime-control item on the edges
+  list (pull request #639), not to a socket of its own. **Done when** a
+  render through `jackd`'s dummy driver matches the command-line tool
+  within 1e-5 in CI, and JACK reports the latency. Needs jrp's decision on
+  the program and its packaging, which HOST-21 shares.
+- [ ] **HOST-21 — A PipeWire virtual device.** A program that adds a
+  PipeWire sink with the filter's channel positions, as PipeWire's
+  `filter-chain` does with the LV2 plug-in and
+  `convolver --pipewire-config`'s configuration, but without editing
+  PipeWire's configuration or restarting it, and with the status and the
+  file it plays visible. **Done when** a render through a virtual sink
+  matches the command-line tool within 1e-5 and a rate change chooses a
+  list's entry, tested in CI.
+- [ ] **HOST-22 — Playing through ALSA alone.** For a dedicated
+  installation without JACK or PipeWire (a music server, say). Deferred
+  until a user with such an installation asks; until then, PipeWire's
+  `filter-chain` covers Linux desktops. **Done when** that user's
+  installation plays a filter and the result is recorded.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
@@ -265,9 +291,13 @@ LV2 (Linux first; also PipeWire system audio):
 - [ ] **LV2-3 — Named layouts.** **Done when** each PLUG-4 named layout has
   an LV2 URI checked by `lv2lint` and pluginval; only when a host or user
   needs named speakers.
-- [ ] **LV2-4 — User guide and host matrix.** Jalv, Carla, REAPER and
-  Qtractor, and PipeWire on a desktop with a real sound card. **Done when**
-  those are recorded in the [host matrix](docs/develop/host-testing.md#lv2-hosts).
+- [ ] **LV2-4 — User guide and host matrix.** Jalv 1.6.8, 1.8.2 and 1.10.0,
+  Carla 2.5.8 without its window, and PipeWire 1.6.11 were tried in a cloud
+  session on 12 December 2026 ([Jalv and Carla](docs/develop/host-testing.md#jalv-and-carla)).
+  **Remains:** a person using the Jalv and Carla windows on a Linux
+  desktop, REAPER and Qtractor, and PipeWire on a desktop with a real sound
+  card. **Done when** those are recorded in the
+  [host matrix](docs/develop/host-testing.md#lv2-hosts).
 - [ ] **LV2-6 — Editor report and UI (optional).** The report on the notify
   port, then an LV2 UI reusing the macOS and Windows views; only if Linux
   users need it.
