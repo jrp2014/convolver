@@ -177,8 +177,9 @@ def plugin(base, layout, vendor, version):
     )
     overs_comment = (
         'Samples beyond full scale on any output since the filter or the Latency changed or the host '
-        'started the plug-in. They clip where the audio becomes fixed point; lower Gain or choose '
-        'Gain mode Clip-safe.'
+        'started the plug-in. They clip where the audio becomes fixed point: lower Gain or choose '
+        f'Gain mode {GAIN_MODES[2][1]}. Gain does not reach the unfiltered input that bypass or a Mix '
+        'below 100% plays: if that is over full scale, lower the level coming into the plug-in.'
     )
     settings = [
         f"""\t[
@@ -233,12 +234,16 @@ def plugin(base, layout, vendor, version):
 {mode_points}
 \t]""",
         # PLUG-10 (jrp, 11 December 2026): the meters, appended last too.
+        # Ports added under the same URIs must be optional for a host, with a
+        # higher lv2:minorVersion (lv2core); run() writes them only when
+        # connected.
         f"""\t[
 \t\ta lv2:ControlPort , lv2:OutputPort ;
 \t\tlv2:index {first_setting + 4} ;
 \t\tlv2:symbol "output_peak" ;
 \t\tlv2:name "Output peak" ;
 \t\trdfs:comment "{peak_comment}" ;
+\t\tlv2:portProperty lv2:connectionOptional ;
 \t\tunits:unit units:db ;
 \t\tlv2:minimum {METER_DB[0]} ;
 \t\tlv2:maximum {METER_DB[1]}
@@ -249,7 +254,7 @@ def plugin(base, layout, vendor, version):
 \t\tlv2:symbol "overs" ;
 \t\tlv2:name "Samples over full scale" ;
 \t\trdfs:comment "{overs_comment}" ;
-\t\tlv2:portProperty lv2:integer ;
+\t\tlv2:portProperty lv2:integer , lv2:connectionOptional ;
 \t\tlv2:minimum 0 ;
 \t\tlv2:maximum {MOST_OVERS}
 \t]""",

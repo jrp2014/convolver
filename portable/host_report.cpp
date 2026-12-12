@@ -1208,7 +1208,9 @@ std::string dbfs_text(float magnitude) {
 std::string measured_time(const HostMeters& m) {
     if (m.sample_rate <= 0)
         return {};
-    const double seconds = static_cast<double>(m.frames) / m.sample_rate;
+    // At most a year, so the rounding below cannot overflow.
+    const double seconds =
+        std::min(static_cast<double>(m.frames) / m.sample_rate, 366.0 * 24 * 3600);
     if (std::round(seconds * 10) < 100) // Not "10.0 s" for 9.95 s.
         return detail::fixed_text(seconds, 1) + " s";
     const auto whole = static_cast<std::uint64_t>(std::llround(seconds));
@@ -1219,11 +1221,16 @@ std::string measured_time(const HostMeters& m) {
     return std::to_string(whole / 3600) + " h " + std::to_string(whole / 60 % 60) + " min";
 }
 
-namespace {
 std::string overs_words(std::uint64_t overs) {
     return std::to_string(overs) + (overs == 1 ? " sample" : " samples") + " over full scale";
 }
-} // namespace
+
+std::string loudest_words(const HostMeters& m) {
+    const auto loudest = m.loudest();
+    if (m.outputs.empty() || m.outputs[loudest].peak == 0)
+        return {};
+    return dbfs_text(m.outputs[loudest].peak) + " on Out " + std::to_string(loudest + 1);
+}
 
 std::string meters_text(const std::optional<HostMeters>& meters, bool busy) {
     if (busy)
@@ -1233,22 +1240,13 @@ std::string meters_text(const std::optional<HostMeters>& meters, bool busy) {
         return "Output meters: none, as the host has not started the plug-in.\n";
     const auto& m = *meters;
     // "Reset Peaks": the window's button (view::words::reset_peaks).
+    const auto time = measured_time(m); // Empty without a rate.
     auto text = "Output meters, since the host last started the plug-in, a filter was loaded or "
-                "Reset Peaks was pressed (" +
-                measured_time(m) + " of audio):\n";
-    std::size_t loudest = 0;
-    std::uint64_t overs = 0;
-    for (std::size_t c = 0; c < m.outputs.size(); ++c) {
-        if (m.outputs[c].peak > m.outputs[loudest].peak)
-            loudest = c;
-        overs += m.outputs[c].overs;
-    }
-    if (m.outputs.empty() || m.outputs[loudest].peak == 0)
-        text += "Peak: silent on every output";
-    else
-        text += "Peak: " + dbfs_text(m.outputs[loudest].peak) + " on Out " +
-                std::to_string(loudest + 1);
-    text += "; " + overs_words(overs) + "\n";
+                "Reset Peaks was pressed" +
+                (time.empty() ? std::string() : " (" + time + " of audio)") + ":\n";
+    const auto loudest = loudest_words(m);
+    text += "Peak: " + (loudest.empty() ? std::string("silent on every output") : loudest) + "; " +
+            overs_words(m.total_overs()) + "\n";
     for (std::size_t c = 0; c < m.outputs.size(); ++c) {
         const auto& o = m.outputs[c];
         text += "Out " + std::to_string(c + 1) + ": ";

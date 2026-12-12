@@ -543,6 +543,11 @@ void Plugin::run(std::span<const float* const> in, std::span<float* const> out,
     if (worker_)
         deliver_responses();
 }
+void Plugin::connect_meters(bool connected) {
+    lilv_instance_connect_port(instance_, output_peak_port_, connected ? &output_peak : nullptr);
+    lilv_instance_connect_port(instance_, overs_port_, connected ? &overs : nullptr);
+}
+
 void Plugin::run_empty() {
     for (std::size_t c = 0; c < inputs_.size(); ++c)
         lilv_instance_connect_port(instance_, inputs_[c], &scratch_[c]);
