@@ -115,6 +115,8 @@ EDGE-1 part 1 with PLUG-84, and PERF-35 and PERF-55 beside it.
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
 | **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
+| **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
+| **CI-101** | Candidates after a merge only when the pull request rules would build them | A week of overnight full CI beside the full post-merge runs, and jrp's review of it |
 | **PLUG-83** | Its follow-ups, PLUG-84 to PLUG-89 | Each of them done or decided |
 
 ### Needs a decision
@@ -714,6 +716,32 @@ and the owner's decision its row names, and keeps its
   later failure of the run it carried is visible on the carrying commit,
   a merge after a failed or cancelled run still runs in full, and
   `tests/ci_scope_tests.py` covers them.
+
+- [ ] **CI-100 — Keep or drop the Linux Clang split.** Since 12 December
+  2026 the native Linux Clang Debug job runs as two parts side by side
+  ([which configurations](docs/develop/ci.md#which-configurations-run-which-tests)),
+  from the outside CI analysis of 11 December: the one job finished last in
+  all 24 passed Linux-only pull request runs of 7 to 11 December, at a
+  median 10.8 minutes, and the parts should take about 5 and 6.5. That is
+  an estimate. **Done when** the native workflow's time to a result on
+  Linux-only pull request runs, with warm compiler caches, is compared
+  with that baseline over about two weeks, Linux runner waits are checked,
+  and jrp has the result to keep or drop the split.
+
+- [ ] **CI-101 — Build the candidates after a merge only when the pull
+  request rules would.** Twelve of the 24 full post-merge runs of 7 to
+  11 December 2026 changed nothing the candidates are built from by the
+  pull request rules ([when pull requests build the candidates](docs/develop/ci.md#when-pull-requests-build-the-candidates));
+  their candidate runs spent 241 macOS and 511 runner-minutes in all. One
+  way: on `main`, decide the candidates from what changed since their last
+  full pass (CI-53's comparison, the version bot's `VERSION` left out),
+  and leave every other workflow's post-merge run in full. **Worth doing
+  when** the [overnight full CI](docs/develop/ci.md#overnight-full-ci) has
+  run for at least a week beside the full post-merge runs and jrp has its
+  reliability, incident reporting and runner-minute figures (jrp,
+  12 December 2026); release-tag CI stays unchanged. **Done when** a
+  merge of code the candidates do not need skips them on `main`, the
+  overnight run still builds them, and `tests/ci_scope_tests.py` covers it.
 
 ## Documented limitations
 

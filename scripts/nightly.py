@@ -328,7 +328,16 @@ def run_nightly(api, repository, head, since, owner, *, nightly_url='', **waitin
         print(f'::error::{text} Incident: {url}')
         return 1
     print('Started: ' + ', '.join(f'{name} run {number}' for name, number in started.items()))
-    started, commit = realign(api, repository, started)
+    try:
+        started, commit = realign(api, repository, started)
+    except (OSError, RuntimeError, KeyError, ValueError) as error:
+        text = (
+            f'main moved while the overnight workflows started, and starting them again on it failed: {error}. '
+            'Runs: ' + ', '.join(f'{name} {number}' for name, number in started.items())
+        )
+        url = open_or_add(api, repository, KIND_FAILED, f'Overnight CI could not start on {head[:12]}', text, owner)
+        print(f'::error::{text} Incident: {url}')
+        return 1
     runs = wait(api, repository, started, **waiting)
     passed, text = report(api, repository, runs, since, commit or head, nightly_url=nightly_url)
     print(text)
@@ -433,7 +442,7 @@ def main(argv=None):
             url = f'{server}/{args.repository}/actions/runs/{run_id}' if run_id else ''
             return run_nightly(github, args.repository, args.head, args.since, args.owner, nightly_url=url)
         return 1 if watch(github, args.repository, args.owner)[1] else 0
-    except (OSError, urllib.error.URLError, KeyError, ValueError) as error:
+    except (OSError, urllib.error.URLError, KeyError, ValueError, RuntimeError) as error:
         print(f'::error::Overnight CI {args.command}: GitHub could not be read or written ({error}).')
         return 1
 

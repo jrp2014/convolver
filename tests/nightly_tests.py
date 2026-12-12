@@ -379,6 +379,20 @@ class Run(unittest.TestCase):
         self.assertIn(f'::notice title={nightly.FULL_RUN_NOTICE}::{newer}', self.output())
         self.assertEqual(self.github.issues[0]['state'], 'closed')
 
+    def test_a_failed_restart_is_an_incident(self):
+        count = []
+
+        def move(name):
+            count.append(name)
+            if len(count) == 5:  # main moves before the last workflow starts,
+                self.github.main = 'e' * 40
+            if len(count) == 6:  # and starting the others again is refused.
+                self.github.dispatch_answer = {}
+
+        self.github.on_dispatch = move
+        self.assertEqual(self.run_nightly(), 1)
+        self.assertIn('starting them again on it failed', self.github.issues[0]['body'])
+
     def test_main_never_settling_passes_nothing(self):
         moves = (f'{number:040x}' for number in itertools.count(1))
 
