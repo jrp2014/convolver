@@ -336,14 +336,18 @@ struct Instance {
     }
     // PLUG-84: restored state kept although it does not suit this
     // instance's fixed rate or ports: what was loaded, why it is silent,
-    // and that the session keeps it.
+    // and that the session keeps it, then how long preparing it took
+    // (accepted_line() ends with load_time_sentence(), PERF-16).
     void log_kept() noexcept {
         log_error([&] {
-            return accepted_line(filter, layout, layout, HostRequestKind::restore,
-                                 HostLoadCheck::refuse_mismatch, false, settings(),
-                                 bypass.load(std::memory_order_relaxed)) +
-                   " Convolver keeps it and saves it with the session, which plays it when "
-                   "opened at the rate and with the channels it was made for.";
+            auto line = accepted_line(filter, layout, layout, HostRequestKind::restore,
+                                      HostLoadCheck::refuse_mismatch, false, settings(),
+                                      bypass.load(std::memory_order_relaxed));
+            const auto timing = load_time_sentence(filter).size();
+            line.insert(line.size() - std::min(timing, line.size()),
+                        " Convolver keeps it and saves it with the session, which plays it when "
+                        "opened at the rate and with the channels it was made for.");
+            return line;
         });
     }
     // ROBUST-19: `line` is a string or a callable that builds one
@@ -967,8 +971,14 @@ LV2_Worker_Status work_response(LV2_Handle handle, std::uint32_t size, const voi
         return LV2_WORKER_ERR_UNKNOWN;
     // The status follows the newest request only; run() then shows the
     // record's status, which work() updated before it answered.
-    if (r.generation == p.requested.load(std::memory_order_relaxed) && r.generation > p.answered)
+    if (r.generation == p.requested.load(std::memory_order_relaxed) && r.generation > p.answered) {
         p.answered = r.generation;
+        // LV2-14: a refused file is not the one that plays. Name the one that
+        // does, unasked, so a host's file chooser (Jalv's) leaves the refused
+        // choice instead of showing it as the filter.
+        if (r.installed != r.generation)
+            p.notify = true;
+    }
     // The path follows the filter that plays, whichever answer reports it.
     p.report(r.installed, static_cast<const char*>(data) + sizeof r, r.length);
     return LV2_WORKER_SUCCESS;
@@ -985,6 +995,7 @@ const LV2_Worker_Interface worker_interface{work, work_response, nullptr};
 void refuse_request(Instance& p, std::uint64_t generation, bool no_worker) {
     p.answered = p.refused_here = generation;
     p.dropped.store(generation << 1 | (no_worker ? 1 : 0), std::memory_order_release);
+    p.notify = true; // LV2-14: name the file that plays, not the refused one.
     if (!p.playing)
         return;
     // The count first, then the flag: the worker clears the flag before it

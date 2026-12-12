@@ -69,8 +69,9 @@ function(convolver_sanitize)
 endfunction()
 # DIAG-1, CI-76: each test that loads a plug-in writes the Convolver log in
 # the build folder, never the user's, each in a folder of its own
-# (test-logs/<test>/convolver-tests.log, which CI's evidence collects). The
-# plug-ins keep the recent filters beside the log (recent-filters.txt), so
+# (test-logs/<test>/convolver-tests.log, which CI's evidence collects). With
+# CONVOLVER_LOG set, the plug-ins keep the recent filters beside the log
+# (recent-filters.txt; PLUG-29 puts them elsewhere only without it), so
 # tests that shared a folder shared that list too: vst3.editor, which counts
 # it, failed when another test (vst3.adapter and vst3.preset load lists)
 # added a filter meanwhile. With
@@ -507,6 +508,10 @@ if(CONVOLVER_BUILD_NATIVE)
         # PERF-50: quitting with a processor alive and a filter still to free.
         add_test(NAME native.host.exit COMMAND convolver_host_tests --exit-with-a-filter-to-free)
         set_tests_properties(native.host.exit PROPERTIES LABELS "native;real-libraries" TIMEOUT 120)
+        # ROBUST-1: filter changes repeated while an audio thread plays,
+        # under an allocation guard; callback times reported, not judged.
+        convolver_native_test(native.transition_stress convolver_transition_stress
+            SOURCES tests/native/transition_stress.cpp LIBRARIES Convolver::host Threads::Threads)
         # PLUG-39 step 3: the playing processor's ownership, with two readers.
         convolver_native_test(native.playing_processor convolver_playing_processor_tests
             SOURCES tests/native/playing_processor_tests.cpp LIBRARIES Threads::Threads)
@@ -616,7 +621,7 @@ if(CONVOLVER_BUILD_NATIVE)
             endif()
         endif()
         # Replay fuzz seeds and minimized regressions deterministically, without libFuzzer.
-        set(fuzz_harnesses config_text config_list host_state ir_file vst3_preset)
+        set(fuzz_harnesses config_text config_list host_state host_transitions ir_file vst3_preset)
         if(CONVOLVER_BUILD_IO)
             foreach(harness IN LISTS fuzz_harnesses)
                 convolver_native_test(fuzz.replay.${harness} convolver_fuzz_replay_${harness}
@@ -633,7 +638,7 @@ if(CONVOLVER_BUILD_NATIVE)
         if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR NOT CONVOLVER_BUILD_IO)
             message(FATAL_ERROR "CONVOLVER_BUILD_FUZZERS needs Clang (with libFuzzer) and CONVOLVER_BUILD_IO.")
         endif()
-        foreach(harness config_text config_list host_state ir_file vst3_preset)
+        foreach(harness config_text config_list host_state host_transitions ir_file vst3_preset)
             add_executable(fuzz_${harness} tests/fuzz/fuzz_${harness}.cpp)
             target_include_directories(fuzz_${harness} PRIVATE portable)
             target_link_libraries(fuzz_${harness} PRIVATE convolver_io convolver_presets Convolver::host)
@@ -742,6 +747,10 @@ if(CONVOLVER_BUILD_TESTS)
         add_test(NAME native.inspection_cli COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/inspection_cli_tests.py" "$<TARGET_FILE:convolver_cli>")
         set_tests_properties(native.inspection_cli PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 120)
+        # LV2-15: the PipeWire filter-chain configuration convolver prints.
+        add_test(NAME native.pipewire_config COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/pipewire_config_tests.py" "$<TARGET_FILE:convolver_cli>")
+        set_tests_properties(native.pipewire_config PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 120)
         add_test(NAME native.compare_cli COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/compare_cli_tests.py" "$<TARGET_FILE:convolver_cli>")
         set_tests_properties(native.compare_cli PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 120)

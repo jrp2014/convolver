@@ -550,8 +550,7 @@ Lv2Preset lv2_preset(const HostState& state, std::string_view name) {
                     name);
 }
 
-void check_writable(Format format, const HostState& state, std::string_view name) {
-    const auto label = std::string(format_name(format));
+void check_listed_name(Format format, std::string_view name) {
     // AU and LV2 presets also store `name` outside the filter's state, where
     // hosts list them by it, so it must be one XML and Turtle can hold. A
     // .vstpreset is listed by its file name, and keeps the name only in the
@@ -582,6 +581,11 @@ void check_writable(Format format, const HostState& state, std::string_view name
                  "Give a plain name with --name.",
                  {}});
     }
+}
+
+void check_writable(Format format, const HostState& state, std::string_view name) {
+    const auto label = std::string(format_name(format));
+    check_listed_name(format, name);
     if (state.failed)
         throw detail::AdvisedError<std::invalid_argument>(
             {"this preset holds no filter to convert",

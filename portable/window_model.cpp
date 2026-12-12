@@ -118,7 +118,7 @@ void replace_all(std::string& text, std::string_view from, std::string_view to) 
 }
 } // namespace
 
-WindowContent window_content(const HostReport* report, bool can_load) {
+WindowContent window_content(const HostReport* report, bool can_load, bool examples) {
     WindowContent c;
     if (!report) {
         c.title = "Convolver";
@@ -153,7 +153,12 @@ WindowContent window_content(const HostReport* report, bool can_load) {
         c.plays = r.plays;
         if (refused) {
             // DIAG-28: why the file was refused and the quickest fix, in the
-            // box; the whole explanation stays under the details.
+            // box; the whole explanation stays under the details. DIAG-33:
+            // with the failure's own fix, its cause too, which that fix
+            // answers (a folder the host never lets Convolver read); a fix
+            // for the host's rate or channels answers the problem itself.
+            if (r.refusal_advice == r.fix)
+                c.cause = r.cause;
             c.fix = r.refusal_advice;
             c.reference.insert(c.reference.begin(), {"Failed load details", r.explanation});
         } else {
@@ -170,10 +175,14 @@ WindowContent window_content(const HostReport* report, bool can_load) {
         if (status == HostStatus::no_filter && can_load) {
             c.filter_name = "No filter loaded"; // DIAG-28: not the button's words again.
             c.fix.clear();
-            // REL-32: the fix's last sentence, which the button does not say.
+        }
+        // REL-32, PLUG-94: with nothing loaded, where filters to try are,
+        // which the button does not say; only where the menu lists them.
+        const bool unloaded = status == HostStatus::no_filter ||
+                              (status == HostStatus::fault && !refused && r.filter_rate.empty());
+        if (unloaded && can_load && examples)
             c.note = c.note.empty() ? std::string(host_examples_hint)
                                     : c.note + " " + host_examples_hint;
-        }
         c.facts_shown = !c.filter_rate.empty();
     }
     // PLUG-44: no drop hint under the name. Choose Filter's tooltip names
@@ -255,9 +264,11 @@ std::string choice_help(std::string_view name) {
     if (name == "Gain mode")
         // DIAG-25: in the host's terms; the command line's options are not
         // named in a plug-in.
+        // DIAG-34: since PLUG-87 worked out from the filter's taps, not by
+        // playing noise through it.
         return "Which gain plays. Manual: the Gain setting. Auto (Estimated): a gain "
-               "Convolver works out for the filter by passing test noise through it, out of "
-               "earshot. Clip-safe (Static): "
+               "Convolver works out from how loud noise would come out of the filter. "
+               "Clip-safe (Static): "
                "the gain at which no input within full scale can clip; it is not a limiter, so "
                "input above full scale still can. Each filter plays at its own figure; the Gain "
                "setting is kept for Manual.";
@@ -448,11 +459,15 @@ bool is_try_example(const std::string& path, const std::filesystem::path& folder
     return false;
 }
 
-void FileWatch::follow(std::string path, const std::vector<std::string>& files) {
-    path_ = std::move(path);
-    if (files == files_)
+void FileWatch::follow(std::string path, const std::vector<std::string>& files,
+                       const std::filesystem::path& examples) {
+    static const std::vector<std::string> none;
+    const bool example = is_try_example(path, examples);
+    path_ = example ? std::string() : std::move(path);
+    const auto& followed = example ? none : files;
+    if (followed == files_)
         return;
-    files_ = files;
+    files_ = followed;
     watched_.clear();
     for (const auto& file : files_)
         if (!file.empty())
@@ -498,13 +513,16 @@ FileWatch::Stamps FileWatch::stamps() const {
     Stamps now;
     now.reserve(watched_.size());
     for (const auto& file : watched_) {
-        std::error_code time_error, size_error;
+        std::error_code time_error, size_error, link_error;
         const auto modified = std::filesystem::last_write_time(file, time_error);
         const auto size = std::filesystem::file_size(file, size_error);
+        std::filesystem::path target;
+        if (std::filesystem::is_symlink(file, link_error))
+            target = std::filesystem::weakly_canonical(file, link_error);
         if (time_error || size_error)
             now.emplace_back();
         else
-            now.emplace_back(Stamp{modified, size});
+            now.emplace_back(Stamp{modified, size, std::move(target)});
     }
     return now;
 }

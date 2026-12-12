@@ -703,6 +703,27 @@ struct HostActivation {
     bool true_stereo = false;
 };
 
+// PERF-16: how long HostFilter::load() spent in each stage on the thread
+// that called it, never on the audio path, so a slow load can be traced to
+// its stage. Seconds, from the steady clock. Reading or decoding the filter
+// happens before load() and is not here: a caller that times the whole call
+// finds it, with the logging after, in the difference.
+struct HostLoadTimes {
+    // Checking the request (channels, size, the host's rate and channels),
+    // finding the filter's identity and keeping it.
+    double checks = 0;
+    // The peak, tail and gain figures (PLUG-87), or every entry's for a list;
+    // near zero when the figure cache already holds them (PERF-47).
+    double figures = 0;
+    // The install callback: building what plays (the engine's partitions and
+    // transforms) and handing it to the audio thread.
+    double playback = 0;
+    bool installed = false; // The install callback ran.
+    double total() const noexcept {
+        return checks + figures + playback;
+    }
+};
+
 // Control side of the shared adapter contract, for every plug-in format
 // (docs/develop/plugin-contract.md): which
 // filter a load replaces, which filter is saved, and what plays. It does no
@@ -886,6 +907,10 @@ class HostFilter {
     // adapter that shows it must recheck after the host changes its buses.
     const Advice& notice() const noexcept {
         return notice_;
+    }
+    // PERF-16: the stages of the last accepted load(); all zero before one.
+    const HostLoadTimes& load_times() const noexcept {
+        return load_times_;
     }
     // Load decoded state: a filter, none to return to an empty instance, or a
     // saved failed load (plays silence). Returns what else the accepted
@@ -1136,6 +1161,7 @@ class HostFilter {
     // one that State would drop) and fail_activation().
     std::optional<HostFailure> load_failure_, start_failure_;
     Advice notice_;
+    HostLoadTimes load_times_; // PERF-16: load_times().
     // faults(); the processor's totals at the last clear (the audio side's
     // baseline too) and at the last observe().
     HostFaults faults_, cleared_, observed_;

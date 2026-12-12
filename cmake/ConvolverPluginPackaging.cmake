@@ -209,12 +209,14 @@ if(CONVOLVER_BUILD_TESTS)
     set_tests_properties(release.stage PROPERTIES LABELS "packaging;vst3;real-libraries" TIMEOUT 180)
     # Its probe starts the staged plug-in, which logs (DIAG-1, CI-76).
     convolver_test_logs(release.stage)
+    # PLUG-94: the installed examples/try, which on Linux no bundle copy
+    # builds first.
     add_dependencies(check convolver_plugin_examples convolver_first_use_presets convolver_host_audio
-        convolver_vst3_package_probe)
+        convolver_vst3_package_probe convolver_try_examples)
     # release.stage carries the vst3 label and installs the whole distribution.
     add_dependencies(convolver_vst3_suite convolver_vst3_package_probe convolver_plugin_examples
         convolver_first_use_presets convolver_host_audio convolver_packaged_guides ${convolver_packaged_plugins}
-        ${convolver_packaged_tools})
+        ${convolver_packaged_tools} convolver_try_examples)
 endif()
 set(CPACK_PACKAGE_NAME Convolver)
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")

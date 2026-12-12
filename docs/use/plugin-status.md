@@ -99,7 +99,9 @@ status becomes Active if the filter fits.
 **Mismatch** means the host has sent its settings and the filter does not
 suit them: the filter is kept, and Status says what it waits for (`Silent,
 waiting for 44100 Hz: the host runs at 48000 Hz.`) until the host starts the
-plug-in with settings that suit it. It is orange, not red, as nothing was
+plug-in with settings that suit it; a configuration list names every rate
+or channel count its entries play at (`Silent, waiting for 44100 or 96000
+Hz: the host runs at 48000 Hz.`). It is orange, not red, as nothing was
 refused (the window's [status](plugin-window.md)). Load failed always means
 a request was refused or a filter could not start. Some hosts show a
 separate copy of the plug-in in its window, not the one that plays.
@@ -121,7 +123,10 @@ comes first, and the window's report gives the details. With Gain mode at
 Estimated or Clip-safe, Status also gives the gain that mode plays
 (`Filter loaded: 48000 Hz, 2 in, 2 out. Estimated gain -7.3 dB.`), for
 hosts that show only their own controls, where Gain's value is not what
-plays. LV2's `status` port keeps its five values (see
+plays. Status holds at most 127 characters: when there is more to say, the
+Latency note goes first, then the pointer to the log, then the gain that
+mode plays, so that a warning such as `The filter plays as silence` stays
+whole. LV2's `status` port keeps its five values (see
 [LV2 ports](plugin-lv2.md#lv2-ports)): Bypassed reads as Active, and while a new Latency
 is applied the filter plays on and the port stays at Active; the host's log says what is happening.
 
@@ -152,7 +157,12 @@ each time the host sends its audio settings (the sample rate, channels and block
 size), and each failure, explained in full with what to change. Each line
 starts with the time, the Convolver version, the format and instance (`VST3 #2`),
 the host program and its process number. Loads and refusals are numbered
-(`Request 3:`), so you can follow a sequence of presets. A failure keeps to
+(`Request 3:`), so you can follow a sequence of presets. In VST3 and the
+Audio Unit the line for an accepted filter ends with how long Convolver took
+to prepare it, and on what: `Preparing it took 41.3 ms (checks 0.3 ms, gain
+figures 15.0 ms, building the playback 26.0 ms).` So does the LV2 line for a
+saved filter a session keeps although it cannot play it. Reading the file
+comes before that and is not counted. A failure keeps to
 one line: what plays instead, the problem, then its `Cause:`, `Fix:` and
 `Note:`, as the window shows them, for example:
 
@@ -208,8 +218,10 @@ for a report.
 
 When the file passes 1 MB it is renamed with `.old` added and a new one is
 started. Setting the environment variable `CONVOLVER_LOG` to a file path
-sends the log there instead; on macOS and Linux, setting it empty turns the file off (the Status text
-still points to the log; on macOS the lines are in the system log). LV2 has
+sends the log there instead, and the window's
+[Recent Filters](plugin-window.md#what-the-window-shows) list beside it; on macOS and Linux, setting it empty turns the file off (the Status text
+still points to the log; on macOS the lines are in the system log) and
+keeps no Recent Filters list. LV2 has
 no file of its own: it writes to the host's log, including why it refused to
 start at the host's sample rate and when a save failed. Each line names the
 instance it comes from, as `Convolver LV2 #2:`, numbered as the instances

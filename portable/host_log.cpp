@@ -155,6 +155,40 @@ void set_host_log_sdk(const char* description) noexcept {
     sdk_description.store(description, std::memory_order_relaxed);
 }
 
+ListChoices list_choices(const HostFilter& filter, const HostFailure& failure,
+                         const std::optional<HostLayout>& host) {
+    ListChoices choices;
+    // Only the kept list's own failure: a refused newer request's is not
+    // about these entries.
+    const auto& list = filter.list();
+    const auto& kept = filter.failure();
+    if (!list || !failure.list || !filter.kept_unsuited() || !kept || &*kept != &failure)
+        return choices;
+    for (const auto& entry : *list) {
+        const auto& c = *entry.filter;
+        if (failure.kind == HostFailureKind::sample_rate) {
+            if (std::find(choices.rates.begin(), choices.rates.end(), c.sample_rate) ==
+                choices.rates.end())
+                choices.rates.push_back(c.sample_rate);
+        } else if (failure.kind == HostFailureKind::channels &&
+                   (!host || c.sample_rate == host->sample_rate)) {
+            const std::pair counts{c.input_channels, c.output_channels};
+            if (std::find(choices.counts.begin(), choices.counts.end(), counts) ==
+                choices.counts.end())
+                choices.counts.push_back(counts);
+        }
+    }
+    std::sort(choices.rates.begin(), choices.rates.end());
+    return choices;
+}
+
+std::string either(const std::vector<std::string>& parts) {
+    std::string text;
+    for (std::size_t i = 0; i < parts.size(); ++i)
+        text += (i == 0 ? "" : i + 1 == parts.size() ? " or " : ", ") + parts[i];
+    return text;
+}
+
 std::string execution_line() {
     const auto host = program();
     const char* sdk = sdk_description.load(std::memory_order_relaxed);
@@ -264,7 +298,17 @@ std::string accepted_line(const HostFilter& filter, const std::optional<HostLayo
                       "still change; Convolver keeps it and checks it each time the host starts "
                       "the plug-in."
                     : kept_restored_sentence;
-    return line;
+    return line + load_time_sentence(filter);
+}
+
+std::string load_time_sentence(const HostFilter& filter) {
+    const auto& t = filter.load_times();
+    if (t.total() <= 0)
+        return {};
+    const auto ms = [](double seconds) { return detail::fixed_text(seconds * 1000, 1) + " ms"; };
+    return std::string(load_time_start) + ms(t.total()) + " (checks " + ms(t.checks) +
+           ", gain figures " + ms(t.figures) +
+           (t.installed ? ", building the playback " + ms(t.playback) : std::string()) + ").";
 }
 
 std::string rejected_line(const HostFilter& filter, bool started, bool bypassed) {
@@ -702,11 +746,16 @@ std::string host_log_recent(const std::string& format, std::size_t max_lines) {
                 return false;
             if (line.compare(at + process.size(), 9, "Session: ") == 0)
                 return true;
-            const auto named = " " + format;
-            const auto tag = line.find(named + " in ");
-            return (tag != std::string::npos && tag < at) ||
-                   (at >= named.size() &&
-                    line.compare(at - named.size(), named.size(), named) == 0);
+            // DIAG-34: and the windows' shared lines (Recent Filters), which
+            // name no instance.
+            for (const auto& named : {" " + format, std::string(" Editor")}) {
+                const auto tag = line.find(named + " in ");
+                if ((tag != std::string::npos && tag < at) ||
+                    (at >= named.size() &&
+                     line.compare(at - named.size(), named.size(), named) == 0))
+                    return true;
+            }
+            return false;
         };
         std::vector<std::string> lines;
         std::size_t begin = 0;

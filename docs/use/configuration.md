@@ -292,6 +292,47 @@ The speaker mask is metadata, not a routing instruction. `0` means unspecified;
 those labels only with `--speaker-map cfg`, and never reorders samples to
 match them. See [speaker labels](command-line-formats.md#speaker-labels).
 
+### Fields and their checks
+
+Each field, what it accepts, and what Convolver reports when it is wrong.
+The message names the file and, where it can, the line and column, and `--validate` or
+`--inspect` shows it without rendering; the code in brackets is the one a
+[JSON report](command-line-checks.md#inspecting-and-validating-configurations)
+gives.
+
+| Field | Accepts | When it is wrong |
+| --- | --- | --- |
+| Sample rate (line 1) | A whole number of Hz, 1 to 768000 | `syntax`: 0, negative, above 768000, or a number with a fraction ([see below](#telling-a-list-from-a-cfg)) |
+| Input and output channel counts (line 1) | Whole numbers, 1 to 256 | `syntax`: out of range or 0 |
+| Speaker mask (line 1) | Hexadecimal, up to 8 digits, with or without `0x`; `0` for none | `syntax`: not hexadecimal, or a header without all four values |
+| Input delays (line 2) | One number of milliseconds per input channel, 0 or more | `syntax`: the wrong count of values, a negative delay, a comma for the decimal point, or more than 16777216 frames at the configuration's rate |
+| Output delays (line 3) | One per output channel, as line 2 | As line 2 |
+| IR file (first line of a path) | The whole line, spaces included; relative to the `.cfg` (the real file, when it is opened through a link) | `missing-asset`, `unreadable-asset`, `damaged-asset`, `empty-ir`, or `rate-mismatch` when its rate is not line 1's |
+| IR channel (second line) | One whole number, 0 to 255, below the file's channel count | `syntax` for more than one value; `ir-channel` for a channel the file does not have |
+| Input routes (third line) | 1 to 4096 route numbers, each below the input count | `syntax`: more than 4096, a channel the header does not declare, or text that is not a number |
+| Output routes (fourth line) | As the input routes, below the output count | As the input routes |
+| The paths | 1 to 4096, four lines each | `syntax`: none, more than 4096, or the last one short of its four lines |
+
+Blank lines are skipped, so a line cannot be left empty: a missing route
+line makes the lines after it shift into the wrong fields, and the message
+is about the field that shifted.
+
+Two mistakes get messages of their own. A file whose second line is a file
+name, not delays, is reported as a configuration from before Convolver 3.0,
+with the two delay lines to add. A plug-in preset (`.vstpreset` or
+`.aupreset`) given as a filter is named as one.
+
+<a id="telling-a-list-from-a-cfg"></a>
+
+Convolver tells a `.cfg` from a configuration list by the first word of its
+first line, after comments: a word of only digits and the signs `+` and `-`
+makes a `.cfg`, and anything else a list. One exception: a first line that
+can only be a header with a fractional sample rate, such as `48000.5 2 2 3`
+(a number with a decimal point, two whole channel counts and a hexadecimal
+mask) followed by a line of delays, is reported as a `.cfg` whose sample
+rate must be a whole number. Any other first line that is not a number is
+read as the first entry of a list.
+
 <a id="filter-files"></a>
 
 ## IR file formats
@@ -371,8 +412,17 @@ and mixed separators work in relative references. Native absolute paths work
 on their own platform; Windows drive/UNC paths are not mapped onto macOS/Linux.
 Prefer relative paths and match the stored spelling and letter case exactly.
 
+A `.cfg` or list reached through a symbolic link is read as if it were opened
+directly: its relative names are resolved beside the file the link leads to,
+never beside the link, at every level of a list. So a link such as
+`~/current.cfg` pointing at `~/filters/room.cfg` plays `~/filters/room.wav`,
+whatever is beside the link. Some LV2 hosts, such as Carla, hand the plug-in
+such a link to the file you chose, so this keeps those filters working.
+
 A configuration list is a text file containing one configuration, IR file or
-nested list filename per nonblank line:
+nested list filename per nonblank line. As in a `.cfg`, text from `//` to
+the end of a line is a comment, and each entry is the whole line, spaces
+included:
 
 ```text
 filters/room-44100.cfg
@@ -391,7 +441,10 @@ Rendering selects the first entry matching the input sample rate and channel
 count. `--output-channels N` adds an output-count constraint. Inspection and
 `convolver-preset` accept explicit rate/input/output selectors; with none, they
 select the first entry. Lists are searched in order, including nested lists;
-a list that includes itself, directly or through another list, is an error.
+a list that includes itself, directly or through another list, is an error,
+as is a chain of more than 16 files from the outermost list to the filter
+chosen (so at most 15 lists), or a list that visits more than 4096 entries
+before choosing.
 A malformed visited entry can fail selection; a list is not a fallback that
 silently skips broken configurations. Unselected configurations' IR files are
 not opened: one that is missing, or a name that cannot be followed such as a
@@ -437,6 +490,13 @@ hall-44100.wav
 hall-48000.wav
 hall-96000.wav
 ```
+
+## More examples
+
+[Configuration examples](configuration-examples.md) has short recipes:
+swapping channels, inverting polarity, lining up speakers in time, mono and
+mid/side mixes, a gain above 1, a subwoofer fed from both sides and a
+2 × 2 matrix.
 
 ## Problems and compatibility
 

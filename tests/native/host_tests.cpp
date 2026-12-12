@@ -4,6 +4,7 @@
 #include "attenuation.hpp"
 #include "cases.hpp"
 #include "convolver/host.hpp"
+#include "decimal_text.hpp"
 #include "figure_cache.hpp"
 #include "host_activation.hpp"
 #include "host_log.hpp"
@@ -2945,6 +2946,26 @@ void status_lines() {
     require(labelled.filter_plays_silence() &&
                 labelled.notice().problem.find("plays as silence") != std::string::npos,
             "the silent filter's notice is the one shown");
+    {
+        // DIAG-34: a long line gives up, in turn, the Latency note, the
+        // notice's pointer to the log and the Gain mode's figure, so the
+        // notice stays whole rather than being cut mid-sentence.
+        const HostLayout wide{48000, 16, 6, 0x3, 0x633};
+        labelled.load(HostState{surround}, wide);
+        HostSettings estimated;
+        estimated.gain_mode = GainMode::estimate;
+        estimated.latency = 4096;
+        const auto line = host_status(labelled, wide, true, estimated, false, true, 256);
+        check(line, Status::active, "Speaker labels differ", "a long line keeps its notice");
+        require(!contains(line.text, "...") && !contains(line.text, "not in use yet"),
+                "a long line cut its notice: " + line.text);
+        HostSettings plain;
+        plain.latency = 4096;
+        const auto shorter = host_status(labelled, HostLayout{48000, 2, 6, 0x3, 0x633}, true, plain,
+                                         false, true, 256);
+        check(shorter, Status::active, "Latency 4096 frames not in use yet.",
+              "the Latency note where it fits");
+    }
 
     // The log lines adapters write.
     HostFilter g(8);
@@ -3008,12 +3029,31 @@ void status_lines() {
     // PLUG-62: the line every format logs after an accepted load. Restored
     // state lists the settings it brought; before the host is settled, why
     // the filter is checked again.
+    // PERF-16: the stages of that load, which had no host to build a
+    // playback for, end the line after an accepted load.
+    require(
+        !g.load_times().installed && g.load_times().playback == 0 &&
+            load_time_sentence(g).starts_with(" Preparing it took ") &&
+            load_time_sentence(g).ends_with(
+                ", gain figures " + detail::fixed_text(g.load_times().figures * 1000, 1) + " ms)."),
+        "load stages without a host: " + load_time_sentence(g));
+    {
+        HostFilter played(8);
+        played.load(HostState{other_rate}, HostLayout{44100, 2, 2}, [](const HostPlayback&) {});
+        const auto& t = played.load_times();
+        require(t.installed && t.playback > 0 && t.total() >= t.playback &&
+                    load_time_sentence(played).ends_with(", building the playback " +
+                                                         detail::fixed_text(t.playback * 1000, 1) +
+                                                         " ms)."),
+                "load stages with a playback: " + load_time_sentence(played));
+    }
     require(accepted_line(g, std::nullopt, stereo, HostRequestKind::session,
                           HostLoadCheck::keep_until_suited, true, HostSettings{}, false) ==
                 loaded_line(g, false) +
                     " Restored settings: gain 0 dB, mix 100% wet, latency 0 frames. The host "
                     "said it is restoring a project, so its channels and rate may still change; "
-                    "Convolver keeps it and checks it each time the host starts the plug-in.",
+                    "Convolver keeps it and checks it each time the host starts the plug-in." +
+                    load_time_sentence(g),
             "accepted line of restored state: " +
                 accepted_line(g, std::nullopt, stereo, HostRequestKind::session,
                               HostLoadCheck::keep_until_suited, true, HostSettings{}, false));

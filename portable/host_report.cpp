@@ -69,14 +69,12 @@ std::string short_paths(std::string text, const HostFailure& failure) {
         text.replace(at, path.size(), name);
     return text;
 }
-// What to do with no filter loaded; REL-32, PLUG-45: and where the window's
-// examples are. A window that chooses files shows only that last sentence.
+// What to do with no filter loaded. PLUG-94: not where the window's
+// examples are, which only the window knows (window_content()).
 std::string load_fix(bool chooses_files) {
     return chooses_files
-               ? std::string("Choose an IR file, .cfg, configuration list or Convolver .vstpreset "
-                             "(or drop one on this window), or load a Convolver preset from the "
-                             "host's preset menu. ") +
-                     host_examples_hint
+               ? "Choose an IR file, .cfg, configuration list or Convolver .vstpreset (or drop "
+                 "one on this window), or load a Convolver preset from the host's preset menu."
                : "Load a Convolver preset from the host's preset menu (convolver-preset makes "
                  "one from an IR file, .cfg or configuration list).";
 }
@@ -88,6 +86,19 @@ std::string file_name(const std::string& path) {
     const auto slash = path.find_last_of("/\\");
     return slash == std::string::npos ? path : path.substr(slash + 1);
 }
+// The folder that holds `path`, as written ("/Users/me/Downloads"; "/" at
+// the root); empty with none.
+std::string file_name_folder(const std::string& path) {
+    const auto slash = path.find_last_of("/\\");
+    return slash == std::string::npos ? std::string() : path.substr(0, slash == 0 ? 1 : slash);
+}
+// That folder's own name ("Downloads"), or the folder as written when it has
+// none, as the root has not.
+std::string folder_words(const std::string& path) {
+    const auto folder = file_name_folder(path);
+    const auto name = file_name(folder);
+    return name.empty() ? folder : name;
+}
 // The heading's name for the accepted filter (PLUG-53): a named preset's
 // own name; otherwise a chosen file's name with its extension, or the name
 // saved beside state; `fallback` when it has none.
@@ -97,6 +108,42 @@ std::string heading_name(const HostRequest& accepted, const char* fallback) {
     if (accepted.source == HostFilterSource::file && !accepted.path.empty())
         return file_name(accepted.path);
     return accepted.name.empty() ? std::string(fallback) : accepted.name;
+}
+// The name a refused request is told by: a chosen file's own name, even when
+// a preset of another name was asked for, otherwise as in the heading.
+std::string attempted_name(const HostRequest& request) {
+    return request.source == HostFilterSource::file && !request.path.empty()
+               ? file_name(request.path)
+               : heading_name(request, "");
+}
+// DIAG-33: how a refused request and the filter kept after it are told
+// apart when the heading would give them the same name: by the folder of
+// each file ("from Downloads"; its whole path when the folders' names are
+// the same too), the kept one as last loaded when both are the same file,
+// and the kept one as saved when it came from a project or preset. Empty
+// when the names differ.
+struct SameNames {
+    std::string refused, kept;
+};
+SameNames same_names(const HostRequest& refused, const HostRequest& kept) {
+    const auto name = attempted_name(refused);
+    if (name.empty() || name != heading_name(kept, ""))
+        return {};
+    const auto is_file = [](const HostRequest& r) {
+        return r.source == HostFilterSource::file && !r.path.empty();
+    };
+    if (!is_file(kept))
+        return {is_file(refused) ? " from " + folder_words(refused.path) : "",
+                ", saved with the project or preset,"};
+    if (!is_file(refused))
+        return {"", " from " + folder_words(kept.path)};
+    if (refused.path == kept.path)
+        return {"", ", as it was last loaded,"};
+    const bool alike = folder_words(refused.path) == folder_words(kept.path);
+    const auto told = [alike](const std::string& path) {
+        return " from " + (alike ? file_name_folder(path) : folder_words(path));
+    };
+    return {told(refused.path), told(kept.path)};
 }
 // Show the shortest way to a working choice at the host's current settings.
 std::string first_remedy(const HostFailure& refusal, const std::optional<HostLayout>& host,
@@ -124,16 +171,32 @@ std::string first_remedy(const HostFailure& refusal, const std::optional<HostLay
 // verbatim, including the capitalization chosen by the user.
 std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
     const auto selected = heading_name(filter.accepted(), "");
+    const auto& refusal = filter.rejection();
+    const auto told = refusal ? same_names(refusal->request, filter.accepted()) : SameNames{};
     const std::string name =
-        selected.empty() ? "The previous filter" : "The filter “" + selected + "”";
+        selected.empty() ? "The previous filter" : "The filter “" + selected + "”" + told.kept;
     const auto& host = facts.host;
     const bool dry = host && dry_signal(filter, *host);
     if (filter.kept_unsuited()) {
         const auto& c = *filter.filter();
+        // DIAG-34: a list plays at any of its entries' settings.
+        const auto& failure = *filter.failure();
+        const auto choices = list_choices(filter, failure, host);
+        std::vector<std::string> wanted;
+        if (failure.kind == HostFailureKind::sample_rate) {
+            for (const auto rate : choices.rates)
+                wanted.push_back(std::to_string(rate));
+            if (wanted.empty())
+                wanted.push_back(std::to_string(c.sample_rate));
+        } else {
+            for (const auto& [inputs, outputs] : choices.counts)
+                wanted.push_back(ports(inputs, outputs));
+            if (wanted.empty())
+                wanted.push_back(ports(c.input_channels, c.output_channels));
+        }
         return name + " is still selected and will play " +
-               (filter.failure()->kind == HostFailureKind::sample_rate
-                    ? "at " + std::to_string(c.sample_rate) + " Hz."
-                    : "with " + ports(c.input_channels, c.output_channels) + ".") +
+               (failure.kind == HostFailureKind::sample_rate ? "at " + either(wanted) + " Hz."
+                                                             : "with " + either(wanted) + ".") +
                // PLUG-84: silent until then, bypass too.
                (host && facts.bypassed  ? std::string(" Until then the outputs are silent, with "
                                                       "bypass on too.")
@@ -484,8 +547,13 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
                              "The rate the host runs the plug-in at. A filter must be made for "
                              "the same rate: Convolver does not resample."};
         if (failure && failure->kind == HostFailureKind::sample_rate && failure->sample_rate > 0) {
+            // DIAG-34: a kept list's entries, every rate it has.
+            std::vector<std::string> rates;
+            for (const auto rate : list_choices(filter, *failure, host).rates)
+                rates.push_back(std::to_string(rate));
             sample_rate.note =
-                refused_words(*failure) + std::to_string(failure->sample_rate) + " Hz";
+                refused_words(*failure) +
+                (rates.empty() ? std::to_string(failure->sample_rate) : either(rates)) + " Hz";
             sample_rate.problem = true;
         }
         audio.push_back(std::move(sample_rate));
@@ -497,9 +565,13 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
                           "The inputs and outputs the host gives the plug-in."};
         if (failure && failure->kind == HostFailureKind::channels &&
             (failure->inputs || failure->outputs)) {
-            channels.note = (failure->silent ? std::string("the filter has ")
-                                             : std::string("the refused file has ")) +
-                            arrow_ports(failure->inputs, failure->outputs);
+            std::vector<std::string> counts; // DIAG-34: as for the rate.
+            for (const auto& [inputs, outputs] : list_choices(filter, *failure, host).counts)
+                counts.push_back(arrow_ports(inputs, outputs));
+            channels.note =
+                (failure->silent ? std::string("the filter has ")
+                                 : std::string("the refused file has ")) +
+                (counts.empty() ? arrow_ports(failure->inputs, failure->outputs) : either(counts));
             channels.problem = true;
         } else if (c) {
             // PLUG-23: a host that gives more inputs than the filter reads.
@@ -655,8 +727,7 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
              "rounded up to a tenth of a decibel. "
              "Allow for float rounding. Music is usually quieter. For a long reverb "
              "it can be tens of decibels above what music reaches; Gain mode Auto (Estimated) "
-             "plays a "
-             "level found by passing test noise through the filter, out of earshot."});
+             "plays a level worked out from how loud noise would come out of the filter."});
     }
     // PLUG-52 (jrp's look at the window, 26 November 2026): the host's
     // block size is with the reference lines, so its milliseconds are not
@@ -832,11 +903,10 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     const bool refused_request = refusal && refusal->request.number != accepted.number;
     if (refused_request) {
         const auto& request = refusal->request;
-        const auto attempted = request.source == HostFilterSource::file && !request.path.empty()
-                                   ? file_name(request.path)
-                                   : heading_name(request, "");
+        const auto attempted = attempted_name(request);
         r.filter_note = attempted.empty() ? "Could not load the requested filter."
-                                          : "Could not load “" + attempted + "”.";
+                                          : "Could not load “" + attempted + "”" +
+                                                same_names(request, accepted).refused + ".";
         r.playback_status = detail::playback_status(filter, facts.host.has_value(), facts.bypassed);
         r.refusal_advice = first_remedy(*refusal, facts.host, r.fix);
     }

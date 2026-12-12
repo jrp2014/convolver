@@ -224,9 +224,38 @@ Advice not_utf8_advice(const std::filesystem::path& owner, const std::string& na
 }
 } // namespace
 
-std::filesystem::path resolve_reference(const std::filesystem::path& owner,
+std::filesystem::path real_owner(const std::filesystem::path& owner) {
+    // CFG-5 (jrp, 12 December 2026): names in a configuration or list
+    // reached through a link (Carla hands plug-ins one, as LV2 state allows)
+    // resolve beside the file itself, as opening it directly would, at every
+    // level of a list; names beside the link are never used. Only a link to
+    // a file that is there counts: a pipe's /dev/fd/N leads to no file, and
+    // a linked folder holds the same files either way.
+    std::error_code ec;
+    if (!std::filesystem::is_symlink(owner, ec))
+        return owner;
+    auto real = std::filesystem::weakly_canonical(owner, ec);
+    if (ec || !std::filesystem::is_regular_file(real, ec))
+        return owner;
+    return real;
+}
+
+// A path that is a link to a file (real_owner() follows it), absolute, for
+// Auto-Reload to watch beside the file it leads to; nothing for any other.
+static std::optional<std::filesystem::path> named_link(const std::filesystem::path& path) {
+    if (real_owner(path) == path)
+        return std::nullopt;
+    std::error_code ec;
+    auto named = std::filesystem::absolute(path, ec).lexically_normal();
+    if (ec)
+        return std::nullopt;
+    return named;
+}
+
+std::filesystem::path resolve_reference(const std::filesystem::path& named_owner,
                                         const ParsedReference& ref,
                                         [[maybe_unused]] const FileExists& exists) {
+    const auto owner = real_owner(named_owner);
     // The historical format originated on Windows. Treat both separators alike
     // in file references, without interpreting drive letters as POSIX filenames.
     const auto& name = ref.spelling;
@@ -818,12 +847,19 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
                      "Check the path and the drive, then try again.",
                      {}});
             const auto owner = utf8_string(doc.source.filename());
+            // CFG-5: a configuration reached through a link names IRs beside
+            // the file the link leads to; say so, as the folder differs.
+            std::string linked;
+            if (const auto real = real_owner(doc.source); real != doc.source)
+                linked = " itself, " + utf8_string(real) + ", not to the link " +
+                         utf8_string(std::filesystem::absolute(doc.source, ec)) +
+                         " that leads to it";
             throw ConfigurationError(
                 "missing-asset", path.ir.location,
                 {"IR file '" + path.ir.spelling + "' not found",
                  "There is no file at " + utf8_string(std::filesystem::absolute(resolved, ec)) +
                      ". IR file names are relative to the folder that holds " +
-                     (owner.empty() ? std::string("the configuration") : owner) + ".",
+                     (owner.empty() ? std::string("the configuration") : owner) + linked + ".",
                  "Correct the name on line " + std::to_string(path.ir.location.line) +
                      ", or put the IR file in that folder.",
                  "Letter case counts on Linux and on case-sensitive macOS volumes."});
@@ -1040,6 +1076,13 @@ bool Resolver::visit(const std::filesystem::path& path) {
     const auto resolved = canonical(path, {path, 0, 0});
     sources_.push_back(resolved);
     chosen_sources_.push_back(resolved);
+    // CFG-5: a file reached through a link resolves its names beside the
+    // file itself (resolve_reference()); the link is watched too
+    // (Auto-Reload), so pointing it at another file reloads the filter.
+    if (auto link = named_link(path)) {
+        sources_.push_back(*link);
+        chosen_sources_.push_back(std::move(*link));
+    }
     if (!active_.insert(resolved).second)
         throw ConfigurationError(
             "cycle", {path, 0, 0},
@@ -1106,8 +1149,14 @@ bool Resolver::visit(const std::filesystem::path& path) {
         const std::function<void()> choose = [&] {
             if (resolved)
                 return;
-            for (std::size_t k = 0; k < named_at.size(); ++k)
+            // CFG-5: an IR named through a link is watched as the link too.
+            std::vector<std::filesystem::path> links;
+            for (std::size_t k = 0; k < named_at.size(); ++k) {
+                if (auto link = named_link(sources_[irs + k]))
+                    links.push_back(std::move(*link));
                 sources_[irs + k] = canonical(sources_[irs + k], named_at[k]);
+            }
+            sources_.insert(sources_.end(), links.begin(), links.end());
             resolved = true;
         };
         if (!visitor_({path, chain_, &doc, nullptr, &choose})) {
@@ -1175,6 +1224,48 @@ bool Resolver::visit(const std::filesystem::path& path) {
 } // namespace convolver::detail
 
 namespace convolver::detail {
+namespace {
+// IO-25: a list is walked only as far as the entry it chooses, so the files
+// its later entries name are added here, for the command line, which refuses
+// to write over any file the filter names (main.cpp): rendering with the
+// first of two IRs at different rates over the second would otherwise
+// destroy it. Every entry is read as a list, configuration text or sound
+// file header, and none is decoded. One that is missing or cannot be read
+// stops nothing, as an entry that is not chosen need not be there
+// (PERF-46); like an entry passed over, it is still named. Nor is anything
+// but an ordinary file opened: a later entry that names a pipe, a device or
+// the standard input would otherwise stop the render waiting for it, or take
+// the input audio, though the entry is never played.
+void add_every_source(const std::filesystem::path& path, const SoundFiles& files,
+                      std::vector<std::filesystem::path>& sources) {
+    auto read = Resolver::from(files);
+    const auto ordinary = [](const std::filesystem::path& p) {
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(p, ec))
+            throw ConfigurationError("unreadable", {p, 0, 0},
+                                     {"not an ordinary file: " + utf8_string(p),
+                                      "A list entry after the one chosen is only checked, and "
+                                      "this one is not a file that can be read without waiting.",
+                                      "Nothing to do: the entry is not played.",
+                                      {}});
+    };
+    read.open_audio = [ordinary, open = std::move(read.open_audio)](const auto& p) {
+        ordinary(p);
+        return open(p);
+    };
+    read.read_text = [ordinary](const std::filesystem::path& p) {
+        ordinary(p);
+        return read_configuration_text(p);
+    };
+    Resolver resolver([](const Resolver::Leaf&) { return false; },
+                      [](const ConfigurationError&) { return true; }, {}, std::move(read));
+    resolver.run(path);
+    for (const auto& source : resolver.sources())
+        if (std::find(sources.begin(), sources.end(), source) == sources.end())
+            sources.push_back(source);
+}
+} // namespace
+
 Configuration load_configuration(const std::filesystem::path& path,
                                  const ConfigurationSelection& selection, const SoundFiles& files,
                                  std::vector<std::filesystem::path>* source_paths,
@@ -1252,8 +1343,11 @@ Configuration load_configuration(const std::filesystem::path& path,
                 [&](const detail::ParsedDocument&, const detail::IncludeChain&) { list = true; },
                 detail::Resolver::from(files));
             if (resolver.run(path) && selected) {
-                if (source_paths)
+                if (source_paths) {
                     *source_paths = resolver.sources();
+                    if (list)
+                        add_every_source(path, files, *source_paths);
+                }
                 if (chosen_paths)
                     *chosen_paths = resolver.chosen_sources();
                 return true;
