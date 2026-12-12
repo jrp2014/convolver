@@ -166,6 +166,11 @@ guides and TODO.
   every state between the hosts and the adapters, why it exists, a first
   verdict, a comparison with open-source convolvers, and the follow-up
   items in order beside the work on filter lists that follow the host's format.
+- [Filter display and A/B comparison](project/plans/2026-12-12-filter-display-and-comparison.md):
+  the design of a display in the plug-in window showing what a filter does
+  (impulse, frequency, phase, decay and routing views) and a level-matched
+  comparison of a filter with the one Auto-Reload replaced, for jrp's
+  approval.
 - [Edges over the leading convolution plug-ins](project/plans/2026-11-06-edges-over-other-convolvers.md):
   how Convolver compares with Altiverb, Reverberate, Space Designer, Hang Loose Convolver, CamillaDSP and X-MCFX,
   the edges it already has, the ranked edges to build after the first

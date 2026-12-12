@@ -495,7 +495,7 @@ Room-correction users check filters in REW; reverb users expect to see the
 decay.
 
 **jrp decides first.** The window's layout (an addition to the editor
-plan).
+plan). Design: [filter display and A/B comparison](2026-12-12-filter-display-and-comparison.md).
 
 ### 9. Compare two filters, level-matched
 
@@ -509,7 +509,8 @@ filter took 76 MiB playing and 165 MiB while being replaced
 matching. Convolver replaces one filter with another.
 
 **jrp decides first.** The saved state (two filters together must fit the
-saved-state limit), and the loudness measure used for matching.
+saved-state limit), and the loudness measure used for matching. Design:
+[the comparison](2026-12-12-filter-display-and-comparison.md#the-comparison).
 
 ### 10. Publish the evidence
 

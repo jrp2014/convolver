@@ -490,13 +490,17 @@ and the owner's decision its row names, and keeps its
 - [ ] **EDGE-2 — Show what a filter does.** **Done when** `--inspect --json`
   and the library report each path's magnitude, phase, group delay and
   decay, checked independently, and the macOS window plots them. Effort M.
+  Design for jrp's approval:
+  [filter display and comparison](docs/project/plans/2026-12-12-filter-display-and-comparison.md).
 - [ ] **EDGE-4 — Compare two filters, level-matched.** Suggested: prepare
   the second filter only when a comparison starts, so everyday memory stays
   as it is (a 30 s true-stereo filter took 76 MiB playing and 165 MiB while
   being replaced). **Done when** two filters are held and switched with the
   crossfade at matched loudness, within the saved-state limit if both are
   saved; needs jrp's decision on state and the
-  loudness measure. Effort M.
+  loudness measure. Effort M. Design for jrp's approval, with A as the
+  filter Auto-Reload replaced:
+  [filter display and comparison](docs/project/plans/2026-12-12-filter-display-and-comparison.md#the-comparison).
 - [ ] **EDGE-5 — Publish the workloads and the evidence.** **Done when**
   the guides state PERF-3's workloads beside other convolvers and a
   `docs/use/` page shows a `--compare` null test, with jrp's approval of the
