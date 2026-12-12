@@ -538,7 +538,12 @@ if(CONVOLVER_BUILD_NATIVE)
         target_link_libraries(convolver_test_load_timing PUBLIC Convolver::host Threads::Threads)
         target_include_directories(convolver_test_load_timing PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
         add_dependencies(convolver_test_load_timing convolver_build_version)
-        list(APPEND native_targets convolver_test_lifecycle convolver_test_load_timing)
+        # PERF-69: the bare scheduler probe, which needs nothing but its
+        # header (docs/develop/load-timing.md#the-audio-threads-scheduling).
+        add_executable(convolver_scheduler_probe tests/plugins/scheduler_probe.cpp)
+        target_link_libraries(convolver_scheduler_probe PRIVATE Threads::Threads)
+        list(APPEND native_targets convolver_test_lifecycle convolver_test_load_timing
+            convolver_scheduler_probe)
         if(TARGET convolver_cli AND (CONVOLVER_BUILD_VST3 OR CONVOLVER_BUILD_LV2 OR CONVOLVER_BUILD_AU))
             add_library(convolver_test_harness STATIC tests/plugins/harness.cpp)
             target_link_libraries(convolver_test_harness PUBLIC Convolver::io Convolver::host)

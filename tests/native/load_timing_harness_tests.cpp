@@ -23,6 +23,7 @@
 #include <vector>
 
 namespace timing = convolver::plugin_test::load_timing;
+namespace at = convolver::plugin_test::audio_thread;
 namespace lc = convolver::plugin_test::lifecycle;
 using namespace std::chrono_literals;
 using Ms = std::chrono::milliseconds;
@@ -476,17 +477,55 @@ class Mock final : public lc::Driver {
     std::vector<std::byte> state_;
 };
 
+// PERF-69: the bare scheduler probe and the ways of waiting. Timing is not
+// judged here (a busy runner wakes threads late); only what the probe
+// records and what each way of waiting says it got.
+void scheduler() {
+    const at::Seconds period(512.0 / 48000);
+    for (const auto s : at::available()) {
+        const auto p = at::probe(s, period, at::Seconds(0.2));
+        const bool ordered = p.median <= p.p99 && p.p99 <= p.worst;
+        const bool on_or_after =
+            std::all_of(p.wakes.begin(), p.wakes.end(), [](double w) { return w >= 0; });
+        std::cout << "probe " << at::name(s) << ": " << p.callbacks << " callbacks, " << p.late
+                  << " late, worst wake " << p.worst * 1000 << " ms; " << p.description << '\n';
+        // 0.2 s of 10.67 ms periods: 19 callbacks, late or not.
+        check(p.callbacks == 19 && p.wakes.size() == 19 && p.late < p.callbacks && ordered &&
+                  on_or_after && !p.description.empty(),
+              std::string("probe ") + at::name(s) + ": " + std::to_string(p.callbacks) +
+                  " callbacks");
+    }
+    // Every system has these two; what it cannot give, it says, and waits
+    // the standard way.
+    check(at::available().front() == at::Scheduling::standard &&
+              at::available().back() == at::Scheduling::spin,
+          "the probe's ways of waiting");
+    std::thread([&] {
+        const at::Pacer pacer(at::Scheduling::realtime, period);
+#if defined(__APPLE__)
+        const bool expected = true;
+#else
+        const bool expected = pacer.got() == at::Scheduling::standard &&
+                              pacer.description().find("macOS's alone") != std::string::npos;
+#endif
+        check(expected && pacer.wanted() == at::Scheduling::realtime,
+              "realtime pacer: " + pacer.description());
+    }).join();
+}
+
 // A folder of its own, so that builds testing at once do not share one.
 std::filesystem::path scratch() {
     return ::convolver::test::private_temp("convolver-load-timing-harness");
 }
 
-timing::Result run(Mock& mock, int attempts, Ms limit = 100ms, bool warm = false) {
+timing::Result run(Mock& mock, int attempts, Ms limit = 100ms, bool warm = false,
+                   double probe_seconds = 0) {
     timing::Options o;
     o.work_directory = scratch();
     o.enforce = true;
     o.attempts = attempts;
     o.warm = warm;
+    o.probe_seconds = probe_seconds;
     // A short filter: the mock does not prepare it (half a second when warm,
     // so that a fill is 49 callbacks).
     const std::vector<timing::Workload> list{
@@ -514,7 +553,7 @@ constexpr Ms passing_limit = 250ms;
 void integration() {
     {
         Mock mock;
-        const auto r = run(mock, 1, passing_limit);
+        const auto r = run(mock, 1, passing_limit, false, 0.1);
         const auto every_phase_heard = [&] {
             for (const auto& rec : r.records)
                 for (const auto& p : rec.phases)
@@ -533,6 +572,11 @@ void integration() {
                             return false;
             return true;
         };
+        // PERF-69: the bare scheduler probe ran first, once for each way
+        // of waiting this system has.
+        check(r.probes.size() == at::available().size() && !r.scheduling.empty(),
+              "quick adapter: " + std::to_string(r.probes.size()) +
+                  " bare scheduler probes; audio thread: " + r.scheduling);
         check(r.errors == 0 && r.runs.size() == 1 && r.records.size() == 1 &&
                   r.records[0].phases.size() == 5 && every_phase_heard() && records_consistent() &&
                   r.runs[0].hold == timing::Verdict::passed,
@@ -586,6 +630,7 @@ int main() {
         summaries();
         records();
         records_json();
+        scheduler();
         integration();
     } catch (const std::exception& e) {
         std::cout << "FAILED: " << e.what() << '\n';
