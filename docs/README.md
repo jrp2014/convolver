@@ -77,6 +77,7 @@ These pages are in `docs/use/` and are shipped in the release packages.
 | [Notes for particular hosts](use/plugin-hosts.md) | Reference | What sets Audacity, GarageBand, REAPER and Ardour apart |
 | [The LV2 plug-in](use/plugin-lv2.md) | Reference | Channel layouts, ports, the Filter parameter, saved sessions |
 | [Limits](use/limits.md) | Reference | What Convolver does not do, and what to do instead |
+| [Index](use/index-of-terms.md) | Reference | Options, settings, `.cfg` fields, message codes and terms, A to Z, each linked to its page |
 
 ### For people building, embedding or changing Convolver (people and agents)
 

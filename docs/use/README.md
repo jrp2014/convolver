@@ -92,6 +92,7 @@ you need that proof.
 | [Notes for particular hosts](plugin-hosts.md) | Reference | What sets Audacity, GarageBand, REAPER and Ardour apart |
 | [The LV2 plug-in](plugin-lv2.md) | Reference | Its channel layouts, ports and Filter parameter |
 | [Limits](limits.md) | Reference | What Convolver does not do |
+| [Index](index-of-terms.md) | Reference | Every option, setting, `.cfg` field, message code and term, and the page that explains it |
 
 To build Convolver yourself, see [build from source](../develop/build.md).
 

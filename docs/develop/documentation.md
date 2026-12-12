@@ -144,7 +144,7 @@ can act on it without a separate copy of the rules:
 | Topic | Authoritative page | Check against |
 | --- | --- | --- |
 | Purpose and first command | [README](../../README.md) | Build and run the example |
-| Navigation and vocabulary | [Index](../README.md), [using Convolver](../use/README.md), [concepts](../use/concepts.md) | Current entry points; avoid unexplained abbreviations |
+| Navigation and vocabulary | [Index](../README.md), [using Convolver](../use/README.md), [concepts](../use/concepts.md), and the users' A to Z [index](../use/index-of-terms.md), which holds links only: add a line when a page gains an option, setting, field or message code | Current entry points; avoid unexplained abbreviations; the A to Z index has a line for every option in `convolver --help` and one for the message codes |
 | First successes | [Your first filter](../use/first-filter.md), [your first sound in a host](../use/first-sound-in-a-host.md) | `examples.first_use` runs the first; the release examples check the second |
 | Configuration grammar | [Configuration](../use/configuration.md) | `config_parse.cpp`, `config.cpp`, corpus |
 | CLI options, output formats and inspection | [Command-line reference](../use/command-line.md), with [output formats and dither](../use/command-line-formats.md), [inspecting and comparing files](../use/command-line-checks.md) and [FFTW plan tuning](../use/command-line-fft-tuning.md); `scripts/check_repository.py` checks that one of them names each option | `main.cpp`, `inspection_cli.cpp`, `compare_cli.cpp`, `dither_advice.cpp` and tests |
