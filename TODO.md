@@ -145,6 +145,7 @@ Media Foundation items are parked by owner decision instead.
 | Items | Note |
 | --- | --- |
 | **PERF-17** | Profiling and measurement-only work |
+| **PERF-72** | One preparation for a restore that changes Latency, found by the external review of 1.2.24: optimisation, so parked until jrp places it |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
@@ -466,6 +467,19 @@ was set and the measurements behind it are in the
 [archived text](docs/archive/todo/2026-11-20-open-item-history.md#loading-responsiveness),
 the test in [load timing](docs/develop/load-timing.md) and the procedure in
 [responsiveness qualification](docs/develop/releasing.md#responsiveness-qualification).
+
+- [ ] **PERF-72 — One preparation for a restore that changes Latency.**
+  While audio plays, restored state whose Latency differs from the one
+  playing prepares its filter twice: at the old Latency, as any restore
+  does, then again for the new one (VST3's `Processor::install()` then
+  `choose_latency()`; the Audio Unit's `install()` then its Latency queue,
+  which also leaves the old Latency playing, and reported, until the queue
+  has built the new processor). Found by the external review of 1.2.24
+  and verified in ROBUST-21, which left it for its own change: the fix
+  passes the filter to the new Latency's processor only, and must fall
+  back to preparing it at the old Latency when that processor cannot be
+  built. **Done when** such a restore prepares the filter once in each
+  format, with a test that counts the preparations.
 
 ## Edges over other convolvers
 

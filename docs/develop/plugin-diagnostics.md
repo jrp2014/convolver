@@ -442,12 +442,17 @@ format.
   host gives no buffer for counts as silence): the largest
   magnitude since the meters were reset (the peak hold), the samples whose
   magnitude is above 1 (over full scale), and a level that falls by
-  `output_meter_fall_db` (20 dB) a second, as a peak meter does. The audio
-  thread raises lock-free atomics (a peak by compare-and-swap, a count by
-  `fetch_add`), so `reset_meters()` can zero them from any thread without a
-  lock; nothing allocates (`native.host` `output_meters`, which also
-  compares the peaks and counts with the double-precision oracle).
-  `meters()` reads them on the control side; `output_level()` and
+  `output_meter_fall_db` (20 dB) a second, as a peak meter does. Only the
+  audio thread writes them, once a chunk, inside a sequence lock, so
+  `meters()` on the control side retries a read that overlapped a write and
+  every reading is of one moment; `reset_meters()` only asks, from any
+  thread without a lock, and the audio thread starts the peaks, counts and
+  frames afresh at its next chunk (until then readers show them as reset,
+  so a reset while the host is stopped shows at once). Nothing on the
+  audio thread allocates or locks (`native.host` `output_meters`, which
+  also compares the peaks and counts with the double-precision oracle, and
+  `meters_reset_while_playing`, which resets and reads against a playing
+  thread; Codex review, 12 December 2026). `output_level()` and
   `output_overs()` give LV2's ports their totals on the audio thread. An
   accepted `HostFilter::load()` resets them with the fault baseline, and a
   new processor (a host start, a new Latency) starts at zero; the old
@@ -458,11 +463,15 @@ format.
   longer calling the plug-in, which then shows no audio now; an output
   shows audio now only once it has played since the last reset. VST3's controller reads them
   through the processor (`ProcessorLink::meters()`, `reset_meters()`), the
-  Audio Unit's window through properties 64004 and 64005, and Copy
+  Audio Unit's window through properties 64004 and 64005 (a Reset Peaks
+  refused while a load holds the unit is asked again at each refresh), and Copy
   Diagnostics lists every output (`meters_text()`; the Audio Unit's says
   they were not read when a load held its lock). LV2 writes the loudest
   level in dBFS and the total over full scale to its `output_peak` and
-  `overs` ports at every `run()` (jrp, 11 December 2026).
+  `overs` ports at every `run()` when connected: they are
+  `lv2:connectionOptional`, as ports added under existing URIs must be,
+  with the `lv2:minorVersion` step of release 1.3.0 (jrp, 11 and 12
+  December 2026).
 
 LV2 keeps its own routes (the `status` port, whose values are Active, No
 filter, Load failed, Loading and Audio fault, and `log:log`) and does not write

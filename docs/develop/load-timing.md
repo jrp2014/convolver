@@ -122,7 +122,10 @@ thread's scheduling to the job's summary. The test passes only when an entry pas
 passed or was reported only; it fails if one failed, and exits 77 when one
 was not qualified or none was judged, which CTest reports as skipped
 (`SKIP_RETURN_CODE`), never as passed. So sanitizer and debug jobs show the
-three tests as skipped.
+three tests as skipped. A release is qualified by the candidate workflow's
+`responsiveness` job, which runs these tests cold and warm on the
+candidate's source and requires every entry's verdict, not a green job
+([responsiveness qualification](releasing.md#responsiveness-qualification)).
 
 `native.load_timing_harness` tests the harness without timing it (PERF-12):
 `judge()` gives a run's verdict from its records alone, so the rules are

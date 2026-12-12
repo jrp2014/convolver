@@ -70,6 +70,10 @@ enum class ConvolverSettingKind { gain, gainMode, mix, latency, bypass };
 // Ends an edit still open (a drag the window stopped seeing), as when the
 // window closes.
 - (void)endGesture;
+// ROBUST-21: what was typed in every box is dropped unread, its field editor
+// too, as when the window closes: leaving the box later would otherwise set
+// it, perhaps once the host has disposed of the unit.
+- (void)dropAllTyping;
 // Each setting's row, without its "Name:" label, in the settings' order
 // (a joined setting's entry is the row it sits in).
 @property(readonly, nonatomic) NSArray<NSView*>* rows;

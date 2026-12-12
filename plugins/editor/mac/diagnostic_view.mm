@@ -289,6 +289,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* output_; // PLUG-10: the Output section, hidden without a meter source.
     OutputMeterReader meterReader_;
     std::optional<OutputMeterContent> metersShown_;
+    BOOL resetWanted_;           // Reset Peaks pressed and not yet taken (meterReset).
     NSBox* message_;             // The message, in a box when it is a problem; hidden when empty.
     NSStackView* factsRow_;      // The facts under the name, clear while they are not known.
     NSStackView* chooseRow_;     // Choose Filter and the watch note beside it (PLUG-76).
@@ -790,6 +791,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     static_cast<void>(notification);
     [self stopChoosing];
     [settings_ endGesture];
+    [settings_ dropAllTyping]; // ROBUST-21, as the Windows view drops it.
 }
 
 // The timer runs while the view is in a window and reads only while that
@@ -803,6 +805,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // the window no longer sees ends its edit.
     [self stopChoosing];
     [settings_ endGesture];
+    [settings_ dropAllTyping];
     [[NSNotificationCenter defaultCenter] removeObserver:self
                                                     name:NSWindowWillCloseNotification
                                                   object:nil];
@@ -912,6 +915,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // PLUG-10: the Output section from the meters as they are now; the window
 // fits again only when the section's fitting height changes.
 - (void)showMeters {
+    // Reset Peaks the plug-in could not take yet: asked again.
+    if (resetWanted_)
+        resetWanted_ = _meterReset && !_meterReset();
     const BOOL hidden = _meterSource == nil;
     const BOOL was_hidden = output_.hidden;
     output_.hidden = hidden;
@@ -948,8 +954,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
 - (void)resetPeaks:(id)sender {
     static_cast<void>(sender);
-    if (_meterReset)
-        _meterReset();
+    resetWanted_ = _meterReset != nil;
     [self showMeters];
 }
 

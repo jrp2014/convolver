@@ -189,6 +189,7 @@ void bundle(host::World& world) {
     LilvNode* control = node(LV2_CORE__ControlPort);
     LilvNode* input = node(LV2_CORE__InputPort);
     LilvNode* output = node(LV2_CORE__OutputPort);
+    LilvNode* optional = node(LV2_CORE__connectionOptional);
     LilvNode* state_interface = node(LV2_STATE__interface);
     LilvNode* worker_interface = node(LV2_WORKER__interface);
     LilvNode* atom_port = node(LV2_ATOM__AtomPort);
@@ -303,7 +304,8 @@ void bundle(host::World& world) {
                   uri + ": " + name + " is control input " + std::to_string(index) +
                       " with PLUG-10's range and default");
         }
-        // PLUG-10: the meters, control outputs after the settings.
+        // PLUG-10: the meters, control outputs after the settings; optional,
+        // as ports added under an existing URI must be.
         for (const auto& [index, name, low, high] :
              {std::tuple{lv2::output_peak_port(ni, no), "output_peak",
                          static_cast<double>(lv2::meter_floor_db),
@@ -312,8 +314,9 @@ void bundle(host::World& world) {
                          static_cast<double>(lv2::most_overs)}}) {
             const auto r = range(index);
             check(symbol(index) == name && lilv_port_is_a(p, port(index), control) &&
-                      lilv_port_is_a(p, port(index), output) && r[1] == low && r[2] == high,
-                  uri + ": " + name + " is control output " + std::to_string(index) +
+                      lilv_port_is_a(p, port(index), output) && r[1] == low && r[2] == high &&
+                      lilv_port_has_property(p, port(index), optional),
+                  uri + ": " + name + " is optional control output " + std::to_string(index) +
                       " with its range");
         }
         {
@@ -361,9 +364,9 @@ void bundle(host::World& world) {
         for (auto* n : {range, type, parameter, path})
             lilv_node_free(n);
     }
-    for (auto* n :
-         {enabled, latency_designation, reports, audio, control, input, output, state_interface,
-          worker_interface, atom_port, patch_message, patch_writable, minimum_size, filter})
+    for (auto* n : {enabled, latency_designation, reports, audio, control, input, output, optional,
+                    state_interface, worker_interface, atom_port, patch_message, patch_writable,
+                    minimum_size, filter})
         lilv_node_free(n);
 }
 
@@ -2371,6 +2374,15 @@ void settings_ports(host::World& world, const fs::path& work) {
         check(p->output_peak > 17.9f && p->overs > 0,
               "meters: a loud output's peak " + std::to_string(p->output_peak) + " dBFS, " +
                   std::to_string(p->overs) + " over full scale");
+        // A host that leaves the optional meters unconnected: the audio
+        // plays as before and nothing is written to them.
+        p->connect_meters(false);
+        p->output_peak = 1;
+        p->overs = -1;
+        check(close_to(play_constant(*p, 4096).back(), .5 * from_db(max_gain_db)) &&
+                  p->output_peak == 1 && p->overs == -1,
+              "meters: unconnected meter ports written or the audio changed");
+        p->connect_meters(true);
         p->gain = 0;
         p->mix = 0;
         check(close_to(play_constant(*p, 4096).back(), 1), "settings: Mix 0% plays the input");

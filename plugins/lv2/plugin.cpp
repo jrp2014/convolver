@@ -261,6 +261,9 @@ struct Instance {
     std::uint64_t reported = 0;     // The installed generation the notify port last named.
     std::array<char, max_path_bytes> reported_path{};
     std::size_t reported_length = 0;
+    // A file request as run() hands it to the worker: here rather than on
+    // the audio thread's stack (ROBUST-21). The host copies what it needs.
+    std::array<std::byte, sizeof(Request) + max_path_bytes> request_bytes{};
     bool notify = false; // Send patch:Set with the reported path at the end of run().
     // run() muted the processor for a first load it refused, so a processor
     // it takes later must be muted too while nothing is installed.
@@ -435,14 +438,14 @@ const Descriptors& descriptors();
 std::size_t layout_index(const LV2_Descriptor* d) {
     const auto& all = descriptors().list;
     for (std::size_t i = 0; i < all.size(); ++i)
-        if (&all[i] == d || std::strcmp(all[i].URI, d->URI) == 0)
+        if (&all[i] == d || (d->URI && std::strcmp(all[i].URI, d->URI) == 0))
             return i;
     return all.size();
 }
 
 const void* feature(const LV2_Feature* const* features, const char* uri) {
     for (auto f = features; f && *f; ++f)
-        if (std::strcmp((*f)->URI, uri) == 0)
+        if ((*f)->URI && std::strcmp((*f)->URI, uri) == 0)
             return (*f)->data;
     return nullptr;
 }
@@ -453,14 +456,20 @@ LV2_Handle instantiate(const LV2_Descriptor* descriptor, double rate, const char
     auto* map = static_cast<LV2_URID_Map*>(const_cast<void*>(feature(features, LV2_URID__map)));
     // DIAG-1: a refused instance says why in the host's log (or on standard
     // error without one); the host itself only learns that it failed.
-    const auto refuse = [&](const char* why) -> LV2_Handle {
+    // ROBUST-21: it never throws, as it may run in the catch below, where
+    // memory has run out, and nothing may leave instantiate().
+    const auto refuse = [&](const char* why) noexcept -> LV2_Handle {
         LV2_Log_Logger logger{};
         lv2_log_logger_init(
             &logger, map,
             static_cast<LV2_Log_Log*>(const_cast<void*>(feature(features, LV2_LOG__log))));
-        // PLUG-55: the rate with a decimal point whatever the host's locale.
-        lv2_log_error(&logger, "Convolver: Refused to start an instance at %s Hz: %s\n",
-                      convolver::detail::general_text(rate, 6).c_str(), why);
+        try {
+            // PLUG-55: the rate with a decimal point whatever the host's locale.
+            lv2_log_error(&logger, "Convolver: Refused to start an instance at %s Hz: %s\n",
+                          convolver::detail::general_text(rate, 6).c_str(), why);
+        } catch (...) { // No memory for the rate's text.
+            lv2_log_error(&logger, "Convolver: Refused to start an instance: %s\n", why);
+        }
         return nullptr;
     };
     if (index == layout_count)
@@ -499,7 +508,8 @@ LV2_Handle instantiate(const LV2_Descriptor* descriptor, double rate, const char
         for (auto o =
                  static_cast<const LV2_Options_Option*>(feature(features, LV2_OPTIONS__options));
              o && o->key; ++o) {
-            if (o->key != max_length || !o->value)
+            // ROBUST-21: only the instance's own option, not one for a port.
+            if (o->context != LV2_OPTIONS_INSTANCE || o->key != max_length || !o->value)
                 continue;
             // ROBUST-14: copied, as nothing requires the host to align the value.
             long long frames = 0;
@@ -1002,8 +1012,7 @@ void request_file(Instance& p, const LV2_Atom* value) {
     }
     const auto* text = static_cast<const char*>(LV2_ATOM_BODY_CONST(value));
     const auto length = strnlen(text, value->size);
-    // On the stack: run() never allocates. The host copies what it needs.
-    std::array<std::byte, sizeof(Request) + max_path_bytes> buffer;
+    auto& buffer = p.request_bytes;
     Request r;
     r.generation = generation;
     r.too_long = length > max_path_bytes ? 1 : 0;
@@ -1022,17 +1031,25 @@ void request_file(Instance& p, const LV2_Atom* value) {
 // object, whatever sizes the host's bytes claim (lv2_atom_object_get()
 // checks only where each property starts). It walks the host's buffer, not
 // the object's struct, as read_messages() does.
+// An atom's size rounded up to 8 bytes, as lv2_atom_pad_size() does, but
+// in 64 bits, where a size near 4 GiB cannot wrap to 0 (ROBUST-21).
+constexpr std::uint64_t padded(std::uint64_t size) noexcept {
+    return (size + 7U) & ~std::uint64_t{7};
+}
+
 const LV2_Atom* object_value(const std::uint8_t* bytes, std::size_t first, std::size_t last,
                              LV2_URID key) noexcept {
     std::size_t at = first;
     while (at + sizeof(LV2_Atom_Property_Body) <= last) {
         const auto* property = reinterpret_cast<const LV2_Atom_Property_Body*>(bytes + at);
-        const std::size_t length = sizeof(LV2_Atom_Property_Body) + property->value.size;
+        // ROBUST-21: in 64 bits, as a 32-bit build would wrap a huge size.
+        const std::uint64_t length =
+            sizeof(LV2_Atom_Property_Body) + std::uint64_t{property->value.size};
         if (length > last - at)
             return nullptr;
         if (property->key == key)
             return &property->value;
-        at += lv2_atom_pad_size(static_cast<std::uint32_t>(length));
+        at += static_cast<std::size_t>(padded(length));
     }
     return nullptr;
 }
@@ -1043,16 +1060,19 @@ void read_messages(Instance& p) {
     const auto& u = p.uris;
     // Walk the host's buffer as bytes. The events follow the sequence header,
     // and each must fit inside the size the host reports.
+    // ROBUST-21: sums in 64 bits, so that on a 32-bit build a size near
+    // 4 GiB cannot wrap round to a small one.
     const auto* bytes = reinterpret_cast<const std::uint8_t*>(p.control_in);
-    const std::size_t end = sizeof(LV2_Atom) + p.control_in->atom.size;
+    const std::uint64_t end = sizeof(LV2_Atom) + std::uint64_t{p.control_in->atom.size};
     std::size_t at = sizeof(LV2_Atom_Sequence);
     while (at + sizeof(LV2_Atom_Event) <= end) {
         const auto* event = reinterpret_cast<const LV2_Atom_Event*>(bytes + at);
         const std::size_t body_start = at + sizeof(LV2_Atom_Event);
-        const std::size_t body_end = body_start + event->body.size;
-        if (body_end > end)
+        const std::uint64_t body_size = event->body.size;
+        if (body_size > end - body_start)
             break;
-        at += sizeof(LV2_Atom_Event) + lv2_atom_pad_size(event->body.size);
+        const auto body_end = static_cast<std::size_t>(body_start + body_size);
+        at += sizeof(LV2_Atom_Event) + static_cast<std::size_t>(padded(body_size));
         // ROBUST-18: an object too short for its own type is not read.
         if (!lv2_atom_forge_is_object_type(&p.forge, event->body.type) ||
             event->body.size < sizeof(LV2_Atom_Object_Body))
@@ -1385,12 +1405,14 @@ LV2_State_Status save(LV2_Handle handle, LV2_State_Store_Function store, LV2_Sta
         const auto path = Paths(features).abstract(source);
         const auto path_status = store(state, p.uris.filter_key, path.c_str(), path.size() + 1,
                                        p.uris.path, LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
+        // ROBUST-21: the session still holds the filter, which restore
+        // prefers, so the save succeeded; the log says the path is missing.
         if (path_status != LV2_STATE_SUCCESS)
             p.log_error([&] {
                 return "The filter was embedded, but its path could not be saved. LV2 status " +
                        std::to_string(path_status) + ".";
             });
-        return path_status;
+        return LV2_STATE_SUCCESS;
     } catch (const std::exception& e) {
         p.log_error([&] {
             return std::string(embedded
@@ -1398,11 +1420,11 @@ LV2_State_Status save(LV2_Handle handle, LV2_State_Store_Function store, LV2_Sta
                                    : save_failure_message) +
                    " " + e.what();
         });
-        return LV2_STATE_ERR_UNKNOWN;
+        return embedded ? LV2_STATE_SUCCESS : LV2_STATE_ERR_UNKNOWN;
     } catch (...) {
         p.log_error(embedded ? "The filter was embedded, but its path could not be saved."
                              : save_failure_message);
-        return LV2_STATE_ERR_UNKNOWN;
+        return embedded ? LV2_STATE_SUCCESS : LV2_STATE_ERR_UNKNOWN;
     }
 }
 
@@ -1459,7 +1481,8 @@ std::optional<std::string> read_path(Instance& p, const void* value, std::size_t
     }
     const auto* text = static_cast<const char*>(value);
     auto path = std::string(text, strnlen(text, size));
-    if (type == p.uris.path && paths.mapped())
+    // An empty path maps to nothing: a host may map it to its own folder.
+    if (type == p.uris.path && paths.mapped() && !path.empty())
         path = paths.absolute(path);
     if (path.size() > max_path_bytes) {
         p.filter.reject(HostFailureKind::filter_file,
