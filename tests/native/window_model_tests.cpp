@@ -74,7 +74,7 @@ void output_route_tests() {
     facts.host = layout;
     facts.running = true;
     const auto report = host_report(filter, facts);
-    const auto c = window_content(&report, true);
+    const auto c = window_content(&report, true, true);
     std::vector<std::pair<std::string, std::string>> outputs;
     for (const auto& line : c.reference)
         if (line.first.starts_with("Out "))
@@ -89,7 +89,7 @@ void output_route_tests() {
 
 void content_tests() {
     const auto fields = sample_report();
-    const auto c = window_content(&fields, true);
+    const auto c = window_content(&fields, true, true);
     require(c.available && c.status == static_cast<int>(HostStatus::load_failed), "status");
     require(c.status_name == "Load failed" && c.tone == StatusTone::failure &&
                 c.symbol == StatusSymbol::failed,
@@ -125,10 +125,10 @@ void content_tests() {
                 c.filter_files == fields.filter_files,
             "paths");
     // The same report shows the same content: no redraw.
-    require(window_content(&fields, true) == c, "equal content for an equal report");
+    require(window_content(&fields, true, true) == c, "equal content for an equal report");
 
     // A window that cannot load files gives no Choose action.
-    const auto fixed = window_content(&fields, false);
+    const auto fixed = window_content(&fields, false, true);
     require(fixed.filter_note == "Could not load “room-48k.wav”." &&
                 fixed.action == WindowAction::none,
             "a window without loading");
@@ -138,19 +138,19 @@ void content_tests() {
     report.action = "copy diagnostics";
     report.filter_note.clear();
     const auto& copy = report;
-    const auto c2 = window_content(&copy, false);
+    const auto c2 = window_content(&copy, false, true);
     require(c2.action == WindowAction::copy_diagnostics && c2.filter_note.empty(),
             "copy diagnostics");
     // PLUG-44: no drop hint under the name; the Fix and Choose…'s tooltip
     // name dropping a file.
-    require(window_content(&copy, true).filter_note.empty(), "a drop hint under the name");
+    require(window_content(&copy, true, true).filter_note.empty(), "a drop hint under the name");
 
     // Active, nothing to say: no message, no box.
     HostReport active;
     active.status.status = HostStatus::active;
     active.status_name = "Active";
     const auto& quiet = active;
-    const auto c3 = window_content(&quiet, true);
+    const auto c3 = window_content(&quiet, true, true);
     require(c3.tone == StatusTone::positive && c3.symbol == StatusSymbol::active &&
                 !c3.message_shown() && !c3.boxed() && !c3.facts_shown && c3.audio.empty(),
             "active and quiet");
@@ -160,7 +160,7 @@ void content_tests() {
           std::tuple{HostStatus::fault, StatusTone::warning, StatusSymbol::fault},
           std::tuple{HostStatus::bypassed, StatusTone::plain, StatusSymbol::bypassed}}) {
         active.status.status = status;
-        const auto c4 = window_content(&active, true);
+        const auto c4 = window_content(&active, true, true);
         require(c4.tone == tone && c4.symbol == symbol,
                 "status look for " + std::to_string(static_cast<int>(status)));
     }
@@ -173,10 +173,11 @@ void content_tests() {
           std::pair{HostStatus::bypassed, "Bypassed:"},
           std::pair{HostStatus::mismatch, "Mismatch:"}}) {
         active.status.status = status;
-        const auto help = window_content(&active, true).status_help;
+        const auto help = window_content(&active, true, true).status_help;
         require(help.rfind(word, 0) == 0, "status help: " + help);
     }
-    require(window_content(nullptr, true).status_help.empty(), "status help without a report");
+    require(window_content(nullptr, true, true).status_help.empty(),
+            "status help without a report");
     // The sliders' tooltips name the click that resets them, and nothing for
     // a setting that is not a slider.
     require(slider_help("Gain", "Ctrl-click").find("Ctrl-click to put back 0 dB.") !=
@@ -203,13 +204,13 @@ void content_tests() {
         kept.status.status = HostStatus::mismatch;
         kept.problem = "The saved filter is for 44100 Hz, and the host runs at 48000 Hz.";
         const auto& warned = kept;
-        const auto c5 = window_content(&warned, true);
+        const auto c5 = window_content(&warned, true, true);
         require(c5.tone == StatusTone::warning && c5.symbol == StatusSymbol::waiting &&
                     c5.status_name == "Mismatch" && c5.boxed(),
                 "a silent kept filter is a warning");
         HostReport early;
         early.status.status = HostStatus::unchecked;
-        const auto c6 = window_content(&early, true);
+        const auto c6 = window_content(&early, true, true);
         require(c6.tone == StatusTone::plain && c6.status_name == "Waiting for host",
                 "waiting for the host is plain");
     }
@@ -217,24 +218,38 @@ void content_tests() {
     // REL-32 (jrp's 0.23.0 smoke test, 6 December 2026): with no filter, a
     // window that chooses files drops the fix, which its Choose Filter
     // button says, but still names the examples (PLUG-45: Try an Example); one that cannot
-    // choose files keeps the whole fix.
+    // choose files keeps the whole fix. PLUG-94: only a window whose menu
+    // lists examples names them, with no filter or with faults and none.
     {
         HostReport empty;
         empty.status.status = HostStatus::no_filter;
         empty.plays = "Audio passes unchanged.";
-        empty.fix = "Choose a filter. Try an Example in the Choose Filter menu has filters to try.";
+        empty.fix = "Choose a filter.";
         empty.action = "choose filter";
-        const auto chooses = window_content(&empty, true);
+        const auto chooses = window_content(&empty, true, true);
         require(chooses.fix.empty() && chooses.note == host_examples_hint &&
                     chooses.message_shown() && chooses.filter_name == "No filter loaded",
                 "no filter, Choose Filter: " + chooses.note);
-        const auto presets = window_content(&empty, false);
+        const auto presets = window_content(&empty, false, true);
         require(presets.fix == empty.fix && presets.note.empty(),
                 "no filter, presets only: " + presets.note);
+        const auto bare = window_content(&empty, true, false);
+        require(bare.fix.empty() && bare.note.empty() && bare.message_shown(),
+                "no filter, no examples in the menu: " + bare.note);
+        HostReport faulted = empty;
+        faulted.status.status = HostStatus::fault;
+        faulted.note = "Choose a filter.";
+        require(window_content(&faulted, true, true).note ==
+                        std::string("Choose a filter. ") + host_examples_hint &&
+                    window_content(&faulted, true, false).note == faulted.note,
+                "faults with no filter: " + window_content(&faulted, true, true).note);
+        faulted.filter_rate = "48000 Hz";
+        require(window_content(&faulted, true, true).note == faulted.note,
+                "faults with a filter: " + window_content(&faulted, true, true).note);
     }
 
     // No report: the window says so and how to recover.
-    const auto none = window_content(nullptr, true);
+    const auto none = window_content(nullptr, true, true);
     require(!none.available && none.status == -1 && none.status_name == "Status unavailable" &&
                 none.title == "Convolver" && none.boxed() && !none.fix.empty() &&
                 none.filter_note.empty(),
@@ -566,6 +581,20 @@ void watch_tests(const fs::path& dir) {
     fs::create_symlink(second, link);
     require(!watch.due() && watch.due(), "the link now leads to another file");
 #endif
+    // PLUG-94: a Try an Example list, read-only in the bundle, is followed
+    // as no file (no Reload, no watch note); a file of the same name
+    // elsewhere is watched as any other.
+    const auto examples = dir / "Examples";
+    fs::create_directories(examples);
+    const auto echo = examples / "echo.txt";
+    touch(echo, "a", start);
+    watch.follow(echo.string(), {echo.string(), cfg.string()}, examples);
+    touch(echo, "aa", start + std::chrono::minutes(8));
+    require(watch.path().empty() && watch.files().empty() && !watch.due() && !watch.due() &&
+                reload_title(watch.path()) == "Reload" && watch_note(watch.path(), true).empty(),
+            "a bundled example is not watched: " + watch.path());
+    watch.follow(echo.string(), {echo.string()}, dir / "other");
+    require(watch.path() == echo.string(), "an echo.txt outside the examples folder");
 }
 
 // PLUG-10: the Output section from the meters, and a host that stops

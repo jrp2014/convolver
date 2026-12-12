@@ -1224,6 +1224,48 @@ bool Resolver::visit(const std::filesystem::path& path) {
 } // namespace convolver::detail
 
 namespace convolver::detail {
+namespace {
+// IO-25: a list is walked only as far as the entry it chooses, so the files
+// its later entries name are added here, for the command line, which refuses
+// to write over any file the filter names (main.cpp): rendering with the
+// first of two IRs at different rates over the second would otherwise
+// destroy it. Every entry is read as a list, configuration text or sound
+// file header, and none is decoded. One that is missing or cannot be read
+// stops nothing, as an entry that is not chosen need not be there
+// (PERF-46); like an entry passed over, it is still named. Nor is anything
+// but an ordinary file opened: a later entry that names a pipe, a device or
+// the standard input would otherwise stop the render waiting for it, or take
+// the input audio, though the entry is never played.
+void add_every_source(const std::filesystem::path& path, const SoundFiles& files,
+                      std::vector<std::filesystem::path>& sources) {
+    auto read = Resolver::from(files);
+    const auto ordinary = [](const std::filesystem::path& p) {
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(p, ec))
+            throw ConfigurationError("unreadable", {p, 0, 0},
+                                     {"not an ordinary file: " + utf8_string(p),
+                                      "A list entry after the one chosen is only checked, and "
+                                      "this one is not a file that can be read without waiting.",
+                                      "Nothing to do: the entry is not played.",
+                                      {}});
+    };
+    read.open_audio = [ordinary, open = std::move(read.open_audio)](const auto& p) {
+        ordinary(p);
+        return open(p);
+    };
+    read.read_text = [ordinary](const std::filesystem::path& p) {
+        ordinary(p);
+        return read_configuration_text(p);
+    };
+    Resolver resolver([](const Resolver::Leaf&) { return false; },
+                      [](const ConfigurationError&) { return true; }, {}, std::move(read));
+    resolver.run(path);
+    for (const auto& source : resolver.sources())
+        if (std::find(sources.begin(), sources.end(), source) == sources.end())
+            sources.push_back(source);
+}
+} // namespace
+
 Configuration load_configuration(const std::filesystem::path& path,
                                  const ConfigurationSelection& selection, const SoundFiles& files,
                                  std::vector<std::filesystem::path>* source_paths,
@@ -1301,8 +1343,11 @@ Configuration load_configuration(const std::filesystem::path& path,
                 [&](const detail::ParsedDocument&, const detail::IncludeChain&) { list = true; },
                 detail::Resolver::from(files));
             if (resolver.run(path) && selected) {
-                if (source_paths)
+                if (source_paths) {
                     *source_paths = resolver.sources();
+                    if (list)
+                        add_every_source(path, files, *source_paths);
+                }
                 if (chosen_paths)
                     *chosen_paths = resolver.chosen_sources();
                 return true;

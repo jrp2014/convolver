@@ -470,6 +470,10 @@ class Controller final : public Steinberg::Vst::EditController,
     // this instance's recent log lines. Reads the log file: on the window's
     // thread only.
     std::string diagnostics();
+    // DIAG-34: logs `line` under this instance's tag ("VST3 #2"), so Copy
+    // Diagnostics, which copies the instance's own lines, includes it;
+    // "VST3" until the processor has given the tag.
+    void log(const std::string& line);
     // PLUG-10: the processor's output meters, for the window's Output
     // section (none while unpaired or while the host has the plug-in
     // stopped), and its Reset Peaks.
