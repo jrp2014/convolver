@@ -193,8 +193,11 @@ Set `InspectionOptions::latency_frames` to inspect a specific engine latency.
 
 You can move an open `AudioReader` or `AudioWriter` without changing its
 position. Move assignment first closes the destination and can report a
-close error. After a move, you can close the source, assign a new stream
-to it or destroy it. Call `close()` on the writer that now owns the file
+close error. After a move, the original reader reports zero channels,
+a zero sample rate and no frame count. The original writer reports no
+clipping counts. Closing either does nothing. Reading or writing throws
+`std::logic_error` until you assign a new stream to it.
+Call `close()` on the writer that now owns the file
 to finish the header and check for errors.
 
 `AudioWriter` takes an `OutputEncoding`, a `Container` and a `SampleType`

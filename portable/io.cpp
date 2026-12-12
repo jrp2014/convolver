@@ -756,12 +756,14 @@ AudioReader& AudioReader::operator=(AudioReader&& other) {
     return *this;
 }
 AudioInfo AudioReader::info() const noexcept {
-    return impl_->info;
+    return impl_ ? impl_->info : AudioInfo{};
 }
 std::optional<std::size_t> AudioReader::declared_frames() const noexcept {
-    return impl_->frames;
+    return impl_ ? impl_->frames : std::nullopt;
 }
 std::size_t AudioReader::read(std::span<float> data) {
+    if (!impl_)
+        throw std::logic_error("audio reader is closed");
     return read_frames(*impl_, data);
 }
 void AudioReader::close() {
@@ -942,7 +944,7 @@ AudioWriter& AudioWriter::operator=(AudioWriter&& other) {
     return *this;
 }
 void AudioWriter::write(std::span<const float> data) {
-    auto* file = impl_->handle.file;
+    auto* file = impl_ ? impl_->handle.file : nullptr;
     if (!file)
         throw std::logic_error("audio writer is closed");
     const auto count = frames(data.size(), impl_->info.channels);
@@ -988,7 +990,7 @@ void AudioWriter::write(std::span<const float> data) {
 }
 std::vector<std::uint64_t> AudioWriter::clipped_samples() const {
     std::vector<std::uint64_t> counts;
-    if (impl_->quantizer)
+    if (impl_ && impl_->quantizer)
         for (std::size_t c = 0; c < impl_->info.channels; ++c)
             counts.push_back(impl_->quantizer->clipped(c));
     return counts;
