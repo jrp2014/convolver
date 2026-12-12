@@ -142,7 +142,7 @@ def responsiveness_text(responsiveness, qualification, commit, jobs=()):
         responsiveness = dict(
             responsiveness,
             qualified=False,
-            problems=[*unfinished, 'a later attempt qualified, which does not override them'],
+            problems=[*unfinished, 'another attempt qualified, which does not override them'],
         )
     if responsiveness is not None and responsiveness.get('qualified') and responsiveness.get('text', '').strip():
         return ' '.join(part for part in (responsiveness['text'].strip(), qualification) if part)
@@ -151,6 +151,7 @@ def responsiveness_text(responsiveness, qualification, commit, jobs=()):
             'its macOS CI job did not qualify the candidate (' + '; '.join(responsiveness.get('problems', [])) + ')'
             if responsiveness is not None
             else 'the candidate run has no macOS qualification result'
+            + (' (' + '; '.join(unfinished) + ')' if unfinished else '')
         )
         raise ValueError(
             f'the release notes need the responsiveness qualification result (REL-6): {why}, '

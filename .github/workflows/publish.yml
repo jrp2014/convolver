@@ -231,7 +231,8 @@ jobs:
             gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?filter=all&per_page=100&page=$page" > build/jobs-page.json
             jq -s '.[0] + [.[1].jobs[] | select(.name == "responsiveness")
               | {run_attempt, conclusion, html_url}]' build/responsiveness-jobs.json build/jobs-page.json \
-              > build/responsiveness-jobs.next && mv build/responsiveness-jobs.next build/responsiveness-jobs.json
+              > build/responsiveness-jobs.next
+            mv build/responsiveness-jobs.next build/responsiveness-jobs.json
             if [ "$(jq '.jobs | length' build/jobs-page.json)" -lt 100 ]; then break; fi
           done
           jq -r '.[] | "responsiveness, attempt \(.run_attempt): \(.conclusion)"' build/responsiveness-jobs.json

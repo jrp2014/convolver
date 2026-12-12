@@ -259,14 +259,15 @@ runs [`responsiveness.py`](../../scripts/release/responsiveness.py):
    an empty instance, then from a full history (`--warm`). Each judges six
    entries, two entry points with the 1, 10 and 30 s filters: 24 cases.
 3. **The verdict.** The limits are those in [load timing](load-timing.md)
-   and are not relaxed here. The candidate qualifies only if every case
-   passed or was reported only. An entry that failed or was not qualified,
-   a run that wrote no records, a build that did not enforce the limits or
-   fewer than 24 cases mean it did not, and the job fails with an error
+   and are not relaxed here. The candidate qualifies only if all 24 cases
+   passed. An entry that failed, was not qualified or was reported only, a
+   run that wrote no records or took over 30 minutes, or a build that did
+   not enforce the limits means it did not, and the job fails with an error
    naming them. Each entry already gets up to three runs and keeps every
    one; an entry that passed only after a run that did not is a pass, and
    the notes say how many. The "warm first" and "warm second" phases are
-   shown, not judged.
+   shown, not judged; the notes say when callbacks were late in them or
+   in the baselines.
 4. **The evidence.** The run's `responsiveness` artifact keeps each
    `*-load-timing.json` (version, build, compiler, FFT backend, machine and
    every run), `qualification.json` (the verdict, the machine and the

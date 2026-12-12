@@ -655,7 +655,12 @@ class PrepareReleaseTests(Fixture):
         with self.assertRaisesRegex(ValueError, 'REL-6.*attempt 1 ended failure'):
             self.prepare(qualification='', responsiveness=self.responsiveness(), responsiveness_jobs=jobs)
         self.prepare(responsiveness=self.responsiveness(), responsiveness_jobs=jobs)
-        self.assertIn('did not qualify this candidate: attempt 1 ended failure; a later attempt', self.loading())
+        self.assertIn('did not qualify this candidate: attempt 1 ended failure; another attempt', self.loading())
+
+    def test_names_a_failed_attempt_when_the_run_has_no_result(self):
+        jobs = [{'run_attempt': 1, 'conclusion': 'cancelled', 'html_url': 'https://example.invalid/job/1'}]
+        with self.assertRaisesRegex(ValueError, 'no macOS qualification result \\(attempt 1 ended cancelled\\)'):
+            self.prepare(qualification='', responsiveness_jobs=jobs)
 
     def test_refuses_a_result_for_another_commit(self):
         with self.assertRaisesRegex(ValueError, 'responsiveness result is for 0{40}'):

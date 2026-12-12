@@ -17,8 +17,14 @@ FILTERS = (1, 10, 30)
 ENTRIES = ('setState', 'loadFile')
 
 
-def phase(name, held=None, *, reported=False):
-    return {'name': name, 'held': held, 'reported': reported, 'baseline': name == 'baseline'}
+def phase(name, held=None, *, reported=False, late=0):
+    return {
+        'name': name,
+        'held': held,
+        'reported': reported,
+        'baseline': name == 'baseline',
+        'summary': {'late': late, 'slow': 0},
+    }
 
 
 def run(seconds, entry, verdict='passed', held=0.05, attempt=1, *, warm=False):
@@ -96,7 +102,13 @@ class JudgeTests(unittest.TestCase):
         short = records(entries={'passed': 4, 'failed': 0, 'not_qualified': 0, 'reported_only': 0})
         verdict = responsiveness.judge(four(AU_cold=short))
         self.assertFalse(verdict['qualified'])
-        self.assertIn('22 cases judged, not 24', verdict['problems'])
+        self.assertIn('22 cases passed, not 24', verdict['problems'])
+
+    def test_a_reported_only_case_is_not_a_pass(self):
+        reported = records(entries={'passed': 5, 'failed': 0, 'not_qualified': 0, 'reported_only': 1})
+        verdict = responsiveness.judge(four(AU_cold=reported))
+        self.assertFalse(verdict['qualified'])
+        self.assertIn('23 cases passed, not 24 (1 reported only)', verdict['problems'])
 
     def test_counts_an_entry_that_passed_only_after_a_run_that_did_not(self):
         runs = [run(s, e) for s in FILTERS for e in ENTRIES]
@@ -120,15 +132,28 @@ class NotesTests(unittest.TestCase):
         text = responsiveness.notes_text(verdict, 'a GitHub-hosted Mac (Apple M1)', 'https://example.invalid/run/1')
         self.assertIn('([run](https://example.invalid/run/1)) on a GitHub-hosted Mac (Apple M1)', text)
         self.assertIn('all 24 cold and warm VST3 and Audio Unit loading cases passed', text)
+        self.assertIn('no audio callback was late or over half its period while a load, a replacement or a reset', text)
         self.assertIn('The longest host-thread hold was 50.0 ms (limit 100 ms)', text)
         self.assertNotIn('only after a run', text)
+        self.assertNotIn('shown but not judged', text)
+
+    def test_says_when_callbacks_were_late_where_they_are_not_judged(self):
+        # A pass judges no callback of the baselines or of playing at full
+        # history, so the sentence must not claim them.
+        runs = [run(s, e) for s in FILTERS for e in ENTRIES]
+        runs[0]['phases'].append(phase('warm second', reported=True, late=3))
+        runs[1]['phases'][0]['summary']['late'] = 1
+        verdict = responsiveness.judge(four(VST3_warm=records(runs=runs)))
+        self.assertTrue(verdict['qualified'], verdict['problems'])
+        text = responsiveness.notes_text(verdict, 'a Mac', 'https://example.invalid/run/1')
+        self.assertIn('(some were in 2 of the phases shown but not judged', text)
 
     def test_says_when_an_entry_passed_only_on_a_later_run(self):
         runs = [run(s, e) for s in FILTERS for e in ENTRIES] + [run(1, 'setState', verdict='FAILED', attempt=0)]
         runs.insert(0, runs.pop())
         verdict = responsiveness.judge(four(AU_cold=records(runs=runs)))
         text = responsiveness.notes_text(verdict, 'a Mac', 'https://example.invalid/run/1')
-        self.assertIn('(1 only after a run that did not pass, kept in the records)', text)
+        self.assertIn(', 1 only after a run that did not pass (kept in the records)', text)
 
     def test_an_unqualified_candidate_has_no_sentence(self):
         verdict = responsiveness.judge(four(AU_cold=None))

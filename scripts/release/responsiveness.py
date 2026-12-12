@@ -40,6 +40,9 @@ RUNS = (
 )
 CASES = 24
 TARGETS = ('convolver_vst3_lifecycle', 'convolver_au_lifecycle')
+# Longer than CTest's 600 s for one timing test: the warm runs play each
+# filter's whole length unpaced first. A run that takes longer is a problem.
+RUN_TIMEOUT = 1800
 
 
 def judge_one(label, records):
@@ -82,10 +85,24 @@ def holds(records):
     return short, long
 
 
+def unjudged_late(records):
+    """Phases of passed runs that do not judge callbacks (the baselines and
+    the full-history, warm, ones) where some were late or over half their
+    period."""
+    count = 0
+    for run in records.get('runs', []):
+        if run.get('verdict') != 'passed':
+            continue
+        for phase in run.get('phases', []):
+            summary = phase.get('summary') or {}
+            count += bool(summary.get('late') or summary.get('slow'))
+    return count
+
+
 def judge(results):
     """The verdict on the four runs: `results` is [(format, kind, records or
     None)]. Qualified only when every run passed every entry it judged."""
-    problems, passed, reported, retried = [], 0, 0, 0
+    problems, passed, reported, retried, unjudged = [], 0, 0, 0, 0
     short = long = 0.0
     for name, kind, records in results:
         label = f'{name} {kind}'
@@ -93,6 +110,7 @@ def judge(results):
         if records and records.get('entries'):
             passed += records['entries'].get('passed', 0)
             reported += records['entries'].get('reported_only', 0)
+            unjudged += unjudged_late(records)
             held, held_30s = holds(records)
             short, long = max(short, held), max(long, held_30s)
             # An entry that passed only after a run that did not: its earlier
@@ -103,13 +121,16 @@ def judge(results):
             retried += sum(1 for v in seen.values() if v[-1] == 'passed' and len(v) > 1)
     if len(results) != len(RUNS):
         problems.append(f'{len(results)} runs, not {len(RUNS)}')
-    if passed + reported != CASES and not problems:
-        problems.append(f'{passed + reported} cases judged, not {CASES}')
+    # Every case passed: one reported only could not be judged (none can be
+    # for these formats, where every entry's hold has a limit).
+    if passed != CASES and not problems:
+        problems.append(f'{passed} cases passed, not {CASES}' + (f' ({reported} reported only)' if reported else ''))
     return {
         'qualified': not problems,
         'passed': passed,
         'reported_only': reported,
         'passed_after_a_run_that_did_not': retried,
+        'unjudged_phases_with_late_callbacks': unjudged,
         'longest_hold': short,
         'longest_hold_30s': long,
         'problems': problems,
@@ -117,15 +138,24 @@ def judge(results):
 
 
 def notes_text(verdict, machine, run_url):
-    """The release notes' sentence for a qualified candidate."""
+    """The release notes' sentence for a qualified candidate. It claims what
+    a pass means: no callback late or over half its period while a load, a
+    replacement or a reset ran (the limits in docs/develop/load-timing.md)."""
     if not verdict['qualified']:
         raise ValueError('only a qualified candidate has a qualification sentence')
     retried = verdict['passed_after_a_run_that_did_not']
+    unjudged = verdict.get('unjudged_phases_with_late_callbacks', 0)
     return (
         f"Qualified by the release's macOS CI job ([run]({run_url})) on {machine}: all {CASES} cold and "
-        "warm VST3 and Audio Unit loading cases passed on the candidate's own source, with no audio callback "
-        'late or over half its period in a passing run'
-        + (f' ({retried} only after a run that did not pass, kept in the records)' if retried else '')
+        "warm VST3 and Audio Unit loading cases passed on the candidate's own source"
+        + (f', {retried} only after a run that did not pass (kept in the records)' if retried else '')
+        + '. In each passing run no audio callback was late or over half its period while a load, a '
+        'replacement or a reset ran'
+        + (
+            f' (some were in {unjudged} of the phases shown but not judged: the baselines and playing at full history)'
+            if unjudged
+            else ''
+        )
         + f'. The longest host-thread hold was {verdict["longest_hold"] * 1000:.1f} ms (limit 100 ms), and '
         f'{verdict["longest_hold_30s"] * 1000:.1f} ms for 30-second filters (limit 250 ms).'
     )
@@ -182,10 +212,16 @@ def qualify(archive, identifier, work, cmake, output, run_url, jobs=None):
         print(f'::group::{name} {kind}: {" ".join(command)}', flush=True)
         # Its exit code says only passed, failed or not qualified (77); the
         # records say which entries, and judge() reads those.
-        code = subprocess.run(command, check=False).returncode
-        print('::endgroup::', flush=True)
+        try:
+            code = subprocess.run(command, check=False, timeout=RUN_TIMEOUT).returncode
+        except subprocess.TimeoutExpired:
+            code = None
+            print(f'::endgroup::\n{name} {kind}: stopped after {RUN_TIMEOUT} s', flush=True)
+        else:
+            print('::endgroup::', flush=True)
         path = folder / f'{name}-load-timing.json'
-        records = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else None
+        # A run stopped part-way may have left an earlier run's records: none.
+        records = json.loads(path.read_text(encoding='utf-8')) if path.is_file() and code is not None else None
         if records is not None:
             shutil.copy(path, output / f'{name}-{kind}-load-timing.json')
         print(f'{name} {kind}: exit {code}, {(records or {}).get("result", "no records")}', flush=True)
