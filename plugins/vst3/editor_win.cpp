@@ -1513,10 +1513,12 @@ int Editor::arrange(bool place_controls, bool defer) {
         put(reference_toggle_, left, y + (button - px(check_height)) / 2, check_wide(toggle),
             px(check_height));
         y += button + px(8);
+        const auto dpi = static_cast<UINT>(px(96));
         const int h = reference_shown_
                           ? std::min(px(most_text),
                                      wrapped_height(small_, reference_text(c.reference),
-                                                    full - px(4) - GetSystemMetrics(SM_CXVSCROLL)) +
+                                                    full - px(4) -
+                                                        GetSystemMetricsForDpi(SM_CXVSCROLL, dpi)) +
                                          px(4))
                           : 0;
         put(reference_, left, y, full, h, reference_shown_);

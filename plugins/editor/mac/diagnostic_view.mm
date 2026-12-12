@@ -1028,6 +1028,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     }
     if (!shown_ || shown_->audio != c.audio)
         [self showAudio:c.audio];
+    const bool newDetails = !shown_ || shown_->reference != c.reference;
     shown_ = c;
     [_explanationView.textStorage
         setAttributedString:message_text(ns(c.problem), ns(c.plays), ns(c.cause), ns(c.fix))];
@@ -1038,8 +1039,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _filterNameField.stringValue = ns(c.filter_name);
     _filterNameField.toolTip = c.filter_name.empty() ? nil : ns(c.filter_name);
     [self showGlance:c];
-    _referenceField.attributedStringValue = reference_text(c.reference);
+    if (newDetails)
+        _referenceField.attributedStringValue = reference_text(c.reference);
     [self fit];
+    if (newDetails && !detailsScroll_.hidden)
+        [self showFirstDetail];
     // A message longer than the slot scrolls: show that there is more.
     if (!message_.hidden && !scroll_.hidden &&
         NSHeight(_explanationView.frame) > scrollHeight_.constant + 1)
@@ -1288,9 +1292,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     detailsScroll_.hidden = !shown;
     [self fit];
     if (shown)
-        [_referenceField scrollPoint:NSMakePoint(0, _referenceField.isFlipped
-                                                        ? 0
-                                                        : NSHeight(_referenceField.frame))];
+        [self showFirstDetail];
+}
+
+// Only a new report or opening the disclosure should change where the
+// reader is. Use the field's own coordinate system after layout.
+- (void)showFirstDetail {
+    const CGFloat top = _referenceField.isFlipped ? 0 : NSHeight(_referenceField.bounds);
+    [_referenceField scrollPoint:NSMakePoint(0, top)];
 }
 
 - (BOOL)loadFile:(NSString*)path {
