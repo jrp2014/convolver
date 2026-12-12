@@ -81,8 +81,15 @@ Which Gain mode to choose:
 - Hosts may leave settings that cannot be automated out of their own
   controls: Ardour does so for the VST3 plug-in's Gain mode and Latency
   ([Ardour](plugin-hosts.md#ardour)).
-- Gain and Mix changes fade over 1.3 ms (64 samples at 48 kHz, 128 at
-  96 kHz), so automating them does not click. Latency cannot be automated,
+- To automate **Gain**, choose Manual. **Mix** works where the filter
+  allows a dry signal. During playback, changes fade over 1.3 ms (64
+  samples at 48 kHz, 128 at 96 kHz).
+- In VST3, the host sends audio in blocks. If it sends several Gain or Mix
+  points in one block, Convolver takes the last value for each control
+  as the target from the start of that block. A quick dip and return in
+  the same block can disappear. If the timing matters, try a smaller
+  host buffer and check the exported audio.
+- Latency cannot be automated,
   except in LV2 hosts built on JUCE, which automate it anyway; each change
   leaves a gap ([latency and tail](#latency-and-tail)).
 - **Gain mode** cannot be automated either. A change fades like Gain,
