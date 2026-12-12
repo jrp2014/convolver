@@ -48,4 +48,4 @@
 - [x] **ROBUST-21 — Adapter, window and file hardening from the external
   review of 1.2.24.** 12 December 2026. Each finding was checked against
   the code first; those that were not defects are listed in the pull
-  request, and the twice-prepared restore is PERF-70.
+  request, and the twice-prepared restore is PERF-72.

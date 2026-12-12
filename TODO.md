@@ -146,7 +146,7 @@ Media Foundation items are parked by owner decision instead.
 | --- | --- |
 | **ROBUST-1**, **PLUG-29** | Robustness and lifecycle corner cases |
 | **PERF-16**, **PERF-17** | Profiling and measurement-only work |
-| **PERF-70** | One preparation for a restore that changes Latency, found by the external review of 1.2.24: optimisation, so parked until jrp places it |
+| **PERF-72** | One preparation for a restore that changes Latency, found by the external review of 1.2.24: optimisation, so parked until jrp places it |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
@@ -477,7 +477,7 @@ was set and the measurements behind it are in the
 the test in [load timing](docs/develop/load-timing.md) and the procedure in
 [responsiveness qualification](docs/develop/releasing.md#responsiveness-qualification).
 
-- [ ] **PERF-70 — One preparation for a restore that changes Latency.**
+- [ ] **PERF-72 — One preparation for a restore that changes Latency.**
   While audio plays, restored state whose Latency differs from the one
   playing prepares its filter twice: at the old Latency, as any restore
   does, then again for the new one (VST3's `Processor::install()` then
