@@ -402,7 +402,6 @@ class FileWatch {
     using Stamps = std::vector<HostFileStamp>;
     std::uint64_t request_ = 0;
     using Paths = std::vector<std::filesystem::path>;
-    static Stamps stamps(const Paths&);
     std::optional<bool> poll() noexcept;
     bool stable(Stamps now);
     void acknowledge() noexcept;

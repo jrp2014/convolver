@@ -6,6 +6,7 @@
 #include "utf8.hpp"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
@@ -461,7 +462,8 @@ struct FileWatch::Sampler {
     std::condition_variable wake;
     Paths next;
     std::optional<Stamps> result;
-    bool busy = false, stopped = false;
+    bool busy = false;
+    std::atomic<bool> stopped{false};
 
     void run() {
         std::unique_lock lock(mutex);
@@ -474,9 +476,15 @@ struct FileWatch::Sampler {
             lock.unlock();
             std::optional<Stamps> scan;
             try {
-                scan = stamps(paths);
+                scan.emplace();
+                scan->reserve(paths.size());
+                for (const auto& file : paths) {
+                    if (stopped)
+                        return;
+                    scan->push_back(detail::file_stamp(file));
+                }
             } catch (...) {
-                // No observation. Retry on the next timer tick.
+                scan.reset(); // No partial observation. Retry on the next timer tick.
             }
             lock.lock();
             if (next.empty()) {
@@ -590,15 +598,13 @@ void FileWatch::follow(std::string path, const std::vector<std::string>& files,
 }
 
 void FileWatch::settle() noexcept {
-    changed_.reset();
-    baseline_ = false;
-    if (!enabled_ || path_.empty() || watched_.empty()) {
-        stop();
+    // A previous selection may be stalled in a filesystem call. Give
+    // the replacement its own mailbox without waiting for that call.
+    stop();
+    if (!enabled_ || path_.empty() || watched_.empty())
         return;
-    }
     try {
-        if (!sampler_)
-            sampler_ = Sampler::start();
+        sampler_ = Sampler::start();
         sampler_->request(watched_);
     } catch (...) {
         stop(); // A worker or a path copy could not be allocated. Retry later.
@@ -691,14 +697,6 @@ std::optional<std::string> FileWatch::reload_due(const std::function<void()>& re
         // A timer must never propagate an allocation or report error to the host.
     }
     return std::nullopt;
-}
-
-FileWatch::Stamps FileWatch::stamps(const Paths& paths) {
-    Stamps now;
-    now.reserve(paths.size());
-    for (const auto& file : paths)
-        now.push_back(detail::file_stamp(file));
-    return now;
 }
 
 OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& meters,

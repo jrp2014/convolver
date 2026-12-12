@@ -42,6 +42,19 @@
 #define CONVOLVER_TEXT_OF(x) #x
 #define CONVOLVER_TEXT(x) CONVOLVER_TEXT_OF(x)
 
+// An off-screen host retaining and showing the same view again.
+@interface RetainedHostWindow : NSWindow
+@property(nonatomic) BOOL showing;
+@end
+@implementation RetainedHostWindow
+- (BOOL)isVisible {
+    return self.showing;
+}
+- (NSWindowOcclusionState)occlusionState {
+    return self.showing ? NSWindowOcclusionStateVisible : 0;
+}
+@end
+
 using namespace convolver;
 using au_test::check;
 using au_test::Unit;
@@ -1097,10 +1110,11 @@ void files() {
     };
     require(![view finishChoosing:[view startChoosing] URL:url(again)],
             "a file was loaded for a view in no window");
-    NSWindow* host = [[NSWindow alloc] initWithContentRect:view.frame
-                                                 styleMask:NSWindowStyleMaskTitled
-                                                   backing:NSBackingStoreBuffered
-                                                     defer:NO];
+    RetainedHostWindow* host =
+        [[RetainedHostWindow alloc] initWithContentRect:view.frame
+                                              styleMask:NSWindowStyleMaskTitled
+                                                backing:NSBackingStoreBuffered
+                                                  defer:NO];
     host.releasedWhenClosed = NO;
     [host.contentView addSubview:view];
     const auto older = [view startChoosing], newer = [view startChoosing];
@@ -1147,6 +1161,20 @@ void files() {
     require(view.window == host, "the closed window no longer holds the view");
     require(![view finishChoosing:pending URL:url(late)] && loaded_path(unit) == again.string(),
             "a dialog answered after the window closed loaded its file");
+    const auto visibility = [&] {
+        [[NSNotificationCenter defaultCenter]
+            postNotificationName:NSWindowDidChangeOcclusionStateNotification
+                          object:host];
+    };
+    visibility();
+    require(![view valueForKey:@"timer_"], "closed window resumed polling");
+    host.showing = YES;
+    visibility();
+    NSTimer* resumed = [view valueForKey:@"timer_"];
+    visibility();
+    require(resumed.valid && resumed == [view valueForKey:@"timer_"],
+            "retained window did not resume exactly one refresh timer");
+    host.showing = NO;
     [view removeFromSuperview];
     unit.uninitialize();
 
