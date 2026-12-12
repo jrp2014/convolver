@@ -476,6 +476,8 @@ def main():
                 component + 'Resources/licenses/GPL-3.0.txt',
                 component + 'Resources/licenses/AudioUnitSDK-LICENSE.txt',
                 component + '_CodeSignature/CodeResources',
+                # PLUG-45: the Try an Example filters its window lists.
+                component + 'Resources/Examples/examples.json',
             )
         if 'lv2' in candidate['formats']:
             # LV2-5: the lv2 headers' ISC notice, and the bundle's Turtle files.
@@ -484,6 +486,10 @@ def main():
                 'LV2/convolver.lv2/manifest.ttl',
                 'LV2/convolver.lv2/convolver.ttl',
             )
+        # PLUG-45: the Try an Example filters inside the VST3 bundle where its
+        # window lists them (macOS and Windows), and beside the other examples.
+        if args.platform.startswith(('macos', 'windows')):
+            notices += ('VST3/Convolver.vst3/Contents/Resources/Examples/examples.json',)
         for required in (
             'licenses/Convolver.txt',
             'licenses/DEPENDENCIES.json',
@@ -508,6 +514,9 @@ def main():
             'examples/first-use/formats/input.wav',
             'examples/first-use/formats/expected.wav',
             'examples/first-use/formats/first-use-formats.vstpreset',
+            'examples/try/README.md',
+            'examples/try/examples.json',
+            'examples/try/echo.txt',
             # REL-41: the listening clip at both rates.
             'examples/host-audio/transients-48000-stereo.wav',
             'examples/host-audio/transients-44100-stereo.wav',

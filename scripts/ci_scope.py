@@ -129,6 +129,7 @@ TESTED = (
 PACKAGED = (
     'docs/use/',
     'examples/plugin-presets/README.md',
+    'examples/try/README.md',  # PLUG-45.
     'portable/third_party/ooura/README.md',
 )
 # The guides, docs/use/*.md. The candidates run their marked commands from a

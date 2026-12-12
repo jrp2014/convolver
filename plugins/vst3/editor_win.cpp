@@ -179,6 +179,28 @@ HMODULE own_module() {
     return module;
 }
 
+// PLUG-45: Try an Example's folder in this bundle, Contents/Resources/Examples
+// beside the Contents/<architecture> folder that holds this DLL; empty when
+// the DLL's name cannot be read.
+std::filesystem::path examples_folder() {
+    std::wstring name(MAX_PATH, L'\0');
+    for (;;) {
+        const DWORD length =
+            GetModuleFileNameW(own_module(), name.data(), static_cast<DWORD>(name.size()));
+        if (length == 0)
+            return {};
+        if (length < name.size()) {
+            name.resize(length);
+            break;
+        }
+        if (name.size() >= 32768) // Windows' longest path.
+            return {};
+        name.resize(name.size() * 2);
+    }
+    return std::filesystem::path(name).parent_path().parent_path() / L"Resources" /
+           detail::utf8_path(try_examples_folder);
+}
+
 // What every open window shares: the window class and the activation
 // context for Common Controls 6, made by the first window and released by
 // the last, since a DLL's classes outlive it otherwise.
@@ -472,6 +494,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     IFileDialog* dialog_ = nullptr; // Choose File…'s dialog while it is open.
     FileWatch watch_;
     bool watching_ = true; // Auto-Reload While Window Is Open, in the Choose Filter menu.
+    const std::filesystem::path examples_ = examples_folder(); // PLUG-45: Try an Example's.
 };
 
 Editor::Editor(Controller& controller) : EditorView(&controller) {
@@ -1964,7 +1987,8 @@ void Editor::command(int id, int code, HWND control) {
 
 bool Editor::load(const std::string& path) {
     const bool accepted = controller && !path.empty() && owner().load_file(path);
-    if (accepted)
+    // PLUG-45: not the examples, which Try an Example always lists.
+    if (accepted && !is_try_example(path, examples_))
         remember_recent_file(path);
     shown_.reset();
     refresh(); // The report says what plays now, and why a refused file was refused.
@@ -2040,9 +2064,10 @@ void Editor::stop_choosing() {
     }
 }
 
-// PLUG-50: the Choose Filter menu, under its button: Choose File…, Reload
-// (named for the file, as "Reload room.cfg"), Auto-Reload While Window Is Open,
-// then the recent files ("room.cfg — Filters") and Clear Recent Filters.
+// PLUG-50: the Choose Filter menu, under its button: Choose File…, Try an
+// Example (PLUG-45), Reload (named for the file, as "Reload room.cfg"),
+// Auto-Reload While Window Is Open, then the recent files ("room.cfg —
+// Filters") and Clear Recent Filters.
 void Editor::filter_menu() {
     HMENU menu = CreatePopupMenu();
     if (!menu)
@@ -2051,6 +2076,17 @@ void Editor::filter_menu() {
     const UINT reloadable = path.empty() ? MF_GRAYED : 0;
     const std::wstring reload = wide(reload_title(path));
     AppendMenuW(menu, MF_STRING, win::menu_choose, wide(words::choose_file).c_str());
+    // PLUG-45: Try an Example, a submenu of the examples in this bundle;
+    // none without them.
+    const auto examples = try_entries(examples_);
+    if (HMENU tries = examples.empty() ? nullptr : CreatePopupMenu()) {
+        for (std::size_t i = 0; i < examples.size(); ++i)
+            AppendMenuW(tries, MF_STRING, win::menu_example_first + i,
+                        wide(examples[i].title).c_str());
+        if (!AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(tries),
+                         wide(words::try_an_example).c_str()))
+            DestroyMenu(tries);
+    }
     AppendMenuW(menu, MF_STRING | reloadable, win::menu_reload, reload.c_str());
     AppendMenuW(menu, MF_STRING | reloadable | (watching_ ? MF_CHECKED : 0), win::menu_watch,
                 wide(words::auto_reload).c_str());
@@ -2078,6 +2114,11 @@ void Editor::filter_menu() {
         static_cast<std::size_t>(chosen - win::menu_recent_first) < entries.size()) {
         // The file shown, even if another window changed the list meanwhile.
         if (!load(entries[static_cast<std::size_t>(chosen - win::menu_recent_first)].path))
+            MessageBeep(MB_OK);
+    } else if (hwnd_ && chosen >= win::menu_example_first &&
+               static_cast<std::size_t>(chosen - win::menu_example_first) < examples.size()) {
+        // PLUG-45: the example shown.
+        if (!load(examples[static_cast<std::size_t>(chosen - win::menu_example_first)].path))
             MessageBeep(MB_OK);
     } else if (hwnd_ && chosen) {
         menu_command(chosen);
@@ -2109,6 +2150,13 @@ void Editor::menu_command(int id) {
         return;
     default:
         break;
+    }
+    if (id >= win::menu_example_first) { // PLUG-45: Try an Example.
+        const auto examples = try_entries(examples_);
+        const auto i = static_cast<std::size_t>(id - win::menu_example_first);
+        if (i < examples.size() && !load(examples[i].path))
+            MessageBeep(MB_OK);
+        return;
     }
     const auto entries = recent_entries(recent_files());
     if (id >= win::menu_recent_first &&

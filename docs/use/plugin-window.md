@@ -139,6 +139,16 @@ From the top, the window has:
 
   The rest of the menu:
 
+  - **Try an Example**, a submenu of nine examples held inside the
+    plug-in: Echo, Ping-pong, Small room, Concert hall, Cathedral,
+    Reservoir (stereo only), Reverse swell, Telephone and Identity, each with what it does to the sound
+    ([try an example](first-sound-in-a-host.md#try-an-example)). Each is a
+    [configuration list](plugin-filters.md#configuration-lists) for 44100
+    to 96000 Hz, mono and stereo, so the plug-in plays the entry for the
+    host's rate and channels. One loads as Choose File… loads a list, and
+    the project saves it as any chosen filter, but it is not added to
+    Recent Filters, and the file dialog keeps the folder it last showed.
+    The same lists are in the package's `examples/try/`.
   - **Reload** reads the file again, for example after changing it in DRC,
     REW or a text editor; the item names the file (`Reload room.cfg`). It
     works for a file loaded in the window since the host opened the
@@ -227,8 +237,8 @@ From the top, the window has:
   put Convolver on a stereo track instead." While a filter simply plays,
   there is no message: the heading and the Host and signal section say what plays.
   With no filter loaded, Choose Filter is highlighted and the message says
-  what plays at the current settings, and that Convolver's examples folder
-  has filters to try.
+  what plays at the current settings, and that **Try an Example** in the
+  Choose Filter menu has filters to try.
 - **Gain** and **Mix**: a slider, the value in a box beside it and its unit.
   Most of the Gain slider's travel is between −30 and +12 dB, where gains
   are set, with the rest of its range (down to −100 dB and up to +24 dB)

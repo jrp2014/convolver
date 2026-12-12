@@ -102,6 +102,11 @@ add_custom_target(convolver_plugin_examples ALL DEPENDS "${examples_dir}/example
 # file and a .cfg as well as a preset.
 install(DIRECTORY "${examples_dir}/" DESTINATION examples COMPONENT PluginDistribution)
 install(FILES "${PROJECT_SOURCE_DIR}/examples/plugin-presets/README.md" DESTINATION examples COMPONENT PluginDistribution)
+# PLUG-45: the Try an Example filters, the same files the plug-in windows
+# list from their bundles, for the command line, inspection and hosts
+# without the window.
+install(DIRECTORY "${CONVOLVER_TRY_EXAMPLES_DIR}/" DESTINATION examples/try COMPONENT PluginDistribution)
+install(FILES "${PROJECT_SOURCE_DIR}/examples/try/README.md" DESTINATION examples/try COMPONENT PluginDistribution)
 # The first-use examples (DOC-1) for the user journeys (REL-2): each folder's
 # filter, input.wav and expected.wav, plus a preset made from its filter and
 # named after the example, such as first-use-stereo.vstpreset. Their

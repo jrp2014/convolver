@@ -577,6 +577,13 @@ if(CONVOLVER_BUILD_NATIVE)
             convolver_native_test(native.filter_file convolver_filter_file_tests
                 SOURCES tests/native/filter_file_tests.cpp
                 LIBRARIES convolver_io convolver_filter_file)
+            # PLUG-45: the Try an Example filters, as a window loads them.
+            include(cmake/ConvolverTryExamples.cmake)
+            convolver_native_test(native.try_examples convolver_try_examples_tests
+                SOURCES tests/native/try_examples_tests.cpp
+                LIBRARIES convolver_io convolver_filter_file Convolver::host
+                ARGS "${CONVOLVER_TRY_EXAMPLES_DIR}")
+            add_dependencies(convolver_try_examples_tests convolver_try_examples)
             # HOST-17: journeys reverb users report, through the plug-ins' shared layer.
             # CI-74: the 30 s reverb at 64 and at 128-frame callbacks is a
             # test of its own each, so CTest runs them side by side; together
@@ -916,6 +923,11 @@ if(CONVOLVER_BUILD_TESTS)
     if(CONVOLVER_BUILD_NATIVE)
         add_dependencies(check ${native_targets})
     endif()
+endif()
+
+# PLUG-45: the plug-in windows' Try an Example filters, also in the package.
+if(CONVOLVER_BUILD_VST3 OR CONVOLVER_BUILD_AU OR CONVOLVER_PACKAGE_PLUGINS)
+    include(cmake/ConvolverTryExamples.cmake)
 endif()
 
 if(CONVOLVER_BUILD_VST3)
