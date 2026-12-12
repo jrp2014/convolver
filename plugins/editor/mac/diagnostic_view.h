@@ -48,6 +48,10 @@ typedef NSString* _Nullable (^ConvolverDiagnosticsSource)(void);
 // file); returns whether the plug-in accepted it. Either way the report then
 // says what plays and why.
 typedef BOOL (^ConvolverFileLoader)(NSString* path);
+// PLUG-10: the playing processor's output meters (portable/host.hpp), or none
+// while the host has the plug-in stopped; and the Reset Peaks action.
+typedef std::optional<convolver::HostMeters> (^ConvolverMeterSource)(void);
+typedef void (^ConvolverMeterReset)(void);
 
 @interface CONVOLVER_DIAGNOSTIC_VIEW : NSView
 // `settings` (Gain, Mix and Latency, described in setting_rows.h) appear
@@ -66,6 +70,13 @@ typedef BOOL (^ConvolverFileLoader)(NSString* path);
 - (BOOL)loadFile:(NSString*)path;
 // Reads the report now.
 - (void)refresh;
+// PLUG-10: where the Output section reads the meters, each refresh, and what
+// its Reset Peaks button does. The section is hidden while `meterSource` is
+// nil; a format sets both after init.
+@property(copy, nonatomic, nullable) ConvolverMeterSource meterSource;
+@property(copy, nonatomic, nullable) ConvolverMeterReset meterReset;
+// Reset Peaks, as its button does: resets the meters and reads them again.
+- (void)resetPeaks:(nullable id)sender;
 // What the view does twice a second while it is in a window, which catches
 // faults the audio thread signals without telling anyone: reads the report
 // only while the window is on screen, so a host that keeps a closed or
@@ -138,6 +149,14 @@ typedef BOOL (^ConvolverFileLoader)(NSString* path);
 // The Audio section: one label and one value (value and note) per fact.
 @property(readonly, nonatomic) NSArray<NSTextField*>* audioLabels;
 @property(readonly, nonatomic) NSArray<NSTextField*>* audioValues;
+// PLUG-10: the Output section under the Audio facts: its summary (the
+// loudest peak and the samples over full scale), the advice shown when
+// samples went over, one line for each output, and Reset Peaks beside its
+// heading.
+@property(readonly, nonatomic) NSTextField* outputSummaryField;
+@property(readonly, nonatomic) NSTextField* outputAdviceField;
+@property(readonly, nonatomic) NSTextField* outputRowsField;
+@property(readonly, nonatomic) NSButton* resetPeaksButton;
 // The file, software and log lines and their disclosure button, with Copy
 // Diagnostics and Show Log on the same row.
 @property(readonly, nonatomic) NSButton* referenceButton;

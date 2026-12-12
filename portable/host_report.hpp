@@ -231,12 +231,39 @@ std::optional<std::uint64_t> parse_filter_identity_text(std::string_view text) n
 std::string encode_report(const HostReport&);
 std::optional<HostReport> decode_report(std::string_view bytes);
 
+// PLUG-10: the output meters as bytes, for the Audio Unit's meters property,
+// which its window reads as data, and back: decode_meters() gives nothing for
+// bytes it cannot read whole (another encoding version, cut short, more
+// outputs than max_channel_count, a magnitude that is negative or not
+// finite, or anything left over); it may throw std::bad_alloc.
+std::string encode_meters(const HostMeters&);
+std::optional<HostMeters> decode_meters(std::string_view bytes);
+
 // The report as plain text: title, status, explanation, the Audio facts
 // ("Label: value note"), the settings and the reference lines.
 std::string report_text(const HostReport&);
 
-// For Copy diagnostics: report_text() and this instance's recent lines from
-// the Convolver log (host_log_recent), ready to paste into a report. Reads
-// the log file, so it is built only when asked for, never on the audio thread.
-std::string diagnostics_text(const HostReport&, const std::string& format);
+// PLUG-10: a magnitude from the output meters (HostOutputMeter; 1 is full
+// scale) in decibels relative to full scale, to a tenth: "−3.2 dBFS",
+// "+1.5 dBFS". Anything that rounds to 0.0 reads "0.0 dBFS"; 0 reads
+// "silent".
+std::string dbfs_text(float magnitude);
+// PLUG-10: how long the meters measured, from their frames and rate: "0.5 s",
+// "12 s", "3 min 5 s", "2 h 4 min"; empty without a rate.
+std::string measured_time(const HostMeters&);
+// PLUG-10: the output meters as Copy Diagnostics gives them: a heading that
+// says what they cover, the loudest output's peak and the samples over full
+// scale, then one line for each output ("Out 2: peak −3.2 dBFS, 14 samples
+// over full scale, level −10.1 dBFS when copied"). Without meters (no
+// processor plays: the host has not started the plug-in), one line saying so;
+// `busy` (the Audio Unit could not read them while a load or the Latency
+// work held its lock), one line saying that and to copy again.
+std::string meters_text(const std::optional<HostMeters>&, bool busy = false);
+
+// For Copy diagnostics: report_text(), the output meters (meters_text(),
+// PLUG-10) and this instance's recent lines from the Convolver log
+// (host_log_recent), ready to paste into a report. Reads the log file, so it
+// is built only when asked for, never on the audio thread.
+std::string diagnostics_text(const HostReport&, const std::string& format,
+                             const std::optional<HostMeters>& meters, bool meters_busy = false);
 } // namespace convolver

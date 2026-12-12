@@ -544,7 +544,7 @@ void cases() {
         const auto dry_content = view::window_content(&dry_report, true);
         require(!dry_content.message_shown() && dry_report.plays.empty() &&
                     dry_report.status.text == "Bypassed: the input plays unfiltered." &&
-                    contains(diagnostics_text(dry_report, ""),
+                    contains(diagnostics_text(dry_report, "", std::nullopt),
                              "Status: Bypassed: the input plays unfiltered.\n"),
                 "ordinary dry bypass: " + dry_report.plays + " | " + dry_report.status.text);
 
@@ -1171,8 +1171,10 @@ void diagnostics() {
     host_log("Test #7", "second of mine", false);
     HostFilter f(8);
     auto r = host_report(f, facts(std::nullopt));
-    const auto text = diagnostics_text(r, "Test #7");
+    const auto text = diagnostics_text(r, "Test #7", std::nullopt);
     require(contains(text, report_text(r)), "diagnostics lack the report");
+    require(contains(text, "Output meters: none, as the host has not started the plug-in.\n"),
+            "diagnostics without meters:\n" + text);
     require(contains(text, ": first of mine\n") && contains(text, ": second of mine\n") &&
                 contains(text, "Session: Convolver "),
             "diagnostics lack this instance's lines:\n" + text);
@@ -1220,13 +1222,15 @@ void diagnostics() {
     const auto loop = folder / "log-loop";
     std::filesystem::create_symlink(loop.filename(), loop);
     set_log_variable(loop.string());
-    require(contains(diagnostics_text(r, "Test #7"), "Could not read the Convolver log"),
-            "an unreadable log was reported as empty");
+    require(
+        contains(diagnostics_text(r, "Test #7", std::nullopt), "Could not read the Convolver log"),
+        "an unreadable log was reported as empty");
     // The log turned off on purpose.
     set_log_variable(std::string());
     r = host_report(f, facts(std::nullopt));
     require(contains(reference(r, "Log"), "turned off"), "log turned off: " + reference(r, "Log"));
-    require(contains(diagnostics_text(r, "Test #7"), "(none found)"), "no lines without a log");
+    require(contains(diagnostics_text(r, "Test #7", std::nullopt), "(none found)"),
+            "no lines without a log");
 #endif
     set_log_variable(earlier);
     std::filesystem::remove_all(folder);
@@ -2303,6 +2307,70 @@ void revision_moves() {
     require(none.revision() != before && none.failed(), "fail_request() left the revision");
 }
 
+// PLUG-10: the output meters in words, as Copy Diagnostics gives them.
+void meters_words() {
+    require(dbfs_text(0) == "silent" && dbfs_text(1) == "0.0 dBFS" &&
+                dbfs_text(0.5f) == "−6.0 dBFS" && dbfs_text(2) == "+6.0 dBFS" &&
+                dbfs_text(0.9999f) == "0.0 dBFS",
+            "dBFS: " + dbfs_text(0.5f) + " " + dbfs_text(2) + " " + dbfs_text(0.9999f));
+    HostMeters m;
+    m.sample_rate = 48000;
+    for (const auto& [frames, words] : {std::pair<std::uint64_t, const char*>{24000, "0.5 s"},
+                                        {475200, "9.9 s"},
+                                        {477600, "10 s"},
+                                        {48000 * 12, "12 s"},
+                                        {48000 * 185, "3 min 5 s"},
+                                        {48000 * 7440ULL, "2 h 4 min"}}) {
+        m.frames = frames;
+        require(measured_time(m) == words, "measured time: " + measured_time(m));
+    }
+    m.frames = 48000 * 12;
+    m.outputs = {{.peak = .5f, .level = .25f, .overs = 0},
+                 {.peak = 1.5f, .level = .1f, .overs = 14},
+                 {.peak = 0, .level = 0, .overs = 0}};
+    const auto text = meters_text(m);
+    require(text == "Output meters, since the host last started the plug-in, a filter was "
+                    "loaded or Reset Peaks was pressed (12 s of audio):\n"
+                    "Peak: +3.5 dBFS on Out 2; 14 samples over full scale\n"
+                    "Out 1: peak −6.0 dBFS, level −12.0 dBFS when copied\n"
+                    "Out 2: peak +3.5 dBFS, 14 samples over full scale, level −20.0 dBFS when "
+                    "copied\n"
+                    "Out 3: no audio\n",
+            "meters text:\n" + text);
+    m.outputs = {{}, {}};
+    require(contains(meters_text(m), "Peak: silent on every output; 0 samples over full scale\n"),
+            "silent meters:\n" + meters_text(m));
+    m.outputs[1].overs = 1;
+    m.outputs[1].peak = 1.01f;
+    require(contains(meters_text(m), "; 1 sample over full scale\n"), "one sample over");
+    // The Audio Unit's transport: whole or not at all.
+    const auto bytes = encode_meters(m);
+    require(decode_meters(bytes) == m, "meters through their encoding");
+    require(!decode_meters(bytes.substr(0, bytes.size() - 1)) && !decode_meters(bytes + "x") &&
+                !decode_meters(""),
+            "cut or padded meters decoded");
+    auto negative = m;
+    negative.outputs[0].peak = -1;
+    auto huge = m;
+    huge.outputs[0].level = std::numeric_limits<float>::infinity();
+    require(!decode_meters(encode_meters(negative)) && !decode_meters(encode_meters(huge)),
+            "an impossible magnitude decoded");
+    HostMeters too_many;
+    too_many.outputs.resize(max_channel_count + 1);
+    require(!decode_meters(encode_meters(too_many)), "too many outputs decoded");
+    HostFilter f(8);
+    const auto r = host_report(f, facts(std::nullopt));
+    const auto copied = diagnostics_text(r, "Test #8", m);
+    require(copied.find("Output meters, since") > copied.find(report_text(r)) &&
+                copied.find("Output meters, since") < copied.find("Recent Convolver log lines"),
+            "meters between the report and the log:\n" + copied);
+    // The Audio Unit could not read them: says so, and never that the host
+    // has not started the plug-in.
+    const auto busy = diagnostics_text(r, "Test #8", std::nullopt, true);
+    require(contains(busy, "Output meters: not read, as a filter was loading") &&
+                !contains(busy, "has not started"),
+            "meters not read:\n" + busy);
+}
 int main() {
     if (convolver::test::run_cases({
             {"bypass_follows_status", bypass_follows_status},
@@ -2316,6 +2384,9 @@ int main() {
             {"manual_gain_advice", manual_gain_advice},
             {"log_agrees", log_agrees},
             {"diagnostics", diagnostics},
+            {"meters_words", meters_words},
+            {"meters_words_in_comma_locale",
+             [] { convolver::test::in_comma_locale("meters", meters_words); }},
             {"wider_inputs", wider_inputs},
             {"encoding", encoding},
             {"output_routes", output_routes},

@@ -6,7 +6,8 @@ Usage: generate_ttl.py IDENTITIES_JSON VERSION_FILE BINARY_NAME OUTPUT_DIRECTORY
 One plug-in per fixed layout in plugins/identities.json (PLUG-4), all from the
 same template. Port numbers match plugins/lv2/plugin.hpp: three control ports,
 then the audio inputs, then the audio outputs, then the control and notify
-atom ports, then the Gain, Mix and Latency settings (LV2-7). The lv2.adapter
+atom ports, then the Gain, Mix and Latency settings (LV2-7), then the Gain
+mode and the two meter outputs (PLUG-10). The lv2.adapter
 test reads the
 result through lilv and checks it against the adapter. The bundle contains
 libsndfile, whose Apple ALAC code is Apache-2.0, so it is distributed as
@@ -45,6 +46,9 @@ ATOM_BUFFER_BYTES = 8192
 # PLUG-10's settings, as in convolver/host.hpp: the gain range in decibels and
 # the latencies in frames (host_latencies, 0 first and the default).
 GAIN_DB = (-100, 24)
+# PLUG-10: the meter ports' ranges, as in plugin.hpp.
+METER_DB = (-100, 24)
+MOST_OVERS = 1000000000
 LATENCIES = [0, 64, 128, 256, 512, 1024, 2048, 4096]
 # PLUG-10's Gain modes, as in convolver/host.hpp's GainMode and gain_mode_name.
 # DIAG-28: as gain_mode_label() names them.
@@ -167,6 +171,15 @@ def plugin(base, layout, vendor, version):
         if inputs == outputs
         else 'No effect with this layout: its input and output counts differ, so there is no dry signal to mix in.'
     )
+    # PLUG-10: the meter ports' comments.
+    peak_comment = (
+        f"The loudest output's level now, in dBFS: a peak meter that falls 20 dB a second. {METER_DB[0]} is silence."
+    )
+    overs_comment = (
+        'Samples beyond full scale on any output since the filter or the Latency changed or the host '
+        'started the plug-in. They clip where the audio becomes fixed point; lower Gain or choose '
+        'Gain mode Clip-safe.'
+    )
     settings = [
         f"""\t[
 \t\ta lv2:ControlPort , lv2:InputPort ;
@@ -218,6 +231,27 @@ def plugin(base, layout, vendor, version):
 \t\tlv2:maximum {GAIN_MODES[-1][0]} ;
 \t\tlv2:scalePoint
 {mode_points}
+\t]""",
+        # PLUG-10 (jrp, 11 December 2026): the meters, appended last too.
+        f"""\t[
+\t\ta lv2:ControlPort , lv2:OutputPort ;
+\t\tlv2:index {first_setting + 4} ;
+\t\tlv2:symbol "output_peak" ;
+\t\tlv2:name "Output peak" ;
+\t\trdfs:comment "{peak_comment}" ;
+\t\tunits:unit units:db ;
+\t\tlv2:minimum {METER_DB[0]} ;
+\t\tlv2:maximum {METER_DB[1]}
+\t]""",
+        f"""\t[
+\t\ta lv2:ControlPort , lv2:OutputPort ;
+\t\tlv2:index {first_setting + 5} ;
+\t\tlv2:symbol "overs" ;
+\t\tlv2:name "Samples over full scale" ;
+\t\trdfs:comment "{overs_comment}" ;
+\t\tlv2:portProperty lv2:integer ;
+\t\tlv2:minimum 0 ;
+\t\tlv2:maximum {MOST_OVERS}
 \t]""",
     ]
     ports = ' ,\n'.join(control + audio_ports(layout, 3) + atoms + settings)

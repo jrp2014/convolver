@@ -483,4 +483,84 @@ FileWatch::Stamps FileWatch::stamps() const {
     }
     return now;
 }
+
+OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& meters,
+                                           Clock::time_point now) {
+    OutputMeterContent content;
+    content.help = "What the plug-in's outputs actually played, measured on the samples the host "
+                   "receives, since the host last started the plug-in, a filter was loaded or " +
+                   std::string(words::reset_peaks) +
+                   " was pressed. The theoretical peak in the Audio facts is the most the filter "
+                   "could reach; these are what the audio reached.";
+    if (!meters) {
+        frames_.reset();
+        content.summary = "Measured once the host starts the plug-in.";
+        return content;
+    }
+    const auto& m = *meters;
+    // Unchanged for meter_stop_ms: the host is not calling the plug-in now.
+    if (!frames_ || *frames_ != m.frames) {
+        frames_ = m.frames;
+        changed_ = now;
+    }
+    const bool stopped = now - changed_ >= std::chrono::milliseconds(meter_stop_ms);
+    content.available = true;
+    std::size_t loudest = 0;
+    std::uint64_t overs = 0;
+    for (std::size_t c = 0; c < m.outputs.size(); ++c) {
+        if (m.outputs[c].peak > m.outputs[loudest].peak)
+            loudest = c;
+        overs += m.outputs[c].overs;
+    }
+    const auto time = measured_time(m);
+    const auto over_words = [](std::uint64_t n) {
+        return std::to_string(n) + (n == 1 ? " sample" : " samples") + " over full scale";
+    };
+    if (m.outputs.empty() || m.outputs[loudest].peak == 0)
+        content.summary = "No audio";
+    else
+        content.summary =
+            "Peak " + dbfs_text(m.outputs[loudest].peak) + " on Out " + std::to_string(loudest + 1);
+    content.summary += (time.empty() ? std::string() : " in " + time) + "; " +
+                       (overs ? over_words(overs) : std::string("no samples over full scale"));
+    content.over = overs != 0;
+    if (content.over)
+        content.advice = "Samples over full scale clip where the audio becomes fixed point, as "
+                         "for a sound card or a 16- or 24-bit file. Choose Gain mode Clip-safe "
+                         "(Static), or set a lower Gain in Manual, then press " +
+                         std::string(words::reset_peaks) + ".";
+    const auto active = static_cast<float>(std::pow(10.0, meter_active_db / 20));
+    for (std::size_t c = 0; c < m.outputs.size() && c < meter_rows; ++c) {
+        const auto& o = m.outputs[c];
+        OutputMeterRow row;
+        // Just after Reset Peaks the level can still be high from before
+        // it: an output is receiving audio only once it has played since.
+        row.active = !stopped && o.peak > 0 && o.level >= active;
+        row.over = o.overs != 0;
+        row.text = "Out " + std::to_string(c + 1) + ": ";
+        if (o.peak == 0) {
+            row.text += "no audio yet";
+        } else {
+            row.text += (row.active ? dbfs_text(o.level) + " now" : std::string("no audio now")) +
+                        ", peak " + dbfs_text(o.peak);
+            if (o.overs)
+                row.text += ", " + over_words(o.overs);
+        }
+        content.rows.push_back(std::move(row));
+    }
+    if (m.outputs.size() > meter_rows) {
+        OutputMeterRow more;
+        const auto rest = m.outputs.size() - meter_rows;
+        for (std::size_t c = meter_rows; c < m.outputs.size(); ++c) {
+            more.active =
+                more.active || (!stopped && m.outputs[c].peak > 0 && m.outputs[c].level >= active);
+            more.over = more.over || m.outputs[c].overs != 0;
+        }
+        more.text = "Out " + std::to_string(meter_rows + 1) + " to Out " +
+                    std::to_string(m.outputs.size()) + ": " + std::to_string(rest) +
+                    " more outputs, listed by " + words::copy_diagnostics;
+        content.rows.push_back(std::move(more));
+    }
+    return content;
+}
 } // namespace convolver::view

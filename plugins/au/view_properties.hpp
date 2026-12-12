@@ -34,4 +34,14 @@ inline constexpr AudioUnitPropertyID load_property = 64002;
 // Reading it does what reading the report does first: explains new faults,
 // reads a waiting list again and confirms a filter the host renders.
 inline constexpr AudioUnitPropertyID report_count_property = 64003;
+// PLUG-10: read-only, global. A CFDataRef the caller releases, holding
+// encode_meters() (portable/host_report.hpp): the playing processor's output
+// meters, read with decode_meters(); empty while no processor plays (the
+// host has not started the unit). Reading it returns an error while a load
+// or a Latency change holds the unit, which the window waits out.
+inline constexpr AudioUnitPropertyID meters_property = 64004;
+// PLUG-10: write-only, global. A UInt32 of any value: Reset Peaks, which
+// starts the meters' peaks and counts afresh. Returns an error while a load
+// or a Latency change holds the unit (an accepted load resets them anyway).
+inline constexpr AudioUnitPropertyID reset_meters_property = 64005;
 } // namespace convolver::au

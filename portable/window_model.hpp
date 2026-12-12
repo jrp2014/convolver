@@ -8,6 +8,7 @@
 // layout, so every window behaves the same. Control thread only (a window's
 // main thread): never from audio processing.
 #include "host_report.hpp"
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -369,5 +370,62 @@ class FileWatch {
     std::vector<std::filesystem::path> watched_;
     Stamps loaded_;                 // When it was loaded.
     std::optional<Stamps> changed_; // A change waiting to settle.
+};
+
+// PLUG-10: the window's Output section, under the Audio facts: what the
+// outputs actually played, from the playing processor's meters (HostMeters,
+// read on the window's timer). Words for its heading and its button.
+namespace words {
+inline constexpr const char* output = "Output";
+inline constexpr const char* reset_peaks = "Reset Peaks";
+} // namespace words
+// An output whose level now is at least this is receiving audio.
+inline constexpr double meter_active_db = -80;
+// Meters that have measured no more audio for this long mean the host has
+// stopped calling the plug-in: longer than the window's refresh_ms and than
+// any host's block, so a refresh between two blocks, or one made at once
+// after Reset Peaks or a load, does not show a playing output as stopped.
+inline constexpr int meter_stop_ms = 1000;
+// At most this many outputs get a line of their own; the rest are counted
+// in one more line, and Copy Diagnostics lists them all.
+inline constexpr std::size_t meter_rows = 16;
+struct OutputMeterRow {
+    // "Out 2: −10.1 dBFS now, peak −3.2 dBFS, 14 samples over full scale";
+    // "Out 3: no audio now, peak −40.0 dBFS"; "Out 6: no audio yet".
+    std::string text;
+    bool active = false; // Receiving audio now (meter_active_db).
+    bool over = false;   // Samples over full scale since the reset.
+    bool operator==(const OutputMeterRow&) const = default;
+};
+struct OutputMeterContent {
+    // False while no processor plays (the host has not started the
+    // plug-in): the section then shows only `summary`, which says so.
+    bool available = false;
+    // "Peak −3.2 dBFS on Out 2 in 12 s; no samples over full scale".
+    std::string summary;
+    // Samples went over full scale: the summary is shown as a problem (in
+    // words too: it says how many) and `advice` says what to do.
+    bool over = false;
+    std::string advice;
+    std::vector<OutputMeterRow> rows;
+    // The section's tooltip: what the meters measure and since when.
+    std::string help;
+    bool operator==(const OutputMeterContent&) const = default;
+};
+// Reads the meters each time the window refreshes, and remembers how many
+// frames they had measured and when that count last changed, so a host that
+// has stopped calling the plug-in (the count stays the same for
+// meter_stop_ms) shows no audio now rather than the last level.
+class OutputMeterReader {
+  public:
+    using Clock = std::chrono::steady_clock;
+    // `meters`: the playing processor's, or nullopt when none plays. `now`
+    // is for tests.
+    OutputMeterContent read(const std::optional<HostMeters>& meters,
+                            Clock::time_point now = Clock::now());
+
+  private:
+    std::optional<std::uint64_t> frames_;
+    Clock::time_point changed_;
 };
 } // namespace convolver::view
