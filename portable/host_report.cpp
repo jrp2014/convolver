@@ -165,10 +165,24 @@ std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
     const bool dry = host && dry_signal(filter, *host);
     if (filter.kept_unsuited()) {
         const auto& c = *filter.filter();
+        // DIAG-34: a list plays at any of its entries' settings.
+        const auto& failure = *filter.failure();
+        const auto choices = list_choices(filter, failure, host);
+        std::vector<std::string> wanted;
+        if (failure.kind == HostFailureKind::sample_rate) {
+            for (const auto rate : choices.rates)
+                wanted.push_back(std::to_string(rate));
+            if (wanted.empty())
+                wanted.push_back(std::to_string(c.sample_rate));
+        } else {
+            for (const auto& [inputs, outputs] : choices.counts)
+                wanted.push_back(ports(inputs, outputs));
+            if (wanted.empty())
+                wanted.push_back(ports(c.input_channels, c.output_channels));
+        }
         return name + " is still selected and will play " +
-               (filter.failure()->kind == HostFailureKind::sample_rate
-                    ? "at " + std::to_string(c.sample_rate) + " Hz."
-                    : "with " + ports(c.input_channels, c.output_channels) + ".") +
+               (failure.kind == HostFailureKind::sample_rate ? "at " + either(wanted) + " Hz."
+                                                             : "with " + either(wanted) + ".") +
                // PLUG-84: silent until then, bypass too.
                (host && facts.bypassed  ? std::string(" Until then the outputs are silent, with "
                                                       "bypass on too.")
@@ -519,8 +533,13 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
                              "The rate the host runs the plug-in at. A filter must be made for "
                              "the same rate: Convolver does not resample."};
         if (failure && failure->kind == HostFailureKind::sample_rate && failure->sample_rate > 0) {
+            // DIAG-34: a kept list's entries, every rate it has.
+            std::vector<std::string> rates;
+            for (const auto rate : list_choices(filter, *failure, host).rates)
+                rates.push_back(std::to_string(rate));
             sample_rate.note =
-                refused_words(*failure) + std::to_string(failure->sample_rate) + " Hz";
+                refused_words(*failure) +
+                (rates.empty() ? std::to_string(failure->sample_rate) : either(rates)) + " Hz";
             sample_rate.problem = true;
         }
         audio.push_back(std::move(sample_rate));
@@ -532,9 +551,13 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
                           "The inputs and outputs the host gives the plug-in."};
         if (failure && failure->kind == HostFailureKind::channels &&
             (failure->inputs || failure->outputs)) {
-            channels.note = (failure->silent ? std::string("the filter has ")
-                                             : std::string("the refused file has ")) +
-                            arrow_ports(failure->inputs, failure->outputs);
+            std::vector<std::string> counts; // DIAG-34: as for the rate.
+            for (const auto& [inputs, outputs] : list_choices(filter, *failure, host).counts)
+                counts.push_back(arrow_ports(inputs, outputs));
+            channels.note =
+                (failure->silent ? std::string("the filter has ")
+                                 : std::string("the refused file has ")) +
+                (counts.empty() ? arrow_ports(failure->inputs, failure->outputs) : either(counts));
             channels.problem = true;
         } else if (c) {
             // PLUG-23: a host that gives more inputs than the filter reads.
@@ -690,8 +713,7 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
              "rounded up to a tenth of a decibel. "
              "Allow for float rounding. Music is usually quieter. For a long reverb "
              "it can be tens of decibels above what music reaches; Gain mode Auto (Estimated) "
-             "plays a "
-             "level found by passing test noise through the filter, out of earshot."});
+             "plays a level worked out from how loud noise would come out of the filter."});
     }
     // PLUG-52 (jrp's look at the window, 26 November 2026): the host's
     // block size is with the reference lines, so its milliseconds are not

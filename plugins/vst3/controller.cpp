@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The edit controller (VST3-14: moved from processor.cpp, unchanged).
 #include "editor.hpp"
+#include "host_log.hpp"
 #include "host_report.hpp"
 #include "pluginterfaces/base/ibstream.h"
 #include "processor.hpp"
@@ -740,6 +741,14 @@ std::string Controller::diagnostics() {
     if (!report || format.empty())
         return {};
     return diagnostics_text(*report, format, meters());
+}
+void Controller::log(const std::string& line) {
+    std::string format;
+    {
+        std::lock_guard lock(status_lock_);
+        format = format_;
+    }
+    host_log(format.empty() ? "VST3" : format.c_str(), line);
 }
 std::optional<HostMeters> Controller::meters() {
     std::optional<HostMeters> m;

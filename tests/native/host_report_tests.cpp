@@ -1210,9 +1210,12 @@ void diagnostics() {
         // Lines from another process and another instance, which are left out.
         std::ofstream other(path, std::ios::binary);
         other << "2026-10-25 10:00:00 Convolver 0.6.0 Test #7 in other (process 1): not mine\n";
+        other << "2026-10-25 10:00:00 Convolver 0.6.0 Editor in other (process 1): not mine\n";
     }
     host_log("Test #7", "first of mine");
     host_log("Test #70", "another instance");
+    // DIAG-34: the windows' shared lines (Recent Filters) of this process.
+    host_log("Editor", "shared by the windows");
     host_log("Test #7", "second of mine", false);
     HostFilter f(8);
     auto r = host_report(f, facts(std::nullopt));
@@ -1221,6 +1224,7 @@ void diagnostics() {
     require(contains(text, "Output meters: none, as the host has not started the plug-in.\n"),
             "diagnostics without meters:\n" + text);
     require(contains(text, ": first of mine\n") && contains(text, ": second of mine\n") &&
+                contains(text, ": shared by the windows\n") &&
                 contains(text, "Session: Convolver "),
             "diagnostics lack this instance's lines:\n" + text);
     require(!contains(text, "not mine") && !contains(text, "another instance"),
@@ -1638,6 +1642,12 @@ void awaiting_validation() {
     require(contains(started_line(f, placeholder, 512, nullptr, false), "44100 Hz"),
             "the log no longer says what the start found: " +
                 started_line(f, placeholder, 512, nullptr, false));
+    // DIAG-34: nor do Mix's note and Bypass's help say that it does not suit
+    // the host, while the status hides that; the log's rule still does.
+    require(r.mix_note.empty() && r.bypass_silence.empty() &&
+                dry_signal_rule(f, std::nullopt) == HostDrySignal::present &&
+                dry_signal_rule(f, placeholder) == HostDrySignal::mismatch,
+            "a placeholder start's mismatch leaks: " + r.mix_note + " | " + r.bypass_silence);
     // ROBUST-14: no failure is shown while it waits, so a fault the audio
     // side meets shows as Audio fault, and the fault signal is not held over it.
     HostFaults fault;
@@ -1795,6 +1805,28 @@ void kept_list() {
                 contains(r.fix, "Set the host's project or audio device to 48000 Hz to play "
                                 "stereo48.cfg."),
             "explanation: " + r.explanation);
+    // DIAG-34: a list with entries at two rates, neither the host's, names
+    // both wherever it says what it waits for, not only the suggested one.
+    {
+        const auto both = std::make_shared<const HostList>(HostList{
+            {1, false, false, "slow.cfg", std::make_shared<const Configuration>(filter(44100, 2))},
+            {2, false, false, "fast.cfg",
+             std::make_shared<const Configuration>(filter(96000, 2))}});
+        HostFilter g(8);
+        HostState two;
+        two.list = both;
+        g.load(
+            two, stereo, [](const HostPlayback&) {}, request, nullptr,
+            HostLoadCheck::keep_until_suited);
+        g.confirm();
+        const auto line = host_status(g, stereo, true, {});
+        const auto gr = host_report(g, facts(stereo));
+        require(
+            g.kept_unsuited() &&
+                contains(line.text, "waiting for 44100 or 96000 Hz: the host runs at 48000 Hz") &&
+                fact(gr, "Host sample rate").note == "the filter is for 44100 or 96000 Hz",
+            "a list's rates: " + line.text + " | " + fact(gr, "Host sample rate").note);
+    }
     // Channels only: the suggestion keeps the host's rate.
     const auto quad = f.activation(HostLayout{48000, 4, 4});
     require(quad.failure && quad.failure->kind == HostFailureKind::channels && quad.failure->list &&

@@ -264,9 +264,11 @@ std::string choice_help(std::string_view name) {
     if (name == "Gain mode")
         // DIAG-25: in the host's terms; the command line's options are not
         // named in a plug-in.
+        // DIAG-34: since PLUG-87 worked out from the filter's taps, not by
+        // playing noise through it.
         return "Which gain plays. Manual: the Gain setting. Auto (Estimated): a gain "
-               "Convolver works out for the filter by passing test noise through it, out of "
-               "earshot. Clip-safe (Static): "
+               "Convolver works out from how loud noise would come out of the filter. "
+               "Clip-safe (Static): "
                "the gain at which no input within full scale can clip; it is not a limiter, so "
                "input above full scale still can. Each filter plays at its own figure; the Gain "
                "setting is kept for Manual.";

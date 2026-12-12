@@ -52,7 +52,8 @@ Convolver version, so it also says which version you ran.
 
 In Convolver's window, press **Copy Diagnostics**, on the **Technical
 details** row. It copies the filter's details, the software versions
-and this instance's recent log lines as text, ready to paste.
+and this instance's recent log lines, with what the windows logged about
+Recent Filters, as text, ready to paste.
 
 If the window will not open, copy the whole log in Terminal instead:
 
@@ -74,7 +75,8 @@ log show --last 1h --info --predicate 'eventMessage CONTAINS "Convolver"' --styl
 
 In Convolver's window, press **Copy Diagnostics**, as on macOS: it copies
 the filter's details, the software versions and this instance's recent log
-lines as text.
+lines as text, the window's own (such as a file dialog that would not
+open) included.
 
 If the window will not open, or your version has none, press
 **Windows+R**, type `%LOCALAPPDATA%\Convolver` and press Enter. Attach
