@@ -32,6 +32,13 @@ enum Control : int {
     mix_note = 290,
     audio_heading = 300,
     audio_rows = 310, // Each fact: its label, value and note, from audio_rows + 3 * i.
+    // PLUG-10: the Output section: its heading, Reset Peaks, the summary,
+    // the advice when samples went over full scale, and a line per output.
+    output_heading = 360,
+    reset_peaks,
+    output_summary,
+    output_advice,
+    output_rows,
     reference_toggle = 400,
     diagnostics,
     log,

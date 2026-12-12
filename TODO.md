@@ -91,7 +91,7 @@ EDGE-1 part 1 with PLUG-84, and PERF-35 and PERF-55 beside it.
 | --- | --- | --- | --- |
 | 1 | **EDGE-1**, part 2; **HOST-17** (2); **IO-2**'s documented route | Done: merged in #581, and jrp's REAPER check of a list passed in the 1.2.7 smoke test (10 December 2026). Whether Convolver resamples stays jrp's decision | Finished the feature, and the edges plan pairs EDGE-1 with IO-2's route |
 | 2 | **PERF-68** | A lone instance's costliest callbacks, if jrp accepts the rounding change (PERF-7, PERF-8 and PERF-50 done, PERF-34 measured and waiting for a CPU that gains from it) | It lowers one instance's peaks (fewer dropouts at small buffers) but changes output by float rounding, so it needs jrp's decision first |
-| 3 | **PLUG-10**, then the edges | A pull request for each: meters (after PLUG-45's examples, which jrp put first on 11 December 2026); then the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) (EDGE-11 and EDGE-10 when a workload falls short, then EDGE-13, EDGE-12, EDGE-9, EDGE-2, EDGE-4, EDGE-5, EDGE-6, EDGE-7, EDGE-8; EDGE-14 and EDGE-15 by jrp's decision) | Intuitiveness and accuracy features; each edge starts only after the plan's gate and jrp's decision |
+| 3 | The edges | A pull request for each: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) (EDGE-11 and EDGE-10 when a workload falls short, then EDGE-13, EDGE-12, EDGE-9, EDGE-2, EDGE-4, EDGE-5, EDGE-6, EDGE-7, EDGE-8; EDGE-14 and EDGE-15 by jrp's decision) | Intuitiveness and accuracy features; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope (CI-93 done) | Maintainability, fitted into free CI slots |
 
 ### Depends on
@@ -245,10 +245,6 @@ headers over `HostProcessor`, following the
 [shared adapter contract](docs/develop/plugin-contract.md). Shared work,
 done once for all three formats:
 
-- [ ] **PLUG-10 — Meters.** The output peak and a clipped-sample count,
-  kept as audio-thread counters and shown in each window and in Copy
-  Diagnostics. **Done when** each format shows them since the last filter
-  change, with an oracle-backed test and nothing new allocating or locking.
 - [ ] **PLUG-11 — FFT planning in FFTW-built plug-ins (optional).** A Quick
   or Measured planning choice, only in plug-ins built with FFTW, applied
   while preparing. **Worth doing when** a workload needs it: with estimate

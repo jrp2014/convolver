@@ -20,6 +20,7 @@
 #include <condition_variable>
 #include <csignal>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -1823,6 +1824,73 @@ void report_count() {
     require(latency_settled(unit), "the Latency work after initialization did not finish");
     moved("initialization");
 }
+// PLUG-10: the window reads the meters property, empty until the host
+// starts the unit, and writes Reset Peaks.
+void meters_property() {
+    Unit unit;
+    const auto read = [&]() -> std::optional<convolver::HostMeters> {
+        CFTypeRef value = nullptr;
+        UInt32 size = sizeof value;
+        check(AudioUnitGetProperty(unit.get(), au::meters_property, kAudioUnitScope_Global, 0,
+                                   &value, &size),
+              "meters property");
+        require(value && CFGetTypeID(value) == CFDataGetTypeID(), "the meters are not data");
+        const auto data = static_cast<CFDataRef>(value);
+        const std::string bytes(reinterpret_cast<const char*>(CFDataGetBytePtr(data)),
+                                static_cast<std::size_t>(CFDataGetLength(data)));
+        CFRelease(value);
+        if (bytes.empty())
+            return std::nullopt;
+        auto m = convolver::decode_meters(bytes);
+        require(m.has_value(), "the meters did not decode");
+        return m;
+    };
+    check(unit.configure(48000, 2, 2, 512), "formats");
+    check(unit.load(state_of(stereo(48000))), "load");
+    require(latency_settled(unit), "the Latency work the load woke did not finish");
+    require(!read(), "meters before initialization");
+    check(unit.initialize(), "initialization");
+    require(latency_settled(unit), "the Latency work after initialization did not finish");
+    Buffers b(2, 2, 512);
+    std::uint32_t seed = 5;
+    bool silent = false;
+    for (int i = 0; i < 8; ++i) {
+        b.noise(seed);
+        check(render(unit, b, 512, false, silent), "render");
+    }
+    auto m = read();
+    require(m && m->outputs.size() == 2 && m->frames == 8 * 512 && m->sample_rate == 48000 &&
+                m->outputs[0].peak > 0 && m->outputs[1].peak > 0,
+            "meters after rendering");
+    // Copy Diagnostics carries them, between the report and the log lines.
+    {
+        CFTypeRef value = nullptr;
+        UInt32 size = sizeof value;
+        check(AudioUnitGetProperty(unit.get(), au::diagnostics_property, kAudioUnitScope_Global, 0,
+                                   &value, &size),
+              "diagnostics property");
+        require(value && CFGetTypeID(value) == CFStringGetTypeID(), "the diagnostics are not text");
+        const auto string = static_cast<CFStringRef>(value);
+        std::string text(static_cast<std::size_t>(CFStringGetMaximumSizeForEncoding(
+                             CFStringGetLength(string), kCFStringEncodingUTF8)) +
+                             1,
+                         '\0');
+        CFStringGetCString(string, text.data(), static_cast<CFIndex>(text.size()),
+                           kCFStringEncodingUTF8);
+        CFRelease(value);
+        text.resize(std::strlen(text.c_str()));
+        require(text.find("Output meters, since") != std::string::npos &&
+                    text.find("Out 2: peak ") != std::string::npos,
+                "Copy Diagnostics without the meters:\n" + text);
+    }
+    const UInt32 any = 1;
+    check(AudioUnitSetProperty(unit.get(), au::reset_meters_property, kAudioUnitScope_Global, 0,
+                               &any, sizeof any),
+          "Reset Peaks");
+    m = read();
+    require(m && m->frames == 0 && m->outputs[0].peak == 0 && m->outputs[1].overs == 0,
+            "meters after Reset Peaks");
+}
 // PLUG-53 (jrp, 26 November 2026): a named preset's own name heads the
 // window, from the host's preset menu or Choose Filter, and survives saving
 // and reopening the project; the filter file's name stays in the file
@@ -2760,6 +2828,7 @@ int main(int argc, char** argv) {
             {"chosen_preset", chosen_preset},
             {"preset_name_heading", preset_name_heading},
             {"report_count", report_count},
+            {"meters_property", meters_property},
             {"save_overlapping_replacement", save_overlapping_replacement},
             {"chosen_file_kept", chosen_file_kept},
             {"chosen_file_notices", chosen_file_notices},

@@ -169,6 +169,17 @@ Editor::Editor(Controller& controller) : EditorView(&controller), link_(std::mak
                                                     settings:settings
                                                       bypass:bypass
                                                       loader:loader];
+    // PLUG-10: the Output section reads the processor's meters through the
+    // controller, as the report does.
+    view_.meterSource = ^std::optional<convolver::HostMeters>(void) {
+        Controller* c = held->controller;
+        return c ? c->meters() : std::nullopt;
+    };
+    view_.meterReset = ^{
+      if (Controller* c = held->controller)
+          c->reset_meters();
+    };
+    [view_ refresh];
     // The view has fitted itself to its content: the size the host asks for
     // before attaching it.
     const NSSize size = view_.frame.size;

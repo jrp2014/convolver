@@ -592,6 +592,14 @@ std::optional<PairView> Processor::poll_window(std::uint64_t report_shown) {
                  // written.
     return std::nullopt;
 }
+std::optional<HostMeters> Processor::meters() {
+    const Locked lock(*this);
+    return core_.meters();
+}
+void Processor::reset_meters() {
+    const Locked lock(*this);
+    core_.reset_meters();
+}
 void Processor::show_bypass(bool bypass) {
     shown_bypass_.store(bypass);
 }

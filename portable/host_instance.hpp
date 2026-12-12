@@ -179,6 +179,19 @@ class HostInstance {
     // most every ten seconds (an open window asks twice a second).
     bool faults_due(bool only_if_due) noexcept;
 
+    // PLUG-10, under the control lock: the newest processor's output meters,
+    // for the window and Copy Diagnostics; nullopt while none plays.
+    std::optional<HostMeters> meters() const {
+        if (const auto* p = host())
+            return p->meters();
+        return std::nullopt;
+    }
+    // PLUG-10, under the control lock: the window's Reset Peaks.
+    void reset_meters() noexcept {
+        if (auto* p = host())
+            p->reset_meters();
+    }
+
     // The host starts the instance for `now`: EDGE-1's list entry for it,
     // a processor built for it and offered to the audio thread, the start
     // recorded, and the line that says what plays logged (a problem when it

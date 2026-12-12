@@ -12,7 +12,8 @@ namespace convolver::lv2 {
 // (symbols in_1 ... in_N), then its audio outputs (out_1 ... out_M), then the
 // two atom ports for patch messages (symbols control and notify), then the
 // settings ports (LV2-7: gain, mix and latency_frames; PLUG-10: gain_mode),
-// each added last so that the earlier ports keep their numbers.
+// then PLUG-10's meter outputs (output_peak and overs), each added last so
+// that the earlier ports keep their numbers.
 inline constexpr std::uint32_t enabled_port = 0; // lv2:enabled: 1 processes, 0 bypasses.
 inline constexpr std::uint32_t latency_port = 1; // Output: the reported latency in frames.
 inline constexpr std::uint32_t status_port = 2;  // Output: one of the Status values.
@@ -47,8 +48,23 @@ constexpr std::uint32_t latency_frames_port(std::size_t inputs, std::size_t outp
 constexpr std::uint32_t gain_mode_port(std::size_t inputs, std::size_t outputs) {
     return notify_port(inputs, outputs) + 4;
 }
+// PLUG-10 (jrp, 11 December 2026): the meters, as control outputs written at
+// every run(). The loudest output's level now in dBFS, a peak meter that
+// falls by output_meter_fall_db a second (HostProcessor::output_level()),
+// within meter_floor_db to meter_ceiling_db; meter_floor_db for silence.
+constexpr std::uint32_t output_peak_port(std::size_t inputs, std::size_t outputs) {
+    return notify_port(inputs, outputs) + 5;
+}
+inline constexpr float meter_floor_db = -100, meter_ceiling_db = 24;
+// The samples over full scale on every output since the filter or the
+// Latency changed or the host started the plug-in (HostProcessor::
+// output_overs()), at most most_overs.
+constexpr std::uint32_t overs_port(std::size_t inputs, std::size_t outputs) {
+    return notify_port(inputs, outputs) + 6;
+}
+inline constexpr float most_overs = 1e9f;
 constexpr std::uint32_t port_count(std::size_t inputs, std::size_t outputs) {
-    return gain_mode_port(inputs, outputs) + 1;
+    return overs_port(inputs, outputs) + 1;
 }
 // Size the atom ports ask for (rsz:minimumSize): a patch message with the
 // longest path the plug-in accepts.

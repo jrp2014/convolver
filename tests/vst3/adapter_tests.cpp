@@ -3485,7 +3485,7 @@ void report_and_files() {
     require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
                 c.setComponentHandler(&handler) == kResultOk,
             "report initialize");
-    require(!c.report() && c.diagnostics().empty(), "a report before connecting");
+    require(!c.report() && c.diagnostics().empty() && !c.meters(), "a report before connecting");
     require(p.connect(&c) == kResultOk && c.connect(&p) == kResultOk, "report connect");
     auto report = c.report();
     require(shown(report).status_name == "No filter" &&
@@ -3494,6 +3494,9 @@ void report_and_files() {
             "report of an empty instance");
     require(c.diagnostics().find("Recent Convolver log lines for VST3 #") != std::string::npos,
             "diagnostics text");
+    // PLUG-10: no meters before the host starts the plug-in.
+    require(!c.meters() && c.diagnostics().find("Output meters: none") != std::string::npos,
+            "meters before activation");
     SpeakerArrangement mono = SpeakerArr::kMono;
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "report buses");
     activate_audio_buses(p);
@@ -3559,9 +3562,21 @@ void report_and_files() {
     require(state.configuration && state.configuration->sample_rate == 48000 &&
                 std::abs(state.configuration->paths.at(0).impulse.at(0) - .5f) < 1e-4,
             "saved state does not hold the file's filter");
+    // PLUG-10: the window reads the playing processor's meters, which the
+    // accepted file started afresh, and resets them.
+    auto meters = c.meters();
+    require(meters && meters->outputs.size() == 1 && meters->frames == 0 &&
+                meters->sample_rate == 48000,
+            "meters after loading a file");
     // Refused: the filter stays, the report says why, the project is not
     // marked changed.
     play_block(p, 1, 1, 64); // PLUG-27: refused only while the host plays audio.
+    meters = c.meters();
+    require(meters && meters->frames == 64 &&
+                c.diagnostics().find("Output meters, since") != std::string::npos,
+            "meters after a block");
+    c.reset_meters();
+    require(c.meters()->frames == 0, "Reset Peaks through the controller");
     require(!c.load_file(wrong.string()) && handler.dirty == 1, "a wrong-rate file accepted");
     f = p.failure();
     require(f && f->request.source == convolver::HostFilterSource::file &&

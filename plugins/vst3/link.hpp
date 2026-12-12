@@ -94,6 +94,10 @@ class ProcessorLink {
     // DIAG-1: explain processing faults; `only_if_due`: at most every ten
     // seconds, as the window asks often.
     virtual void explain_faults(bool only_if_due) = 0;
+    // PLUG-10: the playing processor's output meters (none while the host
+    // has the plug-in stopped), and the window's Reset Peaks.
+    virtual std::optional<HostMeters> meters() = 0;
+    virtual void reset_meters() = 0;
 
   protected:
     ~ProcessorLink() = default;

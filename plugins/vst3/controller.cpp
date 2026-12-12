@@ -739,7 +739,15 @@ std::string Controller::diagnostics() {
     }
     if (!report || format.empty())
         return {};
-    return diagnostics_text(*report, format);
+    return diagnostics_text(*report, format, meters());
+}
+std::optional<HostMeters> Controller::meters() {
+    std::optional<HostMeters> m;
+    with_processor([&](ProcessorLink& p) { m = p.meters(); });
+    return m;
+}
+void Controller::reset_meters() {
+    with_processor([](ProcessorLink& p) { p.reset_meters(); });
 }
 bool Controller::load_file(const std::string& path) {
     if (path.empty())

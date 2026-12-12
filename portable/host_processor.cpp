@@ -314,6 +314,40 @@ struct HostProcessor::Impl {
         // One writer (the audio thread), so a load and a store suffice.
         n.store(n.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
     }
+    // PLUG-10: the output meters (HostMeters), one for each output. The audio
+    // thread raises the peaks and adds to the counts, and reset_meters()
+    // zeroes them from any thread, so those are changed by atomic
+    // read-modify-write (lock-free; the audio thread retries a peak's
+    // compare-and-swap only when a reset came between its read and its
+    // write). A magnitude is held as its float's bits, which order as the
+    // values do for magnitudes (never negative, never NaN). Only the audio
+    // thread, and reset() while no audio runs, write the level.
+    struct OutputMeter {
+        std::atomic<std::uint32_t> peak{0}, level{0};
+        std::atomic<std::uint64_t> overs{0};
+    };
+    static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
+    std::unique_ptr<OutputMeter[]> meters;
+    std::atomic<std::uint64_t> metered{0}; // Frames since reset_meters().
+    // The level's fall over one frame, as the exponent of e.
+    double meter_fall = 0;
+    static void raise(std::atomic<std::uint32_t>& held, float magnitude) noexcept {
+        const auto bits = std::bit_cast<std::uint32_t>(magnitude);
+        auto seen = held.load(std::memory_order_relaxed);
+        while (seen < bits && !held.compare_exchange_weak(seen, bits, std::memory_order_relaxed)) {
+        }
+    }
+    // Audio thread: what one channel played over a chunk, over which the
+    // level falls by `fall` (a factor).
+    void measure(std::size_t c, float peak, std::uint64_t overs, float fall) noexcept {
+        auto& m = meters[c];
+        raise(m.peak, peak);
+        if (overs)
+            m.overs.fetch_add(overs, std::memory_order_relaxed);
+        const auto fallen = std::bit_cast<float>(m.level.load(std::memory_order_relaxed)) * fall;
+        m.level.store(std::bit_cast<std::uint32_t>(std::max(fallen, peak)),
+                      std::memory_order_relaxed);
+    }
     // PERF-7: one run of `chunk` frames for each channel, so the engines
     // read and write them in place (detail::process_checked): the host's
     // input, checked and as float, the new and old filters' output, and the
@@ -416,6 +450,8 @@ struct HostProcessor::Impl {
         old_share.resize(chunk);
         dry_share.resize(chunk);
         dry.resize(outputs * block);
+        meters = std::make_unique<OutputMeter[]>(outputs);
+        meter_fall = output_meter_fall_db / 20 * std::log(10.0) / rate;
         tail.store(prepared->engine.tail_frames());
         current = latest = prepared.release();
         set_db = clamp_gain_db(settings.gain_db);
@@ -534,6 +570,9 @@ struct HostProcessor::Impl {
         gain = gain_target = target_gain(*current);
         mix = mix_target = target_mix();
         gain_ramp = mix_ramp = 0;
+        // PLUG-10: nothing plays until the host starts again.
+        for (std::size_t c = 0; c < outputs; ++c)
+            meters[c].level.store(0, std::memory_order_relaxed);
     }
     // Audio thread. Before any audio since construction or reset there is
     // nothing to ramp from, so the silence starts at once: the first frame
@@ -757,6 +796,7 @@ struct HostProcessor::Impl {
             // The old filter's output only while it plays: what it last wrote
             // may be infinite, and 0 times that is not 0.
             const bool fading = previous != nullptr;
+            const auto fall = static_cast<float>(std::exp(-meter_fall * static_cast<double>(n)));
             for (std::size_t c = 0; c < outputs; ++c) {
                 T* const to = c < out.size() ? out[c] : nullptr;
                 const float* const new_wet = wet_at[c];
@@ -766,6 +806,8 @@ struct HostProcessor::Impl {
                 float* const line = dry.data() + c * block;
                 std::size_t position = dry_position;
                 bool zero = true;
+                float peak = 0; // PLUG-10: what this channel played in this chunk.
+                std::uint64_t overs = 0;
                 for (std::size_t t = 0; t < n; ++t) {
                     const float dry_input = any_dry ? host_input[t] : 0.f;
                     float dry_value = dry_input; // At zero latency the dry signal is not delayed.
@@ -788,14 +830,25 @@ struct HostProcessor::Impl {
                     }
                     const auto sample = static_cast<T>(value);
                     zero = zero && sample == 0;
+                    // PLUG-10: what the host receives, in its own type.
+                    const T magnitude = std::abs(sample);
+                    peak = std::max(peak, static_cast<float>(magnitude));
+                    overs += magnitude > T(1) ? 1 : 0;
                     if (to)
                         to[offset + t] = sample;
                 }
                 if (!zero && c < 64)
                     silent &= ~(std::uint64_t{1} << c);
+                // A channel the host gave no buffer for reaches nobody, so
+                // it reads as silence.
+                if (to)
+                    measure(c, peak, overs, fall);
+                else
+                    measure(c, 0, 0, fall);
             }
             if (block)
                 dry_position = (dry_position + n) % block;
+            metered.fetch_add(n, std::memory_order_relaxed);
             // Retired as soon as its crossfade ends, as a run of shorter
             // callbacks would.
             if (previous && !warm && fade == crossfade) {
@@ -1014,6 +1067,40 @@ bool HostProcessor::fault_to_signal() const noexcept {
 }
 void HostProcessor::fault_signalled() noexcept {
     impl_->faults_signalled.store(impl_->fault_total(), std::memory_order_relaxed);
+}
+HostMeters HostProcessor::meters() const {
+    HostMeters m;
+    m.outputs.resize(impl_->outputs);
+    for (std::size_t c = 0; c < impl_->outputs; ++c) {
+        const auto& from = impl_->meters[c];
+        auto& to = m.outputs[c];
+        to.peak = std::bit_cast<float>(from.peak.load(std::memory_order_relaxed));
+        to.level = std::bit_cast<float>(from.level.load(std::memory_order_relaxed));
+        to.overs = from.overs.load(std::memory_order_relaxed);
+    }
+    m.frames = impl_->metered.load(std::memory_order_relaxed);
+    m.sample_rate = impl_->rate;
+    return m;
+}
+float HostProcessor::output_level() const noexcept {
+    float loudest = 0;
+    for (std::size_t c = 0; c < impl_->outputs; ++c)
+        loudest = std::max(
+            loudest, std::bit_cast<float>(impl_->meters[c].level.load(std::memory_order_relaxed)));
+    return loudest;
+}
+std::uint64_t HostProcessor::output_overs() const noexcept {
+    std::uint64_t overs = 0;
+    for (std::size_t c = 0; c < impl_->outputs; ++c)
+        overs += impl_->meters[c].overs.load(std::memory_order_relaxed);
+    return overs;
+}
+void HostProcessor::reset_meters() noexcept {
+    for (std::size_t c = 0; c < impl_->outputs; ++c) {
+        impl_->meters[c].peak.store(0, std::memory_order_relaxed);
+        impl_->meters[c].overs.store(0, std::memory_order_relaxed);
+    }
+    impl_->metered.store(0, std::memory_order_relaxed);
 }
 std::uint64_t HostProcessor::silent_outputs() const noexcept {
     return impl_->silent;

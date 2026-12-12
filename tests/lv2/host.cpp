@@ -191,6 +191,8 @@ Plugin::Plugin(World& world, const LilvPlugin* plugin, double rate, const Featur
     mix_port_ = index("mix");
     latency_frames_port_ = index("latency_frames");
     gain_mode_port_ = index("gain_mode");
+    output_peak_port_ = index("output_peak");
+    overs_port_ = index("overs");
     control_.assign(lv2::atom_buffer_bytes / sizeof(std::uint64_t), 0);
     notify_.assign(lv2::atom_buffer_bytes / sizeof(std::uint64_t), 0);
     lilv_instance_connect_port(instance_, control_port_, control_.data());
@@ -212,6 +214,8 @@ Plugin::Plugin(World& world, const LilvPlugin* plugin, double rate, const Featur
     lilv_instance_connect_port(instance_, mix_port_, &mix);
     lilv_instance_connect_port(instance_, latency_frames_port_, &latency_frames);
     lilv_instance_connect_port(instance_, gain_mode_port_, &gain_mode);
+    lilv_instance_connect_port(instance_, output_peak_port_, &output_peak);
+    lilv_instance_connect_port(instance_, overs_port_, &overs);
     scratch_.assign(inputs_.size() + outputs_.size(), 0.f);
     if (mode_ == Worker::threaded)
         thread_ = std::thread([this] {

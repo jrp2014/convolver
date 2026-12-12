@@ -1083,6 +1083,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         counting->hold_fault_signal(failure_shown());
         cleared_ = counting->clear_faults();
         changed_ = changed_ || since(cleared_, observed_).any();
+        // PLUG-10: the meters' peaks too are the new filter's.
+        counting->reset_meters();
     } else {
         cleared_ = observed_; // faults() counts on from what observe() last saw.
     }
