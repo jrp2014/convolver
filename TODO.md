@@ -6,8 +6,9 @@ item. This is the shared backlog, not a promise that every idea will be
 implemented. Each item says in a line or two what remains and when it is
 done; its pull requests, the plan it links and the [CHANGELOG](CHANGELOG.md)
 keep the evidence. The longer text the items had until 20 November 2026 is
-[archived](docs/archive/todo/2026-11-20-open-item-history.md), and finished
-items are listed under [done](#done).
+[archived](docs/archive/todo/2026-11-20-open-item-history.md), as is the
+text of those [cut back on 12 December 2026](docs/archive/todo/2026-12-12-open-item-history.md),
+and finished items are listed under [done](#done).
 
 **In short:** jrp published
 [1.2.19](https://github.com/jrp2014/convolver/releases/tag/v1.2.19) on
@@ -56,14 +57,14 @@ is an independent user who installs and uses an exact package, following
 only the documentation (REL-3). The
 [walkthrough](docs/project/status.md#next-milestone-an-independent-user-runs-a-preview)
 starts with the newest published package, and the outstanding host checks
-use the published 1.0.0's files. Finishing a dependable product matters more
+use the files the [status page](docs/project/status.md#checks-left-before-publication)
+names. Finishing a dependable product matters more
 than another substantial refactor: move code into shared layers only when
 two formats need the same behaviour, and keep libsndfile at the I/O boundary
 and C++20 in the core.
 
-Summary and priorities brought up to date with `main` at `e98d22a` (1.2.2) on
-8 December 2026; the tables below were last checked at `4e6b9a2` (1.0.3) on
-6 December 2026.
+Priorities and items last checked against `main` at `74c0e61` (1.2.24) on
+12 December 2026 (DOC-84).
 
 ### In progress
 
@@ -73,7 +74,9 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
-| **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews and 1.0.0 | No code |
+| **DIAG-33** | Name the refused Downloads or Desktop folder in the red box, not only under Technical details | jrp asked for it after 1.2.19, now published |
+| **CI-59** | Compare the macOS runner-minutes of cancelled full runs before and after the full CI rules | Its fortnight ended on 12 December 2026 |
+| **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published releases | No code |
 
 ### Order after 1.0
 
@@ -82,25 +85,22 @@ weighed against the project's priorities: robustness, intuitiveness,
 accuracy, performance, ergonomics, maintainability. Each step is one pull
 request unless it says otherwise, with one commit and fragment for each
 item ([full CI runs](docs/develop/workflow.md#full-ci-runs), rule 3).
-Steps 1 and 2 each start once the one before is merged; step 3 follows
-them, one item at a time, and step 4 fits into free CI slots beside any
-step. A correctness regression still goes first whenever one is found.
-The groundwork that came first is merged: Codex's four pull requests
-(ROBUST-15, PLUG-81, PERF-67, CI-80), then PLUG-72, PLUG-71 and LV2-10, then
-EDGE-1 part 1 with PLUG-84, and PERF-35 and PERF-55 beside it.
+Step 1, EDGE-1's part 2 with HOST-17's list checks and IO-2's documented
+route, is done: merged in #581, and jrp's REAPER check of a list passed in
+the 1.2.7 smoke test. Step 3 follows step 2, one item at a time, and step 4
+fits into free CI slots beside any step. A correctness regression still
+goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| 1 | **EDGE-1**, part 2; **HOST-17** (2); **IO-2**'s documented route | Done: merged in #581, and jrp's REAPER check of a list passed in the 1.2.7 smoke test (10 December 2026). Whether Convolver resamples stays jrp's decision | Finished the feature, and the edges plan pairs EDGE-1 with IO-2's route |
-| 2 | **PERF-68** | A lone instance's costliest callbacks, if jrp accepts the rounding change (PERF-7, PERF-8 and PERF-50 done, PERF-34 measured and waiting for a CPU that gains from it) | It lowers one instance's peaks (fewer dropouts at small buffers) but changes output by float rounding, so it needs jrp's decision first |
+| 2 | **PERF-68** | A lone instance's costliest callbacks: the prototype's design needs more work, then jrp's decision on the rounding change | It lowers one instance's peaks (fewer dropouts at small buffers) but changes output by float rounding, so it needs jrp's decision first |
 | 3 | The edges | A pull request for each: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) (EDGE-11 and EDGE-10 when a workload falls short, then EDGE-13, EDGE-12, EDGE-9, EDGE-2, EDGE-4, EDGE-5, EDGE-6, EDGE-7, EDGE-8; EDGE-14 and EDGE-15 by jrp's decision) | Intuitiveness and accuracy features; each edge starts only after the plan's gate and jrp's decision |
-| 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope (CI-93 done) | Maintainability, fitted into free CI slots |
+| 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 
 ### Depends on
 
 | Item | What remains | Waits for |
 | --- | --- | --- |
-| **DIAG-33** | The red box names the Downloads or Desktop folder GarageBand refused, not only Technical details | 1.2.19 published (jrp, 12 December 2026) |
 | **REL-3** | The independent walkthrough of the newest published package; an external review of 4 December 2026 suggests a Windows volunteer first, from download to first sound and then saving, reopening and rendering their own filter | A tester, whom jrp chooses; after 1.0, which it no longer holds back (jrp, 5 December 2026) |
 | **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9 | jrp's Mac session; after 1.0, apart from what each preview's short smoke test covers (jrp, 5 December 2026) |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
@@ -108,18 +108,17 @@ EDGE-1 part 1 with PLUG-84, and PERF-35 and PERF-55 beside it.
 | **LV2-4** | Desktop LV2 hosts and PipeWire on a real sound card | A Linux tester |
 | **HOST-8** | Ardour 9.0's abort as `new_session` exits | A fixed Ardour on `ubuntu-latest` |
 | **CFG-1**, then **CFG-2** | Other `.cfg` readers, then importing and exporting their formats | Access to Roon, JRiver or Audiolense workflows |
-| **VST3-5**, **PLUG-11** | Optimisation | A workload that needs it; PERF-3's [measurements](docs/develop/fft-measurements.md#supported-workloads) showed none, though VST3-5 may for 60 s and large 96 kHz multichannel filters |
+| **VST3-5** | Progress for slow filter preparation | A workload that needs it; PERF-3's [measurements](docs/develop/fft-measurements.md#supported-workloads) showed none, though 60 s and large 96 kHz multichannel filters may |
 | **VST3-13**, **VST3-2**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, switching filters from the host, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
-| **HOST-17** | What `native.journeys` cannot reach of five host checks drawn from what reverb users report: deadlines while a full-history 30 s filter plays at 64 and 128 frames, a host's exported tail, and a boosting impulse against the gain the window recommends | jrp's Mac session, after the checks left, or a machine the load-timing tests qualify |
+| **HOST-17** | Deadlines while a full-history 30 s filter plays at 64 and 128 frames, a host's exported tail, and a boosting impulse against the gain the window recommends | A machine the load-timing tests qualify (since PERF-69, CI's macOS runners), or jrp's Mac session after the checks left |
+| **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
 | **PERF-29** | A quicker start for long filters in Audacity: the restore benchmark on jrp's Mac first, then shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76**, **PLUG-77** | The new window layout and the gap under Mix, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), screenshots of the gap under Mix, then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
-| **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
 | **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
 | **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
 | **CI-101** | Candidates after a merge only when the pull request rules would build them | A week of overnight full CI beside the full post-merge runs, and jrp's review of it |
-| **PLUG-83** | Its follow-ups, PLUG-84 to PLUG-89 | Each of them done or decided |
 
 ### Needs a decision
 
@@ -145,9 +144,8 @@ Media Foundation items are parked by owner decision instead.
 
 | Items | Note |
 | --- | --- |
-| **ROBUST-1**, **PLUG-29**, **HOST-6** | Robustness and lifecycle corner cases |
-| **CI-32** | The most extreme numerical cases less often; dormant (jrp, 12 November 2026) |
-| **PERF-16** to **PERF-19** | Profiling and measurement-only optimisations |
+| **ROBUST-1**, **PLUG-29** | Robustness and lifecycle corner cases |
+| **PERF-16**, **PERF-17** | Profiling and measurement-only work |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
@@ -161,28 +159,24 @@ Media Foundation items are parked by owner decision instead.
   and for each step whether it worked, where they hesitated and what needed
   help; and each finding has fixed the guides or the product, with the
   affected steps repeated.
-- [ ] **REL-4 — Make the preview findable.** The
+- [ ] **REL-4 — Make each release findable.** The
   [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable)
-  at each preview, and for 0.13.12, which added LV2, the community posts and
-  the LV2 list proposal those steps name. Recurs with each preview.
-- [ ] **REL-42 — Decide Windows signing and Linux packaging after 1.0.**
-  1.0 ships unsigned Windows installers, so Windows shows a SmartScreen
+  after each release, with the community posts and the LV2 list proposal
+  those steps name. Recurs with each release.
+- [ ] **REL-42 — Decide Windows signing and Linux packaging.** The
+  releases ship unsigned Windows installers, so Windows shows a SmartScreen
   warning, and a Linux ZIP whose plug-ins are copied by hand; jrp's decision
-  of 26 November 2026 covers 1.0 only
-  ([decisions](docs/project/decisions.md#releases)). Starting points for
-  Windows: Microsoft's Artifact Signing (formerly Trusted Signing), open
-  to individuals only in some countries, and the SignPath Foundation's
-  free signing for open-source projects; `git show
-  f4519022c:scripts/release/sign-windows.ps1` is the historical script.
-  For Linux: a `.deb`, a Flatpak extension for plug-in hosts, or the ZIP as
-  now. **Done when** jrp has chosen for each platform, recorded as a
-  decision, with any build work filed as its own item; or both are recorded
-  as out of scope until users ask.
+  of 26 November 2026 covered 1.0 only
+  ([decisions](docs/project/decisions.md#releases)). The options found so
+  far are in the [earlier text](docs/archive/todo/2026-12-12-open-item-history.md).
+  **Done when** jrp has chosen for each platform, recorded as a decision
+  with any build work filed as its own item, or both are out of scope until
+  users ask.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
-  4) on the published 1.0.0's files, with REAPER step 9's check that a file
-  chosen in the window adds no undo entry (from VST3-17), then Windows hosts. **Done when**
-  each check passes or jrp narrows it, recorded as
+  4), with REAPER step 9's check that a file chosen in the window adds no
+  undo entry (from VST3-17), then Windows hosts. **Done when** each check
+  passes or jrp narrows it, recorded as
   [every report](docs/develop/host-testing.md#every-report) asks.
 - [ ] **HOST-2 — Additional formats.** CLAP, only on request: every CLAP
   host found also loads VST3. **Done when** a CLAP adapter passes the PLUG-2
@@ -194,9 +188,6 @@ Media Foundation items are parked by owner decision instead.
   check on a real Windows device in the
   [guide](docs/develop/testing.md#equalizer-apo-export-tests). **Done when**
   its result is recorded there.
-- [ ] **HOST-6 — Explain an Ardour export 16 frames early.** Seen once in
-  about 300 local runs on 6 November 2026. **Done when** a kept session
-  (`CONVOLVER_ARDOUR_KEEP`) shows whether Ardour or Convolver moved it.
 - [ ] **HOST-8 — Ardour 9.0's abort as `new_session` exits.**
   `known_new_session_abort()` in `tests/plugins/ardour_tests.py` accepts it on
   9.0 only; jrp may report it upstream. **Done when** the Ardour on
@@ -206,36 +197,22 @@ Media Foundation items are parked by owner decision instead.
   does not cover yet: the other packaged presets, a refused preset with
   Latency and the filter kept, the wrong host rate, a Latency change with
   its render in time, and the Audio Unit in REAPER. **Worth doing when** a
-  REAPER finding comes from one of these, as the refused preset that reset
-  Latency to 0 in jrp's live session of 22 November 2026 did, or before a
-  release whose changes touch them; one addition per run on jrp's Mac.
-- [ ] **HOST-17 — Host checks from what reverb users report.** Five
-  difficulties that user reports and vendor guidance repeat (jrp's review of
-  0.22.17, 29 November 2026; the sources are in the pull request that added
-  this item), the most common journeys first. Since 1 December 2026 `native.journeys`
-  ([native production tests](docs/develop/testing.md#native-production-tests))
-  checks, through the layer every format shares, the output of all five: a
-  30 s filter's whole tail at 64 and 128-frame callbacks and after a
-  replacement; which entry of a list plays after a rate change and after
-  reopening; Estimated beside Clip-safe either side of its estimate; a
-  moved IR library; and routing. The load-timing tests' `--small-blocks`
-  time callbacks at those buffers while the 30 s filter loads, outside CI
-  ([load timing](docs/develop/load-timing.md)). No defect was found.
-  Since EDGE-1 part 2 (7 December 2026), `native.journeys`
-  `list_after_rate_change` and `vst3.adapter` `list_window_entry` check
-  the window's entry for a list at selection, after a rate change and
-  after reopening.
-  **Remains:** (1) callback deadlines, not average CPU, while a
-  full-history 30 s filter plays at 64 and 128 frames, which needs a
-  machine the load-timing tests qualify (for example `--small-blocks
-  --warm` in the [responsiveness qualification](docs/develop/releasing.md#responsiveness-qualification),
-  or [check 9](docs/project/status.md#checks-left-before-publication)), and a
-  host's exported tail; (2) for a boosting impulse, the
-  full-scale output against the gain the window recommends. Use the
-  command line, HOST-11's REAPER script or the adapter tests wherever they
-  reach the same behaviour. **Done when** each is tested automatically or
-  recorded from a host as [every report](docs/develop/host-testing.md#every-report)
-  asks, and each defect found has its own item.
+  REAPER finding comes from one of them, or before a release whose changes
+  touch them; one addition per run on jrp's Mac.
+- [ ] **HOST-17 — Host checks from what reverb users report.**
+  `native.journeys` ([native production tests](docs/develop/testing.md#native-production-tests))
+  checks the output of all five difficulties through the layer every format
+  shares, and `--small-blocks` times callbacks at 64 and 128 frames while a
+  30 s filter loads ([load timing](docs/develop/load-timing.md)); no defect
+  was found. **Remains:** (1) callback deadlines, not average CPU, while a
+  full-history 30 s filter plays at 64 and 128 frames, on a machine the
+  load-timing tests qualify (since PERF-69, CI's macOS runners do;
+  [the audio thread's scheduling](docs/develop/load-timing.md#the-audio-threads-scheduling)),
+  and a host's exported tail; (2) a boosting impulse's full-scale output
+  against the gain the window recommends. **Done when** each is tested
+  automatically or recorded from a host as
+  [every report](docs/develop/host-testing.md#every-report) asks, with an
+  item for each defect found.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
@@ -247,46 +224,32 @@ headers over `HostProcessor`, following the
 [shared adapter contract](docs/develop/plugin-contract.md). Shared work,
 done once for all three formats:
 
-- [ ] **PLUG-11 — FFT planning in FFTW-built plug-ins (optional).** A Quick
-  or Measured planning choice, only in plug-ins built with FFTW, applied
-  while preparing. **Worth doing when** a workload needs it: with estimate
-  plans FFTW was already cheaper than Ooura where the transforms matter
-  ([measurements](docs/develop/fft-measurements.md#supported-workloads)),
-  and no release ships FFTW-built plug-ins.
 - [ ] **PLUG-20 — The VST logo in the window (optional).** **Done when**
   the macOS window shows the logo and notice without crowding the settings,
   and its tests cover it ([trademarks](packaging/trademarks/README.md)).
-- [ ] **PLUG-25 — Say which rate the host plays at.** The rate refusal's
-  advice is done (PR #210). **Remains:** whether the window marks a host
-  rate as not yet confirmed (since PLUG-27 a chosen file waits instead;
-  a placeholder-rate match and restored state are still judged against
-  it), waiting for jrp's decision. **Done when** jrp has decided and, if
-  he wants it, the marking is shown and its message tests cover it.
+- [ ] **PLUG-25 — Say which rate the host plays at.** **Remains:**
+  whether the window marks a host rate as not yet confirmed (since PLUG-27
+  a chosen file waits instead; a placeholder-rate match and restored state
+  are still judged against it). **Done when** jrp has decided and, if he
+  wants it, the marking is shown and its message tests cover it.
 - [ ] **PLUG-43 — Hold a refused filter beside the one that plays.** Since
-  PLUG-42, VST3 and the Audio Unit refuse a filter that does not suit the
-  host only while a filter that suits it plays, and the refusal is final: a
-  later start with settings that suit the refused filter keeps the playing
-  one (jrp, 21 November 2026: a user who sees the refusal must be able to
-  trust that restarting playback will not switch filters). Holding the
-  refused filter beside the playing one, to replace it at such a start,
-  keeps two filters in memory and adds a state every later change must
-  remember. **Needs** a user asking for it; jrp then decides. **Done when**
+  PLUG-42 a refusal is final: a later start whose settings suit the refused
+  filter keeps the playing one (jrp, 21 November 2026). Holding the refused
+  filter to replace it at such a start keeps two filters in memory and adds
+  a state. **Needs** a user asking for it; jrp then decides. **Done when**
   he has decided and, if he wants it, the contract and adapter tests cover
   it.
 - [ ] **PLUG-29 — Keep the Recent list out of the log folder.** Save it in
   each platform's application-support folder, reading the old file once.
   **Done when** the tests cover both paths and the guide names the folder.
-- [ ] **PLUG-83 — Check that each host and plug-in state is needed.** jrp,
-  6 December 2026. The [plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md)
-  lists every state and transition between the hosts and the adapters,
-  why each exists, a first verdict and the follow-up items PLUG-84 to
-  PLUG-89 in order. **Done when** each follow-up is done or decided, and
-  the plan is archived.
-- [ ] **PLUG-88 — Whether VST3 could be a single component.** Which hosts
-  accept a single-component VST3, what happens to 1.0 projects that saved
-  a controller class and its state, and how JUCE's VST3 wrapper pairs its
-  halves. **Done when** jrp has the report and has decided; a plug-in
-  identity or saved state changes only by his decision.
+- [ ] **PLUG-88 — Whether VST3 could be a single component.** The last
+  open follow-up of the
+  [PLUG-83 review](docs/project/plans/2026-12-06-plug-83-host-state-review.md#8-vst3s-processor-and-controller):
+  which hosts accept a single-component VST3, what happens to 1.0 projects
+  that saved a controller class and its state, and how JUCE's VST3 wrapper
+  pairs its halves. **Done when** jrp has the report and has decided, and
+  the plan is archived; a plug-in identity or saved state changes only by
+  his decision.
 LV2 (Linux first; also PipeWire system audio):
 
 - [ ] **LV2-12 — Mismatch on the LV2 status port.** The port's values
@@ -311,9 +274,8 @@ LV2 (Linux first; also PipeWire system audio):
 AU (AUv2, macOS: Logic, GarageBand, SoundSource):
 
 - [ ] **AU-4 — User guide and host matrix.** GarageBand, checks 5 and 8 in
-  [checks left](docs/project/status.md#checks-left-before-publication), on
-  1.0.0's files; other hosts on request. **Done when** they pass or jrp
-  narrows them.
+  [checks left](docs/project/status.md#checks-left-before-publication);
+  other hosts on request. **Done when** they pass or jrp narrows them.
 - [ ] **AU-6 — Editor window.** VoiceOver (check 5); the host's
   responsiveness while a long chosen filter loads; a host that runs the unit
   out of process (REAPER, or Rosetta); and from the 1 November redesign, in
@@ -331,20 +293,19 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   **Done when** the red box itself names the folder the host never lets
   Convolver read, checked in GarageBand.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
-  there is something to say.** Built in PR #421 as jrp chose on 29 November
-  2026 ([decision](docs/project/decisions.md#plug-in-behaviour);
-  [Convolver's window](docs/use/plugin-window.md)). **Remains:**
-  jrp's checks, with the window near the bottom of a laptop display and the
-  recovery done from the keyboard, and a new
-  `docs/use/images/window-refused-rate.jpg` (the guide's shows a refused
-  file's earlier wording, before 1.2.19). **Done when** in REAPER (VST3),
-  GarageBand (the Audio Unit) and the Windows VST3 the sequence (load a valid filter, refuse a
-  replacement, load a valid filter again) keeps the name and Choose Filter
-  in place, says what is actually audible after the refusal and leaves no
-  empty space on recovery; ordinary stereo bypass shows no message; and a
-  2-in/6-out crossover's bypass says the outputs are silent; and the host
-  makes room for the taller window after a refusal, Choose Filter keeps
-  usable focus and the controls below it stay reachable.
+  there is something to say.** Built in PR #421
+  ([decision](docs/project/decisions.md#plug-in-behaviour);
+  [Convolver's window](docs/use/plugin-window.md)). **Remains:** jrp's
+  checks in REAPER (VST3), GarageBand (the Audio Unit) and the Windows VST3,
+  with the window near the bottom of a laptop display and the recovery done
+  from the keyboard, and a new `docs/use/images/window-refused-rate.jpg`
+  (the guide's shows a refused file's wording from before 1.2.19). **Done
+  when** loading a valid filter, refusing a replacement and loading a valid
+  one again keeps the name and Choose Filter in place, says what is audible
+  after the refusal and leaves no empty space; ordinary stereo bypass shows
+  no message and a 2-in/6-out crossover's bypass says the outputs are
+  silent; and the host makes room for the taller window, with Choose Filter
+  keeping focus and the controls below it reachable.
 - [ ] **PLUG-77 — The gap under Mix in the macOS window.** Built in PR #421:
   12 pt after Mix while its note is hidden, 4 pt above the note when shown.
   **Remains:** jrp's check. **Done when** a screenshot of each on jrp's Mac
@@ -390,15 +351,14 @@ upstream, or state support in FFmpeg's `lv2` filter
   the candidates against the current format.
 - [ ] **IO-1 — Large files.** **Done when** each container's 4 GiB boundary
   and pipes beyond it have a test; only for a defect or a user need.
-- [ ] **IO-2 — The rate-mismatch workflow, and offline IR resampling.** A
-  documented route for an IR at one rate and a host at another: documented
-  since EDGE-1 part 2 (7 December 2026) in
-  [a filter for another sample rate](docs/use/configuration.md#a-filter-for-another-sample-rate),
-  with the level rule checked against FFmpeg's resampler. **Done
-  when** that route is documented and any conversion is an explicit
-  operation tested for gain, delay, length and metadata, with a mismatch
-  still refused by default; jrp decides whether Convolver resamples
-  ([edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#1-a-filter-for-every-sample-rate)).
+- [ ] **IO-2 — Offline IR resampling.** The documented route for an IR at
+  one rate and a host at another is done
+  ([a filter for another sample rate](docs/use/configuration.md#a-filter-for-another-sample-rate),
+  7 December 2026). **Remains:** whether Convolver resamples, jrp's
+  decision ([edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#1-a-filter-for-every-sample-rate)).
+  **Done when** he has decided and any conversion is an explicit operation
+  tested for gain, delay, length and metadata, with a mismatch still
+  refused by default.
 - [ ] **ROBUST-1 — Longer fuzz and transition stress.** Worst callback
   times under repeated filter changes, with found inputs kept as
   regressions.
@@ -428,20 +388,17 @@ relevant to a convolver unless the product changes.
   used it in REAPER ([steps](docs/develop/host-testing.md#the-windows-window-in-a-host)),
   another Windows host and a screen reader, and the
   release notes drop the limitation.
-- [ ] **VST3-33 — The Windows window level with macOS.** The running list
-  of its remaining differences, most useful first (parity check of
-  28 November 2026): a person has not yet checked its focus, tooltips and
-  trackbar click in a real host
-  ([steps](docs/develop/host-testing.md#the-windows-window-in-a-host); CI's
-  window messages are not evidence for them, jrp, 28 November 2026), nor
-  what Narrator and NVDA announce for the Gain and Mix trackbars on focus
-  and after an arrow key (step 9 of those steps; CI checks the values UI
-  Automation gives them); no
-  tooltips on Reload, Reload When the File Changes or the recent files
-  (Win32 menus take none); Cause and Fix are plain lines, not in the label
-  column with Fix in bold (needs a rich edit control); a dot or ring, not a
-  symbol for each status; no document symbol before the name. **Done when**
-  each is fixed or jrp accepts it; host testing stays with VST3-12.
+- [ ] **VST3-33 — The Windows window level with macOS.** Its remaining
+  differences, most useful first (parity check of 28 November 2026): focus,
+  tooltips and the trackbar click not yet checked by a person in a real
+  host, nor what Narrator and NVDA announce for the Gain and Mix trackbars
+  (step 9 of the [steps](docs/develop/host-testing.md#the-windows-window-in-a-host);
+  CI's window messages are not evidence for them, jrp, 28 November 2026);
+  no tooltips on Reload, Reload When the File Changes or the recent files
+  (Win32 menus take none); Cause and Fix as plain lines (needs a rich edit
+  control); a dot or ring, not a symbol, for each status; no document
+  symbol before the name. **Done when** each is fixed or jrp accepts it;
+  host testing stays with VST3-12.
 - [ ] **VST3-13 — Editor window on Linux.** A VSTGUI window driven by the
   host's `IRunLoop`, when Linux VST3 users ask
   ([windows plan](docs/project/plans/2026-11-10-windows-linux-plugin-windows.md)).
@@ -456,95 +413,49 @@ relevant to a convolver unless the product changes.
   the x86-64 runners on 1 December 2026, and the largest block is 16,384
   frames since PERF-49.
 - [ ] **PERF-29 — A quicker start for long filters in Audacity.** Audacity 4
-  makes a fresh plug-in pair at every Play, so the filter is prepared from
-  scratch each time: a 120 s filter adds 0.40 s from Play to first sound on
-  jrp's Mac, and on a Linux cloud machine preparing it (the forward
-  transforms of every partition) cost more than restoring and saving its
-  state together ([PERF-22's
-  measurements](docs/develop/load-timing.md#a-hosts-playback-start)).
-  First run `convolver_vst3_restore_benchmark` on jrp's Mac, since the split
-  there is not known. If preparation dominates there too, investigate
-  sharing immutable prepared filter data between instances before spreading
-  the transforms over cores (jrp, 27 November 2026): sharing removes the
-  repeated work, while parallel preparation still does every transform at
-  every Play. The deciding question is whether prepared data can outlive an
-  instance under a bounded memory policy while each instance keeps its own
-  convolution history. Build on PERF-35's sharing within one engine, and
-  share PERF-43's FFT
-  tables under the same design: key shared data by coefficient content and
-  the preparation settings that shape it (FFT backend, rate, partition
-  layout), let simultaneous loads of one filter share one preparation, as
-  PERF-47's figure cache already does for gain
-  figures, and bound the memory kept. Channel histories, scratch, overlap,
-  smoothers, bypass and old tails stay private to each instance, and lookup,
-  allocation and the last release happen off the audio thread. Instances
-  share only within one process, so hosts that run each plug-in in its own
-  process gain nothing. Measure project-open time, peak memory and callback
-  p99 with four identical and four different filters, and compare exports
-  after replacing one of the four. jrp's core benchmark of 29 November 2026
-  gives the baseline: four stereo engines with the same 10 s filter at 48
-  kHz and 128-frame callbacks on an Apple M5 Max held 62.6 MiB of prepared
-  buffers, took 15.6 ms to prepare one after another and 5.4 ms at once, and
-  finished every callback within the 2,667 µs period of a 128-frame
-  callback, each output bit-identical to one instance's. Lower priority, and
-  only with a simple design, sketched for jrp first. **Done when** the
-  benchmark and jrp's Audacity test show the gain, output is bit-identical,
-  and the VST3 adapter and load-timing tests still pass.
+  prepares the filter afresh at every Play: a 120 s filter adds 0.40 s
+  from Play to first sound on jrp's Mac
+  ([PERF-22's measurements](docs/develop/load-timing.md#a-hosts-playback-start)).
+  First run `convolver_vst3_restore_benchmark` on jrp's Mac; if preparation
+  dominates there too, share immutable prepared filter data between
+  instances in one process (keyed by the coefficients and the settings that
+  shape them, with bounded memory, built on PERF-35's and PERF-47's
+  sharing) before spreading the transforms over cores (jrp, 27 November
+  2026). The design questions and jrp's baseline of 29 November 2026 are
+  in the [earlier text](docs/archive/todo/2026-12-12-open-item-history.md).
+  Lower priority, and only with a simple design, sketched for jrp first.
+  **Done when** the benchmark and jrp's Audacity test show the gain, output
+  is bit-identical, and the VST3 adapter and load-timing tests still
+  pass.
 - [ ] **PERF-16 — Loading stages timed inside the plug-in.** Split a load's
   hold into its stages outside the audio path, so a failed run names the
   stage, and report the time from choosing a filter until it is fully
   heard (preparation plus the crossfade) beside the host-thread limits.
 - [ ] **PERF-17 — Platform audio scheduling in the measurement host.**
   Audio workgroups on macOS and MMCSS on Windows, in the test host only.
-- [ ] **PERF-18 — Performance regressions measured apart from CI.**
-  Interleaved base and head runs on one machine, with every result kept.
-- [ ] **PERF-19 — Copies of whole configurations on the control side.**
-  Remove a copy only where a profiler shows it in preparation time or peak
-  memory.
-- [ ] **PERF-34 — Accumulate in cache-sized tiles.** `accumulate()`
-  (`portable/kernels.inc`) sweeps every bin of each partition: at a
-  16,384-frame block its sums spill a typical L1 data cache, and offline at
-  65,536 frames a 30 s filter streams about 22 MiB of accumulator traffic per
-  path per block. Tiles of 512 to 1,024 bins keep the sums in cache with
-  the same order of additions. The audit of 26 November 2026 found
-  register-blocking faster only below about 1,025 bins, so measure first.
-  After 1.0 (§4.2). **Done when** a measured gain, bit-identical output and
-  the kernel divergence tests. The resource audit of 29 November 2026
-  found that at the default Latency 0 every block larger than the first
-  size is spread (`portable/partitions.cpp`): since PERF-60, `advance()`
-  (`portable/engine.cpp`) calls `accumulate()` once for each run of
-  partitions due at a 64-frame boundary, usually a few. Tiling inside
-  `accumulate()` reaches those runs too, but each is short, so it helps
-  larger Latency settings and the command line's larger blocks most; measure the spread
-  blocks on their own. Measured on 8 December 2026 (PR #589) on the Linux
-  cloud VM (Intel Xeon at 2.1 GHz, 48 KiB L1 data cache per core, AVX2
-  kernels, `convolver_kernel_benchmark`): tiles of 256, 512, 1,024 and
-  2,048 bins, bit-identical, gave no consistent gain from 257 to 32,769
-  bins and were often slower (16,385 bins by 32 partitions: 351,000 ns
-  untiled against 346,000 to 394,000 tiled); not adopted. **Worth doing
-  when** a measurement on Apple silicon, whose L1 data cache is larger,
-  or another CPU shows a gain.
-- [ ] **PERF-68 — Smoother callbacks for a lone instance.** PERF-55
-  spread the costliest callbacks of instances playing together, but one
-  instance's costliest callback is still the one before each
-  largest-block boundary, where the last boundary of every spread block
-  size falls, each with an inverse transform
+- [ ] **PERF-34 — Accumulate in cache-sized tiles.** Tiles of 512 to 1,024
+  bins in `accumulate()` (`portable/kernels.inc`) would keep its sums in
+  the L1 data cache at large blocks, with the same order of additions.
+  Measured on 8 December 2026 (PR #589) on the Linux cloud VM (48 KiB L1
+  data cache, AVX2 kernels): tiles of 256 to 2,048 bins were bit-identical
+  but gave no consistent gain from 257 to 32,769 bins and were often
+  slower; not adopted. **Worth doing when** a measurement on Apple silicon,
+  whose L1 data cache is larger, or another CPU shows a gain. **Done
+  when** a measured gain, bit-identical output and the kernel divergence
+  tests.
+- [ ] **PERF-68 — Smoother callbacks for a lone instance.** One instance's
+  costliest callback is still the one before each largest-block boundary,
+  with its inverse transforms
   ([staggered instances](docs/develop/fft-measurements.md#staggered-instances)).
-  A prototype of 28 November 2026 that finished each block size's spread
-  work a different number of boundaries early lowered a lone 30 s
-  reverb's costliest callback position by 9% at 64 frames, and raised the
-  mean callback by 11% (PFFFT, a Linux cloud machine, 7 December 2026:
-  [measurements](docs/develop/fft-measurements.md#staggered-instances)), so
-  the design needs more work before it is worth jrp's decision. It changes the
-  order of additions to the output, so output changes by float rounding,
-  the command line's too: jrp decides whether that is acceptable, and the
-  PLUG-2 comparison of plug-in and command line still holds, since both
-  would change alike. Choosing the boundary of each forward transform and
-  multiply-add alone is bit-identical but cannot move the inverse
-  transforms that make most of the peak. Measure with PFFFT and
-  Accelerate. **Done when** a lone instance's p99 and costliest callback
-  position at 64-frame callbacks fall by a measured amount for the
-  supported workloads, with the oracle tests passing and jrp's choice on
+  A prototype that finished each block size's spread work a different
+  number of boundaries early lowered a lone 30 s reverb's costliest
+  callback by 9% at 64 frames but raised the mean callback by 11% (PFFFT,
+  a Linux cloud machine, 7 December 2026), so the design needs more work
+  before it is worth jrp's decision. It changes output by float rounding,
+  the command line's too, which jrp must accept. **Done when** a lone
+  instance's p99 and costliest callback position at 64-frame callbacks
+  fall by a measured amount for the supported workloads, measured with
+  PFFFT and Accelerate, with the oracle tests passing and jrp's choice on
   rounding recorded.
 
 ### Kernel rounding
@@ -621,13 +532,12 @@ and the owner's decision its row names, and keeps its
 - [ ] **EDGE-12 — Filters larger than the saved-state limit.** **Done
   when** a plug-in saves and restores a filter over 64 MiB through the
   storage jrp chooses, and refuses clearly when it is missing or changed.
-  A smaller encoding would also help every saved project and let larger
-  filters fit (resource audit of 29 November 2026): saved state holds each
-  impulse as 32-bit floats, so a 16- or 24-bit IR saves at twice or four
-  thirds of its file's sample data, and an XML property list such as an
-  `.aupreset` adds base64's third. Samples stored at the narrowest width
-  that holds them exactly, or losslessly compressed, restore bit for bit;
-  a state-format change, so jrp's decision. Effort M.
+  A smaller encoding would help every saved project too: saved state holds
+  each impulse as 32-bit floats (twice a 16-bit file's sample data, and
+  base64 adds a third in an `.aupreset`), while samples stored at the
+  narrowest width that holds them exactly, or losslessly compressed,
+  restore bit for bit; a state-format change, so jrp's decision.
+  Effort M.
 - [ ] **EDGE-13 — Report a filter's own delay, as an option.** **Done
   when** an opt-in delay, given or verified across paths, is added to the
   reported latency with the dry signal delayed to match, tested as the
@@ -647,67 +557,48 @@ and the owner's decision its row names, and keeps its
 
 ## Developer tooling
 
-- [ ] **CI-32 — Run the most extreme numerical cases less often.** Dormant:
-  moving `native.kernel_divergence`'s largest cases would shorten no job
-  today. **Worth doing when** one of them sets a job's run time. **Done
-  when** they run less often with their evidence kept and the everyday gates
-  unchanged.
-
-- [ ] **CI-59 — Check whether the full CI rules helped.** **Done when**
-  the macOS runner-minutes spent on cancelled full runs of pull requests in
-  the fortnight from 28 November 2026 are compared with those of 21 to
-  28 November (since CI-54, before which drafts ran the full matrix too), and
-  jrp has the result to keep, change or drop the
-  [rules](docs/develop/workflow.md#full-ci-runs). Count minutes, not red
-  or cancelled entries: a superseded draft costs little, a nearly finished
-  macOS matrix a lot. The [5 December queue and run time baseline](docs/archive/reviews/2026-12-05-ci-queue-and-run-times.md) records feedback time on five release PRs.
+- [ ] **CI-59 — Check whether the full CI rules helped.** Compare the
+  macOS runner-minutes spent on cancelled full runs of pull requests in
+  the fortnight to 12 December 2026 with those of 21 to 28 November (since
+  CI-54), counting minutes, not red or cancelled entries
+  ([5 December baseline](docs/archive/reviews/2026-12-05-ci-queue-and-run-times.md)).
+  **Done when** jrp has the result to keep, change or drop the
+  [rules](docs/develop/workflow.md#full-ci-runs).
 
 - [ ] **CI-85 — Check what the portable pull request scope saves.** Since
   CI-84 (6 December 2026) a ready pull request that changes only portable
-  code runs the Linux jobs and the Apple silicon VST3 job, and `main`'s
-  post-merge run tests the other platforms
-  ([portable code](docs/develop/ci.md#portable-code-on-a-ready-pull-request)).
-  The saving of about two thirds of a pull request's macOS runner-minutes
-  is an estimate. **Done when**, after a few weeks, the macOS
-  runner-minutes of such pull requests are compared with those of full
-  runs before CI-84, the platform failures first found on `main` after
-  such a merge are counted, and jrp has the result to keep, widen or drop
-  the scope.
+  code runs the Linux jobs and the Apple silicon VST3 job
+  ([portable code](docs/develop/ci.md#portable-code-on-a-ready-pull-request));
+  its saving of about two thirds of the macOS runner-minutes is an
+  estimate. **Done when**, after a few weeks, those pull requests' macOS
+  runner-minutes are compared with full runs before CI-84, the platform
+  failures first found on `main` after such merges are counted, and jrp
+  has the result to keep, widen or drop the scope.
 
 - [ ] **CI-82 — Spend fewer macOS runner-minutes.** The account's five
-  macOS runners, not Linux, set how long two full pull requests take: in
-  the [Linux split trial](docs/archive/reviews/2026-12-05-linux-split-trial.md)
-  of 5 December 2026 all five Macs were busy for most of the last macOS
-  job's wait, and the baseline pair spent 95:03 of macOS time, 57:26 (60%)
-  of it in the native macOS jobs and the Intel package builds. CTest took
-  about 86% of each native macOS job, so profile its numerical stress
-  tests first ([CI-32](#developer-tooling) is one way to act on them).
-  CI-86 measured the rest on 6 December 2026: the native macOS job's
-  Accelerate and FFTW builds (Debug with sanitizers) spend about 3 minutes
-  each in CTest, the serial load-timing tests take 1 to 2 minutes in each
-  macOS plug-in job, and the Intel candidate's Audio Unit and VST3
-  lifecycle tests 5 minutes of processor time (CI-86 itself made the macOS
-  PFFFT and Ooura builds Release without sanitizers, so measure from after
-  it). After 1.0. **Done when** a full run spends fewer macOS
-  runner-minutes, measured before and after with the same test cases, FFT
-  backends and sanitizers, and coverage is unchanged.
+  macOS runners set how long two full pull requests take
+  ([Linux split trial](docs/archive/reviews/2026-12-05-linux-split-trial.md),
+  5 December 2026): the native macOS jobs and the Intel package builds took
+  60% of a pair's macOS time, and CTest about 86% of each native macOS job,
+  so profile its numerical stress tests first, for example by running
+  `native.kernel_divergence`'s largest cases less often. CI-86's
+  measurements of 6 December 2026 are in the
+  [earlier text](docs/archive/todo/2026-12-12-open-item-history.md). After
+  1.0. **Done when** a full run spends fewer macOS runner-minutes,
+  measured before and after with the same test cases, FFT backends and
+  sanitizers, and coverage is unchanged.
 
 - [ ] **CI-91 — Stop a documentation-only merge rerunning `main`'s
   workflows.** `scripts/ci_scope.py` compares a push to `main` with the
-  newest run that passed in full, so a merge of documentation alone that
-  lands while the previous merge's run is still going counts that merge's
-  code as changed and runs every workflow again. Five of 25 merges did so
-  on 5 and 6 December 2026, for about 150 macOS runner-minutes
-  ([CI throughput](docs/archive/reviews/2026-12-06-ci-throughput.md)).
-  One way: when everything changed since the first parent is documentation
-  and that commit's run of the workflow is still going or passed in full,
-  carry it, so that its result stands for both commits and a failure there
-  still stops the next carry. That would show a commit on `main` as
-  passed before the run it relies on has finished, so the design needs
-  jrp's agreement first. **Done when** such a merge runs Lint alone, a
-  later failure of the run it carried is visible on the carrying commit,
-  a merge after a failed or cancelled run still runs in full, and
-  `tests/ci_scope_tests.py` covers them.
+  newest run that passed in full, so a documentation merge that lands
+  while the previous merge's run is still going runs every workflow again:
+  five of 25 merges on 5 and 6 December 2026, about 150 macOS
+  runner-minutes ([CI throughput](docs/archive/reviews/2026-12-06-ci-throughput.md)).
+  Carrying that run would show a commit on `main` as passed before the run
+  it relies on has finished, so the design needs jrp's agreement first.
+  **Done when** such a merge runs Lint alone, a later failure of the run it
+  carried shows on the carrying commit, a merge after a failed or cancelled
+  run still runs in full, and `tests/ci_scope_tests.py` covers them.
 
 - [ ] **CI-100 — Keep or drop the Linux Clang split.** Since 12 December
   2026 the native Linux Clang Debug job runs as two parts side by side
@@ -775,9 +666,9 @@ detail; change one only for an explicit need, with compatibility tests.
 ## Done
 
 The [archive of finished items](docs/archive/todo/README.md) holds earlier
-entries, including the [99 already listed in 0.22.0](docs/archive/todo/2026-11-29-done-items.md),
-the [166 finished from 29 November to 5 December 2026](docs/archive/todo/2026-12-05-done-items.md)
-and the [48 finished from 5 to 8 December 2026](docs/archive/todo/2026-12-08-done-items.md).
+entries, including the [166 finished from 29 November to 5 December 2026](docs/archive/todo/2026-12-05-done-items.md),
+the [48 finished from 5 to 8 December 2026](docs/archive/todo/2026-12-08-done-items.md)
+and the [22 finished from 8 to 11 December 2026](docs/archive/todo/2026-12-12-done-items.md).
 Each item keeps its ID and its links to the work.
 
 Items finished since then are listed here, newest first, one line each, until the next
@@ -785,78 +676,3 @@ move to the archive. Each line arrives in the **Done** section of its pull
 request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
-
-- [x] **DIAG-32 — Keep errors through to the window, log and CLI.**
-  11 December 2026, PR #608 ([diagnostics](docs/develop/plugin-diagnostics.md)).
-  The GarageBand check of the wording was AU-22's.
-- [x] **PLUG-92 — Remove the duplicated rules in the host layer.** 11
-  December 2026, PR #607 ([implementation map](docs/develop/architecture.md#components-and-source-of-truth)).
-- [x] **PLUG-93 — The windows' setting edits and labels written once.**
-  11 December 2026 ([architecture](docs/develop/architecture.md#the-shared-macos-window)).
-- [x] **ROBUST-16 — A silent render after reopening, once.** 11 December
-  2026: no cause found, and seven `reaper_check.py` runs since 1.2.7, five
-  of them under the same load, passed with both renders within
-  −135.52 dB, so jrp closed it
-  ([record](docs/archive/reviews/2026-12-11-mac-todo-session.md#robust-16-reaper-from-one-command-under-load)).
-- [x] **REL-43 — The installer named the wrong installed version.**
-  11 December 2026: opened again, the 1.2.7 installer's notice named the
-  installed versions, so the earlier 0.23.2 was a one-off; jrp closed it
-  ([record](docs/archive/reviews/2026-12-11-mac-todo-session.md#rel-43-the-installers-notice)).
-- [x] **COMPAT-1 — Files from released builds.** 11 December 2026: fifteen
-  previews', 1.0.0's and 1.2.7's files kept and checked, with the LV2 and
-  Audio Unit state of thirteen of them and a REAPER project saved with
-  0.22.87; later releases keep theirs by the
-  [publishing steps](docs/develop/releasing.md#publishing-a-preview)
-  ([files from released builds](tests/upgrade/README.md)).
-- [x] **CI-93 — Script helpers written once.** 11 December 2026, PRs #604
-  and #605: one home for the scripts' shared helpers
-  (`scripts/helpers.py`), and the REAPER and Ardour Lua in files that
-  Selene checks ([lint checks](CONTRIBUTING.md#lint-checks)).
-- [x] **DOC-83 — Check the commands in documentation-only changes.**
-  10 December 2026
-  ([verification](docs/develop/workflow.md#verification-for-each-kind-of-change)).
-- [x] **CI-95 — Give cloud sessions CI's newest Clang and CMake, and a
-  setup status file.** 11 December 2026
-  ([compilers](docs/develop/build.md#compilers-and-ci-machines)).
-- [x] **ROBUST-20 — Unloading the Windows library with an instance left
-  alive could hang.** 10 December 2026, PR #601
-  ([architecture](docs/develop/architecture.md#invariants-to-preserve)).
-- [x] **PLUG-91 — Name the folder of a generic filter file in the window.**
-  10 December 2026, PR #601 ([Convolver's window](docs/use/plugin-window.md#what-the-window-shows)).
-- [x] **CI-94 — Unpack pluginval where the runner has no `unzip`.**
-  10 December 2026, PR #600
-  ([the pluginval step](.github/actions/pluginval/action.yml)).
-- [x] **DOC-82 — Split the long user reference pages by task.**
-  10 December 2026 ([how the plug-ins behave](docs/use/plugins.md)).
-- [x] **EDGE-1 — Choose a filter list once for the host's rates and
-  channels.** 10 December 2026: parts 1 and 2 (#580, #581) shipped in 1.2.7,
-  and jrp's REAPER check of a list passed in its smoke test
-  ([record](docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md#host-results);
-  [configuration lists](docs/develop/plugin-contract.md#configuration-lists));
-  the window naming only `filter.cfg` became PLUG-91.
-- [x] **DOC-81 — Streamline the agent setup around how jrp works.**
-  9 December 2026 ([workflow](docs/develop/workflow.md#full-ci-runs)).
-- [x] **HOST-15 — The live-session helper in the repository.** 8 December
-  2026: as the guided release smoke test, `scripts/mac_smoke.sh`, with
-  `tests/mac_smoke_tests.py`
-  ([host testing](docs/develop/host-testing.md#smoke-test-for-a-release)).
-- [x] **PERF-8 — Split spectra straight from the FFT.** 8 December 2026,
-  #589: split forward and inverse entry points on `RealFft`, used by the
-  engine; bit-identical; 4.5% less time per frame with Accelerate on a
-  GitHub macOS runner, 2–7% with Ooura on Linux
-  ([FFT contract](docs/develop/fft-backends.md#selection-and-contract)).
-- [x] **PERF-7 — One input check on the plug-in audio path.** 8 December
-  2026, #589: one check of the host's samples, planar buffers through the
-  engine, steady-state shares computed once, silent outputs noted while
-  mixing; bit-identical, 7–10% less time per frame in the callback benchmark
-  ([processing data flow](docs/develop/architecture.md#processing-data-flow)).
-- [x] **PERF-50 — Free a replaced filter's engine soon after its crossfade.**
-  8 December 2026, #589: one shared thread frees retired filters within
-  about 25 ms of each crossfade's end, in every format, without making a
-  close wait ([architecture](docs/develop/architecture.md#invariants-to-preserve)).
-- [x] **ROBUST-19 — One never-throwing log path.** 8 December 2026, PR #591
-  ([plug-in diagnostics](docs/develop/plugin-diagnostics.md#status-and-log)).
-- [x] **PLUG-90 — One instance core for the plug-in formats.** 8 December
-  2026, PR #591 ([architecture](docs/develop/architecture.md#components-and-source-of-truth)).
-- [x] **DOC-80 — Audit and tighten the project documentation.**
-  8 December 2026 ([documentation guide](docs/develop/documentation.md)).
