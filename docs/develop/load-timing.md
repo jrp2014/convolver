@@ -178,7 +178,11 @@ Neither has a limit; both are reported. On a 4-core Linux cloud machine
 39.9 ms building the playback, 6.2 ms the checks and 17.4 ms decoding and
 logging, and it was heard in full 127.8 ms after the call began; the
 window's file, whose figures were already cached from that state (PERF-47),
-was prepared in 49.8 ms.
+was prepared in 49.8 ms. On CI's macOS runner (VST3 run 49020963578 at
+`9df1c8e`, 12 December 2026) the 1 s filter's first load from a file held
+the thread 84.3 ms, of which preparing it took 2.9 ms: the cost of a
+process's first file load (PERF-69's retried cases) is in reading the file
+or logging, before and after `HostFilter::load()`, not in it.
 
 Each test also writes every run's records as JSON (PERF-13), as
 `FORMAT-load-timing.json` in its work folder (`vst3-load-timing/` and the
@@ -221,7 +225,14 @@ remain part of HOST-17: a VST3 workflow run started by hand with
 `gh workflow run vst3.yml --ref BRANCH -f small_blocks=true`) runs
 `--small-blocks --warm` on the macOS runner after its tests, as evidence
 rather than a gate (a failure leaves the job green), and keeps the records
-with the job's load-timing artifact.
+with the job's load-timing artifact. Its first run (run 49020963578 at
+`9df1c8e`, 12 December 2026) qualified and passed 9 of the 10 cases,
+the 128-frame window file on its second run. The 64-frame window file failed
+twice on its reset, where one callback took 2.03 ms and then 1.02 ms of a
+1.33 ms period, and its third run could not be qualified. While the
+full-history 30 s filter played, 0 to 2 of each phase's 189 or 376
+callbacks were late, the worst by 0.70 ms at 64 frames and, once, 8.17 ms
+at 128 frames after the thread woke late.
 
 ## The audio thread's scheduling
 

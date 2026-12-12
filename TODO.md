@@ -210,8 +210,12 @@ Media Foundation items are parked by owner decision instead.
   deadlines, not average CPU, while a full-history 30 s filter plays at 64
   and 128 frames, on a machine the load-timing tests qualify (since
   PERF-69, CI's macOS runners do;
-  [the audio thread's scheduling](docs/develop/load-timing.md#the-audio-threads-scheduling)),
-  and a host's exported tail. **Done when** each is tested
+  [the audio thread's scheduling](docs/develop/load-timing.md#the-audio-threads-scheduling)):
+  the first manual macOS run (12 December 2026,
+  [load timing](docs/develop/load-timing.md)) qualified and found a reset at
+  64 frames taking a callback over half its period twice, and a few late
+  callbacks at full history, to be explained or fixed. Also a host's
+  exported tail. **Done when** each is tested
   automatically or recorded from a host as
   [every report](docs/develop/host-testing.md#every-report) asks, with an
   item for each defect found.
