@@ -358,11 +358,17 @@ cases.
   kept; a project saved with a `.cfg` and its WAVs plays the same output,
   bit for bit, after the folder is moved; and a mono file on each channel, a
   four-channel true-stereo file and a 2-in, 3-out matrix with gains and
-  delays give each output exactly its own paths. How late callbacks are at
+  delays give each output exactly its own paths. A boosting room-correction
+  filter (a 12 dB boost at 60 Hz on the left, 9 dB at 3 kHz on the right,
+  16,384 taps) played with the worst full-scale input, the signs of its
+  taps time-reversed, stays within full scale up to float rounding (1e-5)
+  at the Manual gain the window recommends, with Mix at half and in
+  Clip-safe, and clips 0.1 dB above that gain (`boosting_impulse`, which
+  prints each peak and a full-scale 60 Hz sine's). How late callbacks are at
   64 and 128 frames while a 30 s filter loads is for the load-timing tests'
   `--small-blocks` entries ([load timing](load-timing.md)); deadlines
-  while a full-history 30 s filter plays, a host's exported tail and a
-  boosting impulse against the recommended gain remain HOST-17's.
+  while a full-history 30 s filter plays and a host's exported tail remain
+  HOST-17's.
 - `native.limits`: every resource limit accepted at its value and rejected just
   beyond it, using the production constants: 1 MiB per text file, 16 nesting
   levels, 4096 list visits, 16 MiB of configuration text per resolution (shared

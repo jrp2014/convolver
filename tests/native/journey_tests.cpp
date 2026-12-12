@@ -93,13 +93,15 @@ std::string list_entry(const HostFilter& f, const HostLayout& host) {
 // Plays `inputs` (frame -> value for each host input) through `playback` in
 // callbacks of `block` frames for `frames` frames. `at`, when given, is
 // called before the callback starting at each of its frames, for a
-// replacement. Returns each output, the processor's latency removed.
+// replacement. `settings` are the window's Gain, Gain mode and Mix. Returns
+// each output, the processor's latency removed.
 using Callback = std::function<void(HostProcessor&)>;
 std::vector<std::vector<float>> play(const HostPlayback& playback, const HostLayout& host,
                                      const std::vector<Taps>& inputs, std::size_t frames,
                                      std::size_t block,
-                                     const std::map<std::size_t, Callback>& at = {}) {
-    HostProcessor p(playback, block);
+                                     const std::map<std::size_t, Callback>& at = {},
+                                     const HostSettings& settings = {}) {
+    HostProcessor p(playback, block, settings);
     const auto latency = p.latency_frames();
     const auto total = frames + latency;
     std::vector<std::vector<float>> in(host.inputs, std::vector<float>(block));
@@ -518,6 +520,137 @@ void estimated_long_reverb(const fs::path& dir) {
               << 10 * std::log10(after / safe_level) << " dB above Clip-safe\n";
 }
 
+// (5) A boosting filter, as room correction makes (HOST-17 (2)): a
+// low-frequency boost on the left and a presence boost on the right, read
+// from a file as a window reads it. Its theoretical peak is the sum of its
+// taps' sizes, reached only by full-scale input whose samples have the
+// taps' signs, time-reversed. That input played through the filter must
+// stay within full scale, up to float rounding, at the Manual gain the
+// window recommends, in Clip-safe, and with Mix at half; 0.1 dB above the
+// recommendation it must clip, so the advice is no lower than it needs to
+// be. A full-scale sine at the boost's centre, nearer what music makes,
+// is reported against full scale.
+std::vector<float> peaking(double hertz, double db, double q, std::size_t length) {
+    // A peaking biquad (Robert Bristow-Johnson's cookbook), run on an impulse.
+    const double pi = std::acos(-1.0), w = 2 * pi * hertz / rate, a = std::pow(10, db / 40);
+    const double alpha = std::sin(w) / (2 * q), a0 = 1 + alpha / a;
+    const double b0 = (1 + alpha * a) / a0, b1 = -2 * std::cos(w) / a0, b2 = (1 - alpha * a) / a0,
+                 a1 = b1, a2 = (1 - alpha / a) / a0;
+    std::vector<float> h(length);
+    double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (std::size_t t = 0; t < length; ++t) {
+        const double x = t == 0 ? 1 : 0, y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1, x1 = x, y2 = y1, y1 = y;
+        h[t] = static_cast<float>(y);
+    }
+    return h;
+}
+// The Manual gain in decibels in the window's "set Manual gain to −4.9 dB or
+// lower", or nothing.
+std::optional<double> recommended_db(const std::string& note) {
+    const std::string start = "set Manual gain to ";
+    const auto at = note.find(start);
+    if (at == std::string::npos)
+        return std::nullopt;
+    auto number = note.substr(at + start.size());
+    number = number.substr(0, number.find(" dB"));
+    if (number.starts_with("\u2212")) // −, the minus sign the window shows.
+        number = "-" + number.substr(3);
+    return std::stod(number);
+}
+void boosting_impulse(const fs::path& dir) {
+    constexpr std::size_t length = 16384;
+    const std::vector<std::vector<float>> h{peaking(60, 12, 1, length),
+                                            peaking(3000, 9, 2, length)};
+    std::vector<Taps> taps(2);
+    for (std::size_t c = 0; c < 2; ++c)
+        for (std::size_t t = 0; t < length; ++t)
+            if (h[c][t] != 0)
+                taps[c][t] = h[c][t];
+    wave(dir / "boost.wav", rate, taps, length);
+    const HostLayout host{rate, 2, 2};
+    Loaded l;
+    choose(l, dir / "boost.wav", host);
+    // The window's advice in Manual at 0 dB.
+    HostReportFacts facts;
+    facts.format = "Journey #1";
+    facts.host = host;
+    facts.max_frames = 64;
+    facts.running = true;
+    std::string note;
+    {
+        const auto report = host_report(l.filter, facts);
+        for (const auto& line : report.audio)
+            if (line.label == "Theoretical peak")
+                note = line.note;
+    }
+    const auto manual_db = recommended_db(note);
+    require(manual_db.has_value(), "the window recommends no Manual gain: " + note);
+    // The worst input for each output: the signs of its taps, time-reversed,
+    // ending at frame `at`, where the output peaks.
+    const std::size_t at = length - 1 + 64;
+    std::vector<Taps> worst(2);
+    double bound = 0;
+    for (std::size_t c = 0; c < 2; ++c) {
+        double sum = 0;
+        for (std::size_t k = 0; k < length; ++k) {
+            worst[c][at - k] = h[c][k] < 0 ? -1.f : 1.f;
+            sum += std::abs(double(h[c][k]));
+        }
+        bound = std::max(bound, sum);
+    }
+    require(std::abs(20 * std::log10(bound) + *manual_db) < .1 + 1e-9,
+            "the recommendation " + std::to_string(*manual_db) + " dB is not the bound's " +
+                std::to_string(-20 * std::log10(bound)) + " dB rounded down");
+    // The loudest sample of either output.
+    const auto loudest = [&](const HostSettings& settings) {
+        const auto out = play(*l.playback, host, worst, at + 64, 64, {}, settings);
+        double peak = 0;
+        for (const auto& c : out)
+            for (const float x : c)
+                peak = worst_of(peak, std::abs(double(x)));
+        return peak;
+    };
+    // Float rounding: the transforms' sums of 16384 taps.
+    constexpr double rounding = 1e-5;
+    HostSettings manual;
+    manual.gain_db = *manual_db;
+    const auto at_advice = loudest(manual);
+    require(at_advice <= 1 + rounding && at_advice > std::pow(10, -.1 / 20) - rounding,
+            "at the recommended Manual gain the worst input peaks at " + std::to_string(at_advice));
+    manual.mix = .5;
+    const auto half_mix = loudest(manual);
+    require(half_mix <= 1 + rounding && half_mix > .99,
+            "with Mix at half the worst input peaks at " + std::to_string(half_mix));
+    HostSettings over;
+    over.gain_db = *manual_db + .1;
+    const auto clipped = loudest(over);
+    require(clipped > 1, "0.1 dB above the recommendation the worst input peaks only at " +
+                             std::to_string(clipped));
+    HostSettings clip_safe;
+    clip_safe.gain_mode = GainMode::no_clipping;
+    const auto safe = loudest(clip_safe);
+    require(safe <= 1 + rounding && safe > 1 - rounding,
+            "in Clip-safe the worst input peaks at " + std::to_string(safe));
+    // A full-scale sine at the left boost's 60 Hz, for a second.
+    std::vector<Taps> sine(2);
+    const double pi = std::acos(-1.0);
+    for (std::size_t t = 0; t < std::size_t{rate}; ++t)
+        sine[0][t] = static_cast<float>(std::sin(2 * pi * 60 * double(t) / rate));
+    manual.mix = 1;
+    const auto out = play(*l.playback, host, sine, rate, 64, {}, manual);
+    double sine_peak = 0;
+    for (const float x : out[0])
+        sine_peak = worst_of(sine_peak, std::abs(double(x)));
+    require(sine_peak <= 1, "the 60 Hz sine clips at " + std::to_string(sine_peak));
+    std::cout << "boosting filter: bound " << 20 * std::log10(bound)
+              << " dB, window recommends Manual " << *manual_db << " dB; worst input peaks at "
+              << 20 * std::log10(at_advice) << " dB there, " << 20 * std::log10(half_mix)
+              << " dB with Mix at half, " << 20 * std::log10(clipped) << " dB 0.1 dB above, "
+              << 20 * std::log10(safe) << " dB in Clip-safe; a full-scale 60 Hz sine peaks at "
+              << 20 * std::log10(sine_peak) << " dB\n";
+}
+
 // (4) A moved IR library: a configuration and its impulse files chosen,
 // saved with the project, then moved; the reopened project plays the same
 // output, bit for bit, from the filter saved in it.
@@ -617,6 +750,7 @@ int main(int argc, char** argv) {
                 {"estimated_long_reverb", [&] { estimated_long_reverb(dir); }},
                 {"moved_library", [&] { moved_library(dir); }},
                 {"routing", [&] { routing(dir); }},
+                {"boosting_impulse", [&] { boosting_impulse(dir); }},
             },
             argc, argv);
     } catch (const std::exception& e) {

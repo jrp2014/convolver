@@ -111,7 +111,7 @@ goes first whenever one is found.
 | **VST3-5** | Progress for slow filter preparation | A workload that needs it; PERF-3's [measurements](docs/develop/fft-measurements.md#supported-workloads) showed none, though 60 s and large 96 kHz multichannel filters may |
 | **VST3-13**, **VST3-2**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, switching filters from the host, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
-| **HOST-17** | Deadlines while a full-history 30 s filter plays at 64 and 128 frames, a host's exported tail, and a boosting impulse against the gain the window recommends | A machine the load-timing tests qualify (since PERF-69, CI's macOS runners), or jrp's Mac session after the checks left |
+| **HOST-17** | Deadlines while a full-history 30 s filter plays at 64 and 128 frames, and a host's exported tail | A machine the load-timing tests qualify (since PERF-69, CI's macOS runners), or jrp's Mac session after the checks left |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
 | **PERF-29** | A quicker start for long filters in Audacity: the restore benchmark on jrp's Mac first, then shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76**, **PLUG-77** | The new window layout and the gap under Mix, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), screenshots of the gap under Mix, then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
@@ -204,12 +204,14 @@ Media Foundation items are parked by owner decision instead.
   checks the output of all five difficulties through the layer every format
   shares, and `--small-blocks` times callbacks at 64 and 128 frames while a
   30 s filter loads ([load timing](docs/develop/load-timing.md)); no defect
-  was found. **Remains:** (1) callback deadlines, not average CPU, while a
-  full-history 30 s filter plays at 64 and 128 frames, on a machine the
-  load-timing tests qualify (since PERF-69, CI's macOS runners do;
+  was found, and since 12 December 2026 (PR #636) `boosting_impulse` holds
+  a boosting filter's worst full-scale input within full scale at the
+  Manual gain the window recommends and in Clip-safe. **Remains:** callback
+  deadlines, not average CPU, while a full-history 30 s filter plays at 64
+  and 128 frames, on a machine the load-timing tests qualify (since
+  PERF-69, CI's macOS runners do;
   [the audio thread's scheduling](docs/develop/load-timing.md#the-audio-threads-scheduling)),
-  and a host's exported tail; (2) a boosting impulse's full-scale output
-  against the gain the window recommends. **Done when** each is tested
+  and a host's exported tail. **Done when** each is tested
   automatically or recorded from a host as
   [every report](docs/develop/host-testing.md#every-report) asks, with an
   item for each defect found.
