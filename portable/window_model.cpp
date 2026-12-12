@@ -696,8 +696,17 @@ bool FileWatch::stable(Observation now) {
         changed_ = std::move(now); // Changed: due once it has stayed so for one check.
         return false;
     }
-    if (std::all_of(changed_->files.begin(), changed_->files.end(),
-                    [](const auto& s) { return s.available; }))
+    // The previous list of files can include a link's old destination.
+    // Let the loader resolve the new dependencies even if the old file
+    // has gone. A missing file alone still leaves the filter playing.
+    bool complete = true;
+    for (std::size_t i = 0; i < changed_->files.size(); ++i) {
+        const auto& stamp = changed_->files[i];
+        if (stamp.available && !stamp.target.empty() && stamp.target != loaded_.files[i].target)
+            return true;
+        complete = complete && stamp.available;
+    }
+    if (complete)
         return true;
     acknowledge(); // Keep playing the loaded filter while a file is missing.
     return false;

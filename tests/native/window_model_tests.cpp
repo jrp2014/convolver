@@ -797,6 +797,13 @@ void watch_tests(const fs::path& dir) {
     fs::remove(link);
     fs::create_symlink(second, link);
     require(!check_now() && check_now(), "the link now leads to another file");
+    watch.follow(link.string(), {second.string(), link.string()});
+    wait_for_baseline();
+    fs::remove(link);
+    fs::create_symlink(first, link);
+    fs::remove(second);
+    require(!check_now() && check_now() && !check_now(),
+            "a missing old target blocked or repeated a link reload");
 #endif
     // PLUG-94: a Try an Example list, read-only in the bundle, is followed
     // as no file (no Reload, no watch note); a file of the same name
