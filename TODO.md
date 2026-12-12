@@ -403,10 +403,18 @@ relevant to a convolver unless the product changes.
 ## FFT libraries and performance
 
 - [ ] **PERF-71 — Reduce repeated work when loading a filter.** Check the taps
-  once before estimating gain. Measure the cost of expanding one IR over
-  several channels, matching equal taps and opening list entries. **Done
-  when** loading uses less time or memory on the measured cases with
-  identical figures, audio and file selection.
+  once before estimating gain and measure the cost of matching equal taps.
+  Two tasks from the [loading audit](https://github.com/jrp2014/convolver/pull/642)
+  remain.
+  - Reduce repeated sound-file opens during list import. Count opens and
+    measure load time. Preserve first-match selection, detect files replaced
+    during import and allow missing IRs in entries that can never be selected.
+  - Avoid copying a mono impulse for each channel during preparation.
+    Measure peak memory and preparation time on two and eight channels.
+    Check playback after releasing the source filter.
+
+  **Done when** each change measurably reduces load time or peak memory
+  with bit-identical audio, unchanged gain figures and the same file selection.
 
 - [ ] **PERF-2 — Inverse-transform sharing or nonuniform partitions.** The
   non-uniform engine shipped in 0.13.2. **Remains:** check 9's session and
