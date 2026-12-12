@@ -56,6 +56,7 @@
 // run's verdict from its records alone, so the rules are tested without
 // timing anything.
 #pragma once
+#include "audio_thread.hpp"
 #include "lifecycle.hpp"
 #include <chrono>
 #include <cstddef>
@@ -135,6 +136,17 @@ struct Options {
     // reports what would exceed them.
     bool enforce = optimised_build();
     int attempts = 3; // Runs of an entry, until one passes (when enforced).
+    // PERF-69: how the audio thread waits for each callback: on macOS as a
+    // host's audio thread does, with the time-constraint policy
+    // (--standard-thread for the thread as it was before).
+    audio_thread::Scheduling scheduling = audio_thread::host_like();
+    // PERF-69: seconds of the bare scheduler probe for each way of waiting,
+    // before the entries run; 0 leaves it out.
+    double probe_seconds = 2;
+    // PERF-69: on GitHub Actions, an annotation when an entry could not be
+    // qualified and a table in the job's summary (not for the harness's own
+    // tests, whose made-up runs would read as the job's).
+    bool github = true;
 };
 
 // Sets long_filters, warm and small_blocks from "--long", "--warm" and
@@ -252,6 +264,10 @@ struct Result {
     // Entries (one workload, one entry point) by their verdict().
     std::size_t passed = 0, failed = 0, not_qualified = 0, reported_only = 0;
     std::size_t passed_after_failure = 0; // Of `passed`: an earlier run did not pass.
+    // PERF-69: the bare scheduler probe on this machine just before, and how
+    // the renderer's audio thread waited.
+    std::vector<audio_thread::Probe> probes;
+    std::string scheduling;
 };
 // An entry's verdict from its runs (jrp, review of cc2ebde: one complete
 // qualifying run): failed if a run had an error; passed if one run passed;
@@ -281,6 +297,10 @@ void write_records(std::ostream&, const std::string& format, const Result&,
 
 // CTest's SKIP_RETURN_CODE for the timing tests: nothing failed, but not
 // every entry qualified, so the test is reported as skipped, not passed.
+// PERF-69: why a run is no evidence of timing, or empty: when an entry
+// could not be qualified in a build that enforces the limits and none failed.
+std::string qualification_warning(const Result&, const Options&);
+
 constexpr int not_qualified_exit = 77;
 // 1 if there were errors or an entry failed; not_qualified_exit if an entry
 // did not qualify, or none passed (every one reported only, or none ran);

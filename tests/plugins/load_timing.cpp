@@ -4,11 +4,13 @@
 #include "convolver/engine.hpp"
 #include "convolver/host.hpp"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <fstream>
 #include <iostream>
@@ -155,58 +157,6 @@ double thread_cpu() {
 #endif
 }
 
-// PERF-62: sleeps until about `t`. Windows' default timer wakes a sleeping
-// thread only at its tick, about 15.6 ms, so std::this_thread::sleep_until
-// woke the audio thread as much as 12-15 ms after a callback was due, and every Windows
-// entry was not qualified. A high-resolution waitable timer (Windows 10 1803
-// and later) wakes within about a millisecond without changing the timer
-// resolution of the whole system, as timeBeginPeriod would; where one cannot
-// be made, set or waited for, this falls back to sleep_until.
-class Sleeper final {
-  public:
-    Sleeper() {
-#if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
-        timer_ = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
-                                        TIMER_ALL_ACCESS);
-#endif
-    }
-    ~Sleeper() {
-#if defined(_WIN32)
-        if (timer_)
-            CloseHandle(timer_);
-#endif
-    }
-    Sleeper(const Sleeper&) = delete;
-    Sleeper& operator=(const Sleeper&) = delete;
-    void until(Clock::time_point t) const {
-#if defined(_WIN32)
-        if (timer_) {
-            const auto left = t - Clock::now();
-            if (left <= Clock::duration::zero())
-                return;
-            // A negative due time is relative, in units of 100 ns.
-            LARGE_INTEGER due;
-            due.QuadPart = -std::chrono::duration_cast<
-                                std::chrono::duration<long long, std::ratio<1, 10000000>>>(left)
-                                .count();
-            if (due.QuadPart == 0)
-                return;
-            // A timer that cannot be set or waited for falls back to
-            // sleep_until, rather than leave the caller to spin.
-            if (SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE) &&
-                WaitForSingleObject(timer_, INFINITE) == WAIT_OBJECT_0)
-                return;
-        }
-#endif
-        std::this_thread::sleep_until(t);
-    }
-
-  private:
-#if defined(_WIN32)
-    HANDLE timer_ = nullptr;
-#endif
-};
-
 // Calls the driver's process() every `block` frames of real time, as a
 // host's audio device does, and records each callback (CallbackRecord). A
 // callback is late when it finishes after the next one was due; the
@@ -221,11 +171,11 @@ class Renderer final : public Audio {
         std::string error;
     };
 
-    Renderer(lifecycle::Driver& driver, const Workload& w)
+    Renderer(lifecycle::Driver& driver, const Workload& w, audio_thread::Scheduling scheduling)
         : driver_(driver), period_(static_cast<double>(w.block) / w.host.sample_rate),
           in_(w.host.inputs, std::vector<float>(w.block)),
-          out_(w.host.outputs, std::vector<float>(w.block)), block_(w.block),
-          records_(max_records) {
+          out_(w.host.outputs, std::vector<float>(w.block)), block_(w.block), records_(max_records),
+          scheduling_(scheduling) {
         for (std::size_t c = 0; c < in_.size(); ++c)
             in_[c] = quiet_noise(c, block_); // As a host plays.
         for (auto& v : in_)
@@ -234,6 +184,8 @@ class Renderer final : public Audio {
             outs_.push_back(v.data());
         start_ = Clock::now();
         thread_ = std::thread([this] { loop(); });
+        std::unique_lock lock(mutex_);
+        changed_.wait(lock, [&] { return started_; });
     }
     ~Renderer() override {
         stop_ = true;
@@ -276,6 +228,11 @@ class Renderer final : public Audio {
         std::unique_lock lock(mutex_);
         fill_ = n;
         changed_.wait(lock, [&] { return fill_ == 0; });
+    }
+    // How the audio thread waits for each callback (PERF-69), in words.
+    std::string scheduling() {
+        std::lock_guard lock(mutex_);
+        return scheduling_text_;
     }
 
   private:
@@ -325,19 +282,30 @@ class Renderer final : public Audio {
     }
 
     void loop() {
-        const Sleeper sleeper;
+        // PERF-69: set up on this thread, as a host's audio thread is.
+        audio_thread::Pacer pacer(scheduling_, period_);
+        {
+            std::lock_guard lock(mutex_);
+            scheduling_text_ = pacer.description();
+            started_ = true;
+        }
+        changed_.notify_all();
         auto due = Clock::now();
+        bool unpaced = false;
         while (!stop_) {
             if (fill_one()) {
+                if (!unpaced) {
+                    unpaced = true;
+                    pacer.unpaced(true);
+                }
                 due = Clock::now(); // The host's pace starts again after the fill.
                 continue;
             }
-            // Sleeps until just before the callback is due and waits out the
-            // rest: even a precise timer can wake a millisecond or so late,
-            // which would show as late callbacks the plug-in did not cause.
-            sleeper.until(due - std::chrono::milliseconds(2));
-            while (Clock::now() < due)
-                std::this_thread::yield();
+            if (unpaced) {
+                unpaced = false;
+                pacer.unpaced(false);
+            }
+            pacer.until(due);
             const std::function<void()>* task = nullptr;
             {
                 std::lock_guard lock(mutex_);
@@ -400,6 +368,9 @@ class Renderer final : public Audio {
     std::condition_variable changed_;
     const std::function<void()>* task_ = nullptr;
     std::size_t done_ = 0, task_callback_ = 0, fill_ = 0;
+    audio_thread::Scheduling scheduling_;
+    std::string scheduling_text_;
+    bool started_ = false;
     std::atomic<bool> stop_{false};
     std::thread thread_;
 };
@@ -483,6 +454,8 @@ void read_flags(Options& o, int argc, char** argv, int first) {
         o.long_filters = o.long_filters || flag == "--long";
         o.warm = o.warm || flag == "--warm";
         o.small_blocks = o.small_blocks || flag == "--small-blocks";
+        if (flag == "--standard-thread")
+            o.scheduling = audio_thread::Scheduling::standard;
     }
 }
 
@@ -709,6 +682,64 @@ const char* overall(const Result& r) {
            : r.passed == 0      ? "REPORTED ONLY"
                                 : "PASSED";
 }
+
+// PERF-69: the qualification summary. A run that could judge no entry is
+// no evidence of timing, though CTest shows it only as skipped and the CI
+// job stays green, so it says so plainly; on GitHub Actions it also adds a
+// warning to the run's page and a table to the job's summary.
+void qualification(const std::string& format, const Result& r, const Options& o,
+                   const std::array<std::vector<std::string>, 4>& entries) {
+    static constexpr std::array<const char*, 4> names{"passed", "failed", "not qualified",
+                                                      "reported only"};
+    const auto warning = qualification_warning(r, o);
+    std::cout << format << " timing qualification (PERF-69): " << r.passed << " passed, "
+              << r.failed << " failed, " << r.not_qualified << " not qualified, " << r.reported_only
+              << " reported only\n";
+    for (std::size_t k = 0; k < names.size(); ++k)
+        if (!entries[k].empty())
+            std::cout << "  " << names[k] << ": " << join(entries[k]) << '\n';
+    if (!o.enforce)
+        std::cout << "  not judged: the limits are enforced only in an optimised build without "
+                     "sanitizers, so no entry can qualify in this one\n";
+    if (!warning.empty())
+        std::cout << "  WARNING: " << warning
+                  << ". The tables above say why each run could not be judged; the bare "
+                     "scheduler lines say whether the machine alone woke the audio thread late\n";
+    const char* actions = std::getenv("GITHUB_ACTIONS");
+    if (!o.github || !actions || std::string(actions) != "true")
+        return;
+    // A workflow command in the output becomes an annotation on the run's
+    // page wherever a step prints it: the workflows' "Load timings" step
+    // prints these lines from CTest's log.
+    if (!warning.empty())
+        std::cout << "::warning title=" << format << " timing not qualified::" << format << ": "
+                  << warning << " (see the Load timings step)\n";
+    // A build that does not enforce the limits has no verdict to show.
+    const char* summary = std::getenv("GITHUB_STEP_SUMMARY");
+    if (!o.enforce || !summary || !*summary)
+        return;
+    std::ofstream out(summary, std::ios::app);
+    out << "### " << format << " load timing: " << overall(r) << "\n\n";
+    if (!warning.empty())
+        out << "**Warning:** " << warning << ".\n\n";
+    out << "| Verdict | Entries |\n| --- | --- |\n";
+    for (std::size_t k = 0; k < names.size(); ++k)
+        out << "| " << names[k] << " (" << entries[k].size() << ") | "
+            << (entries[k].empty() ? "none" : join(entries[k])) << " |\n";
+    if (!r.probes.empty()) {
+        out << "\nBare scheduler, no plug-in: how long after due the thread woke, in ms\n\n"
+               "| Waiting | Callbacks | Late | Median | 99% | Worst |\n"
+               "| --- | ---: | ---: | ---: | ---: | ---: |\n";
+        for (const auto& p : r.probes) {
+            char line[160];
+            std::snprintf(line, sizeof line, "| %s | %zu | %zu | %.3f | %.3f | %.3f |\n",
+                          audio_thread::name(p.wanted), p.callbacks, p.late, p.median * 1000,
+                          p.p99 * 1000, p.worst * 1000);
+            out << line;
+        }
+    }
+    out << "\nAudio thread: " << r.scheduling << "\n\n";
+}
 } // namespace
 
 void write_records(std::ostream& out, const std::string& format, const Result& result,
@@ -728,7 +759,24 @@ void write_records(std::ostream& out, const std::string& format, const Result& r
         << ",\n  \"system\": " << quoted(operating_system())
         << ",\n  \"processors\": " << std::thread::hardware_concurrency()
         << ",\n  \"written\": " << quoted(now_utc())
-        << ",\n  \"result\": " << quoted(overall(result)) << ",\n  \"runs\": [";
+        << ",\n  \"result\": " << quoted(overall(result))
+        << ",\n  \"entries\": {\"passed\": " << result.passed << ", \"failed\": " << result.failed
+        << ", \"not_qualified\": " << result.not_qualified
+        << ", \"reported_only\": " << result.reported_only << "}"
+        << ",\n  \"audio_thread\": " << quoted(result.scheduling) << ",\n  \"scheduler_probe\": [";
+    // PERF-69: the bare scheduler probe, with every wake in seconds after due.
+    for (std::size_t i = 0; i < result.probes.size(); ++i) {
+        const auto& p = result.probes[i];
+        out << (i ? "," : "") << "\n    {\"waiting\": " << quoted(audio_thread::name(p.wanted))
+            << ", \"thread\": " << quoted(p.description) << ", \"callbacks\": " << p.callbacks
+            << ", \"late\": " << p.late << ", \"median\": " << number(p.median)
+            << ", \"p99\": " << number(p.p99) << ", \"worst\": " << number(p.worst)
+            << ",\n     \"wakes\": [";
+        for (std::size_t k = 0; k < p.wakes.size(); ++k)
+            out << (k ? ", " : "") << number(p.wakes[k]);
+        out << "]}";
+    }
+    out << (result.probes.empty() ? "]" : "\n  ]") << ",\n  \"runs\": [";
     for (std::size_t i = 0; i < result.runs.size(); ++i) {
         const auto& r = result.runs[i];
         const auto& rec = result.records.at(i);
@@ -797,6 +845,34 @@ Result run(lifecycle::Driver& driver, const std::vector<Entry>& entries,
                  "next was due; sched.: of those, late only because the thread woke late; worst: "
                  "ms past the next deadline at worst; wake: the latest start, "
                  "ms after due; call: ms of the longest call into the plug-in\n";
+    if (!list.empty()) {
+        const Seconds first_period = period(list.front());
+        if (o.probe_seconds > 0) {
+            // PERF-69: the same waiting with no plug-in and nothing loading,
+            // on this machine just before the runs: late wakes here are the
+            // machine's, whatever the plug-in does.
+            std::printf("bare scheduler, no plug-in (PERF-69): empty callbacks every %.2f ms for "
+                        "%.1f s in each way of waiting; late: woke after the next was due\n",
+                        first_period.count() * 1000, o.probe_seconds);
+            std::cout << std::flush;
+            for (const auto s : audio_thread::available())
+                result.probes.push_back(
+                    audio_thread::probe(s, first_period, Seconds(o.probe_seconds)));
+            std::cout << audio_thread::probe_table(result.probes);
+            for (const auto& p : result.probes)
+                if (p.wanted == o.scheduling && p.late)
+                    std::cout << "note: with no plug-in at all, the thread waiting as the runs "
+                                 "below do was late for "
+                              << p.late << " of " << p.callbacks
+                              << " callbacks, so this machine is unlikely to qualify any entry\n";
+        }
+        // How the renderer's thread will wait, found on a thread of its own.
+        std::thread([&] {
+            const audio_thread::Pacer pacer(o.scheduling, first_period);
+            result.scheduling = pacer.description();
+        }).join();
+        std::cout << "audio thread: " << result.scheduling << '\n';
+    }
     char header[256];
     std::snprintf(header, sizeof header, "%-5s %-5s %-14s %-12s %8s %9s %5s %6s %8s %8s %8s\n", "",
                   "filt.", "entry", "phase", "held ms", "callbacks", "late", "sched.", "worst",
@@ -837,7 +913,9 @@ Result run(lifecycle::Driver& driver, const std::vector<Entry>& entries,
                 if (!driver.start())
                     throw std::runtime_error(format + ": the instance did not start");
                 {
-                    Renderer audio(driver, w);
+                    Renderer audio(driver, w, o.scheduling);
+                    if (const auto text = audio.scheduling(); text != result.scheduling)
+                        std::cout << "      audio thread for this run: " << text << '\n';
                     const auto settle = Seconds(0.3); // Beyond any crossfade.
                     // Half a second with nothing loading before the phases and
                     // another after them: one short baseline on Windows CI was
@@ -932,6 +1010,8 @@ Result run(lifecycle::Driver& driver, const std::vector<Entry>& entries,
     }
     // One line for each entry and filter, with every run that did not pass.
     std::cout << format << " load timing summary\n";
+    // PERF-69: the entries by verdict, for the qualification summary.
+    std::vector<std::string> passed, failed, not_qualified, reported_only;
     for (std::size_t i = 0; i < result.runs.size();) {
         auto j = i;
         while (j < result.runs.size() && result.runs[j].workload == result.runs[i].workload &&
@@ -958,24 +1038,30 @@ Result run(lifecycle::Driver& driver, const std::vector<Entry>& entries,
                 result.runs[k].verdict != Verdict::reported_only)
                 std::cout << "        run " << result.runs[k].attempt << " "
                           << describe(result.runs[k].verdict) << ": " << result.runs[k].why << '\n';
+        const auto entry = result.runs[i].workload + " " + result.runs[i].entry;
         switch (v) {
         case Verdict::passed:
             ++result.passed;
             if (j - i > 1)
                 ++result.passed_after_failure; // Runs stop at the first pass.
+            passed.push_back(entry);
             break;
         case Verdict::failed:
             ++result.failed;
+            failed.push_back(entry);
             break;
         case Verdict::not_qualified:
             ++result.not_qualified;
+            not_qualified.push_back(entry);
             break;
         case Verdict::reported_only:
             ++result.reported_only;
+            reported_only.push_back(entry);
             break;
         }
         i = j;
     }
+    qualification(format, result, o, {passed, failed, not_qualified, reported_only});
     // PERF-13: every record, with the build and machine it came from.
     const auto records = o.work_directory / (format + "-load-timing.json");
     {
@@ -1043,6 +1129,20 @@ int met_on(std::vector<Run>::const_iterator first, std::vector<Run>::const_itera
     const auto k =
         std::find_if(first, last, [&](const Run& r) { return r.*limit == Verdict::passed; });
     return k == last ? 0 : k->attempt;
+}
+
+std::string qualification_warning(const Result& r, const Options& o) {
+    const auto judged = r.passed + r.failed + r.not_qualified;
+    // A failure fails the test, which is conspicuous already.
+    if (!o.enforce || r.failed || r.not_qualified == 0)
+        return "";
+    if (r.passed == 0)
+        return "no entry qualified (" + std::to_string(r.not_qualified) +
+               " not qualified), so this run is no evidence that loading keeps audio on time on "
+               "this machine";
+    return std::to_string(r.not_qualified) + " of " + std::to_string(judged) +
+           " judged entries not qualified, so this run is no evidence of their timing on this "
+           "machine";
 }
 
 int exit_code(const Result& r) {
