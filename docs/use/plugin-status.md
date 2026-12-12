@@ -155,8 +155,9 @@ the host program and its process number. Loads and refusals are numbered
 (`Request 3:`), so you can follow a sequence of presets. In VST3 and the
 Audio Unit the line for an accepted filter ends with how long Convolver took
 to prepare it, and on what: `Preparing it took 41.3 ms (checks 0.3 ms, gain
-figures 15.0 ms, building the playback 25.7 ms).` Reading the file comes
-before that and is not counted. A failure keeps to
+figures 15.0 ms, building the playback 26.0 ms).` So does the LV2 line for a
+saved filter a session keeps although it cannot play it. Reading the file
+comes before that and is not counted. A failure keeps to
 one line: what plays instead, the problem, then its `Cause:`, `Fix:` and
 `Note:`, as the window shows them, for example:
 

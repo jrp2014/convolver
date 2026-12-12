@@ -688,10 +688,6 @@ struct HostActivation {
     bool true_stereo = false;
 };
 
-// Control side of the shared adapter contract, for every plug-in format
-// (docs/develop/plugin-contract.md): which
-// filter a load replaces, which filter is saved, and what plays. It does no
-// audio work; adapters call it under their control lock.
 // PERF-16: how long HostFilter::load() spent in each stage on the thread
 // that called it, never on the audio path, so a slow load can be traced to
 // its stage. Seconds, from the steady clock. Reading or decoding the filter
@@ -713,6 +709,10 @@ struct HostLoadTimes {
     }
 };
 
+// Control side of the shared adapter contract, for every plug-in format
+// (docs/develop/plugin-contract.md): which
+// filter a load replaces, which filter is saved, and what plays. It does no
+// audio work; adapters call it under their control lock.
 class HostFilter {
   public:
     // `max_channels` is the format's channel bound, a check on the state itself.

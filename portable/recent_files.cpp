@@ -147,6 +147,10 @@ std::vector<std::string> read_recent() {
         return files;
     // PLUG-29: no list yet where it now belongs; take 1.2's once, saving it
     // there. If that save fails, the earlier file is still read next time.
+    // Two windows moving it at once save the same list, and a 1.2 plug-in
+    // still running in another host writes beside the log after the move;
+    // either way at most that host's newest entries are left out, which the
+    // next load in a 1.3 window adds back.
     const auto earlier = earlier_recent_files_path();
     if (earlier.empty())
         return files;

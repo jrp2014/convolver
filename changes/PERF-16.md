@@ -6,8 +6,9 @@
 - Plug-ins (PERF-16): in VST3 and the Audio Unit, the Convolver log's line
   for an accepted filter ends with how long preparing it took and on what,
   for example `Preparing it took 41.3 ms (checks 0.3 ms, gain figures
-  15.0 ms, building the playback 25.7 ms).`, so a slow load can be traced
-  to its stage. Repeated failures that differ only in that time are still
+  15.0 ms, building the playback 26.0 ms).`, so a slow load can be traced
+  to its stage; so does LV2's line for a saved filter the session keeps but
+  cannot play. Repeated failures that differ only in that time are still
   logged once. See [the Convolver log](../docs/use/plugin-status.md#the-convolver-log).
 
 ## For contributors

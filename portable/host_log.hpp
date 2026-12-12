@@ -88,7 +88,7 @@ std::string accepted_line(const HostFilter&, const std::optional<HostLayout>& kn
                           const HostLayout& current, HostRequestKind, HostLoadCheck,
                           bool settings_applied, const HostSettings& settings, bool bypassed);
 // PERF-16: " Preparing it took 41.3 ms (checks 0.3 ms, gain figures 15.0 ms,
-// building the playback 25.1 ms)." from HostFilter::load_times(), for the
+// building the playback 26.0 ms)." from HostFilter::load_times(), for the
 // line after an accepted load (accepted_line() ends with it); empty before
 // any load. Reading the file or state before the load is not in it.
 std::string load_time_sentence(const HostFilter&);

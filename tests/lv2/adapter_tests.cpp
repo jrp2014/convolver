@@ -454,6 +454,19 @@ void status_and_log(host::World& world, const Fixture& f) {
     check(p->log.contains(LV2_LOG__Error, "never resamples") &&
               p->log.contains(LV2_LOG__Error, "saves it with the session"),
           label + "kept wrong rate: explained in log:log");
+    {
+        // PERF-16: the line ends with how long preparing the filter took,
+        // after what the session does with it.
+        const std::lock_guard lock(p->log.mutex);
+        bool last = false;
+        for (const auto& m : p->log.messages) {
+            const auto kept = m.text.find("saves it with the session");
+            const auto timed = m.text.find(" Preparing it took ");
+            last = last || (kept != std::string::npos && timed != std::string::npos &&
+                            kept < timed && m.text.find(").") != std::string::npos);
+        }
+        check(last, label + "kept wrong rate: its preparation time ends the line");
+    }
     check(same(decode_host_state(p->save().bytes).configuration, wrong_rate(a)),
           label + "kept wrong rate: saved as the filter");
     check(silent(render(*p, f.input, 2000, 300)), label + "kept wrong rate plays silence");
