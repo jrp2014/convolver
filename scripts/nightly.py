@@ -12,9 +12,11 @@ workflow, opens an issue when the expected run did not start or finish.
 Subcommands, each run by a workflow with the run's token:
 
 - decide: whether tonight's run tests main (the nightly workflow's first
-  step). It does when anything but documentation changed on main since the
-  last night that passed in full, when there is no such night, or when an
-  incident is open, so that a fix closes it.
+  step). A scheduled night tests nothing when main has had no commit since
+  the previous overnight run (jrp, 12 December 2026). Otherwise it tests
+  main when anything but documentation changed since the last night that
+  passed in full, when there is no such night, or when an incident is open,
+  so that a fix closes it.
 - run: starts every workflow in ci_scope.WORKFLOWS by hand on main, waits
   for them, and reports: an incident on any failure, or closing the open
   ones on a full pass. It exits 1 when a workflow failed, so the nightly run
@@ -24,6 +26,8 @@ Subcommands, each run by a workflow with the run's token:
   missing or older than MISSING_HOURS, when one has run for longer than
   STUCK_HOURS, or when one failed without opening or adding to an incident
   and no newer night has passed in full; it fails only when it opens one.
+  Its scheduled run checks nothing when main has had no commit since the
+  previous scheduled check and the newest night had no new commit to test.
 
 A night is a full pass only when every workflow passed on one commit: when
 main moves while they start, those that test the older commit are started
@@ -48,6 +52,7 @@ import ci_scope
 from helpers import github, step_outputs
 
 NIGHTLY = 'nightly.yml'
+WATCHDOG = 'nightly-watchdog.yml'
 # The nightly workflow's step that runs every workflow. A night is a full
 # pass only when that step passed and recorded, as a notice titled
 # FULL_RUN_NOTICE, the one commit every workflow tested; later nights compare
@@ -102,6 +107,13 @@ def nightly_runs(api, repository):
     return api(f'/repos/{repository}/actions/workflows/{NIGHTLY}/runs?{query}')['workflow_runs']
 
 
+def unchanged_since(runs, head, this_run):
+    """The newest of runs other than this_run (its id), when it started with
+    main already at head: no commit has come since. None otherwise."""
+    earlier = next((run for run in runs if str(run.get('id')) != str(this_run)), None)
+    return earlier if earlier and earlier.get('head_sha') == head else None
+
+
 def full_pass_commit(api, repository, run):
     """The commit a nightly run passed in full on: the FULL_RUN_NOTICE notice of
     the job whose testing step passed, or None. A night whose workflows
@@ -140,10 +152,20 @@ def incidents(api, repository, kind=None):
     return found
 
 
-def decide(api, repository, head):
+def decide(api, repository, head, *, scheduled=False, this_run=None):
     """Whether tonight tests main at head: (run, why, the commit of the last
-    full pass or None)."""
-    last = last_full_pass(api, repository, nightly_runs(api, repository))
+    full pass or None). A scheduled night (scheduled) tests nothing when the
+    previous overnight run, other than this_run, started at head too."""
+    runs = nightly_runs(api, repository)
+    if scheduled:
+        earlier = unchanged_since(runs, head, this_run)
+        if earlier:
+            return (
+                False,
+                f'main has had no commit since the previous overnight run, {earlier["html_url"]}, at {head[:12]}',
+                None,
+            )
+    last = last_full_pass(api, repository, runs)
     if incidents(api, repository):
         return True, 'an overnight CI incident is open; a full pass closes it', last and last[1]
     if last is None:
@@ -381,6 +403,23 @@ def reported(api, repository, run, runs):
     return last_full_pass(api, repository, newer) is not None
 
 
+def watchdog_unchanged(api, repository, head, this_run):
+    """The previous scheduled watchdog run, other than this_run, when main
+    has had no commit since it and the newest overnight run had none to
+    test either (it started at the same commit as the run before it);
+    None otherwise. A night that tested a commit made after the previous
+    check but before that night is still checked."""
+    query = urllib.parse.urlencode({'event': 'schedule', 'per_page': 5})
+    runs = api(f'/repos/{repository}/actions/workflows/{WATCHDOG}/runs?{query}')['workflow_runs']
+    earlier = unchanged_since(runs, head, this_run)
+    if earlier is None:
+        return None
+    nights = nightly_runs(api, repository)
+    if len(nights) < 2 or nights[0].get('head_sha') != nights[1].get('head_sha'):
+        return None
+    return earlier
+
+
 def watch(api, repository, owner, now=None):
     """The watchdog's finding, or None when the nightly is in order; opens
     an incident for it unless one of that kind is open. Returns (finding or
@@ -424,6 +463,12 @@ def main(argv=None):
     parser.add_argument('--since', default='', help='for run: the last full pass, from decide')
     parser.add_argument('--owner', default=os.environ.get('NIGHTLY_OWNER', ''), help='who incidents are assigned to')
     parser.add_argument('--github-output', help='for decide: append run=, why= and since= here')
+    parser.add_argument(
+        '--event',
+        default=os.environ.get('GITHUB_EVENT_NAME', ''),
+        help='what started the run: a schedule skips when main has had no commit since the previous run',
+    )
+    parser.add_argument('--run-id', default=os.environ.get('GITHUB_RUN_ID', ''), help='this run, left out of that')
     args = parser.parse_args(argv)
     if not args.repository:
         parser.error('no repository: give --repository or set GITHUB_REPOSITORY')
@@ -431,7 +476,8 @@ def main(argv=None):
         parser.error('no owner: give --owner or set NIGHTLY_OWNER')
     try:
         if args.command == 'decide':
-            run, why, since = decide(github, args.repository, args.head)
+            scheduled = args.event == 'schedule'
+            run, why, since = decide(github, args.repository, args.head, scheduled=scheduled, this_run=args.run_id)
             print(f'Overnight CI {"runs" if run else "is skipped"}: {why}.')
             if args.github_output:
                 step_outputs(args.github_output, {'run': str(run).lower(), 'why': why, 'since': since or ''})
@@ -441,6 +487,14 @@ def main(argv=None):
             run_id = os.environ.get('GITHUB_RUN_ID')
             url = f'{server}/{args.repository}/actions/runs/{run_id}' if run_id else ''
             return run_nightly(github, args.repository, args.head, args.since, args.owner, nightly_url=url)
+        if args.event == 'schedule':
+            earlier = watchdog_unchanged(github, args.repository, args.head, args.run_id)
+            if earlier:
+                print(
+                    f'Watchdog skipped: main has had no commit since the previous scheduled check, '
+                    f'{earlier["html_url"]}, at {args.head[:12]}.'
+                )
+                return 0
         return 1 if watch(github, args.repository, args.owner)[1] else 0
     except (OSError, urllib.error.URLError, KeyError, ValueError, RuntimeError) as error:
         print(f'::error::Overnight CI {args.command}: GitHub could not be read or written ({error}).')

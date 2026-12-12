@@ -26,6 +26,7 @@ class GitHub:
 
     def __init__(self):
         self.runs = []  # The nightly workflow's runs, newest first.
+        self.watchdog_runs = []  # The watchdog's scheduled runs, newest first.
         self.steps = {}  # Nightly run id: its testing step's conclusion.
         self.passes = {}  # Nightly run id: the commit its FULL_RUN_NOTICE notice names.
         self.main = HEAD  # Where main is: each dispatched run tests it.
@@ -49,6 +50,9 @@ class GitHub:
             return self.write(path, body, method)
         if path.startswith(f'/repos/{REPOSITORY}/actions/workflows/{nightly.NIGHTLY}/runs'):
             return {'workflow_runs': self.runs}
+        if path.startswith(f'/repos/{REPOSITORY}/actions/workflows/{nightly.WATCHDOG}/runs?'):
+            assert 'event=schedule' in path
+            return {'workflow_runs': self.watchdog_runs}
         if path == f'/repos/{REPOSITORY}/actions/workflows/{nightly.NIGHTLY}':
             return {'created_at': self.workflow_created}
         if path == f'/repos/{REPOSITORY}/commits/main':
@@ -215,6 +219,93 @@ class Decide(unittest.TestCase):
         # A pull request, or an issue without the marker, is no incident.
         self.github.issues = [dict(incident(), pull_request={}), {'number': 2, 'state': 'open', 'body': 'x'}]
         self.assertFalse(self.decide()[0])
+
+
+class NoNewCommit(unittest.TestCase):
+    """jrp, 12 December 2026: the overnight and watchdog runs do their work
+    only when main has had a commit since the previous one."""
+
+    def setUp(self):
+        self.github = GitHub()
+        patcher = mock.patch('sys.stdout')
+        self.stdout = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def printed(self):
+        return ''.join(call.args[0] for call in self.stdout.write.call_args_list)
+
+    def test_a_scheduled_night_without_a_new_commit_tests_nothing(self):
+        # Tonight's run (7) and last night's (6) both started at HEAD; an
+        # incident is open, which would otherwise make tonight test main.
+        self.github.nightly_run(7, HEAD, tested=None, status='in_progress')
+        self.github.nightly_run(6, HEAD, tested='failure', conclusion='failure')
+        self.github.issues.append(incident())
+        run, why, since = nightly.decide(self.github, REPOSITORY, HEAD, scheduled=True, this_run=7)
+        self.assertEqual((run, since), (False, None))
+        self.assertIn('no commit since the previous overnight run, https://example.invalid/nightly/6', why)
+        # A night started by hand still tests main.
+        self.assertTrue(nightly.decide(self.github, REPOSITORY, HEAD, this_run=7)[0])
+        # So does a scheduled night after a commit.
+        self.github.runs[1]['head_sha'] = OLD
+        self.assertTrue(nightly.decide(self.github, REPOSITORY, HEAD, scheduled=True, this_run=7)[0])
+
+    def test_the_first_night_and_the_run_itself(self):
+        self.assertTrue(nightly.decide(self.github, REPOSITORY, HEAD, scheduled=True, this_run=7)[0])
+        # Only tonight's own run so far: it is not the previous one.
+        self.github.nightly_run(7, HEAD, tested=None, status='in_progress')
+        self.assertTrue(nightly.decide(self.github, REPOSITORY, HEAD, scheduled=True, this_run='7')[0])
+
+    def test_the_nightly_command_passes_its_event_and_run(self):
+        self.github.nightly_run(7, HEAD, tested=None, status='in_progress')
+        self.github.nightly_run(6, HEAD, tested='success')
+        argv = ['decide', '--repository', REPOSITORY, '--head', HEAD, '--run-id', '7']
+        with mock.patch.object(nightly, 'github', self.github):
+            self.assertEqual(nightly.main([*argv, '--event', 'schedule']), 0)
+            self.assertIn('Overnight CI is skipped: main has had no commit since', self.printed())
+            self.stdout.reset_mock()
+            self.assertEqual(nightly.main([*argv, '--event', 'workflow_dispatch']), 0)
+            self.assertIn('is still at', self.printed())
+
+    def watchdog(self, event):
+        argv = ['watch', '--repository', REPOSITORY, '--head', HEAD, '--owner', 'jrp', '--run-id', '21']
+        with mock.patch.object(nightly, 'github', self.github):
+            return nightly.main([*argv, '--event', event])
+
+    def test_the_morning_check_skips_when_nothing_happened(self):
+        # The previous scheduled check (20) saw HEAD, and the last two
+        # nights started at HEAD: nothing came to test. The newest night
+        # is long overdue, which a check would report.
+        self.github.watchdog_runs = [
+            {'id': 21, 'head_sha': HEAD, 'html_url': 'https://example.invalid/watch/21'},
+            {'id': 20, 'head_sha': HEAD, 'html_url': 'https://example.invalid/watch/20'},
+        ]
+        self.github.nightly_run(6, HEAD, tested=None, created=NOW - timedelta(days=3))
+        self.github.nightly_run(5, HEAD, tested='success', created=NOW - timedelta(days=4))
+        self.assertEqual(self.watchdog('schedule'), 0)
+        self.assertIn('Watchdog skipped: main has had no commit since the previous scheduled check', self.printed())
+        self.assertIn('https://example.invalid/watch/20', self.printed())
+        self.assertEqual(self.github.issues, [])
+        # A push is a commit: it checks.
+        self.assertEqual(self.watchdog('push'), 1)
+        self.assertEqual(len(self.github.issues), 1)
+
+    def test_the_morning_check_runs_after_a_commit(self):
+        self.github.nightly_run(6, HEAD, tested=None, created=NOW - timedelta(days=3))
+        self.github.nightly_run(5, HEAD, tested='success', created=NOW - timedelta(days=4))
+        cases = {
+            'main moved since the previous check': ([{'id': 20, 'head_sha': OLD, 'html_url': 'u'}], HEAD),
+            'no previous check': ([], HEAD),
+            # A commit after the previous check but before last night:
+            # main has not moved since the check, but the night tested it.
+            'the night had a new commit': ([{'id': 20, 'head_sha': HEAD, 'html_url': 'u'}], OLD),
+        }
+        for name, (checks, night_before) in cases.items():
+            with self.subTest(name):
+                self.github.watchdog_runs = checks
+                self.github.runs[1]['head_sha'] = night_before
+                self.github.issues.clear()
+                self.assertEqual(self.watchdog('schedule'), 1)
+                self.assertIn('started 3 days', self.github.issues[0]['body'])
 
 
 class Run(unittest.TestCase):
@@ -508,6 +599,7 @@ class Workflows(unittest.TestCase):
     def test_the_watchdog_workflow(self):
         text = (ROOT / '.github/workflows/nightly-watchdog.yml').read_text(encoding='utf-8')
         self.assertIn('python3 scripts/nightly.py watch', text)
+        self.assertEqual(nightly.WATCHDOG, 'nightly-watchdog.yml')
         self.assertIn('  push:\n    branches: [main]', text)
         self.assertIn('  schedule:', text)
         self.assertIn('      issues: write\n', text)
