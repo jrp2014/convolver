@@ -24,10 +24,11 @@
   `fit()` refusal (the rate or the channels by the refusal's kind, both
   for a list) through `refuse()`, `record()` and `record_unexplained()`,
   and `HostFilter::reject()` takes them from the adapters, which pass
-  `FilterFileFailure::host` from `read_filter_file()` (both for a file the
-  selection refused, which it explains against the host's rate and
-  channels; the rate alone at a fractional rate; the channels alone for a
-  B-format file on two channels) in VST3, LV2 and the Audio Unit.
+  `FilterFileFailure::host` from `read_filter_file()` in VST3, LV2 and the
+  Audio Unit: for a file the selection refused, the settings its message
+  names, which the selection reports (`NoMatch::named`,
+  `no_match_names()`: for one filter only those that differ, for a list
+  all it asked for); the rate alone at a fractional rate.
   Refusals that hold whatever the host (the plug-in's channel limit,
   damaged state, size, preparation) record none, so they read as before.
   `host_report()` compares only the settings named. Tests: `cases` in
@@ -35,11 +36,12 @@
   rate refusal after a rate change, a rate refusal after only a channel
   change, a refused list, an adapter's refusal, and a refusal for the
   plug-in's channel limit, which keeps its reason) and `native.filter_file`
-  (which settings `FilterFileFailure::host` holds, and a file for another
-  rate and other channels after the track became mono, read and reported
-  as the adapters do). The first two failed on `main`, the channel-limit
-  and `FilterFileFailure::host` checks on 02bfa6e, and the last on
-  fdae668.
+  (which settings `FilterFileFailure::host` holds; a file for another rate
+  and other channels after the track became mono, and one for another rate
+  alone, which keeps its reason, each read and reported as the adapters
+  do). The first two failed on `main`, the channel-limit and
+  `FilterFileFailure::host` checks on 02bfa6e, the rate-and-channels case
+  on fdae668, and the settings held on 41182c7.
 
 ## Done
 

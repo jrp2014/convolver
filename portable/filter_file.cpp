@@ -154,6 +154,23 @@ std::optional<HostState> read_list(const std::string& path, const std::optional<
     return std::nullopt;
 }
 
+// DIAG-41: the settings of `host` a selection's refusal names
+// (FilterFileFailure::host), the others 0; none when it names none.
+std::optional<HostLayout> named_settings(const HostLayout& host, detail::NamedSettings named) {
+    if (!named.rate && !named.channels)
+        return std::nullopt;
+    HostLayout layout;
+    if (named.rate) {
+        layout.sample_rate = host.sample_rate;
+        layout.fractional_rate = host.fractional_rate;
+    }
+    if (named.channels) {
+        layout.inputs = host.inputs;
+        layout.outputs = host.outputs;
+    }
+    return layout;
+}
+
 std::optional<HostState> read_for(const std::string& path, const std::optional<HostLayout>& known,
                                   const detail::SoundFiles& reader, FilterFileFailure& failure,
                                   std::vector<std::string>* files, bool settled) {
@@ -187,8 +204,7 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
                             e.candidates->begin(), e.candidates->end(),
                             [](const detail::SelectionCandidate& c) { return c.ambisonic; })) {
                         failure.kind = HostFailureKind::channels;
-                        // DIAG-41: refused for these channels, at no rate.
-                        failure.host = HostLayout{0, known->inputs, known->outputs};
+                        failure.host = named_settings(*known, e.named);
                         throw;
                     }
                     sources.clear();
@@ -233,9 +249,8 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
         report_sources(files, sources);
         return state;
     } catch (const detail::NoMatch& e) {
-        // Readable, but made for another rate or other channels. DIAG-41:
-        // explained against the host's rate and channels both.
-        failure.host = host;
+        // Readable, but made for another rate or other channels.
+        failure.host = named_settings(host, e.named);
         const auto& checked = *e.candidates;
         if (!checked.empty())
             failure.kind =

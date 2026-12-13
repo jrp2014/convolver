@@ -100,12 +100,14 @@ void run(const fs::path& dir) {
     const auto rate = refused(dir / "fast.wav", stereo, HostFailureKind::sample_rate);
     require(has(rate, "the filter is for 48000 Hz, the host runs at 44100 Hz."), "rate: " + rate);
     // DIAG-41: a file refused for the host's rate or channels carries the
-    // settings its message describes, for HostFilter::reject().
-    for (const auto* file : {"three.wav", "fast.wav"}) {
+    // settings its message names, the others 0, for HostFilter::reject():
+    // the channels alone for three.wav, the rate alone for fast.wav.
+    for (const auto& [file, named] : {std::pair{"three.wav", HostLayout{0, 2, 2}},
+                                      std::pair{"fast.wav", HostLayout{44100, 0, 0}}}) {
         FilterFileFailure why;
         require(!read_filter_file((dir / file).string(), stereo, detail::libsndfile_files(), why) &&
-                    why.host == stereo,
-                std::string(file) + ": refused without the host's settings");
+                    why.host == named,
+                std::string(file) + ": refused without the settings its message names");
     }
     // A file for another rate and other channels is explained with both, so
     // once the track becomes mono at the same rate the window says the two
@@ -142,6 +144,23 @@ void run(const fs::path& dir) {
         const auto faster = host_report(filter, facts);
         require(has(faster.problem, "at the time"),
                 "a rate and channel refusal after a rate change: " + faster.problem);
+        // A file refused for its rate alone keeps its reason and cause when
+        // only the channels change (review of 41182c7).
+        FilterFileFailure rate_only;
+        const auto fast = (dir / "fast.wav").string();
+        require(!read_filter_file(fast, stereo, detail::libsndfile_files(), rate_only),
+                "fast.wav accepted");
+        HostRequest fast_request{HostFilterSource::file, fast, 0};
+        fast_request.kind = HostRequestKind::chosen_file;
+        filter.reject(rate_only.kind, rate_only.message, fast_request, rate_only.filter(),
+                      rate_only.host);
+        facts.host = stereo;
+        const auto before = host_report(filter, facts);
+        facts.host = HostLayout{44100, 1, 1};
+        const auto mono = host_report(filter, facts);
+        require(mono.problem == before.problem && !mono.cause.empty() &&
+                    !has(mono.problem, "at the time"),
+                "a rate refusal after only the channels changed: " + mono.problem);
     }
     // PLUG-25: a chosen file refused for its rate carries the agreed line in
     // its fix (decisions log, 8 November 2026); one refused for its channels

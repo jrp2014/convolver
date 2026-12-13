@@ -41,9 +41,9 @@ struct FilterFileFailure {
     // channels: its rate and counts, without paths or IRs, to pass to
     // HostFilter::reject().
     std::optional<Configuration> carried;
-    // DIAG-41: the host's settings a file was refused for, which `message`
-    // describes (HostFailure::host); none for any other refusal, such as a
-    // list with no entry this plug-in can take.
+    // DIAG-41: the host's settings `message` names, the others 0
+    // (HostFailure::host); none when it names none, as for a list with no
+    // entry this plug-in can take.
     std::optional<HostLayout> host;
     const Configuration* filter() const noexcept {
         return carried ? &*carried : nullptr;

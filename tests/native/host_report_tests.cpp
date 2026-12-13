@@ -1068,7 +1068,7 @@ void cases() {
             "a refusal for the plug-in's limit after the track became mono: " + wide_mono.problem +
                 " / " + wide_mono.cause);
     // A refusal an adapter records (a file read for the host's settings)
-    // carries those settings too.
+    // carries those its message names too: here the channels.
     HostFilter rejected(8);
     rejected.load(HostState{filter(48000, 2)}, HostLayout{48000, 2, 2}, [](const HostPlayback&) {});
     const auto quad = filter(48000, 4);
@@ -1079,7 +1079,7 @@ void cases() {
                      "Load a filter made for 2 inputs and 2 outputs.",
                      {}},
                     HostRequest{HostFilterSource::file, "/filters/quad.cfg"}, &quad,
-                    HostLayout{48000, 2, 2});
+                    HostLayout{0, 2, 2});
     const auto rejected_mono = shown(rejected, HostLayout{48000, 1, 1});
     require(rejected_mono.cause.empty() && contains(rejected_mono.problem, "at the time"),
             "an adapter's refusal after the track became mono: " + rejected_mono.problem);
