@@ -24,6 +24,35 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### For contributors
+
+- Releases (REL-3): 1.3.22's release evidence, from jrp's run of the guided
+  Mac smoke test on the signed candidates (run 49138559141), is in
+  `packaging/evidence/1.3.22.json` and its
+  [record](docs/archive/reviews/2026-12-13-release-evidence-1.3.22.md).
+  It includes the owed Reservoir save and reopen (PLUG-45): REAPER saved
+  in 0.07 s and reopened from a cold start in about 1.6 s, GarageBand in
+  about 0.8 s and 2.5 s. The smoke test's F6 now mutes F5's six-channel
+  track first, and a skipped screenshot no longer leaves an earlier run's
+  file behind. PERF-75 now covers all three of the release qualification's
+  retried cases, warm ones and a replacement included.
+- Releases (REL-3): the Mac smoke test captures three windows for the user
+  guides into `screenshots/`: the installer's Destination Select (part C),
+  Convolver's window in REAPER playing with its Output meters (part F) and
+  a file refused for its sample rate (part I), each named after the Mac
+  image it replaces. A skipped or refused capture never fails the test. See
+  [smoke test for a release](docs/develop/host-testing.md#smoke-test-for-a-release).
+- Releases (REL-3): 1.3.22 was published on 13 December 2026. The README,
+  the status page, TODO and the signing guide name it; the status page keeps
+  its results, and 1.2.19's moved to the
+  [earlier host results](docs/archive/releases/2026-12-08-earlier-host-results.md)
+  and [candidate runs](docs/archive/releases/2026-11-30-candidate-runs.md).
+  The README's quick start plays Try an Example's Echo instead of a file
+  found in the installed examples, and the status page counts saved state
+  versions up to 6.
+
+## [1.3.22] - 2026-12-13
+
 ### Added
 
 - Guides (DOC-95): answers the review found missing. Troubleshooting has a
@@ -8955,7 +8984,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.2.19...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.3.22...HEAD
+[1.3.22]: https://github.com/jrp2014/convolver/compare/v1.2.19...v1.3.22
 [1.2.19]: https://github.com/jrp2014/convolver/compare/v1.2.7...v1.2.19
 [1.2.7]: https://github.com/jrp2014/convolver/compare/v1.0.0...v1.2.7
 [1.0.0]: https://github.com/jrp2014/convolver/compare/v0.23.2...v1.0.0

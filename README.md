@@ -29,7 +29,7 @@ as:
 - an **Equalizer APO export**, for filtering everything Windows plays;
 - a **C++20 library** you can build into your own program.
 
-**Download:** [Convolver 1.2.19 for macOS, Windows and Linux](https://github.com/jrp2014/convolver/releases/tag/v1.2.19),
+**Download:** [Convolver 1.3.22 for macOS, Windows and Linux](https://github.com/jrp2014/convolver/releases/tag/v1.3.22),
 the latest release ([every release](https://github.com/jrp2014/convolver/releases)).
 
 ## Four demonstrations
@@ -45,7 +45,7 @@ Linux the plug-ins use the host's own controls.
    folder away and reopen the project. It still plays, and changing its
    sample rate plays the filter made for the new rate, with the plug-in
    window closed. In the maintainer's
-   [1.2.19 check](docs/archive/reviews/2026-12-12-release-evidence-1.2.19.md#host-results)
+   [1.3.22 check](docs/archive/reviews/2026-12-13-release-evidence-1.3.22.md#host-smoke-test)
    in REAPER on a Mac, a list played its 48 kHz and 96 kHz filters that
    way after its folder was moved, and a list's crossover entry played on a
    six-channel track. A project holds up to 64 MiB of filters, and
@@ -82,15 +82,15 @@ one choice plays them at every rate, and how to check the package first.
 ## Quick start
 
 1. **Download** the file for your computer from the
-   [release page](https://github.com/jrp2014/convolver/releases/tag/v1.2.19):
+   [release page](https://github.com/jrp2014/convolver/releases/tag/v1.3.22):
    - a Mac with Apple silicon (**Apple menu > About This Mac** shows
      **Chip**, such as Apple M1): the file ending `macos-arm64.pkg`; an
      Intel Mac (it shows **Processor**): `macos-x86_64.pkg`;
    - Windows: the file ending `windows-x86_64-unsigned-setup.exe`, unless
-     your host is a [32-bit program](https://github.com/jrp2014/convolver/blob/v1.2.19/docs/use/install.md#32-bit-windows-hosts), which needs
+     your host is a [32-bit program](https://github.com/jrp2014/convolver/blob/v1.3.22/docs/use/install.md#32-bit-windows-hosts), which needs
      the file ending `windows-x86-unsigned-setup.exe`;
    - Linux: the file ending `linux-x86_64.zip`, which has no installer
-     ([install on Linux](https://github.com/jrp2014/convolver/blob/v1.2.19/docs/use/install.md#linux)).
+     ([install on Linux](https://github.com/jrp2014/convolver/blob/v1.3.22/docs/use/install.md#linux)).
 2. **Install.** On Windows, first install the
    [Microsoft Visual C++ v14 Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)
    that matches the download, which many computers already have:
@@ -100,17 +100,12 @@ one choice plays them at every rate, and how to check the package first.
    keep its choices. The Mac installers are signed and notarized. The
    Windows installer is unsigned, so Windows may say it protected your PC:
    choose **More info**, then **Run anyway**
-   ([install the plug-ins](https://github.com/jrp2014/convolver/blob/v1.2.19/docs/use/install.md), the guide for this download).
+   ([install the plug-ins](https://github.com/jrp2014/convolver/blob/v1.3.22/docs/use/install.md), the guide for this download).
 3. **Play an example.** Open your plug-in host, such as REAPER or
    GarageBand, let it find new plug-ins, and add Convolver to a stereo
-   track. In Convolver's window choose **Choose Filter** > **Choose File…**
-   and pick `examples/echo-48000-stereo/filter.cfg` from the
-   [installed examples](docs/use/first-sound-in-a-host.md#where-the-examples-are),
-   or `echo-44100-stereo` if the host runs at 44100 Hz, as GarageBand does.
-   A Mac file dialog hides the Library folder where the installer puts
-   them: press **Command-Shift-G** and paste
-   `/Library/Application Support/Convolver/` (or the same path in your home
-   folder if you installed for yourself only).
+   track. In Convolver's window choose **Choose Filter** >
+   **Try an Example** > **Echo**
+   ([try an example](docs/use/first-sound-in-a-host.md#try-an-example)).
    Play: each sound comes back three times, fading.
 
 [Your first sound in a host](docs/use/first-sound-in-a-host.md) continues
@@ -126,16 +121,16 @@ or the LV2 plug-in's file chooser instead.
 | Filtering everything the computer plays | No | Through [Equalizer APO](docs/use/equalizer-apo.md) | Through [PipeWire](docs/use/pipewire.md) |
 | Hosts a person has tried | REAPER, Audacity and GarageBand | None yet | None yet; Ardour runs in the automated tests |
 
-<img src="docs/use/images/window-reaper-stereo.jpg" alt="Convolver's window in REAPER on macOS playing the stereo echo example: echo-48000-stereo, Active, Sample rate 48000 Hz, Channels 2 in to 2 out, and Host audio settings 48000 Hz, 2 in to 2 out, matching the filter" width="560">
+<img src="docs/use/images/window-reaper-stereo.jpg" alt="Convolver 1.3.22's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz, whose entry for that rate is the stereo echo: Active, Sample rate 48000 Hz, Channels 2 in to 2 out, Reloads when echo-48k-repeat-96k.txt changes, Host audio settings 48000 Hz, 2 in to 2 out, matching the filter, and in the Output section a peak of −24.1 dBFS on Out 1 with no samples over full scale and each output's level now" width="560">
 
-The screenshot shows 0.22.87 in REAPER.
+The screenshot shows 1.3.22 in REAPER, playing a configuration list.
 
 ## Start here
 
 | I want to… | Read |
 | --- | --- |
 | Use Convolver | [Using Convolver](docs/use/README.md), then [your first filter](docs/use/first-filter.md); every guide is also on the [user-guide website](https://jrp2014.github.io/convolver/), with search |
-| Download Convolver (macOS, Windows, Linux) | [1.2.19 release](https://github.com/jrp2014/convolver/releases/tag/v1.2.19), or [every release](https://github.com/jrp2014/convolver/releases) |
+| Download Convolver (macOS, Windows, Linux) | [1.3.22 release](https://github.com/jrp2014/convolver/releases/tag/v1.3.22), or [every release](https://github.com/jrp2014/convolver/releases) |
 | Use the plug-ins | [Install](docs/use/install.md) and [your first sound in a host](docs/use/first-sound-in-a-host.md) |
 | Share filters I made or recorded with other people | [Publish filters for Convolver](docs/use/publish-filters.md) |
 | Build it, embed it or change it | [Build from source](docs/develop/build.md), [library guide](docs/develop/library.md), [implementation map](docs/develop/architecture.md), [contributing](CONTRIBUTING.md) |
@@ -400,17 +395,19 @@ playing for hours with the window closed. Convolver is built for that:
 
 ## Status
 
-[1.2.19](https://github.com/jrp2014/convolver/releases/tag/v1.2.19) is the latest release, a
-maintenance release after 1.2.7; treat it as a beta. Installed from its
-signed Mac installers, the VST3 rendered, saved and reopened the stereo
-example as expected in REAPER, natively and under Rosetta on Apple silicon,
-reopened a project saved with 1.2.7, and played a configuration list's
-filter for each sample rate and channel count; the Audio Unit played the
-echo, and none when bypassed, in GarageBand, and its meter showed the echo
-in REAPER under Rosetta.
+[1.3.22](https://github.com/jrp2014/convolver/releases/tag/v1.3.22) is the latest release,
+after 1.2.19; treat it as a beta. Installed from its signed Mac
+installers, the VST3 rendered, saved and reopened the stereo example as
+expected in REAPER, natively and under Rosetta on Apple silicon, reopened a
+project saved with 1.2.19, played a configuration list's filter for each
+sample rate and channel count, and saved and reopened a project holding
+the 30-second Reservoir example in under two seconds; the Audio Unit
+played the echo, and none when bypassed, in GarageBand, saved and reopened
+Reservoir there too, and its meter showed the echo in REAPER under
+Rosetta.
 All of this was measured rather than listened to. GarageBand never lets a
 plug-in read the Downloads or Desktop folder, a
-[known limitation](https://github.com/jrp2014/convolver/releases/tag/v1.2.19) of 1.2.19. Earlier versions have
+[known limitation](https://github.com/jrp2014/convolver/releases/tag/v1.3.22) of 1.3.22. Earlier versions have
 also been tried in Audacity.
 Nobody has yet
 tried the Windows window, the 32-bit Windows package or the packaged LV2

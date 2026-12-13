@@ -11,8 +11,10 @@ text of those [cut back on 12 December 2026](docs/archive/todo/2026-12-12-open-i
 and finished items are listed under [done](#done).
 
 **In short:** jrp published
-[1.2.19](https://github.com/jrp2014/convolver/releases/tag/v1.2.19) on
-12 December 2026, a maintenance release after
+[1.3.22](https://github.com/jrp2014/convolver/releases/tag/v1.3.22) on
+13 December 2026, after
+[1.2.19](https://github.com/jrp2014/convolver/releases/tag/v1.2.19)
+(12 December) and
 [1.2.7](https://github.com/jrp2014/convolver/releases/tag/v1.2.7)
 (10 December), the first full release after
 [1.0.0](https://github.com/jrp2014/convolver/releases/tag/v1.0.0) (6 December,
@@ -338,8 +340,9 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   from the keyboard with macOS's *Keyboard navigation* on (on 1.2.19, 13
   December 2026, REAPER and GarageBand kept the name and Choose Filter in
   place and recovered from the menu; with it off, Tab never reaches Choose
-  Filter, [record](docs/archive/reviews/2026-12-13-mac-todo-session.md)), and a new `docs/use/images/window-refused-rate.jpg`
-  (the guide's shows a refused file's wording from before 1.2.19). **Done
+  Filter, [record](docs/archive/reviews/2026-12-13-mac-todo-session.md)).
+  The guide's `docs/use/images/window-refused-rate.jpg` was retaken on
+  1.3.22, 13 December 2026, with the refusal's current wording. **Done
   when** loading a valid filter, refusing a replacement and loading a valid
   one again keeps the name and Choose Filter in place, says what is audible
   after the refusal and leaves no empty space; ordinary stereo bypass shows
