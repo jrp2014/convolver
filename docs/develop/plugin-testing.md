@@ -20,6 +20,7 @@ when CI runs which of them is in [CI](ci.md).
 Contents: [plug-in comparisons](#plug-in-comparisons) ·
 [lifecycle sequences](#lifecycle-sequences-plug-7) ·
 [load timing](#load-timing-perf-9) ·
+[Option E sizing probe](#option-e-sizing-probe) ·
 [plug-in format tests](#plug-in-format-tests): [VST3](#vst3-tests),
 [pluginval](#pluginval), [Audio Unit](#audio-unit-tests),
 [AVAudioEngine render](#avaudioengine-render), [LV2](#lv2-tests),
@@ -265,6 +266,37 @@ host's audio thread has (PERF-69). `native.load_timing_harness` tests
 the verdict rules without timing. The method, the limits, the verdict rules,
 the [audio thread's scheduling](load-timing.md#the-audio-threads-scheduling)
 and the JSON records are on [load timing](load-timing.md).
+
+## Option E sizing probe
+
+Step 0 of the [filter banks plan](../project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes)
+(PLUG-101) checks jrp's Option E window with each system's own controls
+before the window is built. `tests/design/` holds two probes, one for
+AppKit (`option_e_probe.mm`) and one for Win32 (`option_e_probe_win.cpp`),
+which lay out the mock-ups' content (`option_e_content.hpp`) at the target
+sizes and report:
+
+- the height each window needs with the plot's curves at their least
+  (110 points), against the target, and the plot's height at the target;
+- each row's natural width against the width it has, naming any row that
+  would be cut off or squeezed;
+- the controls without an accessible name;
+- the contrast of the text and curve colours: on macOS in Light, Dark and
+  both Increase Contrast forms; on Windows in the system's colours, since
+  the Windows window has no dark theme.
+
+Each also draws every mock-up: PNG files in Light and Dark on macOS, a
+`.bmp` on Windows. They are design tools, not tests of the plug-in, and
+not CTest entries: the regression workflow's macOS and Windows jobs run
+them after the build, print the report and keep the pictures as the
+`option-e-macos` and `option-e-windows` artifacts. On a Mac, from a
+checkout:
+
+```sh
+clang++ -std=c++20 -fobjc-arc -framework AppKit tests/design/option_e_probe.mm -o /tmp/option_e_probe
+/tmp/option_e_probe /tmp/option-e
+open /tmp/option-e
+```
 
 ## Plug-in format tests
 

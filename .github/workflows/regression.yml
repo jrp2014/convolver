@@ -134,6 +134,19 @@ jobs:
       - name: Build production targets and tests
         if: matrix.part != 'backends'
         run: cmake --build build
+      # PLUG-101, step 0: Option E laid out with AppKit's own controls,
+      # measured and drawn in Light and Dark (docs/develop/plugin-testing.md#option-e-sizing-probe).
+      - name: Option E sizes with native controls
+        if: runner.os == 'macOS'
+        run: build/tests/design/convolver_option_e_probe option-e
+      - name: Keep the Option E pictures
+        if: always() && runner.os == 'macOS'
+        uses: actions/upload-artifact@v7
+        with:
+          name: option-e-macos-attempt-${{ github.run_attempt }}
+          path: option-e/
+          retention-days: 14
+          if-no-files-found: ignore
       # CI-100: the backends part builds only the FFTW CLI it compares with.
       - name: Build the FFTW command-line tool for the comparisons
         if: matrix.part == 'backends'
@@ -306,6 +319,17 @@ jobs:
           "-DCONVOLVER_EQUALIZER_APO_CONFIG=$env:EQUALIZER_APO_CONFIG"
       - name: Build
         run: cmake --build build --config Release
+      # PLUG-101, step 0: Option E laid out with Windows' standard controls.
+      - name: Option E sizes with native controls
+        run: ./build/tests/design/Release/convolver_option_e_probe.exe option-e
+      - name: Keep the Option E pictures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: option-e-windows-attempt-${{ github.run_attempt }}
+          path: option-e/
+          retention-days: 14
+          if-no-files-found: ignore
       - name: Test native libraries and CLI
         run: ctest --test-dir build -C Release --output-on-failure --output-junit junit.xml
       - name: Linked versions

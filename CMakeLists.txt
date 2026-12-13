@@ -725,6 +725,10 @@ if(CONVOLVER_BUILD_NATIVE)
 endif()
 
 if(CONVOLVER_BUILD_TESTS)
+    # PLUG-101: the Option E window measured with native controls (macOS, Windows).
+    if(APPLE OR WIN32)
+        add_subdirectory(tests/design)
+    endif()
     if((CONVOLVER_BUILD_NATIVE AND CONVOLVER_BUILD_CLI) OR CONVOLVER_LEGACY_TESTS OR CONVOLVER_DOCUMENTATION_TESTS)
         find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
     endif()

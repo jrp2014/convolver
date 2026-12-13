@@ -94,7 +94,7 @@ goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23; EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
+| 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-101 (the Option E window), then EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23; EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 
 ### Depends on
@@ -282,6 +282,18 @@ done once for all three formats:
   pairs its halves. **Done when** jrp has the report and has decided, and
   the plan is archived; a plug-in identity or saved state changes only by
   his decision.
+- [ ] **PLUG-101 — The Option E window.** jrp's Option E layout
+  ([plan](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes)):
+  step 0 measures it with native controls on macOS and Windows
+  (`tests/design/`), with its accessibility and Dark mode, for jrp to
+  confirm or change the sizes; then today's window takes its order (Choose
+  Filter, name and status on one line; the filter described; the quiet
+  line or the exceptions; the selected speaker; playback at the bottom;
+  All speakers and Technical details as disclosures), which the banks,
+  Speakers panel and display steps then fill. **Done when** jrp has
+  confirmed the measured sizes and both windows follow Option E with
+  today's controls, their tests, Light and Dark screenshots and host
+  checks in REAPER and GarageBand included.
 - [ ] **PLUG-99 — Make the two diagnostic buttons a little smaller on
   macOS.** In the Technical details row, try one size smaller for the text
   and padding of Copy Diagnostics and Show Log in Finder. Leave the
