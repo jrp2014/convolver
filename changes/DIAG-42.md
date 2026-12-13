@@ -14,5 +14,5 @@
 ## Done
 
 - [x] **DIAG-42 — Say "gain", not "figure", in the Status text.** Found
-  by an outside review of 13 December 2026. 13 December 2026
+  by an outside review of 13 December 2026. 13 December 2026, PR #662
   ([status and the Convolver log](../docs/use/plugin-status.md)).

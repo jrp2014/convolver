@@ -159,7 +159,7 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
                                   std::vector<std::string>* files, bool settled) {
     failure.kind = HostFailureKind::filter_file;
     failure.carried.reset();
-    failure.host = known;
+    failure.host.reset();
     if (files)
         files->clear();
     if (configuration_list(path))
@@ -187,6 +187,7 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
                             e.candidates->begin(), e.candidates->end(),
                             [](const detail::SelectionCandidate& c) { return c.ambisonic; })) {
                         failure.kind = HostFailureKind::channels;
+                        failure.host = known; // DIAG-41: refused for these.
                         throw;
                     }
                     sources.clear();
@@ -223,6 +224,7 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
             only.input_channels = c.input_channels;
             only.output_channels = c.output_channels;
             failure.carried = std::move(only);
+            failure.host = host;
             failure.message = fractional_rate_refusal(path, host, c.sample_rate);
             return std::nullopt;
         }
@@ -230,6 +232,7 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
         return state;
     } catch (const detail::NoMatch& e) {
         // Readable, but made for another rate or other channels.
+        failure.host = host;
         const auto& checked = *e.candidates;
         if (!checked.empty())
             failure.kind =

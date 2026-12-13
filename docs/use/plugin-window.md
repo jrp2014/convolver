@@ -253,9 +253,10 @@ From the top, the window has:
   “Choose a mono, stereo or true-stereo filter for this stereo track.”, and
   on a mono track “Choose a mono filter for this mono track, or put
   Convolver on a stereo track.” The cause says why, such as a folder that
-  macOS never lets GarageBand read. When the host's settings have changed
-  since the refusal, the fix answers the settings the host has now, so the
-  box leaves the cause out, and its reason says what the host had then
+  macOS never lets GarageBand read. When the settings the refusal named
+  (the rate, or the channels) have changed since, the fix answers the
+  settings the host has now, so the box leaves the cause out, and its
+  reason says what the host had then
   (`The filter has 4 inputs and 4 outputs, and the host gave the plug-in 2
   inputs and 2 outputs at the time; the host's settings have changed
   since.`). Technical details keep the whole refusal as it was explained. When the refused file and the filter

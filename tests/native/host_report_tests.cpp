@@ -1048,6 +1048,25 @@ void cases() {
                                     "settings have changed since." &&
                 list_now.cause.empty(),
             "a refused list after the host changed rate: " + list_now.problem);
+    // A refusal for the plug-in's own limit, not the host's settings: the
+    // same problem and cause whatever the host has since (review of
+    // 02bfa6e).
+    HostFilter too_wide(8);
+    too_wide.load(HostState{filter(48000, 2)}, HostLayout{48000, 2, 2}, [](const HostPlayback&) {});
+    try {
+        too_wide.load(
+            HostState{filter(48000, 10)}, HostLayout{48000, 2, 2}, [](const HostPlayback&) {},
+            HostRequest{HostFilterSource::file, "/filters/ten.cfg"});
+    } catch (const std::invalid_argument&) {
+    }
+    const auto wide_before = shown(too_wide, HostLayout{48000, 2, 2});
+    const auto wide_mono = shown(too_wide, HostLayout{48000, 1, 1});
+    require(contains(wide_mono.problem, "which this plug-in cannot take") &&
+                wide_mono.problem == wide_before.problem &&
+                contains(wide_mono.cause, "1 to 8 channels") &&
+                !contains(wide_mono.problem, "at the time"),
+            "a refusal for the plug-in's limit after the track became mono: " + wide_mono.problem +
+                " / " + wide_mono.cause);
     // A refusal an adapter records (a file read for the host's settings)
     // carries those settings too.
     HostFilter rejected(8);

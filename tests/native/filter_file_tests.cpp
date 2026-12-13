@@ -99,6 +99,14 @@ void run(const fs::path& dir) {
             "channel counts: " + channels);
     const auto rate = refused(dir / "fast.wav", stereo, HostFailureKind::sample_rate);
     require(has(rate, "the filter is for 48000 Hz, the host runs at 44100 Hz."), "rate: " + rate);
+    // DIAG-41: a file refused for the host's rate or channels carries the
+    // settings its message describes, for HostFilter::reject().
+    for (const auto* file : {"three.wav", "fast.wav"}) {
+        FilterFileFailure why;
+        require(!read_filter_file((dir / file).string(), stereo, detail::libsndfile_files(), why) &&
+                    why.host == stereo,
+                std::string(file) + ": refused without the host's settings");
+    }
     // PLUG-25: a chosen file refused for its rate carries the agreed line in
     // its fix (decisions log, 8 November 2026); one refused for its channels
     // does not.
@@ -575,6 +583,12 @@ void list_import(const fs::path& dir) {
                 has(why.message.problem, "no entry plays with 1 to 8 inputs and outputs") &&
                 has(why.message.cause, "imp-wide.cfg (configuration, 48000 Hz, 1 in, 9 out)"),
             "a list with no entry a plug-in takes: " + detail::advice_text(why.message));
+    // DIAG-41: refused for the plug-in's limit, whatever the host: no host
+    // settings, so a report never says the host's settings refused it.
+    require(!read_filter_file((dir / "imp-none.txt").string(), HostLayout{48000, 2, 2},
+                              detail::libsndfile_files(), why) &&
+                why.kind == HostFailureKind::channels && !why.host,
+            "a list refused for the plug-in's limit carries the host's settings");
     // ROBUST-18: with many such entries, the message names ten and counts the rest.
     std::string wide;
     for (int i = 0; i < 12; ++i)

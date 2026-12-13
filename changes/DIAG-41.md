@@ -22,17 +22,22 @@
   refusal was checked against: `HostFilter::load()` passes its `host`
   through `refuse()`, `record()` and `record_unexplained()`, and
   `HostFilter::reject()` takes them from the adapters, which pass
-  `FilterFileFailure::host`, the settings `read_filter_file()` read the
-  file for (VST3, LV2 and the Audio Unit). `host_report()` compares only
+  `FilterFileFailure::host`, the settings `read_filter_file()` refused the
+  file for (VST3, LV2 and the Audio Unit). Refusals that hold whatever the
+  host (the plug-in's channel limit, damaged state, size, preparation)
+  record none, so they read as before. `host_report()` compares only
   the settings the refusal named (the rate, the channels, or both for a
   list). Test: `cases` in `native.host_report` (a channel
   refusal after the track became mono, a rate refusal after a rate change,
   a rate refusal after only a channel change, a refused list, and an
-  adapter's refusal); the first two failed on `main`.
+  adapter's refusal, and a refusal for the plug-in's channel limit, which
+  keeps its reason) and `native.filter_file` (`FilterFileFailure::host`
+  set only for the host's settings); the first two failed on `main`, the
+  last two on the first version of this change.
 
 ## Done
 
 - [x] **DIAG-41 — Leave out a refusal's reason once the host's settings
   have changed.** Found by an outside review of 13 December 2026, deferred
-  from DIAG-39. 13 December 2026
+  from DIAG-39. 13 December 2026, PR #662
   ([plug-in window](../docs/use/plugin-window.md)).

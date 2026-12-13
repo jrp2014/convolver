@@ -191,8 +191,7 @@ bool settings_changed(const HostFailure& refusal, const HostLayout& now) {
     if (!refusal.host)
         return false;
     const auto& then = *refusal.host;
-    const bool rate =
-        then.sample_rate != now.sample_rate || then.fractional_rate != now.fractional_rate;
+    const bool rate = !same_rate(then, now);
     const bool channels = then.inputs != now.inputs || then.outputs != now.outputs;
     if (refusal.list)
         return rate || channels;

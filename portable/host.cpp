@@ -849,7 +849,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     "The project or preset is damaged, or was not saved by Convolver.",
                     "Load the filter again, then save the project.",
                     {}},
-                   request, carried, host);
+                   request, carried, std::nullopt);
         if (next && (!next->input_channels || !next->output_channels ||
                      next->input_channels > max_channels_ || next->output_channels > max_channels_))
             refuse(HostFailureKind::channels,
@@ -861,7 +861,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                         " inputs and outputs, or render with the command-line tool, convolver, "
                         "which takes more.",
                     {}},
-                   request, carried, host);
+                   request, carried, std::nullopt);
         // ROBUST-18: a list a saved state could not hold (an adapter's own
         // mistake, as decoding and importing check the same) is refused
         // before any entry is read.
@@ -872,7 +872,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     "The project or preset is damaged, or was not saved by Convolver.",
                     "Choose the list again, then save the project.",
                     {}},
-                   request, nullptr, host);
+                   request, nullptr, std::nullopt);
         if (list)
             for (const auto& e : *list)
                 if (!e.filter->input_channels || !e.filter->output_channels ||
@@ -887,12 +887,12 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                             "Choose the list again in a plug-in format that takes more channels, "
                             "or remove the entry from the list.",
                             {}},
-                           request, nullptr, host);
+                           request, nullptr, std::nullopt);
         // PLUG-12: what is accepted is saved, so a filter the saved state
         // cannot hold is refused here, before it plays.
         if (next || list)
             if (auto why = host_state_size_error(state); !why.empty())
-                refuse(HostFailureKind::too_large, std::move(why), request, carried, host);
+                refuse(HostFailureKind::too_large, std::move(why), request, carried, std::nullopt);
         // PLUG-53: the preset's own name comes with its state, so a state
         // without one (a filter file chosen directly) clears the last name.
         // Only a name the state can save again is kept, so a name could
@@ -925,6 +925,10 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                                        "host restarts the plug-in, even with settings that suit " +
                                        (list ? "this list" : "this one") +
                                        ": choose this one again after changing them.";
+                    // DIAG-41: the one refusal checked against the host's
+                    // settings, which its message describes; the others
+                    // (the plug-in's channel limit, damaged state, size,
+                    // preparation) hold whatever the host.
                     refuse(m->kind, std::move(m->why), request, found.named, host, found.list);
                 }
                 // Kept, as activation() keeps a filter that does not suit.
@@ -1008,7 +1012,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                         {},
                         "Check the filter and its routing, or choose another filter.",
                         {}},
-                       request, carried, host);
+                       request, carried, std::nullopt);
             }
             times.figures = seconds_since(figures_begun);
         }
@@ -1069,7 +1073,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 throw; // Abandoned: nothing recorded or changed.
             } catch (const std::exception& e) {
                 refuse(HostFailureKind::preparation, preparation_message(detail::advice_of(e)),
-                       request, carried, host);
+                       request, carried, std::nullopt);
             }
             times.playback = seconds_since(install_begun);
         }
@@ -1083,14 +1087,15 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         // supply the prebuilt explanation. Building another message here
         // can throw again while handling the original allocation failure.
         if (!load_failure_ || load_failure_->request.number != request.number)
-            record_unexplained(HostFailureKind::preparation, request, carried, host);
+            record_unexplained(HostFailureKind::preparation, request, carried, std::nullopt);
         throw;
     } catch (...) {
         // Record an unexpected failure before trying to explain it.
         if (load_failure_ && load_failure_->request.number == request.number)
             throw;
-        record_unexplained(HostFailureKind::preparation, request, carried, host);
-        refuse(HostFailureKind::preparation, preparation_message({}), request, carried, host);
+        record_unexplained(HostFailureKind::preparation, request, carried, std::nullopt);
+        refuse(HostFailureKind::preparation, preparation_message({}), request, carried,
+               std::nullopt);
     }
     // The commit, which cannot throw.
     static_assert(std::is_nothrow_move_assignable_v<AcceptedFilter> &&
