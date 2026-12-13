@@ -939,8 +939,8 @@ class HostFilter {
     // abandon the request with nothing recorded or changed (a newer request has arrived). Without
     // `host`, well-formed state is accepted and checked at activation. On rejection this records
     // the error, keeps the accepted filter (a failed initial load if there was none) and throws
-    // std::invalid_argument with an explanation, or std::bad_alloc when memory runs out even for
-    // that; failed() is set before anything is allocated for the record (ROBUST-7). A transaction:
+    // std::invalid_argument with an explanation or propagates std::bad_alloc on allocation
+    // failure. failed() is set before allocating for the record (ROBUST-7). A transaction:
     // everything kept is built before `install` is called and nothing after it throws, so `install`
     // must publish as its last step (prepare, which may throw, then publish, which cannot). What
     // plays is then always what is saved, even when memory runs out. `request` says where the state
