@@ -64,7 +64,7 @@ edits that keep a file's size and time) still open.
   correction; Bypass is never offered in its place.
 - **Recall.** A project reopens sounding exactly as it did when saved,
   whichever version was selected, comparison included.
-- **Outputs panel.** The window's Output meters become a compact table with,
+- **Speakers panel** (the Outputs panel). The window's Output meters become a compact table with,
   for each output, its live level, its **peak so far** in dB below
   clipping, what has been adjusted, **Mute** and **Solo**, and one editing
   line for the selected output's **Trim**, **Delay** and **Polarity**, applied after the filter, ramped so that nothing clicks, never
@@ -99,7 +99,8 @@ edits that keep a file's size and time) still open.
   path gains three things, each bit-identical while unused: a fixed gain per
   filter (level matching), prepared slots switched by the audio thread, and
   an output stage. The saved state gains one new version, CNVS 7, for the
-  bank and the output settings together, written only when they are used.
+  bank and the output settings together, written whenever the state holds
+  anything an earlier version cannot.
 
 Contents: [the gate](#the-gate) · [filter banks](#filter-banks) ·
 [level matching and blind mode](#level-matching-and-blind-mode) ·
@@ -399,11 +400,15 @@ the status does.
 jrp's rule: **a project reopens sounding exactly as it did when saved.**
 
 - **CNVS version 7** holds the bank and the output settings together, so
-  the format changes once for both features. It is written only when they
-  are used (a bank of two or more slots, **Match levels** ticked, or an
-  output setting away from neutral); otherwise Convolver goes on writing
-  the version it writes today, so a project that uses neither opens in an
-  earlier release as before.
+  the format changes once for both features. It is written whenever any
+  bank or output information remains that an earlier version cannot
+  represent: two or more slots, a single slot whose letter is not A (remove
+  A and B and C is still C, which automation and program changes name), a
+  slot name the user set, the uncorrected-reference mark, **Match levels**
+  ticked, or an output setting away from neutral. Only when none remains
+  does Convolver write the version it writes today, so a project that
+  never used either feature opens in an earlier release as before, and
+  nothing is lost by writing the older version.
 - **Every slot is saved whole**, its samples included, as a single filter
   is today, so a project never depends on the files still being there.
 - **What is heard is what is saved**: the slot that plays (beside the
@@ -511,7 +516,10 @@ with a score is [deferred](#deferred).
 
 ## The outputs panel
 
-The window's **Output** section (PLUG-10's meters) becomes a compact table,
+The window's **Output** section (PLUG-10's meters) becomes a panel titled
+**Speakers** (jrp, 13 December 2026), or **Outputs** when the filter names
+no speakers; every row keeps its output number ("Left treble, Out 5";
+"Out 5" alone without a name). It is a compact table,
 one row per output, so the user can isolate a driver, measure it, align it
 and listen again without editing the `.cfg`. The settings belong to the
 instance, not to a slot: speaker alignment applies to every treatment.
@@ -567,7 +575,7 @@ curve on the plot.
 - **Alignment stays on during Bypass**, so the speakers stay aligned when
   comparing corrected and uncorrected sound, and Mix at 0% and Bypass sound
   the same, as today. It is clearly indicated: while bypassed and any
-  output setting is away from neutral, the Outputs heading reads "Outputs
+  output setting is away from neutral, the panel's heading reads "Speakers
   (alignment still applies while bypassed)", and the Status says so too.
 - **Safe by construction.** It only scales, inverts and delays each output
   of what the processor made: it never routes, so solo never sends
@@ -578,16 +586,43 @@ curve on the plot.
   the layout they were made for: the output count and the filter's speaker
   names. When the playing filter's layout differs (another slot, a reload,
   a list entry for another format), the settings are held but not applied:
-  the outputs play as the filter makes them, and the Outputs heading and
+  the outputs play as the filter makes them, and the panel's heading and
   the Status say why ("Output settings were made for 6 outputs (Left bass,
   …); this filter has 2, so they are not applied"), with **Apply Anyway**
   for a user who renamed speakers on purpose and **Reset Alignment**.
-- **Peaks include the trim.** The theoretical peak in Technical details and
-  the Clip-safe gain use each output's bound times its trim, so a positive
-  trim lowers the Clip-safe gain and Clip-safe stays safe. A trim change
-  changes the Clip-safe figure, which ramps like a Gain change.
-- **No clicks.** Gain, mute, solo and polarity ramp over the 1.33 ms gain
-  ramp (PLUG-17); polarity ramps through zero. A delay change crossfades
+- **What Clip-safe guarantees, exactly.** With Gain mode Clip-safe,
+  full-scale input cannot make the **filtered** signal exceed full scale at
+  any output, its trim included: the Clip-safe figure uses each output's
+  bound times its trim, so a positive trim lowers it. It holds at every
+  sample, transitions included (below). Clip-safe never scales the **dry**
+  signal, which Mix and Bypass pass as set, because a comparison with Mix
+  or Bypass must keep the dry level the user chose. So at an output with a
+  positive trim, the dry share (Mix below 100%, or Bypass) is raised by the
+  trim and can exceed full scale by up to the trim: that output's bound is
+  trim × (Mix × filtered bound × gain + (1 − Mix)), using the shares the
+  processor plays. The theoretical peak in Technical details includes the
+  dry share, and when it exceeds full scale an
+  [exception](#exceptions) says so ("Left treble's +3.0 dB trim also
+  raises the dry signal at Mix 70%: full-scale input could exceed clipping
+  by up to 2.1 dB"), suggesting a lower trim or a lower input level.
+- **One ramp per output, never two that multiply** (jrp, 13 December
+  2026). Ramping a trim and the gain that compensates for it separately
+  overshoots: with an identity filter, a trim from 0 to +6 dB and the
+  Clip-safe gain from 0 to −6 dB, both ends are at full scale, but two
+  independent linear ramps reach 1.5 × 0.75 = 1.125, +1.02 dB, halfway.
+  So the output stage does not ramp Trim on its own. At each change the
+  processor computes, for each output, the product of every factor that
+  reaches it from each filter (that filter's gain and matching offset,
+  Mix, its level, Trim, polarity, mute and solo), one product for the
+  filtered share and one for the dry, and ramps each product linearly from
+  its present value to its new target. A linear ramp between two values
+  stays between them, and a sum of such terms stays below the larger of
+  its two end bounds, so a transition never exceeds the bound at either
+  end; during a switch the two filters' crossfade shares sum to 1, so the
+  bound holds there too. A change that arrives during a ramp starts a new
+  ramp from the values playing.
+- **No clicks.** Those products ramp over the 1.33 ms gain ramp
+  (PLUG-17); polarity ramps through zero. A delay change crossfades
   between the old and new read positions over 5.33 ms. All are audio-thread
   changes of preallocated state.
 - **Latency.** Output delays shift outputs against each other and add no
@@ -619,16 +654,21 @@ it overlays the other slot ([the overlay](#the-overlay)).
 
 **What the plot includes** (jrp, 13 December 2026). By default the plot
 shows the **effective response**: what each speaker receives from the
-playing slot, its routing gains and delays, that slot's level-matching
-offset, and each output's Trim, Delay and Polarity. A muted output, or
+playing slot, its routing gains and delays, the gain it plays at (the
+Gain setting in Manual mode, the slot's own figure in Estimated and
+Clip-safe, which differ between slots), its level-matching offset, and
+each output's Trim, Delay and Polarity. A muted output, or
 one silenced by another's Solo, is listed in the legend as "muted" and not
 drawn. **Filter only** shows the filter as designed, with its routing
 gains and delays and nothing after it, which is what
-`--inspect --response` reports. Neither includes Gain, the Gain mode's
-figure or Mix, which act on every speaker alike; the caption under the
-plot names the mode and these exclusions ("As each speaker receives it,
-settings and matching included. Not including Gain or Mix."). The
-effective response is the analysis's result with each output's gain,
+`--inspect --response` reports. So a comparison of two slots shows the
+level difference the listener hears, Gain mode included. **Mix** is not
+drawn into the curves, since the dry share is not a filter response; while
+Mix is below 100% the caption says how it changes what is heard ("At Mix
+70%, you hear this at −3.1 dB plus the dry signal at −10.5 dB"), and under
+Bypass the caption says that the plot shows what will play when Bypass is
+off. The caption always names the mode ("As each speaker receives it:
+gain, matching and speaker settings included"). The effective response is the analysis's result with each output's gain,
 sign and whole-sample delay applied (a scale, a sign and a linear phase),
 so a trim or delay change redraws at once without recomputing. The
 cursor, the annotations, the findings and Copy Data all describe the mode
@@ -892,7 +932,8 @@ kept apart and labelled:
 | **Try** | A listening action | "Switch between B and D while a steady bass line plays." |
 
 - **Only what the filter shows.** A filter's response says what it does,
-  not why. Convolver never says that the room has a resonance, that a
+  not why, and not what it is for: wording about rooms or corrections
+  appears only once a reference is marked. Convolver never says that the room has a resonance, that a
   correction worked or that drivers arrive together: it says what was cut,
   boosted or delayed, and names the measurement that would show the rest.
 - **One finding, then more on demand.** Under the plot is one finding and
@@ -927,27 +968,31 @@ buttons, one for each slot of the **pair**, each naming its slot ("B ·
 Revised") with a line under the name ("Playing · rev 3, 19:47"; "Not
 playing · uncorrected · −0.7 dB").
 
-- **The question** is neutral, so it never prejudges the result: for room
-  correction (a filter whose decay ends within 0.5 s) "**Which correction
-  do you prefer?**", for a reverb "**Which space suits this mix?**". Beside
-  it are **Match loudness** and **Start Blind Test**.
+- **The question** is neutral, so it never prejudges the result:
+  "**Which do you prefer?**", or "**Which correction do you prefer?**"
+  once the user has marked an uncorrected reference, which says the bank
+  holds corrections. Convolver never infers the purpose from a filter's
+  length: a guitar cabinet and a short reverb are as short as a
+  correction. The length chooses only which view opens first. Beside the
+  question are **Match loudness** and **Start Blind Test**.
 - **Pressing a button plays its slot**, by the ordinary switch and
   crossfade; pressing the other side switches back. The playing side is
   the selected one, filled in the accent colour.
-- **Choosing never switches.** Each button has a menu (⌄) to choose
-  another filled slot for that side. Choosing selects a **candidate**: it
-  becomes that side of the pair, the plot overlays it, the findings compare
-  with it and any [exception](#exceptions) it raises shows at once, but
-  nothing plays until its button is pressed. If the playing slot leaves
-  the pair this way, it keeps playing and a line under the buttons says so
-  ("Still playing B. Press a side to switch.").
+- **The playing slot is always in the pair** (jrp, 13 December 2026).
+  Only the other side has a menu (⌄), to choose another filled slot as
+  the **candidate**: the plot overlays it, the findings compare with it and
+  any [exception](#exceptions) it raises shows at once, but nothing plays
+  until its button is pressed. Pressing it switches, and the sides swap
+  roles: the slot now playing keeps its side and the one before becomes
+  the side with the menu.
 - **The default pair** is the playing slot and the uncorrected reference
   when one is marked, otherwise the slot played before; for a Before and
   Now comparison it is **A · Before** and **B · Now**, with **Keep A** and
   **Keep B** under the buttons.
 - **Host switching** (automation, program changes, the LV2 port) changes
-  the playing slot; if it is not in the pair, it replaces the side that
-  was playing.
+  the playing slot; if it was the candidate the sides swap, and otherwise
+  the new slot takes the playing side and the slot it replaced becomes the
+  candidate.
 - **Level matching is bank-wide** ([level matching](#level-matching-and-blind-mode)),
   so changing the partner never changes the level of the slot that plays;
   each button shows its slot's offset.
@@ -981,16 +1026,26 @@ names its cost:
 | --- | --- | --- |
 | A refused filter | "Could not load “Living room 96k.cfg”: it names left_bass_96k.wav, which is not in its folder. B keeps playing." (directly under Choose Filter, as today) | None |
 | Clipping | "Left bass reached clipping at 21:04. Clip-safe would lower the level 3.0 dB so that full-scale input cannot clip." | **Use Clip-safe** |
-| A risky candidate | "C boosts 9.5 dB at 28 Hz. With Gain mode Manual, playing C can clip on loud bass. Nothing has switched." | **Use Clip-safe** |
+| A candidate that could clip | "Playing C, full-scale input could exceed clipping by up to 3.5 dB at Left bass (its effective peak bound with the Manual gain, matching and trims). Nothing has switched." | **Use Clip-safe** |
+| The dry share could clip | "Left treble's +3.0 dB trim also raises the dry signal at Mix 70%: full-scale input could exceed clipping by up to 2.1 dB." | None; it suggests a lower trim or input level |
 | An unusually expensive setting | "Latency 1.3 ms uses up to 70% of each buffer's time; dropouts are likely." (needs PERF-2's estimate) | "Use 2.7 ms" |
 | Late buffers | "3 buffers were late since 21:00. The computer could not keep up." | A larger Latency |
 | An active Solo | "Left treble is soloed: the other speakers are silent." | **Clear Solo** |
 | Settings held for another layout | "Speaker settings were made for 6 outputs; this filter has 2, so they are not applied." | **Apply Anyway** |
 | Host switching off | "This bank is too large to switch from the host (310 MiB prepared; the limit is 256 MiB)." | None |
 
-An exception about a slot that is not playing (a candidate or any other
-loaded slot) says so ("Nothing has switched"), so a risk is known before
-the first switch, not after it clips. Exceptions are listed most severe
+Clipping exceptions come from the **effective peak bound**: the
+theoretical peak of the slot as it would play, with its gain in the
+current mode, its matching offset, the trims and the dry share, against
+full scale, never from the size of a boost alone (a 9 dB boost played
+15 dB down is safe). The bound is a worst case for full-scale input, so
+the wording is "could", never "will". An unusually large bass boost (more
+than 6 dB below 100 Hz, a proposed figure) is a separate **advisory**
+among the findings, not an exception: "C boosts 9.5 dB at 28 Hz, which
+asks much more of the woofers and amplifier there". An exception about a
+slot that is not playing (a candidate or any other loaded slot) says so
+("Nothing has switched"), so a risk is known before the first switch, not
+after it clips. Exceptions are listed most severe
 first; a window too short for all of them shows the first and "▸ 2 more".
 
 ### Layout and sizes
@@ -1165,12 +1220,12 @@ and covers the macOS and Windows windows unless it says otherwise.
 | Step | What | Audio path | Effort | Verified by |
 | --- | --- | --- | --- | --- |
 | 0. The window's design | Mock-ups of the whole window with the comparison, the Outputs table, the display and Processing time, and the present controls in the same visual language; Light and Dark; default size and a laptop's height. Layouts A, B and C reviewed by jrp on 12 December 2026; Option E adopted on 13 December 2026; native sizing, accessibility and Dark mode remain to be checked | None (no code) | S | jrp's approval of the mock-ups |
-| 1. Banks in the window (EDGE-4) | Slots with stable letters and names, the uncorrected-reference mark, CNVS 7 (bank and neutral output settings, written only when used), re-prepared switching through the new request kind, Before and Now on Auto-Reload with the pause and Keep, the comparison with candidates that never switch, the quiet line and the exceptions that need no analysis, `convolver-preset` banks, the window rebuilt to Option E at 560 × 600 with the present controls restyled | None: a switch is an ordinary replacement | M | `native.journeys` (add, remove keeping letters, switch, refuse unsuited, Before kept, paused and ended, Keep A not reloading, same-filter restore), state round trips (saving during a comparison reopens the selected version; earlier versions written while unused) and the 64 MiB refusal, a render test of a switch (crossfade, no gap), `native.window_model` |
+| 1. Banks in the window (EDGE-4) | Slots with stable letters and names, the uncorrected-reference mark, CNVS 7 (bank and neutral output settings, written whenever bank information remains), re-prepared switching through the new request kind, Before and Now on Auto-Reload with the pause and Keep, the comparison with candidates that never switch, the quiet line and the exceptions that need no analysis, `convolver-preset` banks, the window rebuilt to Option E at 560 × 600 with the present controls restyled | None: a switch is an ordinary replacement | M | `native.journeys` (add, remove keeping letters, switch, refuse unsuited, Before kept, paused and ended, Keep A not reloading, same-filter restore), state round trips (saving during a comparison reopens the selected version; a bank reduced to slot C reopens as C; earlier versions written only when nothing bank-specific remains) and the 64 MiB refusal, a render test of a switch (crossfade, no gap), `native.window_model` |
 | 2. Level matching and blind (EDGE-4, the EDGE-14 measure) | `convolver_analysis` with the double-precision transform and loudness; the per-filter offset, attenuation only | A fixed gain per filter, bit-identical while unset | S–M | Oracle tests with the worst error reported; loudness against the oracle; matched slots within 0.1 dB of the quietest and never raised; silent slots left out; Clip-safe peaks still within full scale; blind hides names in the window and Status and restores the settings after |
 | 3. Host switching (EDGE-4, VST3-2) | Prepared slots in `HostProcessor` with their figures, the size rule's constants fixed by measurement, the Filter Slot parameter and its recall, the Filter Bank program list, the `filter_slot` port, the identities registered | Prepared engines chosen by index and reset on the audio thread | M–L | A switch lands at its format's precision (the sample on VST3) in renders at several callback sizes, real-time and offline sample-identical; rapid switching and a switch during a switch; filters of long delay; refused selections keep playing and recall correctly; `engine_tests.cpp`'s allocation check; `vst3.unload` and lifecycle tests; jrp's REAPER program-change check |
-| 4. Outputs panel (EDGE-20) | The output stage, its saved settings and layout check, peaks with trim, the compact table in both windows | A per-output gain and delay, skipped at neutral | M | Exact gain, delay and polarity against the oracle; bit-identical at neutral; ramps without clicks (render test); solo never passes unfiltered audio and mute wins over solo; settings withheld for another layout; Clip-safe with positive trim |
+| 4. Outputs panel (EDGE-20) | The output stage with one combined ramp per output, its saved settings and layout check, peaks with trim and the dry share, the Speakers panel in both windows | A per-output gain and delay, skipped at neutral | M | Exact gain, delay and polarity against the oracle; bit-identical at neutral; ramps without clicks (render test); solo never passes unfiltered audio and mute wins over solo; settings withheld for another layout; **a numerical transition test**: identity filter, full-scale input, Clip-safe, trim 0 → +6 dB, every output sample at or below full scale through the ramp (independent ramps would reach +1.02 dB), repeated for polarity, mute, solo, a Gain-mode change during the ramp and a trim change during a switch's crossfade; the dry-share bound and its exception at Mix 70% and under Bypass |
 | 5. Analysis on the command line (EDGE-2) | `analyse_response()`, `response_summaries()`, `--inspect --response` with paths and routing | None | M | The direct-DFT oracle; plain `--inspect` no slower; the cost for PERF-3's workloads |
-| 6. The display on macOS (EDGE-2) | Five views of the effective response and Filter only, the selected speaker, paths, annotations, findings, the cursor on demand, the decay-times disclosure, the risky-candidate exception, Audio Graph, Copy Data, the overlay, remembered preferences, the 760 and 960 sizes and resizing | None | M | `vst3.editor` and `au.editor`; `vst3.unload` with an analysis running; Light and Dark screenshots; jrp's check with VoiceOver |
+| 6. The display on macOS (EDGE-2) | Five views of the effective response and Filter only, the selected speaker, paths, annotations, findings, the cursor on demand, the decay-times disclosure, the large-bass-boost advisory, Audio Graph, Copy Data, the overlay, remembered preferences, the 760 and 960 sizes and resizing | None | M | `vst3.editor` and `au.editor`; `vst3.unload` with an analysis running; Light and Dark screenshots; jrp's check with VoiceOver |
 | 7. The display on Windows (EDGE-2) | The same from the shared model | None | M | The Windows editor tests; `vst3.unload` on Windows; a tester's Narrator or NVDA check |
 | 8. Processing time (EDGE-23) | The timing atomics and the Technical details line | Two clock reads a callback | S | Counts and resets in `native.host_report`; the line's wording |
 
@@ -1217,6 +1272,8 @@ other applications (EDGE-21), and combining filters offline (EDGE-22).
 | Preparing every slot | Memory and load time grow with the bank, and a Latency or rate change prepares every slot again | Host switching only within the load-timing limits and a memory budget, refused clearly past them |
 | The 64 MiB limit with several reverbs | A bank of long reverbs does not fit | Refused with the sizes; EDGE-12 raises the limit later |
 | A switch's tail rebuild is mistaken for a fault | Users think a slot is drier | The guide and tooltip say so; tail keeping is deferred |
+| Clip-safe overshoots during a transition | A trim and its compensating gain, ramped separately, pass full scale (+1.02 dB for a +6 dB trim) | One linear ramp of each output's combined product; a numerical transition test at full scale |
+| A positive trim raises the dry signal | Mix below 100% or Bypass can clip | The guarantee is stated for the filtered signal; the dry share is in the peak bound and raises an exception |
 | An output change clicks or passes unfiltered audio | Damage to a tweeter | The stage only scales and delays, with ramps; render tests for clicks and for solo |
 | The analysis competes with audio | Dropouts while a window is open | Low priority, one filter at a time, only while shown; the cost measured |
 | Unload while a worker runs | A hang or crash | The reclaimer's pattern; weak references; `vst3.unload` and lifecycle tests |
@@ -1244,7 +1301,8 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
    stays when another is removed; a single filter stays as simple as today,
    and two get a one-click switch.
 3. **Saved state.** CNVS version 7 for the bank and the output settings,
-   written only when they are used; the 64 MiB limit for the whole state,
+   written only when they are used (on 13 December made precise: whenever
+   any bank or output information remains); the 64 MiB limit for the whole state,
    checked before any change is accepted; every slot saved whole; the
    project reopens sounding exactly as it did when saved, a comparison
    saving whichever version is selected; the comparison itself not saved.
@@ -1338,16 +1396,29 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
     Correction. Native sizing, accessibility and Dark mode are still to be
     checked before implementation is signed off
     ([the window](#the-window)).
+14. **Corrections from jrp's review of Option E** (13 December 2026).
+    Each output's factors ramp as one product, so Clip-safe never
+    overshoots in a transition, with a numerical acceptance test; Clip-safe
+    guarantees the filtered signal, trims included, and a positive trim's
+    effect on the dry share is in the peak bound and warned about; the
+    effective plot includes the gain each slot plays at, with Mix explained
+    in the caption; CNVS 7 is written while any bank or output information
+    remains; the playing slot always stays in the comparison; the panel is
+    called **Speakers** (**Outputs** where no speaker names are known);
+    clipping warnings come from the effective peak bound, with large bass
+    boosts a separate advisory; and the purpose of a filter is never
+    inferred from its length ([what Clip-safe guarantees](#the-outputs-panel),
+    [what the plot includes](#what-it-shows), [saving](#saving),
+    [the comparison](#the-comparison)).
 
 Also decided: the load figures are called **Processing time** and shown as
 figures only, with no gauge or traffic-light colours; and the mock-up's
 visual language applies throughout Convolver's window.
 
 **Still open**, for the step that needs it: the native sizing,
-accessibility and Dark-mode checks of Option E (step 0); whether the
-Outputs panel is headed "Outputs" or, as in the mock-ups, "Speakers", and
-the boost above which a candidate raises an exception (6 dB proposed)
-(steps 1 and 4); the name of `convolver-preset`'s bank option (step 1); and the
+accessibility and Dark-mode checks of Option E (step 0); the bass boost
+above which the advisory appears (more than 6 dB below 100 Hz proposed,
+step 6); the name of `convolver-preset`'s bank option (step 1); and the
 constants of the size rule, which step 3 fixes by measurement and reports
 to jrp. TODO's EDGE-2,
 EDGE-4, EDGE-20 and EDGE-23 lines and the edges plan link here.

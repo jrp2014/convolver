@@ -65,6 +65,21 @@
   button. Native sizing, accessibility and Dark mode are to be checked
   before the window design is signed off. See
   [the window](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-window).
+- **13 December 2026.** jrp's corrections after reviewing Option E. Clip-safe
+  guarantees that full-scale input cannot make the filtered signal exceed
+  full scale at any output, trims included, at every sample: each
+  output's factors (gain, matching, Mix, level, trim, polarity, mute,
+  solo) ramp as one linear product, since separate trim and gain ramps
+  overshoot (+1.02 dB halfway for a +6 dB trim), and a numerical test
+  checks the transition. Clip-safe never scales the dry signal; a positive
+  trim's effect on the dry share is included in the peak bound and raises
+  a warning. The plot's effective response includes the gain each slot
+  plays at, with Mix explained in its caption. Clipping warnings come from
+  the effective peak bound, not from a boost's size; a large bass boost is
+  a separate advisory. The playing slot always stays in the comparison.
+  The panel is called Speakers, or Outputs where the filter names no
+  speakers. A filter's purpose is never inferred from its length. See
+  [the outputs panel](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-outputs-panel).
 
 ## Decisions: Plug-in behaviour
 
@@ -126,7 +141,9 @@
 
 - **12 December 2026.** Filter banks and the output settings share one new
   saved-state version, CNVS 7, written only when either is used, so
-  instances that use neither keep writing an earlier version. Every slot is
+  instances that use neither keep writing an earlier version (made precise
+  on 13 December: written whenever any bank or output information remains,
+  such as a single slot C after A and B are removed). Every slot is
   saved whole within the 64 MiB limit for the whole state, which is checked
   before any change is accepted; the comparison itself is not saved. The
   host controls are named "Filter Slot" (parameter, default A), "Filter
