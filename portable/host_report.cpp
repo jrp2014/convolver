@@ -182,6 +182,56 @@ Remedy first_remedy(const HostFailure& refusal, const std::optional<HostLayout>&
     return {original_fix.empty() ? "Technical details, below, give the whole reason."
                                  : original_fix};
 }
+// DIAG-41: whether the host has left the settings a refusal's message
+// names (HostFailure::host: the rate, the channels or both, the others 0).
+// A refusal that names none (one no host was known for, or one that holds
+// whatever the host) counts as unchanged.
+bool rate_named(const HostLayout& then) {
+    return then.sample_rate != 0;
+}
+bool channels_named(const HostLayout& then) {
+    return then.inputs != 0 || then.outputs != 0;
+}
+bool settings_changed(const HostFailure& refusal, const HostLayout& now) {
+    if (!refusal.host)
+        return false;
+    const auto& then = *refusal.host;
+    return (rate_named(then) && !same_rate(then, now)) ||
+           (channels_named(then) && (then.inputs != now.inputs || then.outputs != now.outputs));
+}
+std::string inputs_and_outputs(std::size_t inputs, std::size_t outputs) {
+    const auto count = [](std::size_t n, const char* noun) {
+        return std::to_string(n) + " " + noun + (n == 1 ? "" : "s");
+    };
+    return count(inputs, "input") + " and " + count(outputs, "output");
+}
+// DIAG-41: a refusal's problem once settings_changed(), in the past: what
+// the refused filter is for and what the host had then, so the window never
+// puts settings that have gone beside a fix for the present ones.
+std::string refused_then(const HostFailure& f) {
+    const auto& then = *f.host;
+    const std::string since = "; the host's settings have changed since.";
+    if (f.list)
+        return "No entry in the list fitted " + host_rate_text(then) + " with " +
+               inputs_and_outputs(then.inputs, then.outputs) + ", the host's settings at the time" +
+               since;
+    // "The filter", as the refusal's own problem calls it, and each setting
+    // the message named, of the filter and of the host.
+    std::string filter = "The filter", host = "the host";
+    if (rate_named(then)) {
+        filter += f.sample_rate > 0 ? " is for " + std::to_string(f.sample_rate) + " Hz"
+                                    : std::string(" is for another rate");
+        host += " ran at " + host_rate_text(then);
+    }
+    if (channels_named(then)) {
+        const auto* both = rate_named(then) ? " and" : "";
+        filter += both + (f.inputs || f.outputs ? " has " + inputs_and_outputs(f.inputs, f.outputs)
+                                                : std::string(" has other channel counts"));
+        host += both + std::string(" gave the plug-in ") +
+                inputs_and_outputs(then.inputs, then.outputs);
+    }
+    return filter + ", and " + host + " at the time" + since;
+}
 // The retained filter has its own sentence after the refusal. Keep its name
 // verbatim, including the capitalization chosen by the user.
 std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
@@ -928,9 +978,19 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         r.refusal_advice = std::move(remedy.fix);
         // DIAG-39: the window shows the refusal's cause beside that remedy
         // only while it still describes the host; the explanation (Failed
-        // load details) keeps it whole.
-        if (!remedy.answers_refusal)
+        // load details) keeps it whole. DIAG-41: also once the host has left
+        // the settings the refusal was checked against, though they still
+        // refuse the filter, and then the problem, which named them, says
+        // what they were. It is the refusal's own only when the message
+        // explains the refusal: a kept filter, or a failure that is this
+        // refusal.
+        const bool changed = facts.host && settings_changed(*refusal, *facts.host);
+        if (!remedy.answers_refusal || changed)
             r.cause.clear();
+        const auto& shown = filter.shown_failure();
+        if (changed &&
+            (filter.filter() || (shown && shown->request.number == refusal->request.number)))
+            r.problem = refused_then(*refusal);
     }
 
     r.audio = audio_facts(filter, facts);

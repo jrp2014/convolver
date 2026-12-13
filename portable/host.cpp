@@ -110,6 +110,21 @@ std::optional<Mismatch> mismatch(const Configuration& c, const HostLayout& host,
     }
     return std::nullopt;
 }
+// DIAG-41: the settings of `host` that a mismatch() or list_mismatch()
+// message names (HostFailure::host): a single filter's names the rate or
+// the channels, by its kind; a list's names both.
+HostLayout named_settings(const HostLayout& host, HostFailureKind kind, bool list) {
+    HostLayout named;
+    if (list || kind == HostFailureKind::sample_rate) {
+        named.sample_rate = host.sample_rate;
+        named.fractional_rate = host.fractional_rate;
+    }
+    if (list || kind == HostFailureKind::channels) {
+        named.inputs = host.inputs;
+        named.outputs = host.outputs;
+    }
+    return named;
+}
 // EDGE-1: the entry of `list` a host start plays (detail::pick_entry(), as a
 // chosen list's entry has always been chosen), and whether as true stereo;
 // none at a fractional rate, which no entry can be made for.
@@ -737,7 +752,8 @@ bool HostFilter::failure_shown() const noexcept {
 }
 
 HostFailure& HostFilter::record_unexplained(HostFailureKind kind, const HostRequest& request,
-                                            const Configuration* carried) noexcept {
+                                            const Configuration* carried,
+                                            const std::optional<HostLayout>& host) noexcept {
     // ROBUST-7: what needs no memory, so that running out afterwards still
     // leaves the request failed: an instance with no filter fails (plays
     // silence, saves the failure), and the record names the request and the
@@ -753,12 +769,13 @@ HostFailure& HostFilter::record_unexplained(HostFailureKind kind, const HostRequ
         f.outputs = carried->output_channels;
     }
     f.silent = !current_.filter;
+    f.host = host;
     return f;
 }
 
 void HostFilter::record(HostFailureKind kind, Advice why, const HostRequest& request,
-                        const Configuration* carried) {
-    auto& f = record_unexplained(kind, request, carried);
+                        const Configuration* carried, const std::optional<HostLayout>& host) {
+    auto& f = record_unexplained(kind, request, carried, host);
     // DIAG-2: what failed, why and what to do; what plays instead follows
     // from `silent` (failure_consequence() in host_log.hpp).
     f.message = std::move(why);
@@ -786,8 +803,9 @@ class Refused : public std::invalid_argument {
 } // namespace
 
 void HostFilter::refuse(HostFailureKind kind, Advice why, const HostRequest& request,
-                        const Configuration* carried, bool list) {
-    record(kind, std::move(why), request, carried);
+                        const Configuration* carried, const std::optional<HostLayout>& host,
+                        bool list) {
+    record(kind, std::move(why), request, carried, host);
     load_failure_->list = list;
     throw detail::AdvisedError<Refused>(load_failure_->message);
 }
@@ -846,7 +864,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     "The project or preset is damaged, or was not saved by Convolver.",
                     "Load the filter again, then save the project.",
                     {}},
-                   request, carried);
+                   request, carried, std::nullopt);
         if (next && (!next->input_channels || !next->output_channels ||
                      next->input_channels > max_channels_ || next->output_channels > max_channels_))
             refuse(HostFailureKind::channels,
@@ -858,7 +876,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                         " inputs and outputs, or render with the command-line tool, convolver, "
                         "which takes more.",
                     {}},
-                   request, carried);
+                   request, carried, std::nullopt);
         // ROBUST-18: a list a saved state could not hold (an adapter's own
         // mistake, as decoding and importing check the same) is refused
         // before any entry is read.
@@ -869,7 +887,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     "The project or preset is damaged, or was not saved by Convolver.",
                     "Choose the list again, then save the project.",
                     {}},
-                   request, nullptr);
+                   request, nullptr, std::nullopt);
         if (list)
             for (const auto& e : *list)
                 if (!e.filter->input_channels || !e.filter->output_channels ||
@@ -884,12 +902,12 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                             "Choose the list again in a plug-in format that takes more channels, "
                             "or remove the entry from the list.",
                             {}},
-                           request, nullptr);
+                           request, nullptr, std::nullopt);
         // PLUG-12: what is accepted is saved, so a filter the saved state
         // cannot hold is refused here, before it plays.
         if (next || list)
             if (auto why = host_state_size_error(state); !why.empty())
-                refuse(HostFailureKind::too_large, std::move(why), request, carried);
+                refuse(HostFailureKind::too_large, std::move(why), request, carried, std::nullopt);
         // PLUG-53: the preset's own name comes with its state, so a state
         // without one (a filter file chosen directly) clears the last name.
         // Only a name the state can save again is kept, so a name could
@@ -922,7 +940,12 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                                        "host restarts the plug-in, even with settings that suit " +
                                        (list ? "this list" : "this one") +
                                        ": choose this one again after changing them.";
-                    refuse(m->kind, std::move(m->why), request, found.named, found.list);
+                    // DIAG-41: the one refusal checked against the host's
+                    // settings, which its message describes; the others
+                    // (the plug-in's channel limit, damaged state, size,
+                    // preparation) hold whatever the host.
+                    refuse(m->kind, std::move(m->why), request, found.named,
+                           named_settings(*host, m->kind, found.list), found.list);
                 }
                 // Kept, as activation() keeps a filter that does not suit.
                 kept_failure = unsuited_failure(std::move(found), request);
@@ -1005,7 +1028,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                         {},
                         "Check the filter and its routing, or choose another filter.",
                         {}},
-                       request, carried);
+                       request, carried, std::nullopt);
             }
             times.figures = seconds_since(figures_begun);
         }
@@ -1066,7 +1089,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 throw; // Abandoned: nothing recorded or changed.
             } catch (const std::exception& e) {
                 refuse(HostFailureKind::preparation, preparation_message(detail::advice_of(e)),
-                       request, carried);
+                       request, carried, std::nullopt);
             }
             times.playback = seconds_since(install_begun);
         }
@@ -1080,14 +1103,15 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         // supply the prebuilt explanation. Building another message here
         // can throw again while handling the original allocation failure.
         if (!load_failure_ || load_failure_->request.number != request.number)
-            record_unexplained(HostFailureKind::preparation, request, carried);
+            record_unexplained(HostFailureKind::preparation, request, carried, std::nullopt);
         throw;
     } catch (...) {
         // Record an unexpected failure before trying to explain it.
         if (load_failure_ && load_failure_->request.number == request.number)
             throw;
-        record_unexplained(HostFailureKind::preparation, request, carried);
-        refuse(HostFailureKind::preparation, preparation_message({}), request, carried);
+        record_unexplained(HostFailureKind::preparation, request, carried, std::nullopt);
+        refuse(HostFailureKind::preparation, preparation_message({}), request, carried,
+               std::nullopt);
     }
     // The commit, which cannot throw.
     static_assert(std::is_nothrow_move_assignable_v<AcceptedFilter> &&
@@ -1136,10 +1160,11 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
 }
 
 void HostFilter::reject(HostFailureKind kind, Advice why, HostRequest request,
-                        const Configuration* carried) noexcept {
+                        const Configuration* carried,
+                        const std::optional<HostLayout>& host) noexcept {
     touch();
     try {
-        record(kind, std::move(why), numbered(std::move(request)), carried);
+        record(kind, std::move(why), numbered(std::move(request)), carried, host);
     } catch (...) { // Out of memory for the path: recorded without it (ROBUST-7).
     }
 }
@@ -1749,13 +1774,15 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
         // DIAG-10: what the window's Gain mode note says, in short, before
         // the notes below; a line too long for the 127-character limit drops
         // it before it cuts a notice (DIAG-34).
-        // Without a figure the filter is silent, but Mix's dry share still
+        // Without a gain the filter is silent, but Mix's dry share still
         // plays where there is one (PLUG-36's rule for "Silent: ").
+        // DIAG-42: "gain", not "figure", as the window says (DIAG-39).
         if (!applied_gain_db(settings, filter.gains())) {
             if (!mix_dry_only)
-                line.text += dry_known && clamp_mix(settings.mix) < 1
-                                 ? " No gain figure for this filter: only the dry signal plays."
-                                 : " Silent: no gain figure for this filter.";
+                line.text +=
+                    dry_known && clamp_mix(settings.mix) < 1
+                        ? " The Gain mode has no gain for this filter: only the dry signal plays."
+                        : " Silent: the Gain mode has no gain for this filter.";
         } else if (settings.gain_mode != GainMode::set && !mix_dry_only) {
             // PLUG-44: the figure the Gain mode plays, which hosts without
             // Convolver's window cannot show beside the Gain setting.

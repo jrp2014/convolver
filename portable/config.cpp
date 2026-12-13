@@ -592,6 +592,22 @@ Advice explain_one(const std::filesystem::path& filter, const SelectionCandidate
 }
 } // namespace
 
+NamedSettings no_match_names(bool list, const std::vector<SelectionCandidate>& candidates,
+                             const ConfigurationSelection& w) {
+    const bool rate_asked = w.sample_rate != 0;
+    const bool channels_asked = w.input_channels != 0 || w.output_channels != 0;
+    if (candidates.empty()) // "names no IR file or configuration": neither.
+        return {};
+    if (list || candidates.size() != 1) // wanted_text() names all that is asked.
+        return {rate_asked, channels_asked};
+    // explain_one(): its differences, and a cause that names the channels
+    // only when they are among them.
+    const auto& c = candidates.front();
+    const bool counts_differ = (w.input_channels && w.input_channels != c.input_channels) ||
+                               (w.output_channels && w.output_channels != c.output_channels);
+    return {rate_asked && w.sample_rate != c.sample_rate,
+            channels_asked && !laid_out_fits(c, w) && (counts_differ || c.ambisonic)};
+}
 Advice explain_no_match(const std::filesystem::path& filter, bool list,
                         const std::vector<SelectionCandidate>& candidates,
                         const ConfigurationSelection& w, std::string_view subject, Chooser who) {
@@ -1389,7 +1405,8 @@ Configuration load_configuration(const std::filesystem::path& path,
                                         : who == Chooser::options ? "the requested selection"
                                                                   : "the audio to be filtered",
                                         who);
-    throw detail::NoMatch(explanation, list, std::move(candidates));
+    const auto named = detail::no_match_names(list, candidates, selection);
+    throw detail::NoMatch(std::move(explanation), list, std::move(candidates), named);
 }
 
 std::vector<ImportedEntry> import_configuration_list(const std::filesystem::path& path,

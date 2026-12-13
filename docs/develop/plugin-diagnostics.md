@@ -147,9 +147,9 @@ format.
   the Audio Unit is uninitialized, the choice is selected for the next
   start, so it is never "not in use yet", although for a moment, until the
   Latency queue publishes it, the host may still read the previous
-  latency, AU-19), and, with a filter, no gain figure at all ("Silent: no gain figure for this
-  filter.", or "No gain figure for this filter: only the dry signal
-  plays." where Mix's dry share plays, and nothing beyond Mix's own note at
+  latency, AU-19), and, with a filter, no gain at all ("Silent: the Gain mode has no gain for
+  this filter.", or "The Gain mode has no gain for this filter: only the dry
+  signal plays." where Mix's dry share plays, and nothing beyond Mix's own note at
   Mix 0%); the gain notes come before the speaker-label and Mix 0% notes,
   and the 127-character limit cuts what does not fit
   (`native.host_settings` `status_names_settings`, which also checks that

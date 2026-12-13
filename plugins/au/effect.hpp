@@ -227,7 +227,8 @@ class Effect final : public ausdk::AUBase {
     // records its own rejections; then, outside the lock, logs the faults
     // counted before it (observe_faults()) and the refusal, and notifies.
     void reject(HostFailureKind, const Advice& why, const HostRequest& = {},
-                const Configuration* carried = nullptr);
+                const Configuration* carried = nullptr,
+                const std::optional<HostLayout>& host = std::nullopt);
     // Under the control lock, after a request failed: marks it failed
     // (HostFilter::fail_request(), in case it could not be recorded), so
     // that a failed first load plays silence rather than the unfiltered

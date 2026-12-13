@@ -847,7 +847,7 @@ bool Processor::install_chosen(const std::string& path, std::optional<HostSettin
     auto chosen = read_chosen_request(path, check, *reader);
     if (!chosen.state) {
         const auto& why = chosen.failure;
-        core_.filter.reject(why.kind, why.message, chosen.request, why.filter());
+        core_.filter.reject(why.kind, why.message, chosen.request, why.filter(), why.host);
         return false;
     }
     settings = install(std::move(*chosen.state), chosen.request);

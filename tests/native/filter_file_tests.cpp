@@ -99,6 +99,69 @@ void run(const fs::path& dir) {
             "channel counts: " + channels);
     const auto rate = refused(dir / "fast.wav", stereo, HostFailureKind::sample_rate);
     require(has(rate, "the filter is for 48000 Hz, the host runs at 44100 Hz."), "rate: " + rate);
+    // DIAG-41: a file refused for the host's rate or channels carries the
+    // settings its message names, the others 0, for HostFilter::reject():
+    // the channels alone for three.wav, the rate alone for fast.wav.
+    for (const auto& [file, named] : {std::pair{"three.wav", HostLayout{0, 2, 2}},
+                                      std::pair{"fast.wav", HostLayout{44100, 0, 0}}}) {
+        FilterFileFailure why;
+        require(!read_filter_file((dir / file).string(), stereo, detail::libsndfile_files(), why) &&
+                    why.host == named,
+                std::string(file) + ": refused without the settings its message names");
+    }
+    // A file for another rate and other channels is explained with both, so
+    // once the track becomes mono at the same rate the window says the two
+    // channels were the host's then, not now (review of fdae668).
+    {
+        impulse(dir / "fast-odd.wav", 48000, 3);
+        HostFilter filter(8);
+        Configuration playing{44100, 2, 2, 0, {}, {}, {}};
+        for (std::size_t ch = 0; ch < 2; ++ch)
+            playing.paths.push_back({{1.f}, {{ch, 1}}, {{ch, 1}}});
+        filter.load(HostState{playing}, stereo);
+        FilterFileFailure why;
+        const auto path = (dir / "fast-odd.wav").string();
+        require(!read_filter_file(path, stereo, detail::libsndfile_files(), why) &&
+                    why.kind == HostFailureKind::sample_rate,
+                "a file for another rate and other channels was not refused for its rate");
+        HostRequest request{HostFilterSource::file, path, 0};
+        request.kind = HostRequestKind::chosen_file;
+        filter.reject(why.kind, why.message, request, why.filter(), why.host);
+        HostReportFacts facts;
+        facts.format = "Test";
+        facts.host = HostLayout{44100, 1, 1};
+        facts.running = true;
+        const auto report = host_report(filter, facts);
+        require(!has(report.problem, "not 2") &&
+                    has(report.problem, "is for 48000 Hz and has 3 inputs and 3 outputs") &&
+                    has(report.problem, "ran at 44100 Hz and gave the plug-in 2 inputs and 2 "
+                                        "outputs at the time") &&
+                    report.cause.empty(),
+                "a rate and channel refusal after the track became mono: " + report.problem +
+                    " / " + report.cause);
+        // And a rate change alone, which the message names too.
+        facts.host = HostLayout{48000, 2, 2};
+        const auto faster = host_report(filter, facts);
+        require(has(faster.problem, "at the time"),
+                "a rate and channel refusal after a rate change: " + faster.problem);
+        // A file refused for its rate alone keeps its reason and cause when
+        // only the channels change (review of 41182c7).
+        FilterFileFailure rate_only;
+        const auto fast = (dir / "fast.wav").string();
+        require(!read_filter_file(fast, stereo, detail::libsndfile_files(), rate_only),
+                "fast.wav accepted");
+        HostRequest fast_request{HostFilterSource::file, fast, 0};
+        fast_request.kind = HostRequestKind::chosen_file;
+        filter.reject(rate_only.kind, rate_only.message, fast_request, rate_only.filter(),
+                      rate_only.host);
+        facts.host = stereo;
+        const auto before = host_report(filter, facts);
+        facts.host = HostLayout{44100, 1, 1};
+        const auto mono = host_report(filter, facts);
+        require(mono.problem == before.problem && !mono.cause.empty() &&
+                    !has(mono.problem, "at the time"),
+                "a rate refusal after only the channels changed: " + mono.problem);
+    }
     // PLUG-25: a chosen file refused for its rate carries the agreed line in
     // its fix (decisions log, 8 November 2026); one refused for its channels
     // does not.
@@ -175,6 +238,12 @@ void run(const fs::path& dir) {
                         "Set the host's project or audio device to 48000 Hz. The host may play at "
                         "a different rate from the one it exports at.",
                 "a file at a fractional rate not refused with both rates");
+        // DIAG-41: that message names the rate alone, so only a change of
+        // rate makes it stale.
+        require(why.host && why.host->sample_rate == pulled.sample_rate &&
+                    why.host->fractional_rate == pulled.fractional_rate && why.host->inputs == 0 &&
+                    why.host->outputs == 0,
+                "a fractional rate refusal records the host's channels too");
         // A filter for the rate's whole part is refused when the file is
         // read, so it cannot slip in before the host is known (when a load
         // is not checked against the host).
@@ -575,6 +644,12 @@ void list_import(const fs::path& dir) {
                 has(why.message.problem, "no entry plays with 1 to 8 inputs and outputs") &&
                 has(why.message.cause, "imp-wide.cfg (configuration, 48000 Hz, 1 in, 9 out)"),
             "a list with no entry a plug-in takes: " + detail::advice_text(why.message));
+    // DIAG-41: refused for the plug-in's limit, whatever the host: no host
+    // settings, so a report never says the host's settings refused it.
+    require(!read_filter_file((dir / "imp-none.txt").string(), HostLayout{48000, 2, 2},
+                              detail::libsndfile_files(), why) &&
+                why.kind == HostFailureKind::channels && !why.host,
+            "a list refused for the plug-in's limit carries the host's settings");
     // ROBUST-18: with many such entries, the message names ten and counts the rest.
     std::string wide;
     for (int i = 0; i < 12; ++i)

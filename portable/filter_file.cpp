@@ -154,11 +154,29 @@ std::optional<HostState> read_list(const std::string& path, const std::optional<
     return std::nullopt;
 }
 
+// DIAG-41: the settings of `host` a selection's refusal names
+// (FilterFileFailure::host), the others 0; none when it names none.
+std::optional<HostLayout> named_settings(const HostLayout& host, detail::NamedSettings named) {
+    if (!named.rate && !named.channels)
+        return std::nullopt;
+    HostLayout layout;
+    if (named.rate) {
+        layout.sample_rate = host.sample_rate;
+        layout.fractional_rate = host.fractional_rate;
+    }
+    if (named.channels) {
+        layout.inputs = host.inputs;
+        layout.outputs = host.outputs;
+    }
+    return layout;
+}
+
 std::optional<HostState> read_for(const std::string& path, const std::optional<HostLayout>& known,
                                   const detail::SoundFiles& reader, FilterFileFailure& failure,
                                   std::vector<std::string>* files, bool settled) {
     failure.kind = HostFailureKind::filter_file;
     failure.carried.reset();
+    failure.host.reset();
     if (files)
         files->clear();
     if (configuration_list(path))
@@ -186,6 +204,7 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
                             e.candidates->begin(), e.candidates->end(),
                             [](const detail::SelectionCandidate& c) { return c.ambisonic; })) {
                         failure.kind = HostFailureKind::channels;
+                        failure.host = named_settings(*known, e.named);
                         throw;
                     }
                     sources.clear();
@@ -222,6 +241,8 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
             only.input_channels = c.input_channels;
             only.output_channels = c.output_channels;
             failure.carried = std::move(only);
+            failure.host = HostLayout{host.sample_rate, 0, 0}; // DIAG-41: the rate alone.
+            failure.host->fractional_rate = host.fractional_rate;
             failure.message = fractional_rate_refusal(path, host, c.sample_rate);
             return std::nullopt;
         }
@@ -229,6 +250,7 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
         return state;
     } catch (const detail::NoMatch& e) {
         // Readable, but made for another rate or other channels.
+        failure.host = named_settings(host, e.named);
         const auto& checked = *e.candidates;
         if (!checked.empty())
             failure.kind =
@@ -247,8 +269,11 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
         failure.message = refusal(path, e);
         // VST3-9: the selection looked for the whole part of a fractional
         // rate, which no filter can match; say so instead.
-        if (host.fractional_rate != 0 && !checked.empty())
+        if (host.fractional_rate != 0 && !checked.empty()) {
             failure.message = fractional_rate_refusal(path, host, checked.front().sample_rate);
+            failure.host = HostLayout{host.sample_rate, 0, 0};
+            failure.host->fractional_rate = host.fractional_rate;
+        }
     } catch (const std::exception& e) {
         failure.message = refusal(path, e);
     }
