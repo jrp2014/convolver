@@ -722,6 +722,11 @@ void window(const fs::path& picture) {
     // playing filter for sizing before the host attaches it, and its first
     // check still sees an edit made since the file was loaded.
     {
+        // Loaded again first, so the only edit since the load is the one
+        // made between sizing and attachment.
+        const int reloaded = handler.dirty;
+        menu(win::menu_reload);
+        require(handler.dirty == reloaded + 1, "Reload before the second view");
         IPlugView* second = c.createView(ViewType::kEditor);
         ViewRect second_size;
         require(second && second->getSize(&second_size) == kResultTrue, "size the second view");
@@ -749,9 +754,9 @@ void window(const fs::path& picture) {
         DestroyWindow(second_host);
     }
     // A recent file from the menu loads it.
-    const int recent = handler.dirty;
+    const int before_recent = handler.dirty;
     menu(win::menu_recent_first);
-    require(handler.dirty == recent + 1, "the recent file did not load");
+    require(handler.dirty == before_recent + 1, "the recent file did not load");
 
     // Copy Diagnostics puts the report and the log lines on the clipboard.
     click(item(shown, win::diagnostics));

@@ -13,7 +13,8 @@
   longer counts as there, and on every system a link whose destination
   cannot be read counts as missing rather than as pointed elsewhere. While
   a drive does not answer, the checks left waiting on it are capped (eight
-  in all), rather than one more per reload or window opened. Found by two
+  in all), rather than one more per reload or window opened; once eight
+  wait, no window starts a new check, on any drive, until one ends. Found by two
   outside reviews on 13 December 2026. See the
   [plug-in window](../docs/use/plugin-window.md).
 

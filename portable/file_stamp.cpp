@@ -80,13 +80,18 @@ HostFileStamp file_stamp(const std::filesystem::path& path) {
     auto stamp = observe(path);
     if (!stamp.available)
         return stamp;
-    // ROBUST-22: where a link leads cannot be read, so the file is not
-    // there as far as a check can tell, rather than a link with no
+    // ROBUST-22: where a link leads cannot be read at all, so the file is
+    // not there as far as a check can tell, rather than a link with no
     // destination, which would count as a link pointed elsewhere.
+    // A drive that cannot resolve whole paths (some virtual and network
+    // drives) still gives the link's own text, which a change of
+    // destination changes too.
     std::error_code error;
     const bool link = std::filesystem::is_symlink(path, error);
     if (!error && link) {
         auto target = std::filesystem::weakly_canonical(path, error);
+        if (error)
+            target = std::filesystem::read_symlink(path, error);
         if (!error)
             stamp.target = utf8_string(target);
     }

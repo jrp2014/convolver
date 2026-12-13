@@ -65,7 +65,8 @@ def exit_problem(label, code, result):
             name = f' ({signal.Signals(-code).name})'
         except ValueError:
             name = ''
-        return [f'{label}: stopped by signal {-code}{name}, so its records ({result}) do not count']
+        records = f'its records ({result})' if result else 'its records'
+        return [f'{label}: stopped by signal {-code}{name}, so {records} do not count']
     return [f'{label}: exited with code {code}' + (f', not {expected}' if expected is not None else '')]
 
 

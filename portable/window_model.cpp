@@ -535,8 +535,10 @@ struct FileWatch::Sampler {
 
     void cancel() noexcept {
         std::lock_guard lock(mutex);
-        if (!stopped.exchange(true))
-            abandoned_scans.fetch_add(1);
+        if (!stopped) {
+            abandoned_scans.fetch_add(1); // Counted before run() can see it and end.
+            stopped = true;
+        }
         wake.notify_one();
     }
 
