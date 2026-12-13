@@ -1508,8 +1508,6 @@ void allocation_failures() {
                     HostFilter cached(8);
                     cached.load(next, host, [](const HostPlayback&) {});
                 }
-                std::fprintf(stderr, "load %s warm=%d limit=%ld\n", c.name, warm, limit);
-                std::fflush(stderr);
                 allocations_left = limit;
                 try {
                     f.load(std::move(next), layout, install);
@@ -3798,6 +3796,7 @@ void meters_reset_by_load() {
 #include <dbghelp.h>
 #pragma comment(lib, "dbghelp.lib")
 static LONG WINAPI explain_crash(EXCEPTION_POINTERS* fault) {
+    std::fprintf(stderr, "Remaining %ld\n", allocations_left);
     allocations_left = -1;
     audio_thread = false;
     std::fprintf(stderr, "Exception %lx\n", fault->ExceptionRecord->ExceptionCode);
