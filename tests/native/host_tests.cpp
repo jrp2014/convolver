@@ -1508,6 +1508,8 @@ void allocation_failures() {
                     HostFilter cached(8);
                     cached.load(next, host, [](const HostPlayback&) {});
                 }
+                std::fprintf(stderr, "load %s warm=%d limit=%ld\n", c.name, warm, limit);
+                std::fflush(stderr);
                 allocations_left = limit;
                 try {
                     f.load(std::move(next), layout, install);
@@ -3787,7 +3789,50 @@ void meters_reset_by_load() {
     require(m.outputs[0].peak == 0 && m.outputs[0].overs == 0 && m.frames == 0,
             "an accepted load kept the meters");
 }
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <dbghelp.h>
+#include <windows.h>
+#pragma comment(lib, "dbghelp.lib")
+static LONG WINAPI explain_crash(EXCEPTION_POINTERS* fault) {
+    allocations_left = -1;
+    audio_thread = false;
+    std::fprintf(stderr, "Exception %lx\n", fault->ExceptionRecord->ExceptionCode);
+    HANDLE process = GetCurrentProcess();
+    SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+    if (SymInitialize(process, nullptr, TRUE)) {
+        auto where = [&](const void* ptr) {
+            const DWORD64 address = reinterpret_cast<DWORD64>(ptr);
+            alignas(SYMBOL_INFO) char buffer[sizeof(SYMBOL_INFO) + MAX_SYM_NAME]{};
+            auto* symbol = reinterpret_cast<SYMBOL_INFO*>(buffer);
+            symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+            symbol->MaxNameLen = MAX_SYM_NAME;
+            DWORD64 offset{};
+            IMAGEHLP_LINE64 line{};
+            line.SizeOfStruct = sizeof(line);
+            DWORD delta{};
+            if (SymFromAddr(process, address, &offset, symbol))
+                std::fprintf(stderr, "%s + %llu ", symbol->Name, offset);
+            if (SymGetLineFromAddr64(process, address, &delta, &line))
+                std::fprintf(stderr, "%s:%lu", line.FileName, line.LineNumber);
+            std::fprintf(stderr, "\n");
+        };
+        where(fault->ExceptionRecord->ExceptionAddress);
+        void* frames[32]{};
+        const auto count = CaptureStackBackTrace(0, 32, frames, nullptr);
+        for (int i = 0; i < count; ++i)
+            where(frames[i]);
+    }
+    std::fflush(stderr);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+#endif
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    SetUnhandledExceptionFilter(explain_crash);
+#endif
     if (argc == 2 && std::string_view(argv[1]) == "--exit-with-a-filter-to-free")
         return exit_with_a_filter_to_free();
     const auto failed = convolver::test::run_cases(
