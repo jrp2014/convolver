@@ -43,6 +43,23 @@ jobs:
   # start this workflow by hand on the branch. Pushes to main, the weekly and
   # manual runs always build them (scripts/ci_scope.py,
   # docs/develop/ci.md#when-pull-requests-build-the-candidates).
+  reproduce:
+    needs: sources
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/diag-634-win32'
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - run: >-
+          cmake -S . -B build -G "Visual Studio 17 2022" -A Win32
+          -DCONVOLVER_DEBUG_SYMBOLS=ON -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_FFT_BACKEND=PFFFT
+      - run: cmake --build build --config Release --target convolver_host_tests --parallel 4
+      - run: ctest --test-dir build -C Release --output-on-failure --repeat until-fail:60 -R '^native[.]host$'
+
   scope:
     runs-on: ubuntu-latest
     # Reads this workflow's earlier runs, and the main commit each tested
@@ -129,6 +146,7 @@ jobs:
 
   candidates:
     needs: [scope, sources]
+    if: github.ref != 'refs/heads/codex/diag-634-win32'
     strategy:
       fail-fast: false
       matrix:

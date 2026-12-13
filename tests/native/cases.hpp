@@ -58,6 +58,7 @@ inline std::size_t run_cases(const std::vector<Case>& cases,
                              const std::function<void()>& after_failure = {}) {
     std::size_t failed = 0;
     for (const auto& c : cases) {
+        std::cerr << "Running " << c.name << std::endl;
         std::string reason;
         try {
             c.run();
