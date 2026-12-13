@@ -102,7 +102,7 @@ def same_audio(a, b, label):
 def near(actual, expected):
     assert len(actual) == len(expected), (len(actual), len(expected))
     for i, (a, b) in enumerate(zip(actual, expected)):
-        assert math.isfinite(a) and abs(a - b) <= 3e-5 + 3e-5 * abs(b), (i, a, b)
+        assert math.isfinite(a) and math.isfinite(b) and abs(a - b) <= 3e-5 + 3e-5 * abs(b), (i, a, b)
 
 
 def call(args, *, ok=True, data=None, timeout=None):
@@ -193,14 +193,17 @@ def exit_status_tests(d):
         (['--inspect', d / 'missing.wav'], b'missing.wav'),
         (
             ['--filter', decimal, '--input', src, '--output', out],
-            b"the sample rate '48000.5' is not a whole number",
+            b"'48000.5'",
         ),
     )
     for args, message in operational:
         p = subprocess.run([EXE, *map(str, args)], capture_output=True, check=False)
         assert p.returncode == 1, (args, p.returncode, p.stderr.decode(errors='replace'))
-        assert message in p.stdout + p.stderr, (args, p.stdout, p.stderr)
-    assert not out.exists()
+        diagnostics = p.stdout if args[0] in ('--inspect', '--validate') else p.stderr
+        assert message in diagnostics, (args, p.stdout, p.stderr)
+        if decimal in args:
+            assert b'whole number' in diagnostics and b'line 1' in diagnostics, diagnostics
+        assert not out.exists(), args
     help_text = call(['--help']).stdout
     assert b'Exit status: 0 success, 1 failure' in help_text and b'2 invalid usage' in help_text, help_text
 

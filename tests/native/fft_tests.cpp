@@ -10,6 +10,7 @@
 #include <memory>
 #include <numbers>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -23,6 +24,16 @@ std::size_t transform_length(std::size_t b) {
 void near(float actual, double expected) {
     if (!std::isfinite(actual) || std::abs(actual - expected) > 2e-5 * (1 + std::abs(expected)))
         throw std::runtime_error("FFT oracle mismatch");
+}
+void check_round_trip(convolver::detail::RealFft& fft, const std::vector<float>& input) {
+    const auto n = input.size();
+    if (fft.frequency() != fft.sum())
+        std::copy_n(fft.frequency(), n + 2, fft.sum());
+    fft.inverse();
+    for (std::size_t i = 0; i < n; ++i)
+        if (!(std::abs(fft.time()[i] / float(n) - input[i]) <= 1e-5))
+            throw std::runtime_error("FFT round trip mismatch at sample " + std::to_string(i) +
+                                     " of " + std::to_string(n));
 }
 int main() {
     try {
@@ -83,16 +94,11 @@ int main() {
                     re += input[i] * std::cos(angle);
                     im += input[i] * std::sin(angle);
                 }
-                if (std::abs(fft.frequency()[2 * k] - re) > tolerance ||
-                    std::abs(fft.frequency()[2 * k + 1] - im) > tolerance)
+                if (!(std::abs(fft.frequency()[2 * k] - re) <= tolerance &&
+                      std::abs(fft.frequency()[2 * k + 1] - im) <= tolerance))
                     throw std::runtime_error("large FFT oracle mismatch");
             }
-            if (fft.frequency() != fft.sum())
-                std::copy_n(fft.frequency(), n + 2, fft.sum());
-            fft.inverse();
-            for (std::size_t i = 0; i < n; ++i)
-                if (std::abs(fft.time()[i] / float(n) - input[i]) > 1e-5)
-                    throw std::runtime_error("large FFT round trip mismatch");
+            check_round_trip(fft, input);
         }
         // PERF-51: multiple RealFft sizes sharing one FftScratch produce the
         // same round-trip result as standalone transforms, and frequency()/sum()
@@ -118,10 +124,7 @@ int main() {
                     input[i] = float(std::sin(double(i) * .17 + double(idx)));
                 std::copy(input.begin(), input.end(), fft.time());
                 fft.forward();
-                fft.inverse();
-                for (std::size_t i = 0; i < n; ++i)
-                    if (std::abs(fft.time()[i] / float(n) - input[i]) > 1e-5)
-                        throw std::runtime_error("shared-scratch FFT round trip mismatch");
+                check_round_trip(fft, input);
             }
         }
         // PERF-43: concurrent table cache initialization and shared read-only
@@ -140,10 +143,7 @@ int main() {
                                 input[i] = float(std::cos(double(i + t) * .09));
                             std::copy(input.begin(), input.end(), fft.time());
                             fft.forward();
-                            fft.inverse();
-                            for (std::size_t i = 0; i < n; ++i)
-                                if (std::abs(fft.time()[i] / float(n) - input[i]) > 1e-5)
-                                    failed = true;
+                            check_round_trip(fft, input);
                         }
                     } catch (...) {
                         failed = true;

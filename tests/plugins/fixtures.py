@@ -98,12 +98,14 @@ def read_float_wav(path, *, with_rate=False):
     while offset + 8 <= len(data):
         identifier = data[offset : offset + 4]
         size = struct.unpack('<I', data[offset + 4 : offset + 8])[0]
+        assert offset + 8 + size <= len(data), f'{path}: truncated {identifier!r} chunk'
         chunks[identifier] = data[offset + 8 : offset + 8 + size]
         offset += 8 + size + (size & 1)
     tag, channels, rate, _, _, bits = struct.unpack('<HHIIHH', chunks[b'fmt '][:16])
     if tag == 0xFFFE:
         tag = struct.unpack('<H', chunks[b'fmt '][24:26])[0]
     assert tag == 3 and bits == 32, f'{path}: expected 32-bit float, got tag {tag}, {bits} bits'
+    assert channels and len(chunks[b'data']) % (4 * channels) == 0, f'{path}: invalid {channels}-channel frames'
     samples = struct.unpack(f'<{len(chunks[b"data"]) // 4}f', chunks[b'data'])
     planar = [list(samples[c::channels]) for c in range(channels)]
     return (planar, rate) if with_rate else planar
@@ -204,9 +206,10 @@ def worst_error(actual, expected):
     """Largest absolute difference; lengths and channel counts must match."""
     assert len(actual) == len(expected), (len(actual), len(expected))
     worst = 0.0
-    for a, b in zip(actual, expected):
+    for c, (a, b) in enumerate(zip(actual, expected)):
         assert len(a) == len(b), (len(a), len(b))
-        assert all(math.isfinite(v) for v in a)
+        if not all(map(math.isfinite, a)) or not all(map(math.isfinite, b)):
+            raise AssertionError(f'non-finite sample in channel {c}')
         worst = max(worst, max((abs(x - y) for x, y in zip(a, b)), default=0.0))
     return worst
 

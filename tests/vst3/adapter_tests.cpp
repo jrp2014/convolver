@@ -2122,6 +2122,32 @@ void output_silence_flags_64() {
     p.setActive(false);
     p.terminate();
 }
+struct Impulse {
+    int frame;
+    float value;
+};
+// Flush the previous audio and measure the first response independently
+// of the latency the processor reports to the host.
+Impulse measure_impulse(Processor& p, ProcessData& d, std::array<float, 512>& in,
+                        const std::array<float, 512>& out, int blocks = 10) {
+    const auto process = [&] {
+        require(p.process(d) == kResultOk, "latency probe process");
+        require(std::all_of(out.begin(), out.end(), [](float v) { return std::isfinite(v); }),
+                "non-finite audio in latency probe");
+    };
+    in.fill(0);
+    for (int b = 0; b < blocks; ++b)
+        process();
+    in[0] = 1;
+    for (int b = 0; b < blocks; ++b) {
+        process();
+        in[0] = 0;
+        for (std::size_t i = 0; i < out.size(); ++i)
+            if (std::abs(out[i]) > 1e-6)
+                return {b * static_cast<int>(out.size()) + static_cast<int>(i), out[i]};
+    }
+    throw std::runtime_error("no response to latency probe");
+}
 // VST3-8: the Bypass text converts both ways, and the controller's own
 // state calls succeed (it keeps no state, so they store and read nothing).
 // VST3-4: Gain, Mix and Latency as parameters, applied by the processor,
@@ -2370,21 +2396,7 @@ void settings_parameters() {
     // the controller asks the host to restart, so a host that only reads
     // getLatencySamples() when asked (as REAPER 7.85 does) reads the latency
     // that plays, and one that restarts the component gets the same.
-    const auto impulse_delay = [&] {
-        in.fill(0);
-        for (int b = 0; b < 10; ++b) // Longer than the longest Latency.
-            require(p.process(d) == kResultOk, "latency flush");
-        in[0] = 1;
-        int at = -1;
-        for (int b = 0; b < 10 && at < 0; ++b) {
-            require(p.process(d) == kResultOk, "latency process");
-            in[0] = 0;
-            for (int i = 0; i < 512; ++i)
-                if (at < 0 && std::abs(out[i]) > 1e-6)
-                    at = b * 512 + i;
-        }
-        return at;
-    };
+    const auto impulse_delay = [&] { return measure_impulse(p, d, in, out).frame; };
     std::vector<uint32> read_at_restart;
     handler.on_restart = [&](int32 flags) {
         if (flags & kLatencyChanged)
@@ -3089,6 +3101,7 @@ void same_filter_restore(bool project) {
     const std::size_t settled = at + 64 + 1, faded = at + 256 + 1;
     double peak = 0, error = 0, ramp_error = 0, late = 0, after_fade = 0;
     for (std::size_t t = 0; t < frames; ++t) {
+        require(std::isfinite(output[t]), "non-finite output during state restore");
         double wet = 0;
         for (std::size_t i = 0; i < taps && i <= t; ++i)
             wet += double(impulse[i]) * input[t - i];
@@ -3276,21 +3289,7 @@ void latency_while_playing() {
     require(!failed.load(), "process() failed while the Latency changed");
     require(read_at_restart == expected, "a Latency read while playing was not the one chosen");
     // The last filter at the last Latency.
-    in.fill(0);
-    for (int b = 0; b < 10; ++b)
-        require(p.process(d) == kResultOk, "playing latency flush");
-    in[0] = 1;
-    int at = -1;
-    float value = 0;
-    for (int b = 0; b < 10 && at < 0; ++b) {
-        require(p.process(d) == kResultOk, "playing latency impulse");
-        in[0] = 0;
-        for (int i = 0; i < 512; ++i)
-            if (at < 0 && std::abs(out[i]) > 1e-6) {
-                at = b * 512 + i;
-                value = out[i];
-            }
-    }
+    const auto [at, value] = measure_impulse(p, d, in, out);
     require(at == static_cast<int>(chosen) && std::abs(value - gain) < 1e-6,
             "the last filter at the last Latency did not play");
     handler.on_restart = nullptr;
@@ -3392,18 +3391,7 @@ void latency_handover_does_not_wait() {
             "the replaced processor was not freed by the next control call");
     // An impulse comes out 1024 frames later, which only the new processor
     // does (the old one delayed by none).
-    in.fill(0);
-    for (int b = 0; b < 4; ++b)
-        require(p.process(d) == kResultOk, "handover flush");
-    in[0] = 1;
-    int at = -1;
-    for (int b = 0; b < 4 && at < 0; ++b) {
-        require(p.process(d) == kResultOk, "handover impulse");
-        in[0] = 0;
-        for (int i = 0; i < 512; ++i)
-            if (at < 0 && std::abs(out[i]) > 1e-6)
-                at = b * 512 + i;
-    }
+    const int at = measure_impulse(p, d, in, out, 4).frame;
     require(p.getLatencySamples() == 1024 && at == 1024,
             "the next blocks did not play the new processor");
     p.setProcessing(false);

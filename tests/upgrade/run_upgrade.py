@@ -136,6 +136,8 @@ def compare(label, actual, expected, exact, worst_seen):
         for i, (x, y) in enumerate(zip(a, e)):
             if not math.isfinite(x):
                 return f'{label}: sample {i} of channel {c} is {x}'
+            if not math.isfinite(y):
+                return f'{label}: reference sample {i} of channel {c} is {y}'
             if x != y:
                 if first is None:
                     first = (c, i, x, y)
