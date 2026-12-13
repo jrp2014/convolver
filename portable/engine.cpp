@@ -33,9 +33,11 @@ struct Delay {
     std::vector<float> samples;
     std::size_t position = 0;
     explicit Delay(std::size_t delay) : samples(delay + 1) {}
+    bool active() const noexcept {
+        return samples.size() > 1;
+    }
+    // Only called for a nonzero delay. Test once per channel and chunk.
     float push(float value) noexcept {
-        if (samples.size() == 1) // No delay (PERF-35): the value, as below.
-            return value;
         samples[position] = value;
         if (++position == samples.size())
             position = 0;
@@ -726,9 +728,17 @@ struct Engine::Impl {
     };
     // Frames up to the next boundary of the first block size.
     template <class IO> void chunk(const IO& io, std::size_t at, std::size_t frames) noexcept {
-        for (std::size_t c = 0; c < inputs; ++c)
-            for (std::size_t t = 0; t < frames; ++t)
-                delayed[c * first + t] = input_delays[c].push(io.in(c, at + t));
+        for (std::size_t c = 0; c < inputs; ++c) {
+            auto& delay = input_delays[c];
+            float* dest = delayed.data() + c * first;
+            if (delay.active()) {
+                for (std::size_t t = 0; t < frames; ++t)
+                    dest[t] = delay.push(io.in(c, at + t));
+            } else {
+                for (std::size_t t = 0; t < frames; ++t)
+                    dest[t] = io.in(c, at + t);
+            }
+        }
         const auto from = static_cast<std::size_t>(time) & recent_mask;
         for (auto& mix : mixes) {
             float* x = mix.recent.data() + from;
@@ -768,11 +778,16 @@ struct Engine::Impl {
                           mix.head_history.begin());
         for (std::size_t c = 0; c < outputs; ++c) {
             float* out = output_rings.data() + c * ring + position;
-            for (std::size_t t = 0; t < frames; ++t) {
-                // + 0.f makes a -0 +0 (EDGE-11, the comment above Impl).
-                io.out(c, at + t) = output_delays[c].push(out[t] + 0.f);
-                out[t] = 0;
+            // + 0.f makes a -0 +0 (EDGE-11, the comment above Impl).
+            auto& delay = output_delays[c];
+            if (delay.active()) {
+                for (std::size_t t = 0; t < frames; ++t)
+                    io.out(c, at + t) = delay.push(out[t] + 0.f);
+            } else {
+                for (std::size_t t = 0; t < frames; ++t)
+                    io.out(c, at + t) = out[t] + 0.f;
             }
+            std::fill_n(out, frames, 0.f);
         }
         time += frames;
         if (time % first == 0)

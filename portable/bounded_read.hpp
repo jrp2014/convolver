@@ -42,10 +42,11 @@ inline std::error_code read_status(std::FILE* file) {
 // Read at most limit + 1 bytes, so the caller can distinguish an oversized
 // input from one exactly at its limit. The caller supplies its own read
 // diagnostic. A configuration probe may stop as soon as a chunk proves binary.
+// A checked prefix in text counts towards the same limit on the same stream.
 inline std::string bounded_read(std::FILE* in, std::error_code& error, std::size_t limit,
                                 std::size_t chunk = 64 * 1024,
-                                bool (*stop)(std::string_view) = nullptr, bool grow = false) {
-    std::string text;
+                                bool (*stop)(std::string_view) = nullptr, bool grow = false,
+                                std::string text = {}) {
     while (text.size() <= limit) {
         const auto start = text.size();
         const auto wanted = std::min(chunk, limit + 1 - start);

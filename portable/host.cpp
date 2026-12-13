@@ -554,7 +554,8 @@ Configuration unfiltered_configuration(const HostLayout& host, bool failed) {
     return c;
 }
 
-std::uint64_t list_identity(const HostList& list) noexcept {
+template <class Identity>
+static std::uint64_t list_identity_with(const HostList& list, Identity identify) noexcept {
     // FNV-1a over each entry's own fields and its filter's identity.
     std::uint64_t h = 1469598103934665603ULL;
     const auto mix = [&](std::uint64_t v) {
@@ -563,15 +564,22 @@ std::uint64_t list_identity(const HostList& list) noexcept {
             h *= 1099511628211ULL;
         }
     };
-    for (const auto& e : list) {
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        const auto& e = list[i];
         mix(e.position);
         mix((e.sound_file ? 1U : 0U) | (e.ambisonic ? 2U : 0U));
         for (const auto ch : e.label)
             mix(static_cast<unsigned char>(ch));
         mix(e.label.size());
-        mix(e.filter ? configuration_identity(*e.filter) : 0);
+        mix(identify(i));
     }
     return h;
+}
+std::uint64_t list_identity(const HostList& list) noexcept {
+    return list_identity_with(list, [&](std::size_t i) {
+        const auto& f = list[i].filter;
+        return f ? configuration_identity(*f) : 0;
+    });
 }
 
 std::uint64_t configuration_identity(const Configuration& c) noexcept {
@@ -937,7 +945,10 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                         std::make_shared<const Configuration>(detail::as_true_stereo(c)));
                 entries.push_back(std::move(f));
             }
-            listed = list_identity(*list);
+            // figures_for already hashed every tap. The list names the
+            // original filter even when a track plays its true-stereo form.
+            listed = list_identity_with(*list,
+                                        [&](std::size_t i) { return entries[i].as_read.identity; });
             accepted = entries[entry].played(picked && picked->true_stereo);
             identity = listed;
             times.figures = seconds_since(figures_begun);
