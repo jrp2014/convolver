@@ -1,0 +1,29 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# PLUG-101
+
+## Decisions: Plug-in behaviour
+
+- **13 December 2026.** After the first native measurements of Option E
+  and two outside reviews of them, jrp set the rule that settles the
+  window's layout: "Listening is the default activity. Analysis is
+  available when wanted. Calibration is available when needed. Problems
+  are impossible to overlook." The work comes in three stages: step 0
+  validates the design only (native mock-ups with today's controls, every
+  everyday state and legitimate extremes, accessibility, a usability
+  walkthrough); a separate pull request then rebuilds today's window to
+  the agreed layout with today's functionality; filter banks and the
+  later features follow. Rebuilding the window together with banks would
+  couple a large interface change to switching, saved state and the audio
+  lifecycle. The selected speaker becomes one row with **▸ Adjust** (Trim,
+  one Delay box with a unit menu, Polarity, the peak so far, Reset
+  Alignment), showing when adjustments exist; the difference strip under
+  a Frequency comparison stays on by default; today's Gain and Mix sliders
+  and typed values stay; the wording is **Plot shows: Effective
+  response ▾**, **Match levels**, **Polarity:**, **Reset Alignment…**,
+  "Playing · Version 3", "Mix 30% wet", **More about this difference**
+  and legends with full names; every figure says what its decibels are
+  relative to; "Which correction do you prefer?" stays once an
+  uncorrected reference is marked; exceptions are never collapsed to make
+  room. 560 × 640, 760 × 680 and 960 × 680 are working targets, simplified
+  and measured again before any grows. See the
+  [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-window).

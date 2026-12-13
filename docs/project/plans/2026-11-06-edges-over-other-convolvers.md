@@ -759,7 +759,7 @@ change needs a new filter preparation.
 filter bank; host automation deferred; Trim −24 to +12 dB, Delay 0 to
 50 ms in whole samples; mute over solo; settings never applied to another
 speaker layout. The [design](2026-12-12-filter-banks-outputs-and-display.md#the-outputs-panel)
-is step 4 of that plan.
+is step 5 of that plan.
 
 ### 16. Control from other applications
 
@@ -816,7 +816,7 @@ which would estimate the cost of each Latency before it is chosen.
 Technical details, figures only (callback budget, average, maximum,
 overruns), with no gauge or coloured indicator; the timing must not
 allocate or lock on the audio thread. The
-[design](2026-12-12-filter-banks-outputs-and-display.md#processing-time) is step 8 of
+[design](2026-12-12-filter-banks-outputs-and-display.md#processing-time) is step 9 of
 that plan.
 
 ### 19. Volume-dependent correction
