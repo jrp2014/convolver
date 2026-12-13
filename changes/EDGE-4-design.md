@@ -46,6 +46,25 @@
   points of available height with the essential controls and any failure
   message immediately accessible. See
   [the window](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-window).
+- **13 December 2026.** jrp adopted Option E for the plug-in window: one
+  window that gains detail as it grows, with the listening decision always
+  at its centre. 560 × 600 points is the complete everyday window, the
+  selected speaker's strip included; 760 × 640 adds a larger plot and
+  precision controls and keeps the strip, since widening a window should
+  never cost the user a capability; 960 × 680 replaces the strip with the
+  full speaker table. The selected speaker, comparison pair, view and
+  cursor survive resizing, and everything stays reachable at the smallest
+  size through disclosures. Choosing a comparison partner never switches
+  playback: it selects a candidate and shows its warnings, and pressing
+  its button plays it. Findings follow the selected speaker, and
+  bank-wide findings say so. Problems appear as exceptions instead of a
+  permanent checklist. The plot shows the effective response by default
+  (speaker settings and level matching included), with Filter only for
+  the design alone, and the cursor, findings and copied data follow the
+  mode. The uncorrected reference slot replaces a Hear Without Correction
+  button. Native sizing, accessibility and Dark mode are to be checked
+  before the window design is signed off. See
+  [the window](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-window).
 
 ## Decisions: Plug-in behaviour
 
@@ -93,9 +112,9 @@
   [the outputs panel](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-outputs-panel).
 - **12 December 2026.** The filter display follows the mock-up: all five
   views, the overlay, difference, summary, cursor, smoothing and Copy Data;
-  it shows the designed response with routing gains and delays and says
-  that playback Gain, level matching, Mix and the output settings are not
-  included. The user's display preferences are remembered; refusal
+  it says what it leaves out (on 13 December jrp made the default the
+  effective response, with speaker settings and level matching, and the
+  designed response the Filter only option). The user's display preferences are remembered; refusal
   messages stay immediately beneath Choose Filter; the display opens by
   default only where the host and the screen's height allow. The load
   figures under Technical details are called "Processing time" and are

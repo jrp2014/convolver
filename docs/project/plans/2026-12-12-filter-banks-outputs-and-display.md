@@ -29,9 +29,10 @@ edits that keep a file's size and time) still open.
 
 **In short:**
 
-- **What the window is for.** It helps someone make a listening decision:
-  which correction, which space, whether a change helped. Measurements
-  support that decision and never replace it. Every interpretation keeps
+- **What the window is for.** One window that gains detail as it grows,
+  with the listening decision always at its centre: which correction,
+  which space, whether a change helped. Measurements support that decision
+  and never replace it. Every interpretation keeps
   apart **what Convolver measured**, **what it might mean audibly** and
   **what the listener can try next**, and never claims what a filter alone
   cannot show, such as a room's resonance or whether a correction
@@ -59,8 +60,8 @@ edits that keep a file's size and time) still open.
   **A · Before (19:42)** and **B · Now (19:47)**, matched and blind if they
   like, then **Keep A** or **Keep B**. Once the user starts comparing,
   Auto-Reload pauses. A slot the user marks as the **uncorrected
-  reference**, which keeps the crossover, is what **Hear Without
-  Correction** plays; Bypass is never offered for that.
+  reference**, which keeps the crossover, is the natural partner for a
+  correction; Bypass is never offered in its place.
 - **Recall.** A project reopens sounding exactly as it did when saved,
   whichever version was selected, comparison included.
 - **Outputs panel.** The window's Output meters become a compact table with,
@@ -69,24 +70,27 @@ edits that keep a file's size and time) still open.
   line for the selected output's **Trim**, **Delay** and **Polarity**, applied after the filter, ramped so that nothing clicks, never
   letting unfiltered audio reach a crossover's driver, and never applied to
   a filter with a different speaker layout.
-- **The display.** A disclosure section with **Impulse**, **Frequency**,
+- **The display.** The centre of the window, with **Impulse**, **Frequency**,
   **Phase**, **Decay** and **Routing** views of each input-to-output
-  response as it plays, with the crossovers and the largest cut and boost
-  labelled on the plot, a plain interpretation under it, a precision
-  cursor on demand (keyboard and screen reader included) and macOS Audio
-  Graphs, computed in double precision on a background thread
+  response as each speaker receives it (speaker settings and matching
+  included, with **Filter only** for the design alone), the crossovers and
+  the largest difference labelled on the plot, a plain interpretation of
+  the selected speaker under it, a precision cursor on demand (keyboard
+  and screen reader included) and macOS Audio Graphs, computed in double precision on a background thread
   and checked against a direct DFT. `--inspect --response` gives the same
   data on the command line.
 - **Processing time** under Technical details: Convolver's own time per
   callback against the time the host allows, as figures, with a plain
   caution that the host and the device are not measured.
-- **The window.** A neutral suggested next step at the top ("Which
-  correction do you prefer?", with **Start Blind Test**), then **Checks**,
-  each a verdict, its reason and at most one fix with its cost, then the
-  filters, the display and the speakers. Recommended layout: a 560-point
-  column whose essentials fit 720 points of height, with tabs for the
-  rest, widening to two columns where the host's window allows
-  ([the window](#the-window)).
+- **The window** (jrp's Option E). The compared pair is the main control:
+  two large named buttons under the question "Which correction do you
+  prefer?", each with a menu to choose another slot without switching.
+  The plot takes most of the space and follows the selected speaker; one
+  finding and one suggestion sit under it; problems appear as exceptions,
+  not a permanent checklist; playback controls stay at the bottom. 560 ×
+  600 points is the complete everyday window; 760 × 640 adds a larger plot
+  and precision controls; 960 × 680 replaces the speaker strip with the
+  full table ([the window](#the-window)).
 - **Look.** A measurement instrument, not a product skin: native controls,
   system colours, a plain plot with a hairline grid and engineering scales
   ([visual style](#visual-style)), adopted throughout the window.
@@ -102,8 +106,8 @@ Contents: [the gate](#the-gate) · [filter banks](#filter-banks) ·
 [the outputs panel](#the-outputs-panel) ·
 [the filter display](#the-filter-display) ·
 [processing time](#processing-time) · [the window](#the-window)
-([what it says](#what-the-window-says), [checks](#checks-and-the-suggested-next-step),
-[layout](#layout)) ·
+([what it says](#what-the-window-says), [the comparison](#the-comparison),
+[exceptions](#exceptions), [layout and sizes](#layout-and-sizes)) ·
 [visual style](#visual-style) · [accessibility](#accessibility) ·
 [memory and the saved-state limit](#memory-and-the-saved-state-limit) ·
 [phased delivery](#phased-delivery) · [deferred](#deferred) ·
@@ -141,8 +145,8 @@ does today.
 A bank of one slot is today's instance: the window shows no bank controls
 and, unless the Outputs panel has been changed, the saved state is today's,
 so nothing changes for a user who never adds a slot. A bank of two filled
-slots, the commonest comparison, gets a one-click **Switch** button beside
-the two segments, so comparing needs no aiming at a letter.
+slots, the commonest comparison, is shown as the two sides of the
+[comparison](#the-comparison), so one click on the other side switches.
 
 **Building one.** In the window, Choose Filter's menu gains **Add Slot
 from File…** (a new slot, which then plays), **Replace Slot from File…**
@@ -155,18 +159,18 @@ decision).
 
 **The uncorrected reference.** The user can mark one slot as the
 uncorrected reference: a filter that keeps the crossover and the speaker
-alignment but no room correction, which only its author can know. Only
-while a slot is so marked does the window offer **Hear Without
-Correction**, which switches to it like any other slot (matched when
-**Match levels** is on), and the next step compares against it
-([checks](#checks-and-the-suggested-next-step)). Bypass is never offered
-in its place: for a crossover it plays silence, and for any other filter
+alignment but no room correction, which only its author can know. While a
+slot is so marked it is the default partner for the playing correction
+([the comparison](#the-comparison)), so hearing the system without
+correction is one click on its side, matched when **Match levels** is on;
+there is no separate Hear Without Correction button. Bypass is never
+offered in its place: for a crossover it plays silence, and for any other filter
 it removes more than the correction. The mark is refused for a slot
 whose speaker layout (output count and speaker names) differs from the
 others', since it could not then be the same system without correction,
 and the window says what Convolver cannot check: "D is marked as the
-reference: no room correction, crossover kept." Without a mark there is
-no such button and no claim.
+reference: no room correction, crossover kept." Without a mark Convolver
+makes no such claim.
 
 ### Switching
 
@@ -235,10 +239,10 @@ inside the load** that restores or builds it:
   fits easily (a 65,536-tap correction prepares in about a millisecond and
   takes a few MiB); two 30 s true-stereo reverbs (76 MiB each prepared) do
   not.
-- **A bank that does not qualify** says so in the bank bar and the Status,
+- **A bank that does not qualify** says so in the comparison and the Status,
   with the sizes ("Host switching is off: this bank's prepared filters
   would need 340 MiB, and at most 256 MiB is prepared for host
-  switching"). The window still switches it, and the bank bar says that
+  switching"). The window still switches it, and the comparison says that
   each switch prepares the filter first, so it takes a moment.
 - Each prepared slot's Gain-mode figures (Estimated, Clip-safe) and its
   loudness for level matching are found in the same load, so neither a
@@ -453,7 +457,7 @@ the quietest effective level minus its own, zero or less. For example,
 with effective levels A 0.0, B −1.6 and C +2.4 dB, A plays 1.6 dB down, B
 unchanged and C 4.0 dB down.
 
-- **The adjustment is shown**: each slot's offset in the bank bar ("A
+- **The adjustment is shown**: each slot's offset in the comparison ("A
   −1.6 dB, B 0.0 dB, C −4.0 dB"), and the playing slot's in the Status
   and in Technical details. A slot reopened with an offset from a saved
   comparison shows it beside Choose Filter, with **Clear Matching**.
@@ -521,7 +525,13 @@ Adjust **Left treble**: Trim [−2.0] dB · Delay [0.45] ms = [22] samples ·
 Polarity [Inverted]
 
 (Figures illustrative.) Output names come from the filter's speaker names
-where it gives them.
+where it gives them. Below 960 points of width the window shows the
+**selected speaker's strip** instead (its name in a menu, live level, peak
+so far, Trim, Delay, Polarity, Mute and Solo), with the whole table one
+disclosure away (**▸ All speakers**); at 960 points and wider the table
+and its editing line sit beside the plot ([sizes](#layout-and-sizes)).
+Selecting a row, or a speaker in the strip's menu, selects that speaker's
+curve on the plot.
 
 - **Compact.** Each row shows what has been adjusted in words
   ("Unchanged", or "−2.0 dB, +0.45 ms, inverted"); the selected row's
@@ -534,7 +544,7 @@ where it gives them.
   which speakers are playing. **Peak so far** gives the highest peak since
   the last reset as a distance below clipping ("4 dB"; "Clipped" at or
   above full scale). It describes what has happened, never a promise:
-  louder material can still reach clipping, which is why the checks say
+  louder material can still reach clipping, which is why the quiet line says
   "Peak so far 3.5 dB below clipping", not "3.5 dB to spare".
 - **Ranges** (jrp, 12 December 2026): Trim −24 to +12 dB in 0.1 dB steps;
   Delay 0 to 50 ms (17 m of sound travel) in whole samples, entered in ms or
@@ -604,12 +614,25 @@ a signed zero included) and the input and output delays applied. That is
 what a listener hears from that input at that output; a single path would
 hide a crossover leg's summing. A picker chooses the input; every output
 that input reaches is drawn, up to eight curves, told apart by line style
-and a label at each curve's end as well as colour. The display shows the
-playing slot's filter as designed, with its routing gains and delays, and a
-caption under the plot says what it leaves out: "The filter as designed,
-with its routing gains and delays; not including Gain, level matching, Mix
-or the output settings." During a comparison it overlays the other slot
-([the overlay](#the-overlay)).
+and a label at each curve's end as well as colour. During a comparison
+it overlays the other slot ([the overlay](#the-overlay)).
+
+**What the plot includes** (jrp, 13 December 2026). By default the plot
+shows the **effective response**: what each speaker receives from the
+playing slot, its routing gains and delays, that slot's level-matching
+offset, and each output's Trim, Delay and Polarity. A muted output, or
+one silenced by another's Solo, is listed in the legend as "muted" and not
+drawn. **Filter only** shows the filter as designed, with its routing
+gains and delays and nothing after it, which is what
+`--inspect --response` reports. Neither includes Gain, the Gain mode's
+figure or Mix, which act on every speaker alike; the caption under the
+plot names the mode and these exclusions ("As each speaker receives it,
+settings and matching included. Not including Gain or Mix."). The
+effective response is the analysis's result with each output's gain,
+sign and whole-sample delay applied (a scale, a sign and a linear phase),
+so a trim or delay change redraws at once without recomputing. The
+cursor, the annotations, the findings and Copy Data all describe the mode
+shown, and Copy Data's first line names it.
 
 **Contributing paths stay identifiable.** Where a pair is the sum of more
 than one path (a `.cfg` that routes two IR channels to one output, a
@@ -618,21 +641,29 @@ pair's, labelled with its file, channel, gain and delay, and the Routing
 view and the JSON list every path. A single file has one path per pair,
 so the option is hidden.
 
+**The selected speaker.** One output is selected at a time, in the
+legend, the speaker strip or the table; its curve is drawn heavier and the
+others fainter, and the findings under the plot are about it
+([what the window says](#what-the-window-says)). The selection survives
+resizing, a switch and a change of view.
+
 **Annotations.** The Frequency view labels on the plot what a reader
 would otherwise hunt for: each **crossover** (where two outputs of the
-same input meet, with a dashed line and its frequency), and each curve's
-**largest cut** and **largest boost** beyond 1 dB, or during a comparison
-the largest difference from the other slot ("3.4 dB more cut than A at
-63 Hz"). Labels are in the caption font with a background halo, at most
+same input meet, with a dashed line and its frequency), and the selected
+speaker's **largest cut** and **largest boost** beyond 1 dB, or during a
+comparison its largest difference from the other slot ("B is 1.0 dB below
+D at 9 kHz"); the larger window adds the other speakers' and the speaker
+settings ("Treble trim −2.0 dB, inverted"). Labels are in the caption font with a background halo, at most
 four, placed clear of the curves; the other views label their own
 landmarks (the first arrival; the decay time of each band). The
 annotations are the summary's figures, so they and the text agree.
 
 **A precision cursor on demand.** **Show Cursor** (off by default, and
 remembered) or focusing the plot shows a vertical cursor and a readout
-line under the plot with every curve's value at that point ("Cursor at
-63 Hz: Left bass B −1.9 dB, A +1.5 dB · Left mid −28.4 dB"); keyboard
-and screen-reader use is in [accessibility](#accessibility).
+line under the plot with every curve's value at that point, in the mode
+shown ("Cursor at 63 Hz, as heard: Left bass B −1.8 dB, D 0.0 dB · Left
+mid −28.4 dB"); its position survives resizing and a switch. Keyboard and
+screen-reader use is in [accessibility](#accessibility).
 
 The **first arrival** of a pair is its first sample whose magnitude reaches
 20 dB below the pair's peak, the onset ISO 3382-1 uses.
@@ -661,15 +692,15 @@ noise)".
 
 **Which view opens first.** The user's preference is remembered across
 sessions and hosts, beside the Recent Filters list in the Convolver log's
-folder and never in a project: whether the display is open, the view, the
-smoothing and **Show difference**. Until the user chooses a view,
+folder and never in a project: the view, the smoothing, **Show
+difference**, **Show Cursor** and **Filter only**. Until the user chooses a view,
 **Frequency** opens for a filter whose decay ends within 0.5 s (a
 correction, a crossover, a cabinet) and **Decay** for a longer one.
 
 ### The overlay
 
-When two slots are compared (Before and Now, or the playing slot and one the
-user picks to compare with), every view draws both: the other dashed, the
+When two slots are compared (Before and Now, or the playing slot and its
+partner in [the comparison](#the-comparison)), every view draws both: the other dashed, the
 playing one solid, both labelled. **Frequency** adds the difference in a
 strip under the plot, ±6 dB unless it needs more (**Show difference**, on
 by default); **Impulse** and **Decay** overlay both; **Routing** marks the
@@ -837,138 +868,176 @@ numbers with no gauge, bar or coloured indicator (jrp, 12 December 2026):
 
 ## The window
 
-jrp's principle (12 December 2026): **the window helps someone make a
-listening decision; the measurements support that decision.** People
-choose a correction or a space by ear, and the figures tell them where to
-listen, what to try and whether anything needs fixing first. Users of
-room-correction and reverb tools ask for exactly that: they judge a target
-by ear days later, distrust a correction they cannot hear against the
-uncorrected sound, and want to know when a boost is risky, when latency
-gets in the way of recording, and when a reverb's tail is cut short.
+jrp's principle (12 and 13 December 2026): **one window that gains
+detail as it grows, with the listening decision always at its centre.**
+People choose a correction or a space by ear; the figures tell them where
+to listen, what to try and whether anything needs fixing first. What the
+user selects, what they hear, what they see and what Convolver explains
+always correspond. Users of room-correction and reverb tools ask for
+exactly that: they judge a target by ear days later, distrust a correction
+they cannot hear against the uncorrected sound, and want to know when a
+boost is risky, when latency gets in the way of recording, and when a
+reverb's tail is cut short. The design is jrp's Option E, adopted on
+13 December 2026 from five whole-window mock-ups.
 
 ### What the window says
 
-Every interpretation, in the checks and under the plot, has three parts,
+Every interpretation, under the plot and in an exception, has three parts,
 kept apart and labelled:
 
 | Part | What it holds | Example |
 | --- | --- | --- |
-| **Measured** | A fact Convolver established from the filter or the signal, with its figure | "B cuts the left bass 1.9 dB at 63 Hz and lifts it 1.0 dB at 40 Hz." |
-| **Might mean** | What a listener might hear, hedged, naming what the filter alone cannot show | "Less boom on notes near 63 Hz, if your room has a peak there. Only a room measurement can show whether it does." |
-| **Try** | A listening action, with at most one button that does it | "Listen to a bass-heavy track in the blind comparison above." |
+| **Measured** | A fact Convolver established from the filter or the signal, with its figure | "B is 1.8 dB below D at 63 Hz; above 200 Hz they differ by under 1 dB." |
+| **Might mean** | What a listener might hear, hedged, naming what the filter alone cannot show | "Less boom near 63 Hz, if your room has a peak there; only a room measurement can show that." |
+| **Try** | A listening action | "Switch between B and D while a steady bass line plays." |
 
 - **Only what the filter shows.** A filter's response says what it does,
   not why. Convolver never says that the room has a resonance, that a
   correction worked or that drivers arrive together: it says what was cut,
   boosted or delayed, and names the measurement that would show the rest.
-- **One action per decision.** When every finding leads to the same
-  comparison, that comparison is the one prominent action at the top
-  ([the suggested next step](#checks-and-the-suggested-next-step)) and the
-  findings point to it in words, never with a repeated button. A **Try**
-  row has its own button only for a different action (**Switch to A**,
-  **Solo Left treble**).
-- **Reverbs too.** The Decay view's interpretation is plain ("Measured:
-  the bass rings for 3.1 s, the voice range 2.2 s, the treble 1.1 s.
-  Might mean: a warm, dark space; long bass can blur a busy low end.
-  Try: …"), and the individual decay times (T30 or T20, and EDT, by
-  octave band) are in a **Decay times by band** disclosure under it, closed
-  by default and remembered, and in Copy Data.
+- **One finding, then more on demand.** Under the plot is one finding and
+  one suggestion, about the **selected speaker**, headed with its name
+  ("Left treble, the selected speaker"): during a comparison the largest
+  difference between the pair at that speaker, otherwise its largest cut
+  or boost. **▸ More findings** lists the rest, each headed with its scope:
+  another speaker, or **All speakers** for a finding about the whole bank
+  (a crossover's slopes, the delay added). Selecting another speaker
+  changes the finding; it never describes one speaker while another is
+  highlighted.
+- **One action per decision.** The comparison's question and its two
+  buttons are the action; findings point to them in words ("Switch between
+  B and D on cymbals"), never with a repeated button.
+- **Reverbs too.** The Decay view's finding is plain ("The bass takes
+  3.1 s to fade by 60 dB, the voice range 2.2 s, the treble 1.1 s. Might
+  mean: a warm, dark space; in a dense mix the low end may blur"), and the
+  individual decay times (T30 or T20, and EDT, by octave band) are in a
+  **Decay times by band** disclosure, closed by default and remembered,
+  and in Copy Data.
 - **Where the words come from.** The Measured text is
   `response_summaries()`'s, shared with `--inspect --response`; the Might
   mean and Try text comes from rules in `portable/window_model`, one rule
-  per finding, each tested for its wording and for the conditions that
+  per finding, each tested for its wording and the conditions that
   produce it.
 
-### Checks and the suggested next step
+### The comparison
 
-**The suggested next step** is a single sentence and one button at the
-top of the window, phrased as the question the listener is answering, so
-it never prejudges the result:
+With two or more filled slots, the comparison is the window's main
+control: a heading that asks the listener's question, and two large
+buttons, one for each slot of the **pair**, each naming its slot ("B ·
+Revised") with a line under the name ("Playing · rev 3, 19:47"; "Not
+playing · uncorrected · −0.7 dB").
 
-- room correction (a filter whose decay ends within 0.5 s) with a second
-  slot: "**Which correction do you prefer?**" with **Start Blind Test**,
-  comparing the playing slot with the uncorrected reference when one is
-  marked, otherwise with the other slot, at matched loudness;
-- a reverb with a second slot: "**Which space suits this mix?**" with
-  **Compare A and B**;
-- during a blind round it shows the round's state and **Reveal**; with a
-  single filter and nothing to fix there is no suggested step.
+- **The question** is neutral, so it never prejudges the result: for room
+  correction (a filter whose decay ends within 0.5 s) "**Which correction
+  do you prefer?**", for a reverb "**Which space suits this mix?**". Beside
+  it are **Match loudness** and **Start Blind Test**.
+- **Pressing a button plays its slot**, by the ordinary switch and
+  crossfade; pressing the other side switches back. The playing side is
+  the selected one, filled in the accent colour.
+- **Choosing never switches.** Each button has a menu (⌄) to choose
+  another filled slot for that side. Choosing selects a **candidate**: it
+  becomes that side of the pair, the plot overlays it, the findings compare
+  with it and any [exception](#exceptions) it raises shows at once, but
+  nothing plays until its button is pressed. If the playing slot leaves
+  the pair this way, it keeps playing and a line under the buttons says so
+  ("Still playing B. Press a side to switch.").
+- **The default pair** is the playing slot and the uncorrected reference
+  when one is marked, otherwise the slot played before; for a Before and
+  Now comparison it is **A · Before** and **B · Now**, with **Keep A** and
+  **Keep B** under the buttons.
+- **Host switching** (automation, program changes, the LV2 port) changes
+  the playing slot; if it is not in the pair, it replaces the side that
+  was playing.
+- **Level matching is bank-wide** ([level matching](#level-matching-and-blind-mode)),
+  so changing the partner never changes the level of the slot that plays;
+  each button shows its slot's offset.
+- **Blind** relabels the pair **1** and **2** and hides the names and the
+  plot for the round, as decided.
 
-**Checks** list what could stop the listener trusting what they hear, for
-every loaded slot, not only the one playing. Each is a verdict (✓, or ! for
-something worth acting on), a sentence of what was measured, a sentence of
-why it matters, and at most one fix button that names its cost:
+With one filter there is no comparison: the heading is the filter's name
+and a plain sentence of what it does ("Adding a concert hall to the stereo
+signal; each side reaches both sides, as in the hall."), and Choose
+Filter's menu offers **Compare With Another Filter…**, which adds a slot.
+Someone loading one reverb meets none of the machinery for eight
+corrections.
 
-| Check | Example | Fix offered |
+### Exceptions
+
+Normal operation needs little explanation, so there is no permanent
+checklist. When nothing is wrong, one quiet line under the comparison
+gives the two facts listeners check routinely: "Peak so far 3.5 dB below
+clipping · delay 12.8 ms (Latency 10.7 ms + 2.1 ms in the filter)". The
+total delay is the reported latency, which the Latency setting chooses,
+plus the delay inside the filter itself before its first arrival; the two
+figures appear together wherever the total does, so they never seem to
+disagree. Until the filter's own delay is measured (EDGE-13), the line
+gives the Latency alone and calls it that.
+
+Anything that deserves attention appears as an **exception**, between the
+comparison and the plot, in the three-part form with at most one fix that
+names its cost:
+
+| Exception | Example | Fix offered |
 | --- | --- | --- |
-| Headroom | "Peak so far 3.5 dB below clipping. Clip-safe lowers the level 3.0 dB to cover B's largest boost and the speaker trims, so even full-scale input cannot clip." | Clip-safe, when it is off and the peak reached clipping |
-| Delay added | "12.8 ms of delay added. Fine for listening, as the host compensates; you would notice it monitoring yourself while recording." | "Lower to 2.7 ms", naming the cost: "about three times the processor time" |
-| Large boosts | "Filter C boosts 9.5 dB at 28 Hz. If chosen, C needs 9.5 dB more headroom and drives the woofers hard below 30 Hz." (more than 6 dB, the plan's proposed threshold) | **Show C** in the display |
-| Speaker timing | "Speaker timing set: mid +0.21 ms, treble +0.45 ms. Only a measurement at your seat can confirm the drivers arrive together." | None |
-| Reverb tail and level | "The whole 4.2 s tail plays." "Matched to the dry signal: −6.4 dB." | None, or the setting that cuts the tail |
-| Keeping up | "Processing uses at most 16% of each buffer's time." | A larger Latency, when overruns occurred |
+| A refused filter | "Could not load “Living room 96k.cfg”: it names left_bass_96k.wav, which is not in its folder. B keeps playing." (directly under Choose Filter, as today) | None |
+| Clipping | "Left bass reached clipping at 21:04. Clip-safe would lower the level 3.0 dB so that full-scale input cannot clip." | **Use Clip-safe** |
+| A risky candidate | "C boosts 9.5 dB at 28 Hz. With Gain mode Manual, playing C can clip on loud bass. Nothing has switched." | **Use Clip-safe** |
+| An unusually expensive setting | "Latency 1.3 ms uses up to 70% of each buffer's time; dropouts are likely." (needs PERF-2's estimate) | "Use 2.7 ms" |
+| Late buffers | "3 buffers were late since 21:00. The computer could not keep up." | A larger Latency |
+| An active Solo | "Left treble is soloed: the other speakers are silent." | **Clear Solo** |
+| Settings held for another layout | "Speaker settings were made for 6 outputs; this filter has 2, so they are not applied." | **Apply Anyway** |
+| Host switching off | "This bank is too large to switch from the host (310 MiB prepared; the limit is 256 MiB)." | None |
 
-The delay check needs the filter's own delay (EDGE-13) and the Lower fix's
-cost needs an estimate of processor time by block size (PERF-2); until
-they exist, the check gives the Latency alone and the fix names no cost
-it cannot support.
+An exception about a slot that is not playing (a candidate or any other
+loaded slot) says so ("Nothing has switched"), so a risk is known before
+the first switch, not after it clips. Exceptions are listed most severe
+first; a window too short for all of them shows the first and "▸ 2 more".
 
-### Layout
+### Layout and sizes
 
-Top to bottom, whatever the arrangement:
+Top to bottom, at every size:
 
-1. **The heading**: the filter's name, the Status ("Active, filtering"),
-   a plain sentence of what the filter does ("Correcting the room and
-   splitting each channel into bass, mid and treble. Playing the 48 kHz
-   version to suit this session."), and **Choose Filter** with the
-   Auto-Reload line.
-2. **The refusal note and message**, immediately beneath Choose Filter,
-   as today, so a refusal is always next to the control that caused it
-   ("Could not load “Living room 96k.cfg”: it names left_bass_96k.wav,
-   which is not in its folder. B keeps playing.").
-3. **The suggested next step.**
-4. **Checks.**
-5. **The filters** (the bank bar), only when the bank has two slots or a
-   version before: the slots as native segments with names, **Match
-   loudness** with each slot's offset, **Blind test**, **Hear Without
-   Correction** when a reference is marked, and during a Before and Now
-   comparison **Keep A** and **Keep B**. It also says when host switching
-   is off and why.
-6. **The display**, with its interpretation.
-7. **Playback**: Gain, Gain mode, Mix, Latency, Bypass.
-8. **Speakers** (the Outputs panel).
-9. **Host and signal** and **Technical details**, closed, with the
-   Processing time line.
+1. **Choose Filter**, the filter's name and the Status on one line; the
+   refusal message directly beneath Choose Filter.
+2. **The comparison** (or, with one filter, its description).
+3. **The quiet line**, or the exceptions.
+4. **The plot**: view, input, the legend that selects the speaker, the
+   plot, the caption with **Filter only** and **▸ Plot options**, then the
+   finding.
+5. **The selected speaker**: a strip with the speaker menu, its live level
+   and peak so far, Trim, Delay (ms and samples), Polarity, Mute and Solo.
+6. **Playback**, always at the bottom in the same place: Gain, Gain mode,
+   Mix, Latency, Bypass; then **▸ All speakers** and **▸ Technical
+   details**.
 
-Three arrangements were mocked up (12 December 2026) with a room
-correction of four slots on six speakers and a reverb of two:
+The window **gains detail as it grows and never loses a capability**
+(jrp, 13 December 2026):
 
-| Layout | Size | What it does |
-| --- | --- | --- |
-| A. One column | 560 points wide, about 2000 tall | Everything in order; scrolls on any laptop |
-| B. Column with tabs | 560 × 720 points | Items 1 to 5 and the Playback row fixed at the top (about 315 points), then **Response**, **Speakers** and **Details** tabs whose content scrolls below them |
-| C. Two columns | 1080 points wide, about 1060 tall | Items 1 to 5 and Playback on the left; the display and Speakers on the right |
+| Size (points) | What it shows |
+| --- | --- |
+| **560 × 600**, the smallest | The complete everyday window: the comparison, the plot, one finding, the selected-speaker strip and playback. Everything else is one disclosure away: **▸ Plot options** (smoothing, Show Cursor, Show difference, Show Paths, Copy Data), **▸ More findings**, **▸ Decay times by band**, **▸ All speakers** (the full table) and **▸ Technical details** |
+| **760 × 640** | All of the above, with a larger plot, more annotations, the cursor readout and Copy Data beside the plot; smoothing and difference stay behind a disclosure; the speaker strip stays |
+| **960 × 680** | The full speaker table with its selected-row editor beside the plot, replacing the strip |
 
-**Recommended: B by default, C when the window is widened.** B works in
-720 points of available height, what a 13-inch laptop leaves once the
-host's own window furniture is drawn: the filter's name, the Status, Choose
-Filter, any failure message, the next step, the checks, the slots and the
-playback controls never scroll out of sight, and a failure message pushes
-the tabs down rather than hiding. Where the host's window is resizable and
-made at least 1000 points wide, the same panels rearrange into C, which
-shows the plot and the speakers together. A remains the fallback for a
-host that cannot hold 720 points. The arrangement follows the window's
-size alone and is never saved in a project. The display's opening rule
-([decision 10](#jrps-decisions)) applies where it is a disclosure, in A;
-in B it is the Response tab, chosen first unless the user last chose
-another, and in C it is always shown.
+- **State survives resizing**: the selected speaker, the comparison pair,
+  the view, the input and the cursor position. Thresholds follow the
+  window's width alone; heights between the sizes go to the plot.
+- **560 × 600 is complete on its own**, because many hosts will not resize
+  a plug-in window or resize it badly: larger sizes add space and detail,
+  never a feature. The window is resizable where the format allows (VST3
+  `canResize` and `checkSizeConstraint`, the Audio Unit view's frame, the
+  Win32 window), and each host's behaviour is checked before sign-off.
+- **The size is remembered** with the user's display preferences, never
+  in a project.
 
 The first rendered mock-up of the display and the comparison bar, in
 Light and Dark mode with synthetic data, was adopted by jrp as the visual
-baseline on 12 December 2026. The whole-window mock-ups of the three
-layouts, Light mode, were reviewed by him the same evening and are in the
-project's shared folder (`2026-12-12-filter-display/layouts/`) with the
-script that draws them.
+baseline on 12 December 2026. The whole-window mock-ups (layouts A, B and
+C on 12 December; Option E at its three sizes, with a single reverb and
+with exceptions, on 13 December) are in the project's shared folder
+(`2026-12-12-filter-display/`) with the scripts that draw them. Native
+sizing, accessibility and Dark mode are still to be checked before the
+window design is signed off ([step 0](#phased-delivery)).
 
 - **Controls are native** (`NSSegmentedControl`, `NSPopUpButton`,
   `NSButton`, `NSTextField` with a stepper; on Windows push-like radio
@@ -979,8 +1048,8 @@ script that draws them.
   ticks and labels come from shared C++ (`portable/window_model`, with the
   analysis library's text), and each system only draws, the
   [PLUG-34 split](2026-11-10-windows-linux-plugin-windows.md#what-comes-first).
-- **Disclosure states** and layout B's chosen tab are remembered, never
-  saved in projects: the Filter display's across sessions with the user's other display
+- **Disclosure states** and the window's size are remembered, never
+  saved in projects: the display's across sessions with the user's other display
   preferences, the others for the plug-in library's session as today.
 
 ## Visual style
@@ -1033,7 +1102,7 @@ mode get equal care.
 ## Accessibility
 
 jrp chose native windows partly for accessibility
-([decisions](../decisions.md#direction)). Native controls make the bank bar
+([decisions](../decisions.md#direction)). Native controls make the comparison
 and the Outputs table accessible by themselves; the plot needs more.
 
 - **Every view has a written summary** from `response_summaries()`, in a
@@ -1058,10 +1127,15 @@ and the Outputs table accessible by themselves; the plot needs more.
   its output ("Out 3 Left treble, delay, milliseconds").
 - **Copy Data** copies the shown curves as tab-separated values with units,
   and for the Decay view the decay times by band.
-- **Checks and interpretations are text.** Each check is read as its
-  verdict, measurement, reason and fix ("Needs attention: 12.8 ms of delay
-  added. …, button Lower to 2.7 ms"), and each interpretation row with its
-  label (Measured, Might mean, Try).
+- **Exceptions and findings are text.** Each exception is announced when
+  it appears and read as its measurement, reason and fix ("Needs
+  attention: C boosts 9.5 dB at 28 Hz … Nothing has switched. Button, Use
+  Clip-safe"); each finding is read with its scope and labels (Measured,
+  Might mean, Try).
+- **The plot's selection has a twin.** Clicking a curve or its legend
+  entry selects that speaker, and so do the legend's radio buttons, the
+  speaker menu and the table, each announced; the comparison's buttons
+  are a radio group whose menus say that choosing does not switch.
 - **Not colour alone; no motion.** Line style and labels tell curves apart;
   the slot that plays is the selected radio button, announced as it
   changes; nothing animates.
@@ -1090,13 +1164,13 @@ and covers the macOS and Windows windows unless it says otherwise.
 
 | Step | What | Audio path | Effort | Verified by |
 | --- | --- | --- | --- | --- |
-| 0. The window's design | Mock-ups of the whole window with the bank bar, the Outputs table, the display and Processing time, and the present controls in the same visual language; Light and Dark; default size and a laptop's height. Light mode of layouts A, B (at 720 points) and C reviewed by jrp on 12 December 2026; Dark mode and his choice of layout remain | None (no code) | S | jrp's approval of the mock-ups |
-| 1. Banks in the window (EDGE-4) | Slots with stable letters and names, the uncorrected-reference mark and Hear Without Correction, CNVS 7 (bank and neutral output settings, written only when used), re-prepared switching through the new request kind, Before and Now on Auto-Reload with the pause and Keep, the bank bar, the suggested next step and the checks that need no analysis (headroom, delay, keeping up), `convolver-preset` banks, the present controls restyled to step 0 in layout B | None: a switch is an ordinary replacement | M | `native.journeys` (add, remove keeping letters, switch, refuse unsuited, Before kept, paused and ended, Keep A not reloading, same-filter restore), state round trips (saving during a comparison reopens the selected version; earlier versions written while unused) and the 64 MiB refusal, a render test of a switch (crossfade, no gap), `native.window_model` |
+| 0. The window's design | Mock-ups of the whole window with the comparison, the Outputs table, the display and Processing time, and the present controls in the same visual language; Light and Dark; default size and a laptop's height. Layouts A, B and C reviewed by jrp on 12 December 2026; Option E adopted on 13 December 2026; native sizing, accessibility and Dark mode remain to be checked | None (no code) | S | jrp's approval of the mock-ups |
+| 1. Banks in the window (EDGE-4) | Slots with stable letters and names, the uncorrected-reference mark, CNVS 7 (bank and neutral output settings, written only when used), re-prepared switching through the new request kind, Before and Now on Auto-Reload with the pause and Keep, the comparison with candidates that never switch, the quiet line and the exceptions that need no analysis, `convolver-preset` banks, the window rebuilt to Option E at 560 × 600 with the present controls restyled | None: a switch is an ordinary replacement | M | `native.journeys` (add, remove keeping letters, switch, refuse unsuited, Before kept, paused and ended, Keep A not reloading, same-filter restore), state round trips (saving during a comparison reopens the selected version; earlier versions written while unused) and the 64 MiB refusal, a render test of a switch (crossfade, no gap), `native.window_model` |
 | 2. Level matching and blind (EDGE-4, the EDGE-14 measure) | `convolver_analysis` with the double-precision transform and loudness; the per-filter offset, attenuation only | A fixed gain per filter, bit-identical while unset | S–M | Oracle tests with the worst error reported; loudness against the oracle; matched slots within 0.1 dB of the quietest and never raised; silent slots left out; Clip-safe peaks still within full scale; blind hides names in the window and Status and restores the settings after |
 | 3. Host switching (EDGE-4, VST3-2) | Prepared slots in `HostProcessor` with their figures, the size rule's constants fixed by measurement, the Filter Slot parameter and its recall, the Filter Bank program list, the `filter_slot` port, the identities registered | Prepared engines chosen by index and reset on the audio thread | M–L | A switch lands at its format's precision (the sample on VST3) in renders at several callback sizes, real-time and offline sample-identical; rapid switching and a switch during a switch; filters of long delay; refused selections keep playing and recall correctly; `engine_tests.cpp`'s allocation check; `vst3.unload` and lifecycle tests; jrp's REAPER program-change check |
 | 4. Outputs panel (EDGE-20) | The output stage, its saved settings and layout check, peaks with trim, the compact table in both windows | A per-output gain and delay, skipped at neutral | M | Exact gain, delay and polarity against the oracle; bit-identical at neutral; ramps without clicks (render test); solo never passes unfiltered audio and mute wins over solo; settings withheld for another layout; Clip-safe with positive trim |
 | 5. Analysis on the command line (EDGE-2) | `analyse_response()`, `response_summaries()`, `--inspect --response` with paths and routing | None | M | The direct-DFT oracle; plain `--inspect` no slower; the cost for PERF-3's workloads |
-| 6. The display on macOS (EDGE-2) | Disclosure with the height rule, five views, paths, annotations, interpretations, the cursor on demand, the decay-times disclosure, the boost check, Audio Graph, Copy Data, the overlay, remembered preferences, layout C | None | M | `vst3.editor` and `au.editor`; `vst3.unload` with an analysis running; Light and Dark screenshots; jrp's check with VoiceOver |
+| 6. The display on macOS (EDGE-2) | Five views of the effective response and Filter only, the selected speaker, paths, annotations, findings, the cursor on demand, the decay-times disclosure, the risky-candidate exception, Audio Graph, Copy Data, the overlay, remembered preferences, the 760 and 960 sizes and resizing | None | M | `vst3.editor` and `au.editor`; `vst3.unload` with an analysis running; Light and Dark screenshots; jrp's check with VoiceOver |
 | 7. The display on Windows (EDGE-2) | The same from the shared model | None | M | The Windows editor tests; `vst3.unload` on Windows; a tester's Narrator or NVDA check |
 | 8. Processing time (EDGE-23) | The timing atomics and the Technical details line | Two clock reads a callback | S | Counts and resets in `native.host_report`; the line's wording |
 
@@ -1135,7 +1209,7 @@ other applications (EDGE-21), and combining filters offline (EDGE-22).
 | Risk | Effect | Mitigation |
 | --- | --- | --- |
 | A bounce switches late | The same project renders differently from playback | Host switching only when every slot is prepared inside the load; never a late switch, a selection that cannot be honoured is refused the same way every time; engines reset on the audio thread in every mode; render tests compare real-time and offline output |
-| A bank too large to prepare in the load | Host switching is off for it | Decided by sizes alone, so the same on every machine; the bank bar and Status say so with the sizes; the window still switches |
+| A bank too large to prepare in the load | Host switching is off for it | Decided by sizes alone, so the same on every machine; the comparison and Status say so with the sizes; the window still switches |
 | Saving during a comparison | The project reopens with a different version | The version selected is saved, and a test reopens it |
 | Matching hides a level problem | A slot sounds quieter than it plays outside the comparison | The offsets are always shown; matching only attenuates; off by default |
 | Output settings on another layout | A delay or trim meant for a tweeter reaches another driver | Settings record their layout and are withheld when it differs |
@@ -1149,7 +1223,9 @@ other applications (EDGE-21), and combining filters offline (EDGE-22).
 | An interpretation overclaims | A user trusts a correction because the window said it worked | Measured, Might mean and Try kept apart; wording rules tested; nothing claimed about the room or the seat; the next step is a question |
 | Noisy measured IRs | Misleading decay times | Lundeby's truncation; T20 or "not measurable" when the range is short |
 | A drawn plot misses screen readers | Blind users are left out | Summaries, cursor, Audio Graphs, Copy Data, tables |
-| The window grows | Taller than a laptop screen | Layout B keeps the essentials in 720 points and scrolls the rest; #633's scrolling Technical details |
+| The window grows | Taller than a laptop screen | 560 × 600 is complete; the rest is behind disclosures; larger sizes only add detail |
+| A host cannot resize the window | The larger sizes are out of reach | Nothing is lost: every capability is at 560 × 600 |
+| The plot and the sound disagree | A user adjusts a speaker and the curve does not move | The effective response is the default and includes every per-speaker setting and the matching; the caption names the mode |
 | Blind mode leaks | A determined user can find out | Stated as a listening aid; the log keeps the truth |
 | Overlap with open pull requests | Conflicts in the window and TODO | Window steps start after #633, #634 and #637; TODO links follow #639 |
 
@@ -1241,16 +1317,37 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
     720 points of available height with the essential controls and any
     failure message immediately accessible
     ([the window](#the-window)).
+13. **Option E** (jrp, 13 December 2026, from five whole-window mock-ups;
+    it supersedes layouts A to C, the permanent Checks, Hear Without
+    Correction and decision 10's opening rule). "One window that gains
+    detail as it grows, with the listening decision always at its
+    centre." 560 × 600 is the complete everyday window, the selected
+    speaker strip included; 760 × 640 adds the larger plot and precision
+    controls and keeps the strip ("widening a window should never cost
+    the user a capability"); 960 × 680 replaces the strip with the full
+    speaker table and selected-row editor; the selected speaker, the
+    comparison pair, the view and the cursor survive resizing; everything
+    stays reachable at the smallest size through disclosures. Choosing a
+    partner never switches playback: it selects a candidate and shows its
+    warnings, and pressing its button plays it. The finding follows the
+    selected speaker, and a bank-wide finding says so. The delay figures
+    agree, the total explained as Latency plus the filter's own delay. The
+    plot shows the effective response by default (speaker settings and
+    matching included), with **Filter only**, and the cursor, findings and
+    Copy Data follow the mode. The reference slot replaces Hear Without
+    Correction. Native sizing, accessibility and Dark mode are still to be
+    checked before implementation is signed off
+    ([the window](#the-window)).
 
 Also decided: the load figures are called **Processing time** and shown as
 figures only, with no gauge or traffic-light colours; and the mock-up's
 visual language applies throughout Convolver's window.
 
-**Still open**, for the step that needs it: which layout (the plan
-recommends [B widening to C](#layout)) and the Dark-mode mock-ups (step
-0); whether the Outputs panel is headed "Outputs" or, as in the mock-ups,
-"Speakers", and the threshold of the boost check (6 dB proposed) (steps
-1 and 4); the name of `convolver-preset`'s bank option (step 1); and the
+**Still open**, for the step that needs it: the native sizing,
+accessibility and Dark-mode checks of Option E (step 0); whether the
+Outputs panel is headed "Outputs" or, as in the mock-ups, "Speakers", and
+the boost above which a candidate raises an exception (6 dB proposed)
+(steps 1 and 4); the name of `convolver-preset`'s bank option (step 1); and the
 constants of the size rule, which step 3 fixes by measurement and reports
 to jrp. TODO's EDGE-2,
 EDGE-4, EDGE-20 and EDGE-23 lines and the edges plan link here.
