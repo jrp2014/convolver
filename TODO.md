@@ -76,6 +76,7 @@ Check the open pull requests for an ID before starting anything.
 | --- | --- | --- |
 | **CI-59** | Compare the macOS runner-minutes of cancelled full runs before and after the full CI rules | Its fortnight ended on 12 December 2026 |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published releases | No code |
+| **PLUG-99** | Make the two diagnostic buttons less prominent than Choose Filter on macOS | Check REAPER and GarageBand |
 
 ### Order after 1.0
 
@@ -282,6 +283,14 @@ done once for all three formats:
   pairs its halves. **Done when** jrp has the report and has decided, and
   the plan is archived; a plug-in identity or saved state changes only by
   his decision.
+- [ ] **PLUG-99 — Make the two diagnostic buttons a little smaller on
+  macOS.** In the Technical details row, try one size smaller for the text
+  and padding of Copy Diagnostics and Show Log in Finder. Leave the
+  disclosure and its label as they are. **Done when** Choose Filter stands
+  out, both buttons remain easy to read and click, and keyboard focus and
+  VoiceOver still work in REAPER (VST3) and GarageBand (Audio Unit). Check
+  both appearances and the Copied confirmation.
+
 LV2 (Linux first; also PipeWire system audio):
 
 - [ ] **LV2-12 — Mismatch on the LV2 status port.** The port's values
