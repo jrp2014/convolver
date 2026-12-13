@@ -360,6 +360,10 @@ saved with the previous release
 ([files from released builds](../../tests/upgrade/README.md)). The `EVIDENCE`
 lines give what the release's evidence file needs (the files' SHA-256, the
 macOS build and the host versions; [production gates](releasing.md#production-gates)).
+Three steps, in parts C, F and I, capture the installer's Destination
+Select and Convolver's window playing and refusing a file into
+`screenshots/`, each named after the guides' Mac image it replaces (jrp, 13
+December 2026); a capture that is skipped or refused never fails the test.
 A failed step does not stop the script: answer what you saw and carry on.
 
 ### The same smoke test by hand

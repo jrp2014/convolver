@@ -39,7 +39,8 @@
 # GarageBand, with Reservoir saved and reopened; (H) the Intel installer and REAPER
 # under Rosetta; (I) corner cases: no entry for 44.1 kHz shows Mismatch, and
 # a file that does not fit is refused while the list plays; (J) your own
-# copies back and the session's Convolver log saved.
+# copies back and the session's Convolver log saved. Three steps (in C, F
+# and I) capture a window for the user guides into FOLDER/screenshots.
 #
 # Every installer installs for you only, in ~/Library, which needs no
 # password (HOST-19). Hosts would also load a copy installed for all users
@@ -94,6 +95,16 @@ ask() {
   read -r answer
   say "MANUAL: $1"
   say "  -> $answer"
+}
+# Screenshots for the user guides (jrp, 13 December 2026): macOS's own
+# window capture, saved in FOLDER/screenshots. Never a gate: a capture
+# that is cancelled or refused is logged and the test goes on.
+SHOTS="$DIR/screenshots"
+shot() {
+  local file="$SHOTS/$1.png"
+  pause "Screenshot for the guides ($1): $2 Then press Return here, and click that window (Esc skips). If macOS asks to let Terminal record the screen, allow it and take this one again by hand with Command-Shift-4, Space and a click, and send it with the log."
+  mkdir -p "$SHOTS" && screencapture -i -W -o "$file" 2>>"$LOG"
+  if [ -s "$file" ]; then say "SCREENSHOT: $file"; else say "SCREENSHOT skipped: $1"; fi
 }
 check() {
   local name=$1
@@ -406,6 +417,7 @@ ask "B1. Echo on the meter (each click back 3 times, 0.3 s apart)? Gain -3 dB? S
 say ""
 say "== C. The new Apple silicon installer over it, as a user would run it"
 run open "$ARM_PKG"
+shot mac-installer-destination "Click through the installer to Destination Select and choose Install for me only, but do not continue yet."
 pause "Click through the installer. In Destination Select choose Install for me only (not the default, all users): it needs no password. Keep the selected items. If macOS shows any warning, note its exact words first."
 ask "C1. Installer warnings (exact text), or none"
 check "installed for you only: nothing in /Library" no_copies_for_all_users
@@ -457,6 +469,8 @@ say "== F. A list that follows the host's format, and Reservoir saved, in REAPER
 LIST_PROJECT="$WORK/list-follows-format.rpp"
 pause "Open REAPER and $(rate_steps 48000). New project; put $WORK/transients-48000-stereo.wav on a stereo track, insert Convolver (VST3), and in its window Choose Filter > Choose File... > $LIST. Play the first 7 s, and open Technical details in the window."
 ask "F1. Each click back 3 times, a falling staircase on the meter? Window: badge Active, Sample rate 48000 Hz, Channels 2 in -> 2 out? List entry names echo-48000-stereo?"
+shot window-reaper-stereo "Close Technical details, turn on REAPER's repeat (R) and play, so that the Output section's meters move, and make Convolver's window fully visible."
+pause "Stop, and turn REAPER's repeat off (R)."
 pause "Close Convolver's window. Stop, $(rate_steps 96000), and play the first 7 s again (REAPER resamples the clip)."
 ask "F2. With the window closed, now each click back only ONCE, a quarter of a second later (a double hit on the meter)? Then open the window: badge Active, Sample rate 96000 Hz? List entry names repeat-96000-stereo?"
 pause "Save the project as $LIST_PROJECT and quit REAPER."
@@ -560,8 +574,10 @@ pause "Open REAPER (Apple silicon), open $LIST_PROJECT (saved at 96 kHz), then $
 ask "I1. At 44.1 kHz: silence on the meter, the badge Mismatch (orange), and a message naming the list's entries and the rates that would play one?"
 pause "Stop, $(rate_steps 48000), and play 7 s."
 ask "I2. Back at 48 kHz: the staircase again and the badge Active, without choosing the list again?"
-pause "While the staircase plays, Choose File... > $WORK/echo-44100-stereo/filter.cfg in Convolver's window (a 44.1 kHz filter). Then quit REAPER (don't save)."
+pause "While the staircase plays, Choose File... > $WORK/echo-44100-stereo/filter.cfg in Convolver's window (a 44.1 kHz filter)."
 ask "I3. The staircase kept playing? The badge still Active, a note Could not load filter.cfg (the name in quotes), and a red box: filter.cfg cannot be used with this host: its sample rate is 44100 Hz, not 48000 Hz, the list keeps playing, and to choose a filter made for 48000 Hz?"
+shot window-refused-rate "Keep the refusal showing in Convolver's window (the red box and the note)."
+pause "Quit REAPER (don't save)."
 
 say ""
 say "== J. Your own copies back"
@@ -582,5 +598,5 @@ fi
 say ""
 say "Automatic checks: $PASSED passed, $FAILED failed.$FAILURES"
 say "Keep $SAVED: it is the project saved with $PREVIOUS."
-say "Done. Send $LOG, $DIR/convolver-log.txt and $SAVED to Claude (pbcopy < \"$LOG\")."
+say "Done. Send $LOG, $DIR/convolver-log.txt and $SAVED to Claude (pbcopy < \"$LOG\"), with the screenshots in $SHOTS if any were taken."
 [ "$FAILED" -eq 0 ]
