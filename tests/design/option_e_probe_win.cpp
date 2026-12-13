@@ -453,12 +453,6 @@ class Probe {
     std::map<std::size_t, HWND> frames_;
 };
 
-std::size_t legend_index(const e::Scenario& s) {
-    for (std::size_t i = 0; i < e::legend_speakers.size(); ++i)
-        if (e::legend_speakers[i] == s.selected)
-            return i;
-    return 0;
-}
 std::string first_word(const char* words) {
     const std::string all(words);
     return all.substr(0, all.find(' '));
@@ -520,7 +514,7 @@ void draw_plot(const DRAWITEMSTRUCT& d, bool difference) {
         const std::wstring pair =
             wide(first_word(s.playing.name)) + L" − " + wide(first_word(s.other.name));
         TextOutW(dc, area.left + px(4), area.top + 1, pair.c_str(), static_cast<int>(pair.size()));
-        const std::size_t chosen = legend_index(s);
+        const std::size_t chosen = e::legend_index(s);
         curve(GetSysColor(COLOR_WINDOWTEXT), px(1.5), PS_SOLID, [&](double f, int x) {
             const double v = std::clamp(e::difference_db(s.change, chosen, f), -6.0, 6.0);
             return POINT{x, area.top + static_cast<int>(h * (6.0 - v) / 12)};
@@ -562,7 +556,7 @@ void draw_plot(const DRAWITEMSTRUCT& d, bool difference) {
         }
         // The level axis's title, in the corner above its figures.
         TextOutW(dc, all.left, area.top, L"dB", 2);
-        const std::size_t chosen = legend_index(s);
+        const std::size_t chosen = e::legend_index(s);
         const bool compared = s.question != nullptr;
         for (int pass = 0; pass < (compared ? 2 : 1); ++pass)
             for (std::size_t sp = 0; sp < s.legend; ++sp)
@@ -615,9 +609,10 @@ void draw_playing(const DRAWITEMSTRUCT& d, const Drawing& what) {
     DrawTextW(dc, what.first.c_str(), -1, &line, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(dc, small_font);
     SetTextColor(dc, GetSysColor(COLOR_GRAYTEXT));
+    // The detail wraps whole rather than being cut.
     line.top = line.bottom + px(1);
-    line.bottom = line.top + line_height(small_font);
-    DrawTextW(dc, what.second.c_str(), -1, &line, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    line.bottom = r.bottom - px(4);
+    DrawTextW(dc, what.second.c_str(), -1, &line, DT_WORDBREAK | DT_NOPREFIX);
     SelectObject(dc, old_brush);
     SelectObject(dc, old_pen);
     DeleteObject(pen);
@@ -863,7 +858,7 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         problem("problem", 0, pr, gap + px(4));
     // 2. The comparison, or one filter's sentence.
     if (bank) {
-        Item match = p.check("Match levels", true);
+        Item match = p.check("Match levels", s.matched);
         match.right = true;
         p.row("comparison", 0, "comparison heading",
               {p.text(s.question, strong), match, p.button("Start Blind Test")}, gap + px(4),
@@ -872,32 +867,26 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         // the compared slot without playing it: 192 + 8 + 192 + 8 + 120.
         const int half = (wide_px - px(8)) / 2;
         const int side = s.change_menu ? (wide_px - 2 * px(8) - px(120)) / 2 : half;
-        const int side_h = line_height(strong) + line_height(small_font) + px(12);
+        // Each side's detail wraps whole onto another line where it must,
+        // so a long name keeps its folder and its figures.
         const std::wstring playing_title = L"✓ Playing " + wide(s.playing.name);
+        const std::wstring play_title = L"Play " + wide(s.other.name);
+        const int side_h = std::max(
+            line_height(strong) +
+                wrapped_height(small_font, wide(s.playing.detail), side - px(18)) + px(12),
+            wrapped_height(body, play_title + L"\n" + wide(s.other.detail), side - px(16)) +
+                px(10));
         Item playing =
             p.owner_drawn({Drawn::playing, 0, playing_title, wide(s.playing.detail)}, side, side_h,
                           L"Playing " + wide(s.playing.name) + L", " + wide(s.playing.detail));
-        const std::wstring play_title = L"Play " + wide(s.other.name);
         HWND play = p.make(L"BUTTON", play_title + L"\n" + wide(s.other.detail),
                            WS_TABSTOP | BS_MULTILINE | BS_LEFT | BS_PUSHBUTTON, body);
         Probe::name(play, L"Play " + wide(s.other.name) + L", " + wide(s.other.detail));
-        // What each side's words need, against the side's width.
-        p.cut_short("playing side's words",
-                    std::max(extent(strong, playing_title).cx,
-                             extent(small_font, wide(s.playing.detail)).cx) +
-                        px(18),
-                    side);
-        p.cut_short("Play button's words",
-                    std::max(extent(body, play_title).cx, extent(body, wide(s.other.detail)).cx) +
-                        px(16),
-                    side);
         std::vector<Item> pair{playing, Item{play, side, side_h}};
         if (s.change_menu) {
-            const std::string other(s.other.name);
-            const std::wstring letter = wide(other.substr(0, other.find(' ')));
-            Item change = p.button(L"Change " + letter + L"… ▾");
-            Probe::name(change.hwnd, L"Change " + letter +
-                                         L": choose another filter to compare; does not play it");
+            Item change = p.button(L"Compare with… ▾");
+            Probe::name(change.hwnd, L"Compare with: choose another filter to compare with the "
+                                     L"one playing; does not play it");
             change.w = px(120);
             pair.push_back(change);
         }
@@ -939,10 +928,10 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
     }
     if (s.legend > 0) {
         std::vector<Item> legend;
-        const std::size_t chosen = legend_index(s);
+        const std::size_t chosen = e::legend_index(s);
         const int each = (wide_px - px(12) * 2) / static_cast<int>(s.legend);
         for (std::size_t i = 0; i < s.legend; ++i) {
-            const e::Speaker& sp = speakers[e::legend_speakers[i]];
+            const e::Speaker& sp = speakers[e::legend_speaker(s, i)];
             legend.push_back(p.owner_drawn({Drawn::swatch, i, {}, {}}, px(16), px(10), L""));
             unspoken.insert(legend.back().hwnd);
             Item radio = p.check(sp.name, i == chosen, BS_AUTORADIOBUTTON);

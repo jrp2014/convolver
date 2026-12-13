@@ -329,12 +329,6 @@ NSArray<NSColor*>* curve_colours() {
         darker_in_light([NSColor systemGreenColor], 0.35)
     ];
 }
-std::size_t legend_index(const e::Scenario& s) {
-    for (std::size_t i = 0; i < e::legend_speakers.size(); ++i)
-        if (e::legend_speakers[i] == s.selected)
-            return i;
-    return 0;
-}
 std::string first_word(const char* words) {
     const std::string all(words);
     return all.substr(0, all.find(' '));
@@ -458,7 +452,7 @@ std::string first_word(const char* words) {
                                                     ns(first_word(s.other.name))];
         [pair drawAtPoint:NSMakePoint(NSMinX(area) + 4, NSMinY(area) + 1) withAttributes:figures];
         NSBezierPath* curve = [NSBezierPath bezierPath];
-        const std::size_t chosen = legend_index(s);
+        const std::size_t chosen = e::legend_index(s);
         for (int i = 0; i <= 160; ++i) {
             const double f = 20 * std::pow(10.0, 3.0 * i / 160);
             const double d = std::clamp(e::difference_db(s.change, chosen, f), -6.0, 6.0);
@@ -513,7 +507,7 @@ std::string first_word(const char* words) {
         }
         axis_title(@"dB re input");
         NSArray<NSColor*>* colours = curve_colours();
-        const std::size_t chosen = legend_index(s);
+        const std::size_t chosen = e::legend_index(s);
         const bool compared = s.question != nullptr;
         for (int pass = 0; pass < (compared ? 2 : 1); ++pass) {
             // Pass 0: the playing slot, solid; pass 1: the compared one, dashed.
@@ -521,7 +515,7 @@ std::string first_word(const char* words) {
                 NSBezierPath* curve = [NSBezierPath bezierPath];
                 for (int i = 0; i <= 160; ++i) {
                     const double f = 20 * std::pow(10.0, 3.0 * i / 160);
-                    double level = e::base_db(speaker, f);
+                    double level = e::base_db(speaker, f) + s.curve_offset_db[speaker];
                     if (pass == 0 && compared)
                         level += e::difference_db(s.change, speaker, f);
                     level = std::max(-30.0, level);
@@ -716,16 +710,38 @@ NSView* problem(Built& b, const e::Problem& p, CGFloat wide) {
 
 // The playing side: a status, not a button, in the label colour inside an
 // outline in the accent colour.
-NSView* playing_side(const e::Side& who) {
+// `words` broken before a " · " where a line would be wider than `wide`, so
+// that a long detail wraps to another line whole instead of being cut.
+NSString* fit_lines(const char* words, NSFont* font, CGFloat wide) {
+    NSArray<NSString*>* parts = [ns(words) componentsSeparatedByString:@" · "];
+    NSMutableString* out = [NSMutableString string];
+    NSMutableString* line = [NSMutableString string];
+    for (NSString* part in parts) {
+        NSString* longer = line.length ? [NSString stringWithFormat:@"%@ · %@", line, part] : part;
+        if (line.length && [longer sizeWithAttributes:@{NSFontAttributeName : font}].width > wide) {
+            [out appendFormat:@"%@ ·\n", line];
+            [line setString:part];
+        } else {
+            [line setString:longer];
+        }
+    }
+    [out appendString:line];
+    return out;
+}
+
+NSView* playing_side(const e::Side& who, CGFloat wide) {
     NSTextField* title = text([NSString stringWithFormat:@"Playing %@", ns(who.name)],
                               semibold([NSFont systemFontSize]), [NSColor labelColor]);
     title.lineBreakMode = NSLineBreakByTruncatingMiddle;
     stretches(title);
     NSStackView* top =
         row(@[ symbol(@"checkmark.circle.fill", [NSColor controlAccentColor], nil), title ], 4);
-    NSTextField* detail = text(who.detail, small_font(), secondary_text());
-    detail.lineBreakMode = NSLineBreakByTruncatingMiddle;
-    stretches(detail);
+    NSTextField* detail =
+        [NSTextField labelWithString:fit_lines(who.detail, small_font(), wide - 20)];
+    detail.font = small_font();
+    detail.textColor = secondary_text();
+    detail.maximumNumberOfLines = 0;
+    detail.translatesAutoresizingMaskIntoConstraints = NO;
     NSBox* box = boxed(column(@[ top, detail ], 2), [NSColor controlAccentColor], 1.5);
     box.accessibilityElement = YES;
     box.accessibilityRole = NSAccessibilityStaticTextRole;
@@ -734,7 +750,7 @@ NSView* playing_side(const e::Side& who) {
     return box;
 }
 // The other side: a button that says what pressing it does.
-NSButton* play_side(const e::Side& who) {
+NSButton* play_side(const e::Side& who, CGFloat wide) {
     NSMutableParagraphStyle* left = [[NSMutableParagraphStyle alloc] init];
     left.alignment = NSTextAlignmentLeft;
     left.lineBreakMode = NSLineBreakByTruncatingMiddle;
@@ -749,7 +765,7 @@ NSButton* play_side(const e::Side& who) {
                                            NSParagraphStyleAttributeName : left
                                        }]];
     [title appendAttributedString:[[NSAttributedString alloc]
-                                      initWithString:ns(who.detail)
+                                      initWithString:fit_lines(who.detail, small_font(), wide - 24)
                                           attributes:@{
                                               NSFontAttributeName : small_font(),
                                               NSForegroundColorAttributeName : secondary_text(),
@@ -769,29 +785,27 @@ NSButton* play_side(const e::Side& who) {
 NSView* comparison(Built& b, const e::Scenario& s, CGFloat wide) {
     NSTextField* question =
         text(s.question, semibold([NSFont systemFontSize]), [NSColor labelColor]);
-    NSStackView* heading =
-        row(@[ question, spacer(), check("Match levels", true), push("Start Blind Test") ], 10);
+    NSStackView* heading = row(
+        @[ question, spacer(), check("Match levels", s.matched), push("Start Blind Test") ], 10);
     fixed_width(heading, wide);
     width_matters(b, "comparison heading", heading, wide);
     // Two equal slots, the playing one and the one Play switches to, then
     // (in a bank) a menu of its own that changes the compared slot without
     // playing it: 192 + 8 + 192 + 8 + 120 at 560.
-    NSView* playing = playing_side(s.playing);
-    NSButton* play = play_side(s.other);
+    const CGFloat side_wide = s.change_menu ? (wide - 8 - 8 - 120) / 2 : (wide - 8) / 2;
+    NSView* playing = playing_side(s.playing, side_wide);
+    NSButton* play = play_side(s.other, side_wide);
     // Each slot keeps its side when the other plays.
     NSMutableArray<NSView*>* sides = s.playing_right
                                          ? [NSMutableArray arrayWithObjects:play, playing, nil]
                                          : [NSMutableArray arrayWithObjects:playing, play, nil];
     CGFloat slot = (wide - 8) / 2;
     if (s.change_menu) {
-        const std::string other(s.other.name);
-        NSString* letter = ns(other.substr(0, other.find(' ')));
-        NSPopUpButton* change = pull_down(
-            [NSString stringWithFormat:@"Change %@…", letter].UTF8String,
-            [NSString stringWithFormat:@"Change %@: choose another filter to compare; does not "
-                                       @"play it",
-                                       letter],
-            @[ @"A · Original", @"C · Quiet", @"D · Reference" ]);
+        NSPopUpButton* change =
+            pull_down("Compare with…",
+                      @"Compare with: choose another filter to compare with the one playing; "
+                      @"does not play it",
+                      @[ @"A · Original", @"C · Quiet", @"D · Reference" ]);
         fixed_width(change, 120);
         [sides addObject:change];
         slot = (wide - 8 - 8 - 120) / 2;
@@ -806,8 +820,7 @@ NSView* comparison(Built& b, const e::Scenario& s, CGFloat wide) {
     [play.widthAnchor constraintEqualToAnchor:playing.widthAnchor].active = YES;
     [play.heightAnchor constraintEqualToAnchor:playing.heightAnchor].active = YES;
     fixed_width(pair, wide);
-    width_matters(b, "playing side's words", playing, slot, true);
-    width_matters(b, "Play button's words", play, slot, true);
+    (void)slot;
     NSMutableArray<NSView*>* lines = [NSMutableArray arrayWithObjects:heading, pair, nil];
     if (s.keep) {
         NSStackView* keep = row(
@@ -860,10 +873,13 @@ NSView* adjust(Built& b, const e::Scenario& s, const e::Speaker& sp, CGFloat wid
         number(sp.trim, 44, [who stringByAppendingString:@", trim, dB"]),
         text("dB", body_font(), [NSColor labelColor])
     ];
+    // One Delay box in the unit chosen; changing the unit keeps the time.
     NSArray<NSView*>* delay = @[
         text("Delay:", body_font(), secondary_text()),
-        number(sp.delay_samples, 44, [who stringByAppendingString:@", delay"]),
-        menu("samples", [who stringByAppendingString:@", delay unit"], @[ @"samples", @"ms" ])
+        number(s.delay_in_ms ? sp.delay_ms : sp.delay_samples, 52,
+               [who stringByAppendingString:s.delay_in_ms ? @", delay, ms" : @", delay, samples"]),
+        menu(s.delay_in_ms ? "ms" : "samples", [who stringByAppendingString:@", delay unit"],
+             @[ @"samples", @"ms" ])
     ];
     NSStackView* first = row([trim arrayByAddingObjectsFromArray:delay], 6);
     // Trim and Delay share a line where they fit, as at 560 and 760;
@@ -876,8 +892,10 @@ NSView* adjust(Built& b, const e::Scenario& s, const e::Speaker& sp, CGFloat wid
     NSStackView* with_delay = delay_line ? delay_line : first;
     // The equivalent beside the delay where there is room, otherwise in the
     // note under it.
-    NSTextField* equivalent = text([NSString stringWithFormat:@"= %@ ms", ns(sp.delay_ms)],
-                                   tabular(body_font()), secondary_text());
+    NSTextField* equivalent =
+        text(s.delay_in_ms ? [NSString stringWithFormat:@"= %@ samples", ns(sp.delay_samples)]
+                           : [NSString stringWithFormat:@"= %@ ms", ns(sp.delay_ms)],
+             tabular(body_font()), secondary_text());
     const bool beside =
         with_delay.fittingSize.width + 6 + equivalent.fittingSize.width <= wide - 20;
     if (beside)
@@ -899,16 +917,18 @@ NSView* adjust(Built& b, const e::Scenario& s, const e::Speaker& sp, CGFloat wid
         width_matters(b, "Adjust, delay line", delay_line, wide - 20);
     width_matters(b, "Adjust, second line", second, wide - 20);
     const int below = static_cast<int>(sp.peak_below);
-    std::string note =
-        beside ? std::string()
-               : std::string("Delay ") + sp.delay_samples + " samples = " + sp.delay_ms + " ms. ";
+    std::string note = beside ? std::string()
+                              : std::string("Delay ") + sp.delay_samples +
+                                    " samples = " + sp.delay_ms + " ms at 48 kHz. ";
     note += "Peak so far " + std::to_string(below) + " dB below clipping (−" +
             std::to_string(below) + ".0 dBFS).";
     if (s.question)
         note += " Speaker settings apply to every filter in the bank.";
+    // Adjust always names the speaker it changes.
+    (void)heading;
     NSMutableArray<NSView*>* lines = [NSMutableArray array];
-    if (heading)
-        [lines addObject:text(who, semibold([NSFont systemFontSize]), [NSColor labelColor])];
+    [lines addObject:text([@"Adjusting " stringByAppendingString:who],
+                          semibold([NSFont systemFontSize]), [NSColor labelColor])];
     [lines addObject:first];
     if (delay_line)
         [lines addObject:delay_line];
@@ -1104,7 +1124,8 @@ Built build(const e::Scenario& s) {
         NSStackView* view_row = row(
             @[
                 views, spacer(), text("Input:", body_font(), secondary_text()),
-                menu(s.input, @"Input", @[ @"1 (Left)", @"2 (Right)", @"Both" ])
+                menu(s.selected % 2 ? "2 (Right)" : s.input, @"Input",
+                     @[ @"1 (Left)", @"2 (Right)", @"Both" ])
             ],
             8);
         fixed_width(view_row, wide);
@@ -1114,12 +1135,12 @@ Built build(const e::Scenario& s) {
     if (s.legend > 0) {
         NSMutableArray<NSView*>* entries = [NSMutableArray array];
         NSArray<NSColor*>* colours = curve_colours();
-        const std::size_t chosen = legend_index(s);
+        const std::size_t chosen = e::legend_index(s);
         const CGFloat each = (wide - 2 * 12) / s.legend;
         b.legend_radios = [[OptionERadios alloc] init];
         NSMutableArray<NSButton*>* radios = [NSMutableArray array];
         for (std::size_t i = 0; i < s.legend; ++i) {
-            const e::Speaker& sp = s.speaker_list[e::legend_speakers[i]];
+            const e::Speaker& sp = s.speaker_list[e::legend_speaker(s, i)];
             OptionESwatch* swatch = [[OptionESwatch alloc] init];
             swatch.colour = colours[i];
             swatch.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1178,8 +1199,7 @@ Built build(const e::Scenario& s) {
     if (s.plot == e::Plot::frequency) {
         NSMutableArray<NSView*>* caption = [NSMutableArray arrayWithArray:@[
             text("Plot shows:", small_font(), secondary_text()),
-            menu("Effective response", @"Plot shows", @[ @"Effective response", @"Filter only" ]),
-            spacer()
+            menu(s.plot_shows, @"Plot shows", @[ @"Effective response", @"Filter only" ]), spacer()
         ]];
         if (s.cursor) {
             [caption addObject:check("Show Cursor", true)];
@@ -1316,94 +1336,143 @@ bool write_png(NSView* view, NSString* path) {
 // ---------------------------------------------------------------------------
 // The interactive mock-up for step 0's usability walkthrough (PLUG-101):
 //
-//   option_e_probe --try
+//   option_e_probe --try            the window, for a person
+//   option_e_probe --try --check    the journeys, checked without a person
 //
-// One window at 560 x 640 whose controls do what the design says, for a
-// listener new to Convolver to attempt the five tasks without coaching.
-// Nothing plays: the window only changes as the real one would. The
-// Walkthrough menu sets each task's starting point and the window's size;
-// every action is printed with its time, as notes for the session. A
-// throwaway tool, removed with the probes.
+// One window at 560 x 640 whose supported controls do what the design says,
+// for a listener new to Convolver to attempt the five tasks; the controls
+// it does not model are dimmed, with a tool tip that says so. Nothing
+// plays. The Walkthrough menu sets each task's start and the window's
+// size; every action is printed with its time, as notes for the session.
+// --check repeats each journey, prints PASS or FAIL for what it checks,
+// keeps a picture of each step in option-e/walkthrough/ and exits with 1
+// on any failure. A throwaway tool, removed with the probes.
 
 namespace {
 
-// A slot of the mock bank: its curve differs from B's by `off` (the slot
-// minus B), so any pair's difference is one slot's less the other's.
+// A slot of the mock bank. Its curve differs from B's by `off` (the slot
+// less B), so any pair's difference is one slot's less the other's; `peak`
+// is how far its loudest speaker's output could go above clipping at full
+// input with the content's trims (Left bass), negative for room to spare.
 struct TrySlot {
-    const char* name;
-    const char* detail;
+    std::string name;
+    std::string version; // "Version 3", "Uncorrected", or empty.
+    double match_db;     // Its level matching.
     e::Change off;
-    double clip_safe_db = 0; // How much lower Clip-safe plays it.
-};
-const TrySlot try_bank[] = {
-    {"A · Original", "Version 1 · matched −2.2 dB", {1, 1200, 1.5, 1.2, 0}},
-    {"B · Revised", "Version 3 · matched −1.6 dB", {0, 1000, 0, 1, 0}, 0.3},
-    {"C · Quiet", "Version 1 · matched −4.0 dB", {0, 28, 4.9, 1.5, -4.0}, 2.5},
-    {"D · Reference", "Uncorrected · matched 0.0 dB", {2, 9000, 1.0, 1.0, 0}},
-};
-// Before and Now: Now differs from Before by its bass.
-const TrySlot try_versions[] = {
-    {"Before (19:42)", "Matched 0.0 dB", {0, 1000, 0, 1, 0}},
-    {"Now (19:47)", "Matched −0.4 dB", {0, 63, -1.8, 2.2, 0}},
+    double peak_db;
 };
 
 enum class Stage { no_filter, single, reverb, bank, versions, kept };
 
-// What Clip-safe does to one slot: "C plays 2.5 dB lower", "D is unchanged".
-std::string clip_safe_effect(const TrySlot& slot) {
-    const std::string who = std::string(slot.name).substr(0, std::string(slot.name).find(' '));
-    if (slot.clip_safe_db == 0)
-        return who + " is unchanged";
-    char db[16];
-    std::snprintf(db, sizeof db, "%.1f", slot.clip_safe_db);
-    return who + " plays " + db + " dB lower";
-}
-// A speaker's trim as the window shows it: "−2.0", "0.0".
-std::string trim_text(double db) {
-    char text[16];
-    std::snprintf(text, sizeof text, "%.1f", std::fabs(db));
-    return (db < -0.04 ? "−" : "") + std::string(text);
-}
-double parse_db(NSString* text) {
-    return [[text stringByReplacingOccurrencesOfString:@"−" withString:@"-"] doubleValue];
-}
+const double sample_rate_khz = 48.0;
+const double trim_least = -24, trim_most = 12, delay_most_ms = 50; // The plan's ranges.
+// A slot warns that it could clip from 1 dB over at full input, as the
+// mock-ups always have (B's 0.3 dB never warned); Clip-safe lowers any
+// slot over 0 dB.
+const double warn_from_db = 0.95;
 
-std::string letter(const char* name) {
-    const std::string all(name);
-    return all.substr(0, all.find(' '));
+std::string letter(const std::string& name) {
+    return name.substr(0, name.find(' '));
 }
 std::string figure(double db) {
     char text[16];
     std::snprintf(text, sizeof text, "%.1f", std::fabs(db));
     return text;
 }
+// A signed figure as the window shows it: "−2.0", "0.0", "+1.5".
+std::string signed_figure(double db, bool plus = false) {
+    return (db < -0.04 ? "−" : (plus && db > 0.04 ? "+" : "")) + figure(db);
+}
+double parse_number(NSString* text) {
+    return [[text stringByReplacingOccurrencesOfString:@"−" withString:@"-"] doubleValue];
+}
+// The first view under `view` of the kind `kind` (any, if nil) whose
+// accessible name or title starts with `name`, or is `name` if `exact`.
+NSView* find_control(NSView* view, NSString* name, Class kind = nil, bool exact = false) {
+    for (NSView* child in view.subviews) {
+        NSString* spoken = child.accessibilityLabel;
+        NSString* title = [child isKindOfClass:[NSButton class]] ? ((NSButton*)child).title : nil;
+        const bool named = exact ? [spoken isEqualToString:name] || [title isEqualToString:name]
+                                 : [spoken hasPrefix:name] || [title hasPrefix:name];
+        if (named && (!kind || [child isKindOfClass:kind]))
+            return child;
+        if (NSView* found = find_control(child, name, kind, exact))
+            return found;
+    }
+    return nil;
+}
+// The words of every label under `view`, one after another.
+void all_words(NSView* view, NSMutableString* out) {
+    for (NSView* child in view.subviews) {
+        if ([child isKindOfClass:[NSTextField class]])
+            [out appendFormat:@"%@\n", ((NSTextField*)child).stringValue];
+        else if ([child isKindOfClass:[NSButton class]])
+            [out appendFormat:@"%@\n", ((NSButton*)child).title];
+        all_words(child, out);
+    }
+}
 
 } // namespace
 
 @interface OptionETry : NSObject <NSWindowDelegate> {
-  @public
+  @public // A throwaway tool: --check reads its state directly.
     int _playing, _other;
-  @private
+    std::vector<TrySlot> _bank, _versions;
+    std::array<double, 6> _trim; // dB.
+    std::array<int, 6> _delay;   // Samples at 48 kHz.
+    std::array<bool, 6> _inverted;
+    int _failures;
     Built _built;
     e::Scenario _scenario;
-    std::string _headline, _try, _quiet, _description, _keep_note, _change_title;
+    std::string _headline, _try, _rest, _quiet, _description, _keep_note;
+    std::string _playing_name, _playing_detail, _other_name, _other_detail;
+    std::string _candidate_headline, _candidate_detail, _playing_headline, _playing_problem;
     std::array<e::Problem, 1> _playing_clips;
     e::Problem _candidate;
-    std::string _candidate_detail, _playing_detail;
-    // The speakers' settings, which the listener can change and which
-    // every slot shares.
     std::array<e::Speaker, 6> _speakers;
-    std::array<std::string, 6> _trims, _delays, _delays_ms, _polarities;
+    std::array<std::string, 6> _trims, _delays, _delays_ms;
+    std::string _waiting; // A version on disk, not loaded ("19:51"), or empty.
+    NSScrollView* _scroll;
 }
 @property(nonatomic, strong) NSWindow* window;
 @property(nonatomic) Stage stage;
 @property(nonatomic) int playing, other; // Indexes into the slots in use.
 @property(nonatomic) BOOL clipSafe, findingOpen, adjustOpen, keptBefore, playingRight;
+@property(nonatomic) BOOL matched, delayInMs, filterOnly;
 @property(nonatomic) std::size_t selected;
 @property(nonatomic) int width, height;
 @end
 
 @implementation OptionETry
+
+- (instancetype)init {
+    self = [super init];
+    _bank = {
+        {"A · Original", "Version 1", -2.2, {1, 1200, 1.5, 1.2, 0}, -3.0},
+        {"B · Revised", "Version 3", -1.6, {0, 1000, 0, 1, 0}, 0.3},
+        {"C · Quiet", "Version 1", -4.0, {0, 28, 4.9, 1.5, -4.0}, 2.5},
+        {"D · Reference", "Uncorrected", 0.0, {2, 9000, 1.0, 1.0, 0}, -3.0},
+    };
+    for (std::size_t i = 0; i < e::speakers.size(); ++i) {
+        _speakers[i] = e::speakers[i];
+        _trim[i] = parse_number(ns(e::speakers[i].trim));
+        _delay[i] = std::atoi(e::speakers[i].delay_samples);
+        _inverted[i] = std::string(e::speakers[i].polarity) == "Inverted";
+    }
+    self.matched = YES;
+    self.selected = 4;
+    self.width = 560;
+    self.height = 640;
+    _waiting = "19:51";
+    [self setVersionsBefore:"19:42" now:"19:47"];
+    return self;
+}
+- (void)setVersionsBefore:(const char*)before now:(const char*)now {
+    _versions = {
+        {std::string("Before (") + before + ")", "", 0.0, {0, 1000, 0, 1, 0}, -3.0},
+        {std::string("Now (") + now + ")", "", -0.4, {0, 63, -1.8, 2.2, 0}, -3.0},
+    };
+}
 
 - (void)note:(NSString*)what {
     NSDateFormatter* clock = [[NSDateFormatter alloc] init];
@@ -1412,99 +1481,80 @@ std::string figure(double db) {
     std::fflush(stdout);
 }
 
-- (instancetype)init {
-    self = [super init];
-    for (std::size_t i = 0; i < e::speakers.size(); ++i) {
-        _speakers[i] = e::speakers[i];
-        _trims[i] = e::speakers[i].trim;
-        _delays[i] = e::speakers[i].delay_samples;
-        _delays_ms[i] = e::speakers[i].delay_ms;
-        _polarities[i] = e::speakers[i].polarity;
+- (std::vector<TrySlot>&)slots {
+    return self.stage == Stage::versions ? _versions : _bank;
+}
+// A slot's line under its name: its version and its level matching.
+- (std::string)detailOf:(const TrySlot&)slot {
+    std::string match =
+        self.matched ? "matched " + signed_figure(slot.match_db) + " dB" : "not level-matched";
+    if (slot.version.empty()) {
+        match[0] = static_cast<char>(std::toupper(match[0]));
+        return match;
     }
-    return self;
+    return slot.version + " · " + match;
 }
-
-// The speaker an Adjust control belongs to, from its accessible name.
-- (int)speakerNamed:(NSString*)spoken {
-    for (std::size_t i = 0; i < e::speakers.size(); ++i)
-        if ([spoken hasPrefix:[ns(e::speakers[i].name) stringByAppendingString:@" · "]])
-            return static_cast<int>(i);
-    return -1;
-}
-// Stores a trim or delay, and shows it in the field and its stepper.
-- (void)setSpeaker:(int)i trim:(BOOL)trim value:(double)value {
-    if (trim) {
-        value = std::clamp(std::round(value * 10) / 10, -30.0, 12.0);
-        _trims[static_cast<std::size_t>(i)] = trim_text(value);
-    } else {
-        value = std::clamp(std::round(value), 0.0, 48000.0);
-        char text[32];
-        std::snprintf(text, sizeof text, "%.0f", value);
-        _delays[static_cast<std::size_t>(i)] = text;
-        std::snprintf(text, sizeof text, "%.2f", value / 48.0);
-        _delays_ms[static_cast<std::size_t>(i)] = text;
+// How far a slot could go above clipping with the speakers' trims now,
+// and on which speaker.
+- (double)peakOf:(const TrySlot&)slot speaker:(std::size_t*)where {
+    double most = -100;
+    for (std::size_t i = 0; i < _trim.size(); ++i) {
+        // The content's peak is on Left bass; the others have 3 dB to spare.
+        const double at_default = i == 0 ? slot.peak_db : -3.0;
+        const double peak = at_default + _trim[i] - parse_number(ns(e::speakers[i].trim));
+        if (peak > most) {
+            most = peak;
+            if (where)
+                *where = i;
+        }
     }
-    [self note:[NSString stringWithFormat:@"Set %@ %@ to %@",
-                                          ns(e::speakers[static_cast<std::size_t>(i)].name),
-                                          trim ? @"trim" : @"delay",
-                                          ns(trim ? _trims[static_cast<std::size_t>(i)]
-                                                  : _delays[static_cast<std::size_t>(i)])]];
+    return most;
 }
-- (void)edited:(NSTextField*)field {
-    const int i = [self speakerNamed:field.accessibilityLabel];
-    if (i < 0)
-        return;
-    const BOOL trim = [field.accessibilityLabel hasSuffix:@"trim, dB"];
-    [self setSpeaker:i trim:trim value:parse_db(field.stringValue)];
-    [self rebuild:"selected speaker"];
-}
-- (void)stepped:(NSStepper*)stepper {
-    const int i = [self speakerNamed:stepper.accessibilityLabel];
-    if (i < 0)
-        return;
-    const BOOL trim = [stepper.accessibilityLabel hasSuffix:@"trim, dB"];
-    [self setSpeaker:i trim:trim value:stepper.doubleValue];
-    [self rebuild:"selected speaker"];
-}
-
-- (const TrySlot*)slots {
-    return self.stage == Stage::versions ? try_versions : try_bank;
+// What Clip-safe does to one slot: "C plays 2.5 dB lower", "D is unchanged".
+- (std::string)clipSafeEffect:(const TrySlot&)slot {
+    const double peak = [self peakOf:slot speaker:nullptr];
+    return letter(slot.name) +
+           (peak > 0.04 ? " plays " + figure(peak) + " dB lower" : std::string(" is unchanged"));
 }
 
 // The scenario the window shows now.
 - (void)compose {
-    const e::Scenario& no_filter = e::scenarios[5];
-    const e::Scenario& single = e::scenarios[3];
-    const e::Scenario& bank = e::scenarios[0];
-    const e::Scenario& versions = e::scenarios[4];
     switch (self.stage) {
     case Stage::no_filter:
-        _scenario = no_filter;
+        _scenario = e::scenarios[5];
         break;
     case Stage::reverb:
         _scenario = e::scenarios[2];
         break;
     case Stage::single:
     case Stage::kept:
-        _scenario = single;
+        _scenario = e::scenarios[3];
         if (self.stage == Stage::kept) {
-            _description = self.keptBefore
-                               ? "Playing Before (19:42). The 19:51 version is on disk. Choose "
-                                 "Reload to hear it. Auto-Reload resumes on the next save."
-                               : "Playing Now (19:47). The 19:51 version is on disk. Choose "
-                                 "Reload to hear it. Auto-Reload resumes on the next save.";
+            // Keep means keep: the version on disk waits for Reload.
+            const std::string kept = self.keptBefore ? _versions[0].name : _versions[1].name;
+            _description = "Playing " + kept + ".";
+            if (!_waiting.empty())
+                _description += " The " + _waiting +
+                                " version is on disk. Choose Reload to hear it. Auto-Reload "
+                                "resumes on the next save.";
             _scenario.description = _description.c_str();
         }
         break;
     case Stage::bank:
     case Stage::versions: {
-        _scenario = self.stage == Stage::bank ? bank : versions;
-        const TrySlot* slots = [self slots];
-        const TrySlot& p = slots[self.playing];
-        const TrySlot& o = slots[self.other];
-        _scenario.playing = {p.name, p.detail};
-        _scenario.other = {o.name, o.detail};
+        const bool bank = self.stage == Stage::bank;
+        _scenario = bank ? e::scenarios[0] : e::scenarios[4];
+        std::vector<TrySlot>& slots = [self slots];
+        const TrySlot& p = slots[static_cast<std::size_t>(self.playing)];
+        const TrySlot& o = slots[static_cast<std::size_t>(self.other)];
+        _playing_name = p.name;
+        _other_name = o.name;
+        _playing_detail = [self detailOf:p];
+        _other_detail = [self detailOf:o];
+        _scenario.playing = {_playing_name.c_str(), _playing_detail.c_str()};
+        _scenario.other = {_other_name.c_str(), _other_detail.c_str()};
         _scenario.playing_right = self.playingRight;
+        _scenario.matched = self.matched;
         // The pair's difference: the playing slot less the compared one.
         e::Change d = p.off;
         d.speaker2 = o.off.speaker;
@@ -1514,94 +1564,135 @@ std::string figure(double db) {
         d.shelf2_db = -o.off.shelf_db;
         _scenario.change = d;
         // The finding follows the selected speaker (a right-hand speaker
-        // shares its left-hand twin's curve): the larger difference on it,
-        // or where the pair does differ.
+        // shares its left-hand twin's curve).
         const std::size_t here = self.selected / 2;
-        const bool p_here = p.off.speaker == here && (p.off.db != 0 || p.off.shelf_db != 0);
-        const bool o_here = o.off.speaker == here && (o.off.db != 0 || o.off.shelf_db != 0);
-        const bool first = p_here && (!o_here || std::fabs(p.off.db) >= std::fabs(o.off.db));
+        const auto differs = [](const TrySlot& slot) {
+            return slot.off.db != 0 || slot.off.shelf_db != 0;
+        };
+        const bool p_here = p.off.speaker == here && differs(p);
+        const bool o_here = o.off.speaker == here && differs(o);
         const bool any = p_here || o_here;
-        const bool elsewhere_first = std::fabs(p.off.db) >= std::fabs(o.off.db);
-        const e::Change& big = any ? (first ? p.off : o.off) : (elsewhere_first ? p.off : o.off);
-        const double db = (any ? first : elsewhere_first) ? big.db : -big.db;
-        const double shelf = (any ? first : elsewhere_first) ? big.shelf_db : -big.shelf_db;
+        const bool first = any ? p_here && (!o_here || std::fabs(p.off.db) >= std::fabs(o.off.db))
+                               : std::fabs(p.off.db) >= std::fabs(o.off.db);
+        const e::Change& big = first ? p.off : o.off;
+        // Playing less compared, at the bump and above 200 Hz.
+        const double db = first ? big.db : -big.db;
+        const double shelf = first ? big.shelf_db : -big.shelf_db;
         const std::string pl = letter(p.name), ol = letter(o.name);
         const std::string band = big.hz < 250 ? "bass" : big.hz < 4000 ? "level" : "treble";
         const char* who = e::speakers[self.selected].name;
-        const char* there = e::speakers[e::legend_speakers[big.speaker]].name;
+        const char* there = e::speakers[e::legend_speakers[big.speaker] + self.selected % 2].name;
         char hz[24];
         std::snprintf(hz, sizeof hz, big.hz >= 1000 ? "%.0f kHz" : "%.0f Hz",
                       big.hz >= 1000 ? big.hz / 1000 : big.hz);
         if (any) {
-            // The sentence's subject is the slot with less: `db` and `shelf`
-            // are the playing slot less the other, so they turn round with it.
+            // The subject is the slot with less; the clause about the level
+            // above 200 Hz is about the same subject.
+            const std::string subject = db < 0 ? pl : ol, object = db < 0 ? ol : pl;
             const double subject_shelf = db < 0 ? shelf : -shelf;
-            _headline = std::string(who) + ": " + (db < 0 ? pl : ol) + " has " + figure(db) +
-                        " dB less " + band + " than " + (db < 0 ? ol : pl) + " around " + hz;
+            _headline = std::string(who) + ": " + subject + " has " + figure(db) + " dB less " +
+                        band + " than " + object + " around " + hz;
             if (shelf != 0)
-                _headline += std::string(", and ") + figure(shelf) + " dB " +
+                _headline += ", and " + figure(shelf) + " dB " +
                              (subject_shelf < 0 ? "less" : "more") + " level above 200 Hz";
             _headline += ".";
-        } else if (big.db != 0 || big.shelf_db != 0) {
+        } else if (differs(p) || differs(o)) {
             _headline = std::string(who) + ": " + pl + " and " + ol +
-                        " differ by under 0.3 dB. They differ most on " + there + ".";
+                        " differ by under 0.3 dB here. They differ most on " + there + ".";
         } else {
             _headline = "The two differ by under 0.3 dB everywhere.";
         }
-        const bool c_unsafe = !self.clipSafe && (pl == "C" || ol == "C");
-        _try = c_unsafe && ol == "C"
-                   ? "Use Clip-safe above first, then press Play C on a track with deep bass."
-               : !any ? "Select " + std::string(there) + " to see it."
-                      : "Try switching between " + pl + " and " + ol + " on " +
-                            (band == "bass"     ? "a steady bass line."
-                             : band == "treble" ? "cymbals or a bright vocal."
-                                                : "a voice.");
+        // A slot that could clip, playing or compared, while Clip-safe is off.
+        std::size_t worst = 0;
+        const double o_peak = [self peakOf:o speaker:&worst];
+        const bool other_clips = bank && !self.clipSafe && o_peak > warn_from_db;
+        _try = other_clips ? "Use Clip-safe above first, then press Play " + ol + " on " +
+                                 (band == "bass" ? "a track with deep bass." : "the same track.")
+               : !any      ? "Select " + std::string(there) + " to see it."
+                           : "Try switching between " + pl + " and " + ol + " on " +
+                                 (band == "bass"     ? "a steady bass line."
+                                  : band == "treble" ? "cymbals or a bright vocal."
+                                                     : "a voice.");
+        _rest = self.matched
+                    ? "After level matching. Speaker settings are the same for both."
+                    : "Without level matching: the louder one often sounds better, whichever "
+                      "it is.";
         _scenario.finding.headline = _headline.c_str();
         _scenario.finding.try_this = _try.c_str();
         _scenario.finding.might_mean =
             "Might mean: a change in tone you may or may not hear; only listening tells which "
             "you prefer.";
-        _scenario.finding.rest = "After level matching. Speaker settings are the same for both.";
-        _scenario.selected = self.selected;
+        _scenario.finding.rest = _rest.c_str();
         _scenario.candidate = nullptr;
         _scenario.problems = {};
-        if (self.stage == Stage::bank) {
-            _change_title = letter(o.name);
-            // What Clip-safe would do to the two slots compared, C first.
-            const TrySlot& c = ol == "C" ? o : p;
-            const TrySlot& partner = ol == "C" ? p : o;
-            const std::string effects = clip_safe_effect(c) + ", " + clip_safe_effect(partner);
-            if (c_unsafe && ol == "C") {
+        if (bank) {
+            const std::string effects = [self clipSafeEffect:p] + ", " + [self clipSafeEffect:o];
+            if (other_clips) {
                 _candidate = e::c_could_clip;
+                _candidate_headline = ol + " could clip " + e::speakers[worst].name + " by up to " +
+                                      figure(o_peak) + " dB at full input.";
                 _candidate_detail = "Use Clip-safe sets Gain mode to Clip-safe: " + effects +
-                                    ". Nothing has switched.";
+                                    ". Nothing has "
+                                    "switched.";
+                _candidate.headline = _candidate_headline.c_str();
                 _candidate.detail = _candidate_detail.c_str();
                 _scenario.candidate = &_candidate;
-            } else if (c_unsafe) {
-                _playing_detail = "Use Clip-safe sets Gain mode to Clip-safe: " + effects + ".";
-                _playing_clips = {{{e::Tone::warning,
-                                    "C, which is playing, could clip Left bass by up to 2.5 dB at "
-                                    "full input.",
-                                    _playing_detail.c_str(), "Use Clip-safe"}}};
+            }
+            std::size_t p_worst = 0;
+            const double p_peak = [self peakOf:p speaker:&p_worst];
+            if (!self.clipSafe && p_peak > warn_from_db) {
+                _playing_headline = pl + ", which is playing, could clip " +
+                                    e::speakers[p_worst].name + " by up to " + figure(p_peak) +
+                                    " dB at full input.";
+                _playing_problem = "Use Clip-safe sets Gain mode to Clip-safe: " + effects + ".";
+                _playing_clips = {{{e::Tone::warning, _playing_headline.c_str(),
+                                    _playing_problem.c_str(), "Use Clip-safe"}}};
                 _scenario.problems = _playing_clips;
             }
             if (self.clipSafe) {
                 _scenario.gain_mode = "Clip-safe (Static)";
-                _quiet = "Clip-safe: " + clip_safe_effect(p) + " and " + clip_safe_effect(o) +
+                _quiet = "Clip-safe: " + [self clipSafeEffect:p] + " and " +
+                         [self clipSafeEffect:o] +
                          ", so full-scale input cannot clip · delay 12.8 ms";
                 _scenario.quiet = _quiet.c_str();
             }
+        } else {
+            _keep_note =
+                _waiting.empty()
+                    ? "Living room 48k.cfg reloaded; the version before is kept to compare. "
+                      "Further changes replace Now."
+                    : "Living room 48k.cfg changed again at " + _waiting +
+                          "; that version is on disk. Choose Reload to hear it.";
+            _scenario.keep_note = _keep_note.c_str();
         }
         break;
     }
     }
+    // The speakers' settings, which every slot shares.
     for (std::size_t i = 0; i < _speakers.size(); ++i) {
+        _trims[i] = signed_figure(_trim[i]);
+        char text[32];
+        std::snprintf(text, sizeof text, "%d", _delay[i]);
+        _delays[i] = text;
+        std::snprintf(text, sizeof text, "%.2f", _delay[i] / sample_rate_khz);
+        _delays_ms[i] = text;
         _speakers[i].trim = _trims[i].c_str();
         _speakers[i].delay_samples = _delays[i].c_str();
         _speakers[i].delay_ms = _delays_ms[i].c_str();
-        _speakers[i].polarity = _polarities[i].c_str();
+        _speakers[i].polarity = _inverted[i] ? "Inverted" : "Normal";
     }
     _scenario.speaker_list = _speakers;
+    _scenario.selected = self.selected;
+    _scenario.delay_in_ms = self.delayInMs;
+    _scenario.matched = self.matched;
+    _scenario.plot_shows = self.filterOnly ? "Filter only" : "Effective response";
+    // The effective response moves each curve by its speaker's trim; the
+    // filter alone leaves the speakers' settings out.
+    for (std::size_t i = 0; i < 3; ++i) {
+        const std::size_t sp = e::legend_speaker(_scenario, i);
+        const double content_trim = parse_number(ns(e::speakers[sp].trim));
+        _scenario.curve_offset_db[i] = self.filterOnly ? -content_trim : _trim[sp] - content_trim;
+    }
     _scenario.width = self.width;
     _scenario.height = self.height;
     _scenario.table = self.width >= 960;
@@ -1611,19 +1702,33 @@ std::string figure(double db) {
         _scenario.cursor_line = "Move the pointer over the plot to read a frequency.";
     _scenario.finding_open = self.findingOpen;
     _scenario.adjust_open = self.adjustOpen;
-    if (self.stage != Stage::bank && self.stage != Stage::versions)
-        _scenario.selected = self.selected;
 }
 
-// Rebuilds the window: the top and playback stay in view, the middle
-// scrolls when the window is too short for it; `reveal` names a section
-// scrolled into view.
+// The control that has the keyboard focus, by its accessible name.
+- (NSString*)focusName {
+    NSResponder* first = self.window.firstResponder;
+    if ([first isKindOfClass:[NSTextView class]] && ((NSTextView*)first).isFieldEditor)
+        first = (NSResponder*)((NSTextView*)first).delegate;
+    if (![first isKindOfClass:[NSView class]])
+        return nil;
+    NSView* view = (NSView*)first;
+    return view.accessibilityLabel.length          ? view.accessibilityLabel
+           : [view isKindOfClass:[NSButton class]] ? ((NSButton*)view).title
+                                                   : nil;
+}
+
+// Builds the window again from the state: the top and playback stay in
+// view and the middle scrolls when the window is too short; the focus and
+// the scroll position stay, unless `reveal` names a section to scroll to.
 - (void)rebuild:(const char*)reveal {
+    NSString* focus = [self focusName];
+    const NSPoint scrolled = _scroll ? _scroll.contentView.bounds.origin : NSZeroPoint;
     [self compose];
     squeezable.clear();
     _built = build(_scenario);
     NSView* content = _built.root;
     NSView* shown = nil;
+    _scroll = nil;
     if (!_scenario.table) {
         NSMutableArray<NSView*>* top = [NSMutableArray array];
         NSMutableArray<NSView*>* middle = [NSMutableArray array];
@@ -1646,22 +1751,22 @@ std::string figure(double db) {
         OptionEFlipped* document = [[OptionEFlipped alloc] init];
         document.translatesAutoresizingMaskIntoConstraints = NO;
         [document addSubview:inner];
-        NSScrollView* scroll = [[NSScrollView alloc] init];
-        scroll.translatesAutoresizingMaskIntoConstraints = NO;
-        scroll.hasVerticalScroller = YES;
-        scroll.drawsBackground = NO;
-        scroll.documentView = document;
+        _scroll = [[NSScrollView alloc] init];
+        _scroll.translatesAutoresizingMaskIntoConstraints = NO;
+        _scroll.hasVerticalScroller = YES;
+        _scroll.drawsBackground = NO;
+        _scroll.documentView = document;
         content = [[OptionEBackground alloc] init];
-        for (NSView* part in @[ upper, scroll, lower ])
+        for (NSView* part in @[ upper, _scroll, lower ])
             [content addSubview:part];
-        NSClipView* clip = scroll.contentView;
+        NSClipView* clip = _scroll.contentView;
         [NSLayoutConstraint activateConstraints:@[
             [upper.topAnchor constraintEqualToAnchor:content.topAnchor],
             [upper.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
-            [scroll.topAnchor constraintEqualToAnchor:upper.bottomAnchor],
-            [scroll.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
-            [scroll.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-            [lower.topAnchor constraintEqualToAnchor:scroll.bottomAnchor],
+            [_scroll.topAnchor constraintEqualToAnchor:upper.bottomAnchor],
+            [_scroll.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+            [_scroll.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+            [lower.topAnchor constraintEqualToAnchor:_scroll.bottomAnchor],
             [lower.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
             [lower.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
             [document.topAnchor constraintEqualToAnchor:clip.topAnchor],
@@ -1675,41 +1780,91 @@ std::string figure(double db) {
     }
     self.window.contentView = content;
     // At 960 the window grows to what it needs (grow first); at 560 and 760
-    // it stays at its height and the middle scrolls.
+    // it keeps its height and the middle scrolls.
     CGFloat height = self.height;
     if (_scenario.table)
         height = std::max<CGFloat>(height, content.fittingSize.height);
     [self.window setContentSize:NSMakeSize(self.width, height)];
     [self hook:content];
     [content layoutSubtreeIfNeeded];
-    if (shown)
+    [self hook:content]; // Again for what layout made: the table's rows.
+    if (shown) {
         [shown scrollRectToVisible:shown.bounds];
+    } else if (_scroll) {
+        [_scroll.contentView scrollToPoint:scrolled];
+        [_scroll reflectScrolledClipView:_scroll.contentView];
+    }
+    [self.window recalculateKeyViewLoop];
+    if (focus)
+        if (NSView* again = find_control(content, focus); again.acceptsFirstResponder)
+            [self.window makeFirstResponder:again];
 }
 
-// Gives the window's controls their actions.
+// Whether the mock-up models a control: the rest are dimmed.
+- (BOOL)models:(NSView*)control {
+    NSString* name = control.accessibilityLabel.length          ? control.accessibilityLabel
+                     : [control isKindOfClass:[NSButton class]] ? ((NSButton*)control).title
+                                                                : @"";
+    if ([control isKindOfClass:[NSButton class]] &&
+        ((NSButton*)control).bezelStyle == NSBezelStyleDisclosure)
+        return [name hasPrefix:@"More about"] || [name hasPrefix:@"Adjust "];
+    for (NSString* prefix in @[
+             @"Choose Filter", @"Try an Example", @"Choose File", @"Compare with", @"Play ",
+             @"Use Clip-safe", @"Keep ", @"Match levels", @"Speaker", @"Gain mode", @"Plot shows",
+             @"Adjust "
+         ])
+        if ([name hasPrefix:prefix])
+            return YES;
+    if (const int i = [self speakerOf:name]; i >= 0)
+        return [name hasSuffix:@"trim, dB"] || [name containsString:@", delay"] ||
+               [name hasSuffix:@", polarity"] ||
+               [name isEqualToString:ns(e::speakers[static_cast<std::size_t>(i)].name)]; // Legend.
+    return [control isKindOfClass:[NSTableView class]];
+}
+
+// The speaker a control belongs to, from its accessible name or title.
+- (int)speakerOf:(NSString*)name {
+    for (std::size_t i = 0; i < e::speakers.size(); ++i) {
+        NSString* speaker = ns(e::speakers[i].name);
+        if ([name isEqualToString:speaker] ||
+            [name hasPrefix:[speaker stringByAppendingString:@" · "]])
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
+// Gives the window's controls their actions, and dims the rest.
 - (void)hook:(NSView*)view {
     for (NSView* child in view.subviews) {
-        if ([child isKindOfClass:[NSStepper class]]) {
-            // A stepper moves its field's value, and both are stored.
+        if ([child isKindOfClass:[NSTableView class]]) {
+            NSTableView* table = (NSTableView*)child;
+            [table selectRowIndexes:[NSIndexSet indexSetWithIndex:self.selected]
+                byExtendingSelection:NO];
+            table.target = self;
+            table.action = @selector(tableClicked:);
+        } else if ([child isKindOfClass:[NSStepper class]]) {
             NSStepper* stepper = (NSStepper*)child;
-            const int i = [self speakerNamed:stepper.accessibilityLabel];
+            const int i = [self speakerOf:stepper.accessibilityLabel];
             const BOOL trim = [stepper.accessibilityLabel hasSuffix:@"trim, dB"];
             if (i >= 0) {
-                stepper.minValue = trim ? -30 : 0;
-                stepper.maxValue = trim ? 12 : 48000;
-                stepper.increment = trim ? 0.5 : 1;
+                // Trim in 0.1 dB steps; Delay one sample at a time, in
+                // either unit.
+                stepper.minValue = trim ? trim_least : 0;
+                stepper.maxValue = trim ? trim_most : delay_most_ms * sample_rate_khz;
+                stepper.increment = trim ? 0.1 : 1;
                 stepper.valueWraps = NO;
-                stepper.doubleValue = trim ? parse_db(ns(_trims[static_cast<std::size_t>(i)]))
-                                           : [ns(_delays[static_cast<std::size_t>(i)]) doubleValue];
+                stepper.doubleValue =
+                    trim ? _trim[static_cast<std::size_t>(i)] : _delay[static_cast<std::size_t>(i)];
                 stepper.target = self;
                 stepper.action = @selector(stepped:);
             }
-        } else if ([child isKindOfClass:[NSTextField class]] && ((NSTextField*)child).editable &&
-                   [self speakerNamed:child.accessibilityLabel] >= 0) {
+        } else if ([child isKindOfClass:[NSTextField class]] && ((NSTextField*)child).editable) {
             NSTextField* field = (NSTextField*)child;
-            field.target = self;
-            field.action = @selector(edited:);
-            field.cell.sendsActionOnEndEditing = YES;
+            if ([self speakerOf:field.accessibilityLabel] >= 0) {
+                field.target = self;
+                field.action = @selector(edited:);
+                field.cell.sendsActionOnEndEditing = YES;
+            }
         } else if ([child isKindOfClass:[NSPopUpButton class]]) {
             NSPopUpButton* menu = (NSPopUpButton*)child;
             if ([menu.accessibilityLabel isEqualToString:@"Try an Example"]) {
@@ -1717,30 +1872,77 @@ std::string figure(double db) {
                     [menu removeItemAtIndex:1];
                 [menu addItemsWithTitles:@[ @"Concert hall (reverb)", @"Living room (crossover)" ]];
             }
-            if ([menu.accessibilityLabel hasPrefix:@"Change "] && self.stage == Stage::bank) {
+            if ([menu.accessibilityLabel hasPrefix:@"Compare with"] && self.stage == Stage::bank) {
                 // Every filled slot but the one playing; the compared one
                 // is ticked.
                 while (menu.numberOfItems > 1)
                     [menu removeItemAtIndex:1];
-                for (int i = 0; i < 4; ++i)
-                    if (i != self.playing) {
-                        [menu addItemWithTitle:ns(try_bank[i].name)];
-                        menu.lastItem.state =
-                            i == self.other ? NSControlStateValueOn : NSControlStateValueOff;
+                for (std::size_t i = 0; i < _bank.size(); ++i)
+                    if (static_cast<int>(i) != self.playing) {
+                        [menu addItemWithTitle:ns(_bank[i].name)];
+                        menu.lastItem.state = static_cast<int>(i) == self.other
+                                                  ? NSControlStateValueOn
+                                                  : NSControlStateValueOff;
                     }
             }
             menu.target = self;
             menu.action = @selector(menuChose:);
         } else if ([child isKindOfClass:[NSButton class]]) {
             NSButton* button = (NSButton*)child;
-            // The legend's radio buttons change the selected speaker, and
-            // the window is built again with it.
             if (button.target == nil || [button.target isKindOfClass:[OptionERadios class]]) {
                 button.target = self;
                 button.action = @selector(pressed:);
             }
         }
+        if ([child isKindOfClass:[NSControl class]] && ![child isKindOfClass:[NSImageView class]] &&
+            ![child isKindOfClass:[NSLevelIndicator class]] &&
+            !([child isKindOfClass:[NSTextField class]] && !((NSTextField*)child).editable) &&
+            ![self models:child]) {
+            ((NSControl*)child).enabled = NO;
+            child.toolTip = @"Not part of this mock-up.";
+        }
         [self hook:child];
+    }
+}
+
+- (void)setSpeaker:(int)i trim:(BOOL)trim value:(double)value {
+    const auto at = static_cast<std::size_t>(i);
+    if (trim)
+        _trim[at] = std::clamp(std::round(value * 10) / 10, trim_least, trim_most);
+    else
+        _delay[at] =
+            static_cast<int>(std::clamp(std::round(value), 0.0, delay_most_ms * sample_rate_khz));
+    [self note:[NSString
+                   stringWithFormat:@"Set %@ %@ to %@", ns(e::speakers[at].name),
+                                    trim ? @"trim" : @"delay",
+                                    trim ? ns(signed_figure(_trim[at]) + " dB")
+                                         : [NSString stringWithFormat:@"%d samples", _delay[at]]]];
+}
+- (void)edited:(NSTextField*)field {
+    const int i = [self speakerOf:field.accessibilityLabel];
+    if (i < 0)
+        return;
+    const BOOL trim = [field.accessibilityLabel hasSuffix:@"trim, dB"];
+    const double typed = parse_number(field.stringValue);
+    // A delay typed in ms is kept as the nearest whole sample.
+    [self setSpeaker:i trim:trim value:trim || !self.delayInMs ? typed : typed * sample_rate_khz];
+    [self rebuild:nullptr];
+}
+- (void)stepped:(NSStepper*)stepper {
+    const int i = [self speakerOf:stepper.accessibilityLabel];
+    if (i < 0)
+        return;
+    [self setSpeaker:i
+                trim:[stepper.accessibilityLabel hasSuffix:@"trim, dB"]
+               value:stepper.doubleValue];
+    [self rebuild:nullptr];
+}
+- (void)tableClicked:(NSTableView*)table {
+    if (table.clickedRow >= 0) {
+        self.selected = static_cast<std::size_t>(table.clickedRow);
+        [self note:[@"Selected in the table: "
+                       stringByAppendingString:ns(e::speakers[self.selected].name)]];
+        [self rebuild:nullptr];
     }
 }
 
@@ -1755,6 +1957,9 @@ std::string figure(double db) {
     } else if ([name isEqualToString:@"Use Clip-safe"]) {
         self.clipSafe = YES;
         [self rebuild:nullptr];
+    } else if ([name isEqualToString:@"Match levels"]) {
+        self.matched = button.state == NSControlStateValueOn;
+        [self rebuild:nullptr];
     } else if ([name isEqualToString:@"Keep Now"] || [name isEqualToString:@"Keep Before"]) {
         self.keptBefore = [name isEqualToString:@"Keep Before"];
         self.stage = Stage::kept;
@@ -1768,14 +1973,31 @@ std::string figure(double db) {
     } else if ([name isEqualToString:@"Choose File…"]) {
         self.stage = Stage::single;
         [self rebuild:nullptr];
-    } else if (button.state == NSControlStateValueOn) {
-        // A legend entry selects its speaker.
-        for (std::size_t i = 0; i < e::legend_speakers.size(); ++i)
-            if ([name isEqualToString:ns(e::speakers[e::legend_speakers[i]].name)]) {
-                self.selected = e::legend_speakers[i];
-                [self rebuild:nullptr];
-            }
+    } else if ([name isEqualToString:@"Try an Example"]) {
+        self.stage = Stage::reverb;
+        [self rebuild:nullptr];
+    } else if (const int i = [self speakerOf:name];
+               i >= 0 && button.state == NSControlStateValueOn) {
+        self.selected = static_cast<std::size_t>(i); // A legend entry.
+        [self rebuild:nullptr];
     }
+}
+
+- (void)reload {
+    if (self.stage == Stage::kept && !_waiting.empty()) {
+        // The version kept becomes Before; the one on disk plays as Now.
+        const std::string kept = self.keptBefore ? "19:42" : "19:47";
+        [self setVersionsBefore:kept.c_str() now:_waiting.c_str()];
+        _waiting.clear();
+        self.stage = Stage::versions;
+        self.playing = 1;
+        self.other = 0;
+        self.playingRight = NO;
+        [self note:@"Reloaded: the 19:51 version plays as Now."];
+    } else {
+        [self note:@"Reloaded: nothing changed on disk."];
+    }
+    [self rebuild:nullptr];
 }
 
 - (void)menuChose:(NSPopUpButton*)menu {
@@ -1785,6 +2007,8 @@ std::string figure(double db) {
     if ([name isEqualToString:@"Choose Filter"] || [name isEqualToString:@"Try an Example"]) {
         if ([item hasPrefix:@"Compare With"]) {
             [self startBank];
+        } else if ([item hasPrefix:@"Reload"]) {
+            [self reload];
         } else if ([item hasPrefix:@"Concert hall"] || [item isEqualToString:@"Try an Example"]) {
             self.stage = Stage::reverb;
             [self rebuild:nullptr];
@@ -1792,21 +2016,24 @@ std::string figure(double db) {
             self.stage = Stage::single;
             [self rebuild:nullptr];
         }
-    } else if ([name hasPrefix:@"Change "]) {
+    } else if ([name hasPrefix:@"Compare with"]) {
         // Choosing never plays: only the compared side changes.
-        for (int i = 0; i < 4; ++i)
-            if ([item isEqualToString:ns(try_bank[i].name)] && i != self.playing)
-                self.other = i;
-        if ([item isEqualToString:ns(try_bank[self.playing].name)])
-            [self note:@"(That slot is playing: it stays the playing side.)"];
+        for (std::size_t i = 0; i < _bank.size(); ++i)
+            if ([item isEqualToString:ns(_bank[i].name)] && static_cast<int>(i) != self.playing)
+                self.other = static_cast<int>(i);
+        [self rebuild:nullptr];
+    } else if ([name hasSuffix:@", delay unit"]) {
+        self.delayInMs = [item isEqualToString:@"ms"];
         [self rebuild:nullptr];
     } else if ([name hasSuffix:@", polarity"]) {
-        const int i = [self speakerNamed:name];
-        if (i >= 0)
-            _polarities[static_cast<std::size_t>(i)] = item.UTF8String;
-        [self rebuild:"selected speaker"];
+        if (const int i = [self speakerOf:name]; i >= 0)
+            _inverted[static_cast<std::size_t>(i)] = [item isEqualToString:@"Inverted"];
+        [self rebuild:nullptr];
     } else if ([name isEqualToString:@"Gain mode"]) {
         self.clipSafe = [item hasPrefix:@"Clip-safe"];
+        [self rebuild:nullptr];
+    } else if ([name isEqualToString:@"Plot shows"]) {
+        self.filterOnly = [item isEqualToString:@"Filter only"];
         [self rebuild:nullptr];
     } else if ([name isEqualToString:@"Speaker"]) {
         const NSInteger i = menu.indexOfSelectedItem;
@@ -1840,6 +2067,8 @@ std::string figure(double db) {
 - (void)startVersions:(id)sender {
     (void)sender;
     [self note:@"Walkthrough: the file changed (Before and Now)"];
+    [self setVersionsBefore:"19:42" now:"19:47"];
+    _waiting = "19:51";
     self.stage = Stage::versions;
     self.playing = 1;
     self.other = 0;
@@ -1857,48 +2086,224 @@ std::string figure(double db) {
     (void)notification;
     [NSApp terminate:nil];
 }
+
+// --check: one line for each thing checked.
+- (void)expect:(bool)ok what:(NSString*)what {
+    std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what.UTF8String);
+    if (!ok)
+        ++_failures;
+}
+- (NSString*)words {
+    NSMutableString* out = [NSMutableString string];
+    all_words(self.window.contentView, out);
+    return out;
+}
+- (void)picture:(NSString*)folder name:(NSString*)name {
+    write_png(self.window.contentView,
+              [folder stringByAppendingPathComponent:[name stringByAppendingString:@".png"]]);
+}
 @end
 
-// Every task's states, built and laid out once without a person, so that CI
-// catches a walkthrough that would fail on jrp's Mac.
-void check_try(OptionETry* walk) {
-    [walk startNoFilter:nil];
-    walk.stage = Stage::single;
-    [walk rebuild:nullptr];
-    [walk startComparing:nil];
-    walk.other = 2; // Change D… ▸ C · Quiet: the candidate's warning.
-    [walk rebuild:nullptr];
-    walk.adjustOpen = walk.findingOpen = YES;
-    [walk rebuild:"selected speaker"];
-    std::swap(walk->_playing, walk->_other); // Play C, before Clip-safe.
-    walk.playingRight = YES;
-    [walk rebuild:nullptr];
-    walk.selected = 2; // Left mid, where C and B differ little.
-    [walk rebuild:nullptr];
-    [walk setSpeaker:2 trim:YES value:-5]; // Left mid's trim, kept across switching.
-    std::swap(walk->_playing, walk->_other);
-    walk.playingRight = NO;
-    [walk rebuild:"selected speaker"];
-    walk.stage = Stage::reverb;
-    [walk rebuild:nullptr];
-    walk.clipSafe = YES;
-    [walk rebuild:nullptr];
-    [walk startVersions:nil];
-    walk.keptBefore = YES;
-    walk.stage = Stage::kept;
-    [walk rebuild:nullptr];
-    for (const int width : {760, 960, 560}) {
-        walk.width = width;
-        walk.height = width == 560 ? 640 : 680;
-        [walk startComparing:nil];
+// The five journeys and the review's findings, checked without a person.
+int check_try(OptionETry* w, NSString* folder) {
+    [[NSFileManager defaultManager] createDirectoryAtPath:folder
+                              withIntermediateDirectories:YES
+                                               attributes:nil
+                                                    error:nil];
+    w->_failures = 0;
+    // 1. Load a filter and say whether it works.
+    [w startNoFilter:nil];
+    [w picture:folder name:@"1a-no-filter"];
+    w.stage = Stage::reverb;
+    [w rebuild:nullptr];
+    [w expect:[[w words] containsString:@"Concert hall"]
+         what:@"Try an Example loads the concert hall reverb"];
+    [w picture:folder name:@"1b-reverb"];
+    // 2. Choose an alternative without switching playback.
+    [w startComparing:nil];
+    w.other = 2;
+    [w rebuild:nullptr];
+    NSString* words = [w words];
+    [w expect:[words containsString:@"Playing B · Revised"] &&
+              [words containsString:@"Play C · Quiet"]
+         what:@"Compare with ▸ C leaves B playing"];
+    [w expect:[words containsString:
+                         @"B plays 0.3 dB lower, C plays 2.5 dB lower. Nothing has switched."]
+         what:@"Clip-safe's warning names the pair B and C"];
+    [w picture:folder name:@"2-candidate-c"];
+    // 3. A clipping warning and what accepting its fix changes.
+    w.playingRight = YES; // D plays (its slot is on the right), C compared.
+    w.playing = 3;
+    w.other = 2;
+    [w rebuild:nullptr];
+    words = [w words];
+    [w expect:[words containsString:@"C plays 2.5 dB lower, D is unchanged"]
+         what:@"with D playing, Clip-safe's warning names D and C"];
+    NSPopUpButton* compare = (NSPopUpButton*)find_control(w.window.contentView, @"Compare with");
+    [w expect:[compare itemWithTitle:@"B · Revised"] != nil &&
+              [compare itemWithTitle:@"D · Reference"] == nil
+         what:@"Compare with lists B and leaves out D, which plays"];
+    w.clipSafe = YES;
+    [w rebuild:nullptr];
+    words = [w words];
+    [w expect:[words containsString:@"Clip-safe: D is unchanged and C plays 2.5 dB lower"] &&
+              ![words containsString:@"could clip"]
+         what:@"Use Clip-safe removes the warning and says what changed"];
+    [w picture:folder name:@"3-clip-safe"];
+    // The finding turns round with the pair, not against it.
+    w.playing = 1;
+    w.other = 2;
+    w.playingRight = NO;
+    w.selected = 0;
+    [w rebuild:nullptr];
+    NSString* bc = [w words];
+    w.playing = 2;
+    w.other = 1;
+    w.playingRight = YES;
+    [w rebuild:nullptr];
+    NSString* cb = [w words];
+    [w expect:
+            [bc containsString:
+                    @"B has 4.9 dB less bass than C around 28 Hz, and 4.0 dB more level"] &&
+            [cb containsString:@"B has 4.9 dB less bass than C around 28 Hz, and 4.0 dB more level"]
+         what:@"the finding says the same about B and C whichever plays"];
+    // Match levels survives switching and resizing.
+    w.matched = NO;
+    std::swap(w->_playing, w->_other);
+    w.playingRight = !w.playingRight;
+    [w rebuild:nullptr];
+    w.width = 760;
+    w.height = 680;
+    [w rebuild:nullptr];
+    NSButton* match = (NSButton*)find_control(w.window.contentView, @"Match levels");
+    [w expect:match.state == NSControlStateValueOff &&
+              [[w words] containsString:@"not level-matched"]
+         what:@"Match levels stays off through a switch and a resize"];
+    w.matched = YES;
+    w.width = 560;
+    w.height = 640;
+    // 5 (and the wrong-speaker finding). One selection everywhere.
+    w.selected = 3; // Right mid.
+    w.adjustOpen = YES;
+    [w rebuild:"selected speaker"];
+    words = [w words];
+    NSButton* legend =
+        (NSButton*)find_control(w.window.contentView, @"Right mid", [NSButton class], true);
+    [w expect:[words containsString:@"Adjusting Right mid · Out 4"] &&
+              legend.state == NSControlStateValueOn && [words containsString:@"2 (Right)"] &&
+              [words containsString:@"Right mid:"]
+         what:@"selecting Right mid shows it in Adjust, the legend, the input and the finding"];
+    NSTextField* trim = (NSTextField*)find_control(w.window.contentView, @"Right mid · Out 4, trim",
+                                                   [NSTextField class]);
+    [w expect:trim != nil && ![trim.accessibilityLabel hasPrefix:@"Left"]
+         what:@"Adjust's trim belongs to the speaker selected"];
+    [w setSpeaker:3 trim:YES value:-30];
+    [w expect:std::fabs(w->_trim[3] - -24) < 0.01 && std::fabs(w->_trim[2] - -1) < 0.01
+         what:@"trim stops at −24 dB and changes only Right mid"];
+    [w setSpeaker:3 trim:YES value:-5.23];
+    [w expect:std::fabs(w->_trim[3] - -5.2) < 0.01 what:@"trim moves in 0.1 dB steps"];
+    [w rebuild:"selected speaker"];
+    NSStepper* stepper = (NSStepper*)find_control(w.window.contentView, @"Right mid · Out 4, trim",
+                                                  [NSStepper class]);
+    [w expect:stepper != nil && std::fabs(stepper.increment - 0.1) < 1e-9 &&
+              stepper.minValue == -24 && stepper.maxValue == 12
+         what:@"the trim stepper moves 0.1 dB between −24 and +12 dB"];
+    w.playing = 3;
+    w.other = 1;
+    [w rebuild:nullptr];
+    [w expect:std::fabs(w->_trim[3] - -5.2) < 0.01 && [[w words] containsString:@"−5.2"]
+         what:@"the trim survives switching to D"];
+    [w expect:std::fabs(w->_scenario.curve_offset_db[1] - (-5.2 - -1.0)) < 0.01
+         what:@"the effective response moves Right mid's curve by the trim's change"];
+    w.filterOnly = YES;
+    [w rebuild:nullptr];
+    [w expect:std::fabs(w->_scenario.curve_offset_db[1] - 1.0) < 0.01
+         what:@"Filter only leaves the trim out"];
+    w.filterOnly = NO;
+    // Delay: units keep the time; at most 50 ms.
+    [w setSpeaker:3 trim:NO value:22];
+    w.delayInMs = YES;
+    [w rebuild:"selected speaker"];
+    words = [w words];
+    NSTextField* delay = (NSTextField*)find_control(
+        w.window.contentView, @"Right mid · Out 4, delay", [NSTextField class]);
+    [w expect:[delay.stringValue isEqualToString:@"0.46"] && [words containsString:@"22 samples"]
+         what:@"changing the delay's unit to ms keeps the time (22 samples = 0.46 ms)"];
+    w.delayInMs = NO;
+    [w rebuild:"selected speaker"];
+    delay = (NSTextField*)find_control(w.window.contentView, @"Right mid · Out 4, delay",
+                                       [NSTextField class]);
+    [w expect:[delay.stringValue isEqualToString:@"22"] what:@"and back to samples gives 22 again"];
+    [w setSpeaker:3 trim:NO value:60 * sample_rate_khz];
+    [w expect:w->_delay[3] == 2400 what:@"delay stops at 50 ms (2400 samples at 48 kHz)"];
+    [w rebuild:"selected speaker"];
+    [w picture:folder name:@"5-adjust-right-mid"];
+    // Raising a trim can make a slot clip, and the warning says so.
+    [w setSpeaker:0 trim:YES value:4]; // Left bass's content trim is 0.0 dB.
+    w.clipSafe = NO;
+    w.playing = 1;
+    w.other = 3;
+    [w rebuild:nullptr];
+    [w expect:[[w words] containsString:@"D could clip Left bass by up to 1.0 dB"]
+         what:@"raising Left bass's trim 4 dB makes D's warning appear (1.0 dB)"];
+    [w setSpeaker:0 trim:YES value:0];
+    // 4. Before and Now, Keep, Reload.
+    [w startVersions:nil];
+    [w expect:[[w words] containsString:@"Playing Now (19:47)"]
+         what:@"Before and Now starts with Now playing"];
+    std::swap(w->_playing, w->_other);
+    w.playingRight = YES;
+    [w rebuild:nullptr];
+    NSView* keep_before = find_control(w.window.contentView, @"Keep Before");
+    NSView* playing_before = find_control(w.window.contentView, @"Playing Before");
+    [keep_before.superview layoutSubtreeIfNeeded];
+    const NSRect kb = [keep_before convertRect:keep_before.bounds toView:nil];
+    const NSRect pb = [playing_before convertRect:playing_before.bounds toView:nil];
+    [w expect:std::fabs(NSMinX(kb) - NSMinX(pb)) < 40
+         what:@"Keep Before stays under Before when Before plays"];
+    [w picture:folder name:@"4a-before-playing"];
+    w.keptBefore = YES;
+    w.stage = Stage::kept;
+    [w rebuild:nullptr];
+    [w expect:[[w words] containsString:@"Playing Before (19:42). The 19:51 version is on disk. "
+                                        @"Choose Reload to hear it."]
+         what:@"Keep Before keeps Before and says the 19:51 version waits"];
+    [w picture:folder name:@"4b-kept-before"];
+    [w reload];
+    [w expect:[[w words] containsString:@"Playing Now (19:51)"] &&
+              [[w words] containsString:@"Before (19:42)"]
+         what:@"Reload plays the 19:51 version and keeps the one kept as Before"];
+    [w picture:folder name:@"4c-reloaded"];
+    // The focus and the scroll position stay through an update.
+    [w startComparing:nil];
+    w.selected = 4;
+    w.findingOpen = w.adjustOpen = YES;
+    [w rebuild:"selected speaker"];
+    NSTextField* field = (NSTextField*)find_control(
+        w.window.contentView, @"Left treble · Out 5, trim", [NSTextField class]);
+    [w.window makeFirstResponder:field];
+    const CGFloat before = w->_scroll.contentView.bounds.origin.y;
+    [w rebuild:nullptr];
+    [w expect:[[w focusName] hasPrefix:@"Left treble · Out 5, trim"]
+         what:@"the focus stays in the trim box through an update"];
+    [w expect:std::fabs(w->_scroll.contentView.bounds.origin.y - before) < 1
+         what:@"the middle stays where it was scrolled through an update"];
+    // Dimmed: what the mock-up does not model.
+    NSControl* blind = (NSControl*)find_control(w.window.contentView, @"Start Blind Test");
+    [w expect:blind != nil && !blind.enabled
+         what:@"controls the mock-up does not model are dimmed"];
+    for (const int width : {760, 960}) {
+        w.width = width;
+        w.height = 680;
+        [w rebuild:nullptr];
+        [w picture:folder name:[NSString stringWithFormat:@"size-%d", width]];
     }
+    std::printf("%d failed.\n", w->_failures);
+    return w->_failures ? 1 : 0;
 }
 
-int run_try(bool check) {
+int run_try(bool check, NSString* folder) {
     OptionETry* walk = [[OptionETry alloc] init];
-    walk.width = 560;
-    walk.height = 640;
-    walk.selected = 4;
     walk.window =
         [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 560, 640)
                                     styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
@@ -1907,6 +2312,7 @@ int run_try(bool check) {
                                         defer:NO];
     walk.window.title = @"Convolver (mock-up for the walkthrough)";
     walk.window.delegate = walk;
+    walk.window.autorecalculatesKeyViewLoop = YES;
     NSMenu* bar = [[NSMenu alloc] init];
     NSMenuItem* app = [bar addItemWithTitle:@"" action:nil keyEquivalent:@""];
     app.submenu = [[NSMenu alloc] init];
@@ -1934,11 +2340,8 @@ int run_try(bool check) {
         entry.tag = item.tag;
     }
     NSApp.mainMenu = bar;
-    if (check) {
-        check_try(walk);
-        std::printf("The walkthrough's states all built.\n");
-        return 0;
-    }
+    if (check)
+        return check_try(walk, folder);
     [walk startNoFilter:nil];
     [walk.window center];
     [walk.window makeKeyAndOrderFront:nil];
@@ -1953,7 +2356,8 @@ int main(int argc, const char* argv[]) {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
         if (argc > 1 && std::string(argv[1]) == "--try")
-            return run_try(argc > 2 && std::string(argv[2]) == "--check");
+            return run_try(argc > 2 && std::string(argv[2]) == "--check",
+                           argc > 3 ? ns(argv[3]) : @"option-e/walkthrough");
         [NSApp finishLaunching];
         NSString* folder = argc > 1 ? ns(argv[1]) : @"option-e";
         [[NSFileManager defaultManager] createDirectoryAtPath:folder

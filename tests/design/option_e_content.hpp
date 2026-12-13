@@ -89,7 +89,8 @@ inline constexpr std::array<Speaker, 6> long_speakers{{
      "0.46", "Inverted"},
 }};
 
-// The legend shows three speakers: Left bass, Left mid and Left treble.
+// The legend shows three speakers: Left bass, Left mid and Left treble, or
+// the right-hand three while a right-hand speaker is selected.
 inline constexpr std::array<std::size_t, 3> legend_speakers{0, 2, 4};
 
 // The finding: the Measured line as a headline, the Try line, then a
@@ -152,9 +153,18 @@ struct Scenario {
     const char* cursor_line = nullptr;
     Finding finding = {};
     bool finding_open = false;
-    std::size_t selected = 0; // Index into the speakers.
-    bool strip = true;        // The selected speaker's row.
+    // Index into the speakers: the one selection that the legend, the
+    // plot, the finding, the speaker row, Adjust and the table all show.
+    // A right-hand speaker shows the right-hand legend (input 2).
+    std::size_t selected = 0;
+    bool strip = true; // The selected speaker's row.
     bool adjust_open = false;
+    bool delay_in_ms = false;                      // Adjust's Delay unit.
+    bool matched = true;                           // Match levels.
+    const char* plot_shows = "Effective response"; // Or "Filter only".
+    // The legend's curves, moved by the speakers' trims from the values
+    // the content shows (the effective response).
+    std::array<double, 3> curve_offset_db{};
     bool table = false; // The full speaker table beside the plot (960).
     std::span<const Speaker> speaker_list = speakers;
     // Playback, with today's controls.
@@ -166,6 +176,15 @@ struct Scenario {
     const char* latency = "512 frames";
     bool all_speakers = true;
 };
+
+// The speaker legend entry `i` shows, on the selected speaker's side.
+inline std::size_t legend_speaker(const Scenario& s, std::size_t i) {
+    return legend_speakers[i] + s.selected % 2;
+}
+// The legend entry of the selected speaker.
+inline std::size_t legend_index(const Scenario& s) {
+    return (s.selected / 2) % legend_speakers.size();
+}
 
 inline constexpr const char* quiet_room =
     "Peak so far 3.5 dB below clipping · delay 12.8 ms (Latency 10.7 ms + 2.1 ms in the filter)";

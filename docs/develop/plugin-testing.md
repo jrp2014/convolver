@@ -311,6 +311,16 @@ clang++ -std=c++20 -fobjc-arc -framework AppKit tests/design/option_e_probe.mm -
 open /tmp/option-e
 ```
 
+`option_e_probe --try` opens the interactive mock-up for the usability
+walkthrough: the controls the walkthrough's five tasks use work, the rest
+are dimmed, and each action is printed with its time. `--try --check`
+repeats those journeys without a person (which speaker Adjust changes, the
+calibration ranges, the delay's unit, Clip-safe, Match levels, Keep and
+Reload, the focus and scroll position through an update), prints `PASS` or
+`FAIL` for each check, keeps a picture of each step in
+`option-e/walkthrough/` and exits with 1 on any failure; the macOS job runs
+it after the probe.
+
 ## Plug-in format tests
 
 What each plug-in format's own tests cover, beyond the shared
