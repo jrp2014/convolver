@@ -110,6 +110,10 @@ struct Finding {
 struct Change {
     std::size_t speaker = 0; // Index into legend_speakers.
     double hz = 63, db = -1.8, q = 2.2, shelf_db = 0;
+    // A second bump and shelf, for the interactive mock-up's pairs of
+    // slots that each differ from B.
+    std::size_t speaker2 = 0;
+    double hz2 = 1000, db2 = 0, q2 = 1, shelf2_db = 0;
 };
 
 enum class Plot { frequency, decay, empty };
@@ -447,10 +451,16 @@ inline double base_db(std::size_t legend_index, double f) {
 }
 // The playing slot minus the compared one.
 inline double difference_db(const Change& c, std::size_t legend_index, double f) {
-    if (legend_index != c.speaker)
-        return 0;
-    const double x = std::log2(f / c.hz) * c.q;
-    return c.db * std::exp(-x * x) + c.shelf_db * lowpass(200, f);
+    double db = 0;
+    if (legend_index == c.speaker) {
+        const double x = std::log2(f / c.hz) * c.q;
+        db += c.db * std::exp(-x * x) + c.shelf_db * lowpass(200, f);
+    }
+    if (legend_index == c.speaker2) {
+        const double x = std::log2(f / c.hz2) * c.q2;
+        db += c.db2 * std::exp(-x * x) + c.shelf2_db * lowpass(200, f);
+    }
+    return db;
 }
 // The decay plot's one broadband curve, and the bands on demand: seconds
 // to fall by 60 dB.

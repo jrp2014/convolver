@@ -138,7 +138,13 @@ jobs:
       # measured and drawn in Light and Dark (docs/develop/plugin-testing.md#option-e-sizing-probe).
       - name: Option E sizes with native controls
         if: runner.os == 'macOS'
-        run: build/tests/design/convolver_option_e_probe option-e
+        # Then the walkthrough's interactive mock-up builds each of its
+        # states once without a person (--try --check).
+        run: |
+          status=0
+          build/tests/design/convolver_option_e_probe option-e || status=1
+          build/tests/design/convolver_option_e_probe --try --check || status=1
+          exit "$status"
       # TEMPORARY (PLUG-101): the pictures as text, for a cloud session that
       # cannot download artifacts. Removed before the pull request is ready.
       - name: Option E pictures as text
