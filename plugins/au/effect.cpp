@@ -377,8 +377,9 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
         const auto current = settings();
         const auto chosen = current.latency;
         if (!(wakes & latency_wake)) {
-            // Only a bypass to show (request_status()): a Latency that could
-            // not be built is not tried again for it.
+            // Only a bypass, or a Mix that crossed 100% (DIAG-40), to show
+            // (request_status()): a Latency that could not be built is not
+            // tried again for it.
         } else if (!host()) {
             // The parameter as it is now, which the next Initialize uses; a
             // later change wakes the queue again.

@@ -181,6 +181,9 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     HostStatusLine status();
     // VST3-4: the settings the parameters hold (the latency as chosen).
     HostSettings settings() const noexcept;
+    // DIAG-40: those settings with Mix as shown (show_mix()), for the
+    // Status and the report.
+    HostSettings shown_settings() const noexcept;
     HostSnapshot saved_state() const;
 
   private:
@@ -192,6 +195,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     LoadAnswer load_chosen(const std::string& path) override;
     std::optional<PairView> poll_window(std::uint64_t report_shown) override;
     void show_bypass(bool) override;
+    void show_mix(double) override;
     void offer_name(const std::string& name, const std::string& identity) override;
     void explain_faults(bool only_if_due) override;
     std::optional<HostMeters> meters() override;
@@ -314,6 +318,10 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // VST3-4: Gain and Mix as process() last received them (or a state
     // restored), and the chosen Latency in frames.
     std::atomic<double> gain_db_{0}, mix_{1};
+    // DIAG-40: Mix as the Status and the report show it, as shown_bypass_
+    // does for Bypass: the audio thread's value, or the controller's when it
+    // told the processor first (show_mix()).
+    std::atomic<double> shown_mix_{1};
     std::atomic<std::size_t> latency_{default_host_latency};
     // PLUG-10: the Gain mode the audio thread plays (choose_gain_mode()).
     std::atomic<GainMode> gain_mode_{GainMode::set};

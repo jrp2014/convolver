@@ -20,13 +20,17 @@
 
 - Plug-ins (DIAG-40): `HostStatus::silent` (7) and a
   `host_status_value()` overload that takes the settings, since Silent
-  depends on the Gain mode and Mix; VST3's Status follows the report, and
-  the Audio Unit now refreshes its Status when Mix crosses 100%, as it
-  already did for a Gain mode change. Tests: `status_lines` in
+  depends on the Gain mode and Mix. The VST3 controller passes each Mix to
+  the processor (`show_mix()`, as `show_bypass()` does) and rebuilds the
+  Status when Mix moves between 0, in between and 100%, so hosts that show
+  the Status without the window see Silent or Active at once; the Audio
+  Unit refreshes its Status when Mix crosses 100%, as it already did for a
+  Gain mode change. Tests: `status_lines` in
   `native.host`, `window_warnings` in `native.host_report` (Silent at Mix
   100%, Active with an orange box at 50%, Bypassed, a refusal while the
   silent filter is kept, and both Gain modes for a filter with no gain),
-  `native.window_model`, and the Status value counts in the VST3 and Audio
+  `native.window_model`, `silent_follows_mix` in `vst3.adapter` (fails
+  without the controller's Mix refresh), and the Status value counts in the VST3 and Audio
   Unit adapter tests.
 
 ## Done

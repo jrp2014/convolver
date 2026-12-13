@@ -2561,6 +2561,56 @@ void settings_parameters() {
 // PLUG-10: the Gain mode. Estimated and Clip-safe play the filter's own
 // figure, found on the control side when the mode is chosen (Estimated) or
 // as the filter loads, and the mode travels in host state version 4.
+// DIAG-40: the Status parameter, which hosts show without the window, reads
+// Silent for a filter whose taps are all zero while Mix lets no dry signal
+// through, and follows Mix at once when the host or the user moves it to or
+// from 100%, before the processor's next block.
+void silent_follows_mix() {
+    HostApplication context;
+    Handler handler;
+    Processor p;
+    Controller c;
+    require(initialize_connected(context, handler, p, c), "silent status initialize");
+    SpeakerArrangement mono = SpeakerArr::kMono;
+    require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "silent status buses");
+    activate_audio_buses(p);
+    convolver::HostState zero;
+    zero.configuration = convolver::Configuration{
+        48000, 1, 1, 0, {}, {}, {{std::vector<float>(64, 0.f), {{0, 1}}, {{0, 1}}}}};
+    MemoryStream state;
+    write_rewound_state(state, zero, "silent status state");
+    require(p.setState(&state) == kResultOk, "silent status restore");
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk &&
+                p.setProcessing(true) == kResultOk,
+            "silent status activate");
+    play_block(p, 1, 1, 512);
+    const auto status = [&] {
+        return static_cast<convolver::HostStatus>(
+            std::lround(c.getParameterObject(status_id)->toPlain(c.getParamNormalized(status_id))));
+    };
+    // Bypass on and off: each refreshes the Status, as a host's bypass does.
+    c.setParamNormalized(bypass_id, 1);
+    require(status() == convolver::HostStatus::bypassed, "silent status: not Bypassed");
+    c.setParamNormalized(bypass_id, 0);
+    require(status() == convolver::HostStatus::silent, "a silent filter at Mix 100% is not Silent");
+    require(c.setParamNormalized(mix_id, .5) == kResultOk &&
+                status() == convolver::HostStatus::active,
+            "Mix 50% (the dry signal plays) still shows Silent");
+    require(p.settings().mix == 1, "the controller's Mix played before the processor's block");
+    require(c.setParamNormalized(mix_id, .6) == kResultOk &&
+                status() == convolver::HostStatus::active,
+            "Mix 60% changed the Status");
+    require(c.setParamNormalized(mix_id, 1) == kResultOk &&
+                status() == convolver::HostStatus::silent,
+            "Mix back to 100% does not show Silent");
+    p.setProcessing(false);
+    p.setActive(false);
+    p.disconnect(&c);
+    c.disconnect(&p);
+    c.terminate();
+    p.terminate();
+}
 void gain_modes() {
     using convolver::GainMode;
     const auto contains = [](const std::string& text, const char* part) {
@@ -6679,6 +6729,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"string128_text", string128_text},
         {"settings_parameters", settings_parameters},
         {"gain_modes", gain_modes},
+        {"silent_follows_mix", silent_follows_mix},
         {"estimate_waits", estimate_waits},
         {"log_written_on_return", log_written_on_return},
         {"skipped_blocks_logged", skipped_blocks_logged},

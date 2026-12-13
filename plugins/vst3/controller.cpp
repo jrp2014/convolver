@@ -554,6 +554,20 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID id, ParamValue value) 
             refresh(false);
         return result;
     }
+    if (id == mix_id) {
+        // DIAG-40: Silent, and the line's words, depend on whether Mix is 0,
+        // in between or 100%; the processor shows the new value at once, and
+        // the Status parameter, which hosts show without the window,
+        // follows when it moves between those.
+        const auto before = EditController::getParamNormalized(mix_id);
+        const auto result = EditController::setParamNormalized(id, value);
+        const auto after = EditController::getParamNormalized(mix_id);
+        const auto band = [](ParamValue mix) { return mix <= 0 ? 0 : mix >= 1 ? 2 : 1; };
+        if (result == kResultOk && with_processor([&](ProcessorLink& p) { p.show_mix(after); }) &&
+            band(before) != band(after) && on_ui_thread())
+            refresh(false);
+        return result;
+    }
     if (id == gain_mode_id || id == latency_id) {
         const auto before = EditController::getParamNormalized(id);
         const auto result = EditController::setParamNormalized(id, value);

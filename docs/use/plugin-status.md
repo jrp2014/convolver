@@ -37,7 +37,7 @@ example (some hosts show only the status name in the first column):
 | Status | Example text |
 | --- | --- |
 | Active | `Filter loaded: 48000 Hz, 2 in, 2 out.` |
-| Silent (a filter that suits the host but plays no sound) | `Filter loaded: 48000 Hz, 2 in, 6 out. The filter plays as silence.` (or `… Silent: no gain figure for this filter.` when the Gain mode cannot work out a gain for it) |
+| Silent (a filter that suits the host but plays no sound) | `Filter loaded: 48000 Hz, 2 in, 6 out. The filter plays as silence; see the Convolver log.` (or `… Silent: no gain figure for this filter.` when the Gain mode cannot work out a gain for it) |
 | No filter | `No filter: audio passes unchanged. Choose a filter or load a Convolver preset.` (without a window, on Linux: `… Load a Convolver preset.`) |
 | Load failed (silence) | `Silent: the plug-in could not start the filter. Details in the Convolver log.` (or, for a damaged first preset or file, what is wrong with it) |
 | Load failed (previous filter kept) | `Load failed, previous filter kept: the filter has 2 in, 6 out, the host 2 in, 2 out. Details in the Convolver log.` |
