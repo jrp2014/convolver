@@ -1288,19 +1288,25 @@ comparison and the plot.
 | A refused filter | "**Couldn't load Living room 96k.cfg.** left_bass_96k.wav is missing. B is still playing." | None |
 | Clipping | "**Left bass reached clipping at 21:04.** Clip-safe would lower the level 3.0 dB so that full-scale input cannot clip." | **Use Clip-safe** |
 | A candidate that could clip | "**C could clip Left bass by up to 2.5 dB at full input.** Use Clip-safe sets Gain mode to Clip-safe: C plays 2.5 dB lower, B 0.3 dB lower. Nothing has switched." (beside C) | **Use Clip-safe** |
-
-Clip-safe guarantees the filtered signal only ([what Clip-safe
-guarantees](#the-outputs-panel)). Wherever a positive trim and Mix below
-100% leave a dry share that can still clip, every exception that offers
-**Use Clip-safe** says so after its effect ("The dry signal at Mix 70% can
-still clip Left treble by up to 1.0 dB: lower its trim."), so accepting the
-fix never seems to promise more than it does.
-| The dry share could clip | "Left treble's +3.0 dB trim also raises the dry signal at Mix 70%: full-scale input could exceed clipping by up to 1.0 dB." | None; it suggests a lower trim or input level |
+| The dry share could clip | "At Mix 70%, Left treble could still clip by up to 1.0 dB because its trim also raises the dry signal. Lower its trim." | None; it suggests a lower trim or input level |
 | An unusually expensive setting | "Latency 1.3 ms uses up to 70% of each buffer's time; dropouts are likely." (needs PERF-2's estimate) | "Use 2.7 ms" |
 | Late buffers | "3 buffers were late since 21:00. The computer could not keep up." | A larger Latency |
 | An active Solo | "Left treble is soloed: the other speakers are silent." | **Clear Solo** |
 | Settings held for another layout | "Speaker settings were made for 6 outputs; this filter has 2, so they are not applied." | **Apply Anyway** |
 | Host switching off | "This bank is too large to switch from the host (310 MiB prepared; the limit is 256 MiB)." | None |
+
+Clip-safe guarantees the filtered signal only ([what Clip-safe
+guarantees](#the-outputs-panel)). Where a positive trim also raises a dry
+signal, the filtered and dry signals together can still clip, so every
+exception that offers **Use Clip-safe** says so after its effect ("At Mix
+70%, Left treble could still clip by up to 1.0 dB because its trim also
+raises the dry signal. Lower its trim."), and accepting the fix never
+seems to promise more than it does. **Bypass** is covered the same way:
+where the filter leaves a dry signal, Bypass plays the input through the
+trims with no filter and no Clip-safe gain, so a positive trim could clip
+there too ("With Bypass on, Left treble could clip by up to 3.0 dB because
+of its +3.0 dB trim. Lower its trim."); where there is no dry signal,
+Bypass is silent and nothing can clip.
 
 Clipping exceptions come from the **effective peak bound**: the
 theoretical peak of the slot as it would play, with its gain in the
