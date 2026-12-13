@@ -19,7 +19,7 @@ namespace option_e {
 // with less above and below, as the mock-ups have.
 inline constexpr double margin = 20;
 inline constexpr double margin_vertical = 14;
-inline constexpr double gap = 10;
+inline constexpr double gap = 8;
 // The plot never gets less than this height for its curves, at any size;
 // the frequency axis's figures are drawn below it.
 inline constexpr double plot_least = 110;
@@ -182,7 +182,8 @@ inline constexpr Change bass_change{0, 63, -1.8, 2.2, 0};
 inline constexpr Change c_change{0, 28, -4.9, 1.5, 4.0};
 inline constexpr Finding c_bass{
     "Left bass: C has 4.9 dB more bass than B at 28 Hz, and 4.0 dB less level above 200 Hz.",
-    "Start quietly, then press Play C on a track with deep bass.", "More about this difference",
+    "Use Clip-safe above first, then press Play C on a track with deep bass.",
+    "More about this difference",
     "Might mean: deeper bass and a leaner midrange, if your woofers can play 28 Hz at this "
     "level.",
     "After level matching. 1 more finding: All speakers."};
@@ -199,9 +200,9 @@ inline constexpr Problem c_could_clip{
 inline constexpr std::array<Problem, 2> refused_and_clipped{{
     {Tone::error, "Couldn’t load Living room 96k.cfg.",
      "left_bass_96k.wav is missing from its folder. B is still playing."},
-    {Tone::warning, "Left bass reached clipping at 21:04.",
-     "Clip-safe would lower the level 3.0 dB so that full-scale input cannot clip.",
-     "Use Clip-safe"},
+    {Tone::warning, "Left bass reached clipping at 21:04 while B played.",
+     "Use Clip-safe, offered with C below, lowers B 0.3 dB and C 2.5 dB so that full-scale input "
+     "cannot clip either."},
 }};
 inline constexpr std::array<Problem, 1> no_filter{{
     {Tone::info, "No filter is loaded.",
@@ -230,10 +231,13 @@ inline constexpr const char* no_dry =
     "The filter’s inputs and outputs differ, so there is no dry signal: Mix has no effect, and "
     "bypass plays silence.";
 inline constexpr Finding crossover_bass{
-    "Left bass: cuts 6.2 dB at 63 Hz and boosts 2.1 dB at 40 Hz.",
+    "Left bass: 3 dB below the input up to 150 Hz, 9 dB below at the 300 Hz crossover, then "
+    "falling 24 dB per octave.",
     "Listen to a steady bass line; to compare, Choose Filter ▸ Compare With Another Filter.",
-    "More about this filter", "Might mean: less weight around 63 Hz and a little more at 40 Hz.",
-    "2 more findings: the crossovers at 300 Hz and 3 kHz, and All speakers."};
+    "More about this filter",
+    "Might mean: Left bass plays only the bass, handing over to Left "
+    "mid at 300 Hz.",
+    "2 more findings: the crossover at 3 kHz, and All speakers."};
 inline constexpr Finding long_treble{
     "Aigu gauche — tweeter à ruban, rangée supérieure (salon): B has 1.0 dB less treble than D "
     "around 9 kHz.",
@@ -304,8 +308,8 @@ inline constexpr std::array<Scenario, 13> scenarios{{
      .other = {"Before (19:42)", "Matched 0.0 dB"},
      .change_menu = false,
      .keep = true,
-     .keep_note = "Paused while you compare: Living room 48k.cfg changed at 19:51. Auto-Reload "
-                  "resumes when you keep one.",
+     .keep_note = "Living room 48k.cfg changed again at 19:51; that version waits on disk. "
+                  "Auto-Reload loads it once you keep Now or Before.",
      .quiet = quiet_room,
      .change = bass_change,
      .finding = {"Left bass: Now has 1.8 dB less bass than Before at 63 Hz.",

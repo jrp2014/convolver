@@ -249,7 +249,8 @@ class Probe {
         HWND edit = make(L"EDIT", wide(value), WS_TABSTOP | ES_RIGHT | ES_AUTOHSCROLL, body,
                          WS_EX_CLIENTEDGE);
         HWND arrows = make(UPDOWN_CLASSW, L"", UDS_ARROWKEYS, body);
-        name(arrows, spoken);
+        name(edit, spoken);
+        name(arrows, spoken + L", step");
         return {{edit, box_wide, px(21)}, {arrows, px(16), px(21)}};
     }
     Item edit(const std::wstring& value, int w) {
@@ -346,6 +347,7 @@ class Probe {
         region_[0] = top;
         region_[1] = 0;
         region_[2] = px(e::margin_vertical);
+        region_[3] = 0;
         for (std::size_t i = 0; i < rows_.size(); ++i) {
             Row& r = rows_[i];
             const int start = y;
@@ -418,10 +420,17 @@ class Probe {
     struct Width {
         std::string name;
         int natural, available;
+        // Words that may be cut short (in the middle, whole in the
+        // accessible name): reported, not a failure.
+        bool cuts = false;
     };
+    void cut_short(const std::string& name, int natural, int available) {
+        cut_.push_back({name, natural, available, true});
+    }
+    std::vector<Width> cut_;
     std::vector<Width> widths_;
     std::vector<std::pair<std::string, int>> sections_;
-    int region_[3] = {0, 0, 0};
+    int region_[4] = {0, 0, 0, 0}; // Top, middle, playback, the column at 960.
 
   private:
     int box_top(std::size_t i) const {
@@ -781,6 +790,7 @@ struct Result {
     int region[3]{}; // Top, middle, playback, in 1/96 inch.
     int curves = 0;
     std::string too_wide;
+    std::string cut; // Words cut short by design.
     std::string detail;
     std::vector<Spoken> names;
 };
@@ -858,23 +868,43 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         p.row("comparison", 0, "comparison heading",
               {p.text(s.question, strong), match, p.button("Start Blind Test")}, gap + px(4),
               px(10));
+        // Two equal sides, then (in a bank) a menu of its own that changes
+        // the compared slot without playing it: 192 + 8 + 192 + 8 + 120.
         const int half = (wide_px - px(8)) / 2;
+        const int side = s.change_menu ? (wide_px - 2 * px(8) - px(120)) / 2 : half;
         const int side_h = line_height(strong) + line_height(small_font) + px(12);
-        Item playing = p.owner_drawn(
-            {Drawn::playing, 0, L"✓ Playing " + wide(s.playing.name), wide(s.playing.detail)}, half,
-            side_h, L"Playing " + wide(s.playing.name) + L", " + wide(s.playing.detail));
-        Item change = s.change_menu ? p.button(L"Change… ▾") : Item{};
-        const int play_w = half - (s.change_menu ? change.w + px(8) : 0);
-        HWND play = p.make(L"BUTTON", L"Play " + wide(s.other.name) + L"\n" + wide(s.other.detail),
+        const std::wstring playing_title = L"✓ Playing " + wide(s.playing.name);
+        Item playing =
+            p.owner_drawn({Drawn::playing, 0, playing_title, wide(s.playing.detail)}, side, side_h,
+                          L"Playing " + wide(s.playing.name) + L", " + wide(s.playing.detail));
+        const std::wstring play_title = L"Play " + wide(s.other.name);
+        HWND play = p.make(L"BUTTON", play_title + L"\n" + wide(s.other.detail),
                            WS_TABSTOP | BS_MULTILINE | BS_LEFT | BS_PUSHBUTTON, body);
         Probe::name(play, L"Play " + wide(s.other.name) + L", " + wide(s.other.detail));
-        std::vector<Item> pair{playing, Item{play, play_w, side_h}};
-        if (s.change_menu)
+        // What each side's words need, against the side's width.
+        p.cut_short("playing side's words",
+                    std::max(extent(strong, playing_title).cx,
+                             extent(small_font, wide(s.playing.detail)).cx) +
+                        px(18),
+                    side);
+        p.cut_short("Play button's words",
+                    std::max(extent(body, play_title).cx, extent(body, wide(s.other.detail)).cx) +
+                        px(16),
+                    side);
+        std::vector<Item> pair{playing, Item{play, side, side_h}};
+        if (s.change_menu) {
+            const std::string other(s.other.name);
+            const std::wstring letter = wide(other.substr(0, other.find(' ')));
+            Item change = p.button(L"Change " + letter + L"… ▾");
+            Probe::name(change.hwnd, L"Change " + letter +
+                                         L": choose another filter to compare; does not play it");
+            change.w = px(120);
             pair.push_back(change);
+        }
         p.row("comparison", 0, "the pair", pair, px(6), px(8));
         if (s.keep) {
             Item keep_now = p.button("Keep Now"), keep_before = p.button("Keep Before");
-            keep_before.at = half + px(8);
+            keep_before.at = side + px(8);
             p.row("comparison", 0, "Keep Now, Keep Before", {keep_now, keep_before}, px(6), px(8));
             p.row("comparison", 0, "Auto-Reload's line",
                   {p.wrapped(s.keep_note, small_font, wide_px, true)}, px(4));
@@ -938,12 +968,8 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
               {p.owner_drawn({Drawn::difference, 0, {}, {}}, wide_px, px(e::difference_height),
                              L"Difference between the pair, dB")},
               px(4), 0, 0, false);
-    if (s.cursor) {
-        Item copy = p.button("Copy Data");
-        copy.right = true;
-        p.row("plot", 1, "cursor readout",
-              {p.wrapped(s.cursor_line, body, wide_px - copy.w - px(10)), copy}, px(6), px(10));
-    }
+    if (s.cursor)
+        p.row("plot", 1, "cursor readout", {p.wrapped(s.cursor_line, body, wide_px)}, px(6));
     if (s.plot == e::Plot::frequency) {
         std::vector<Item> caption{
             p.text("Plot shows:", small_font, true),
@@ -955,6 +981,7 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
             Item cursor = p.check("Show cursor", true);
             cursor.right = true;
             caption.push_back(cursor);
+            caption.push_back(p.button("Copy Data"));
         }
         caption.push_back(options);
         p.row("plot", 1, "caption", caption, px(4), px(8));
@@ -987,26 +1014,38 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         for (const Item& i : q.number(sp.trim, px(44), who + L", trim, dB"))
             one.push_back(i);
         one.push_back(q.text("dB", body));
-        one.push_back(q.text("Delay:", body, true));
+        std::vector<Item> delay{q.text("Delay:", body, true)};
         for (const Item& i : q.number(sp.delay_samples, px(44), who + L", delay"))
-            one.push_back(i);
+            delay.push_back(i);
         Item unit = q.combo("samples", list({"samples", "ms"}));
         Probe::name(unit.hwnd, who + L", delay unit");
-        one.push_back(unit);
+        delay.push_back(unit);
+        const auto across = [&](const std::vector<Item>& items) {
+            int w = 0;
+            for (const Item& i : items)
+                w += i.w + px(6);
+            return w;
+        };
+        // Trim and Delay share a line where they fit; otherwise Delay has
+        // its own, as on macOS.
+        const bool shared = across(one) + across(delay) <= inner_w - 2 * px(10);
+        if (shared)
+            one.insert(one.end(), delay.begin(), delay.end());
+        std::vector<Item>& with_delay = shared ? one : delay;
         // The equivalent beside the delay where there is room, otherwise
         // in the note under it.
         Item equivalent = q.text(L"= " + wide(sp.delay_ms) + L" ms", body, true);
-        int natural = 0;
-        for (const Item& i : one)
-            natural += i.w + px(6);
-        const bool beside = natural + equivalent.w <= inner_w - 2 * px(10);
+        const bool beside = across(with_delay) + equivalent.w <= inner_w - 2 * px(10);
         if (beside)
-            one.push_back(equivalent);
+            with_delay.push_back(equivalent);
         else
             ShowWindow(equivalent.hwnd, SW_HIDE);
         q.row("selected speaker", region, "Adjust, first line", one, heading ? px(6) : px(8), px(6),
               px(10));
+        if (!shared)
+            q.row("selected speaker", region, "Adjust, delay line", delay, px(6), px(6), px(10));
         Item reset = q.button(L"Reset Alignment…");
+        Probe::name(reset.hwnd, L"Reset alignment of " + who + L": trim, delay and polarity");
         reset.right = true;
         q.row("selected speaker", region, "Adjust, second line",
               {q.text("Polarity:", body, true), q.combo(sp.polarity, list({"Normal", "Inverted"})),
@@ -1112,10 +1151,13 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
     if (s.table) {
         const int x = column + px(16), w = px(s.width) - column - px(32);
         Probe r(window, x, w);
-        Item reset = r.button("Reset Peaks");
+        Item reset = r.button("Reset All Peaks");
         reset.right = true;
         r.row("speaker table", 3, "speaker table heading",
-              {r.text("Speakers", strong), reset, r.button(L"Reset Alignment…")}, 0, px(8));
+              {r.text("Speakers", strong), reset,
+               Probe::named(r.button(L"Reset All Alignment…"),
+                            L"Reset alignment of every speaker: trim, delay and polarity")},
+              0, px(8));
         for (std::size_t i = 0; i < speakers.size(); ++i) {
             const e::Speaker& sp = speakers[i];
             const std::wstring who = wide(sp.name) + L" · " + wide(sp.output);
@@ -1186,6 +1228,13 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         if (wdt.natural > wdt.available)
             out.too_wide += (out.too_wide.empty() ? "" : ", ") + wdt.name + " (" +
                             std::to_string(units(wdt.natural)) + ")";
+    }
+    for (const auto& wdt : p.cut_) {
+        detail << "| " << wdt.name << " (cut short in the middle if too long) | "
+               << units(wdt.natural) << " | " << units(wdt.available) << " |\n";
+        if (wdt.natural > wdt.available)
+            out.cut += (out.cut.empty() ? "" : ", ") + wdt.name + " (" +
+                       std::to_string(units(wdt.natural)) + ")";
     }
     out.detail = detail.str();
     out.names = read_names(window);
@@ -1287,6 +1336,10 @@ int main(int argc, char** argv) {
                 too_wide += (too_wide.empty() ? "" : "; ") +
                             std::to_string(static_cast<int>(scales[i] * 100)) +
                             "%: " + r[i].too_wide;
+            if (!r[i].cut.empty() && too_wide.find(r[i].cut) == std::string::npos)
+                too_wide += (too_wide.empty() ? "" : "; ") +
+                            std::to_string(static_cast<int>(scales[i] * 100)) +
+                            "%: cut short: " + r[i].cut;
         }
         if (s.expect_fit && !fits)
             ++failures;

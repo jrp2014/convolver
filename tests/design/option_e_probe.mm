@@ -523,12 +523,14 @@ std::string first_word(const char* words) {
                         [curve lineToPoint:p];
                 }
                 const bool selected = speaker == chosen;
-                curve.lineWidth = selected ? 2.0 : 1.5;
+                curve.lineWidth = selected ? 2.5 : 1.25;
                 if (pass == 1) {
                     const CGFloat pattern[] = {5, 3};
                     [curve setLineDash:pattern count:2 phase:0];
                 }
-                [with_alpha(colours[speaker], selected ? 1.0 : 0.7) setStroke];
+                // Unselected curves keep their full colour (3:1 against the
+                // plot) and are thinner.
+                [colours[speaker] setStroke];
                 [curve stroke];
             }
         }
@@ -616,6 +618,20 @@ std::string first_word(const char* words) {
 }
 @end
 
+// The legend's radio buttons, each in a stack with its swatch: AppKit
+// groups radio buttons only within one superview, so this keeps exactly one
+// of them on.
+@interface OptionERadios : NSObject
+@property(nonatomic, strong) NSArray<NSButton*>* buttons;
+- (void)choose:(NSButton*)sender;
+@end
+@implementation OptionERadios
+- (void)choose:(NSButton*)sender {
+    for (NSButton* button in self.buttons)
+        button.state = button == sender ? NSControlStateValueOn : NSControlStateValueOff;
+}
+@end
+
 namespace {
 
 struct Built {
@@ -636,17 +652,21 @@ struct Built {
         std::string name;
         NSView* view;
         CGFloat available;
+        // Words that may be cut short (in the middle, with the whole in a
+        // tool tip and the accessible name): reported, not a failure.
+        bool cuts = false;
     };
     std::vector<Row> rows;
     OptionETable* table_source = nil;
+    OptionERadios* legend_radios = nil;
 };
 
 void add(Built& b, const char* name, int region, NSView* view) {
     [b.column addArrangedSubview:view];
     b.sections.push_back({name, view, region});
 }
-void width_matters(Built& b, const char* name, NSView* view, CGFloat available) {
-    b.rows.push_back({name, view, available});
+void width_matters(Built& b, const char* name, NSView* view, CGFloat available, bool cuts = false) {
+    b.rows.push_back({name, view, available, cuts});
 }
 
 // A problem, never collapsed: the headline and detail beside its symbol,
@@ -744,20 +764,38 @@ NSView* comparison(Built& b, const e::Scenario& s, CGFloat wide) {
         row(@[ question, spacer(), check("Match levels", true), push("Start Blind Test") ], 10);
     fixed_width(heading, wide);
     width_matters(b, "comparison heading", heading, wide);
+    // Two equal slots, the playing one and the one Play switches to, then
+    // (in a bank) a menu of its own that changes the compared slot without
+    // playing it: 192 + 8 + 192 + 8 + 120 at 560.
     NSView* playing = playing_side(s.playing);
     NSButton* play = play_side(s.other);
-    NSMutableArray<NSView*>* right = [NSMutableArray arrayWithObject:play];
-    if (s.change_menu)
-        // Choosing and playing are separate controls.
-        [right addObject:pull_down("Change…", @"Change the filter compared; does not play it",
-                                   @[ @"A · Original", @"C · Quiet", @"D · Reference" ])];
-    NSStackView* other = row(right, 8);
-    NSStackView* pair = row(@[ playing, other ], 8);
-    pair.distribution = NSStackViewDistributionFillEqually;
+    NSMutableArray<NSView*>* sides = [NSMutableArray arrayWithObjects:playing, play, nil];
+    CGFloat slot = (wide - 8) / 2;
+    if (s.change_menu) {
+        const std::string other(s.other.name);
+        NSString* letter = ns(other.substr(0, other.find(' ')));
+        NSPopUpButton* change = pull_down(
+            [NSString stringWithFormat:@"Change %@…", letter].UTF8String,
+            [NSString stringWithFormat:@"Change %@: choose another filter to compare; does not "
+                                       @"play it",
+                                       letter],
+            @[ @"A · Original", @"C · Quiet", @"D · Reference" ]);
+        fixed_width(change, 120);
+        [sides addObject:change];
+        slot = (wide - 8 - 8 - 120) / 2;
+    }
+    for (NSView* side in @[ playing, play ]) {
+        [side setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow - 1
+                                       forOrientation:NSLayoutConstraintOrientationHorizontal];
+        stretches(side);
+    }
+    NSStackView* pair = row(sides, 8);
     pair.alignment = NSLayoutAttributeCenterY;
+    [play.widthAnchor constraintEqualToAnchor:playing.widthAnchor].active = YES;
     [play.heightAnchor constraintEqualToAnchor:playing.heightAnchor].active = YES;
     fixed_width(pair, wide);
-    width_matters(b, "Play and Change", other, (wide - 8) / 2);
+    width_matters(b, "playing side's words", playing, slot, true);
+    width_matters(b, "Play button's words", play, slot, true);
     NSMutableArray<NSView*>* lines = [NSMutableArray arrayWithObjects:heading, pair, nil];
     if (s.keep) {
         NSStackView* keep = row(
@@ -832,12 +870,15 @@ NSView* adjust(Built& b, const e::Scenario& s, const e::Speaker& sp, CGFloat wid
         with_delay.fittingSize.width + 6 + equivalent.fittingSize.width <= wide - 20;
     if (beside)
         [with_delay addArrangedSubview:equivalent];
+    NSButton* reset = push("Reset Alignment…");
+    reset.accessibilityLabel =
+        [NSString stringWithFormat:@"Reset alignment of %@: trim, delay and polarity", who];
     NSStackView* second = row(
         @[
             text("Polarity:", body_font(), secondary_text()),
             menu(sp.polarity, [who stringByAppendingString:@", polarity"],
                  @[ @"Normal", @"Inverted" ]),
-            spacer(), push("Reset Alignment…")
+            spacer(), reset
         ],
         6);
     fixed_width(second, wide - 20);
@@ -863,6 +904,9 @@ NSView* adjust(Built& b, const e::Scenario& s, const e::Speaker& sp, CGFloat wid
         second, wrapped(note.c_str(), small_font(), secondary_text(), wide - 20)
     ]];
     NSBox* box = boxed(column(lines, 6), nil);
+    box.accessibilityElement = YES;
+    box.accessibilityRole = NSAccessibilityGroupRole;
+    box.accessibilityLabel = [@"Adjust " stringByAppendingString:who];
     fixed_width(box, wide);
     return box;
 }
@@ -959,8 +1003,9 @@ NSView* playback(Built& b, const e::Scenario& s, CGFloat wide) {
 NSView* speaker_table(Built& b, const e::Scenario& s, CGFloat wide) {
     NSTextField* heading =
         text("Speakers", semibold([NSFont systemFontSize]), [NSColor labelColor]);
-    NSStackView* top =
-        row(@[ heading, spacer(), push("Reset Peaks"), push("Reset Alignment…") ], 8);
+    NSButton* reset_all = push("Reset All Alignment…");
+    reset_all.accessibilityLabel = @"Reset alignment of every speaker: trim, delay and polarity";
+    NSStackView* top = row(@[ heading, spacer(), push("Reset All Peaks"), reset_all ], 8);
     fixed_width(top, wide);
     width_matters(b, "speaker table heading", top, wide);
     NSTableView* table = [[NSTableView alloc] init];
@@ -1059,19 +1104,24 @@ Built build(const e::Scenario& s) {
         NSArray<NSColor*>* colours = curve_colours();
         const std::size_t chosen = legend_index(s);
         const CGFloat each = (wide - 2 * 12) / s.legend;
+        b.legend_radios = [[OptionERadios alloc] init];
+        NSMutableArray<NSButton*>* radios = [NSMutableArray array];
         for (std::size_t i = 0; i < s.legend; ++i) {
             const e::Speaker& sp = s.speaker_list[e::legend_speakers[i]];
             OptionESwatch* swatch = [[OptionESwatch alloc] init];
             swatch.colour = colours[i];
             swatch.translatesAutoresizingMaskIntoConstraints = NO;
-            // Radio buttons in one superview act as one group.
-            NSButton* radio = [NSButton radioButtonWithTitle:ns(sp.name) target:nil action:nil];
+            NSButton* radio = [NSButton radioButtonWithTitle:ns(sp.name)
+                                                      target:b.legend_radios
+                                                      action:@selector(choose:)];
+            [radios addObject:radio];
             radio.state = i == chosen ? NSControlStateValueOn : NSControlStateValueOff;
             radio.lineBreakMode = NSLineBreakByTruncatingMiddle;
             radio.toolTip = ns(sp.name);
             yields(radio, each - 20);
             [entries addObject:row(@[ swatch, radio ], 3)];
         }
+        b.legend_radios.buttons = radios;
         NSStackView* legend = row(entries, 12);
         legend.accessibilityElement = YES;
         legend.accessibilityRole = NSAccessibilityRadioGroupRole;
@@ -1107,12 +1157,11 @@ Built build(const e::Scenario& s) {
         add(b, "difference strip", 1, strip);
     }
     if (s.cursor) {
-        NSButton* copy = push("Copy Data");
-        NSTextField* readout = wrapped(s.cursor_line, tabular(body_font()), [NSColor labelColor],
-                                       wide - copy.fittingSize.width - 10);
-        NSStackView* cursor_row = row(@[ readout, spacer(), copy ], 10);
-        fixed_width(cursor_row, wide);
-        add(b, "cursor readout", 1, cursor_row);
+        // The readout has the column's width; Copy Data is in the caption.
+        NSTextField* readout =
+            wrapped(s.cursor_line, tabular(body_font()), [NSColor labelColor], wide);
+        width_matters(b, "cursor readout", readout, wide);
+        add(b, "cursor readout", 1, readout);
     }
     if (s.plot == e::Plot::frequency) {
         NSMutableArray<NSView*>* caption = [NSMutableArray arrayWithArray:@[
@@ -1120,8 +1169,10 @@ Built build(const e::Scenario& s) {
             menu("Effective response", @"Plot shows", @[ @"Effective response", @"Filter only" ]),
             spacer()
         ]];
-        if (s.cursor)
+        if (s.cursor) {
             [caption addObject:check("Show Cursor", true)];
+            [caption addObject:push("Copy Data")];
+        }
         [caption addObject:disclosure("Plot options", small_font(), false)];
         NSStackView* caption_row = row(caption, 8);
         fixed_width(caption_row, wide);
@@ -1215,6 +1266,9 @@ void audit(NSView* view, std::vector<Spoken>& out) {
             [child isKindOfClass:[OptionEPlot class]];
         // AppKit's standard controls are elements whether or not they say
         // so; a stack view or box only when it is made one.
+        // A scroll view's scroller is named by the scroll view it moves.
+        if ([child isKindOfClass:[NSScroller class]])
+            continue;
         const bool element =
             [child isKindOfClass:[NSControl class]] && ![child isKindOfClass:[NSImageView class]]
                 ? !label_only
@@ -1317,7 +1371,8 @@ int main(int argc, const char* argv[]) {
                                      NSHeight(section.view.frame)];
             [detail
                 appendString:@"\n| Row | Natural width | Width it has |\n| --- | --- | --- |\n"];
-            for (const auto& [name, view, available] : b.rows) {
+            std::string cut;
+            for (const auto& [name, view, available, cuts] : b.rows) {
                 // The row's natural width: its fitting size without the
                 // window's width constraint on the row itself.
                 NSMutableArray<NSLayoutConstraint*>* widths = [NSMutableArray array];
@@ -1332,7 +1387,10 @@ int main(int argc, const char* argv[]) {
                         natural -= std::max<CGFloat>(0, squeezed.fittingSize.width - least);
                 [NSLayoutConstraint activateConstraints:widths];
                 [detail appendFormat:@"| %@ | %.0f | %.0f |\n", ns(name), natural, available];
-                if (natural > available + 0.5)
+                if (natural > available + 0.5 && cuts)
+                    cut += (cut.empty() ? "" : ", ") + name + " (" +
+                           std::to_string(static_cast<int>(std::lround(natural))) + ")";
+                else if (natural > available + 0.5)
                     too_wide += (too_wide.empty() ? "" : ", ") + name + " (" +
                                 std::to_string(static_cast<int>(std::lround(natural))) + ")";
             }
@@ -1342,7 +1400,12 @@ int main(int argc, const char* argv[]) {
                                  ns(s.id), s.expect_fit ? @"" : @" (made to overflow)", s.width,
                                  s.height, needs, needs > s.height + 0.5 ? @" (does not fit)" : @"",
                                  region[0], region[1], region[2], curves,
-                                 too_wide.empty() ? @"none" : ns(too_wide)];
+                                 too_wide.empty() && cut.empty()
+                                     ? @"none"
+                                     : ns(too_wide + (cut.empty()
+                                                          ? ""
+                                                          : (too_wide.empty() ? "" : "; ") +
+                                                                std::string("cut short: ") + cut))];
             if (s.expect_fit && !fits)
                 ++failures;
             std::vector<Spoken> names;
@@ -1421,8 +1484,6 @@ int main(int argc, const char* argv[]) {
              darker_in_light([NSColor systemOrangeColor], 0.35), @"plot", plot, 3},
             {@"Curve 3, green 35% darker in Light",
              darker_in_light([NSColor systemGreenColor], 0.35), @"plot", plot, 3},
-            {@"Unselected curve (darker orange at 70%)",
-             with_alpha(darker_in_light([NSColor systemOrangeColor], 0.35), 0.7), @"plot", plot, 3},
             {@"Difference curve (label)", [NSColor labelColor], @"plot", plot, 3},
             {@"Plot's figures and Mix's ends (label at 70%, 10 pt)", secondary_text(), @"window",
              window_colour, 4.5},

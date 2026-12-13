@@ -28,3 +28,12 @@
   room. 560 × 640, 760 × 680 and 960 × 680 are working targets, simplified
   and measured again before any grows. See the
   [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-window).
+- **13 December 2026.** On the second native measurements of Option E,
+  jrp kept the working sizes (560 × 640, 760 × 680, 960 × 680), which
+  the everyday layouts meet with 8 points between sections instead of
+  10, and kept grow first, then scroll, for Before and Now and the
+  exceptions. The Play button keeps its full words, since shortening them
+  hides which slot is the uncorrected reference and still fails with long
+  names: the two sides are equal and **Change D…** is a menu of its own
+  beside them. See the
+  [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-window).

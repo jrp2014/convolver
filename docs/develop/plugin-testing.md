@@ -283,7 +283,8 @@ report:
   in view (the top and playback) and the middle that would scroll, and the
   plot's height at the target;
 - each row's natural width against the width it has, naming any row that
-  would be cut off or squeezed;
+  would be cut off or squeezed, and the words designed to be cut short in
+  the middle (the comparison's sides) when they do not fit;
 - every control's role and accessible name, as VoiceOver (AppKit's
   accessibility) or Microsoft Active Accessibility reads it, marking any
   whose name is empty or only its value, and on macOS which controls Tab

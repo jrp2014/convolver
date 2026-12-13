@@ -90,7 +90,7 @@ merged and #637 had closed unmerged.
   needed. Problems are impossible to overlook." The compared pair is the
   main control under the question "Which correction do you prefer?": the
   playing slot shown as playing, the other with its own Play button and a
-  separate Change… menu to choose another slot without switching. The
+  separate Change D… menu to choose another slot without switching. The
   plot takes most of the space and follows the selected speaker; one
   finding and one suggestion sit under it; problems appear as exceptions,
   never collapsed, not a permanent checklist; the selected speaker is one
@@ -428,8 +428,8 @@ version before is not a slot.
 - **Once the user compares** (switches to Before, or ticks **Match levels**
   or **Blind**), Auto-Reload pauses, so what they are comparing does not
   change under them. A change to the file meanwhile is noted, not loaded
-  ("Paused while you compare: Living room.cfg changed at 19:51"), and
-  Auto-Reload resumes when they keep one.
+  ("Living room.cfg changed again at 19:51; that version waits on disk"),
+  and Auto-Reload loads it once they keep one.
 - **Keeping never writes or reloads the file.** Keep Now ends the
   comparison with Now playing; Keep Before ends it with Before playing in
   place of Now. In
@@ -1198,7 +1198,7 @@ outside review).
 | --- | --- |
 | **✓ Playing B · Revised** | **Play D · Reference** |
 | Version 3 · matched −1.6 dB | Uncorrected · matched 0.0 dB |
-| | **Change…** |
+| | **Change D…** (a menu of its own) |
 
 - **The playing side is a status, not a button**: a check mark, the word
   Playing and the slot, in the label colour inside an outline in the
@@ -1210,9 +1210,14 @@ outside review).
   with the slot's own line under it. Pressing it switches by the ordinary
   switch and crossfade, and each slot **keeps its side**: D's side becomes
   the playing status and B's becomes **Play B · Revised**.
-- **Choosing and playing are different controls.** **Change…**, a menu
-  beside the Play button and visibly separate from it, chooses the
-  **candidate**; it never plays.
+- **Choosing and playing are different controls.** **Change D…**, a menu
+  beside the Play button and visibly separate from it, names the slot it
+  replaces and chooses the **candidate**; it never plays. The two sides
+  are equal and keep their full words; the menu has its own fixed width
+  (192 + 8 + 192 + 8 + 120 points at 560, jrp's alternative of 13 December
+  2026), and a name too long for its side is cut in the middle, whole in
+  its tooltip and accessible name. The walkthrough checks that a newcomer
+  reads **Change D…** as choosing without playing.
 
 - **The question** is neutral, so it never prejudges the result:
   "**Which do you prefer?**", or "**Which correction do you prefer?**"
@@ -1223,7 +1228,7 @@ outside review).
   question are **Match levels** (the one name for it everywhere) and
   **Start Blind Test**.
 - **The playing slot is always in the pair** (jrp, 13 December 2026).
-  Only the other side has **Change…**, to choose another filled slot as
+  Only the other side has **Change D…**, to choose another filled slot as
   the **candidate**: the plot overlays it, the findings compare with it and
   any [exception](#exceptions) it raises shows beside it at once, but
   nothing plays until **Play** is pressed.
@@ -1238,8 +1243,9 @@ outside review).
   while the pair is only offered, reloading carries on ("Living room
   48k.cfg changed at 19:47; the version before is kept to compare.
   Further changes replace Now."); once the user compares, it pauses
-  ("Paused while you compare: Living room 48k.cfg changed at 19:51.
-  Auto-Reload resumes when you keep one."). There is no Change…, since a
+  ("Living room 48k.cfg changed again at 19:51; that version waits on
+  disk. Auto-Reload loads it once you keep Now or Before."). There is no
+  Change D…, since a
   version is compared only with its predecessor.
 - **Host switching** (automation, program changes, the LV2 port) changes
   the playing slot. The sides never move: if the new slot was the
@@ -1406,9 +1412,13 @@ before the decisions above): at 560 × 640 the everyday comparison needed
 could clip 687 (679 on Windows), and Before and Now 659; at 760 × 680 the
 precision view needed 655. jrp's own check with the one-row speaker
 strip and a 50-point difference strip needed 605 to 709 points at the
-smallest size, before the sliders were restored. The next measurements
-include everything this section lists, today's states and the
-[extremes](#phased-delivery) step 0 lists.
+smallest size, before the sliders were restored. The second
+measurements (1092986, 13 December 2026), with today's controls and all
+thirteen mock-ups, gave on macOS 651 for the everyday comparison, 715 for
+Before and Now, 773 for the exceptions, 685 at 760 and 651 at 960; on
+Windows at 100 to 150% scaling 631 to 646, 690 to 710, 775 to 778, 660 to
+676 and 627 to 642. jrp's trial with 8 points between sections brought
+the macOS figures to 631, 695, 753, 663 and 631 (decision 18).
 
 - **State survives resizing**: the selected speaker, the comparison pair,
   the view, the input and the cursor position. Thresholds follow the
@@ -1532,7 +1542,7 @@ and the Outputs table accessible by themselves; the plot needs more.
   entry selects that speaker, and so do the legend's radio buttons, the
   speaker menu and the table, each announced. The playing side is read
   as a status ("Playing B · Revised, version 3, matched −1.6 dB"), the
-  other side as a button ("Play D · Reference"), and **Change…** says
+  other side as a button ("Play D · Reference"), and **Change D…** says
   that choosing does not switch.
 - **Not colour alone; no motion.** Line style and labels tell curves apart;
   the slot that plays is named by its status ("Playing B · Revised"), with
@@ -1824,6 +1834,16 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
     and 960 × 680 are working targets, simplified and measured again
     before any grows ([the window](#the-window),
     [phased delivery](#phased-delivery)).
+18. **The second native measurements** (jrp, 13 December 2026, on
+    1092986). The working sizes stay: with 8 points between sections
+    instead of 10, the everyday layouts fit 560 × 640, 760 × 680 and
+    960 × 680. Before and Now and the exceptions grow the window first,
+    then scroll. The Play button keeps its full words ("Uncorrected ·
+    matched 0.0 dB"): shortening them would hide which slot is the
+    uncorrected reference and still fail with long names. Instead the two
+    sides are equal and **Change D…** is a menu of its own beside them
+    (192 + 8 + 192 + 8 + 120 points at 560), and the walkthrough checks
+    that it reads as choosing without playing.
 
 Also decided: the load figures are called **Processing time** and shown as
 figures only, with no gauge or traffic-light colours; and the mock-up's
