@@ -74,7 +74,6 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
-| **CI-59** | Compare the macOS runner-minutes of cancelled full runs before and after the full CI rules | Its fortnight ended on 12 December 2026 |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published releases | No code |
 
 ### Order after 1.0
@@ -693,14 +692,6 @@ and the owner's decision its row names, and keeps its
   Effort M.
 
 ## Developer tooling
-
-- [ ] **CI-59 — Check whether the full CI rules helped.** Compare the
-  macOS runner-minutes spent on cancelled full runs of pull requests in
-  the fortnight to 12 December 2026 with those of 21 to 28 November (since
-  CI-54), counting minutes, not red or cancelled entries
-  ([5 December baseline](docs/archive/reviews/2026-12-05-ci-queue-and-run-times.md)).
-  **Done when** jrp has the result to keep, change or drop the
-  [rules](docs/develop/workflow.md#full-ci-runs).
 
 - [ ] **CI-85 — Check what the portable pull request scope saves.** Since
   CI-84 (6 December 2026) a ready pull request that changes only portable
