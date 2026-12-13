@@ -1738,8 +1738,11 @@ void Editor::refresh() {
     // bundled example neither watched nor reloaded.
     const WindowContent c =
         window_content(report ? &*report : nullptr, true, !try_entries(examples_).empty());
-    watch_.follow(c.filter_path, c.filter_files, c.filter_request, c.filter_stamps, examples_);
+    // Enable first: a disabled watch drops the loader's stamps, and every
+    // attach starts disabled (forget_controls), as the macOS view enables
+    // before its first refresh.
     watch_.enable(hwnd_ && watching_);
+    watch_.follow(c.filter_path, c.filter_files, c.filter_request, c.filter_stamps, examples_);
     EnableWindow(log_, !c.log_path.empty());
     // The settings once a refresh (PLUG-73): show() reads them for new
     // content, once content_ holds it (the Latency row's note uses the rate).
