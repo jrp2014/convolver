@@ -184,8 +184,12 @@ NSStackView* number(const char* value, CGFloat wide, NSString* spoken) {
     stepper.translatesAutoresizingMaskIntoConstraints = NO;
     return stack(@[ field, stepper ], NSUserInterfaceLayoutOrientationHorizontal, 2);
 }
+// A row that keeps to its content's width unless a constraint widens it.
 NSStackView* row(NSArray<NSView*>* views, CGFloat spacing) {
-    return stack(views, NSUserInterfaceLayoutOrientationHorizontal, spacing);
+    NSStackView* line = stack(views, NSUserInterfaceLayoutOrientationHorizontal, spacing);
+    [line setHuggingPriority:NSLayoutPriorityDefaultHigh
+              forOrientation:NSLayoutConstraintOrientationHorizontal];
+    return line;
 }
 NSView* spacer() {
     NSView* view = [[NSView alloc] init];
@@ -1002,6 +1006,8 @@ bool write_png(NSView* view, NSString* path) {
 int main(int argc, const char* argv[]) {
     @autoreleasepool {
         [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        [NSApp finishLaunching];
         NSString* folder = argc > 1 ? ns(argv[1]) : @"option-e";
         [[NSFileManager defaultManager] createDirectoryAtPath:folder
                                   withIntermediateDirectories:YES
@@ -1023,30 +1029,38 @@ int main(int argc, const char* argv[]) {
         for (const e::Scenario& s : e::scenarios) {
             // The window as designed; then, while it needs more than its
             // height, with the finding compact, then the exceptions collapsed.
+            // The window as designed, laid out at its size in a real window;
+            // then, while it needs more than that, with the finding compact,
+            // then the exceptions collapsed. What it needs is measured from
+            // the layout itself: the window's height less what the plot has
+            // beyond its least (fitting sizes measured less than AppKit
+            // lays out, the first time).
             int squeeze = 0;
-            Built b = build(s, squeeze);
-            const auto least_of = [](const Built& built) {
-                NSSize size = built.column.fittingSize;
-                if (built.right)
-                    size.height = std::max(size.height,
-                                           built.right.fittingSize.height + 2 * e::margin_vertical);
-                return size;
-            };
-            while (least_of(b).height > s.height && squeeze < 2)
-                b = build(s, ++squeeze);
-            NSWindow* window =
-                [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, s.width, s.height)
-                                            styleMask:NSWindowStyleMaskBorderless
-                                              backing:NSBackingStoreBuffered
-                                                defer:NO];
-            window.releasedWhenClosed = NO;
-            // The least height: everything at its fitting size, the plot at
-            // its least (it hugs least, so fitting gives it its minimum).
-            const NSSize least = least_of(b);
-            window.contentView = b.root;
-            const CGFloat height = std::max<CGFloat>(s.height, least.height);
-            [window setContentSize:NSMakeSize(s.width, height)];
-            [b.root layoutSubtreeIfNeeded];
+            Built b;
+            NSWindow* window = nil;
+            CGFloat needs = 0;
+            for (;;) {
+                b = build(s, squeeze);
+                window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, s.width, s.height)
+                                                     styleMask:NSWindowStyleMaskTitled
+                                                       backing:NSBackingStoreBuffered
+                                                         defer:NO];
+                window.releasedWhenClosed = NO;
+                window.contentView = b.root;
+                [window setContentSize:NSMakeSize(s.width, s.height)];
+                // An active window, so that controls draw as a user sees them.
+                [window makeKeyAndOrderFront:nil];
+                [NSApp activate];
+                [window layoutIfNeeded];
+                [b.root layoutSubtreeIfNeeded];
+                needs = NSHeight(b.root.frame) -
+                        (NSHeight(b.plot.frame) - (e::plot_least + e::axis_bottom));
+                if (needs <= s.height + 0.5 || squeeze == 2)
+                    break;
+                [window close];
+                ++squeeze;
+            }
+            const NSSize least = NSMakeSize(s.width, needs);
             const CGFloat curves = NSHeight(b.plot.frame) - e::axis_bottom;
             std::string too_wide;
             [detail appendFormat:@"\n## %s (%d × %d): %s\n\n| Section | Height |\n| --- | --- |\n",
