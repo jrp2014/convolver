@@ -622,8 +622,8 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
              "Which input feeds which output through the filter; ×0.5 is a linear "
              "gain on that route (half the level). A filter with one input and one "
              "output plays on each channel, and a four-channel IR file on two "
-             "channels plays as true stereo. Technical details list every output's "
-             "routes."});
+             "channels plays as true stereo. Technical details cover every output and "
+             "summarise very long mixes."});
     }
 
     // PLUG-22: the latency is not a fact here; the Latency setting shows the
