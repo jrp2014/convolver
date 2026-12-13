@@ -103,6 +103,9 @@ struct Drawing {
     std::wstring first, second;
 };
 std::set<HWND> grey;
+// The legend's swatches, which the window draws inside each radio button:
+// the probe draws them beside it, and leaves them out of the names.
+std::set<HWND> unspoken;
 std::map<HWND, Drawing> drawn;
 const e::Scenario* current = nullptr;
 
@@ -163,6 +166,10 @@ class Probe {
         if (annotations)
             annotations->SetHwndPropStr(h, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF,
                                         PROPID_ACC_NAME, spoken.c_str());
+    }
+    static Item named(Item i, const std::wstring& spoken) {
+        name(i.hwnd, spoken);
+        return i;
     }
     Item text(const std::wstring& t, HFONT font, bool secondary = false, DWORD style = SS_LEFT) {
         HWND h = make(L"STATIC", t, style | SS_NOPREFIX, font);
@@ -637,6 +644,11 @@ LRESULT CALLBACK window_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         }
         return TRUE;
     }
+    case WM_GETMINMAXINFO:
+        // A mock-up that needs more than the runner's screen is still laid
+        // out and drawn whole.
+        reinterpret_cast<MINMAXINFO*>(lp)->ptMaxTrackSize = {4000, 4000};
+        return 0;
     case WM_CTLCOLORSTATIC: {
         const HDC dc = reinterpret_cast<HDC>(wp);
         SetTextColor(dc, GetSysColor(grey.count(reinterpret_cast<HWND>(lp)) ? COLOR_GRAYTEXT
@@ -714,6 +726,8 @@ std::vector<Spoken> read_names(HWND window) {
         },
         reinterpret_cast<LPARAM>(&children));
     for (HWND child : children) {
+        if (unspoken.count(child))
+            continue;
         wchar_t cls[64]{};
         GetClassNameW(child, cls, 64);
         const std::wstring kind(cls);
@@ -775,6 +789,7 @@ struct Result {
 // target (or taller when it needs more), and measures it.
 Result probe(const e::Scenario& s, const fs::path* picture) {
     grey.clear();
+    unspoken.clear();
     drawn.clear();
     current = &s;
     const int column = px(s.table ? e::left_column_960 : s.width);
@@ -802,7 +817,7 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
             fix = p.button(pr.fix);
             fix.right = true;
         }
-        const int text_w = wide_px - px(20) - px(24) - (beside ? fix.w + px(8) : 0);
+        const int text_w = wide_px - 2 * px(10) - px(16) - px(8) - (beside ? fix.w + px(8) : 0);
         std::vector<Item> line{p.icon(pr.tone), p.wrapped(pr.headline, strong, text_w)};
         if (beside)
             line.push_back(fix);
@@ -852,6 +867,7 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         const int play_w = half - (s.change_menu ? change.w + px(8) : 0);
         HWND play = p.make(L"BUTTON", L"Play " + wide(s.other.name) + L"\n" + wide(s.other.detail),
                            WS_TABSTOP | BS_MULTILINE | BS_LEFT | BS_PUSHBUTTON, body);
+        Probe::name(play, L"Play " + wide(s.other.name) + L", " + wide(s.other.detail));
         std::vector<Item> pair{playing, Item{play, play_w, side_h}};
         if (s.change_menu)
             pair.push_back(change);
@@ -898,6 +914,7 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         for (std::size_t i = 0; i < s.legend; ++i) {
             const e::Speaker& sp = speakers[e::legend_speakers[i]];
             legend.push_back(p.owner_drawn({Drawn::swatch, i, {}, {}}, px(16), px(10), L""));
+            unspoken.insert(legend.back().hwnd);
             Item radio = p.check(sp.name, i == chosen, BS_AUTORADIOBUTTON);
             if (i == 0)
                 SetWindowLongW(radio.hwnd, GWL_STYLE,
@@ -930,7 +947,8 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
     if (s.plot == e::Plot::frequency) {
         std::vector<Item> caption{
             p.text("Plot shows:", small_font, true),
-            p.combo("Effective response", list({"Effective response", "Filter only"}))};
+            Probe::named(p.combo("Effective response", list({"Effective response", "Filter only"})),
+                         L"Plot shows")};
         Item options = p.check("Show plot options", false);
         options.right = true;
         if (s.cursor) {
@@ -975,7 +993,17 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         Item unit = q.combo("samples", list({"samples", "ms"}));
         Probe::name(unit.hwnd, who + L", delay unit");
         one.push_back(unit);
-        one.push_back(q.text(L"= " + wide(sp.delay_ms) + L" ms", body, true));
+        // The equivalent beside the delay where there is room, otherwise
+        // in the note under it.
+        Item equivalent = q.text(L"= " + wide(sp.delay_ms) + L" ms", body, true);
+        int natural = 0;
+        for (const Item& i : one)
+            natural += i.w + px(6);
+        const bool beside = natural + equivalent.w <= inner_w - 2 * px(10);
+        if (beside)
+            one.push_back(equivalent);
+        else
+            ShowWindow(equivalent.hwnd, SW_HIDE);
         q.row("selected speaker", region, "Adjust, first line", one, heading ? px(6) : px(8), px(6),
               px(10));
         Item reset = q.button(L"Reset Alignment…");
@@ -985,8 +1013,11 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
                reset},
               px(6), px(6), px(10));
         const int below = static_cast<int>(sp.peak_below);
-        std::string note = "Peak so far " + std::to_string(below) + " dB below clipping (−" +
-                           std::to_string(below) + ".0 dBFS).";
+        std::string note = beside ? std::string()
+                                  : std::string("Delay ") + sp.delay_samples +
+                                        " samples = " + sp.delay_ms + " ms. ";
+        note += "Peak so far " + std::to_string(below) + " dB below clipping (−" +
+                std::to_string(below) + ".0 dBFS).";
         if (bank)
             note += " Speaker settings apply to every filter in the bank.";
         q.row("selected speaker", region, "Adjust's note",
@@ -1000,20 +1031,29 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         const std::wstring who = wide(sp.name) + L" · " + wide(sp.output);
         std::vector<std::wstring> all;
         for (const e::Speaker& other : speakers)
-            all.push_back(wide(other.name) + L" · " + wide(other.output));
-        Item speaker = p.combo(who, all, px(220));
-        Probe::name(speaker.hwnd, L"Speaker");
+            all.push_back(wide(other.name) + L" \u00B7 " + wide(other.output));
         wchar_t level[32];
-        std::swprintf(level, 32, L"−%.1f dBFS", -sp.now_dbfs);
+        std::swprintf(level, 32, L"\u2212%.1f dBFS", -sp.now_dbfs);
+        Item bar = p.bar(sp.now_dbfs, who + L", level now");
+        Item now = p.text(level, body);
         Item mute = p.check("Mute", false);
         mute.right = true;
-        Item toggle =
-            p.push_like(sp.adjusted() ? "Adjusted ▾" : "Adjust ▾", s.adjust_open, BS_AUTOCHECKBOX);
-        Probe::name(toggle.hwnd, sp.adjusted() ? L"Adjust " + wide(sp.name) + L", adjusted"
-                                               : L"Adjust " + wide(sp.name));
-        p.row("selected speaker", 1, "selected speaker",
-              {speaker, p.bar(sp.now_dbfs, who + L", level now"), p.text(level, body), mute,
-               p.check("Solo", false), toggle},
+        Item solo = p.check("Solo", false);
+        Probe::name(mute.hwnd, who + L", mute");
+        Probe::name(solo.hwnd, who + L", solo");
+        Item toggle = p.push_like(sp.adjusted() ? "Adjusted \u25BE" : "Adjust \u25BE",
+                                  s.adjust_open, BS_AUTOCHECKBOX);
+        Probe::name(toggle.hwnd, sp.adjusted()
+                                     ? L"Adjust " + wide(sp.name) + L"; adjusted: trim " +
+                                           wide(sp.trim) + L" dB, delay " + wide(sp.delay_samples) +
+                                           L" samples, " + wide(sp.polarity)
+                                     : L"Adjust " + wide(sp.name));
+        // The speaker's menu takes what the rest of the row leaves, as the
+        // macOS one yields, and shows the start of a long name.
+        const int rest = bar.w + now.w + mute.w + solo.w + toggle.w + 5 * px(8);
+        Item speaker = p.combo(who, all, std::min(px(220), wide_px - rest));
+        Probe::name(speaker.hwnd, L"Speaker");
+        p.row("selected speaker", 1, "selected speaker", {speaker, bar, now, mute, solo, toggle},
               gap, px(8));
         if (s.adjust_open)
             adjust(p, sp, wide_px, false, 1);
@@ -1025,20 +1065,24 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         Item mode_label = p.label("Gain mode:", form_label);
         p.row("playback", 2, "Gain and Gain mode",
               {p.label("Gain:", px(36)), p.slider(60, slider_w, L"Gain"),
-               p.edit(wide(s.gain), px(56)), Item{p.text("dB", body, true).hwnd, unit_w, px(15)},
-               mode_label,
-               p.combo(s.gain_mode, list({"Manual", "Auto (Estimated)", "Clip-safe (Static)"}))},
+               Probe::named(p.edit(wide(s.gain), px(56)), L"Gain, dB"),
+               Item{p.text("dB", body, true).hwnd, unit_w, px(15)}, mode_label,
+               Probe::named(
+                   p.combo(s.gain_mode, list({"Manual", "Auto (Estimated)", "Clip-safe (Static)"})),
+                   L"Gain mode")},
               gap + px(6), px(6));
         wchar_t mix[8];
         std::swprintf(mix, 8, L"%d", s.mix);
-        p.row(
-            "playback", 2, "Mix and Latency",
-            {p.label("Mix:", px(36)), p.slider(s.mix, slider_w, L"Mix", !s.mix_fixed),
-             p.edit(mix, px(56)), Item{p.text("% wet", body, true).hwnd, unit_w, px(15)},
-             p.label("Latency:", form_label),
-             p.combo(s.latency, list({"0 frames", "64 frames", "128 frames", "256 frames",
-                                      "512 frames", "1024 frames", "2048 frames", "4096 frames"}))},
-            px(6), px(6));
+        p.row("playback", 2, "Mix and Latency",
+              {p.label("Mix:", px(36)), p.slider(s.mix, slider_w, L"Mix", !s.mix_fixed),
+               Probe::named(p.edit(mix, px(56)), L"Mix, % wet"),
+               Item{p.text("% wet", body, true).hwnd, unit_w, px(15)},
+               p.label("Latency:", form_label),
+               Probe::named(p.combo(s.latency, list({"0 frames", "64 frames", "128 frames",
+                                                     "256 frames", "512 frames", "1024 frames",
+                                                     "2048 frames", "4096 frames"})),
+                            L"Latency")},
+              px(6), px(6));
         // Mix's ends, as today's window labels them.
         Item dry = p.text("Dry", figures, true), wet = p.text("Wet", figures, true);
         dry.at = px(42);

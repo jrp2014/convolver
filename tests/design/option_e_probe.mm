@@ -147,6 +147,13 @@ void stretches(NSView* view) {
 }
 // A view that is never wider than `most` and gives way (truncating its
 // words) before its row overflows.
+// Views that a row squeezes before it overflows, each with the least width
+// it keeps: a truncating name or menu shows its start (or both ends) with
+// an ellipsis. A row's width check counts them at that least width.
+std::vector<std::pair<NSView*, CGFloat>> squeezable;
+void squeezes(NSView* view, CGFloat least) {
+    squeezable.emplace_back(view, least);
+}
 void yields(NSView* view, CGFloat most) {
     [view setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow - 1
                                    forOrientation:NSLayoutConstraintOrientationHorizontal];
@@ -800,11 +807,16 @@ NSView* adjust(Built& b, const e::Scenario& s, const e::Speaker& sp, CGFloat wid
             text("dB", body_font(), [NSColor labelColor]),
             text("Delay:", body_font(), secondary_text()),
             number(sp.delay_samples, 44, [who stringByAppendingString:@", delay"]),
-            menu("samples", [who stringByAppendingString:@", delay unit"], @[ @"samples", @"ms" ]),
-            text([NSString stringWithFormat:@"= %@ ms", ns(sp.delay_ms)], tabular(body_font()),
-                 secondary_text())
+            menu("samples", [who stringByAppendingString:@", delay unit"], @[ @"samples", @"ms" ])
         ],
         6);
+    // The equivalent beside the delay where there is room, otherwise in the
+    // note under it.
+    NSTextField* equivalent = text([NSString stringWithFormat:@"= %@ ms", ns(sp.delay_ms)],
+                                   tabular(body_font()), secondary_text());
+    const bool beside = first.fittingSize.width + 6 + equivalent.fittingSize.width <= wide - 20;
+    if (beside)
+        [first addArrangedSubview:equivalent];
     NSStackView* second = row(
         @[
             text("Polarity:", body_font(), secondary_text()),
@@ -817,8 +829,11 @@ NSView* adjust(Built& b, const e::Scenario& s, const e::Speaker& sp, CGFloat wid
     width_matters(b, "Adjust, first line", first, wide - 20);
     width_matters(b, "Adjust, second line", second, wide - 20);
     const int below = static_cast<int>(sp.peak_below);
-    std::string note = "Peak so far " + std::to_string(below) + " dB below clipping (−" +
-                       std::to_string(below) + ".0 dBFS).";
+    std::string note =
+        beside ? std::string()
+               : std::string("Delay ") + sp.delay_samples + " samples = " + sp.delay_ms + " ms. ";
+    note += "Peak so far " + std::to_string(below) + " dB below clipping (−" +
+            std::to_string(below) + ".0 dBFS).";
     if (s.question)
         note += " Speaker settings apply to every filter in the bank.";
     NSMutableArray<NSView*>* lines = [NSMutableArray array];
@@ -839,6 +854,7 @@ NSView* speaker_row(Built& b, const e::Scenario& s, CGFloat wide) {
     NSString* who = speaker_title(sp);
     NSPopUpButton* speaker = menu(who, @"Speaker", speaker_names(s));
     yields(speaker, 220);
+    squeezes(speaker, 120);
     NSString* spoken =
         sp.adjusted()
             ? [NSString stringWithFormat:@"Adjust %@; adjusted: trim %@ dB, delay %@ samples, %@",
@@ -975,6 +991,7 @@ Built build(const e::Scenario& s) {
     name.lineBreakMode = NSLineBreakByTruncatingMiddle;
     name.toolTip = ns(s.filter_name);
     stretches(name);
+    squeezes(name, 120);
     const bool active = std::string(s.status) == "Active";
     NSStackView* top = row(
         @[
@@ -1176,7 +1193,11 @@ void audit(NSView* view, std::vector<Spoken>& out) {
             [child isKindOfClass:[NSControl class]] || [child isKindOfClass:[NSTableView class]] ||
             [child isKindOfClass:[NSBox class]] || [child isKindOfClass:[NSStackView class]] ||
             [child isKindOfClass:[OptionEPlot class]];
-        if (child.isAccessibilityElement && !label_only && kind) {
+        // AppKit's standard controls are elements whether or not they say
+        // so; a stack view or box only when it is made one.
+        const bool element =
+            [child isKindOfClass:[NSControl class]] ? !label_only : child.isAccessibilityElement;
+        if (element && kind) {
             NSString* spoken = child.accessibilityLabel;
             const bool button = [child isKindOfClass:[NSButton class]] &&
                                 ![child isKindOfClass:[NSPopUpButton class]];
@@ -1236,6 +1257,7 @@ int main(int argc, const char* argv[]) {
             // Laid out at its size in a real, active window; what it needs is
             // measured from the layout itself: the window's height less what
             // the plot has beyond its least.
+            squeezable.clear();
             Built b = build(s);
             NSWindow* window =
                 [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, s.width, s.height)
@@ -1278,7 +1300,10 @@ int main(int argc, const char* argv[]) {
                         c.firstItem == view && c.relation == NSLayoutRelationEqual)
                         [widths addObject:c];
                 [NSLayoutConstraint deactivateConstraints:widths];
-                const CGFloat natural = view.fittingSize.width;
+                CGFloat natural = view.fittingSize.width;
+                for (const auto& [squeezed, least] : squeezable)
+                    if ([squeezed isDescendantOf:view])
+                        natural -= std::max<CGFloat>(0, squeezed.fittingSize.width - least);
                 [NSLayoutConstraint activateConstraints:widths];
                 [detail appendFormat:@"| %@ | %.0f | %.0f |\n", ns(name), natural, available];
                 if (natural > available + 0.5)
