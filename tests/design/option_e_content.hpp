@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // PLUG-101, step 0 of the filter banks plan
-// (docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes):
+// (docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-window):
 // what the Option E mock-ups show, as data, so that the macOS and Windows
 // probes (option_e_probe.mm, option_e_probe_win.cpp) lay out the same window
-// with each system's native controls and measure it. The words are the
-// mock-ups' (window_option_e_gen.py in the project's shared folder); nothing
-// here is the plug-in's own text, which comes from portable/window_model.
+// with each system's native controls and measure it. The words follow the
+// plan as jrp revised it on 13 December 2026; nothing here is the plug-in's
+// own text, which comes from portable/window_model.
 #pragma once
 #include <array>
+#include <cmath>
 #include <cstddef>
+#include <span>
+#include <string_view>
 
 namespace option_e {
 
@@ -18,16 +21,33 @@ inline constexpr double margin = 20;
 inline constexpr double margin_vertical = 14;
 inline constexpr double gap = 10;
 // The plot never gets less than this height for its curves, at any size;
-// the axis labels are drawn outside it.
+// the frequency axis's figures are drawn below it.
 inline constexpr double plot_least = 110;
-inline constexpr double axis_left = 34;   // The level axis's figures and title.
+inline constexpr double axis_left = 40;   // The level axis's figures and its title.
 inline constexpr double axis_bottom = 16; // The frequency axis's figures.
+// The difference strip under a Frequency comparison (the plan's overlay,
+// on by default): ±6 dB in 50 points.
+inline constexpr double difference_height = 50;
 // At 960 points the speaker table sits beside a left column this wide.
 inline constexpr double left_column_960 = 572;
 
+enum class Tone { info, warning, error };
+
+// A problem: a headline that says what happened and what still plays, a
+// line of detail, then at most one fix (with no filter, a second button),
+// or a disclosure for the details. Never collapsed.
+struct Problem {
+    Tone tone;
+    const char* headline;
+    const char* detail;
+    const char* fix = nullptr;
+    const char* second = nullptr;  // A second button ("Try an Example").
+    const char* details = nullptr; // A disclosure ("Failed load details").
+};
+
 struct Side {
-    const char* name;   // "B · Revised"; "Now (19:47)" for a single filter.
-    const char* detail; // "Playing · rev 3, 19:47".
+    const char* name;   // "B · Revised": after "✓ Playing " or "Play ".
+    const char* detail; // "Version 3 · matched −1.6 dB".
 };
 
 struct Speaker {
@@ -36,300 +56,401 @@ struct Speaker {
     double now_dbfs;
     double peak_below; // dB below clipping.
     const char* trim;
-    const char* delay_ms;
     const char* delay_samples;
+    const char* delay_ms;
     const char* polarity;
+    bool adjusted() const {
+        return std::string_view(trim) != "0.0" || std::string_view(delay_samples) != "0" ||
+               std::string_view(polarity) != "Normal";
+    }
 };
 
 inline constexpr std::array<Speaker, 6> speakers{{
-    {"Left bass", "Out 1", -31.0, 12, "0.0", "0.00", "0", "Normal"},
-    {"Right bass", "Out 2", -30.5, 11, "0.0", "0.00", "0", "Normal"},
-    {"Left mid", "Out 3", -27.9, 18, "−1.0", "0.21", "10", "Normal"},
-    {"Right mid", "Out 4", -28.1, 18, "−1.0", "0.21", "10", "Normal"},
-    {"Left treble", "Out 5", -28.7, 20, "−2.0", "0.45", "22", "Inverted"},
-    {"Right treble", "Out 6", -28.9, 20, "−2.0", "0.45", "22", "Inverted"},
+    {"Left bass", "Out 1", -31.0, 12, "0.0", "0", "0.00", "Normal"},
+    {"Right bass", "Out 2", -30.5, 11, "0.0", "0", "0.00", "Normal"},
+    {"Left mid", "Out 3", -27.9, 18, "−1.0", "10", "0.21", "Normal"},
+    {"Right mid", "Out 4", -28.1, 18, "−1.0", "10", "0.21", "Normal"},
+    {"Left treble", "Out 5", -28.7, 20, "−2.0", "22", "0.46", "Inverted"},
+    {"Right treble", "Out 6", -28.9, 20, "−2.0", "22", "0.46", "Inverted"},
+}};
+// Speaker names as long as CNVS 7 allows (64 bytes of UTF-8).
+inline constexpr std::array<Speaker, 6> long_speakers{{
+    {"Grave gauche — caisson Ø 38 cm, sous l’escalier du salon", "Out 1", -31.0, 12, "0.0", "0",
+     "0.00", "Normal"},
+    {"Grave droit — caisson Ø 38 cm, sous l’escalier du salon", "Out 2", -30.5, 11, "0.0", "0",
+     "0.00", "Normal"},
+    {"Médium gauche — haut-parleur à pavillon, étagère du haut", "Out 3", -27.9, 18, "−1.0", "10",
+     "0.21", "Normal"},
+    {"Médium droit — haut-parleur à pavillon, étagère du haut", "Out 4", -28.1, 18, "−1.0", "10",
+     "0.21", "Normal"},
+    {"Aigu gauche — tweeter à ruban, rangée supérieure (salon)", "Out 5", -28.7, 20, "−2.0", "22",
+     "0.46", "Inverted"},
+    {"Aigu droit — tweeter à ruban, rangée supérieure (salon)", "Out 6", -28.9, 20, "−2.0", "22",
+     "0.46", "Inverted"},
 }};
 
+// The legend shows three speakers: Left bass, Left mid and Left treble.
+inline constexpr std::array<std::size_t, 3> legend_speakers{0, 2, 4};
+
+// The finding: the Measured line as a headline, the Try line, then a
+// disclosure holding Might mean and the rest.
 struct Finding {
-    const char* scope; // "Left treble, the selected speaker"; nullptr: none.
-    const char* measured;
-    const char* might_mean;
-    const char* try_this;
-    const char* more; // "2 more findings"; nullptr: none.
+    const char* headline = nullptr; // nullptr: no finding (no filter).
+    const char* try_this = nullptr;
+    const char* more = "More about this difference";
+    const char* might_mean = nullptr;
+    const char* rest = nullptr;
 };
+
+// How the playing slot's curve differs from the compared one (playing
+// minus compared), on the legend entry `speaker`: a bump of `db` at `hz`,
+// and `shelf_db` above 200 Hz. The plot, the difference strip, the cursor
+// and the finding all follow these figures, so the picture agrees with the
+// words.
+struct Change {
+    std::size_t speaker = 0; // Index into legend_speakers.
+    double hz = 63, db = -1.8, q = 2.2, shelf_db = 0;
+};
+
+enum class Plot { frequency, decay, empty };
 
 struct Scenario {
     const char* id; // The pictures' file names.
     const char* what;
-    // The size, points (macOS) or 1/96 inch (Windows): the plan's targets
-    // were 560 × 600, 760 × 640 and 960 × 680; the first runs (13 December
-    // 2026) found the first two too short, so these are the proposed sizes.
+    // The size, points (macOS) or 1/96 inch (Windows): jrp's working
+    // targets of 13 December 2026.
     int width, height;
-    const char* filter_name;
-    const char* status;
-    const char* refusal; // A refused file, under Choose Filter; nullptr: none.
-    // The comparison: a question and two sides, or a single filter's sentence.
-    const char* question; // nullptr: one filter.
-    Side playing, other;
-    bool other_menu;         // The non-playing side's ⌄ menu.
-    bool keep_buttons;       // Before and Now: Keep Before and Keep Now under the pair.
-    const char* description; // One filter: what it does.
-    const char* quiet;       // The quiet line; nullptr while exceptions show.
-    const char* exception;   // nullptr: none.
-    const char* exception_fix;
-    const char* view; // The selected view.
-    const char* input;
-    std::size_t legend; // Speakers in the legend (0: none, as for a reverb's Both).
-    bool decay;         // A decay plot, labelled in seconds.
-    const char* caption;
-    bool show_cursor; // 760 and wider: the cursor readout and Copy Data.
-    const char* cursor_line;
-    Finding finding;
-    std::size_t selected; // Index into speakers.
-    bool strip;           // The selected speaker's strip.
-    bool table;           // The full speaker table beside the plot (960).
-    bool reverb_playback; // A Mix slider (reverb) rather than the Mix menu.
-    bool all_speakers;    // ▸ All speakers under playback.
+    // false for a mock-up made to overflow (every disclosure open), which
+    // measures how much room a window would have to find.
+    bool expect_fit = true;
+    const char* filter_name = "Living room 48k.cfg";
+    const char* status = "Active";
+    Tone status_tone = Tone::info;
+    std::span<const Problem> problems = {};
+    // The comparison: a question and two sides, or one filter's sentence.
+    const char* question = nullptr; // nullptr: one filter.
+    Side playing = {};
+    Side other = {};
+    bool change_menu = true;
+    const Problem* candidate = nullptr; // A warning about the candidate.
+    bool keep = false;                  // Before and Now: Keep under each version.
+    const char* keep_note = nullptr;
+    const char* description = nullptr; // One filter: what it measurably does.
+    const char* quiet = nullptr;       // The quiet line.
+    Plot plot = Plot::frequency;
+    const char* empty_text = nullptr;
+    const char* input = "1 (Left)";
+    std::size_t legend = 3;
+    Change change = {};
+    bool cursor = false; // 760 and wider: the cursor readout and Copy Data.
+    const char* cursor_line = nullptr;
+    Finding finding = {};
+    bool finding_open = false;
+    std::size_t selected = 0; // Index into the speakers.
+    bool strip = true;        // The selected speaker's row.
+    bool adjust_open = false;
+    bool table = false; // The full speaker table beside the plot (960).
+    std::span<const Speaker> speaker_list = speakers;
+    // Playback, with today's controls.
+    const char* gain = "−3.0";
+    const char* gain_mode = "Manual";
+    int mix = 100;
+    bool mix_fixed = false; // No dry signal: Mix does nothing.
+    const char* mix_note = nullptr;
+    const char* latency = "512 frames";
+    bool all_speakers = true;
 };
 
 inline constexpr const char* quiet_room =
     "Peak so far 3.5 dB below clipping · delay 12.8 ms (Latency 10.7 ms + 2.1 ms in the filter)";
+inline constexpr Side b_revised{"B · Revised", "Version 3 · matched −1.6 dB"};
+inline constexpr Side d_reference{"D · Reference", "Uncorrected · matched 0.0 dB"};
+inline constexpr Side c_quiet{"C · Quiet", "Version 1 · matched −4.0 dB"};
 inline constexpr Finding treble{
-    "Left treble, the selected speaker",
-    "B is 1.0 dB below D around 9 kHz; elsewhere they differ by under 0.3 dB.",
-    "A slightly softer top from B; a difference this small can be hard to hear.",
-    "Switch between B and D on cymbals or a bright vocal.", "2 more findings"};
+    "Left treble: B has 1.0 dB less treble than D around 9 kHz.",
+    "Try switching between B and D on cymbals or a bright vocal.", "More about this difference",
+    "Might mean: a slightly softer top from B; a difference this small can be hard to hear.",
+    "Elsewhere they differ by under 0.3 dB. 2 more findings: Left mid and All speakers."};
 inline constexpr Finding bass{
-    "Left bass, the selected speaker",
-    "B is 1.8 dB below D at 63 Hz; above 200 Hz they differ by under 1 dB.",
-    "Less boom near 63 Hz, if your room has a peak there; only a room measurement can show "
-    "that.",
-    "Switch between B and D while a steady bass line plays.", "2 more findings"};
-inline constexpr const char* as_heard = "As heard: gain, matching and speaker settings included.";
+    "Left bass: B has 1.8 dB less bass than D at 63 Hz.",
+    "Try switching between B and D during a steady bass line.", "More about this difference",
+    "Might mean: less boom near 63 Hz, if your room has a peak there; only a room "
+    "measurement can show that.",
+    "Above 200 Hz they differ by under 1 dB. 2 more findings: Left mid and All speakers."};
+inline constexpr Change treble_change{2, 9000, -1.0, 1.0, 0};
+inline constexpr Change bass_change{0, 63, -1.8, 2.2, 0};
+inline constexpr Change c_change{0, 28, -4.9, 1.5, 4.0};
+inline constexpr Finding c_bass{
+    "Left bass: C has 4.9 dB more bass than B at 28 Hz, and 4.0 dB less level above 200 Hz.",
+    "Start quietly, then press Play C on a track with deep bass.", "More about this difference",
+    "Might mean: deeper bass and a leaner midrange, if your woofers can play 28 Hz at this "
+    "level.",
+    "After level matching. 1 more finding: All speakers."};
 
-inline constexpr std::array<Scenario, 7> scenarios{{
-    {"E-560-room-correction",
-     "Comparing B and D, adjusting Left treble",
-     560,
-     640,
-     "Living room 48k.cfg",
-     "Active, filtering",
-     nullptr,
-     "Which correction do you prefer?",
-     {"B · Revised", "Playing · rev 3, 19:47"},
-     {"D · Reference", "Not playing · uncorrected · matched"},
-     true,
-     false,
-     nullptr,
-     quiet_room,
-     nullptr,
-     nullptr,
-     "Frequency",
-     "1 (Left)",
-     3,
-     false,
-     as_heard,
-     false,
-     nullptr,
-     treble,
-     4,
-     true,
-     false,
-     false,
-     true},
-    {"E-560-exceptions",
-     "A refused file and a candidate that could clip",
-     560,
-     640,
-     "Living room 48k.cfg",
-     "Active, filtering",
-     "Could not load “Living room 96k.cfg”: it names left_bass_96k.wav, which is not in its "
-     "folder. B keeps playing.",
-     "Which correction do you prefer?",
-     {"B · Revised", "Playing · rev 3, 19:47"},
-     {"C · Quiet", "Chosen, not playing · −4.0 dB"},
-     true,
-     false,
-     nullptr,
-     nullptr,
-     "Playing C, full-scale input could exceed clipping by up to 2.5 dB at Left bass. Nothing "
-     "has switched.",
-     "Use Clip-safe",
-     "Frequency",
-     "1 (Left)",
-     3,
-     false,
-     as_heard,
-     false,
-     nullptr,
-     {"Left bass, the selected speaker",
-      "As heard, C is 4.9 dB above B at 28 Hz and 4.0 dB below it above 200 Hz, after "
-      "matching.",
-      "Deeper bass and a leaner midrange, if your woofers can play 28 Hz at this level.",
-      "Start quietly, then press C on a track with deep bass.", "1 advisory: a large bass boost"},
-     0,
-     true,
-     false,
-     false,
-     true},
-    {"E-560-single-reverb",
-     "One reverb: no letters, no comparison",
-     560,
-     640,
-     "Concert hall, true stereo.wav",
-     "Active, filtering",
-     nullptr,
-     nullptr,
-     {},
-     {},
-     false,
-     false,
-     "Adding a concert hall to the stereo signal; each side reaches both sides, as in the hall.",
-     "Peak so far 9 dB below clipping · no delay added · the whole 4.2 s tail plays",
-     nullptr,
-     nullptr,
-     "Decay",
-     "Both",
-     0,
-     true,
-     nullptr,
-     false,
-     nullptr,
-     {nullptr,
-      "The bass (125 Hz) takes 3.1 s to fade by 60 dB, the voice range 2.2 s, the treble 1.1 s.",
-      "A warm, dark space; in a dense mix the low end may blur.",
-      "Lower Mix, or compare with a shorter hall: Choose Filter ▸ Compare With Another Filter.",
-      "Decay times by band"},
-     0,
-     false,
-     false,
-     true,
-     false},
-    {"E-560-single-filter",
-     "One six-speaker filter: no letters, no comparison",
-     560,
-     640,
-     "Living room 48k.cfg",
-     "Active, filtering",
-     nullptr,
-     nullptr,
-     {},
-     {},
-     false,
-     false,
-     "Six speakers, each fed from one input through a crossover at 300 Hz and 3 kHz.",
-     "Peak so far 3.5 dB below clipping · delay 12.8 ms (Latency 10.7 ms + 2.1 ms in the filter)",
-     nullptr,
-     nullptr,
-     "Frequency",
-     "1 (Left)",
-     3,
-     false,
-     "As heard: gain and speaker settings included.",
-     false,
-     nullptr,
-     {"Left bass, the selected speaker", "Cuts 6.2 dB at 63 Hz and boosts 2.1 dB at 40 Hz.",
-      "Less weight around 63 Hz and a little more at 40 Hz.",
-      "Listen to a steady bass line; to hear the difference, Choose Filter ▸ Compare With "
-      "Another Filter.",
-      "2 more findings"},
-     0,
-     true,
-     false,
-     false,
-     true},
-    {"E-560-before-and-now",
-     "Auto-Reload kept the version before",
-     560,
-     640,
-     "Living room 48k.cfg",
-     "Active, filtering",
-     nullptr,
-     "Which do you prefer?",
-     {"Now (19:47)", "Playing · Auto-Reload paused"},
-     {"Before (19:42)", "Not playing · −0.4 dB"},
-     false,
-     true,
-     nullptr,
-     quiet_room,
-     nullptr,
-     nullptr,
-     "Frequency",
-     "1 (Left)",
-     3,
-     false,
-     as_heard,
-     false,
-     nullptr,
-     {"Left bass, the selected speaker",
-      "Now is 1.8 dB below Before at 63 Hz; above 200 Hz they differ by under 1 dB.",
-      "Less boom near 63 Hz, if your room has a peak there; only a room measurement can show "
-      "that.",
-      "Switch between Now and Before while a steady bass line plays.", "2 more findings"},
-     0,
-     true,
-     false,
-     false,
-     true},
-    {"E-760-room-correction",
-     "Larger plot, cursor readout and Copy Data",
-     760,
-     680,
-     "Living room 48k.cfg",
-     "Active, filtering",
-     nullptr,
-     "Which correction do you prefer?",
-     {"B · Revised", "Playing · rev 3, 19:47"},
-     {"D · Reference", "Not playing · uncorrected · matched"},
-     true,
-     false,
-     nullptr,
-     quiet_room,
-     nullptr,
-     nullptr,
-     "Frequency",
-     "1 (Left)",
-     3,
-     false,
-     as_heard,
-     true,
-     "Cursor at 63 Hz, as heard: Left bass B −4.8 dB, D −3.0 dB · Left mid below −30 dB · Left "
-     "treble below −30 dB",
-     bass,
-     0,
-     true,
-     false,
-     false,
-     true},
-    {"E-960-room-correction",
-     "The full speaker table beside the plot",
-     960,
-     680,
-     "Living room 48k.cfg",
-     "Active, filtering",
-     nullptr,
-     "Which correction do you prefer?",
-     {"B · Revised", "Playing · rev 3, 19:47"},
-     {"D · Reference", "Not playing · uncorrected · matched"},
-     true,
-     false,
-     nullptr,
-     quiet_room,
-     nullptr,
-     nullptr,
-     "Frequency",
-     "1 (Left)",
-     3,
-     false,
-     as_heard,
-     false,
-     nullptr,
-     treble,
-     4,
-     false,
-     true,
-     false,
-     false},
+inline constexpr std::array<Problem, 1> refused{{
+    {Tone::error, "Couldn’t load Living room 96k.cfg.",
+     "left_bass_96k.wav is missing from its folder. B is still playing."},
 }};
+inline constexpr Problem c_could_clip{
+    Tone::warning, "C could clip Left bass by up to 2.5 dB at full input.",
+    "Use Clip-safe sets Gain mode to Clip-safe: C plays 2.5 dB lower, B 0.3 dB lower. Nothing "
+    "has switched.",
+    "Use Clip-safe"};
+inline constexpr std::array<Problem, 2> refused_and_clipped{{
+    {Tone::error, "Couldn’t load Living room 96k.cfg.",
+     "left_bass_96k.wav is missing from its folder. B is still playing."},
+    {Tone::warning, "Left bass reached clipping at 21:04.",
+     "Clip-safe would lower the level 3.0 dB so that full-scale input cannot clip.",
+     "Use Clip-safe"},
+}};
+inline constexpr std::array<Problem, 1> no_filter{{
+    {Tone::info, "No filter is loaded.",
+     "The input passes through at the Gain and Mix settings. Choose a filter, or drop its file "
+     "on this window.",
+     "Choose File…", "Try an Example"},
+}};
+inline constexpr std::array<Problem, 1> first_load_failed{{
+    {Tone::error, "Couldn’t load Living room 48k.cfg.",
+     "left_bass.wav is missing from its folder. Nothing plays: the outputs are silent until a "
+     "filter loads.",
+     "Choose File…", nullptr, "Failed load details"},
+}};
+inline constexpr std::array<Problem, 1> mismatch{{
+    {Tone::error, "Living room 48k.cfg doesn’t suit this track, so the outputs are silent.",
+     "It is made for 48 kHz and the host plays 44.1 kHz. It plays as soon as the host plays at "
+     "48 kHz; otherwise choose a filter made for 44.1 kHz.",
+     "Choose File…"},
+}};
+inline constexpr std::array<Problem, 1> silent{{
+    {Tone::warning, "Quiet room.wav is silent.",
+     "Every value in it is zero, so the outputs are silent. Choose another filter.",
+     "Choose File…"},
+}};
+inline constexpr const char* no_dry =
+    "The filter’s inputs and outputs differ, so there is no dry signal: Mix has no effect, and "
+    "bypass plays silence.";
+inline constexpr Finding crossover_bass{
+    "Left bass: cuts 6.2 dB at 63 Hz and boosts 2.1 dB at 40 Hz.",
+    "Listen to a steady bass line; to compare, Choose Filter ▸ Compare With Another Filter.",
+    "More about this filter", "Might mean: less weight around 63 Hz and a little more at 40 Hz.",
+    "2 more findings: the crossovers at 300 Hz and 3 kHz, and All speakers."};
+inline constexpr Finding long_treble{
+    "Aigu gauche — tweeter à ruban, rangée supérieure (salon): B has 1.0 dB less treble than D "
+    "around 9 kHz.",
+    "Try switching between B and D on cymbals or a bright vocal.", "More about this difference",
+    "Might mean: a slightly softer top from B; a difference this small can be hard to hear.",
+    "Elsewhere they differ by under 0.3 dB."};
+
+inline constexpr std::array<Scenario, 13> scenarios{{
+    {.id = "E-560-room-correction",
+     .what = "Comparing B and D; Left treble selected, with adjustments",
+     .width = 560,
+     .height = 640,
+     .question = "Which correction do you prefer?",
+     .playing = b_revised,
+     .other = d_reference,
+     .quiet = quiet_room,
+     .change = treble_change,
+     .finding = treble,
+     .selected = 4},
+    {.id = "E-560-exceptions",
+     .what = "A refused replacement, and a candidate that could clip",
+     .width = 560,
+     .height = 640,
+     .problems = refused,
+     .question = "Which correction do you prefer?",
+     .playing = b_revised,
+     .other = c_quiet,
+     .candidate = &c_could_clip,
+     .change = c_change,
+     .finding = c_bass},
+    {.id = "E-560-single-reverb",
+     .what = "One reverb: no letters, no comparison",
+     .width = 560,
+     .height = 640,
+     .filter_name = "Concert hall, true stereo.wav",
+     .description = "True stereo, 4.2 s long: each input reaches both outputs.",
+     .quiet = "Peak so far 9 dB below clipping · no delay added · the whole 4.2 s tail plays",
+     .plot = Plot::decay,
+     .input = "Both",
+     .legend = 0,
+     .finding = {"Fades by 60 dB in 2.4 s across the whole range.",
+                 "If the low end blurs in a dense mix, lower Mix, or compare with a shorter one: "
+                 "Choose Filter ▸ Compare With Another Filter.",
+                 "More about this filter",
+                 "Might mean: a large, reverberant space; the bass lasts longest.",
+                 "The bass (125 Hz) takes 3.1 s, the voice range 2.2 s, the treble 1.1 s."},
+     .strip = false,
+     .gain = "0.0",
+     .gain_mode = "Auto (Estimated)",
+     .mix = 30,
+     .latency = "0 frames",
+     .all_speakers = false},
+    {.id = "E-560-single-crossover",
+     .what = "One two-in, six-out crossover: no letters, no dry signal",
+     .width = 560,
+     .height = 640,
+     .description = "Two inputs to six outputs, crossing over at 300 Hz and 3 kHz.",
+     .quiet = quiet_room,
+     .finding = crossover_bass,
+     .mix_fixed = true,
+     .mix_note = no_dry},
+    {.id = "E-560-before-and-now",
+     .what = "Auto-Reload kept the version before",
+     .width = 560,
+     .height = 640,
+     .question = "Which do you prefer?",
+     .playing = {"Now (19:47)", "Matched −0.4 dB"},
+     .other = {"Before (19:42)", "Matched 0.0 dB"},
+     .change_menu = false,
+     .keep = true,
+     .keep_note = "Paused while you compare: Living room 48k.cfg changed at 19:51. Auto-Reload "
+                  "resumes when you keep one.",
+     .quiet = quiet_room,
+     .change = bass_change,
+     .finding = {"Left bass: Now has 1.8 dB less bass than Before at 63 Hz.",
+                 "Try switching between Now and Before during a steady bass line.",
+                 "More about this difference",
+                 "Might mean: less boom near 63 Hz, if your room has a peak there; only a room "
+                 "measurement can show that.",
+                 "Above 200 Hz they differ by under 1 dB."}},
+    {.id = "E-560-no-filter",
+     .what = "No filter loaded",
+     .width = 560,
+     .height = 640,
+     .filter_name = "No filter loaded",
+     .status = "No filter",
+     .problems = no_filter,
+     .plot = Plot::empty,
+     .empty_text = "The filter’s response appears here once one is loaded.",
+     .legend = 0,
+     .strip = false,
+     .gain = "0.0",
+     .all_speakers = false},
+    {.id = "E-560-failed-first-load",
+     .what = "The first load failed: nothing plays",
+     .width = 560,
+     .height = 640,
+     .filter_name = "No filter loaded",
+     .status = "Load failed",
+     .status_tone = Tone::error,
+     .problems = first_load_failed,
+     .plot = Plot::empty,
+     .empty_text = "The filter’s response appears here once one is loaded.",
+     .legend = 0,
+     .strip = false,
+     .gain = "0.0",
+     .all_speakers = false},
+    {.id = "E-560-mismatch",
+     .what = "The host's sample rate does not suit the filter",
+     .width = 560,
+     .height = 640,
+     .status = "Mismatch",
+     .status_tone = Tone::error,
+     .problems = mismatch,
+     .description = "Two inputs to six outputs, crossing over at 300 Hz and 3 kHz.",
+     .finding = crossover_bass,
+     .mix_fixed = true,
+     .mix_note = no_dry},
+    {.id = "E-560-silent",
+     .what = "A filter whose every value is zero",
+     .width = 560,
+     .height = 640,
+     .filter_name = "Quiet room.wav",
+     .status = "Silent",
+     .status_tone = Tone::warning,
+     .problems = silent,
+     .plot = Plot::empty,
+     .empty_text = "Nothing to plot: every value in the filter is zero.",
+     .legend = 0,
+     .strip = false,
+     .gain = "0.0",
+     .all_speakers = false},
+    {.id = "E-560-long-names",
+     .what = "A long file name, two files of the same name, 64-byte speaker names",
+     .width = 560,
+     .height = 640,
+     .filter_name = "Living room — Audiolense 3-way crossover, 48 kHz, 65536 taps, target 2 "
+                    "(after moving the sofa).cfg",
+     .question = "Which correction do you prefer?",
+     .playing = {"B · Living room.cfg", "In “Sofa moved” · Version 2 · matched −1.6 dB"},
+     .other = {"D · Living room.cfg", "In “Reference” · uncorrected · matched 0.0 dB"},
+     .quiet = quiet_room,
+     .change = treble_change,
+     .finding = long_treble,
+     .selected = 4,
+     .speaker_list = long_speakers},
+    {.id = "E-560-everything-open",
+     .what = "Two problems, a candidate that could clip, every disclosure open",
+     .width = 560,
+     .height = 640,
+     .expect_fit = false,
+     .problems = refused_and_clipped,
+     .question = "Which correction do you prefer?",
+     .playing = b_revised,
+     .other = c_quiet,
+     .candidate = &c_could_clip,
+     .change = c_change,
+     .finding = c_bass,
+     .finding_open = true,
+     .adjust_open = true},
+    {.id = "E-760-precision",
+     .what = "Larger plot, cursor readout and Copy Data",
+     .width = 760,
+     .height = 680,
+     .question = "Which correction do you prefer?",
+     .playing = b_revised,
+     .other = d_reference,
+     .quiet = quiet_room,
+     .change = bass_change,
+     .cursor = true,
+     .cursor_line = "63 Hz · Left bass, dB relative to the input: B −4.8, D −3.0, B − D −1.8",
+     .finding = bass},
+    {.id = "E-960-all-speakers",
+     .what = "The full speaker table beside the plot",
+     .width = 960,
+     .height = 680,
+     .question = "Which correction do you prefer?",
+     .playing = b_revised,
+     .other = d_reference,
+     .quiet = quiet_room,
+     .change = treble_change,
+     .cursor = true,
+     .cursor_line = "9.0 kHz · Left treble, dB relative to the input: B −6.1, D −5.1, B − D −1.0",
+     .finding = treble,
+     .selected = 4,
+     .strip = false,
+     .table = true},
+}};
+
+// The synthetic responses, in dB relative to the input, that both probes
+// draw: a three-way crossover a few dB down, the playing slot's curve
+// differing from the compared one by `change` on the speaker it names.
+inline double lowpass(double f, double corner) {
+    const double x = f / corner;
+    return 1.0 / (1.0 + x * x * x * x);
+}
+// The compared slot's curve (and the only one with one filter).
+inline double base_db(std::size_t legend_index, double f) {
+    switch (legend_index) {
+    case 0:
+        return 20 * std::log10(lowpass(f, 300)) - 3;
+    case 1:
+        return 20 * std::log10(lowpass(300, f) * lowpass(f, 3000)) - 4;
+    default:
+        return 20 * std::log10(lowpass(3000, f)) - 5;
+    }
+}
+// The playing slot minus the compared one.
+inline double difference_db(const Change& c, std::size_t legend_index, double f) {
+    if (legend_index != c.speaker)
+        return 0;
+    const double x = std::log2(f / c.hz) * c.q;
+    return c.db * std::exp(-x * x) + c.shelf_db * lowpass(200, f);
+}
+// The decay plot's one broadband curve, and the bands on demand: seconds
+// to fall by 60 dB.
+inline constexpr double broadband_decay = 2.4;
+inline constexpr std::array<double, 7> band_decays{3.1, 2.9, 2.6, 2.2, 1.9, 1.5, 1.1};
 
 } // namespace option_e

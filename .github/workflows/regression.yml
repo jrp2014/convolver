@@ -142,7 +142,7 @@ jobs:
       # TEMPORARY (PLUG-101): the pictures as text, for a cloud session that
       # cannot download artifacts. Removed before the pull request is ready.
       - name: Option E pictures as text
-        if: runner.os == 'macOS'
+        if: always() && runner.os == 'macOS'
         run: tar czf option-e.tgz option-e && base64 -b 76 -i option-e.tgz
       - name: Keep the Option E pictures
         if: always() && runner.os == 'macOS'
@@ -329,6 +329,7 @@ jobs:
         run: ./build/tests/design/Release/convolver_option_e_probe.exe option-e
       # TEMPORARY (PLUG-101): as on macOS. Removed before the pull request is ready.
       - name: Option E pictures as text
+        if: always()
         shell: bash
         run: tar czf option-e.tgz option-e && base64 -w 76 option-e.tgz
       - name: Keep the Option E pictures

@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // PLUG-101, step 0 of the filter banks plan
-// (docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes):
+// (docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-window):
 // jrp's Option E window laid out with Windows' standard controls, at the
-// sizes Convolver's Windows window gives them (its editor_win.cpp:
-// buttons 23 units of 1/96 inch, boxes 21, check boxes 17, the system's
-// message font), for each mock-up in option_e_content.hpp. As the macOS
-// probe (option_e_probe.mm), it reports the height each window needs with
-// the plot at its least against the target size, each row's natural width
-// against the width it has, the controls without an accessible name and the
-// contrast of the system colours it draws with, and keeps a picture of each
-// window (a .bmp). The Windows window has no dark theme (Win32's standard
-// controls have no supported one), so it draws in the system's colours only.
-// A design tool, not a test of the plug-in.
+// sizes Convolver's Windows window gives them (buttons 23 units of 1/96
+// inch, boxes 21, check boxes 17, the system's message font), for each
+// mock-up in option_e_content.hpp, at 100%, 125%, 150% and 200% display
+// scaling. As the macOS probe (option_e_probe.mm), it reports the height
+// each window needs with the plot at its least against its target and how
+// it splits between the regions that stay in view and the middle that would
+// scroll, each row's natural width against the width it has, every
+// control's accessible name as Microsoft Active Accessibility reads it, and
+// the contrast of the system colours it draws with; it keeps a picture of
+// each window (a .bmp) and exits with 1 when a mock-up meant to fit does
+// not. The Windows window has no dark theme (Win32's standard controls have
+// no supported one). A design tool, not a test of the plug-in.
 //
 //   option_e_probe_win.exe option-e
 #ifndef NOMINMAX
@@ -20,9 +22,14 @@
 #include "option_e_content.hpp"
 #include <windows.h>
 
+#include <commctrl.h>
+// PROPID_ACC_NAME is defined in this file, its only one.
+#include <initguid.h>
+
+#include <oleacc.h>
+
 #include <algorithm>
 #include <cmath>
-#include <commctrl.h>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -34,17 +41,25 @@
 
 #if defined(_MSC_VER)
 #pragma comment(lib, "comctl32.lib")
+#pragma comment(lib, "oleacc.lib")
 #pragma comment(                                                                                   \
     linker,                                                                                        \
     "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 #endif
 
 namespace e = option_e;
+
+// The interfaces' identities, spelled here so that the probe links the same
+// with every toolchain's libraries.
+constexpr GUID accessible_iid{
+    0x618736e0, 0x3c3d, 0x11cf, {0x81, 0x0c, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
+constexpr GUID prop_services_clsid{
+    0xb5f8350b, 0x0548, 0x48b1, {0xa6, 0xee, 0x88, 0xbd, 0x00, 0xb4, 0xa5, 0xe7}};
+constexpr GUID prop_services_iid{
+    0x6e26e776, 0x04f0, 0x495d, {0x80, 0xe4, 0x33, 0x30, 0x35, 0x2e, 0x31, 0x69}};
 namespace fs = std::filesystem;
 
 namespace {
-
-constexpr int button_height = 23, box_height = 21, check_height = 17;
 
 std::wstring wide(const char* utf8) {
     if (!utf8 || !*utf8)
@@ -55,13 +70,46 @@ std::wstring wide(const char* utf8) {
     out.resize(static_cast<std::size_t>(n - 1));
     return out;
 }
+std::wstring wide(const std::string& utf8) {
+    return wide(utf8.c_str());
+}
+std::string narrow(const std::wstring& text) {
+    if (text.empty())
+        return {};
+    const int n = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    std::string out(static_cast<std::size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, out.data(), n, nullptr, nullptr);
+    out.resize(static_cast<std::size_t>(n - 1));
+    return out;
+}
 
-HFONT body = nullptr, small_font = nullptr, strong = nullptr;
+// The display scaling being laid out: every size in 1/96 inch is
+// multiplied by it, and the fonts are made at it.
+double scale = 1.0;
+int px(double units) {
+    return static_cast<int>(std::lround(units * scale));
+}
+
+HFONT body = nullptr, small_font = nullptr, strong = nullptr, figures = nullptr;
 HDC measure = nullptr;
-std::set<HWND> grey; // Secondary text.
-HWND plot = nullptr; // The owner-drawn plot.
-bool plot_decay = false, plot_compared = false;
-int plot_selected = 0;
+IAccPropServices* annotations = nullptr;
+
+// What the window procedure draws: secondary text, the plot and the
+// difference strip, the playing side, the legend's swatches.
+enum class Drawn { plot, difference, playing, swatch };
+struct Drawing {
+    Drawn kind;
+    std::size_t index = 0; // A swatch's legend entry.
+    std::wstring first, second;
+};
+std::set<HWND> grey;
+std::map<HWND, Drawing> drawn;
+const e::Scenario* current = nullptr;
+
+const COLORREF curve_colours[] = {0, RGB(202, 80, 16), RGB(16, 124, 16)};
+COLORREF curve_colour(std::size_t i) {
+    return i == 0 ? GetSysColor(COLOR_HIGHLIGHT) : curve_colours[i];
+}
 
 SIZE extent(HFONT font, const std::wstring& text) {
     SelectObject(measure, font);
@@ -76,22 +124,26 @@ int wrapped_height(HFONT font, const std::wstring& text, int wide_px) {
               DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
     return r.bottom;
 }
+int line_height(HFONT font) {
+    return extent(font, L"Xg").cy;
+}
 
 struct Item {
     HWND hwnd = nullptr;
     int w = 0, h = 0;
     bool right = false; // This and what follows are pushed to the row's end.
+    int at = -1;        // Placed this far from the row's start, when set.
 };
 struct Row {
     std::string name;
     std::string section;
+    int region = 1; // 0 top, 1 middle, 2 playback.
     std::vector<Item> items;
     int spacing = 6;
     int before = 0; // Space above the row.
     int indent = 0; // Inside a box.
     bool plot = false;
     bool width_matters = true;
-    int available = 0;
 };
 
 class Probe {
@@ -105,13 +157,34 @@ class Probe {
         SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
         return h;
     }
-    Item text(const char* words, HFONT font, bool secondary = false) {
-        const std::wstring t = wide(words);
-        HWND h = make(L"STATIC", t, SS_LEFT | SS_NOPREFIX, font);
+    // An accessible name set by dynamic annotation, for a control with no
+    // visible label before it.
+    static void name(HWND h, const std::wstring& spoken) {
+        if (annotations)
+            annotations->SetHwndPropStr(h, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF,
+                                        PROPID_ACC_NAME, spoken.c_str());
+    }
+    Item text(const std::wstring& t, HFONT font, bool secondary = false, DWORD style = SS_LEFT) {
+        HWND h = make(L"STATIC", t, style | SS_NOPREFIX, font);
         if (secondary)
             grey.insert(h);
         const SIZE s = extent(font, t);
         return {h, s.cx, s.cy};
+    }
+    Item text(const char* words, HFONT font, bool secondary = false) {
+        return text(wide(words), font, secondary);
+    }
+    // A label of `w` with its words at the right, as a form's labels.
+    Item label(const char* words, int w) {
+        Item i = text(wide(words), body, true, SS_RIGHT);
+        i.w = w;
+        return i;
+    }
+    // Words cut short with an ellipsis where they do not fit `most`.
+    Item clipped(const std::wstring& t, HFONT font, int most) {
+        Item i = text(t, font, false, SS_LEFT | SS_ENDELLIPSIS);
+        i.w = std::min(i.w, most);
+        return i;
     }
     Item wrapped(const char* words, HFONT font, int wide_px, bool secondary = false) {
         const std::wstring t = wide(words);
@@ -120,69 +193,120 @@ class Probe {
             grey.insert(h);
         return {h, wide_px, wrapped_height(font, t, wide_px)};
     }
-    Item button(const char* words, DWORD style = BS_PUSHBUTTON) {
-        const std::wstring t = wide(words);
+    Item button(const std::wstring& t, DWORD style = BS_PUSHBUTTON) {
         HWND h = make(L"BUTTON", t, WS_TABSTOP | style, body);
-        return {h, std::max(static_cast<int>(extent(body, t).cx) + 24, 75), button_height};
+        return {h, std::max(static_cast<int>(extent(body, t).cx) + px(24), px(75)), px(23)};
     }
-    Item push_like(const char* words, bool on) {
+    Item button(const char* words, DWORD style = BS_PUSHBUTTON) {
+        return button(wide(words), style);
+    }
+    Item push_like(const char* words, bool on, DWORD kind = BS_AUTORADIOBUTTON) {
         const std::wstring t = wide(words);
-        HWND h = make(L"BUTTON", t, WS_TABSTOP | BS_AUTORADIOBUTTON | BS_PUSHLIKE, body);
+        HWND h = make(L"BUTTON", t, WS_TABSTOP | kind | BS_PUSHLIKE, body);
         SendMessageW(h, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
-        return {h, static_cast<int>(extent(body, t).cx) + 20, button_height};
+        return {h, static_cast<int>(extent(body, t).cx) + px(20), px(23)};
     }
-    Item check(const char* words, bool on, DWORD kind = BS_AUTOCHECKBOX) {
-        const std::wstring t = wide(words);
+    Item check(const std::wstring& t, bool on, DWORD kind = BS_AUTOCHECKBOX) {
         HWND h = make(L"BUTTON", t, WS_TABSTOP | kind, body);
         SendMessageW(h, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
-        return {h, static_cast<int>(extent(body, t).cx) + 24, check_height};
+        return {h, static_cast<int>(extent(body, t).cx) + px(24), px(17)};
     }
-    Item combo(const char* words, const wchar_t* spoken) {
-        const std::wstring t = wide(words);
+    Item check(const char* words, bool on, DWORD kind = BS_AUTOCHECKBOX) {
+        return check(wide(words), on, kind);
+    }
+    // A drop-down list holding `items`, showing `shown`: as wide as its
+    // widest item, as a real one, up to `most`.
+    Item combo(const std::wstring& shown, const std::vector<std::wstring>& items,
+               int most = 100000) {
         HWND h = make(L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, body);
-        SendMessageW(h, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(t.c_str()));
-        SendMessageW(h, CB_SETCURSEL, 0, 0);
-        SetWindowTextW(h, spoken); // The name UI Automation reads.
+        int widest = static_cast<int>(extent(body, shown).cx);
+        bool found = false;
+        for (const std::wstring& item : items) {
+            SendMessageW(h, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item.c_str()));
+            widest = std::max(widest, static_cast<int>(extent(body, item).cx));
+            found = found || item == shown;
+        }
+        if (!found)
+            SendMessageW(h, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(shown.c_str()));
+        SendMessageW(h, CB_SELECTSTRING, static_cast<WPARAM>(-1),
+                     reinterpret_cast<LPARAM>(shown.c_str()));
         RECT r;
         GetWindowRect(h, &r);
-        return {h, static_cast<int>(extent(body, t).cx) + 36, r.bottom - r.top};
+        return {h, std::min(widest + px(36), most), r.bottom - r.top};
+    }
+    Item combo(const char* shown, const std::vector<std::wstring>& items, int most = 100000) {
+        return combo(wide(shown), items, most);
     }
     // A typed value and an up-down control beside it.
-    std::vector<Item> number(const char* value, int box_wide, const wchar_t* spoken) {
+    std::vector<Item> number(const char* value, int box_wide, const std::wstring& spoken) {
         HWND edit = make(L"EDIT", wide(value), WS_TABSTOP | ES_RIGHT | ES_AUTOHSCROLL, body,
                          WS_EX_CLIENTEDGE);
-        SetWindowTextW(edit, wide(value).c_str());
         HWND arrows = make(UPDOWN_CLASSW, L"", UDS_ARROWKEYS, body);
-        SetWindowTextW(arrows, spoken);
-        named_.insert(edit);
-        return {{edit, box_wide, box_height}, {arrows, 16, box_height}};
+        name(arrows, spoken);
+        return {{edit, box_wide, px(21)}, {arrows, px(16), px(21)}};
+    }
+    Item edit(const std::wstring& value, int w) {
+        HWND h =
+            make(L"EDIT", value, WS_TABSTOP | ES_RIGHT | ES_AUTOHSCROLL, body, WS_EX_CLIENTEDGE);
+        return {h, w, px(21)};
+    }
+    Item slider(int position, int w, const std::wstring& spoken, bool enabled = true) {
+        HWND h = make(TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_NOTICKS, body);
+        SendMessageW(h, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
+        SendMessageW(h, TBM_SETPOS, TRUE, position);
+        EnableWindow(h, enabled);
+        name(h, spoken);
+        return {h, w, px(24)};
+    }
+    Item bar(double dbfs, const std::wstring& spoken) {
+        HWND h = make(PROGRESS_CLASSW, L"", PBS_SMOOTH, body);
+        SendMessageW(h, PBM_SETPOS, static_cast<WPARAM>(60 + dbfs), 0);
+        name(h, spoken);
+        return {h, px(48), px(10)};
+    }
+    Item owner_drawn(Drawing what, int w, int h, const std::wstring& spoken) {
+        HWND hwnd = make(L"STATIC", spoken, SS_OWNERDRAW, body);
+        drawn[hwnd] = std::move(what);
+        name(hwnd, spoken);
+        return {hwnd, w, h};
+    }
+    Item icon(e::Tone tone) {
+        HWND h = make(L"STATIC", L"", SS_ICON | SS_REALSIZEIMAGE, body);
+        HICON picture = nullptr;
+        const wchar_t* which = tone == e::Tone::error     ? IDI_ERROR
+                               : tone == e::Tone::warning ? IDI_WARNING
+                                                          : IDI_INFORMATION;
+        LoadIconWithScaleDown(nullptr, which, px(16), px(16), &picture);
+        SendMessageW(h, STM_SETICON, reinterpret_cast<WPARAM>(picture), 0);
+        name(h, tone == e::Tone::info ? L"Note" : L"Needs attention");
+        return {h, px(16), px(16)};
     }
 
-    void row(const std::string& section, const std::string& name, std::vector<Item> items,
-             int before, int spacing = 6, int indent = 0) {
+    void row(const std::string& section, int region, const std::string& name,
+             std::vector<Item> items, int before, int spacing = 6, int indent = 0,
+             bool width_matters = true) {
         Row r;
         r.section = section;
+        r.region = region;
         r.name = name;
         r.items = std::move(items);
         r.before = before;
         r.spacing = spacing;
         r.indent = indent;
-        r.available = wide_ - 2 * indent;
+        r.width_matters = width_matters;
         rows_.push_back(std::move(r));
     }
-    void plot_row(const std::string& section, int least) {
+    void plot_row(const Item& plot) {
         Row r;
-        r.section = section;
+        r.section = "plot";
+        r.region = 1;
         r.name = "plot";
         r.plot = true;
-        r.before = static_cast<int>(e::gap);
-        HWND h = make(L"STATIC", L"", SS_OWNERDRAW, body);
-        SetWindowTextW(h, plot_decay ? L"Decay, both inputs" : L"Frequency response, input 1");
-        plot = h;
-        r.items = {{h, wide_, least}};
-        r.available = wide_;
+        r.before = px(e::gap);
+        r.items = {plot};
         r.width_matters = false;
         rows_.push_back(std::move(r));
+        plot_ = plot.hwnd;
     }
     // A group box round the rows added since `first`.
     void box(std::size_t first) {
@@ -192,7 +316,8 @@ class Probe {
         return rows_.size();
     }
 
-    // Lays the rows out from `top`, giving the plot what `height` leaves; returns the least height.
+    // Lays the rows out from `top`, giving the plot what `height` leaves;
+    // returns the least height.
     int lay_out(int top, int height) {
         const auto total = [&](int plot_h) {
             int y = top;
@@ -203,14 +328,17 @@ class Probe {
                     h = std::max(h, rows_[i].plot ? plot_h : it.h);
                 y += h + box_bottom(i);
             }
-            return y + static_cast<int>(e::margin_vertical);
+            return y + px(e::margin_vertical);
         };
-        const int least_plot = rows_.empty() ? 0 : plot_least();
+        const int least_plot = plot_ ? plot_least() : 0;
         const int least = total(least_plot);
         const int plot_h = least_plot + std::max(0, height - least);
         int y = top;
-        section_heights_.clear();
+        sections_.clear();
         widths_.clear();
+        region_[0] = top;
+        region_[1] = 0;
+        region_[2] = px(e::margin_vertical);
         for (std::size_t i = 0; i < rows_.size(); ++i) {
             Row& r = rows_[i];
             const int start = y;
@@ -218,14 +346,16 @@ class Probe {
             int h = 0;
             for (const Item& it : r.items)
                 h = std::max(h, r.plot ? plot_h : it.h);
+            const int available = wide_ - 2 * r.indent;
             int natural = 0;
             for (const Item& it : r.items)
                 natural += it.w + (natural ? r.spacing : 0);
-            r.available = wide_ - 2 * r.indent;
+            for (const Item& it : r.items)
+                if (it.at >= 0)
+                    natural = std::max(natural, it.at + it.w);
             if (r.width_matters)
-                widths_.push_back({r.name, natural, r.available});
+                widths_.push_back({r.name, natural, available});
             // Left to right, the items after a `right` one at the row's end.
-            int x = left_ + r.indent;
             int tail = 0;
             bool pushing = false;
             for (const Item& it : r.items) {
@@ -235,18 +365,25 @@ class Probe {
                     tail += it.w + r.spacing;
             }
             pushing = false;
+            int x = left_ + r.indent;
             for (const Item& it : r.items) {
                 if (it.right && !pushing) {
                     pushing = true;
-                    x = std::max(x, left_ + r.indent + r.available - tail + r.spacing);
+                    x = std::max(x, left_ + r.indent + available - tail + r.spacing);
                 }
+                if (it.at >= 0)
+                    x = left_ + r.indent + it.at;
                 const int ih = r.plot ? plot_h : it.h;
                 SetWindowPos(it.hwnd, nullptr, x, y + (h - ih) / 2, it.w, ih,
                              SWP_NOZORDER | SWP_NOACTIVATE);
                 x += it.w + r.spacing;
             }
             y += h + box_bottom(i);
-            section_heights_[r.section] += y - start;
+            const int used = y - start - (r.plot ? plot_h - least_plot : 0);
+            if (sections_.empty() || sections_.back().first != r.section)
+                sections_.push_back({r.section, 0});
+            sections_.back().second += y - start;
+            region_[r.region] += used;
         }
         for (const auto& [first, end] : boxes_) {
             RECT a, b;
@@ -255,19 +392,20 @@ class Probe {
             POINT p{a.left, a.top}, q{b.left, b.bottom};
             ScreenToClient(parent_, &p);
             ScreenToClient(parent_, &q);
-            HWND frame = make(L"BUTTON", L"", BS_GROUPBOX, body);
-            SetWindowPos(frame, HWND_BOTTOM, left_, p.y - 12, wide_, q.y - p.y + 18,
-                         SWP_NOACTIVATE);
+            if (!frames_.count(first))
+                frames_[first] = make(L"BUTTON", L"", BS_GROUPBOX, body);
+            SetWindowPos(frames_[first], HWND_BOTTOM, left_, p.y - px(12), wide_,
+                         q.y - p.y + px(18), SWP_NOACTIVATE);
         }
         return least;
     }
     int plot_least() const {
-        return static_cast<int>(e::plot_least + e::axis_bottom);
+        return px(e::plot_least + e::axis_bottom);
     }
     int plot_height() const {
         RECT r;
-        GetWindowRect(plot, &r);
-        return r.bottom - r.top - static_cast<int>(e::axis_bottom);
+        GetWindowRect(plot_, &r);
+        return r.bottom - r.top - px(e::axis_bottom);
     }
 
     struct Width {
@@ -275,86 +413,127 @@ class Probe {
         int natural, available;
     };
     std::vector<Width> widths_;
-    std::vector<std::pair<std::string, int>> sections_in_order() const {
-        std::vector<std::pair<std::string, int>> out;
-        for (const Row& r : rows_)
-            if (out.empty() || out.back().first != r.section)
-                out.push_back({r.section, section_heights_.at(r.section)});
-        return out;
-    }
-    std::set<HWND> named_;
+    std::vector<std::pair<std::string, int>> sections_;
+    int region_[3] = {0, 0, 0};
 
   private:
     int box_top(std::size_t i) const {
         for (const auto& [first, end] : boxes_)
             if (i == first)
-                return 12;
+                return px(12);
         return 0;
     }
     int box_bottom(std::size_t i) const {
         for (const auto& [first, end] : boxes_)
             if (i + 1 == end)
-                return 8;
+                return px(8);
         return 0;
     }
     HWND parent_;
     int left_, wide_;
+    HWND plot_ = nullptr;
     std::vector<Row> rows_;
     std::vector<std::pair<std::size_t, std::size_t>> boxes_;
-    std::map<std::string, int> section_heights_;
+    std::map<std::size_t, HWND> frames_;
 };
 
-double lowpass(double f, double corner) {
-    return 1.0 / (1.0 + std::pow(f / corner, 4.0));
+std::size_t legend_index(const e::Scenario& s) {
+    for (std::size_t i = 0; i < e::legend_speakers.size(); ++i)
+        if (e::legend_speakers[i] == s.selected)
+            return i;
+    return 0;
+}
+std::string first_word(const char* words) {
+    const std::string all(words);
+    return all.substr(0, all.find(' '));
 }
 
-void draw_plot(const DRAWITEMSTRUCT& d) {
+void draw_plot(const DRAWITEMSTRUCT& d, bool difference) {
+    const e::Scenario& s = *current;
     const HDC dc = d.hDC;
     RECT all = d.rcItem;
-    FillRect(dc, &all, GetSysColorBrush(COLOR_BTNFACE));
-    RECT area{all.left + static_cast<int>(e::axis_left), all.top, all.right - 1,
-              all.bottom - static_cast<int>(e::axis_bottom)};
-    FillRect(dc, &area, GetSysColorBrush(COLOR_WINDOW));
+    FillRect(dc, &all, GetSysColorBrush(COLOR_WINDOW));
+    RECT area{all.left + px(e::axis_left), all.top + 1, all.right - 1,
+              all.bottom - (difference ? px(2) : px(e::axis_bottom))};
     const int w = area.right - area.left, h = area.bottom - area.top;
     HPEN grid = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_3DLIGHT));
     HGDIOBJ old = SelectObject(dc, grid);
     SetBkMode(dc, TRANSPARENT);
-    SelectObject(dc, small_font);
+    SelectObject(dc, figures);
     SetTextColor(dc, GetSysColor(COLOR_GRAYTEXT));
     const auto label = [&](int x, int y, const std::wstring& t, UINT align) {
-        RECT r{x - 40, y, x + 40, y + 14};
+        RECT r{x - px(40), y, x + px(40), y + px(14)};
         if (align == DT_RIGHT)
-            r = {x - 80, y - 7, x, y + 7};
+            r = {x - px(80), y - px(7), x, y + px(7)};
         DrawTextW(dc, t.c_str(), -1, &r, align | DT_SINGLELINE | DT_NOPREFIX);
     };
-    if (plot_decay) {
-        for (int s = 0; s <= 4; ++s) {
-            const int x = area.left + w * s / 4;
+    const auto signed_db = [](int db) {
+        return db > 0   ? L"+" + std::to_wstring(db)
+               : db < 0 ? L"−" + std::to_wstring(-db)
+                        : std::wstring(L"0");
+    };
+    const auto x_of_hz = [&](double f) {
+        return area.left + static_cast<int>(w * std::log10(f / 20) / 3);
+    };
+    const auto curve = [&](COLORREF colour, int width, int style, auto level_of) {
+        HPEN pen = CreatePen(style, width, colour);
+        SelectObject(dc, pen);
+        for (int i = 0; i <= 160; ++i) {
+            const double f = 20 * std::pow(10.0, 3.0 * i / 160);
+            const POINT p = level_of(f, area.left + w * i / 160);
+            if (i == 0)
+                MoveToEx(dc, p.x, p.y, nullptr);
+            else
+                LineTo(dc, p.x, p.y);
+        }
+        SelectObject(dc, grid);
+        DeleteObject(pen);
+    };
+    if (s.plot == e::Plot::empty) {
+        SelectObject(dc, body);
+        RECT r = area;
+        DrawTextW(dc, wide(s.empty_text).c_str(), -1, &r,
+                  DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    } else if (difference) {
+        for (int db = 6; db >= -6; db -= 6) {
+            const int y = area.top + static_cast<int>(h * (6.0 - db) / 12);
+            MoveToEx(dc, area.left, y, nullptr);
+            LineTo(dc, area.right, y);
+            label(area.left - px(3), y, signed_db(db), DT_RIGHT);
+        }
+        const std::wstring pair =
+            wide(first_word(s.playing.name)) + L" − " + wide(first_word(s.other.name));
+        TextOutW(dc, area.left + px(4), area.top + 1, pair.c_str(), static_cast<int>(pair.size()));
+        const std::size_t chosen = legend_index(s);
+        curve(GetSysColor(COLOR_WINDOWTEXT), px(1.5), PS_SOLID, [&](double f, int x) {
+            const double v = std::clamp(e::difference_db(s.change, chosen, f), -6.0, 6.0);
+            return POINT{x, area.top + static_cast<int>(h * (6.0 - v) / 12)};
+        });
+    } else if (s.plot == e::Plot::decay) {
+        for (int t = 0; t <= 4; ++t) {
+            const int x = area.left + w * t / 4;
             MoveToEx(dc, x, area.top, nullptr);
             LineTo(dc, x, area.bottom);
-            label(x, area.bottom + 1, std::to_wstring(s) + L" s", DT_CENTER);
+            label(x, area.bottom + 1, std::to_wstring(t) + L" s", DT_CENTER);
         }
         for (int db = 0; db >= -60; db -= 10) {
             const int y = area.top + h * -db / 60;
             MoveToEx(dc, area.left, y, nullptr);
             LineTo(dc, area.right, y);
-            label(area.left - 3, y, std::to_wstring(db), DT_RIGHT);
+            label(area.left - px(3), y, signed_db(db), DT_RIGHT);
         }
-        const double times[] = {3.1, 2.9, 2.6, 2.2, 1.9, 1.5, 1.1};
-        for (int band = 0; band < 7; ++band) {
-            HPEN pen = CreatePen(PS_SOLID, 2, RGB(20 + band * 25, 70 + band * 20, 160 + band * 12));
-            SelectObject(dc, pen);
-            MoveToEx(dc, area.left, area.top, nullptr);
-            LineTo(dc, area.left + static_cast<int>(w * times[band] / 4), area.bottom);
-            SelectObject(dc, grid);
-            DeleteObject(pen);
-        }
+        HPEN pen = CreatePen(PS_SOLID, px(1.5), GetSysColor(COLOR_HIGHLIGHT));
+        SelectObject(dc, pen);
+        MoveToEx(dc, area.left, area.top, nullptr);
+        LineTo(dc, area.left + static_cast<int>(w * e::broadband_decay / 4), area.bottom);
+        SelectObject(dc, grid);
+        DeleteObject(pen);
     } else {
         const double lines[] = {20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000};
         const wchar_t* names[] = {L"20", L"50", L"100", L"200", L"500",
                                   L"1k", L"2k", L"5k",  L"10k", L"20k Hz"};
         for (int i = 0; i < 10; ++i) {
-            const int x = area.left + static_cast<int>(w * std::log10(lines[i] / 20) / 3);
+            const int x = x_of_hz(lines[i]);
             MoveToEx(dc, x, area.top, nullptr);
             LineTo(dc, x, area.bottom);
             label(x, area.bottom + 1, names[i], i == 9 ? DT_RIGHT : DT_CENTER);
@@ -363,47 +542,100 @@ void draw_plot(const DRAWITEMSTRUCT& d) {
             const int y = area.top + static_cast<int>(h * (6.0 - db) / 36);
             MoveToEx(dc, area.left, y, nullptr);
             LineTo(dc, area.right, y);
-            label(area.left - 3, y, (db > 0 ? L"+" : L"") + std::to_wstring(db), DT_RIGHT);
+            label(area.left - px(3), y, signed_db(db), DT_RIGHT);
         }
-        const COLORREF colours[] = {GetSysColor(COLOR_HIGHLIGHT), RGB(202, 80, 16),
-                                    RGB(16, 124, 16)};
-        for (int pass = 0; pass < (plot_compared ? 2 : 1); ++pass)
-            for (int sp = 0; sp < 3; ++sp) {
-                HPEN pen = CreatePen(pass ? PS_DASH : PS_SOLID,
-                                     pass ? 1 : (sp == plot_selected ? 2 : 1), colours[sp]);
-                SelectObject(dc, pen);
-                for (int i = 0; i <= 160; ++i) {
-                    const double f = 20 * std::pow(10.0, 3.0 * i / 160);
-                    double level = sp == 0 ? 20 * std::log10(lowpass(f, 300))
-                                   : sp == 1
-                                       ? 20 * std::log10(lowpass(300, f) * lowpass(f, 3000)) - 1
-                                       : 20 * std::log10(lowpass(3000, f)) - 2;
-                    level = std::max(-30.0, level - 3.0 - (pass ? 0.0 : 0.8));
-                    const int x = area.left + w * i / 160;
-                    const int y = area.top + static_cast<int>(h * (6.0 - level) / 36);
-                    if (i == 0)
-                        MoveToEx(dc, x, y, nullptr);
-                    else
-                        LineTo(dc, x, y);
-                }
-                SelectObject(dc, grid);
-                DeleteObject(pen);
-            }
+        // The level axis's title, in the corner above its figures.
+        TextOutW(dc, all.left, area.top, L"dB", 2);
+        const std::size_t chosen = legend_index(s);
+        const bool compared = s.question != nullptr;
+        for (int pass = 0; pass < (compared ? 2 : 1); ++pass)
+            for (std::size_t sp = 0; sp < s.legend; ++sp)
+                curve(curve_colour(sp), pass ? 1 : (sp == chosen ? px(2) : 1),
+                      pass ? PS_DASH : PS_SOLID, [&](double f, int x) {
+                          double level = e::base_db(sp, f);
+                          if (pass == 0 && compared)
+                              level += e::difference_db(s.change, sp, f);
+                          level = std::max(-30.0, level);
+                          return POINT{x, area.top + static_cast<int>(h * (6.0 - level) / 36)};
+                      });
+        if (s.cursor) {
+            HPEN pen = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_WINDOWTEXT));
+            SelectObject(dc, pen);
+            MoveToEx(dc, x_of_hz(s.change.hz), area.top, nullptr);
+            LineTo(dc, x_of_hz(s.change.hz), area.bottom);
+            SelectObject(dc, grid);
+            DeleteObject(pen);
+        }
+        if (compared) {
+            // The pair's key in the top corner, with the slots' full names.
+            const std::wstring key =
+                L"—— " + wide(s.playing.name) + L"    ╌╌ " + wide(s.other.name);
+            SelectObject(dc, small_font);
+            SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
+            const SIZE size = extent(small_font, key);
+            TextOutW(dc, area.right - size.cx - px(6), area.top + px(3), key.c_str(),
+                     static_cast<int>(key.size()));
+        }
     }
     SelectObject(dc, old);
     DeleteObject(grid);
     FrameRect(dc, &area, GetSysColorBrush(COLOR_3DSHADOW));
 }
 
+// The playing side: a status in the window's text colour inside a
+// highlight-coloured outline.
+void draw_playing(const DRAWITEMSTRUCT& d, const Drawing& what) {
+    const HDC dc = d.hDC;
+    RECT r = d.rcItem;
+    FillRect(dc, &r, GetSysColorBrush(COLOR_WINDOW));
+    HPEN pen = CreatePen(PS_INSIDEFRAME, px(2), GetSysColor(COLOR_HIGHLIGHT));
+    HGDIOBJ old_pen = SelectObject(dc, pen);
+    HGDIOBJ old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+    RoundRect(dc, r.left, r.top, r.right, r.bottom, px(8), px(8));
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
+    SelectObject(dc, strong);
+    RECT line{r.left + px(10), r.top + px(5), r.right - px(8), r.top + px(5) + line_height(strong)};
+    DrawTextW(dc, what.first.c_str(), -1, &line, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    SelectObject(dc, small_font);
+    SetTextColor(dc, GetSysColor(COLOR_GRAYTEXT));
+    line.top = line.bottom + px(1);
+    line.bottom = line.top + line_height(small_font);
+    DrawTextW(dc, what.second.c_str(), -1, &line, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    SelectObject(dc, old_brush);
+    SelectObject(dc, old_pen);
+    DeleteObject(pen);
+}
+
 LRESULT CALLBACK window_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     switch (m) {
     case WM_DRAWITEM: {
         const auto* d = reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
-        if (d->hwndItem == plot) {
-            draw_plot(*d);
-            return TRUE;
+        const auto found = drawn.find(d->hwndItem);
+        if (found == drawn.end())
+            break;
+        switch (found->second.kind) {
+        case Drawn::plot:
+            draw_plot(*d, false);
+            break;
+        case Drawn::difference:
+            draw_plot(*d, true);
+            break;
+        case Drawn::playing:
+            draw_playing(*d, found->second);
+            break;
+        case Drawn::swatch: {
+            RECT r = d->rcItem;
+            FillRect(d->hDC, &r, GetSysColorBrush(COLOR_WINDOW));
+            RECT line{r.left, (r.top + r.bottom) / 2 - px(1), r.right,
+                      (r.top + r.bottom) / 2 + px(1)};
+            HBRUSH brush = CreateSolidBrush(curve_colour(found->second.index));
+            FillRect(d->hDC, &line, brush);
+            DeleteObject(brush);
+            break;
         }
-        break;
+        }
+        return TRUE;
     }
     case WM_CTLCOLORSTATIC: {
         const HDC dc = reinterpret_cast<HDC>(wp);
@@ -434,15 +666,7 @@ void keep_picture(HWND window, const fs::path& file) {
     void* pixels = nullptr;
     const HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
     const HGDIOBJ old = SelectObject(dc, bitmap);
-    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-    if (ntdll && GetProcAddress(ntdll, "wine_get_version")) {
-        // Wine's PrintWindow draws no child windows.
-        const HDC window_dc = GetDC(window);
-        BitBlt(dc, 0, 0, w, h, window_dc, 0, 0, SRCCOPY);
-        ReleaseDC(window, window_dc);
-    } else {
-        PrintWindow(window, dc, PW_CLIENTONLY | 2 /* PW_RENDERFULLCONTENT */);
-    }
+    PrintWindow(window, dc, PW_CLIENTONLY | 2 /* PW_RENDERFULLCONTENT */);
     GdiFlush();
     BITMAPFILEHEADER header{};
     header.bfType = 0x4D42;
@@ -459,9 +683,6 @@ void keep_picture(HWND window, const fs::path& file) {
     ReleaseDC(nullptr, screen);
 }
 
-struct Rgb {
-    double r, g, b;
-};
 double luminance(COLORREF c) {
     const auto lin = [](double v) {
         v /= 255;
@@ -474,322 +695,422 @@ double contrast(COLORREF a, COLORREF b) {
     return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
 }
 
-// Builds one mock-up's window; returns its report rows.
-// `squeeze` 1: the finding compact; 2: the exceptions collapsed too, as on
-// macOS. `fits` says whether the window fits its height and width.
-std::string probe(const e::Scenario& s, const fs::path& folder, int squeeze, bool& fits) {
+// Every control's name and role as Microsoft Active Accessibility reads
+// them, which screen readers use (UI Automation reads Win32 controls
+// through the same proxy). A drop-down, typed value, slider, up-down or bar
+// whose name is empty or only its value does not say what it sets.
+struct Spoken {
+    std::string role, name;
+    bool nameless;
+};
+std::vector<Spoken> read_names(HWND window) {
+    std::vector<Spoken> out;
+    std::vector<HWND> children;
+    EnumChildWindows(
+        window,
+        [](HWND child, LPARAM list) -> BOOL {
+            reinterpret_cast<std::vector<HWND>*>(list)->push_back(child);
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&children));
+    for (HWND child : children) {
+        wchar_t cls[64]{};
+        GetClassNameW(child, cls, 64);
+        const std::wstring kind(cls);
+        const LONG style = GetWindowLongW(child, GWL_STYLE);
+        if ((kind == L"Static" && (style & SS_TYPEMASK) != SS_OWNERDRAW) ||
+            (kind == L"Button" && (style & BS_TYPEMASK) == BS_GROUPBOX) || kind == L"ComboLBox" ||
+            (kind == L"Edit" && GetParent(child) != window))
+            continue;
+        IAccessible* object = nullptr;
+        if (FAILED(AccessibleObjectFromWindow(child, static_cast<DWORD>(OBJID_CLIENT),
+                                              accessible_iid, reinterpret_cast<void**>(&object))) ||
+            !object)
+            continue;
+        VARIANT self;
+        VariantInit(&self);
+        self.vt = VT_I4;
+        self.lVal = CHILDID_SELF;
+        BSTR name = nullptr;
+        std::wstring spoken;
+        if (SUCCEEDED(object->get_accName(self, &name)) && name) {
+            spoken = name;
+            SysFreeString(name);
+        }
+        VARIANT role;
+        VariantInit(&role);
+        std::wstring role_name = kind;
+        if (SUCCEEDED(object->get_accRole(self, &role)) && role.vt == VT_I4) {
+            wchar_t words[64]{};
+            GetRoleTextW(static_cast<DWORD>(role.lVal), words, 64);
+            role_name = words;
+        }
+        object->Release();
+        wchar_t value[256]{};
+        GetWindowTextW(child, value, 256);
+        const bool valued = kind == L"Edit" || kind == L"ComboBox";
+        const bool nameless = spoken.empty() || (valued && spoken == value);
+        out.push_back({narrow(role_name), narrow(spoken), nameless});
+    }
+    return out;
+}
+
+std::vector<std::wstring> list(std::initializer_list<const char*> words) {
+    std::vector<std::wstring> out;
+    for (const char* w : words)
+        out.push_back(wide(w));
+    return out;
+}
+
+struct Result {
+    int needs = 0;   // In 1/96 inch.
+    int region[3]{}; // Top, middle, playback, in 1/96 inch.
+    int curves = 0;
+    std::string too_wide;
+    std::string detail;
+    std::vector<Spoken> names;
+};
+
+// One mock-up at the current scale: builds its window, lays it out at its
+// target (or taller when it needs more), and measures it.
+Result probe(const e::Scenario& s, const fs::path* picture) {
     grey.clear();
-    plot_decay = s.decay;
-    plot_compared = s.question != nullptr;
-    plot_selected = s.selected == 4 ? 2 : 0;
-    const int column = s.table ? static_cast<int>(e::left_column_960) : s.width;
-    const int left = static_cast<int>(e::margin), wide_px = column - 2 * left;
-    RECT frame{0, 0, s.width, s.height};
+    drawn.clear();
+    current = &s;
+    const int column = px(s.table ? e::left_column_960 : s.width);
+    const int left = px(e::margin), wide_px = column - 2 * left;
+    RECT frame{0, 0, px(s.width), px(s.height)};
     const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_CLIPCHILDREN;
     AdjustWindowRectEx(&frame, style, FALSE, 0);
     HWND window = CreateWindowExW(0, L"OptionEProbe", wide(s.id).c_str(), style, 0, 0,
                                   frame.right - frame.left, frame.bottom - frame.top, nullptr,
                                   nullptr, GetModuleHandleW(nullptr), nullptr);
     Probe p(window, left, wide_px);
-    const int gap = static_cast<int>(e::gap);
+    const int gap = px(e::gap);
+    const int form_label = px(72); // "Gain mode:", the widest form label.
+    const auto& speakers = s.speaker_list;
+    const bool bank = s.question != nullptr;
+
+    // A problem: its icon, headline and fix on one line, the detail under
+    // it, in a box. Never collapsed.
+    const auto problem = [&](const std::string& section, int region, const e::Problem& pr,
+                             int before) {
+        const std::size_t first = p.mark();
+        Item fix;
+        const bool beside = pr.fix && !pr.second;
+        if (beside) {
+            fix = p.button(pr.fix);
+            fix.right = true;
+        }
+        const int text_w = wide_px - px(20) - px(24) - (beside ? fix.w + px(8) : 0);
+        std::vector<Item> line{p.icon(pr.tone), p.wrapped(pr.headline, strong, text_w)};
+        if (beside)
+            line.push_back(fix);
+        p.row(section, region, "problem's headline", line, before, px(8), px(10));
+        Item detail = p.wrapped(pr.detail, body, text_w);
+        detail.at = px(24);
+        p.row(section, region, "problem's detail", {detail}, px(2), px(8), px(10), false);
+        if (pr.second) {
+            Item a = p.button(pr.fix), b = p.button(wide(pr.second) + L" ▾");
+            a.at = px(24);
+            b.at = px(24) + a.w + px(8);
+            p.row(section, region, "problem's buttons", {a, b}, px(6), px(8), px(10));
+        }
+        if (pr.details) {
+            Item more = p.check(std::wstring(L"Show ") + wide(pr.details), false);
+            more.at = px(24);
+            p.row(section, region, "problem's details", {more}, px(4), px(8), px(10));
+        }
+        p.box(first);
+    };
 
     // 1. Choose Filter, the name and the status.
-    Item choose = p.button("Choose Filter", BS_SPLITBUTTON);
-    Item name = p.text(s.filter_name, strong);
-    Item status = p.text(s.status, body);
-    status.right = true;
-    p.row("Choose Filter, name, status", "Choose Filter, name, status", {choose, name, status}, 0,
-          8);
-    if (s.refusal) {
-        const std::size_t first = p.mark();
-        p.row("refused file", "refused file", {p.wrapped(s.refusal, body, wide_px - 20)}, gap, 6,
-              10);
-        p.box(first);
-    }
-    // 2. The comparison, or one filter's sentence.
-    if (s.question) {
-        Item match = p.check("Match loudness", true);
-        match.right = true;
-        p.row("comparison", "comparison heading",
-              {p.text(s.question, strong), match, p.button("Start Blind Test")}, gap, 10);
-        const int half = (wide_px - 8) / 2;
-        const auto side = [&](const e::Side& who, bool playing, bool menu) {
-            const std::wstring words = wide(who.name) + L"\n" + wide(who.detail);
-            HWND h = p.make(L"BUTTON", words,
-                            WS_TABSTOP | BS_MULTILINE | BS_LEFT |
-                                (menu ? BS_SPLITBUTTON : BS_AUTORADIOBUTTON | BS_PUSHLIKE),
-                            body);
-            if (playing)
-                SendMessageW(h, BM_SETCHECK, BST_CHECKED, 0);
-            const int lines = 2 * extent(body, L"Xg").cy;
-            return Item{h, half, std::max(button_height, lines + 10)};
-        };
-        p.row("comparison", "the pair",
-              {side(s.playing, true, false), side(s.other, false, s.other_menu)}, 6, 8);
-        if (s.keep_buttons)
-            p.row("comparison", "Keep Now, Keep Before",
-                  {p.button("Keep Now"), p.button("Keep Before")}, 6, 8);
-    } else {
-        p.row("description", "description", {p.wrapped(s.description, body, wide_px)}, gap);
-    }
-    // 3. The quiet line, or the exceptions.
-    if (s.quiet)
-        p.row("quiet line", "quiet line", {p.wrapped(s.quiet, small_font, wide_px, true)}, gap);
-    if (s.exception && squeeze >= 2) {
-        p.row("exception, collapsed", "exception, collapsed",
-              {p.check("Show 1 more that needs attention: C could clip", false)}, gap);
-    } else if (s.exception) {
-        const std::size_t first = p.mark();
-        Item fix = p.button(s.exception_fix);
-        p.row("exception", "exception",
-              {p.wrapped(s.exception, body, wide_px - 20 - fix.w - 8), fix}, gap + 4, 8, 10);
-        p.box(first);
-    }
-    // 4. The plot.
     {
+        Item choose = p.button("Choose Filter", BS_SPLITBUTTON);
+        Item status = p.text(s.status, body);
+        status.right = true;
+        const int name_most = wide_px - choose.w - status.w - px(16);
+        Item name = p.clipped(wide(s.filter_name), strong, name_most);
+        p.row("Choose Filter, name, status", 0, "Choose Filter, name, status",
+              {choose, name, status}, 0, px(8));
+    }
+    for (const e::Problem& pr : s.problems)
+        problem("problem", 0, pr, gap + px(4));
+    // 2. The comparison, or one filter's sentence.
+    if (bank) {
+        Item match = p.check("Match levels", true);
+        match.right = true;
+        p.row("comparison", 0, "comparison heading",
+              {p.text(s.question, strong), match, p.button("Start Blind Test")}, gap + px(4),
+              px(10));
+        const int half = (wide_px - px(8)) / 2;
+        const int side_h = line_height(strong) + line_height(small_font) + px(12);
+        Item playing = p.owner_drawn(
+            {Drawn::playing, 0, L"✓ Playing " + wide(s.playing.name), wide(s.playing.detail)}, half,
+            side_h, L"Playing " + wide(s.playing.name) + L", " + wide(s.playing.detail));
+        Item change = s.change_menu ? p.button(L"Change… ▾") : Item{};
+        const int play_w = half - (s.change_menu ? change.w + px(8) : 0);
+        HWND play = p.make(L"BUTTON", L"Play " + wide(s.other.name) + L"\n" + wide(s.other.detail),
+                           WS_TABSTOP | BS_MULTILINE | BS_LEFT | BS_PUSHBUTTON, body);
+        std::vector<Item> pair{playing, Item{play, play_w, side_h}};
+        if (s.change_menu)
+            pair.push_back(change);
+        p.row("comparison", 0, "the pair", pair, px(6), px(8));
+        if (s.keep) {
+            Item keep_now = p.button("Keep Now"), keep_before = p.button("Keep Before");
+            keep_before.at = half + px(8);
+            p.row("comparison", 0, "Keep Now, Keep Before", {keep_now, keep_before}, px(6), px(8));
+            p.row("comparison", 0, "Auto-Reload's line",
+                  {p.wrapped(s.keep_note, small_font, wide_px, true)}, px(4));
+        }
+        if (s.candidate)
+            problem("comparison", 0, *s.candidate, px(10));
+    } else if (s.description) {
+        p.row("description", 0, "description", {p.wrapped(s.description, body, wide_px)},
+              gap + px(4));
+    }
+    // 3. The quiet line.
+    if (s.quiet)
+        p.row("quiet line", 0, "quiet line", {p.wrapped(s.quiet, small_font, wide_px, true)}, gap);
+    // 4. The plot.
+    if (s.plot != e::Plot::empty) {
         std::vector<Item> views;
-        for (const char* v : {"Impulse", "Frequency", "Phase", "Decay", "Routing"})
-            views.push_back(p.push_like(v, std::string(v) == s.view));
-        Item input = p.text("Input", body, true);
+        bool first = true;
+        for (const char* v : {"Impulse", "Frequency", "Phase", "Decay", "Routing"}) {
+            Item b =
+                p.push_like(v, (std::string(v) == "Decay") == (s.plot == e::Plot::decay) &&
+                                   (std::string(v) == "Decay" || std::string(v) == "Frequency"));
+            if (first)
+                SetWindowLongW(b.hwnd, GWL_STYLE, GetWindowLongW(b.hwnd, GWL_STYLE) | WS_GROUP);
+            first = false;
+            views.push_back(b);
+        }
+        Item input = p.text("Input:", body, true);
         input.right = true;
         views.push_back(input);
-        views.push_back(p.combo(s.input, L"Input"));
-        p.row("plot", "views and input", views, gap + (s.exception ? 4 : 0), 0);
+        views.push_back(p.combo(s.input, list({"1 (Left)", "2 (Right)", "Both"})));
+        p.row("plot", 1, "views and input", views, gap, 0);
     }
     if (s.legend > 0) {
         std::vector<Item> legend;
-        const std::size_t shown[] = {0, 2, 4};
+        const std::size_t chosen = legend_index(s);
+        const int each = (wide_px - px(12) * 2) / static_cast<int>(s.legend);
         for (std::size_t i = 0; i < s.legend; ++i) {
-            const e::Speaker& sp = e::speakers[shown[i]];
-            const std::string words = std::string(sp.name) + " " + sp.output;
-            legend.push_back(
-                p.check(words.c_str(), static_cast<int>(i) == plot_selected, BS_AUTORADIOBUTTON));
+            const e::Speaker& sp = speakers[e::legend_speakers[i]];
+            legend.push_back(p.owner_drawn({Drawn::swatch, i, {}, {}}, px(16), px(10), L""));
+            Item radio = p.check(sp.name, i == chosen, BS_AUTORADIOBUTTON);
+            if (i == 0)
+                SetWindowLongW(radio.hwnd, GWL_STYLE,
+                               GetWindowLongW(radio.hwnd, GWL_STYLE) | WS_GROUP);
+            radio.w = std::min(radio.w, each - px(20));
+            legend.push_back(radio);
         }
-        if (s.question) {
-            const std::string pair = std::string(s.playing.name).substr(0, 1) + " solid, " +
-                                     std::string(s.other.name).substr(0, 1) + " dashed";
-            Item key = p.text(pair.c_str(), small_font, true);
-            key.right = true;
-            legend.push_back(key);
-        }
-        p.row("plot", "legend (selects the speaker)", legend, 6, 10);
+        // Each entry is held to its share, so the row cannot overflow; a
+        // long name is cut short (Windows' buttons cut without an ellipsis).
+        p.row("plot", 1, "legend (selects the speaker)", legend, px(6), px(4));
     }
-    p.plot_row("plot", p.plot_least());
-    if (s.show_cursor) {
+    {
+        const std::wstring spoken = s.plot == e::Plot::decay   ? L"Decay, both inputs"
+                                    : s.plot == e::Plot::empty ? L"Plot, empty"
+                                                               : L"Frequency response, input 1, "
+                                                                 L"dB relative to the input";
+        p.plot_row(p.owner_drawn({Drawn::plot, 0, {}, {}}, wide_px, p.plot_least(), spoken));
+    }
+    if (bank && s.plot == e::Plot::frequency)
+        p.row("plot", 1, "difference strip",
+              {p.owner_drawn({Drawn::difference, 0, {}, {}}, wide_px, px(e::difference_height),
+                             L"Difference between the pair, dB")},
+              px(4), 0, 0, false);
+    if (s.cursor) {
         Item copy = p.button("Copy Data");
         copy.right = true;
-        p.row("plot", "cursor readout",
-              {p.wrapped(s.cursor_line, body, wide_px - copy.w - 10), copy}, 6, 10);
+        p.row("plot", 1, "cursor readout",
+              {p.wrapped(s.cursor_line, body, wide_px - copy.w - px(10)), copy}, px(6), px(10));
     }
-    if (!s.decay) {
-        Item only = p.check("Filter only", false);
-        only.right = true;
-        std::vector<Item> caption{p.text(s.caption, small_font, true), only};
-        if (s.show_cursor) {
-            caption.push_back(p.check("Show cursor", true));
-            caption.push_back(p.check("Show smoothing and difference", false));
-        } else {
-            caption.push_back(p.check("Show plot options", false));
+    if (s.plot == e::Plot::frequency) {
+        std::vector<Item> caption{
+            p.text("Plot shows:", small_font, true),
+            p.combo("Effective response", list({"Effective response", "Filter only"}))};
+        Item options = p.check("Show plot options", false);
+        options.right = true;
+        if (s.cursor) {
+            Item cursor = p.check("Show cursor", true);
+            cursor.right = true;
+            caption.push_back(cursor);
         }
-        p.row("plot", "caption", caption, 4, 10);
+        caption.push_back(options);
+        p.row("plot", 1, "caption", caption, px(4), px(8));
+    } else if (s.plot == e::Plot::decay) {
+        Item times = p.check("Show decay times by band", false);
+        times.right = true;
+        p.row("plot", 1, "caption", {p.check("Show bands", false), times}, px(4), px(8));
     }
     // The finding.
-    {
+    if (s.finding.headline) {
         const e::Finding& f = s.finding;
-        int before = gap;
-        if (f.scope) {
-            p.row("finding", "finding's scope", {p.text(f.scope, strong)}, before);
-            before = 2;
-        }
-        const auto line = [&](const char* key, const char* words) {
-            p.row("finding", key,
-                  {Item{p.text(key, small_font, true).hwnd, 72, extent(small_font, L"Xg").cy},
-                   p.wrapped(words, body, wide_px - 78)},
-                  before, 6);
-            before = 2;
-        };
-        line("Measured", f.measured);
-        if (squeeze >= 1) {
-            p.row("finding", "more findings",
-                  {p.check(f.more ? "Show Might mean, Try and more" : "Show Might mean and Try",
-                           false)},
-                  2);
-        } else {
-            line("Might mean", f.might_mean);
-            line("Try", f.try_this);
-        }
-        if (f.more && squeeze == 0) {
-            const std::string more = std::string("Show ") + f.more;
-            p.row("finding", "more findings", {p.check(more.c_str(), false)}, 2);
+        p.row("finding", 1, "finding's headline", {p.wrapped(f.headline, strong, wide_px)}, gap);
+        p.row("finding", 1, "Try", {p.wrapped(f.try_this, body, wide_px)}, px(2));
+        p.row("finding", 1, "more", {p.check(L"Show " + wide(f.more), s.finding_open)}, px(2));
+        if (s.finding_open) {
+            p.row("finding", 1, "Might mean", {p.wrapped(f.might_mean, body, wide_px, true)},
+                  px(2));
+            p.row("finding", 1, "the rest", {p.wrapped(f.rest, body, wide_px, true)}, px(2));
         }
     }
-    // 5. The selected speaker.
+    // Adjust's controls, in a box: in the window under the speaker's row,
+    // or under the table at 960.
+    const auto adjust = [&](Probe& q, const e::Speaker& sp, int inner_w, bool heading, int region) {
+        const std::size_t first = q.mark();
+        const std::wstring who = wide(sp.name) + L" · " + wide(sp.output);
+        if (heading)
+            q.row("selected speaker", region, "Adjust's heading",
+                  {q.clipped(who, strong, inner_w - px(20))}, px(8), px(6), px(10));
+        std::vector<Item> one{q.text("Trim:", body, true)};
+        for (const Item& i : q.number(sp.trim, px(44), who + L", trim, dB"))
+            one.push_back(i);
+        one.push_back(q.text("dB", body));
+        one.push_back(q.text("Delay:", body, true));
+        for (const Item& i : q.number(sp.delay_samples, px(44), who + L", delay"))
+            one.push_back(i);
+        Item unit = q.combo("samples", list({"samples", "ms"}));
+        Probe::name(unit.hwnd, who + L", delay unit");
+        one.push_back(unit);
+        one.push_back(q.text(L"= " + wide(sp.delay_ms) + L" ms", body, true));
+        q.row("selected speaker", region, "Adjust, first line", one, heading ? px(6) : px(8), px(6),
+              px(10));
+        Item reset = q.button(L"Reset Alignment…");
+        reset.right = true;
+        q.row("selected speaker", region, "Adjust, second line",
+              {q.text("Polarity:", body, true), q.combo(sp.polarity, list({"Normal", "Inverted"})),
+               reset},
+              px(6), px(6), px(10));
+        const int below = static_cast<int>(sp.peak_below);
+        std::string note = "Peak so far " + std::to_string(below) + " dB below clipping (−" +
+                           std::to_string(below) + ".0 dBFS).";
+        if (bank)
+            note += " Speaker settings apply to every filter in the bank.";
+        q.row("selected speaker", region, "Adjust's note",
+              {q.wrapped(note.c_str(), small_font, inner_w - px(20), true)}, px(6), px(6), px(10),
+              false);
+        q.box(first);
+    };
+    // 5. The selected speaker, in one row.
     if (s.strip) {
-        const e::Speaker& sp = e::speakers[s.selected];
-        const std::string who = std::string(sp.name) + " · " + sp.output;
-        const std::size_t first = p.mark();
-        HWND bar = p.make(PROGRESS_CLASSW, L"", PBS_SMOOTH, body);
-        SendMessageW(bar, PBM_SETPOS, static_cast<WPARAM>(60 + sp.now_dbfs), 0);
-        SetWindowTextW(bar, L"Level now");
-        char now[16], peak[64];
-        std::snprintf(now, sizeof now, "%.1f", sp.now_dbfs);
-        std::snprintf(peak, sizeof peak, "Peak so far %.0f dB below clipping", sp.peak_below);
-        // Three lines, as on macOS: the speaker, Mute, Solo and its level
-        // now; its peak so far; then Trim, Delay and Polarity.
-        Item now_label = p.text("Now", body, true);
-        now_label.right = true;
-        p.row("selected speaker strip", "speaker strip, first line",
-              {p.text("Speaker", body, true), p.combo(who.c_str(), L"Speaker"),
-               p.check("Mute", false), p.check("Solo", false), now_label, Item{bar, 40, 10},
-               p.text(now, body)},
-              gap + 4, 6, 10);
-        p.row("selected speaker strip", "peak so far", {p.text(peak, small_font, true)}, 4, 6, 10);
-        std::vector<Item> second{p.text("Trim", body, true)};
-        for (const Item& i : p.number(sp.trim, 44, L"Trim, decibels"))
-            second.push_back(i);
-        second.push_back(p.text("dB", body));
-        second.push_back(p.text("Delay", body, true));
-        for (const Item& i : p.number(sp.delay_ms, 44, L"Delay, milliseconds"))
-            second.push_back(i);
-        second.push_back(p.text("ms =", body));
-        for (const Item& i : p.number(sp.delay_samples, 36, L"Delay, samples"))
-            second.push_back(i);
-        second.push_back(p.text("samples", body));
-        second.push_back(p.combo(sp.polarity, L"Polarity"));
-        p.row("selected speaker strip", "speaker strip, third line", second, 4, 6, 10);
-        p.box(first);
+        const e::Speaker& sp = speakers[s.selected];
+        const std::wstring who = wide(sp.name) + L" · " + wide(sp.output);
+        std::vector<std::wstring> all;
+        for (const e::Speaker& other : speakers)
+            all.push_back(wide(other.name) + L" · " + wide(other.output));
+        Item speaker = p.combo(who, all, px(220));
+        Probe::name(speaker.hwnd, L"Speaker");
+        wchar_t level[32];
+        std::swprintf(level, 32, L"−%.1f dBFS", -sp.now_dbfs);
+        Item mute = p.check("Mute", false);
+        mute.right = true;
+        Item toggle =
+            p.push_like(sp.adjusted() ? "Adjusted ▾" : "Adjust ▾", s.adjust_open, BS_AUTOCHECKBOX);
+        Probe::name(toggle.hwnd, sp.adjusted() ? L"Adjust " + wide(sp.name) + L", adjusted"
+                                               : L"Adjust " + wide(sp.name));
+        p.row("selected speaker", 1, "selected speaker",
+              {speaker, p.bar(sp.now_dbfs, who + L", level now"), p.text(level, body), mute,
+               p.check("Solo", false), toggle},
+              gap, px(8));
+        if (s.adjust_open)
+            adjust(p, sp, wide_px, false, 1);
     }
-    // 6. Playback, always at the bottom.
+    // 6. Playback, with today's controls, always at the bottom.
     {
-        int before = gap + 6;
-        if (s.reverb_playback) {
-            std::vector<Item> first{p.text("Gain", body, true)};
-            for (const Item& i : p.number("0.0", 44, L"Gain, decibels"))
-                first.push_back(i);
-            first.push_back(p.text("dB", body));
-            first.push_back(p.text("Gain mode", body, true));
-            first.push_back(p.combo("Estimated", L"Gain mode"));
-            p.row("playback and disclosures", "playback, first line", first, before);
-            HWND mix = p.make(TRACKBAR_CLASSW, L"Mix", WS_TABSTOP | TBS_NOTICKS, body);
-            p.row("playback and disclosures", "playback, second line",
-                  {p.text("Mix", body, true), Item{mix, 160, 26}, p.text("30% reverb", body),
-                   p.text("Latency", body, true), p.combo("None", L"Latency"),
-                   p.check("Bypass", false)},
-                  6);
-            std::vector<Item> more;
-            if (s.all_speakers)
-                more.push_back(p.check("Show all speakers", false));
-            more.push_back(p.check("Show technical details", false));
-            p.row("playback and disclosures", "disclosures", more, 8, 16);
-        } else {
-            // Two lines, as on macOS: the level settings, then Latency and
-            // Bypass with the disclosures.
-            std::vector<Item> first{p.text("Gain", body, true)};
-            for (const Item& i : p.number("−3.0", 44, L"Gain, decibels"))
-                first.push_back(i);
-            for (Item i : {p.text("dB", body), p.text("Gain mode", body, true),
-                           p.combo("Manual", L"Gain mode"), p.text("Mix", body, true),
-                           p.combo("100%", L"Mix")})
-                first.push_back(i);
-            p.row("playback and disclosures", "playback, first line", first, before);
-            std::vector<Item> second{p.text("Latency", body, true), p.combo("10.7 ms", L"Latency"),
-                                     p.check("Bypass", false)};
-            bool pushed = false;
-            if (s.all_speakers) {
-                Item all = p.check("Show all speakers", false);
-                all.right = pushed = true;
-                second.push_back(all);
-            }
-            Item details = p.check("Show technical details", false);
-            details.right = !pushed;
-            second.push_back(details);
-            p.row("playback and disclosures", "playback, second line", second, 6, 8);
+        const int slider_w = std::clamp(wide_px - px(380), px(110), px(280));
+        const int unit_w = px(40);
+        Item mode_label = p.label("Gain mode:", form_label);
+        p.row("playback", 2, "Gain and Gain mode",
+              {p.label("Gain:", px(36)), p.slider(60, slider_w, L"Gain"),
+               p.edit(wide(s.gain), px(56)), Item{p.text("dB", body, true).hwnd, unit_w, px(15)},
+               mode_label,
+               p.combo(s.gain_mode, list({"Manual", "Auto (Estimated)", "Clip-safe (Static)"}))},
+              gap + px(6), px(6));
+        wchar_t mix[8];
+        std::swprintf(mix, 8, L"%d", s.mix);
+        p.row(
+            "playback", 2, "Mix and Latency",
+            {p.label("Mix:", px(36)), p.slider(s.mix, slider_w, L"Mix", !s.mix_fixed),
+             p.edit(mix, px(56)), Item{p.text("% wet", body, true).hwnd, unit_w, px(15)},
+             p.label("Latency:", form_label),
+             p.combo(s.latency, list({"0 frames", "64 frames", "128 frames", "256 frames",
+                                      "512 frames", "1024 frames", "2048 frames", "4096 frames"}))},
+            px(6), px(6));
+        // Mix's ends, as today's window labels them.
+        Item dry = p.text("Dry", figures, true), wet = p.text("Wet", figures, true);
+        dry.at = px(42);
+        wet.at = px(42) + slider_w - wet.w;
+        p.row("playback", 2, "Mix's ends", {dry, wet}, 0, 0, 0, false);
+        if (s.mix_note)
+            p.row("playback", 2, "Mix's note", {p.wrapped(s.mix_note, small_font, wide_px, true)},
+                  px(4));
+        std::vector<Item> last{p.check("Bypass", false)};
+        bool pushed = false;
+        if (s.all_speakers) {
+            Item all = p.check("Show all speakers", false);
+            all.right = pushed = true;
+            last.push_back(all);
         }
+        Item details = p.check("Show technical details", false);
+        details.right = !pushed;
+        last.push_back(details);
+        p.row("playback", 2, "Bypass and the disclosures", last, px(8), px(16));
     }
 
-    // The least height, then the window at its target, or taller when it needs more.
-    const int top = static_cast<int>(e::margin_vertical);
-    int least = p.lay_out(top, s.height);
-    // The speaker table at 960, beside the column.
+    const int top = px(e::margin_vertical);
+    int least = p.lay_out(top, px(s.height));
+    // The speaker table at 960, beside the column: a row of three lines for
+    // each speaker, the selected one boxed, then its adjustments.
     int right_least = 0;
     if (s.table) {
-        const int x = column + 16, w = s.width - column - 32;
+        const int x = column + px(16), w = px(s.width) - column - px(32);
         Probe r(window, x, w);
-        Item heading = r.text("Speakers", strong);
         Item reset = r.button("Reset Peaks");
         reset.right = true;
-        r.row("speaker table", "speaker table heading", {heading, reset, r.button("Reset…")}, 0, 8);
-        r.row("speaker table", "hint",
-              {r.wrapped("Select a row to adjust it; its curve is highlighted.", small_font, w,
-                         true)},
-              6);
-        HWND list =
-            r.make(WC_LISTVIEWW, L"", WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
-                   body, WS_EX_CLIENTEDGE);
-        SetWindowTextW(list, L"Speakers");
-        ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_CHECKBOXES);
-        const std::pair<const wchar_t*, int> columns[] = {{L"Speaker", 130},
-                                                          {L"Now (dBFS)", 70},
-                                                          {L"Peak so far", 80},
-                                                          {L"Mute", 44},
-                                                          {L"Solo", 44}};
-        int c = 0;
-        for (const auto& [title, width] : columns) {
-            LVCOLUMNW col{};
-            col.mask = LVCF_TEXT | LVCF_WIDTH;
-            col.pszText = const_cast<wchar_t*>(title);
-            col.cx = width;
-            ListView_InsertColumn(list, c++, &col);
+        r.row("speaker table", 3, "speaker table heading",
+              {r.text("Speakers", strong), reset, r.button(L"Reset Alignment…")}, 0, px(8));
+        for (std::size_t i = 0; i < speakers.size(); ++i) {
+            const e::Speaker& sp = speakers[i];
+            const std::wstring who = wide(sp.name) + L" · " + wide(sp.output);
+            const std::size_t first = r.mark();
+            const int inner = i == s.selected ? px(10) : 0;
+            Item mute = r.check("Mute", false);
+            mute.right = true;
+            Item solo = r.check("Solo", false);
+            Probe::name(mute.hwnd, who + L", mute");
+            Probe::name(solo.hwnd, who + L", solo");
+            r.row("speaker table", 3, "speaker's name, Mute and Solo",
+                  {r.clipped(who, strong, w - 2 * inner - mute.w - solo.w - px(20)), mute, solo},
+                  i == 0 ? px(10) : px(i == s.selected || i == s.selected + 1 ? 14 : 8), px(8),
+                  inner);
+            wchar_t level[96];
+            std::swprintf(level, 96, L"−%.1f dBFS · peak so far %.0f dB below clipping",
+                          -sp.now_dbfs, sp.peak_below);
+            r.row("speaker table", 3, "speaker's level",
+                  {r.bar(sp.now_dbfs, who + L", level now"), r.text(level, small_font)}, px(3),
+                  px(6), inner);
+            const std::string adjusted = sp.adjusted()
+                                             ? std::string("Trim ") + sp.trim + " dB · delay " +
+                                                   sp.delay_samples + " samples · " + sp.polarity
+                                             : std::string("No adjustments");
+            r.row("speaker table", 3, "speaker's adjustments",
+                  {r.text(adjusted.c_str(), small_font, true)}, px(2), px(6), inner, false);
+            if (i == s.selected)
+                r.box(first);
         }
-        for (std::size_t i = 0; i < e::speakers.size(); ++i) {
-            const e::Speaker& sp = e::speakers[i];
-            std::wstring who = wide(sp.name) + L"  " + wide(sp.output);
-            LVITEMW item{};
-            item.mask = LVIF_TEXT;
-            item.iItem = static_cast<int>(i);
-            item.pszText = who.data();
-            ListView_InsertItem(list, &item);
-            wchar_t now[16], peak[16];
-            std::swprintf(now, 16, L"%.1f", sp.now_dbfs);
-            std::swprintf(peak, 16, L"%.0f dB", sp.peak_below);
-            ListView_SetItemText(list, static_cast<int>(i), 1, now);
-            ListView_SetItemText(list, static_cast<int>(i), 2, peak);
-        }
-        SetWindowPos(list, nullptr, 0, 0, w, 400, SWP_NOZORDER | SWP_NOMOVE);
-        RECT item_rect{}, header_rect{};
-        ListView_GetItemRect(list, 0, &item_rect, LVIR_BOUNDS);
-        GetWindowRect(ListView_GetHeader(list), &header_rect);
-        const int list_h =
-            (header_rect.bottom - header_rect.top) +
-            static_cast<int>(e::speakers.size()) * (item_rect.bottom - item_rect.top) + 6;
-        r.row("speaker table", "table", {Item{list, w, list_h}}, 8);
-        const std::size_t first = r.mark();
-        r.row("speaker table", "Adjust Left treble", {r.text("Adjust Left treble", strong)}, 8, 6,
-              10);
-        std::vector<Item> edit{r.text("Trim", body, true)};
-        for (const Item& i : r.number("−2.0", 44, L"Trim, decibels"))
-            edit.push_back(i);
-        edit.push_back(r.text("dB", body));
-        edit.push_back(r.text("Delay", body, true));
-        for (const Item& i : r.number("0.45", 44, L"Delay, milliseconds"))
-            edit.push_back(i);
-        edit.push_back(r.text("ms =", body));
-        for (const Item& i : r.number("22", 36, L"Delay, samples"))
-            edit.push_back(i);
-        r.row("speaker table", "speaker editor, first line", edit, 6, 6, 10);
-        r.row("speaker table", "speaker editor, second line",
-              {r.combo("Inverted", L"Polarity"), r.check("Mute", false), r.check("Solo", false)}, 6,
-              8, 10);
-        r.box(first);
-        right_least = r.lay_out(top, s.height);
+        adjust(r, speakers[s.selected], w, true, 3);
+        right_least = r.lay_out(top, px(s.height));
         for (const auto& wdt : r.widths_)
             p.widths_.push_back(wdt);
     }
     least = std::max(least, right_least);
-    const int height = std::max(s.height, least);
-    if (height != s.height) {
+    const int height = std::max(px(s.height), least);
+    if (height != px(s.height)) {
         p.lay_out(top, height);
-        RECT grow{0, 0, s.width, height};
+        RECT grow{0, 0, px(s.width), height};
         AdjustWindowRectEx(&grow, style, FALSE, 0);
         SetWindowPos(window, nullptr, 0, 0, grow.right - grow.left, grow.bottom - grow.top,
                      SWP_NOZORDER | SWP_NOMOVE);
@@ -801,62 +1122,48 @@ std::string probe(const e::Scenario& s, const fs::path& folder, int squeeze, boo
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    keep_picture(window, folder / (std::string(s.id) + "-windows.bmp"));
+    if (picture)
+        keep_picture(window, *picture);
 
-    std::ostringstream detail, summary;
-    std::string too_wide;
-    detail << "\n## " << s.id << " (" << s.width << " x " << s.height << "): " << s.what
-           << "\n\n| Section | Height |\n| --- | --- |\n";
-    for (const auto& [section, h] : p.sections_in_order())
-        detail << "| " << section << " | " << h << " |\n";
+    Result out;
+    const auto units = [](int pixels) { return static_cast<int>(std::lround(pixels / scale)); };
+    out.needs = units(least);
+    for (int i = 0; i < 3; ++i)
+        out.region[i] = units(p.region_[i]);
+    out.curves = units(p.plot_height());
+    std::ostringstream detail;
+    detail << "\n| Section | Height |\n| --- | --- |\n";
+    for (const auto& [section, h] : p.sections_)
+        detail << "| " << section << " | " << units(h) << " |\n";
     detail << "\n| Row | Natural width | Width it has |\n| --- | --- | --- |\n";
     for (const auto& wdt : p.widths_) {
-        detail << "| " << wdt.name << " | " << wdt.natural << " | " << wdt.available << " |\n";
+        detail << "| " << wdt.name << " | " << units(wdt.natural) << " | " << units(wdt.available)
+               << " |\n";
         if (wdt.natural > wdt.available)
-            too_wide += (too_wide.empty() ? "" : ", ") + wdt.name + " (" +
-                        std::to_string(wdt.natural) + ")";
+            out.too_wide += (out.too_wide.empty() ? "" : ", ") + wdt.name + " (" +
+                            std::to_string(units(wdt.natural)) + ")";
     }
-    // Every control has a name UI Automation can read: its text, or the
-    // name set above for a box, list, bar or up-down control.
-    int named = 0;
-    std::vector<std::string> unnamed;
-    std::pair<int*, std::vector<std::string>*> counts(&named, &unnamed);
-    EnumChildWindows(
-        window,
-        [](HWND child, LPARAM out) -> BOOL {
-            auto* pair = reinterpret_cast<std::pair<int*, std::vector<std::string>*>*>(out);
-            wchar_t cls[64]{};
-            GetClassNameW(child, cls, 64);
-            const std::wstring kind(cls);
-            if (kind == L"Static" || kind == L"STATIC")
-                return TRUE;
-            LONG style = GetWindowLongW(child, GWL_STYLE);
-            if (kind == L"Button" && (style & BS_TYPEMASK) == BS_GROUPBOX)
-                return TRUE;
-            if (GetWindowTextLengthW(child) > 0)
-                ++*pair->first;
-            else {
-                char name[64]{};
-                WideCharToMultiByte(CP_UTF8, 0, cls, -1, name, 64, nullptr, nullptr);
-                pair->second->push_back(name);
-            }
-            return TRUE;
-        },
-        reinterpret_cast<LPARAM>(&counts));
-    detail << "\nAccessibility: " << named << " controls named";
-    if (unnamed.empty())
-        detail << ", none without a name.\n";
-    for (const std::string& u : unnamed)
-        detail << "; no name: " << u;
-    if (!unnamed.empty())
-        detail << "\n";
-    const char* shorter[] = {"no", "finding compact", "finding compact, exceptions collapsed"};
-    summary << "| " << s.id << " | " << s.width << " x " << s.height << " | " << least << " | "
-            << p.plot_height() << (least > s.height ? " (does not fit)" : "") << " | "
-            << shorter[squeeze] << " | " << (too_wide.empty() ? "none" : too_wide) << " |\n";
-    fits = least <= s.height && too_wide.empty();
+    out.detail = detail.str();
+    out.names = read_names(window);
     DestroyWindow(window);
-    return summary.str() + '\x1f' + detail.str();
+    return out;
+}
+
+void make_fonts(const LOGFONTW& base) {
+    for (HFONT f : {body, small_font, strong, figures})
+        if (f)
+            DeleteObject(f);
+    LOGFONTW font = base;
+    font.lfHeight = static_cast<LONG>(std::lround(base.lfHeight * scale));
+    body = CreateFontIndirectW(&font);
+    font.lfHeight = static_cast<LONG>(std::lround(base.lfHeight * scale * 11.0 / 12));
+    small_font = CreateFontIndirectW(&font);
+    font.lfHeight = static_cast<LONG>(std::lround(base.lfHeight * scale * 10.0 / 12));
+    figures = CreateFontIndirectW(&font);
+    font = base;
+    font.lfHeight = static_cast<LONG>(std::lround(base.lfHeight * scale));
+    font.lfWeight = FW_SEMIBOLD;
+    strong = CreateFontIndirectW(&font);
 }
 
 } // namespace
@@ -867,6 +1174,9 @@ int main(int argc, char** argv) {
                                                        ICC_UPDOWN_CLASS | ICC_PROGRESS_CLASS |
                                                        ICC_BAR_CLASSES};
     InitCommonControlsEx(&controls);
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    CoCreateInstance(prop_services_clsid, nullptr, CLSCTX_INPROC_SERVER, prop_services_iid,
+                     reinterpret_cast<void**>(&annotations));
     const fs::path folder = argc > 1 ? fs::path(argv[1]) : fs::path("option-e");
     fs::create_directories(folder);
     WNDCLASSEXW c{};
@@ -877,7 +1187,8 @@ int main(int argc, char** argv) {
     c.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
     c.lpszClassName = L"OptionEProbe";
     RegisterClassExW(&c);
-    // The system's message font at 96 DPI, as the Windows window makes it.
+    // The system's message font at 96 DPI, as the Windows window makes it,
+    // scaled for each display scaling below.
     NONCLIENTMETRICSW metrics{};
     metrics.cbSize = sizeof metrics;
     LOGFONTW base{};
@@ -887,64 +1198,112 @@ int main(int argc, char** argv) {
         base.lfHeight = -12;
         wcscpy_s(base.lfFaceName, LF_FACESIZE, L"Segoe UI");
     }
-    body = CreateFontIndirectW(&base);
-    LOGFONTW font = base;
-    font.lfHeight = static_cast<LONG>(std::lround(base.lfHeight * 11.0 / 12));
-    small_font = CreateFontIndirectW(&font);
-    font = base;
-    font.lfWeight = FW_SEMIBOLD;
-    strong = CreateFontIndirectW(&font);
     measure = CreateCompatibleDC(nullptr);
-    char face[LF_FACESIZE * 3]{};
-    WideCharToMultiByte(CP_UTF8, 0, base.lfFaceName, -1, face, sizeof face, nullptr, nullptr);
 
-    std::ostringstream report, details;
+    std::ostringstream report, details, spoken;
     report << "# Option E with Windows' standard controls (PLUG-101, step 0)\n\n"
-           << "Message font " << face << ", " << -base.lfHeight << " px at 96 DPI (system DPI "
-           << GetDpiForSystem() << "); margins " << e::margin << " at the sides and "
-           << e::margin_vertical << " above and below, gaps " << e::gap
-           << "; the plot's curves at least " << e::plot_least << ".\n\n"
-           << "| Mock-up | Size | Needs (plot at least) | Plot's curves at the size | Made "
-              "shorter | Rows too wide |\n| --- | --- | --- | --- | --- | --- |\n";
+           << "Message font " << narrow(base.lfFaceName) << ", " << -base.lfHeight
+           << " px at 96 DPI (system DPI " << GetDpiForSystem() << "); margins " << e::margin
+           << " at the sides and " << e::margin_vertical << " above and below, gaps " << e::gap
+           << "; the plot's curves at least " << e::plot_least << ". Sizes in 1/96 inch. "
+           << "Display scaling is simulated: the fonts and the window's own sizes are made at "
+              "each scale on this machine's 96 DPI screen, so the system's check-box and "
+              "radio glyphs stay at their 96 DPI size.\n\n"
+           << "| Mock-up | Size | Needs at 100% | 125% | 150% | 200% | Top | Middle | Playback | "
+              "Plot's curves at the size | Rows too wide |\n| --- | --- | --- | --- | --- | --- "
+              "| --- | --- | --- | --- | --- |\n";
+    spoken << "\n# Accessible names on Windows (PLUG-101, step 0)\n\nAs Microsoft Active "
+              "Accessibility reads each control at 100%: its role and name. ! marks a control "
+              "whose name is empty or only its value.\n";
     int failures = 0;
-    for (const e::Scenario& s : e::scenarios) {
-        // As designed; then, while it does not fit, shorter (as on macOS).
-        bool fits = false;
-        std::string both;
-        for (int squeeze = 0; squeeze <= 2 && !fits; ++squeeze)
-            both = probe(s, folder, squeeze, fits);
-        if (!fits)
-            ++failures;
-        const auto split = both.find('\x1f');
-        report << both.substr(0, split);
-        details << both.substr(split + 1);
+    const double scales[] = {1.0, 1.25, 1.5, 2.0};
+    std::map<std::string, std::vector<Result>> results;
+    for (const double sc : scales) {
+        scale = sc;
+        make_fonts(base);
+        for (const e::Scenario& s : e::scenarios) {
+            const std::string at =
+                sc == 1.0 ? "" : "-" + std::to_string(static_cast<int>(sc * 100));
+            const bool keep =
+                sc == 1.0 || (sc == 1.5 && (std::string(s.id) == "E-560-room-correction" ||
+                                            std::string(s.id) == "E-560-exceptions" ||
+                                            std::string(s.id) == "E-960-all-speakers"));
+            const fs::path picture = folder / (std::string(s.id) + at + "-windows.bmp");
+            results[s.id].push_back(probe(s, keep ? &picture : nullptr));
+        }
     }
-    report << "\n## Contrast (WCAG: text 4.5:1, small text and curves 3:1 at least)\n\n"
-           << "| Colour | On | Ratio |\n| --- | --- | --- |\n";
+    for (const e::Scenario& s : e::scenarios) {
+        const std::vector<Result>& r = results[s.id];
+        const Result& first = r.front();
+        std::string too_wide;
+        bool fits = true;
+        for (std::size_t i = 0; i < r.size(); ++i) {
+            fits = fits && r[i].needs <= s.height && r[i].too_wide.empty();
+            if (!r[i].too_wide.empty() && too_wide.find(r[i].too_wide) == std::string::npos)
+                too_wide += (too_wide.empty() ? "" : "; ") +
+                            std::to_string(static_cast<int>(scales[i] * 100)) +
+                            "%: " + r[i].too_wide;
+        }
+        if (s.expect_fit && !fits)
+            ++failures;
+        report << "| " << s.id << (s.expect_fit ? "" : " (made to overflow)") << " | " << s.width
+               << " x " << s.height << " |";
+        for (const Result& each : r)
+            report << " " << each.needs << (each.needs > s.height ? " (does not fit)" : "") << " |";
+        report << " " << first.region[0] << " | " << first.region[1] << " | " << first.region[2]
+               << " | " << first.curves << " | " << (too_wide.empty() ? "none" : too_wide)
+               << " |\n";
+        details << "\n## " << s.id << " (" << s.width << " x " << s.height << "): " << s.what
+                << ", at 100%\n"
+                << first.detail;
+        int nameless = 0;
+        spoken << "\n## " << s.id << "\n\n| Role | Name |\n| --- | --- |\n";
+        for (const Spoken& n : first.names) {
+            spoken << "| " << n.role << " | " << (n.nameless ? "! " : "") << n.name << " |\n";
+            nameless += n.nameless;
+        }
+        details << "\nAccessibility: " << first.names.size() << " controls, " << nameless
+                << " with no name of their own.\n";
+    }
+    report << "\n## Contrast\n\nWCAG 2.2 AA: text 4.5:1 (large text 3:1); curves, outlines and "
+              "other graphics that carry meaning 3:1. Windows' contrast themes are checked on a "
+              "host, not here.\n\n| Colour | On | Needs | Ratio |\n| --- | --- | --- | --- |\n";
     const struct {
         const char* name;
         COLORREF fore, back;
         const char* on;
+        double needs;
     } pairs[] = {
-        {"Window text", GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_WINDOW), "window"},
+        {"Window text", GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_WINDOW), "window", 4.5},
         {"Grey text (COLOR_GRAYTEXT)", GetSysColor(COLOR_GRAYTEXT), GetSysColor(COLOR_WINDOW),
-         "window"},
-        {"Selected text", GetSysColor(COLOR_HIGHLIGHTTEXT), GetSysColor(COLOR_HIGHLIGHT),
-         "highlight"},
-        {"Curve 1 (highlight)", GetSysColor(COLOR_HIGHLIGHT), GetSysColor(COLOR_WINDOW), "plot"},
-        {"Curve 2 (orange)", RGB(202, 80, 16), GetSysColor(COLOR_WINDOW), "plot"},
-        {"Curve 3 (green)", RGB(16, 124, 16), GetSysColor(COLOR_WINDOW), "plot"},
+         "window", 4.5},
+        {"Playing side's outline (highlight)", GetSysColor(COLOR_HIGHLIGHT),
+         GetSysColor(COLOR_WINDOW), "window", 3},
+        {"Curve 1 (highlight)", GetSysColor(COLOR_HIGHLIGHT), GetSysColor(COLOR_WINDOW), "plot", 3},
+        {"Curve 2 (orange)", RGB(202, 80, 16), GetSysColor(COLOR_WINDOW), "plot", 3},
+        {"Curve 3 (green)", RGB(16, 124, 16), GetSysColor(COLOR_WINDOW), "plot", 3},
+        {"Grid (COLOR_3DLIGHT), decoration only", GetSysColor(COLOR_3DLIGHT),
+         GetSysColor(COLOR_WINDOW), "plot", 0},
     };
     for (const auto& pr : pairs) {
-        char ratio[32];
-        std::snprintf(ratio, sizeof ratio, "%.1f:1", contrast(pr.fore, pr.back));
-        report << "| " << pr.name << " | " << pr.on << " | " << ratio << " |\n";
+        char ratio[48];
+        const double r = contrast(pr.fore, pr.back);
+        std::snprintf(ratio, sizeof ratio, "%.1f:1%s", r,
+                      pr.needs > 0 && r + 0.05 < pr.needs ? " (below)" : "");
+        char needs[16];
+        std::snprintf(needs, sizeof needs, pr.needs > 0 ? "%.1f:1" : "none", pr.needs);
+        report << "| " << pr.name << " | " << pr.on << " | " << needs << " | " << ratio << " |\n";
     }
     report << details.str();
     std::ofstream(folder / "sizes-windows.md") << report.str();
+    std::ofstream(folder / "accessibility-windows.md") << spoken.str();
     std::fputs(report.str().c_str(), stdout);
-    std::printf("\n%d of %zu mock-ups need more room than their target; pictures and "
-                "sizes-windows.md in %s\n",
-                failures, e::scenarios.size(), folder.string().c_str());
-    return 0;
+    std::fputs(spoken.str().c_str(), stdout);
+    std::printf("\n%d mock-ups meant to fit do not, at one scale or more; pictures, "
+                "sizes-windows.md and accessibility-windows.md in %s\n",
+                failures, folder.string().c_str());
+    if (annotations)
+        annotations->Release();
+    CoUninitialize();
+    return failures ? 1 : 0;
 }

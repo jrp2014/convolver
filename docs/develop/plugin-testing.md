@@ -273,25 +273,36 @@ Step 0 of the [filter banks plan](../project/plans/2026-12-12-filter-banks-outpu
 (PLUG-101) checks jrp's Option E window with each system's own controls
 before the window is built. `tests/design/` holds two probes, one for
 AppKit (`option_e_probe.mm`) and one for Win32 (`option_e_probe_win.cpp`),
-which lay out the mock-ups' content (`option_e_content.hpp`) at the target
-sizes and report:
+which lay out the mock-ups' content (`option_e_content.hpp`: today's
+controls, the comparison, the exceptional states, the longest speaker
+names and a window with every disclosure open) at the target sizes and
+report:
 
 - the height each window needs with the plot's curves at their least
-  (110 points), against the target, and the plot's height at the target;
+  (110 points), against the target, split between the regions that stay
+  in view (the top and playback) and the middle that would scroll, and the
+  plot's height at the target;
 - each row's natural width against the width it has, naming any row that
   would be cut off or squeezed;
-- the controls without an accessible name;
-- the contrast of the text and curve colours: on macOS in Light and Dark
-  (AppKit gives the Increase Contrast appearances only while that setting
-  is on); on Windows in the system's colours, since the Windows window has
-  no dark theme.
+- every control's role and accessible name, as VoiceOver (AppKit's
+  accessibility) or Microsoft Active Accessibility reads it, marking any
+  whose name is empty or only its value, and on macOS which controls Tab
+  reaches;
+- the contrast of the text and graphics colours against what WCAG 2.2
+  needs (4.5:1 for text, 3:1 for curves and outlines): on macOS in Light
+  and Dark (AppKit gives the Increase Contrast appearances only while that
+  setting is on); on Windows in the system's colours, since the Windows
+  window has no dark theme.
 
-Each also draws every mock-up: PNG files in Light and Dark on macOS, a
-`.bmp` on Windows. They are design tools, not tests of the plug-in, and
-not CTest entries: the regression workflow's macOS and Windows jobs run
-them after the build, print the report and keep the pictures as the
-`option-e-macos` and `option-e-windows` artifacts. On a Mac, from a
-checkout:
+The Windows probe lays each mock-up out at 100%, 125%, 150% and 200%
+display scaling, reporting sizes in 1/96 inch. Each probe draws every
+mock-up (PNG files in Light and Dark on macOS, a `.bmp` on Windows), writes
+`sizes.md` and `accessibility.md` (`-windows` on Windows) and exits with 1
+when a mock-up meant to fit does not. They are design tools, not tests of
+the plug-in, and not CTest entries: the regression workflow's macOS and
+Windows jobs run them after the build, print the report and keep the
+pictures as the `option-e-macos` and `option-e-windows` artifacts. On a
+Mac, from a checkout:
 
 ```sh
 clang++ -std=c++20 -fobjc-arc -framework AppKit tests/design/option_e_probe.mm -o /tmp/option_e_probe

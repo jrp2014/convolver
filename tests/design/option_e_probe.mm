@@ -1,18 +1,23 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // PLUG-101, step 0 of the filter banks plan
-// (docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes):
+// (docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-window):
 // lays out jrp's Option E window with AppKit's own controls at their system
 // sizes, for each mock-up in option_e_content.hpp, and reports
 //
 // - the height each window needs with the plot at its least (110 points of
-//   curves), against the target size, and the plot's height at the target;
-// - each row's natural width against the width it has, so a row that would
-//   be cut off or squeezed is named;
-// - every control's accessible role and name, and any control without one;
-// - the contrast of the window's text and curve colours in Light and Dark.
+//   curves), against its target, and how that height splits between the
+//   regions that stay in view (the top and playback) and the middle that
+//   would scroll;
+// - each row's natural width against the width the window gives it, so a
+//   row that would be cut off or squeezed is named;
+// - every control's accessible role and name as the accessibility API
+//   reads it, any control without a name of its own, and what Tab reaches;
+// - the contrast of the window's text, outlines and curves in Light and
+//   Dark against WCAG 2.2's minimums.
 //
-// It draws each window in Light and Dark to PNG files. A design tool, not a
-// test of the plug-in: nothing here is Convolver's window. Build and run
+// It draws each window in Light and Dark to PNG files, and exits with 1
+// when a mock-up meant to fit does not. A design tool, not a test of the
+// plug-in: nothing here is Convolver's window. Build and run
 // (docs/develop/plugin-testing.md#option-e-sizing-probe):
 //
 //   clang++ -std=c++20 -fobjc-arc -framework AppKit tests/design/option_e_probe.mm \
@@ -29,6 +34,15 @@ namespace e = option_e;
 
 namespace {
 
+// UTF-8 as an NSString. stringWithFormat's %s reads the system's C
+// encoding, not UTF-8, so every string here goes through %@.
+NSString* ns(const char* text) {
+    return text ? [NSString stringWithUTF8String:text] : @"";
+}
+NSString* ns(const std::string& text) {
+    return ns(text.c_str());
+}
+
 // The window's own helpers, repeated here so that the probe stands alone:
 // the fonts, labels and stacks of the usual macOS panel.
 NSFont* body_font() {
@@ -36,6 +50,12 @@ NSFont* body_font() {
 }
 NSFont* small_font() {
     return [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
+}
+NSFont* semibold(CGFloat size) {
+    return [NSFont systemFontOfSize:size weight:NSFontWeightSemibold];
+}
+NSFont* tabular(NSFont* font) {
+    return [NSFont monospacedDigitSystemFontOfSize:font.pointSize weight:NSFontWeightRegular];
 }
 // `colour` at `alpha`, resolved in each appearance it is drawn in.
 NSColor* with_alpha(NSColor* colour, CGFloat alpha) {
@@ -54,7 +74,7 @@ NSColor* secondary_text() {
     return with_alpha([NSColor labelColor], 0.7);
 }
 // `colour` mixed with black by `fraction` in Light, as itself in Dark: a
-// curve colour dark enough to read on the plot's white.
+// curve colour dark enough to keep 3:1 on the plot's white.
 NSColor* darker_in_light(NSColor* colour, CGFloat fraction) {
     return [NSColor colorWithName:nil
                   dynamicProvider:^NSColor*(NSAppearance* appearance) {
@@ -71,25 +91,28 @@ NSColor* darker_in_light(NSColor* colour, CGFloat fraction) {
                     return resolved ? resolved : colour;
                   }];
 }
-NSTextField* label(NSFont* font, NSColor* colour) {
-    NSTextField* text = [NSTextField labelWithString:@""];
-    text.font = font;
-    text.textColor = colour;
-    text.selectable = YES;
-    text.lineBreakMode = NSLineBreakByTruncatingTail;
-    text.translatesAutoresizingMaskIntoConstraints = NO;
-    return text;
+NSTextField* text(NSString* words, NSFont* font, NSColor* colour) {
+    NSTextField* field = [NSTextField labelWithString:words];
+    field.font = font;
+    field.textColor = colour;
+    field.selectable = YES;
+    field.lineBreakMode = NSLineBreakByTruncatingTail;
+    field.translatesAutoresizingMaskIntoConstraints = NO;
+    return field;
 }
-NSTextField* wrapping(NSFont* font, NSColor* colour, CGFloat wide) {
-    NSTextField* text = [NSTextField wrappingLabelWithString:@""];
-    text.font = font;
-    text.textColor = colour;
-    text.selectable = YES;
-    text.preferredMaxLayoutWidth = wide;
-    text.translatesAutoresizingMaskIntoConstraints = NO;
-    [text setContentCompressionResistancePriority:NSLayoutPriorityRequired
-                                   forOrientation:NSLayoutConstraintOrientationVertical];
-    return text;
+NSTextField* text(const char* words, NSFont* font, NSColor* colour) {
+    return text(ns(words), font, colour);
+}
+NSTextField* wrapped(const char* words, NSFont* font, NSColor* colour, CGFloat wide) {
+    NSTextField* field = [NSTextField wrappingLabelWithString:ns(words)];
+    field.font = font;
+    field.textColor = colour;
+    field.selectable = YES;
+    field.preferredMaxLayoutWidth = wide;
+    field.translatesAutoresizingMaskIntoConstraints = NO;
+    [field setContentCompressionResistancePriority:NSLayoutPriorityRequired
+                                    forOrientation:NSLayoutConstraintOrientationVertical];
+    return field;
 }
 NSStackView* stack(NSArray<NSView*>* views, NSUserInterfaceLayoutOrientation orientation,
                    CGFloat spacing) {
@@ -102,6 +125,16 @@ NSStackView* stack(NSArray<NSView*>* views, NSUserInterfaceLayoutOrientation ori
     s.translatesAutoresizingMaskIntoConstraints = NO;
     return s;
 }
+NSStackView* column(NSArray<NSView*>* views, CGFloat spacing) {
+    return stack(views, NSUserInterfaceLayoutOrientationVertical, spacing);
+}
+// A row that keeps to its content's width unless a constraint widens it.
+NSStackView* row(NSArray<NSView*>* views, CGFloat spacing) {
+    NSStackView* line = stack(views, NSUserInterfaceLayoutOrientationHorizontal, spacing);
+    [line setHuggingPriority:NSLayoutPriorityDefaultHigh
+              forOrientation:NSLayoutConstraintOrientationHorizontal];
+    return line;
+}
 void fixed_width(NSView* view, CGFloat wide) {
     view.translatesAutoresizingMaskIntoConstraints = NO;
     [view.widthAnchor constraintEqualToConstant:wide].active = YES;
@@ -112,47 +145,80 @@ void stretches(NSView* view) {
     [view setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
                                    forOrientation:NSLayoutConstraintOrientationHorizontal];
 }
-
-NSString* ns(const char* text) {
-    return text ? [NSString stringWithUTF8String:text] : @"";
+// A view that is never wider than `most` and gives way (truncating its
+// words) before its row overflows.
+void yields(NSView* view, CGFloat most) {
+    [view setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow - 1
+                                   forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [view.widthAnchor constraintLessThanOrEqualToConstant:most].active = YES;
+}
+NSView* spacer() {
+    NSView* view = [[NSView alloc] init];
+    view.translatesAutoresizingMaskIntoConstraints = NO;
+    stretches(view);
+    return view;
+}
+NSImageView* symbol(NSString* name, NSColor* tint, NSString* spoken) {
+    NSImageView* image =
+        [NSImageView imageViewWithImage:[NSImage imageWithSystemSymbolName:name
+                                                  accessibilityDescription:spoken]];
+    image.contentTintColor = tint;
+    image.translatesAutoresizingMaskIntoConstraints = NO;
+    if (!spoken)
+        image.accessibilityElement = NO;
+    return image;
 }
 
-NSFont* semibold(CGFloat size) {
-    return [NSFont systemFontOfSize:size weight:NSFontWeightSemibold];
-}
-NSFont* tabular(NSFont* font) {
-    return [NSFont monospacedDigitSystemFontOfSize:font.pointSize weight:NSFontWeightRegular];
-}
-
-NSTextField* text(const char* words, NSFont* font, NSColor* colour) {
-    NSTextField* field = label(font, colour);
-    field.stringValue = ns(words);
-    return field;
-}
-NSTextField* wrapped(const char* words, NSFont* font, NSColor* colour, CGFloat wide) {
-    NSTextField* field = wrapping(font, colour, wide);
-    field.stringValue = ns(words);
-    return field;
-}
-
-NSPopUpButton* menu(const char* title, NSString* spoken) {
+// A menu showing `title`, holding `items` too: a menu is as wide as its
+// widest item, so the probe lists what the real menu lists.
+NSPopUpButton* menu(NSString* title, NSString* spoken, NSArray<NSString*>* items = @[]) {
     NSPopUpButton* button = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-    [button addItemWithTitle:ns(title)];
+    [button addItemsWithTitles:items];
+    if (![button itemWithTitle:title])
+        [button addItemWithTitle:title];
+    [button selectItemWithTitle:title];
     button.translatesAutoresizingMaskIntoConstraints = NO;
     button.accessibilityLabel = spoken;
     return button;
 }
-NSPopUpButton* pull_down(const char* title) {
+NSPopUpButton* menu(const char* title, NSString* spoken, NSArray<NSString*>* items = @[]) {
+    return menu(ns(title), spoken, items);
+}
+// A pull-down menu: its first item is its title.
+NSPopUpButton* pull_down(const char* title, NSString* spoken, NSArray<NSString*>* items) {
     NSPopUpButton* button = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
     [button addItemWithTitle:ns(title)];
-    [button addItemWithTitle:@"Choose File…"];
+    [button addItemsWithTitles:items];
     button.translatesAutoresizingMaskIntoConstraints = NO;
+    button.accessibilityLabel = spoken;
     return button;
 }
-NSButton* check(const char* title, bool on) {
+// What today's menus list (host.hpp's gain_mode_label() and
+// host_latencies), and the plan's other choices.
+NSArray<NSString*>* gain_modes() {
+    return @[ @"Manual", @"Auto (Estimated)", @"Clip-safe (Static)" ];
+}
+NSArray<NSString*>* latencies() {
+    return @[
+        @"0 frames", @"64 frames", @"128 frames", @"256 frames", @"512 frames", @"1024 frames",
+        @"2048 frames", @"4096 frames"
+    ];
+}
+NSString* speaker_title(const e::Speaker& sp) {
+    return [NSString stringWithFormat:@"%@ · %@", ns(sp.name), ns(sp.output)];
+}
+NSArray<NSString*>* speaker_names(const e::Scenario& s) {
+    NSMutableArray<NSString*>* all = [NSMutableArray array];
+    for (const e::Speaker& sp : s.speaker_list)
+        [all addObject:speaker_title(sp)];
+    return all;
+}
+NSButton* check(const char* title, bool on, NSString* spoken = nil) {
     NSButton* button = [NSButton checkboxWithTitle:ns(title) target:nil action:nil];
     button.state = on ? NSControlStateValueOn : NSControlStateValueOff;
     button.translatesAutoresizingMaskIntoConstraints = NO;
+    if (spoken)
+        button.accessibilityLabel = spoken;
     return button;
 }
 NSButton* push(const char* title) {
@@ -161,18 +227,19 @@ NSButton* push(const char* title) {
     return button;
 }
 // A disclosure triangle with its words, as the window's Technical details.
-NSStackView* disclosure(const char* title, NSFont* font) {
+NSStackView* disclosure(const char* title, NSFont* font, bool open, NSString* spoken = nil) {
     NSButton* triangle = [[NSButton alloc] init];
     triangle.bezelStyle = NSBezelStyleDisclosure;
     [triangle setButtonType:NSButtonTypeOnOff];
     triangle.title = @"";
-    triangle.accessibilityLabel = ns(title);
+    triangle.state = open ? NSControlStateValueOn : NSControlStateValueOff;
+    triangle.accessibilityLabel = spoken ? spoken : ns(title);
     triangle.translatesAutoresizingMaskIntoConstraints = NO;
     NSTextField* words = text(title, font, [NSColor labelColor]);
     words.accessibilityElement = NO; // The triangle has its name.
     return stack(@[ triangle, words ], NSUserInterfaceLayoutOrientationHorizontal, 2);
 }
-// A typed value with a stepper beside it, as the plan's controls.
+// A typed value with a stepper beside it.
 NSStackView* number(const char* value, CGFloat wide, NSString* spoken) {
     NSTextField* field = [NSTextField textFieldWithString:ns(value)];
     field.alignment = NSTextAlignmentRight;
@@ -184,18 +251,14 @@ NSStackView* number(const char* value, CGFloat wide, NSString* spoken) {
     stepper.translatesAutoresizingMaskIntoConstraints = NO;
     return stack(@[ field, stepper ], NSUserInterfaceLayoutOrientationHorizontal, 2);
 }
-// A row that keeps to its content's width unless a constraint widens it.
-NSStackView* row(NSArray<NSView*>* views, CGFloat spacing) {
-    NSStackView* line = stack(views, NSUserInterfaceLayoutOrientationHorizontal, spacing);
-    [line setHuggingPriority:NSLayoutPriorityDefaultHigh
-              forOrientation:NSLayoutConstraintOrientationHorizontal];
-    return line;
-}
-NSView* spacer() {
-    NSView* view = [[NSView alloc] init];
-    view.translatesAutoresizingMaskIntoConstraints = NO;
-    stretches(view);
-    return view;
+// A typed value, as today's Gain and Mix boxes (layout::value_box).
+NSTextField* value_box(NSString* value, NSString* spoken) {
+    NSTextField* field = [NSTextField textFieldWithString:value];
+    field.alignment = NSTextAlignmentRight;
+    field.font = tabular(body_font());
+    field.accessibilityLabel = spoken;
+    fixed_width(field, 56);
+    return field;
 }
 NSBox* separator_line() {
     NSBox* line = [[NSBox alloc] init];
@@ -203,12 +266,22 @@ NSBox* separator_line() {
     line.translatesAutoresizingMaskIntoConstraints = NO;
     return line;
 }
-// A grouped area of the usual macOS kind, holding `content`.
-NSBox* group(NSView* content) {
+// `content` inside a box: a plain grouped box, a box tinted with `tone`,
+// or (with `border` above 1) an outline in `tone` over a faint tint.
+NSBox* boxed(NSView* content, NSColor* tone, CGFloat border = 1) {
     NSBox* box = [[NSBox alloc] init];
     box.titlePosition = NSNoTitle;
-    box.contentViewMargins = NSMakeSize(10, 8);
     box.translatesAutoresizingMaskIntoConstraints = NO;
+    if (tone) {
+        box.boxType = NSBoxCustom;
+        box.cornerRadius = 6;
+        box.borderWidth = border;
+        box.borderColor = with_alpha(tone, border > 1 ? 1.0 : 0.6);
+        box.fillColor = with_alpha(tone, border > 1 ? 0.08 : 0.12);
+        box.contentViewMargins = NSMakeSize(10, 6);
+    } else {
+        box.contentViewMargins = NSMakeSize(10, 8);
+    }
     NSView* holder = box.contentView;
     [holder addSubview:content];
     [NSLayoutConstraint activateConstraints:@[
@@ -219,34 +292,25 @@ NSBox* group(NSView* content) {
     ]];
     return box;
 }
-// A message box tinted with `tone`, as the window's DIAG-2 message.
-NSBox* message(const char* words, NSColor* tone, const char* fix, CGFloat wide) {
-    NSImageView* symbol = [NSImageView
-        imageViewWithImage:[NSImage imageWithSystemSymbolName:@"exclamationmark.triangle.fill"
-                                     accessibilityDescription:@"Needs attention"]];
-    symbol.contentTintColor = tone;
-    symbol.translatesAutoresizingMaskIntoConstraints = NO;
-    NSButton* button = fix ? push(fix) : nil;
-    const CGFloat text_wide = wide - 20 - 22 - (button ? button.fittingSize.width + 8 : 0);
-    NSTextField* field = wrapped(words, body_font(), [NSColor labelColor], text_wide);
-    NSStackView* line = row(button ? @[ symbol, field, button ] : @[ symbol, field ], 6);
-    line.alignment = NSLayoutAttributeCenterY;
-    NSBox* box = [[NSBox alloc] init];
-    box.boxType = NSBoxCustom;
-    box.cornerRadius = 6;
-    box.borderColor = with_alpha(tone, 0.6);
-    box.fillColor = with_alpha(tone, 0.12);
-    box.contentViewMargins = NSMakeSize(10, 6);
-    box.translatesAutoresizingMaskIntoConstraints = NO;
-    NSView* holder = box.contentView;
-    [holder addSubview:line];
-    [NSLayoutConstraint activateConstraints:@[
-        [line.leadingAnchor constraintEqualToAnchor:holder.leadingAnchor],
-        [line.trailingAnchor constraintEqualToAnchor:holder.trailingAnchor],
-        [line.topAnchor constraintEqualToAnchor:holder.topAnchor],
-        [line.bottomAnchor constraintEqualToAnchor:holder.bottomAnchor],
-    ]];
-    return box;
+NSColor* tone_colour(e::Tone tone) {
+    switch (tone) {
+    case e::Tone::error:
+        return [NSColor systemRedColor];
+    case e::Tone::warning:
+        return [NSColor systemOrangeColor];
+    default:
+        return [NSColor systemBlueColor];
+    }
+}
+NSString* tone_symbol(e::Tone tone) {
+    switch (tone) {
+    case e::Tone::error:
+        return @"xmark.octagon.fill";
+    case e::Tone::warning:
+        return @"exclamationmark.triangle.fill";
+    default:
+        return @"info.circle.fill";
+    }
 }
 
 // The curves' colours: the accent, then orange and green, darker in Light
@@ -258,13 +322,15 @@ NSArray<NSColor*>* curve_colours() {
         darker_in_light([NSColor systemGreenColor], 0.35)
     ];
 }
-
-double lowpass(double f, double corner) {
-    return 1.0 / (1.0 + std::pow(f / corner, 4.0));
+std::size_t legend_index(const e::Scenario& s) {
+    for (std::size_t i = 0; i < e::legend_speakers.size(); ++i)
+        if (e::legend_speakers[i] == s.selected)
+            return i;
+    return 0;
 }
-double bump(double f, double centre, double gain_db, double q) {
-    const double x = std::log2(f / centre) * q;
-    return gain_db * std::exp(-x * x);
+std::string first_word(const char* words) {
+    const std::string all(words);
+    return all.substr(0, all.find(' '));
 }
 
 } // namespace
@@ -285,46 +351,39 @@ double bump(double f, double centre, double gain_db, double q) {
 // A short line in a curve's colour, before each legend entry.
 @interface OptionESwatch : NSView
 @property(strong, nonatomic) NSColor* colour;
-@property(nonatomic) BOOL dashed;
 @end
 @implementation OptionESwatch
 - (NSSize)intrinsicContentSize {
-    return NSMakeSize(18, 10);
+    return NSMakeSize(16, 10);
 }
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
     NSBezierPath* line = [NSBezierPath bezierPath];
     [line moveToPoint:NSMakePoint(0, 5)];
-    [line lineToPoint:NSMakePoint(18, 5)];
-    line.lineWidth = 1.5;
-    if (_dashed) {
-        const CGFloat pattern[] = {3, 2};
-        [line setLineDash:pattern count:2 phase:0];
-    }
+    [line lineToPoint:NSMakePoint(16, 5)];
+    line.lineWidth = 2;
     [_colour setStroke];
     [line stroke];
 }
 @end
 
-// The plot: a plain background, a hairline grid and the curves, drawn with
-// synthetic data; the axes' figures sit outside the curves' area.
+// The plot and the difference strip: a plain background, a hairline grid
+// and the curves, from the shared synthetic responses, so that they agree
+// with the finding and the cursor readout.
 @interface OptionEPlot : NSView
-@property(nonatomic) BOOL decay;
-@property(nonatomic) BOOL compared;
-@property(nonatomic) NSInteger selected;
-@property(nonatomic) BOOL cursor;
+@property(nonatomic) const e::Scenario* scenario;
+@property(nonatomic) BOOL difference; // The strip under a comparison.
 @end
 @implementation OptionEPlot
 - (BOOL)isFlipped {
     return YES;
 }
-- (NSArray<NSColor*>*)colours {
-    return curve_colours();
-}
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
-    const NSRect area = NSMakeRect(e::axis_left, 0, NSWidth(self.bounds) - e::axis_left - 1,
-                                   NSHeight(self.bounds) - e::axis_bottom);
+    const e::Scenario& s = *_scenario;
+    const CGFloat bottom = _difference ? 2 : e::axis_bottom;
+    const NSRect area = NSMakeRect(e::axis_left, 1, NSWidth(self.bounds) - e::axis_left - 1,
+                                   NSHeight(self.bounds) - bottom - 1);
     [[NSColor textBackgroundColor] setFill];
     NSRectFill(area);
     NSDictionary* figures = @{
@@ -333,6 +392,7 @@ double bump(double f, double centre, double gain_db, double q) {
     };
     const auto x_of = [&](double fraction) { return NSMinX(area) + fraction * NSWidth(area); };
     const auto y_of = [&](double fraction) { return NSMinY(area) + fraction * NSHeight(area); };
+    const auto x_of_hz = [&](double f) { return x_of(std::log10(f / 20) / 3); };
     const auto hairline = [&](NSPoint a, NSPoint b, NSColor* colour, CGFloat wide) {
         NSBezierPath* line = [NSBezierPath bezierPath];
         [line moveToPoint:a];
@@ -341,12 +401,68 @@ double bump(double f, double centre, double gain_db, double q) {
         [colour setStroke];
         [line stroke];
     };
+    const auto left_figure = [&](NSString* tick, CGFloat y) {
+        const NSSize size = [tick sizeWithAttributes:figures];
+        [tick drawAtPoint:NSMakePoint(NSMinX(area) - size.width - 3, y - size.height / 2)
+            withAttributes:figures];
+    };
+    // The level axis's title, upright along the left edge.
+    const auto axis_title = [&](NSString* title) {
+        NSGraphicsContext* context = [NSGraphicsContext currentContext];
+        [context saveGraphicsState];
+        NSAffineTransform* turn = [NSAffineTransform transform];
+        [turn translateXBy:1 yBy:NSMidY(area)];
+        [turn rotateByDegrees:-90];
+        [turn concat];
+        const NSSize size = [title sizeWithAttributes:figures];
+        [title drawAtPoint:NSMakePoint(-size.width / 2, 0) withAttributes:figures];
+        [context restoreGraphicsState];
+    };
+    const auto signed_db = [](int db) {
+        return db > 0   ? [NSString stringWithFormat:@"+%d", db]
+               : db < 0 ? [NSString stringWithFormat:@"−%d", -db]
+                        : @"0";
+    };
     NSColor* grid = [NSColor separatorColor];
-    if (_decay) {
-        for (int s = 0; s <= 4; ++s) {
-            const CGFloat x = x_of(s / 4.0);
+    if (s.plot == e::Plot::empty) {
+        NSDictionary* words =
+            @{NSFontAttributeName : body_font(), NSForegroundColorAttributeName : secondary_text()};
+        NSString* line = ns(s.empty_text);
+        const NSSize size = [line sizeWithAttributes:words];
+        [line drawAtPoint:NSMakePoint(NSMidX(area) - size.width / 2, NSMidY(area) - size.height / 2)
+            withAttributes:words];
+    } else if (_difference) {
+        for (int db = 6; db >= -6; db -= 6) {
+            const CGFloat y = y_of((6.0 - db) / 12.0);
+            hairline(NSMakePoint(NSMinX(area), y), NSMakePoint(NSMaxX(area), y),
+                     db == 0 ? [NSColor tertiaryLabelColor] : grid, db == 0 ? 1.0 : 0.5);
+            left_figure(signed_db(db), y);
+        }
+        NSString* pair = [NSString stringWithFormat:@"%@ − %@", ns(first_word(s.playing.name)),
+                                                    ns(first_word(s.other.name))];
+        [pair drawAtPoint:NSMakePoint(NSMinX(area) + 4, NSMinY(area) + 1) withAttributes:figures];
+        NSBezierPath* curve = [NSBezierPath bezierPath];
+        const std::size_t chosen = legend_index(s);
+        for (int i = 0; i <= 160; ++i) {
+            const double f = 20 * std::pow(10.0, 3.0 * i / 160);
+            const double d = std::clamp(e::difference_db(s.change, chosen, f), -6.0, 6.0);
+            const NSPoint p = NSMakePoint(x_of(i / 160.0), y_of((6.0 - d) / 12.0));
+            if (i == 0)
+                [curve moveToPoint:p];
+            else
+                [curve lineToPoint:p];
+        }
+        curve.lineWidth = 1.5;
+        [[NSColor labelColor] setStroke];
+        [curve stroke];
+        if (s.cursor)
+            hairline(NSMakePoint(x_of_hz(s.change.hz), NSMinY(area)),
+                     NSMakePoint(x_of_hz(s.change.hz), NSMaxY(area)), [NSColor labelColor], 1.0);
+    } else if (s.plot == e::Plot::decay) {
+        for (int t = 0; t <= 4; ++t) {
+            const CGFloat x = x_of(t / 4.0);
             hairline(NSMakePoint(x, NSMinY(area)), NSMakePoint(x, NSMaxY(area)), grid, 0.5);
-            NSString* tick = [NSString stringWithFormat:@"%d s", s];
+            NSString* tick = [NSString stringWithFormat:@"%d s", t];
             const NSSize size = [tick sizeWithAttributes:figures];
             [tick drawAtPoint:NSMakePoint(std::min(x - size.width / 2, NSMaxX(area) - size.width),
                                           NSMaxY(area) + 1)
@@ -355,25 +471,20 @@ double bump(double f, double centre, double gain_db, double q) {
         for (int db = 0; db >= -60; db -= 10) {
             const CGFloat y = y_of(-db / 60.0);
             hairline(NSMakePoint(NSMinX(area), y), NSMakePoint(NSMaxX(area), y), grid, 0.5);
-            NSString* tick = [NSString stringWithFormat:@"%d", db];
-            const NSSize size = [tick sizeWithAttributes:figures];
-            [tick drawAtPoint:NSMakePoint(NSMinX(area) - size.width - 3, y - size.height / 2)
-                withAttributes:figures];
+            left_figure(signed_db(db), y);
         }
-        const double times[] = {3.1, 2.9, 2.6, 2.2, 1.9, 1.5, 1.1};
-        for (int band = 0; band < 7; ++band) {
-            NSColor* shade = with_alpha([NSColor controlAccentColor], 1.0 - band * 0.11);
-            // Straight to 60 dB down at the band's decay time.
-            hairline(NSMakePoint(x_of(0), y_of(0)), NSMakePoint(x_of(times[band] / 4.0), y_of(1.0)),
-                     shade, 1.5);
-        }
+        axis_title(@"dB");
+        // One broadband curve; the bands only on demand.
+        hairline(NSMakePoint(x_of(0), y_of(0)), NSMakePoint(x_of(e::broadband_decay / 4), y_of(1)),
+                 [NSColor controlAccentColor], 1.5);
     } else {
         const double lines[] = {20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000};
-        const char* names[] = {"20", "50", "100", "200", "500", "1k", "2k", "5k", "10k", "20k Hz"};
+        NSArray<NSString*>* names =
+            @[ @"20", @"50", @"100", @"200", @"500", @"1k", @"2k", @"5k", @"10k", @"20k Hz" ];
         for (int i = 0; i < 10; ++i) {
-            const CGFloat x = x_of(std::log10(lines[i] / 20) / 3);
+            const CGFloat x = x_of_hz(lines[i]);
             hairline(NSMakePoint(x, NSMinY(area)), NSMakePoint(x, NSMaxY(area)), grid, 0.5);
-            NSString* tick = ns(names[i]);
+            NSString* tick = names[static_cast<NSUInteger>(i)];
             const NSSize size = [tick sizeWithAttributes:figures];
             const CGFloat left = i == 0 ? x : i == 9 ? x - size.width : x - size.width / 2;
             [tick drawAtPoint:NSMakePoint(left, NSMaxY(area) + 1) withAttributes:figures];
@@ -382,47 +493,55 @@ double bump(double f, double centre, double gain_db, double q) {
             const CGFloat y = y_of((6.0 - db) / 36.0);
             hairline(NSMakePoint(NSMinX(area), y), NSMakePoint(NSMaxX(area), y),
                      db == 0 ? [NSColor tertiaryLabelColor] : grid, db == 0 ? 1.0 : 0.5);
-            NSString* tick = db > 0 ? [NSString stringWithFormat:@"+%d", db]
-                                    : [NSString stringWithFormat:@"%d", db];
-            const NSSize size = [tick sizeWithAttributes:figures];
-            [tick drawAtPoint:NSMakePoint(NSMinX(area) - size.width - 3, y - size.height / 2)
-                withAttributes:figures];
+            left_figure(signed_db(db), y);
         }
-        for (int pass = 0; pass < (_compared ? 2 : 1); ++pass) {
-            for (NSInteger speaker = 0; speaker < 3; ++speaker) {
+        axis_title(@"dB re input");
+        NSArray<NSColor*>* colours = curve_colours();
+        const std::size_t chosen = legend_index(s);
+        const bool compared = s.question != nullptr;
+        for (int pass = 0; pass < (compared ? 2 : 1); ++pass) {
+            // Pass 0: the playing slot, solid; pass 1: the compared one, dashed.
+            for (std::size_t speaker = 0; speaker < s.legend; ++speaker) {
                 NSBezierPath* curve = [NSBezierPath bezierPath];
                 for (int i = 0; i <= 160; ++i) {
                     const double f = 20 * std::pow(10.0, 3.0 * i / 160);
-                    double level = 0;
-                    if (speaker == 0)
-                        level =
-                            20 * std::log10(lowpass(f, 300)) + bump(f, 63, pass ? 0 : -1.8, 2.2);
-                    else if (speaker == 1)
-                        level = 20 * std::log10(lowpass(300, f) * lowpass(f, 3000)) - 1.0;
-                    else
-                        level = 20 * std::log10(lowpass(3000, f)) - 2.0 +
-                                bump(f, 9000, pass ? 0 : -1.0, 1.0);
-                    level = std::max(-30.0, level - 3.0);
+                    double level = e::base_db(speaker, f);
+                    if (pass == 0 && compared)
+                        level += e::difference_db(s.change, speaker, f);
+                    level = std::max(-30.0, level);
                     const NSPoint p = NSMakePoint(x_of(i / 160.0), y_of((6.0 - level) / 36.0));
                     if (i == 0)
                         [curve moveToPoint:p];
                     else
                         [curve lineToPoint:p];
                 }
-                const bool chosen = speaker == _selected;
-                curve.lineWidth = chosen ? 2.0 : 1.5;
+                const bool selected = speaker == chosen;
+                curve.lineWidth = selected ? 2.0 : 1.5;
                 if (pass == 1) {
                     const CGFloat pattern[] = {5, 3};
                     [curve setLineDash:pattern count:2 phase:0];
                 }
-                [with_alpha(self.colours[speaker], chosen ? 1.0 : 0.7) setStroke];
+                [with_alpha(colours[speaker], selected ? 1.0 : 0.7) setStroke];
                 [curve stroke];
             }
         }
-        if (_cursor) {
-            const CGFloat x = x_of(std::log10(63.0 / 20) / 3);
-            hairline(NSMakePoint(x, NSMinY(area)), NSMakePoint(x, NSMaxY(area)),
-                     [NSColor labelColor], 1.0);
+        if (s.cursor)
+            hairline(NSMakePoint(x_of_hz(s.change.hz), NSMinY(area)),
+                     NSMakePoint(x_of_hz(s.change.hz), NSMaxY(area)), [NSColor labelColor], 1.0);
+        if (compared) {
+            // The pair's key in the top corner, with the slots' full names.
+            NSString* key =
+                [NSString stringWithFormat:@"—— %@    ╌╌ %@", ns(s.playing.name), ns(s.other.name)];
+            NSDictionary* words = @{
+                NSFontAttributeName : small_font(),
+                NSForegroundColorAttributeName : [NSColor labelColor]
+            };
+            const NSSize size = [key sizeWithAttributes:words];
+            const NSRect back = NSMakeRect(NSMaxX(area) - size.width - 10, NSMinY(area) + 3,
+                                           size.width + 6, size.height + 2);
+            [with_alpha([NSColor textBackgroundColor], 0.9) setFill];
+            NSRectFill(back);
+            [key drawAtPoint:NSMakePoint(NSMinX(back) + 3, NSMinY(back) + 1) withAttributes:words];
         }
     }
     [[NSColor separatorColor] setStroke];
@@ -430,40 +549,63 @@ double bump(double f, double centre, double gain_db, double q) {
 }
 @end
 
-// The full speaker table at 960 points: a native table, read cell by cell.
+// The full speaker table at 960 points: a native table whose rows have
+// three lines each.
 @interface OptionETable : NSObject <NSTableViewDataSource, NSTableViewDelegate>
+@property(nonatomic) const e::Scenario* scenario;
+@property(nonatomic) CGFloat wide;
 @end
 @implementation OptionETable
 - (NSInteger)numberOfRowsInTableView:(NSTableView*)table {
     (void)table;
-    return static_cast<NSInteger>(e::speakers.size());
+    return static_cast<NSInteger>(_scenario->speaker_list.size());
 }
 - (NSView*)tableView:(NSTableView*)table
     viewForTableColumn:(NSTableColumn*)column
                    row:(NSInteger)i {
     (void)table;
-    const e::Speaker& s = e::speakers[static_cast<std::size_t>(i)];
-    NSString* which = column.identifier;
-    if ([which isEqualToString:@"mute"] || [which isEqualToString:@"solo"]) {
-        NSButton* box = check("", false);
-        box.accessibilityLabel = [NSString stringWithFormat:@"%s, %@", s.name, which];
-        return box;
-    }
-    NSString* value = nil;
-    if ([which isEqualToString:@"speaker"])
-        value = [NSString stringWithFormat:@"%s  %s", s.name, s.output];
-    else if ([which isEqualToString:@"adjusted"])
-        value =
-            std::string(s.trim) == "0.0"
-                ? @"—"
-                : [NSString stringWithFormat:@"%s dB, %s ms, %s", s.trim, s.delay_ms, s.polarity];
-    else if ([which isEqualToString:@"now"])
-        value = [NSString stringWithFormat:@"%.1f", s.now_dbfs];
-    else
-        value = [NSString stringWithFormat:@"%.0f dB", s.peak_below];
-    NSTextField* field = label(tabular(body_font()), [NSColor labelColor]);
-    field.stringValue = value;
-    return field;
+    (void)column;
+    const e::Speaker& sp = _scenario->speaker_list[static_cast<std::size_t>(i)];
+    NSString* who = speaker_title(sp);
+    NSTextField* name = text(who, semibold([NSFont systemFontSize]), [NSColor labelColor]);
+    name.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    stretches(name);
+    NSStackView* first = row(
+        @[
+            name, check("Mute", false, [who stringByAppendingString:@", mute"]),
+            check("Solo", false, [who stringByAppendingString:@", solo"])
+        ],
+        8);
+    NSLevelIndicator* bar = [[NSLevelIndicator alloc] init];
+    bar.levelIndicatorStyle = NSLevelIndicatorStyleContinuousCapacity;
+    bar.minValue = -60;
+    bar.maxValue = 0;
+    bar.doubleValue = sp.now_dbfs;
+    bar.fillColor = [NSColor secondaryLabelColor];
+    bar.accessibilityLabel = [who stringByAppendingString:@", level now"];
+    fixed_width(bar, 48);
+    NSStackView* second = row(
+        @[
+            bar, text([NSString stringWithFormat:@"%.1f dBFS · peak so far %.0f dB below clipping",
+                                                 sp.now_dbfs, sp.peak_below],
+                      tabular(small_font()), [NSColor labelColor])
+        ],
+        6);
+    NSString* adjusted =
+        sp.adjusted()
+            ? [NSString stringWithFormat:@"Trim %@ dB · delay %@ samples · %@", ns(sp.trim),
+                                         ns(sp.delay_samples), ns(sp.polarity)]
+            : @"No adjustments";
+    NSStackView* lines =
+        column(@[ first, second, text(adjusted, small_font(), secondary_text()) ], 2);
+    [first.widthAnchor constraintEqualToConstant:_wide - 16].active = YES;
+    NSView* cell = [[NSView alloc] init];
+    [cell addSubview:lines];
+    [NSLayoutConstraint activateConstraints:@[
+        [lines.leadingAnchor constraintEqualToAnchor:cell.leadingAnchor constant:4],
+        [lines.centerYAnchor constraintEqualToAnchor:cell.centerYAnchor],
+    ]];
+    return cell;
 }
 @end
 
@@ -473,454 +615,498 @@ struct Built {
     OptionEBackground* root = nil;
     OptionEPlot* plot = nil;
     NSStackView* column = nil; // The window's one column (the left one at 960).
-    NSView* right = nil;       // The speaker table's column at 960.
-    std::vector<std::pair<std::string, NSView*>> sections;
-    std::vector<std::pair<std::string, NSView*>> rows; // Rows whose width matters.
+    // Each section with its region: 0 stays at the top, 1 is the middle
+    // that would scroll, 2 is playback, which stays at the bottom, and 3 is
+    // the right-hand column at 960.
+    struct Section {
+        std::string name;
+        NSView* view;
+        int region;
+    };
+    std::vector<Section> sections;
+    // Rows whose width matters, with the width each has in the window.
+    struct Row {
+        std::string name;
+        NSView* view;
+        CGFloat available;
+    };
+    std::vector<Row> rows;
     OptionETable* table_source = nil;
 };
 
-void add(Built& b, const char* name, NSView* view, bool width_matters = false) {
+void add(Built& b, const char* name, int region, NSView* view) {
     [b.column addArrangedSubview:view];
-    b.sections.emplace_back(name, view);
-    if (width_matters)
-        b.rows.emplace_back(name, view);
+    b.sections.push_back({name, view, region});
+}
+void width_matters(Built& b, const char* name, NSView* view, CGFloat available) {
+    b.rows.push_back({name, view, available});
+}
+
+// A problem, never collapsed: the headline and detail beside its symbol,
+// the fix beside them (or the buttons under them).
+NSView* problem(Built& b, const e::Problem& p, CGFloat wide) {
+    NSColor* tone = tone_colour(p.tone);
+    NSImageView* mark =
+        symbol(tone_symbol(p.tone), tone, p.tone == e::Tone::info ? @"Note" : @"Needs attention");
+    NSButton* beside = p.fix && !p.second ? push(p.fix) : nil;
+    const CGFloat text_wide = wide - 20 - 24 - (beside ? beside.fittingSize.width + 8 : 0);
+    NSMutableArray<NSView*>* words = [NSMutableArray arrayWithArray:@[
+        wrapped(p.headline, semibold([NSFont systemFontSize]), [NSColor labelColor], text_wide),
+        wrapped(p.detail, body_font(), [NSColor labelColor], text_wide)
+    ]];
+    if (p.second) {
+        NSStackView* buttons = row(
+            @[
+                push(p.fix), pull_down(p.second, ns(p.second), @[ @"Small room", @"Concert hall" ])
+            ],
+            8);
+        [words addObject:buttons];
+        width_matters(b, "problem's buttons", buttons, text_wide);
+    }
+    if (p.details)
+        [words addObject:disclosure(p.details, small_font(), false)];
+    NSStackView* text_column = column(words, 3);
+    NSStackView* line = row(beside ? @[ mark, text_column, beside ] : @[ mark, text_column ], 8);
+    line.alignment = NSLayoutAttributeTop;
+    NSBox* box = boxed(line, tone);
+    fixed_width(box, wide);
+    return box;
+}
+
+// The playing side: a status, not a button, in the label colour inside an
+// outline in the accent colour.
+NSView* playing_side(const e::Side& who) {
+    NSTextField* title = text([NSString stringWithFormat:@"Playing %@", ns(who.name)],
+                              semibold([NSFont systemFontSize]), [NSColor labelColor]);
+    title.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    stretches(title);
+    NSStackView* top =
+        row(@[ symbol(@"checkmark.circle.fill", [NSColor controlAccentColor], nil), title ], 4);
+    NSTextField* detail = text(who.detail, small_font(), secondary_text());
+    detail.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    stretches(detail);
+    NSBox* box = boxed(column(@[ top, detail ], 2), [NSColor controlAccentColor], 1.5);
+    box.accessibilityElement = YES;
+    box.accessibilityRole = NSAccessibilityStaticTextRole;
+    box.accessibilityLabel =
+        [NSString stringWithFormat:@"Playing %@, %@", ns(who.name), ns(who.detail)];
+    return box;
+}
+// The other side: a button that says what pressing it does.
+NSButton* play_side(const e::Side& who) {
+    NSMutableParagraphStyle* left = [[NSMutableParagraphStyle alloc] init];
+    left.alignment = NSTextAlignmentLeft;
+    left.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    NSMutableAttributedString* title = [[NSMutableAttributedString alloc] init];
+    [title
+        appendAttributedString:[[NSAttributedString alloc]
+                                   initWithString:[NSString
+                                                      stringWithFormat:@"Play %@\n", ns(who.name)]
+                                       attributes:@{
+                                           NSFontAttributeName : semibold([NSFont systemFontSize]),
+                                           NSForegroundColorAttributeName : [NSColor labelColor],
+                                           NSParagraphStyleAttributeName : left
+                                       }]];
+    [title appendAttributedString:[[NSAttributedString alloc]
+                                      initWithString:ns(who.detail)
+                                          attributes:@{
+                                              NSFontAttributeName : small_font(),
+                                              NSForegroundColorAttributeName : secondary_text(),
+                                              NSParagraphStyleAttributeName : left
+                                          }]];
+    NSButton* button = [[NSButton alloc] init];
+    button.bezelStyle = NSBezelStyleFlexiblePush;
+    button.attributedTitle = title;
+    button.alignment = NSTextAlignmentLeft;
+    button.accessibilityLabel =
+        [NSString stringWithFormat:@"Play %@, %@", ns(who.name), ns(who.detail)];
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    stretches(button);
+    return button;
 }
 
 NSView* comparison(Built& b, const e::Scenario& s, CGFloat wide) {
     NSTextField* question =
         text(s.question, semibold([NSFont systemFontSize]), [NSColor labelColor]);
-    NSButton* match = check("Match loudness", true);
-    NSButton* blind = push("Start Blind Test");
-    NSStackView* heading = row(@[ question, spacer(), match, blind ], 10);
+    NSStackView* heading =
+        row(@[ question, spacer(), check("Match levels", true), push("Start Blind Test") ], 10);
     fixed_width(heading, wide);
-    b.rows.emplace_back("comparison heading", heading);
-
-    const auto side = [&](const e::Side& who, bool playing) {
-        NSMutableAttributedString* title = [[NSMutableAttributedString alloc] init];
-        NSColor* main =
-            playing ? [NSColor alternateSelectedControlTextColor] : [NSColor labelColor];
-        NSColor* under = playing ? with_alpha([NSColor alternateSelectedControlTextColor], 0.8)
-                                 : secondary_text();
-        NSMutableParagraphStyle* left = [[NSMutableParagraphStyle alloc] init];
-        left.alignment = NSTextAlignmentLeft;
-        [title
-            appendAttributedString:[[NSAttributedString alloc]
-                                       initWithString:[ns(who.name) stringByAppendingString:@"\n"]
-                                           attributes:@{
-                                               NSFontAttributeName :
-                                                   semibold([NSFont systemFontSize]),
-                                               NSForegroundColorAttributeName : main,
-                                               NSParagraphStyleAttributeName : left
-                                           }]];
-        [title appendAttributedString:[[NSAttributedString alloc]
-                                          initWithString:ns(who.detail)
-                                              attributes:@{
-                                                  NSFontAttributeName : small_font(),
-                                                  NSForegroundColorAttributeName : under,
-                                                  NSParagraphStyleAttributeName : left
-                                              }]];
-        NSButton* button = [[NSButton alloc] init];
-        button.bezelStyle = NSBezelStyleFlexiblePush;
-        [button setButtonType:NSButtonTypePushOnPushOff];
-        button.attributedTitle = title;
-        button.alignment = NSTextAlignmentLeft;
-        button.state = playing ? NSControlStateValueOn : NSControlStateValueOff;
-        if (playing)
-            button.bezelColor = [NSColor controlAccentColor];
-        button.accessibilityLabel =
-            [NSString stringWithFormat:@"%@, %@", ns(who.name), ns(who.detail)];
-        button.translatesAutoresizingMaskIntoConstraints = NO;
-        return button;
-    };
-    NSButton* playing = side(s.playing, true);
-    NSButton* other = side(s.other, false);
-    NSMutableArray<NSView*>* parts = [NSMutableArray arrayWithObject:playing];
-    NSView* other_side = other;
-    if (s.other_menu) {
-        NSPopUpButton* choose = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
-        [choose addItemWithTitle:@""];
-        [choose addItemWithTitle:@"A · Original"];
-        [choose addItemWithTitle:@"C · Quiet"];
-        choose.bezelStyle = NSBezelStyleFlexiblePush;
-        choose.accessibilityLabel = @"Choose another filter to compare; does not switch";
-        choose.translatesAutoresizingMaskIntoConstraints = NO;
-        fixed_width(choose, 30);
-        NSStackView* joined = row(@[ other, choose ], 0);
-        joined.alignment = NSLayoutAttributeTop;
-        [choose.heightAnchor constraintEqualToAnchor:other.heightAnchor].active = YES;
-        other_side = joined;
-    }
-    [parts addObject:other_side];
-    NSStackView* pair = row(parts, 8);
+    width_matters(b, "comparison heading", heading, wide);
+    NSView* playing = playing_side(s.playing);
+    NSButton* play = play_side(s.other);
+    NSMutableArray<NSView*>* right = [NSMutableArray arrayWithObject:play];
+    if (s.change_menu)
+        // Choosing and playing are separate controls.
+        [right addObject:pull_down("Change…", @"Change the filter compared; does not play it",
+                                   @[ @"A · Original", @"C · Quiet", @"D · Reference" ])];
+    NSStackView* other = row(right, 8);
+    NSStackView* pair = row(@[ playing, other ], 8);
     pair.distribution = NSStackViewDistributionFillEqually;
-    pair.alignment = NSLayoutAttributeTop;
-    [other.heightAnchor constraintEqualToAnchor:playing.heightAnchor].active = YES;
+    pair.alignment = NSLayoutAttributeCenterY;
+    [play.heightAnchor constraintEqualToAnchor:playing.heightAnchor].active = YES;
     fixed_width(pair, wide);
+    width_matters(b, "Play and Change", other, (wide - 8) / 2);
     NSMutableArray<NSView*>* lines = [NSMutableArray arrayWithObjects:heading, pair, nil];
-    if (s.keep_buttons) {
-        NSStackView* keep = row(@[ push("Keep Now"), push("Keep Before") ], 8);
+    if (s.keep) {
+        NSStackView* keep = row(
+            @[
+                row(@[ push("Keep Now"), spacer() ], 0), row(@[ push("Keep Before"), spacer() ], 0)
+            ],
+            8);
+        keep.distribution = NSStackViewDistributionFillEqually;
+        fixed_width(keep, wide);
         [lines addObject:keep];
+        [lines addObject:wrapped(s.keep_note, small_font(), secondary_text(), wide)];
     }
-    return stack(lines, NSUserInterfaceLayoutOrientationVertical, 6);
+    if (s.candidate)
+        [lines addObject:problem(b, *s.candidate, wide)];
+    return column(lines, 6);
 }
 
-// `compact`: the Measured line alone, the rest one click away, for a window
-// whose content would otherwise squeeze the plot below its least.
-NSView* finding(const e::Finding& f, CGFloat wide, bool compact) {
-    NSMutableArray<NSView*>* parts = [NSMutableArray array];
-    if (f.scope)
-        [parts
-            addObject:text(f.scope, semibold([NSFont smallSystemFontSize]), [NSColor labelColor])];
-    const CGFloat head = 72;
-    NSGridView* grid = [NSGridView gridViewWithNumberOfColumns:2 rows:0];
-    grid.rowSpacing = 2;
-    grid.columnSpacing = 6;
-    const auto line = [&](const char* name, const char* words) {
-        NSTextField* key = text(name, small_font(), secondary_text());
-        NSTextField* value = wrapped(words, body_font(), [NSColor labelColor], wide - head - 6);
-        value.accessibilityLabel = [NSString stringWithFormat:@"%s: %s", name, words];
-        [grid addRowWithViews:@[ key, value ]];
-    };
-    line("Measured", f.measured);
-    if (!compact) {
-        line("Might mean", f.might_mean);
-        line("Try", f.try_this);
+NSView* finding(const e::Scenario& s, CGFloat wide) {
+    const e::Finding& f = s.finding;
+    NSMutableArray<NSView*>* parts = [NSMutableArray arrayWithArray:@[
+        wrapped(f.headline, semibold([NSFont systemFontSize]), [NSColor labelColor], wide),
+        wrapped(f.try_this, body_font(), [NSColor labelColor], wide),
+        disclosure(f.more, small_font(), s.finding_open)
+    ]];
+    if (s.finding_open) {
+        [parts addObject:wrapped(f.might_mean, body_font(), secondary_text(), wide - 16)];
+        [parts addObject:wrapped(f.rest, body_font(), secondary_text(), wide - 16)];
     }
-    [grid columnAtIndex:0].width = head;
-    grid.translatesAutoresizingMaskIntoConstraints = NO;
-    [parts addObject:grid];
-    if (compact)
-        [parts addObject:disclosure(f.more ? "Might mean, Try and more" : "Might mean and Try",
-                                    small_font())];
-    else if (f.more)
-        [parts addObject:disclosure(f.more, small_font())];
-    return stack(parts, NSUserInterfaceLayoutOrientationVertical, 3);
+    return column(parts, 3);
 }
 
-NSView* strip(Built& b, std::size_t i, CGFloat wide) {
-    const e::Speaker& s = e::speakers[i];
-    NSString* who = [NSString stringWithFormat:@"%s %s", s.name, s.output];
-    NSLevelIndicator* now = [[NSLevelIndicator alloc] init];
-    now.levelIndicatorStyle = NSLevelIndicatorStyleContinuousCapacity;
-    now.minValue = -60;
-    now.maxValue = 0;
-    now.doubleValue = s.now_dbfs;
-    now.fillColor = [NSColor secondaryLabelColor];
-    now.accessibilityLabel = [who stringByAppendingString:@", level now"];
-    fixed_width(now, 40);
-    // Three lines, since the first run (13 December 2026) found two lines
-    // too wide for 560 points: the speaker, its level now, Mute and Solo; its
-    // peak so far; then Trim, Delay and Polarity.
+NSLevelIndicator* level_bar(const e::Speaker& sp, NSString* who) {
+    NSLevelIndicator* bar = [[NSLevelIndicator alloc] init];
+    bar.levelIndicatorStyle = NSLevelIndicatorStyleContinuousCapacity;
+    bar.minValue = -60;
+    bar.maxValue = 0;
+    bar.doubleValue = sp.now_dbfs;
+    bar.fillColor = [NSColor secondaryLabelColor];
+    bar.accessibilityLabel = [who stringByAppendingString:@", level now"];
+    fixed_width(bar, 48);
+    return bar;
+}
+
+// Adjust, open: Trim, one Delay box with its unit, Polarity, the peak so
+// far and Reset Alignment.
+NSView* adjust(Built& b, const e::Scenario& s, const e::Speaker& sp, CGFloat wide, bool heading) {
+    NSString* who = speaker_title(sp);
     NSStackView* first = row(
         @[
-            text("Speaker", body_font(), secondary_text()),
-            menu([[NSString stringWithFormat:@"%s · %s", s.name, s.output] UTF8String], @"Speaker"),
-            check("Mute", false), check("Solo", false), spacer(),
-            text("Now", body_font(), secondary_text()), now,
-            text([[NSString stringWithFormat:@"%.1f", s.now_dbfs] UTF8String], tabular(body_font()),
-                 [NSColor labelColor])
-        ],
-        8);
-    fixed_width(first, wide - 20);
-    NSTextField* peak = text([[NSString stringWithFormat:@"Peak so far %.0f dB below clipping",
-                                                         s.peak_below] UTF8String],
-                             tabular(small_font()), secondary_text());
-    NSPopUpButton* polarity = menu(s.polarity, [who stringByAppendingString:@", polarity"]);
-    NSStackView* second = row(
-        @[
-            text("Trim", body_font(), secondary_text()),
-            number(s.trim, 44, [who stringByAppendingString:@", trim, decibels"]),
+            text("Trim:", body_font(), secondary_text()),
+            number(sp.trim, 44, [who stringByAppendingString:@", trim, dB"]),
             text("dB", body_font(), [NSColor labelColor]),
-            text("Delay", body_font(), secondary_text()),
-            number(s.delay_ms, 44, [who stringByAppendingString:@", delay, milliseconds"]),
-            text("ms =", body_font(), [NSColor labelColor]),
-            number(s.delay_samples, 36, [who stringByAppendingString:@", delay, samples"]),
-            text("samples", body_font(), [NSColor labelColor]), polarity
+            text("Delay:", body_font(), secondary_text()),
+            number(sp.delay_samples, 44, [who stringByAppendingString:@", delay"]),
+            menu("samples", [who stringByAppendingString:@", delay unit"], @[ @"samples", @"ms" ]),
+            text([NSString stringWithFormat:@"= %@ ms", ns(sp.delay_ms)], tabular(body_font()),
+                 secondary_text())
         ],
         6);
-    b.rows.emplace_back("speaker strip, first line", first);
-    b.rows.emplace_back("speaker strip, third line", second);
-    NSStackView* both =
-        stack(@[ first, peak, second ], NSUserInterfaceLayoutOrientationVertical, 5);
-    NSBox* box = group(both);
+    NSStackView* second = row(
+        @[
+            text("Polarity:", body_font(), secondary_text()),
+            menu(sp.polarity, [who stringByAppendingString:@", polarity"],
+                 @[ @"Normal", @"Inverted" ]),
+            spacer(), push("Reset Alignment…")
+        ],
+        6);
+    fixed_width(second, wide - 20);
+    width_matters(b, "Adjust, first line", first, wide - 20);
+    width_matters(b, "Adjust, second line", second, wide - 20);
+    const int below = static_cast<int>(sp.peak_below);
+    std::string note = "Peak so far " + std::to_string(below) + " dB below clipping (−" +
+                       std::to_string(below) + ".0 dBFS).";
+    if (s.question)
+        note += " Speaker settings apply to every filter in the bank.";
+    NSMutableArray<NSView*>* lines = [NSMutableArray array];
+    if (heading)
+        [lines addObject:text(who, semibold([NSFont systemFontSize]), [NSColor labelColor])];
+    [lines addObjectsFromArray:@[
+        first, second, wrapped(note.c_str(), small_font(), secondary_text(), wide - 20)
+    ]];
+    NSBox* box = boxed(column(lines, 6), nil);
     fixed_width(box, wide);
     return box;
 }
 
-NSView* playback(Built& b, const e::Scenario& s, CGFloat wide) {
-    NSMutableArray<NSView*>* lines = [NSMutableArray arrayWithObject:separator_line()];
-    if (s.reverb_playback) {
-        NSSlider* mix = [NSSlider sliderWithValue:30 minValue:0 maxValue:100 target:nil action:nil];
-        mix.accessibilityLabel = @"Mix";
-        fixed_width(mix, 160);
-        NSStackView* first = row(
-            @[
-                text("Gain", body_font(), secondary_text()), number("0.0", 44, @"Gain, decibels"),
-                text("dB", body_font(), [NSColor labelColor]),
-                text("Gain mode", body_font(), secondary_text()), menu("Estimated", @"Gain mode")
-            ],
-            6);
-        NSStackView* second = row(
-            @[
-                text("Mix", body_font(), secondary_text()), mix,
-                text("30% reverb", tabular(body_font()), [NSColor labelColor]),
-                text("Latency", body_font(), secondary_text()), menu("None", @"Latency"),
-                check("Bypass", false)
-            ],
-            6);
-        b.rows.emplace_back("playback, first line", first);
-        b.rows.emplace_back("playback, second line", second);
-        [lines addObjectsFromArray:@[ first, second ]];
-    } else {
-        // Two lines, since the first run found one line too wide: the
-        // level settings, then Latency and Bypass with the disclosures.
-        NSStackView* first = row(
-            @[
-                text("Gain", body_font(), secondary_text()), number("−3.0", 44, @"Gain, decibels"),
-                text("dB", body_font(), [NSColor labelColor]),
-                text("Gain mode", body_font(), secondary_text()), menu("Manual", @"Gain mode"),
-                text("Mix", body_font(), secondary_text()), menu("100%", @"Mix")
-            ],
-            6);
-        NSMutableArray<NSView*>* second = [NSMutableArray arrayWithArray:@[
-            text("Latency", body_font(), secondary_text()), menu("10.7 ms", @"Latency"),
-            check("Bypass", false), spacer()
-        ]];
-        if (s.all_speakers)
-            [second addObject:disclosure("All speakers", body_font())];
-        [second addObject:disclosure("Technical details", body_font())];
-        NSStackView* line = row(second, 8);
-        fixed_width(line, wide);
-        b.rows.emplace_back("playback, first line", first);
-        b.rows.emplace_back("playback, second line", line);
-        [lines addObjectsFromArray:@[ first, line ]];
-    }
-    if (s.reverb_playback) {
-        NSMutableArray<NSView*>* more = [NSMutableArray array];
-        if (s.all_speakers)
-            [more addObject:disclosure("All speakers", body_font())];
-        [more addObject:disclosure("Technical details", body_font())];
-        [lines addObject:row(more, 16)];
-    }
-    NSStackView* all = stack(lines, NSUserInterfaceLayoutOrientationVertical, 8);
-    [lines[0].widthAnchor constraintEqualToConstant:wide].active = YES;
-    return all;
+// The selected speaker, in one row: the menu, its level, Mute, Solo and
+// Adjust, which says when the speaker has adjustments.
+NSView* speaker_row(Built& b, const e::Scenario& s, CGFloat wide) {
+    const e::Speaker& sp = s.speaker_list[s.selected];
+    NSString* who = speaker_title(sp);
+    NSPopUpButton* speaker = menu(who, @"Speaker", speaker_names(s));
+    yields(speaker, 220);
+    NSString* spoken =
+        sp.adjusted()
+            ? [NSString stringWithFormat:@"Adjust %@; adjusted: trim %@ dB, delay %@ samples, %@",
+                                         ns(sp.name), ns(sp.trim), ns(sp.delay_samples),
+                                         ns(sp.polarity)]
+            : [NSString stringWithFormat:@"Adjust %@", ns(sp.name)];
+    NSStackView* line = row(
+        @[
+            speaker, level_bar(sp, who),
+            text([NSString stringWithFormat:@"%.1f dBFS", sp.now_dbfs], tabular(body_font()),
+                 [NSColor labelColor]),
+            spacer(), check("Mute", false, [who stringByAppendingString:@", mute"]),
+            check("Solo", false, [who stringByAppendingString:@", solo"]),
+            disclosure(sp.adjusted() ? "Adjusted" : "Adjust", body_font(), s.adjust_open, spoken)
+        ],
+        8);
+    fixed_width(line, wide);
+    width_matters(b, "selected speaker", line, wide);
+    if (!s.adjust_open)
+        return line;
+    return column(@[ line, adjust(b, s, sp, wide, false) ], 6);
 }
 
-NSView* speaker_table(Built& b, CGFloat wide) {
+// Playback, with today's controls: the Gain and Mix sliders with their
+// typed values, Gain mode, Latency, Bypass, then the disclosures.
+NSView* playback(Built& b, const e::Scenario& s, CGFloat wide) {
+    const CGFloat slider_wide = std::clamp(wide - 380, 110.0, 280.0);
+    NSSlider* gain = [NSSlider sliderWithValue:0.6 minValue:0 maxValue:1 target:nil action:nil];
+    gain.accessibilityLabel = @"Gain";
+    fixed_width(gain, slider_wide);
+    NSSlider* mix = [NSSlider sliderWithValue:s.mix minValue:0 maxValue:100 target:nil action:nil];
+    mix.accessibilityLabel = @"Mix";
+    mix.enabled = !s.mix_fixed;
+    fixed_width(mix, slider_wide);
+    // Mix's ends, as today's window labels them.
+    NSStackView* ends = row(
+        @[
+            text("Dry", [NSFont systemFontOfSize:10], secondary_text()), spacer(),
+            text("Wet", [NSFont systemFontOfSize:10], secondary_text())
+        ],
+        0);
+    fixed_width(ends, slider_wide);
+    NSStackView* mix_track = column(@[ mix, ends ], 0);
+    NSGridView* grid = [NSGridView gridViewWithViews:@[
+        @[
+            text("Gain:", body_font(), secondary_text()), gain, value_box(ns(s.gain), @"Gain (dB)"),
+            text("dB", body_font(), secondary_text()),
+            text("Gain mode:", body_font(), secondary_text()),
+            menu(s.gain_mode, @"Gain mode", gain_modes())
+        ],
+        @[
+            text("Mix:", body_font(), secondary_text()), mix_track,
+            value_box([NSString stringWithFormat:@"%d", s.mix], @"Mix (% wet)"),
+            text("% wet", body_font(), secondary_text()),
+            text("Latency:", body_font(), secondary_text()),
+            menu(s.latency, @"Latency", latencies())
+        ]
+    ]];
+    grid.columnSpacing = 6;
+    grid.rowSpacing = 6;
+    [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
+    [grid columnAtIndex:4].xPlacement = NSGridCellPlacementTrailing;
+    grid.translatesAutoresizingMaskIntoConstraints = NO;
+    width_matters(b, "Gain, Gain mode, Mix and Latency", grid, wide);
+    NSMutableArray<NSView*>* last =
+        [NSMutableArray arrayWithArray:@[ check("Bypass", false), spacer() ]];
+    if (s.all_speakers)
+        [last addObject:disclosure("All speakers", body_font(), false)];
+    [last addObject:disclosure("Technical details", body_font(), false)];
+    NSStackView* line = row(last, 16);
+    fixed_width(line, wide);
+    width_matters(b, "Bypass and the disclosures", line, wide);
+    NSBox* rule = separator_line();
+    fixed_width(rule, wide);
+    NSMutableArray<NSView*>* lines = [NSMutableArray arrayWithArray:@[ rule, grid ]];
+    if (s.mix_note)
+        [lines addObject:wrapped(s.mix_note, small_font(), secondary_text(), wide)];
+    [lines addObject:line];
+    return column(lines, 8);
+}
+
+NSView* speaker_table(Built& b, const e::Scenario& s, CGFloat wide) {
     NSTextField* heading =
         text("Speakers", semibold([NSFont systemFontSize]), [NSColor labelColor]);
-    NSStackView* top = row(@[ heading, spacer(), push("Reset Peaks"), push("Reset…") ], 8);
+    NSStackView* top =
+        row(@[ heading, spacer(), push("Reset Peaks"), push("Reset Alignment…") ], 8);
     fixed_width(top, wide);
-    NSTextField* hint = wrapped("Select a row to adjust it; its curve is highlighted.",
-                                small_font(), secondary_text(), wide);
+    width_matters(b, "speaker table heading", top, wide);
     NSTableView* table = [[NSTableView alloc] init];
-    const auto column = [&](NSString* key, NSString* title, CGFloat width) {
-        NSTableColumn* c = [[NSTableColumn alloc] initWithIdentifier:key];
-        c.title = title;
-        c.width = width;
-        [table addTableColumn:c];
-    };
-    column(@"speaker", @"Speaker", 130);
-    column(@"now", @"Now (dBFS)", 62);
-    column(@"peak", @"Peak so far", 70);
-    column(@"mute", @"Mute", 34);
-    column(@"solo", @"Solo", 34);
+    NSTableColumn* only = [[NSTableColumn alloc] initWithIdentifier:@"speaker"];
+    only.width = wide - 24;
+    [table addTableColumn:only];
+    table.headerView = nil;
+    table.rowHeight = 54;
     b.table_source = [[OptionETable alloc] init];
+    b.table_source.scenario = &s;
+    b.table_source.wide = wide - 24;
     table.dataSource = b.table_source;
     table.delegate = b.table_source;
     table.usesAlternatingRowBackgroundColors = YES;
     table.style = NSTableViewStyleInset;
     table.accessibilityLabel = @"Speakers";
     [table reloadData];
-    [table selectRowIndexes:[NSIndexSet indexSetWithIndex:4] byExtendingSelection:NO];
+    [table selectRowIndexes:[NSIndexSet indexSetWithIndex:s.selected] byExtendingSelection:NO];
     NSScrollView* scroll = [[NSScrollView alloc] init];
     scroll.documentView = table;
     scroll.hasVerticalScroller = YES;
     scroll.borderType = NSBezelBorder;
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
     const CGFloat rows_height =
-        table.headerView.frame.size.height +
-        e::speakers.size() * (table.rowHeight + table.intercellSpacing.height) + 4;
+        s.speaker_list.size() * (table.rowHeight + table.intercellSpacing.height) + 12;
     [scroll.heightAnchor constraintEqualToConstant:rows_height].active = YES;
     fixed_width(scroll, wide);
-    const e::Speaker& s = e::speakers[4];
-    NSString* who = [NSString stringWithFormat:@"%s %s", s.name, s.output];
-    NSStackView* edit = row(
-        @[
-            text("Trim", body_font(), secondary_text()),
-            number(s.trim, 44, [who stringByAppendingString:@", trim, decibels"]),
-            text("dB", body_font(), [NSColor labelColor]),
-            text("Delay", body_font(), secondary_text()),
-            number(s.delay_ms, 44, [who stringByAppendingString:@", delay, milliseconds"]),
-            text("ms =", body_font(), [NSColor labelColor]),
-            number(s.delay_samples, 36, [who stringByAppendingString:@", delay, samples"])
-        ],
-        6);
-    NSStackView* edit2 = row(
-        @[
-            menu(s.polarity, [who stringByAppendingString:@", polarity"]), check("Mute", false),
-            check("Solo", false)
-        ],
-        8);
-    b.rows.emplace_back("speaker editor, first line", edit);
-    NSBox* editor = group(stack(
-        @[
-            text("Adjust Left treble", semibold([NSFont systemFontSize]), [NSColor labelColor]),
-            edit, edit2
-        ],
-        NSUserInterfaceLayoutOrientationVertical, 6));
-    fixed_width(editor, wide);
-    return stack(@[ top, hint, scroll, editor ], NSUserInterfaceLayoutOrientationVertical, 8);
+    return column(@[ top, scroll, adjust(b, s, s.speaker_list[s.selected], wide, true) ], 8);
 }
 
-// `squeeze` 1: the finding compact; 2: the exceptions collapsed too.
-Built build(const e::Scenario& s, int squeeze) {
+Built build(const e::Scenario& s) {
     Built b;
     b.root = [[OptionEBackground alloc] initWithFrame:NSMakeRect(0, 0, s.width, s.height)];
     const CGFloat column_width = s.table ? e::left_column_960 : s.width;
     const CGFloat wide = column_width - 2 * e::margin;
-    b.column = stack(@[], NSUserInterfaceLayoutOrientationVertical, e::gap);
+    b.column = column(@[], e::gap);
     b.column.edgeInsets =
         NSEdgeInsetsMake(e::margin_vertical, e::margin, e::margin_vertical, e::margin);
     b.column.distribution = NSStackViewDistributionFill;
 
-    // 1. Choose Filter, the name and the status.
-    NSImageView* dot =
-        [NSImageView imageViewWithImage:[NSImage imageWithSystemSymbolName:@"checkmark.circle.fill"
-                                                  accessibilityDescription:nil]];
-    dot.contentTintColor = [NSColor systemGreenColor];
-    dot.accessibilityElement = NO;
-    dot.translatesAutoresizingMaskIntoConstraints = NO;
+    // 1. Choose Filter, the name and the status; the problems under them.
+    NSPopUpButton* choose = pull_down("Choose Filter", @"Choose Filter", @[
+        @"Choose File…", @"Try an Example", @"Reload Living room 48k.cfg",
+        @"Auto-Reload While Window Is Open", @"Compare With Another Filter…"
+    ]);
     NSTextField* name =
         text(s.filter_name, semibold([NSFont systemFontSize] + 2), [NSColor labelColor]);
-    [name setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
-                                   forOrientation:NSLayoutConstraintOrientationHorizontal];
+    name.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    name.toolTip = ns(s.filter_name);
+    stretches(name);
+    const bool active = std::string(s.status) == "Active";
     NSStackView* top = row(
         @[
-            pull_down("Choose Filter"), name, spacer(), dot,
+            choose, name,
+            symbol(active ? @"checkmark.circle.fill" : tone_symbol(s.status_tone),
+                   active ? [NSColor systemGreenColor] : tone_colour(s.status_tone), nil),
             text(s.status, body_font(), [NSColor labelColor])
         ],
         8);
     fixed_width(top, wide);
-    add(b, "Choose Filter, name, status", top, true);
-    if (s.refusal)
-        add(b, "refused file", message(s.refusal, [NSColor systemRedColor], nullptr, wide));
+    width_matters(b, "Choose Filter, name, status", top, wide);
+    add(b, "Choose Filter, name, status", 0, top);
+    for (const e::Problem& p : s.problems)
+        add(b, "problem", 0, problem(b, p, wide));
     // 2. The comparison, or one filter's sentence.
     if (s.question)
-        add(b, "comparison", comparison(b, s, wide));
-    else
-        add(b, "description", wrapped(s.description, body_font(), [NSColor labelColor], wide));
-    // 3. The quiet line, or the exceptions.
+        add(b, "comparison", 0, comparison(b, s, wide));
+    else if (s.description)
+        add(b, "description", 0, wrapped(s.description, body_font(), [NSColor labelColor], wide));
+    // 3. The quiet line.
     if (s.quiet)
-        add(b, "quiet line", wrapped(s.quiet, tabular(small_font()), secondary_text(), wide));
-    if (s.exception && squeeze >= 2)
-        add(b, "exception, collapsed",
-            disclosure("1 more needs attention: C could clip", body_font()));
-    else if (s.exception)
-        add(b, "exception",
-            message(s.exception, [NSColor systemYellowColor], s.exception_fix, wide));
-    // 4. The plot, with its view, input, legend, caption and finding.
-    NSSegmentedControl* views = [NSSegmentedControl
-        segmentedControlWithLabels:@[ @"Impulse", @"Frequency", @"Phase", @"Decay", @"Routing" ]
-                      trackingMode:NSSegmentSwitchTrackingSelectOne
-                            target:nil
-                            action:nil];
-    views.accessibilityLabel = @"View";
-    views.translatesAutoresizingMaskIntoConstraints = NO;
-    for (NSInteger i = 0; i < views.segmentCount; ++i)
-        if ([[views labelForSegment:i] isEqualToString:ns(s.view)])
-            views.selectedSegment = i;
-    NSStackView* view_row = row(
-        @[ views, spacer(), text("Input", body_font(), secondary_text()), menu(s.input, @"Input") ],
-        8);
-    fixed_width(view_row, wide);
-    add(b, "views and input", view_row, true);
+        add(b, "quiet line", 0, wrapped(s.quiet, tabular(small_font()), secondary_text(), wide));
+    // 4. The plot: its view, input, legend, difference, caption and finding.
+    if (s.plot != e::Plot::empty) {
+        NSSegmentedControl* views = [NSSegmentedControl
+            segmentedControlWithLabels:@[ @"Impulse", @"Frequency", @"Phase", @"Decay", @"Routing" ]
+                          trackingMode:NSSegmentSwitchTrackingSelectOne
+                                target:nil
+                                action:nil];
+        views.accessibilityLabel = @"View";
+        views.translatesAutoresizingMaskIntoConstraints = NO;
+        views.selectedSegment = s.plot == e::Plot::decay ? 3 : 1;
+        NSStackView* view_row = row(
+            @[
+                views, spacer(), text("Input:", body_font(), secondary_text()),
+                menu(s.input, @"Input", @[ @"1 (Left)", @"2 (Right)", @"Both" ])
+            ],
+            8);
+        fixed_width(view_row, wide);
+        width_matters(b, "views and input", view_row, wide);
+        add(b, "views and input", 1, view_row);
+    }
     if (s.legend > 0) {
         NSMutableArray<NSView*>* entries = [NSMutableArray array];
         NSArray<NSColor*>* colours = curve_colours();
-        const std::size_t shown[] = {0, 2, 4};
-        const std::size_t chosen = s.selected == 4 ? 2 : 0;
+        const std::size_t chosen = legend_index(s);
+        const CGFloat each = (wide - 2 * 12) / s.legend;
         for (std::size_t i = 0; i < s.legend; ++i) {
-            const e::Speaker& sp = e::speakers[shown[i]];
+            const e::Speaker& sp = s.speaker_list[e::legend_speakers[i]];
             OptionESwatch* swatch = [[OptionESwatch alloc] init];
             swatch.colour = colours[i];
             swatch.translatesAutoresizingMaskIntoConstraints = NO;
-            NSButton* radio = [NSButton
-                radioButtonWithTitle:[NSString stringWithFormat:@"%s %s", sp.name, sp.output]
-                              target:nil
-                              action:nil];
+            // Radio buttons in one superview act as one group.
+            NSButton* radio = [NSButton radioButtonWithTitle:ns(sp.name) target:nil action:nil];
             radio.state = i == chosen ? NSControlStateValueOn : NSControlStateValueOff;
+            radio.lineBreakMode = NSLineBreakByTruncatingMiddle;
+            radio.toolTip = ns(sp.name);
+            yields(radio, each - 20);
             [entries addObject:row(@[ swatch, radio ], 3)];
         }
-        if (s.question) {
-            [entries addObject:spacer()];
-            OptionESwatch* solid = [[OptionESwatch alloc] init];
-            solid.colour = [NSColor secondaryLabelColor];
-            OptionESwatch* dashed = [[OptionESwatch alloc] init];
-            dashed.colour = [NSColor secondaryLabelColor];
-            dashed.dashed = YES;
-            for (OptionESwatch* sw in @[ solid, dashed ])
-                sw.translatesAutoresizingMaskIntoConstraints = NO;
-            const std::string left(s.playing.name), right(s.other.name);
-            [entries addObject:row(
-                                   @[
-                                       solid,
-                                       text(left.substr(0, left.find(' ')).c_str(), small_font(),
-                                            secondary_text()),
-                                       dashed,
-                                       text(right.substr(0, right.find(' ')).c_str(), small_font(),
-                                            secondary_text())
-                                   ],
-                                   3)];
-        }
-        NSStackView* legend = row(entries, 10);
-        fixed_width(legend, wide);
-        add(b, "legend (selects the speaker)", legend, true);
+        NSStackView* legend = row(entries, 12);
+        legend.accessibilityElement = YES;
+        legend.accessibilityRole = NSAccessibilityRadioGroupRole;
+        legend.accessibilityLabel = @"Speaker shown";
+        width_matters(b, "legend (selects the speaker)", legend, wide);
+        add(b, "legend", 1, legend);
     }
     b.plot = [[OptionEPlot alloc] init];
-    b.plot.decay = s.decay;
-    b.plot.compared = s.question != nullptr;
-    b.plot.selected = s.selected == 4 ? 2 : 0;
-    b.plot.cursor = s.show_cursor;
+    b.plot.scenario = &s;
     b.plot.translatesAutoresizingMaskIntoConstraints = NO;
     b.plot.accessibilityElement = YES;
     b.plot.accessibilityRole = NSAccessibilityImageRole;
-    b.plot.accessibilityLabel = s.decay ? @"Decay, both inputs" : @"Frequency response, input 1";
+    b.plot.accessibilityLabel = s.plot == e::Plot::decay ? @"Decay, both inputs"
+                                : s.plot == e::Plot::empty
+                                    ? @"Plot, empty"
+                                    : @"Frequency response, input 1, dB relative to the input";
     [b.plot.heightAnchor constraintGreaterThanOrEqualToConstant:e::plot_least + e::axis_bottom]
         .active = YES;
     // Hugs least, so it takes whatever height the window leaves.
     [b.plot setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationVertical];
     fixed_width(b.plot, wide);
-    add(b, "plot", b.plot);
-    if (s.show_cursor) {
+    add(b, "plot", 1, b.plot);
+    if (s.question && s.plot == e::Plot::frequency) {
+        OptionEPlot* strip = [[OptionEPlot alloc] init];
+        strip.scenario = &s;
+        strip.difference = YES;
+        strip.translatesAutoresizingMaskIntoConstraints = NO;
+        strip.accessibilityElement = YES;
+        strip.accessibilityRole = NSAccessibilityImageRole;
+        strip.accessibilityLabel = @"Difference between the pair, dB";
+        [strip.heightAnchor constraintEqualToConstant:e::difference_height].active = YES;
+        fixed_width(strip, wide);
+        add(b, "difference strip", 1, strip);
+    }
+    if (s.cursor) {
         NSButton* copy = push("Copy Data");
         NSTextField* readout = wrapped(s.cursor_line, tabular(body_font()), [NSColor labelColor],
                                        wide - copy.fittingSize.width - 10);
-        NSStackView* cursor_row = row(@[ readout, copy ], 10);
+        NSStackView* cursor_row = row(@[ readout, spacer(), copy ], 10);
         fixed_width(cursor_row, wide);
-        add(b, "cursor readout", cursor_row, true);
+        add(b, "cursor readout", 1, cursor_row);
     }
-    if (!s.decay) {
-        NSMutableArray<NSView*>* caption =
-            [NSMutableArray arrayWithObjects:text(s.caption, small_font(), secondary_text()),
-                                             spacer(), check("Filter only", false), nil];
-        if (s.show_cursor) {
+    if (s.plot == e::Plot::frequency) {
+        NSMutableArray<NSView*>* caption = [NSMutableArray arrayWithArray:@[
+            text("Plot shows:", small_font(), secondary_text()),
+            menu("Effective response", @"Plot shows", @[ @"Effective response", @"Filter only" ]),
+            spacer()
+        ]];
+        if (s.cursor)
             [caption addObject:check("Show Cursor", true)];
-            [caption addObject:disclosure("Smoothing, difference", small_font())];
-        } else {
-            [caption addObject:disclosure("Plot options", small_font())];
-        }
-        NSStackView* caption_row = row(caption, 10);
+        [caption addObject:disclosure("Plot options", small_font(), false)];
+        NSStackView* caption_row = row(caption, 8);
         fixed_width(caption_row, wide);
-        add(b, "caption", caption_row, true);
+        width_matters(b, "caption", caption_row, wide);
+        add(b, "caption", 1, caption_row);
+    } else if (s.plot == e::Plot::decay) {
+        NSStackView* caption_row = row(
+            @[
+                check("Show Bands", false), spacer(),
+                disclosure("Decay times by band", small_font(), false)
+            ],
+            8);
+        fixed_width(caption_row, wide);
+        add(b, "caption", 1, caption_row);
     }
-    add(b, "finding", finding(s.finding, wide, squeeze >= 1));
+    if (s.finding.headline)
+        add(b, "finding", 1, finding(s, wide));
     // 5. The selected speaker.
     if (s.strip)
-        add(b, "selected speaker strip", strip(b, s.selected, wide));
+        add(b, "selected speaker", 1, speaker_row(b, s, wide));
     // 6. Playback, always at the bottom.
-    add(b, "playback and disclosures", playback(b, s, wide));
+    add(b, "playback", 2, playback(b, s, wide));
 
     [b.root addSubview:b.column];
     [NSLayoutConstraint activateConstraints:@[
@@ -930,11 +1116,10 @@ Built build(const e::Scenario& s, int squeeze) {
         [b.column.widthAnchor constraintEqualToConstant:column_width],
     ]];
     if (s.table) {
-        NSView* right = speaker_table(b, s.width - column_width - 2 * 16);
+        const CGFloat right_wide = s.width - column_width - 2 * 16;
+        NSView* right = speaker_table(b, s, right_wide);
         [b.root addSubview:right];
-        NSBox* divider = [[NSBox alloc] init];
-        divider.boxType = NSBoxSeparator;
-        divider.translatesAutoresizingMaskIntoConstraints = NO;
+        NSBox* divider = separator_line();
         [b.root addSubview:divider];
         [NSLayoutConstraint activateConstraints:@[
             [divider.leadingAnchor constraintEqualToAnchor:b.column.trailingAnchor],
@@ -943,10 +1128,10 @@ Built build(const e::Scenario& s, int squeeze) {
             [divider.widthAnchor constraintEqualToConstant:1],
             [right.leadingAnchor constraintEqualToAnchor:divider.trailingAnchor constant:16],
             [right.topAnchor constraintEqualToAnchor:b.root.topAnchor constant:e::margin_vertical],
-            [right.bottomAnchor constraintLessThanOrEqualToAnchor:b.root.bottomAnchor],
+            [right.bottomAnchor constraintLessThanOrEqualToAnchor:b.root.bottomAnchor
+                                                         constant:-e::margin_vertical],
         ]];
-        b.rows.emplace_back("speaker table and editor", right);
-        b.right = right;
+        b.sections.push_back({"speaker table and adjustments", right, 3});
     }
     [b.root.widthAnchor constraintEqualToConstant:s.width].active = YES;
     return b;
@@ -961,6 +1146,7 @@ double luminance(Rgb c) {
     };
     return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
 }
+// `colour` in `appearance`, composited over `under`.
 Rgb resolve(NSColor* colour, NSAppearance* appearance, Rgb under) {
     __block NSColor* srgb = nil;
     [appearance performAsCurrentDrawingAppearance:^{
@@ -975,20 +1161,31 @@ double contrast(Rgb a, Rgb b) {
     return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
 }
 
-void audit(NSView* view, std::vector<std::string>& unnamed, int& named) {
+// Every control as the accessibility API reads it. A menu, slider, typed
+// value, stepper, level or table needs a name of its own: its value alone
+// ("Manual", "−3.0") does not say what it sets; a button's title names it.
+struct Spoken {
+    std::string role, name;
+    bool nameless;
+};
+void audit(NSView* view, std::vector<Spoken>& out) {
     for (NSView* child in view.subviews) {
-        if ([child isKindOfClass:[NSControl class]] &&
-            !([child isKindOfClass:[NSTextField class]] && !((NSTextField*)child).editable)) {
+        const bool label_only =
+            [child isKindOfClass:[NSTextField class]] && !((NSTextField*)child).editable;
+        const bool kind =
+            [child isKindOfClass:[NSControl class]] || [child isKindOfClass:[NSTableView class]] ||
+            [child isKindOfClass:[NSBox class]] || [child isKindOfClass:[NSStackView class]] ||
+            [child isKindOfClass:[OptionEPlot class]];
+        if (child.isAccessibilityElement && !label_only && kind) {
             NSString* spoken = child.accessibilityLabel;
-            NSString* title = [child respondsToSelector:@selector(title)] ? [(id)child title] : nil;
-            if (spoken.length == 0 && title.length == 0 && child.accessibilityElement)
-                unnamed.push_back(std::string([NSStringFromClass([child class]) UTF8String]) +
-                                  " (" + std::string([child.accessibilityRole UTF8String] ?: "?") +
-                                  ")");
-            else
-                ++named;
+            const bool button = [child isKindOfClass:[NSButton class]] &&
+                                ![child isKindOfClass:[NSPopUpButton class]];
+            NSString* name = spoken.length ? spoken : button ? ((NSButton*)child).title : nil;
+            NSString* role = child.accessibilityRole;
+            out.push_back({role ? role.UTF8String : "?", name.length ? name.UTF8String : "",
+                           name.length == 0});
         }
-        audit(child, unnamed, named);
+        audit(child, out);
     }
 }
 
@@ -1017,99 +1214,113 @@ int main(int argc, const char* argv[]) {
         [report appendFormat:
                     @"# Option E with native controls (PLUG-101, step 0)\n\n"
                      "macOS %@; system font %.0f pt, small %.0f pt; margins %.0f at the sides "
-                     "and %.0f above and below, gaps %.0f; the plot's curves at least %.0f pt.\n\n",
+                     "and %.0f above and below, gaps %.0f; the plot's curves at least %.0f pt; "
+                     "Full Keyboard Access %@.\n\n"
+                     "Needs: the height with the plot at its least. Top and Playback stay in "
+                     "view; the Middle (plot, finding, selected speaker) is what would scroll "
+                     "where the window cannot grow.\n\n",
                     [[NSProcessInfo processInfo] operatingSystemVersionString],
                     [NSFont systemFontSize], [NSFont smallSystemFontSize], e::margin,
-                    e::margin_vertical, e::gap, e::plot_least];
-        [report appendString:@"| Mock-up | Size | Needs (plot at least) | Plot's curves at the "
-                             @"size | Made shorter | Rows too wide |\n| --- | --- | --- | --- | "
-                             @"--- | --- |\n"];
+                    e::margin_vertical, e::gap, e::plot_least,
+                    NSApp.fullKeyboardAccessEnabled ? @"on" : @"off"];
+        [report appendString:@"| Mock-up | Size | Needs | Top | Middle | Playback | Plot's "
+                             @"curves at the size | Rows too wide |\n| --- | --- | --- | --- | "
+                             @"--- | --- | --- | --- |\n"];
         NSMutableString* detail = [NSMutableString string];
+        NSMutableString* spoken_report = [NSMutableString
+            stringWithString:@"\n# Accessible names on macOS (PLUG-101, step 0)\n\nAs the "
+                             @"accessibility API reads each control: its role and name. ! marks "
+                             @"a control without a name of its own.\n"];
         int failures = 0;
         for (const e::Scenario& s : e::scenarios) {
-            // The window as designed; then, while it needs more than its
-            // height, with the finding compact, then the exceptions collapsed.
-            // The window as designed, laid out at its size in a real window;
-            // then, while it needs more than that, with the finding compact,
-            // then the exceptions collapsed. What it needs is measured from
-            // the layout itself: the window's height less what the plot has
-            // beyond its least (fitting sizes measured less than AppKit
-            // lays out, the first time).
-            int squeeze = 0;
-            Built b;
-            NSWindow* window = nil;
-            CGFloat needs = 0;
-            for (;;) {
-                b = build(s, squeeze);
-                window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, s.width, s.height)
-                                                     styleMask:NSWindowStyleMaskTitled
-                                                       backing:NSBackingStoreBuffered
-                                                         defer:NO];
-                window.releasedWhenClosed = NO;
-                window.contentView = b.root;
-                [window setContentSize:NSMakeSize(s.width, s.height)];
-                // An active window, so that controls draw as a user sees them.
-                [window makeKeyAndOrderFront:nil];
-                [NSApp activate];
-                [window layoutIfNeeded];
-                [b.root layoutSubtreeIfNeeded];
-                needs = NSHeight(b.root.frame) -
-                        (NSHeight(b.plot.frame) - (e::plot_least + e::axis_bottom));
-                if (needs <= s.height + 0.5 || squeeze == 2)
-                    break;
-                [window close];
-                ++squeeze;
-            }
-            const NSSize least = NSMakeSize(s.width, needs);
+            // Laid out at its size in a real, active window; what it needs is
+            // measured from the layout itself: the window's height less what
+            // the plot has beyond its least.
+            Built b = build(s);
+            NSWindow* window =
+                [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, s.width, s.height)
+                                            styleMask:NSWindowStyleMaskTitled
+                                              backing:NSBackingStoreBuffered
+                                                defer:NO];
+            window.releasedWhenClosed = NO;
+            window.contentView = b.root;
+            [window setContentSize:NSMakeSize(s.width, s.height)];
+            [window makeKeyAndOrderFront:nil];
+            [NSApp activate];
+            [window layoutIfNeeded];
+            [b.root layoutSubtreeIfNeeded];
+            const CGFloat spare = NSHeight(b.plot.frame) - (e::plot_least + e::axis_bottom);
+            const CGFloat needs = NSHeight(b.root.frame) - spare;
             const CGFloat curves = NSHeight(b.plot.frame) - e::axis_bottom;
+            // Each region's share, its gaps included; the margins go to the
+            // top and playback, which stay in view.
+            CGFloat region[3] = {e::margin_vertical, -spare, e::margin_vertical - e::gap};
+            for (const auto& section : b.sections)
+                if (section.region < 3)
+                    region[section.region] += NSHeight(section.view.frame) + e::gap;
             std::string too_wide;
-            [detail appendFormat:@"\n## %s (%d × %d): %s\n\n| Section | Height |\n| --- | --- |\n",
-                                 s.id, s.width, s.height, s.what];
-            for (const auto& [name, view] : b.sections)
-                [detail appendFormat:@"| %s | %.0f |\n", name.c_str(), NSHeight(view.frame)];
+            [detail appendFormat:@"\n## %@ (%d × %d): %@\n\n| Section | Region | Height |\n| "
+                                 @"--- | --- | --- |\n",
+                                 ns(s.id), s.width, s.height, ns(s.what)];
+            NSArray<NSString*>* regions = @[ @"top", @"middle", @"playback", @"right column" ];
+            for (const auto& section : b.sections)
+                [detail appendFormat:@"| %@ | %@ | %.0f |\n", ns(section.name),
+                                     regions[static_cast<NSUInteger>(section.region)],
+                                     NSHeight(section.view.frame)];
             [detail
                 appendString:@"\n| Row | Natural width | Width it has |\n| --- | --- | --- |\n"];
-            for (const auto& [name, view] : b.rows) {
+            for (const auto& [name, view, available] : b.rows) {
                 // The row's natural width: its fitting size without the
-                // window's width constraint.
+                // window's width constraint on the row itself.
                 NSMutableArray<NSLayoutConstraint*>* widths = [NSMutableArray array];
                 for (NSLayoutConstraint* c in view.constraints)
                     if (c.firstAttribute == NSLayoutAttributeWidth && c.secondItem == nil &&
-                        c.firstItem == view)
+                        c.firstItem == view && c.relation == NSLayoutRelationEqual)
                         [widths addObject:c];
                 [NSLayoutConstraint deactivateConstraints:widths];
                 const CGFloat natural = view.fittingSize.width;
                 [NSLayoutConstraint activateConstraints:widths];
-                const CGFloat has = NSWidth(view.frame);
-                [detail appendFormat:@"| %s | %.0f | %.0f |\n", name.c_str(), natural, has];
-                if (natural > has + 0.5)
+                [detail appendFormat:@"| %@ | %.0f | %.0f |\n", ns(name), natural, available];
+                if (natural > available + 0.5)
                     too_wide += (too_wide.empty() ? "" : ", ") + name + " (" +
                                 std::to_string(static_cast<int>(std::lround(natural))) + ")";
             }
-            const char* shorter[] = {"no", "finding compact",
-                                     "finding compact, exceptions collapsed"};
-            [report appendFormat:@"| %s | %d × %d | %.0f | %.0f%@ | %s | %s |\n", s.id, s.width,
-                                 s.height, least.height, curves,
-                                 least.height > s.height ? @" (does not fit)" : @"",
-                                 shorter[squeeze], too_wide.empty() ? "none" : too_wide.c_str()];
-            if (least.height > s.height || !too_wide.empty())
+            [b.root layoutSubtreeIfNeeded];
+            const bool fits = needs <= s.height + 0.5 && too_wide.empty();
+            [report appendFormat:@"| %@%@ | %d × %d | %.0f%@ | %.0f | %.0f | %.0f | %.0f | %@ |\n",
+                                 ns(s.id), s.expect_fit ? @"" : @" (made to overflow)", s.width,
+                                 s.height, needs, needs > s.height + 0.5 ? @" (does not fit)" : @"",
+                                 region[0], region[1], region[2], curves,
+                                 too_wide.empty() ? @"none" : ns(too_wide)];
+            if (s.expect_fit && !fits)
                 ++failures;
-            std::vector<std::string> unnamed;
-            int named = 0;
-            audit(b.root, unnamed, named);
-            [detail appendFormat:@"\nAccessibility: %d controls named", named];
-            if (unnamed.empty())
-                [detail appendString:@", none without a name.\n"];
-            for (const std::string& u : unnamed)
-                [detail appendFormat:@"; no name: %s", u.c_str()];
-            if (!unnamed.empty())
-                [detail appendString:@"\n"];
+            std::vector<Spoken> names;
+            audit(b.root, names);
+            int nameless = 0;
+            [spoken_report appendFormat:@"\n## %@\n\n| Role | Name |\n| --- | --- |\n", ns(s.id)];
+            for (const Spoken& n : names) {
+                [spoken_report appendFormat:@"| %@ | %@%@ |\n", ns(n.role),
+                                            n.nameless ? @"! " : @"", ns(n.name)];
+                nameless += n.nameless;
+            }
+            // What Tab reaches, from the first key view round the loop.
+            [window recalculateKeyViewLoop];
+            int reached = 0;
+            NSView* first = [b.root nextValidKeyView];
+            for (NSView* v = first; v && reached < 400; v = [v nextValidKeyView]) {
+                ++reached;
+                if ([v nextValidKeyView] == first)
+                    break;
+            }
+            [detail appendFormat:@"\nAccessibility: %zu controls, %d without a name of their "
+                                 @"own; Tab reaches %d.\n",
+                                 names.size(), nameless, reached];
             for (NSString* look in @[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]) {
                 window.appearance = [NSAppearance appearanceNamed:look];
                 [b.root layoutSubtreeIfNeeded];
                 NSString* file = [folder
                     stringByAppendingPathComponent:
-                        [NSString stringWithFormat:@"%s-%@.png", s.id,
+                        [NSString stringWithFormat:@"%@-%@.png", ns(s.id),
                                                    [look isEqualToString:NSAppearanceNameAqua]
                                                        ? @"light"
                                                        : @"dark"]];
@@ -1123,63 +1334,75 @@ int main(int argc, const char* argv[]) {
             }
             [window close];
         }
-        // Contrast of what the window draws, in Light and Dark. AppKit gives
-        // the Increase Contrast appearances only when the setting is on, not
-        // by name, so they are not measured here.
-        [report appendString:@"\n## Contrast (WCAG: text 4.5:1, small text and curves 3:1 at "
-                             @"least)\n\nIncrease Contrast is not measured: AppKit gives its "
-                             @"appearances only while the setting is on.\n\n| Colour | On | "
-                             @"Light | Dark |\n| --- | --- | --- | --- |\n"];
-        NSArray<NSAppearanceName>* looks = @[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ];
+        // Contrast of what the window draws, each over what it is drawn on
+        // in that appearance, against WCAG 2.2's minimums.
+        [report appendString:
+                    @"\n## Contrast\n\nWCAG 2.2 AA: text 4.5:1 (large text, 18 pt or 14 pt "
+                    @"bold, 3:1); curves, outlines and other graphics that carry meaning 3:1. "
+                    @"Increase Contrast is not measured: naming its appearance gives ordinary "
+                    @"Aqua and Dark Aqua (run 1 of 13 December 2026, and jrp's check).\n\n| "
+                    @"Colour | On | Needs | Light | Dark |\n| --- | --- | --- | --- | --- |\n"];
         struct Pairing {
-            const char* name;
+            NSString* name;
             NSColor* fore;
-            const char* on;
-            NSColor* back;
+            NSString* on;
+            NSColor* back; // Composited over the window's background.
+            double needs;
         };
-        NSColor* window = [NSColor windowBackgroundColor];
+        NSColor* window_colour = [NSColor windowBackgroundColor];
         NSColor* plot = [NSColor textBackgroundColor];
         NSColor* accent = [NSColor controlAccentColor];
-        NSColor* white = [NSColor alternateSelectedControlTextColor];
         const Pairing pairs[] = {
-            {"Label text", [NSColor labelColor], "window", window},
-            {"Secondary text (label at 70%)", secondary_text(), "window", window},
-            {"secondaryLabelColor", [NSColor secondaryLabelColor], "window", window},
-            {"Playing side's name", white, "accent", accent},
-            {"Playing side's detail at 80%", with_alpha(white, 0.8), "accent", accent},
-            {"Curve 1 (accent)", accent, "plot", plot},
-            {"Curve 2 (systemOrange)", [NSColor systemOrangeColor], "plot", plot},
-            {"Curve 2, 35% darker in Light", darker_in_light([NSColor systemOrangeColor], 0.35),
-             "plot", plot},
-            {"Curve 3 (systemGreen)", [NSColor systemGreenColor], "plot", plot},
-            {"Curve 3, 35% darker in Light", darker_in_light([NSColor systemGreenColor], 0.35),
-             "plot", plot},
-            {"Curve 4 (systemPurple)", [NSColor systemPurpleColor], "plot", plot},
-            {"Curve 5 (systemPink)", [NSColor systemPinkColor], "plot", plot},
-            {"Curve 6 (systemTeal)", [NSColor systemTealColor], "plot", plot},
-            {"Unselected curve (orange at 40%)", with_alpha([NSColor systemOrangeColor], 0.4),
-             "plot", plot},
-            {"Unselected curve (darker orange at 70%)",
-             with_alpha(darker_in_light([NSColor systemOrangeColor], 0.35), 0.7), "plot", plot},
-            {"Grid (separatorColor)", [NSColor separatorColor], "plot", plot},
+            {@"Label text", [NSColor labelColor], @"window", window_colour, 4.5},
+            {@"Secondary text (label at 70%)", secondary_text(), @"window", window_colour, 4.5},
+            {@"secondaryLabelColor", [NSColor secondaryLabelColor], @"window", window_colour, 4.5},
+            {@"Playing side's text (label)", [NSColor labelColor], @"accent at 8%",
+             with_alpha(accent, 0.08), 4.5},
+            {@"Playing side's detail (label at 70%)", secondary_text(), @"accent at 8%",
+             with_alpha(accent, 0.08), 4.5},
+            {@"Playing side's outline (accent)", accent, @"window", window_colour, 3},
+            {@"Problem text (label)", [NSColor labelColor], @"red at 12%",
+             with_alpha([NSColor systemRedColor], 0.12), 4.5},
+            {@"Problem text (label)", [NSColor labelColor], @"orange at 12%",
+             with_alpha([NSColor systemOrangeColor], 0.12), 4.5},
+            {@"Curve 1 (accent)", accent, @"plot", plot, 3},
+            {@"Curve 2, orange 35% darker in Light",
+             darker_in_light([NSColor systemOrangeColor], 0.35), @"plot", plot, 3},
+            {@"Curve 3, green 35% darker in Light",
+             darker_in_light([NSColor systemGreenColor], 0.35), @"plot", plot, 3},
+            {@"Unselected curve (darker orange at 70%)",
+             with_alpha(darker_in_light([NSColor systemOrangeColor], 0.35), 0.7), @"plot", plot, 3},
+            {@"Difference curve (label)", [NSColor labelColor], @"plot", plot, 3},
+            {@"Plot's figures and Mix's ends (label at 70%, 10 pt)", secondary_text(), @"window",
+             window_colour, 4.5},
         };
         for (const Pairing& p : pairs) {
-            [report appendFormat:@"| %s | %s |", p.name, p.on];
-            for (NSAppearanceName look in looks) {
+            [report appendFormat:@"| %@ | %@ | %.1f:1 |", p.name, p.on, p.needs];
+            for (NSAppearanceName look in @[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]) {
                 NSAppearance* appearance = [NSAppearance appearanceNamed:look];
-                const Rgb back = resolve(p.back, appearance, {1, 1, 1});
+                const Rgb window_rgb = resolve(window_colour, appearance, {1, 1, 1});
+                const Rgb back = resolve(p.back, appearance, window_rgb);
                 const Rgb fore = resolve(p.fore, appearance, back);
-                [report appendFormat:@" %.1f:1 |", contrast(fore, back)];
+                const double ratio = contrast(fore, back);
+                [report
+                    appendFormat:@" %.1f:1%@ |", ratio, ratio + 0.05 < p.needs ? @" (below)" : @""];
             }
             [report appendString:@"\n"];
         }
         [report appendString:detail];
-        NSString* path = [folder stringByAppendingPathComponent:@"sizes.md"];
-        [report writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        [report writeToFile:[folder stringByAppendingPathComponent:@"sizes.md"]
+                 atomically:YES
+                   encoding:NSUTF8StringEncoding
+                      error:nil];
+        [spoken_report writeToFile:[folder stringByAppendingPathComponent:@"accessibility.md"]
+                        atomically:YES
+                          encoding:NSUTF8StringEncoding
+                             error:nil];
         std::fputs(report.UTF8String, stdout);
-        std::printf("\n%d of %zu mock-ups need more room than their target; pictures and "
-                    "sizes.md in %s\n",
-                    failures, e::scenarios.size(), folder.UTF8String);
+        std::fputs(spoken_report.UTF8String, stdout);
+        std::printf("\n%d mock-ups meant to fit do not; pictures, sizes.md and accessibility.md "
+                    "in %s\n",
+                    failures, folder.UTF8String);
+        return failures ? 1 : 0;
     }
-    return 0;
 }
