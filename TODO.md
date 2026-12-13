@@ -74,6 +74,8 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
+| **DIAG-38** | The Mix note that says Mismatch while a chosen filter waits for the host | Found in Audacity on 13 December 2026; a test of Audacity's call order first |
+| **PLUG-100** | Recent Filters entries that look alike: enough parent folders to tell them apart | Found in GarageBand on 13 December 2026 |
 | **CI-59** | Compare the macOS runner-minutes of cancelled full runs before and after the full CI rules | Its fortnight ended on 12 December 2026 |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published releases | No code |
 
@@ -112,9 +114,9 @@ goes first whenever one is found.
 | **VST3-5** | Progress for slow filter preparation | A workload that needs it; PERF-3's [measurements](docs/develop/fft-measurements.md#supported-workloads) showed none, though 60 s and large 96 kHz multichannel filters may |
 | **VST3-13**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
-| **HOST-17** | Deadlines while a full-history 30 s filter plays at 64 and 128 frames, and a host's exported tail | A machine the load-timing tests qualify (since PERF-69, CI's macOS runners), or jrp's Mac session after the checks left |
+| **HOST-17** | A host's exported tail (the deadlines at 64 and 128 frames passed on jrp's Mac, 13 December 2026) | jrp's Mac session after the checks left |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
-| **PERF-29** | A quicker start for long filters in Audacity: the restore benchmark on jrp's Mac first, then shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
+| **PERF-29** | A quicker start for long filters in Audacity: Audacity's start timed again on the current release (the restore benchmark on jrp's Mac, 13 December 2026, put Convolver's part of a 120 s restore at 53 ms), then, if preparation still dominates, shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76**, **PLUG-77** | The new window layout and the gap under Mix, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), screenshots of the gap under Mix, then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
@@ -177,7 +179,12 @@ Media Foundation items are parked by owner decision instead.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
   4), with REAPER step 9's check that a file chosen in the window adds no
-  undo entry (from VST3-17), then Windows hosts. **Done when** each check
+  undo entry (from VST3-17), then Windows hosts. On 1.2.19, 13 December
+  2026 ([record](docs/archive/reviews/2026-12-13-mac-todo-session.md)), the file choice added no undo entry, steps 12 and
+  13 passed in that order, and Audacity's five exports matched the CLI.
+  **Remains:** listening by a person, REAPER's *Edit › Undo* after a Gain
+  drag (⌘Z in the FX window did not undo it), check 3's guided journeys,
+  then Windows hosts. **Done when** each check
   passes or jrp narrows it, recorded as
   [every report](docs/develop/host-testing.md#every-report) asks.
 - [ ] **HOST-2 — Additional formats.** CLAP, only on request: every CLAP
@@ -208,19 +215,13 @@ Media Foundation items are parked by owner decision instead.
   30 s filter loads ([load timing](docs/develop/load-timing.md)); no defect
   was found, and since 12 December 2026 (PR #636) `boosting_impulse` holds
   a boosting filter's worst full-scale input within full scale at the
-  Manual gain the window recommends and in Clip-safe. **Remains:** callback
-  deadlines, not average CPU, while a full-history 30 s filter plays at 64
-  and 128 frames, on a machine the load-timing tests qualify (since
-  PERF-69, CI's macOS runners do;
-  [the audio thread's scheduling](docs/develop/load-timing.md#the-audio-threads-scheduling)):
-  the first manual macOS run (12 December 2026,
-  [load timing](docs/develop/load-timing.md)) qualified and found a reset at
-  64 frames taking a callback over half its period twice. The second run
-  placed it 163 callbacks after the reset, and like the runner's other slow
-  calls it does not recur where Convolver's costliest callbacks are (0.23
-  ms at 64 frames on Linux), so it is the virtual machine's. What remains is
-  a run on a Mac that is not a virtual machine (jrp's), and a host's
-  exported tail. **Done when** each is tested
+  Manual gain the window recommends and in Clip-safe. Callback deadlines
+  while a full-history 30 s filter plays at 64 and 128 frames passed on
+  jrp's Mac (1.3.9, 13 December 2026,
+  [record](docs/archive/reviews/2026-12-13-mac-todo-session.md#part-5-load-timing-and-the-restore-benchmark)): both formats
+  qualified, no callback was late, and the longest call took 0.17 ms; the
+  reset that was slow on CI's virtual machine took 0.05 ms there.
+  **Remains:** a host's exported tail. **Done when** each is tested
   automatically or recorded from a host as
   [every report](docs/develop/host-testing.md#every-report) asks, with an
   item for each defect found.
@@ -248,6 +249,16 @@ Media Foundation items are parked by owner decision instead.
   until a user with such an installation asks; until then, PipeWire's
   `filter-chain` covers Linux desktops. **Done when** that user's
   installation plays a filter and the result is recorded.
+- [ ] **DIAG-38 — The Mix note while a chosen filter waits for the host.**
+  In Audacity 4.0.2, a 48 kHz `.cfg` chosen in a fresh instance before any
+  playback showed *Waiting for host* and *Not sent by the host yet*, while
+  the note under Mix said the filter does not suit the host's audio
+  settings (1.2.19, 13 December 2026, [record](docs/archive/reviews/2026-12-13-mac-todo-session.md)). Likely a filter kept
+  unsuited from Audacity's placeholder start that is awaited but not
+  waiting, which `dry_signal_rule()` still calls a mismatch. **Done when**
+  a test replaying Audacity's call order shows the window and Status
+  agree while the filter waits, and say Mismatch only once the host's own
+  settings refuse it.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
@@ -316,7 +327,10 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   responsiveness while a long chosen filter loads; a host that runs the unit
   out of process (REAPER, or Rosetta); and from the 1 November redesign, in
   GarageBand, the typed boxes, a light rendering, a manual Mix drag and
-  listening to the Latency gap. **Done when** VoiceOver passes or jrp
+  listening to the Latency gap. On 1.2.19, 13 December 2026
+  ([record](docs/archive/reviews/2026-12-13-mac-todo-session.md)): typed boxes and both appearances worked, a simulated Mix
+  drag did not move Mix, and VoiceOver's speech followed another window, so
+  that check was not done. **Done when** VoiceOver passes or jrp
   narrows it, and the rest are recorded.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
   there is something to say.** Built in PR #421
@@ -324,7 +338,10 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   [Convolver's window](docs/use/plugin-window.md)). **Remains:** jrp's
   checks in REAPER (VST3), GarageBand (the Audio Unit) and the Windows VST3,
   with the window near the bottom of a laptop display and the recovery done
-  from the keyboard, and a new `docs/use/images/window-refused-rate.jpg`
+  from the keyboard with macOS's *Keyboard navigation* on (on 1.2.19, 13
+  December 2026, REAPER and GarageBand kept the name and Choose Filter in
+  place and recovered from the menu; with it off, Tab never reaches Choose
+  Filter, [record](docs/archive/reviews/2026-12-13-mac-todo-session.md)), and a new `docs/use/images/window-refused-rate.jpg`
   (the guide's shows a refused file's wording from before 1.2.19). **Done
   when** loading a valid filter, refusing a replacement and loading a valid
   one again keeps the name and Choose Filter in place, says what is audible
@@ -332,10 +349,19 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   no message and a 2-in/6-out crossover's bypass says the outputs are
   silent; and the host makes room for the taller window, with Choose Filter
   keeping focus and the controls below it reachable.
+- [ ] **PLUG-100 — Recent Filters entries that look alike.** The menu
+  names a recent file by itself and its own folder (`recent_entries()`), so
+  copies of a filter in different places, such as an installed example
+  and one in Downloads, show the same label; in GarageBand several read
+  `echo-44100-stereo` (1.2.19, 13 December 2026, [record](docs/archive/reviews/2026-12-13-mac-todo-session.md)). **Done
+  when** entries whose labels would match add enough parent folders to
+  tell them apart, as a saved list entry's label does (jrp, 10 December
+  2026), with a test.
 - [ ] **PLUG-77 — The gap under Mix in the macOS window.** Built in PR #421:
   12 pt after Mix while its note is hidden, 4 pt above the note when shown.
-  **Remains:** jrp's check. **Done when** a screenshot of each on jrp's Mac
-  shows it.
+  **Remains:** jrp's check of the screenshots taken on 1.2.19 in REAPER and
+  GarageBand, 13 December 2026 ([record](docs/archive/reviews/2026-12-13-mac-todo-session.md)). **Done when** a screenshot
+  of each on jrp's Mac shows it.
 
 ## FFmpeg integration
 
@@ -409,8 +435,11 @@ relevant to a convolver unless the product changes.
   requirement: declare `'Conv'` as compatible and convert old state and
   Gain's mapping.
 - [ ] **VST3-11 — Editor window on macOS.** The window's steps in REAPER and
-  Audacity, keyboard isolation and VoiceOver (checks 1 and 4). **Done
-  when** they pass or jrp narrows them.
+  Audacity, keyboard isolation and VoiceOver (checks 1 and 4). Recorded on
+  1.2.19, 13 December 2026 ([record](docs/archive/reviews/2026-12-13-mac-todo-session.md)): both hosts' window steps, with
+  a Space typed in the Gain box going into the box while REAPER played on.
+  **Remains:** REAPER's *Edit › Undo* after a Gain drag, and VoiceOver.
+  **Done when** they pass or jrp narrows them.
 - [ ] **VST3-12 — Editor window on Windows.** **Done when** a tester has
   used it in REAPER ([steps](docs/develop/host-testing.md#the-windows-window-in-a-host)),
   another Windows host and a screen reader, and the
@@ -433,7 +462,10 @@ relevant to a convolver unless the product changes.
 ## FFT libraries and performance
 
 - [ ] **PERF-2 — Inverse-transform sharing or nonuniform partitions.** The
-  non-uniform engine shipped in 0.13.2. **Remains:** check 9's session and
+  non-uniform engine shipped in 0.13.2. **Remains:** of check 9's session,
+  listening by a person and projects from 0.12.12 (the 30 s reverb played in
+  REAPER and GarageBand, Latency changes recovered and a saved 1024 reopened
+  in time on 1.2.19, 13 December 2026, [record](docs/archive/reviews/2026-12-13-mac-todo-session.md)); and
   the CPU indication beside the Latency menu
   ([measurements](docs/develop/fft-measurements.md#the-non-uniform-engine));
   the block sizes were measured on Apple silicon on 29 November 2026 and on
@@ -443,8 +475,13 @@ relevant to a convolver unless the product changes.
   prepares the filter afresh at every Play: a 120 s filter adds 0.40 s
   from Play to first sound on jrp's Mac
   ([PERF-22's measurements](docs/develop/load-timing.md#a-hosts-playback-start)).
-  First run `convolver_vst3_restore_benchmark` on jrp's Mac; if preparation
-  dominates there too, share immutable prepared filter data between
+  The restore benchmark on jrp's Mac (1.3.9, 13 December 2026,
+  [record](docs/archive/reviews/2026-12-13-mac-todo-session.md#part-5-load-timing-and-the-restore-benchmark))
+  took 52.7 ms for the whole 120 s restore, 31.6 ms of it preparing the
+  engine. **Remains:** jrp's choice, since Convolver's part is now about
+  an eighth of the 0.40 s measured on 0.19.21: time Play to first sound in
+  Audacity again on the current release first; if preparation
+  still dominates, share immutable prepared filter data between
   instances in one process (keyed by the coefficients and the settings that
   shape them, with bounded memory, built on PERF-35's and PERF-47's
   sharing) before spreading the transforms over cores (jrp, 27 November
