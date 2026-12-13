@@ -9,8 +9,7 @@
 // - each row's natural width against the width it has, so a row that would
 //   be cut off or squeezed is named;
 // - every control's accessible role and name, and any control without one;
-// - the contrast of the window's text and curve colours in Light, Dark and
-//   their Increase Contrast forms.
+// - the contrast of the window's text and curve colours in Light and Dark.
 //
 // It draws each window in Light and Dark to PNG files. A design tool, not a
 // test of the plug-in: nothing here is Convolver's window. Build and run
@@ -53,6 +52,24 @@ NSColor* with_alpha(NSColor* colour, CGFloat alpha) {
 // Secondary text, as the window draws it: the label colour at 70%.
 NSColor* secondary_text() {
     return with_alpha([NSColor labelColor], 0.7);
+}
+// `colour` mixed with black by `fraction` in Light, as itself in Dark: a
+// curve colour dark enough to read on the plot's white.
+NSColor* darker_in_light(NSColor* colour, CGFloat fraction) {
+    return [NSColor colorWithName:nil
+                  dynamicProvider:^NSColor*(NSAppearance* appearance) {
+                    __block NSColor* resolved = nil;
+                    [appearance performAsCurrentDrawingAppearance:^{
+                      NSColor* srgb = [colour colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+                      const bool dark = [[appearance bestMatchFromAppearancesWithNames:@[
+                          NSAppearanceNameAqua, NSAppearanceNameDarkAqua
+                      ]] isEqualToString:NSAppearanceNameDarkAqua];
+                      resolved = dark ? srgb
+                                      : [srgb blendedColorWithFraction:fraction
+                                                               ofColor:[NSColor blackColor]];
+                    }];
+                    return resolved ? resolved : colour;
+                  }];
 }
 NSTextField* label(NSFont* font, NSColor* colour) {
     NSTextField* text = [NSTextField labelWithString:@""];
@@ -228,6 +245,16 @@ NSBox* message(const char* words, NSColor* tone, const char* fix, CGFloat wide) 
     return box;
 }
 
+// The curves' colours: the accent, then orange and green, darker in Light
+// so that they keep 3:1 on the plot's white (the first run measured 2.3:1
+// and 2.2:1 for the system colours themselves).
+NSArray<NSColor*>* curve_colours() {
+    return @[
+        [NSColor controlAccentColor], darker_in_light([NSColor systemOrangeColor], 0.35),
+        darker_in_light([NSColor systemGreenColor], 0.35)
+    ];
+}
+
 double lowpass(double f, double corner) {
     return 1.0 / (1.0 + std::pow(f / corner, 4.0));
 }
@@ -288,8 +315,7 @@ double bump(double f, double centre, double gain_db, double q) {
     return YES;
 }
 - (NSArray<NSColor*>*)colours {
-    return
-        @[ [NSColor controlAccentColor], [NSColor systemOrangeColor], [NSColor systemGreenColor] ];
+    return curve_colours();
 }
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
@@ -299,7 +325,7 @@ double bump(double f, double centre, double gain_db, double q) {
     NSRectFill(area);
     NSDictionary* figures = @{
         NSFontAttributeName : tabular([NSFont systemFontOfSize:10]),
-        NSForegroundColorAttributeName : [NSColor secondaryLabelColor]
+        NSForegroundColorAttributeName : secondary_text()
     };
     const auto x_of = [&](double fraction) { return NSMinX(area) + fraction * NSWidth(area); };
     const auto y_of = [&](double fraction) { return NSMinY(area) + fraction * NSHeight(area); };
@@ -385,7 +411,7 @@ double bump(double f, double centre, double gain_db, double q) {
                     const CGFloat pattern[] = {5, 3};
                     [curve setLineDash:pattern count:2 phase:0];
                 }
-                [with_alpha(self.colours[speaker], chosen ? 1.0 : 0.4) setStroke];
+                [with_alpha(self.colours[speaker], chosen ? 1.0 : 0.7) setStroke];
                 [curve stroke];
             }
         }
@@ -571,18 +597,23 @@ NSView* strip(Built& b, std::size_t i, CGFloat wide) {
     now.fillColor = [NSColor secondaryLabelColor];
     now.accessibilityLabel = [who stringByAppendingString:@", level now"];
     fixed_width(now, 40);
+    // Three lines, since the first run (13 December 2026) found two lines
+    // too wide for 560 points: the speaker, its level now, Mute and Solo; its
+    // peak so far; then Trim, Delay and Polarity.
     NSStackView* first = row(
         @[
             text("Speaker", body_font(), secondary_text()),
             menu([[NSString stringWithFormat:@"%s · %s", s.name, s.output] UTF8String], @"Speaker"),
+            check("Mute", false), check("Solo", false), spacer(),
             text("Now", body_font(), secondary_text()), now,
             text([[NSString stringWithFormat:@"%.1f", s.now_dbfs] UTF8String], tabular(body_font()),
-                 [NSColor labelColor]),
-            text([[NSString stringWithFormat:@"Peak so far %.0f dB below clipping", s.peak_below]
-                     UTF8String],
-                 body_font(), [NSColor labelColor])
+                 [NSColor labelColor])
         ],
         8);
+    fixed_width(first, wide - 20);
+    NSTextField* peak = text([[NSString stringWithFormat:@"Peak so far %.0f dB below clipping",
+                                                         s.peak_below] UTF8String],
+                             tabular(small_font()), secondary_text());
     NSPopUpButton* polarity = menu(s.polarity, [who stringByAppendingString:@", polarity"]);
     NSStackView* second = row(
         @[
@@ -593,12 +624,13 @@ NSView* strip(Built& b, std::size_t i, CGFloat wide) {
             number(s.delay_ms, 44, [who stringByAppendingString:@", delay, milliseconds"]),
             text("ms =", body_font(), [NSColor labelColor]),
             number(s.delay_samples, 36, [who stringByAppendingString:@", delay, samples"]),
-            polarity, check("Mute", false), check("Solo", false)
+            text("samples", body_font(), [NSColor labelColor]), polarity
         ],
         6);
     b.rows.emplace_back("speaker strip, first line", first);
-    b.rows.emplace_back("speaker strip, second line", second);
-    NSStackView* both = stack(@[ first, second ], NSUserInterfaceLayoutOrientationVertical, 6);
+    b.rows.emplace_back("speaker strip, third line", second);
+    NSStackView* both =
+        stack(@[ first, peak, second ], NSUserInterfaceLayoutOrientationVertical, 5);
     NSBox* box = group(both);
     fixed_width(box, wide);
     return box;
@@ -629,24 +661,36 @@ NSView* playback(Built& b, const e::Scenario& s, CGFloat wide) {
         b.rows.emplace_back("playback, second line", second);
         [lines addObjectsFromArray:@[ first, second ]];
     } else {
+        // Two lines, since the first run found one line too wide: the
+        // level settings, then Latency and Bypass with the disclosures.
         NSStackView* first = row(
             @[
                 text("Gain", body_font(), secondary_text()), number("−3.0", 44, @"Gain, decibels"),
                 text("dB", body_font(), [NSColor labelColor]),
-                text("Mode", body_font(), secondary_text()), menu("Manual", @"Gain mode"),
-                text("Mix", body_font(), secondary_text()), menu("100%", @"Mix"),
-                text("Latency", body_font(), secondary_text()), menu("10.7 ms", @"Latency"),
-                check("Bypass", false)
+                text("Gain mode", body_font(), secondary_text()), menu("Manual", @"Gain mode"),
+                text("Mix", body_font(), secondary_text()), menu("100%", @"Mix")
             ],
             6);
-        b.rows.emplace_back("playback", first);
-        [lines addObject:first];
+        NSMutableArray<NSView*>* second = [NSMutableArray arrayWithArray:@[
+            text("Latency", body_font(), secondary_text()), menu("10.7 ms", @"Latency"),
+            check("Bypass", false), spacer()
+        ]];
+        if (s.all_speakers)
+            [second addObject:disclosure("All speakers", body_font())];
+        [second addObject:disclosure("Technical details", body_font())];
+        NSStackView* line = row(second, 8);
+        fixed_width(line, wide);
+        b.rows.emplace_back("playback, first line", first);
+        b.rows.emplace_back("playback, second line", line);
+        [lines addObjectsFromArray:@[ first, line ]];
     }
-    NSMutableArray<NSView*>* more = [NSMutableArray array];
-    if (s.all_speakers)
-        [more addObject:disclosure("All speakers", body_font())];
-    [more addObject:disclosure("Technical details", body_font())];
-    [lines addObject:row(more, 16)];
+    if (s.reverb_playback) {
+        NSMutableArray<NSView*>* more = [NSMutableArray array];
+        if (s.all_speakers)
+            [more addObject:disclosure("All speakers", body_font())];
+        [more addObject:disclosure("Technical details", body_font())];
+        [lines addObject:row(more, 16)];
+    }
     NSStackView* all = stack(lines, NSUserInterfaceLayoutOrientationVertical, 8);
     [lines[0].widthAnchor constraintEqualToConstant:wide].active = YES;
     return all;
@@ -758,7 +802,10 @@ Built build(const e::Scenario& s) {
     // 3. The quiet line, or the exceptions.
     if (s.quiet)
         add(b, "quiet line", wrapped(s.quiet, tabular(small_font()), secondary_text(), wide));
-    if (s.exception)
+    if (s.exception && s.collapsed)
+        add(b, "exception, collapsed",
+            disclosure("1 more needs attention: C could clip", body_font()));
+    else if (s.exception)
         add(b, "exception",
             message(s.exception, [NSColor systemYellowColor], s.exception_fix, wide));
     // 4. The plot, with its view, input, legend, caption and finding.
@@ -779,9 +826,7 @@ Built build(const e::Scenario& s) {
     add(b, "views and input", view_row, true);
     if (s.legend > 0) {
         NSMutableArray<NSView*>* entries = [NSMutableArray array];
-        NSArray<NSColor*>* colours = @[
-            [NSColor controlAccentColor], [NSColor systemOrangeColor], [NSColor systemGreenColor]
-        ];
+        NSArray<NSColor*>* colours = curve_colours();
         const std::size_t shown[] = {0, 2, 4};
         const std::size_t chosen = s.selected == 4 ? 2 : 0;
         for (std::size_t i = 0; i < s.legend; ++i) {
@@ -837,9 +882,10 @@ Built build(const e::Scenario& s) {
     fixed_width(b.plot, wide);
     add(b, "plot", b.plot);
     if (s.show_cursor) {
-        NSTextField* readout =
-            wrapped(s.cursor_line, tabular(body_font()), [NSColor labelColor], wide - 100);
-        NSStackView* cursor_row = row(@[ readout, spacer(), push("Copy Data") ], 10);
+        NSButton* copy = push("Copy Data");
+        NSTextField* readout = wrapped(s.cursor_line, tabular(body_font()), [NSColor labelColor],
+                                       wide - copy.fittingSize.width - 10);
+        NSStackView* cursor_row = row(@[ readout, spacer(), copy ], 10);
         fixed_width(cursor_row, wide);
         add(b, "cursor readout", cursor_row, true);
     }
@@ -1043,41 +1089,45 @@ int main(int argc, const char* argv[]) {
             }
             [window close];
         }
-        // Contrast of what the window draws, in each appearance.
+        // Contrast of what the window draws, in Light and Dark. AppKit gives
+        // the Increase Contrast appearances only when the setting is on, not
+        // by name, so they are not measured here.
         [report appendString:@"\n## Contrast (WCAG: text 4.5:1, small text and curves 3:1 at "
-                             @"least)\n\n| Colour | On | Light | Dark | Light, Increase Contrast | "
-                             @"Dark, Increase Contrast |\n| --- | --- | --- | --- | --- | --- |\n"];
-        NSArray<NSAppearanceName>* looks = @[
-            NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
-            NSAppearanceNameAccessibilityHighContrastAqua,
-            NSAppearanceNameAccessibilityHighContrastDarkAqua
-        ];
+                             @"least)\n\nIncrease Contrast is not measured: AppKit gives its "
+                             @"appearances only while the setting is on.\n\n| Colour | On | "
+                             @"Light | Dark |\n| --- | --- | --- | --- |\n"];
+        NSArray<NSAppearanceName>* looks = @[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ];
         struct Pairing {
             const char* name;
             NSColor* fore;
             const char* on;
             NSColor* back;
         };
+        NSColor* window = [NSColor windowBackgroundColor];
+        NSColor* plot = [NSColor textBackgroundColor];
+        NSColor* accent = [NSColor controlAccentColor];
+        NSColor* white = [NSColor alternateSelectedControlTextColor];
         const Pairing pairs[] = {
-            {"Label text", [NSColor labelColor], "window", [NSColor windowBackgroundColor]},
-            {"Secondary text (label at 70%)", secondary_text(), "window",
-             [NSColor windowBackgroundColor]},
-            {"secondaryLabelColor", [NSColor secondaryLabelColor], "window",
-             [NSColor windowBackgroundColor]},
-            {"Playing side's text", [NSColor alternateSelectedControlTextColor], "accent",
-             [NSColor controlAccentColor]},
-            {"Playing side's detail (80%)",
-             with_alpha([NSColor alternateSelectedControlTextColor], 0.8), "accent",
-             [NSColor controlAccentColor]},
-            {"Curve 1 (accent)", [NSColor controlAccentColor], "plot",
-             [NSColor textBackgroundColor]},
-            {"Curve 2 (orange)", [NSColor systemOrangeColor], "plot",
-             [NSColor textBackgroundColor]},
-            {"Curve 3 (green)", [NSColor systemGreenColor], "plot", [NSColor textBackgroundColor]},
-            {"Unselected curve (40%)", with_alpha([NSColor systemOrangeColor], 0.4), "plot",
-             [NSColor textBackgroundColor]},
-            {"Plot figures", [NSColor secondaryLabelColor], "window",
-             [NSColor windowBackgroundColor]},
+            {"Label text", [NSColor labelColor], "window", window},
+            {"Secondary text (label at 70%)", secondary_text(), "window", window},
+            {"secondaryLabelColor", [NSColor secondaryLabelColor], "window", window},
+            {"Playing side's name", white, "accent", accent},
+            {"Playing side's detail at 80%", with_alpha(white, 0.8), "accent", accent},
+            {"Curve 1 (accent)", accent, "plot", plot},
+            {"Curve 2 (systemOrange)", [NSColor systemOrangeColor], "plot", plot},
+            {"Curve 2, 35% darker in Light", darker_in_light([NSColor systemOrangeColor], 0.35),
+             "plot", plot},
+            {"Curve 3 (systemGreen)", [NSColor systemGreenColor], "plot", plot},
+            {"Curve 3, 35% darker in Light", darker_in_light([NSColor systemGreenColor], 0.35),
+             "plot", plot},
+            {"Curve 4 (systemPurple)", [NSColor systemPurpleColor], "plot", plot},
+            {"Curve 5 (systemPink)", [NSColor systemPinkColor], "plot", plot},
+            {"Curve 6 (systemTeal)", [NSColor systemTealColor], "plot", plot},
+            {"Unselected curve (orange at 40%)", with_alpha([NSColor systemOrangeColor], 0.4),
+             "plot", plot},
+            {"Unselected curve (darker orange at 70%)",
+             with_alpha(darker_in_light([NSColor systemOrangeColor], 0.35), 0.7), "plot", plot},
+            {"Grid (separatorColor)", [NSColor separatorColor], "plot", plot},
         };
         for (const Pairing& p : pairs) {
             [report appendFormat:@"| %s | %s |", p.name, p.on];

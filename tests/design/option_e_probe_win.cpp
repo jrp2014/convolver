@@ -210,6 +210,7 @@ class Probe {
         const int plot_h = least_plot + std::max(0, height - least);
         int y = top;
         section_heights_.clear();
+        widths_.clear();
         for (std::size_t i = 0; i < rows_.size(); ++i) {
             Row& r = rows_[i];
             const int start = y;
@@ -532,7 +533,10 @@ std::string probe(const e::Scenario& s, const fs::path& folder, int& failures) {
     // 3. The quiet line, or the exceptions.
     if (s.quiet)
         p.row("quiet line", "quiet line", {p.wrapped(s.quiet, small_font, wide_px, true)}, gap);
-    if (s.exception) {
+    if (s.exception && s.collapsed) {
+        p.row("exception, collapsed", "exception, collapsed",
+              {p.check("Show 1 more that needs attention: C could clip", false)}, gap);
+    } else if (s.exception) {
         const std::size_t first = p.mark();
         Item fix = p.button(s.exception_fix);
         p.row("exception", "exception",
@@ -621,10 +625,16 @@ std::string probe(const e::Scenario& s, const fs::path& folder, int& failures) {
         char now[16], peak[64];
         std::snprintf(now, sizeof now, "%.1f", sp.now_dbfs);
         std::snprintf(peak, sizeof peak, "Peak so far %.0f dB below clipping", sp.peak_below);
+        // Three lines, as on macOS: the speaker, Mute, Solo and its level
+        // now; its peak so far; then Trim, Delay and Polarity.
+        Item now_label = p.text("Now", body, true);
+        now_label.right = true;
         p.row("selected speaker strip", "speaker strip, first line",
               {p.text("Speaker", body, true), p.combo(who.c_str(), L"Speaker"),
-               p.text("Now", body, true), Item{bar, 40, 10}, p.text(now, body), p.text(peak, body)},
+               p.check("Mute", false), p.check("Solo", false), now_label, Item{bar, 40, 10},
+               p.text(now, body)},
               gap + 4, 6, 10);
+        p.row("selected speaker strip", "peak so far", {p.text(peak, small_font, true)}, 4, 6, 10);
         std::vector<Item> second{p.text("Trim", body, true)};
         for (const Item& i : p.number(sp.trim, 44, L"Trim, decibels"))
             second.push_back(i);
@@ -635,10 +645,9 @@ std::string probe(const e::Scenario& s, const fs::path& folder, int& failures) {
         second.push_back(p.text("ms =", body));
         for (const Item& i : p.number(sp.delay_samples, 36, L"Delay, samples"))
             second.push_back(i);
+        second.push_back(p.text("samples", body));
         second.push_back(p.combo(sp.polarity, L"Polarity"));
-        second.push_back(p.check("Mute", false));
-        second.push_back(p.check("Solo", false));
-        p.row("selected speaker strip", "speaker strip, second line", second, 6, 6, 10);
+        p.row("selected speaker strip", "speaker strip, third line", second, 4, 6, 10);
         p.box(first);
     }
     // 6. Playback, always at the bottom.
@@ -658,22 +667,35 @@ std::string probe(const e::Scenario& s, const fs::path& folder, int& failures) {
                    p.text("Latency", body, true), p.combo("None", L"Latency"),
                    p.check("Bypass", false)},
                   6);
+            std::vector<Item> more;
+            if (s.all_speakers)
+                more.push_back(p.check("Show all speakers", false));
+            more.push_back(p.check("Show technical details", false));
+            p.row("playback and disclosures", "disclosures", more, 8, 16);
         } else {
+            // Two lines, as on macOS: the level settings, then Latency and
+            // Bypass with the disclosures.
             std::vector<Item> first{p.text("Gain", body, true)};
             for (const Item& i : p.number("−3.0", 44, L"Gain, decibels"))
                 first.push_back(i);
-            for (Item i :
-                 {p.text("dB", body), p.text("Mode", body, true), p.combo("Manual", L"Gain mode"),
-                  p.text("Mix", body, true), p.combo("100%", L"Mix"), p.text("Latency", body, true),
-                  p.combo("10.7 ms", L"Latency"), p.check("Bypass", false)})
+            for (Item i : {p.text("dB", body), p.text("Gain mode", body, true),
+                           p.combo("Manual", L"Gain mode"), p.text("Mix", body, true),
+                           p.combo("100%", L"Mix")})
                 first.push_back(i);
-            p.row("playback and disclosures", "playback", first, before);
+            p.row("playback and disclosures", "playback, first line", first, before);
+            std::vector<Item> second{p.text("Latency", body, true), p.combo("10.7 ms", L"Latency"),
+                                     p.check("Bypass", false)};
+            bool pushed = false;
+            if (s.all_speakers) {
+                Item all = p.check("Show all speakers", false);
+                all.right = pushed = true;
+                second.push_back(all);
+            }
+            Item details = p.check("Show technical details", false);
+            details.right = !pushed;
+            second.push_back(details);
+            p.row("playback and disclosures", "playback, second line", second, 6, 8);
         }
-        std::vector<Item> more;
-        if (s.all_speakers)
-            more.push_back(p.check("Show all speakers", false));
-        more.push_back(p.check("Show technical details", false));
-        p.row("playback and disclosures", "disclosures", more, 8, 16);
     }
 
     // The least height, then the window at its target, or taller when it needs more.

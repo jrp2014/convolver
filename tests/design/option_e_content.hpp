@@ -87,6 +87,8 @@ struct Scenario {
     bool table;           // The full speaker table beside the plot (960).
     bool reverb_playback; // A Mix slider (reverb) rather than the Mix menu.
     bool all_speakers;    // ▸ All speakers under playback.
+    // A window too short for every exception shows the first and "▸ 1 more".
+    bool collapsed = false;
 };
 
 inline constexpr const char* quiet_room =
@@ -104,7 +106,7 @@ inline constexpr Finding bass{
     "Switch between B and D while a steady bass line plays.", "2 more findings"};
 inline constexpr const char* as_heard = "As heard: gain, matching and speaker settings included.";
 
-inline constexpr std::array<Scenario, 7> scenarios{{
+inline constexpr std::array<Scenario, 8> scenarios{{
     {"E-560x600-room-correction",
      "Comparing B and D, adjusting Left treble",
      560,
@@ -168,6 +170,42 @@ inline constexpr std::array<Scenario, 7> scenarios{{
      true,
      false,
      false,
+     true},
+    {"E-560x600-exceptions-collapsed",
+     "The same, the exception collapsed under the refusal",
+     560,
+     600,
+     "Living room 48k.cfg",
+     "Active, filtering",
+     "Could not load “Living room 96k.cfg”: it names left_bass_96k.wav, which is not in its "
+     "folder. B keeps playing.",
+     "Which correction do you prefer?",
+     {"B · Revised", "Playing · rev 3, 19:47"},
+     {"C · Quiet", "Chosen, not playing · −4.0 dB"},
+     true,
+     false,
+     nullptr,
+     nullptr,
+     "Playing C, full-scale input could exceed clipping by up to 2.5 dB at Left bass. Nothing "
+     "has switched.",
+     "Use Clip-safe",
+     "Frequency",
+     "1 (Left)",
+     3,
+     false,
+     as_heard,
+     false,
+     nullptr,
+     {"Left bass, the selected speaker",
+      "As heard, C is 4.9 dB above B at 28 Hz and 4.0 dB below it above 200 Hz, after "
+      "matching.",
+      "Deeper bass and a leaner midrange, if your woofers can play 28 Hz at this level.",
+      "Start quietly, then press C on a track with deep bass.", "1 advisory: a large bass boost"},
+     0,
+     true,
+     false,
+     false,
+     true,
      true},
     {"E-560x600-single-reverb",
      "One reverb: no letters, no comparison",

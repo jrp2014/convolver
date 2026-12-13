@@ -281,9 +281,10 @@ sizes and report:
 - each row's natural width against the width it has, naming any row that
   would be cut off or squeezed;
 - the controls without an accessible name;
-- the contrast of the text and curve colours: on macOS in Light, Dark and
-  both Increase Contrast forms; on Windows in the system's colours, since
-  the Windows window has no dark theme.
+- the contrast of the text and curve colours: on macOS in Light and Dark
+  (AppKit gives the Increase Contrast appearances only while that setting
+  is on); on Windows in the system's colours, since the Windows window has
+  no dark theme.
 
 Each also draws every mock-up: PNG files in Light and Dark on macOS, a
 `.bmp` on Windows. They are design tools, not tests of the plug-in, and
