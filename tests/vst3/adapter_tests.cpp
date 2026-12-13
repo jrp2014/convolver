@@ -2558,9 +2558,6 @@ void settings_parameters() {
     c.terminate();
     p.terminate();
 }
-// PLUG-10: the Gain mode. Estimated and Clip-safe play the filter's own
-// figure, found on the control side when the mode is chosen (Estimated) or
-// as the filter loads, and the mode travels in host state version 4.
 // DIAG-40: the Status parameter, which hosts show without the window, reads
 // Silent for a filter whose taps are all zero while Mix lets no dry signal
 // through, and follows Mix at once when the host or the user moves it to or
@@ -2611,6 +2608,9 @@ void silent_follows_mix() {
     c.terminate();
     p.terminate();
 }
+// PLUG-10: the Gain mode. Estimated and Clip-safe play the filter's own
+// figure, found on the control side when the mode is chosen (Estimated) or
+// as the filter loads, and the mode travels in host state version 4.
 void gain_modes() {
     using convolver::GainMode;
     const auto contains = [](const std::string& text, const char* part) {
