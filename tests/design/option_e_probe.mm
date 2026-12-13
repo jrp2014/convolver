@@ -561,10 +561,10 @@ std::string first_word(const char* words) {
     return static_cast<NSInteger>(_scenario->speaker_list.size());
 }
 - (NSView*)tableView:(NSTableView*)table
-    viewForTableColumn:(NSTableColumn*)column
+    viewForTableColumn:(NSTableColumn*)table_column
                    row:(NSInteger)i {
     (void)table;
-    (void)column;
+    (void)table_column;
     const e::Speaker& sp = _scenario->speaker_list[static_cast<std::size_t>(i)];
     NSString* who = speaker_title(sp);
     NSTextField* name = text(who, semibold([NSFont systemFontSize]), [NSColor labelColor]);
