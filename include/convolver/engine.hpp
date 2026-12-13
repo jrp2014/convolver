@@ -59,7 +59,8 @@ struct ConfigurationAnalysis {
     // Each path's partitions, summed over the stages it reaches.
     std::vector<std::size_t> partitions_per_path;
 };
-ConfigurationAnalysis analyze_configuration(const Configuration&, std::size_t block_frames = 0);
+[[nodiscard]] ConfigurationAnalysis analyze_configuration(const Configuration&,
+                                                          std::size_t block_frames = 0);
 // Validate dimensions, coefficients and prepared-storage limits without FFT planning.
 void validate_configuration(const Configuration&, std::size_t block_frames = 0);
 // Validate and return FIR/routing support, excluding latency, without FFT planning.
@@ -72,7 +73,7 @@ std::size_t configuration_tail_frames(const Configuration&, std::size_t block_fr
 // count as zero, as processing reads them (ROBUST-11). Allocates the
 // longest impulse's length in doubles: not for the audio thread. Throws as
 // validate_configuration does (IO-21).
-double worst_case_peak(const Configuration&);
+[[nodiscard]] double worst_case_peak(const Configuration&);
 
 // The historical engine's "optimum attenuation": the gain that keeps output
 // within full scale (|sample| <= 1) for input within full scale.
@@ -103,7 +104,7 @@ struct AttenuationEstimate {
 // or in windowed blocks of at most 65536 points, each half over the last,
 // so it costs more than worst_case_peak() and far less than preparing an
 // Engine; it allocates: not for the audio thread.
-AttenuationEstimate estimate_attenuation(const Configuration&);
+[[nodiscard]] AttenuationEstimate estimate_attenuation(const Configuration&);
 
 // Backend selected when building the library; strings have static lifetime.
 const char* fft_backend_name() noexcept;
@@ -136,24 +137,8 @@ std::string export_fft_wisdom();
 void tune_fft(std::size_t block_frames, FftPlanning = FftPlanning::patient);
 void tune_fft(std::size_t block_frames, FftOptions);
 
-class Engine;
 namespace detail {
-// PERF-55, for HostProcessor: shift the engine's schedule of spread blocks by
-// a part of its largest block chosen from `instance`, and reset it. Output
-// stays aligned to input and changes only by float rounding; instances with
-// different numbers then do their largest work in different callbacks.
-// Instance 0 is unshifted. Returns the shift in frames. portable/engine.cpp.
-// Not during processing.
-std::size_t stagger_schedule(Engine&, std::uint64_t instance) noexcept;
-// PERF-7, for HostProcessor: Engine::process on one buffer for each channel,
-// without its checks, so the caller makes them: a prepared engine,
-// input_channels() input pointers (or none, for silence), each null for a
-// silent channel or holding `frames` finite samples, and output_channels()
-// output pointers to `frames` samples each, none overlapping any input.
-// Output is bit-identical to Engine::process on the same samples
-// interleaved. portable/engine.cpp.
-void process_checked(Engine&, std::span<const float* const> input, std::span<float* const> output,
-                     std::size_t frames) noexcept;
+struct EngineAccess;
 } // namespace detail
 
 // Prepared single-precision non-uniformly partitioned convolution (PERF-2).
@@ -192,9 +177,7 @@ class Engine {
     void process(std::span<const float> input, std::span<float> output, std::size_t frames);
 
   private:
-    friend std::size_t detail::stagger_schedule(Engine&, std::uint64_t) noexcept;
-    friend void detail::process_checked(Engine&, std::span<const float* const>,
-                                        std::span<float* const>, std::size_t) noexcept;
+    friend struct detail::EngineAccess;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

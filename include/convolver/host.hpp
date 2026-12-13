@@ -1476,7 +1476,7 @@ class HostProcessor {
     // In-place input/output is supported. Nonfinite input/output is silenced.
     // False means invalid dimensions, with no state advance or output
     // guarantee. Each problem is counted in faults(). The engines take the
-    // checked input as it is (PERF-7: detail::process_checked), so they
+    // checked input as it is (PERF-7: detail::EngineAccess::process_checked), so they
     // cannot fail. The whole call flushes subnormal floats to zero (x86-64 and
     // AArch64) and restores the host thread's floating-point mode on return.
     bool process(std::span<const float* const>, std::span<float* const>, std::size_t) noexcept;

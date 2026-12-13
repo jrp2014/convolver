@@ -5,7 +5,7 @@
 // --flat-out), and reports each callback's time for all N: its percentiles,
 // the longest, and how many overran the period. All N are built together and
 // live together, as a host's are, so each takes its own stagger
-// (detail::stagger_schedule); a build from before PERF-55 shows them aligned.
+// (detail::EngineAccess::stagger_schedule); a build from before PERF-55 shows them aligned.
 #include "convolver/engine.hpp"
 #include "convolver/host.hpp"
 #include <algorithm>
