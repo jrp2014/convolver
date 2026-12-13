@@ -418,9 +418,10 @@ def run_documented(cli, work, examples):
     """Run each documented command as written, from a copy of the repository's
     examples, and compare every rendered file with its fixture's expected.wav.
 
-    Leaves the renders in WORK and lists them in WORK/fixtures.txt (one line per
-    fixture: name, filter, input, CLI render, tab separated) for the adapter
-    comparisons, which must reproduce the CLI exactly once latency is aligned.
+    Leaves the renders in WORK, renders each fixture again at --block-size 0
+    and lists those in WORK/fixtures.txt (one line per fixture: name, filter,
+    input, CLI render, tab separated) for the adapter comparisons, which must
+    reproduce them exactly once latency is aligned.
     """
     work = Path(work)
     if work.exists():
@@ -466,7 +467,13 @@ def run_documented(cli, work, examples):
         if name == LIST_FIXTURE:
             listed.add(source)
         else:
-            renders[name] = (work / filter_path, work / options['--input'], work / options['--output'])
+            # The adapters' reference is the same render at --block-size 0, which
+            # the plug-ins at their default Latency 0 reproduce sample for sample;
+            # without it the CLI renders at a larger block and rounds differently.
+            reference = work / f'{name}-latency-0.wav'
+            same = [a for k, v in options.items() for a in (k, reference if k == '--output' else v)]
+            subprocess.run([str(cli), *same, '--block-size', '0'], cwd=work, check=True)
+            renders[name] = (work / filter_path, work / input_path, reference)
     missing = sorted(set(FIXTURE_NAMES) - set(renders))
     missing += [f'{LIST_FIXTURE} with the {s} input' for s in LIST_INPUTS if s not in listed]
     if missing:

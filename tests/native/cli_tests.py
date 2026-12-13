@@ -1176,6 +1176,30 @@ def repeatability_tests(d):
         assert samples == first, f'run {run} differs from run 0 in {differing} of {len(first)} samples'
 
 
+def offline_latency_tests(d):
+    """PERF-76: without --block-size a filter longer than the direct sum renders
+    at a large latency, trimmed: the same convolution within float rounding as
+    --block-size 0, the plug-ins' Latency 0, with the same length, and
+    --keep-latency keeps no latency it was not asked for."""
+    ir, src, out = d / 'offline-ir.wav', d / 'offline-in.wav', d / 'offline-out.wav'
+    h = [(i * 7919) % 20001 - 10000 for i in range(300)]
+    x = [(i * 104729) % 30001 - 15000 for i in range(3000)]
+    pcm(ir, h)
+    pcm(src, x)
+    expected = [0.0] * (len(x) + len(h) - 1)
+    for i, v in enumerate(x):
+        for j, w in enumerate(h):
+            expected[i + j] += v * w / (32768.0**2)
+    base = ['--filter', ir, '--input', src, '--output', out]
+    renders = {}
+    for extra in ([], ['--keep-latency'], ['--block-size', '0'], ['--block-size', '0', '--keep-latency']):
+        call([*base, *extra])
+        renders[' '.join(extra)] = y = floats(out)[2]
+        near(y, expected)
+    assert renders[''] == renders['--keep-latency'], 'the default render kept a latency'
+    assert renders['--block-size 0'] == renders['--block-size 0 --keep-latency']
+
+
 def speaker_map_tests(d):
     """--speaker-map cfg labels WAV channels with the configuration's mask."""
     ir = d / 'sm-ir.wav'
@@ -1837,6 +1861,7 @@ def main():
         automatic_gain_tests(d)
         no_clip_headroom_tests(d)
         clip_report_tests(d)
+        offline_latency_tests(d)
         piped_path_tests(d)
         piped_filter_tests(d)
         output_selection_tests(d)

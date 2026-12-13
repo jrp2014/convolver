@@ -85,8 +85,14 @@ requirement of N output channels; a single configuration or IR file that has a
 different count is rejected (an IR file has as many outputs as inputs). There is no resampling or
 nearest-rate substitution.
 
-`--block-size` is the engine's latency in frames, from 0 (the default, as the
-plug-ins) to 1048576. It is not the historical partition count, and it does
+`--block-size` is the engine's latency in frames, from 0 to 1048576.
+`--block-size 0` gives the plug-ins' output at their default Latency, 0,
+sample for sample. Without `--block-size`, a render uses 16384 frames, which
+is 1.5 to 2.4 times faster and differs from that only by float rounding,
+over 120 dB below the output's peak
+([measurements](../develop/fft-measurements.md#command-line-renders)); a filter of at most 64 taps (after any
+trailing zeros), such as a gain, delay or routing alone, renders at 0, where
+it is exact. It is not the historical partition count, and it does
 not set the transform size: the engine sums a filter's first
 taps directly and divides the rest into blocks of 64 to 16384 frames whatever
 the latency (at most 8192 for a filter so large that the larger blocks would
@@ -414,8 +420,8 @@ reason, and nothing is written.
 | `--filter FILTER` | An IR file, a `.cfg` or a configuration list | Required | The filter ([configuration files](configuration.md)) |
 | `--input FILE` | A sound file, or `-` for [RAW samples](#raw-streams) on standard input | Required | The audio to filter ([input files](#input-files)) |
 | `--output FILE` | A path, or `-` for RAW samples on standard output, which needs a `raw-` `--output-format` | Required | Where the result goes; an existing file is replaced ([output safety](#output-safety)) |
-| `--block-size N` | 0 to 1048576 frames | 0 | The engine's latency, which a larger value trades for less processor time ([file rendering](#file-rendering)) |
-| `--keep-latency` | None | Off | Keep the leading latency instead of trimming it |
+| `--block-size N` | 0 to 1048576 frames | 16384, or 0 for a filter of at most 64 taps | The engine's latency, which a larger value trades for less processor time; 0 matches the plug-ins sample for sample ([file rendering](#file-rendering)) |
+| `--keep-latency` | None | Off | Keep the `--block-size` latency instead of trimming it |
 | `--gain-db DB` | Decibels, `auto` or `no-clip` | 0 | Output gain, or one Convolver works out ([gain](#gain-and-attenuation)) |
 | `--output-format F` | `CONTAINER-TYPE`, such as `wav-pcm24` | From the output's name: `.flac` is `flac-pcm24`, any other known extension float, an unknown one `wav-float` | Container and sample type ([output formats](command-line-formats.md#output-formats)) |
 | `--dither D` | `triangular`, `triangular-highpass` or `none` | `triangular` below 20 significant bits, `none` from 20 | Integer output only ([dither](command-line-formats.md#integer-formats-dither-and-noise-shaping)) |

@@ -14,6 +14,7 @@
 #include "dither_advice.hpp"
 #include "file.hpp"
 #include "inspection_cli.hpp"
+#include "partitions.hpp"
 #include "sound_files.hpp"
 #include "utf8.hpp"
 #include <algorithm>
@@ -48,6 +49,13 @@
 namespace {
 using convolver::detail::utf8_path;
 using convolver::detail::utf8_string;
+// PERF-76 (jrp, 13 December 2026): the latency of a render without
+// --block-size, for a filter longer than Latency 0's direct sum. It is
+// trimmed, so it changes only the speed and the float rounding: renders were
+// 1.5 to 2.4 times faster than at Latency 0 for filters of 512 taps to 30 s,
+// and fastest at this of 4,096 to 32,768 frames
+// (docs/develop/fft-measurements.md#command-line-renders).
+constexpr std::size_t offline_latency = 16384;
 constexpr auto help = R"(Convolver portable CLI
 Usage: convolver --filter FILTER --input FILE --output FILE [options]
        convolver --tune-fft NEW_WISDOM_FILE --block-size N [--fft-plan MODE]
@@ -55,8 +63,11 @@ Usage: convolver --filter FILTER --input FILE --output FILE [options]
        convolver --compare OUTPUT EXPECTED  (see --compare --help)
 FILTER is an IR file (an impulse response in a WAV or other sound file), a .cfg
 or a configuration list.
-  --block-size N       Engine latency in frames, 0 for none (default 0, as the plug-ins); the
-                      output is aligned with the input unless --keep-latency
+  --block-size N       Engine latency in frames; the output is aligned with the
+                      input unless --keep-latency. 0 gives the plug-ins' output
+                      at Latency 0 sample for sample. Without it, a filter of
+                      more than 64 taps renders at 16384, which is faster and
+                      differs from that only by float rounding
   --fft-plan MODE      estimate (render default), measure, patient (tune default)
                       or exhaustive
   --fft-time-limit S   Limit each FFTW plan search to S seconds (best plan so
@@ -71,7 +82,7 @@ or a configuration list.
                       dither and shaping need, so input within full scale
                       never clips; the chosen gain is reported on stderr
                       exactly, to give again as a number
-  --keep-latency       Keep the leading block of algorithmic latency
+  --keep-latency       Keep the --block-size latency at the start of the output
   --output-format F   CONTAINER-TYPE. Without it the output's extension picks
                       the container (.wav, .rf64, .w64, .aiff, .caf, .flac,
                       .raw and others), as float, or pcm24 for .flac; other
@@ -682,9 +693,11 @@ int run(int argc, char** argv) {
         std::optional<std::uint64_t> dither_seed;
         std::optional<convolver::NoiseShaping> shaping;
         unsigned valid_bits = 0;
-        // The plug-ins' default Latency, so a default render matches their
-        // output sample for sample (PLUG-2).
+        // --block-size, the latency: 0, the plug-ins' default Latency, gives
+        // their output sample for sample (PLUG-2). Without it a render uses
+        // offline_latency instead (PERF-76).
         std::size_t block = 0, output_channels = 0;
+        bool block_chosen = false;
         float gain = 1;
         std::optional<std::string> automatic_gain;
         bool keep = false, speaker_map = false, raw_format = false, raw_filter_format = false,
@@ -756,6 +769,7 @@ int run(int argc, char** argv) {
                                    " channels.");
             } else if (option == "--block-size") {
                 block = count(value(), option, "--block-size 256", 0); // 0: zero latency.
+                block_chosen = true;
                 // DIAG-35: out of range is a usage mistake, as in --inspect.
                 if (block > convolver::max_block_frames)
                     bad_option("--block-size " + std::to_string(block) + " is too large",
@@ -1138,7 +1152,19 @@ int run(int argc, char** argv) {
             }
             std::cerr << ")\n";
         }
-        convolver::Engine engine(config, block, fft_options);
+        // A filter whose taps, without trailing zeros, all fall in the
+        // direct sum at Latency 0 (a gain, delay or routing alone, or a unit
+        // impulse padded with silence) is exact there, and stays so.
+        std::size_t longest = 0;
+        for (const auto& path : config.paths) {
+            const auto& taps = path.impulse;
+            const auto last =
+                std::find_if(taps.rbegin(), taps.rend(), [](float t) { return t != 0; });
+            longest = std::max(longest, static_cast<std::size_t>(taps.rend() - last));
+        }
+        const bool direct = longest <= convolver::detail::partition_layout().first;
+        convolver::Engine engine(config, block_chosen || direct ? block : offline_latency,
+                                 fft_options);
         convolver::OutputMetadata metadata;
         if (speaker_map) {
             metadata.channel_mask = config.channel_mask;
@@ -1176,7 +1202,8 @@ int run(int argc, char** argv) {
             constexpr std::size_t chunk = 4096;
             const auto channels = engine.output_channels();
             std::vector<float> in(chunk * engine.input_channels()), out(chunk * channels);
-            std::size_t skip = keep ? 0 : engine.latency_frames();
+            // --keep-latency keeps only the latency asked for.
+            std::size_t skip = engine.latency_frames() - (keep ? block : 0);
             std::uint64_t written = 0; // Output frames so far, for messages.
             // DIAG-5: each channel's peak, and for float output the samples
             // above full scale, for clip_report().
