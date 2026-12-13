@@ -962,7 +962,8 @@ class HostFilter {
     // made for another rate or other channels): the failure keeps its rate
     // and counts for the short status text. Its paths are not used.
     // `host`, when given, is the host's settings `why` describes (DIAG-41):
-    // those a file was read for.
+    // those a file was refused for, its rate or channels
+    // (FilterFileFailure::host).
     void reject(HostFailureKind, Advice why, HostRequest request = {},
                 const Configuration* carried = nullptr,
                 const std::optional<HostLayout>& host = std::nullopt) noexcept;
