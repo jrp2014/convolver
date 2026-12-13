@@ -676,6 +676,11 @@ NSView* problem(Built& b, const e::Problem& p, CGFloat wide) {
     NSStackView* line = row(beside ? @[ mark, text_column, beside ] : @[ mark, text_column ], 8);
     line.alignment = NSLayoutAttributeTop;
     NSBox* box = boxed(line, tone);
+    // The group is named by its headline, so moving into it says what
+    // happened.
+    box.accessibilityElement = YES;
+    box.accessibilityRole = NSAccessibilityGroupRole;
+    box.accessibilityLabel = ns(p.headline);
     fixed_width(box, wide);
     return box;
 }
@@ -800,23 +805,33 @@ NSLevelIndicator* level_bar(const e::Speaker& sp, NSString* who) {
 // far and Reset Alignment.
 NSView* adjust(Built& b, const e::Scenario& s, const e::Speaker& sp, CGFloat wide, bool heading) {
     NSString* who = speaker_title(sp);
-    NSStackView* first = row(
-        @[
-            text("Trim:", body_font(), secondary_text()),
-            number(sp.trim, 44, [who stringByAppendingString:@", trim, dB"]),
-            text("dB", body_font(), [NSColor labelColor]),
-            text("Delay:", body_font(), secondary_text()),
-            number(sp.delay_samples, 44, [who stringByAppendingString:@", delay"]),
-            menu("samples", [who stringByAppendingString:@", delay unit"], @[ @"samples", @"ms" ])
-        ],
-        6);
+    NSArray<NSView*>* trim = @[
+        text("Trim:", body_font(), secondary_text()),
+        number(sp.trim, 44, [who stringByAppendingString:@", trim, dB"]),
+        text("dB", body_font(), [NSColor labelColor])
+    ];
+    NSArray<NSView*>* delay = @[
+        text("Delay:", body_font(), secondary_text()),
+        number(sp.delay_samples, 44, [who stringByAppendingString:@", delay"]),
+        menu("samples", [who stringByAppendingString:@", delay unit"], @[ @"samples", @"ms" ])
+    ];
+    NSStackView* first = row([trim arrayByAddingObjectsFromArray:delay], 6);
+    // Trim and Delay share a line where they fit, as at 560 and 760;
+    // otherwise (the speaker table's column at 960) Delay has its own.
+    NSStackView* delay_line = nil;
+    if (first.fittingSize.width > wide - 20) {
+        first = row(trim, 6);
+        delay_line = row(delay, 6);
+    }
+    NSStackView* with_delay = delay_line ? delay_line : first;
     // The equivalent beside the delay where there is room, otherwise in the
     // note under it.
     NSTextField* equivalent = text([NSString stringWithFormat:@"= %@ ms", ns(sp.delay_ms)],
                                    tabular(body_font()), secondary_text());
-    const bool beside = first.fittingSize.width + 6 + equivalent.fittingSize.width <= wide - 20;
+    const bool beside =
+        with_delay.fittingSize.width + 6 + equivalent.fittingSize.width <= wide - 20;
     if (beside)
-        [first addArrangedSubview:equivalent];
+        [with_delay addArrangedSubview:equivalent];
     NSStackView* second = row(
         @[
             text("Polarity:", body_font(), secondary_text()),
@@ -827,6 +842,8 @@ NSView* adjust(Built& b, const e::Scenario& s, const e::Speaker& sp, CGFloat wid
         6);
     fixed_width(second, wide - 20);
     width_matters(b, "Adjust, first line", first, wide - 20);
+    if (delay_line)
+        width_matters(b, "Adjust, delay line", delay_line, wide - 20);
     width_matters(b, "Adjust, second line", second, wide - 20);
     const int below = static_cast<int>(sp.peak_below);
     std::string note =
@@ -839,8 +856,11 @@ NSView* adjust(Built& b, const e::Scenario& s, const e::Speaker& sp, CGFloat wid
     NSMutableArray<NSView*>* lines = [NSMutableArray array];
     if (heading)
         [lines addObject:text(who, semibold([NSFont systemFontSize]), [NSColor labelColor])];
+    [lines addObject:first];
+    if (delay_line)
+        [lines addObject:delay_line];
     [lines addObjectsFromArray:@[
-        first, second, wrapped(note.c_str(), small_font(), secondary_text(), wide - 20)
+        second, wrapped(note.c_str(), small_font(), secondary_text(), wide - 20)
     ]];
     NSBox* box = boxed(column(lines, 6), nil);
     fixed_width(box, wide);
@@ -1196,13 +1216,19 @@ void audit(NSView* view, std::vector<Spoken>& out) {
         // AppKit's standard controls are elements whether or not they say
         // so; a stack view or box only when it is made one.
         const bool element =
-            [child isKindOfClass:[NSControl class]] ? !label_only : child.isAccessibilityElement;
+            [child isKindOfClass:[NSControl class]] && ![child isKindOfClass:[NSImageView class]]
+                ? !label_only
+                : child.isAccessibilityElement;
         if (element && kind) {
             NSString* spoken = child.accessibilityLabel;
             const bool button = [child isKindOfClass:[NSButton class]] &&
                                 ![child isKindOfClass:[NSPopUpButton class]];
             NSString* name = spoken.length ? spoken : button ? ((NSButton*)child).title : nil;
             NSString* role = child.accessibilityRole;
+            // A control's cell carries the role VoiceOver reads.
+            if ((!role || [role isEqualToString:NSAccessibilityUnknownRole]) &&
+                [child isKindOfClass:[NSControl class]])
+                role = ((NSControl*)child).cell.accessibilityRole;
             out.push_back({role ? role.UTF8String : "?", name.length ? name.UTF8String : "",
                            name.length == 0});
         }
