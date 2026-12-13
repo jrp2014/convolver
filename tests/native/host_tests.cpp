@@ -44,10 +44,13 @@
 #include <vector>
 
 thread_local bool audio_thread = false;
+thread_local unsigned refused_allocations = 0;
 using convolver::test::allocations_left;
 void* operator new(std::size_t n) {
     if (audio_thread)
         std::abort();
+    if (allocations_left == 0)
+        ++refused_allocations;
     convolver::test::count_allocation();
     if (auto p = std::malloc(n ? n : 1))
         return p;
@@ -1566,13 +1569,15 @@ void unrecorded_failures() {
         Configuration nine{48000, 9, 9, 0, {}, {}, {{{1}, {{0, 1}}, {{0, 1}}}}};
         HostState refused{std::move(nine)};
         bool threw = false;
+        refused_allocations = 0;
         allocations_left = 0;
         try {
             g.load(std::move(refused), host, install);
-        } catch (...) {
+        } catch (const std::bad_alloc&) {
             threw = true;
         }
         allocations_left = -1;
+        require(refused_allocations == 1, "load tried to allocate again to report bad_alloc");
         const auto& q = g.failure();
         require(threw && g.failed() == !kept && (g.filter() != nullptr) == kept && q &&
                     q->kind == HostFailureKind::preparation && q->silent == !kept &&
