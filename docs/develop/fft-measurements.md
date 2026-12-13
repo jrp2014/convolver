@@ -1547,9 +1547,9 @@ six rounds 153.7 → 134.2 µs, with the mean 24.9 → 24.5 µs and the p99
 of twelve noisy rounds
 ([raw data](../benchmarks/2026-12-13-perf68-half-cost.csv)). A lone
 instance's p99 cannot fall much under any placement, since it is set by
-the largest stage's transforms, each one indivisible unit. It is PERF-68
-in [TODO](../../TODO.md#fft-libraries-and-performance), which waits for
-jrp's decision.
+the largest stage's transforms, each one indivisible unit. Neither design
+is in the engine: PERF-68 in [TODO](../../TODO.md#fft-libraries-and-performance)
+is parked.
 
 ## Supported workloads
 

@@ -86,13 +86,13 @@ request unless it says otherwise, with one commit and fragment for each
 item ([full CI runs](docs/develop/workflow.md#full-ci-runs), rule 3).
 Step 1, EDGE-1's part 2 with HOST-17's list checks and IO-2's documented
 route, is done: merged in #581, and jrp's REAPER check of a list passed in
-the 1.2.7 smoke test. Step 3 follows step 2, one item at a time, and step 4
+the 1.2.7 smoke test. Step 2, PERF-68, is parked (see [parked](#parked)).
+Step 3 goes one item at a time, and step 4
 fits into free CI slots beside any step. A correctness regression still
 goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| 2 | **PERF-68** | A lone instance's costliest callbacks: jrp's decision between parking it, the half-cost rule (long reverbs' peak down 12–18%, stereo room correction's up to 17% worse) and a placement that keeps stages' transforms apart | It lowers one instance's peaks (fewer dropouts at small buffers) but changes output by float rounding, so it needs jrp's decision first |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23; EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 
@@ -145,6 +145,7 @@ Media Foundation items are parked by owner decision instead.
 | Items | Note |
 | --- | --- |
 | **PERF-17** | Profiling and measurement-only work |
+| **PERF-68** | A lone instance's costliest callbacks: neither measured design helps every supported workload, and both change output by float rounding (jrp, 13 December 2026) |
 | **PERF-72** | One preparation for a restore that changes Latency, found by the external review of 1.2.24: optimisation, so parked until jrp places it |
 | **PERF-75** | Why the first load from a file broke the hold limit in REL-44's macOS qualification runs before passing on a retry: for later investigation (jrp, 13 December 2026) |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
@@ -488,13 +489,12 @@ relevant to a convolver unless the product changes.
   ([measurements](docs/develop/fft-measurements.md#staggered-instances)).
   A lone instance's p99 is set by the largest transforms, which no
   placement splits. Either changes output by float rounding, the command
-  line's too. **Remains:** jrp's choice: park it, accept the half-cost
-  rule, or ask for a placement that keeps different stages' transforms
-  off the same callback (more state in the engine). **Done when** the
-  chosen design lowers the costliest callback position at 64-frame
-  callbacks for the supported workloads, measured with PFFFT and
-  Accelerate, with the oracle tests passing and jrp's choice on rounding
-  recorded.
+  line's too. Parked. **Worth doing when** dropouts at small buffers are
+  reported for a lone instance, or a design that keeps different stages'
+  transforms off the same callback lowers the costliest callback for
+  every supported workload. **Done when** that design does so at
+  64-frame callbacks, measured with PFFFT and Accelerate, with the oracle
+  tests passing and jrp's choice on rounding recorded.
 
 ### Kernel rounding
 
