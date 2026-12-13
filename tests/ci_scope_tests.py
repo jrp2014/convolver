@@ -519,6 +519,7 @@ class Classification(unittest.TestCase):
         ]
         everywhere = [
             ['portable/audio_toolbox.cpp'],  # macOS alone builds it.
+            ['portable/file_stamp.cpp'],
             ['portable/fft_accelerate.cpp'],
             ['tests/native/audio_toolbox_tests.cpp'],
             ['plugins/vst3/editor_win.cpp'],  # Windows alone.

@@ -1949,7 +1949,7 @@ void encoding() {
     r.problem = std::string("tab\tline\nzero") + '\0' + "end";
     r.filter_files = {"/a.cfg", "", "/b.wav"};
     r.filter_request = 7;
-    r.filter_stamps = {{1, 20, true, "target.cfg"}, {}, {99, 100, true}};
+    r.filter_stamps = {{1, 20, true, 2, 3, 4, "target.cfg"}, {}, {99, 100, true, 7, 8, 9}};
     r.audio = {{"Host channels", "1 in, 1 out", "the filter has 2 in, 2 out", true, "help"},
                {"Tail", "2 frames", "", false, ""}};
     r.reference = {{"Software", "Convolver"}, {"", "a line without a label"}};

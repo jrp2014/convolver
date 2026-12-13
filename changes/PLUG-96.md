@@ -5,7 +5,8 @@
 
 - Auto-Reload checks for changes to filter files in the background
   while the plug-in window is open. The first check can detect an edit
-  made during or just after loading (PLUG-96).
+  made during or just after loading, and it notices an edit or a
+  replacement that keeps the file's size and modification time (PLUG-96).
 
 ## Done
 

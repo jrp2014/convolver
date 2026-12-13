@@ -1206,10 +1206,13 @@ How each adapter meets the contract where its format differs:
   polls the report twice a second while it is on screen and the filter's
   files once a second while it is open, with window timers on the host's
   thread, each allowed a tenth of its interval so Windows can wake for it
-  with other timers. On both systems a worker checks the timestamps
-  and sizes for Auto-Reload. Each tick collects any completed check and
-  requests another if the worker is free. The loader records each file’s
-  size and modification time before its first read. The accepted request
+  with other timers. On both systems a worker checks each file's size,
+  modification time, identity (volume and file number) and change time
+  for Auto-Reload (`detail::file_stamp`): the change time moves with every
+  write, even one that sets the modification time back, and the identity
+  with every replacement. Each tick collects any completed check and
+  requests another if the worker is free. The loader records the same
+  observation of each file before its first read. The accepted request
   passes these observations to the window in the private report, so the
   first scan can detect a change. Even a new load of the same path
   supersedes an unfinished scan. Enabling Auto-Reload without a new load

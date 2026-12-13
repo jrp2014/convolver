@@ -174,9 +174,11 @@ From the top, the window has:
     system's reason, and Choose File… works.
 
   **Auto-Reload While Window Is Open** works even behind other windows.
-  Convolver records each file’s size and modification time before reading
-  it, so the first background check can detect an edit made during or
-  just after loading. Turning Auto-Reload back on starts a fresh check.
+  Convolver records each file’s size, modification time and identity
+  before reading it, so the first background check can detect an edit
+  made during or just after loading. It also notices an edit that keeps
+  the file's size and sets its time back, and a file replaced by another
+  of the same size and time. Turning Auto-Reload back on starts a fresh check.
   Use **Reload** to pick up edits made while it was off.
   Once a second it checks the file and, for a `.cfg` or list, the files
   that make up the filter that plays (for a list, the lists and

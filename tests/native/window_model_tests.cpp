@@ -529,6 +529,18 @@ void watch_tests(const fs::path& dir) {
     require(check_now(), "a settled change is due");
     require(!check_now(), "then taken as what plays");
 
+    // PLUG-96: an edit that keeps the size and sets the time back is seen
+    // by the change time, and a replacement by the file's identity too.
+    touch(wav, "cc", start + std::chrono::minutes(1));
+    require(!check_now(), "an edit keeping size and time waits one check");
+    require(check_now(), "an edit keeping size and time is due");
+    const auto spare = dir / "spare.wav";
+    touch(spare, "dd", start + std::chrono::minutes(1));
+    fs::rename(spare, wav);
+    require(!check_now(), "a replacement keeping size and time waits one check");
+    require(check_now(), "a replacement keeping size and time is due");
+    require(!check_now(), "then taken as what plays");
+
     // A file still being written is not read half way.
     touch(wav, "bbb", start + std::chrono::minutes(2));
     require(!check_now(), "first change");

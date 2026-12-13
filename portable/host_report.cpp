@@ -1020,7 +1020,7 @@ namespace {
 // same order by the two classes below, so the encoding cannot drift from
 // the decoding. Numbers are 8 bytes, least significant first; a text is its
 // length then its bytes; a list is its count then its items.
-constexpr std::uint64_t report_encoding = 6; // The first number; bump on any change.
+constexpr std::uint64_t report_encoding = 7; // The first number; bump on any change.
 
 class ReportWriter {
   public:
@@ -1059,6 +1059,9 @@ class ReportWriter {
             number(stamp.modified);
             number(stamp.size);
             flag(stamp.available);
+            number(stamp.volume);
+            number(stamp.file);
+            number(stamp.changed);
             text(stamp.target);
         }
         return true;
@@ -1146,11 +1149,12 @@ class ReportReader {
     }
     bool stamps(std::vector<HostFileStamp>& list) {
         std::uint64_t n = 0;
-        if (!count(n, 4 * 8))
+        if (!count(n, 7 * 8))
             return false;
         list.resize(static_cast<std::size_t>(n));
         for (auto& stamp : list)
             if (!number(stamp.modified) || !number(stamp.size) || !flag(stamp.available) ||
+                !number(stamp.volume) || !number(stamp.file) || !number(stamp.changed) ||
                 !text(stamp.target))
                 return false;
         return true;

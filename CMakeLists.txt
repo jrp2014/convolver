@@ -277,7 +277,7 @@ if(CONVOLVER_BUILD_NATIVE)
     endif()
     add_library(convolver_host STATIC portable/host.cpp portable/figure_cache.cpp
     portable/host_processor.cpp portable/host_log.cpp portable/host_report.cpp portable/host_instance.cpp
-        portable/recent_files.cpp portable/state.cpp portable/window_model.cpp)
+        portable/recent_files.cpp portable/state.cpp portable/window_model.cpp portable/file_stamp.cpp)
     add_library(Convolver::host ALIAS convolver_host)
     set_target_properties(convolver_host PROPERTIES EXPORT_NAME host POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(convolver_host PUBLIC Convolver::core)
