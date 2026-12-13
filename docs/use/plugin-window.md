@@ -166,8 +166,10 @@ From the top, the window has:
     the same by itself while the window is open, as described below.
   - Under **Recent Filters**, the filter files last loaded in a Convolver window, in
     any host or format (up to ten, newest first, each with its folder's
-    name; hold the pointer over one for its full path), leaving out files
-    that are no longer there. Choosing one loads it as Choose File… does;
+    name, or with as many folders as tell apart files that would otherwise
+    read the same, such as an installed example and a downloaded copy; hold
+    the pointer over one for its full path), leaving out files that are no
+    longer there. Choosing one loads it as Choose File… does;
     **Clear Recent Filters** empties the list. The list is a small text file,
     `recent-filters.txt`, never in the project: on macOS in
     `~/Library/Application Support/Convolver/` and on Windows in

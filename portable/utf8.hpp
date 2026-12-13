@@ -6,11 +6,13 @@
 // for a name with characters outside it, and the constructor misreads UTF-8.
 // Use these, not string() or path(std::string), wherever text meets a path.
 #pragma once
+#include <algorithm>
 #include <cstddef>
 #include <filesystem>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 namespace convolver::detail {
 // The path in its native form (\ on Windows), as UTF-8.
@@ -120,5 +122,42 @@ inline constexpr std::string_view windows_path_length_fix =
 // UTF-8 text as a path.
 inline std::filesystem::path utf8_path(std::string_view text) {
     return std::filesystem::path(std::u8string(text.begin(), text.end()));
+}
+// PLUG-91, PLUG-100: the names that tell each of `paths` from the others,
+// as UTF-8, innermost (the file's own name) first: one more than the
+// longest run of trailing names it shares with another path that is not
+// the same, and at least `fewest`, so that only paths that would look
+// alike show more of their folders. A root name (a drive such as C:, or a
+// network share) counts as the outermost name, so that files on two drives
+// are told apart. A path with no names gives one empty name.
+inline std::vector<std::vector<std::string>>
+distinguishing_names(const std::vector<std::filesystem::path>& paths, std::size_t fewest = 1) {
+    std::vector<std::vector<std::string>> names; // Innermost first.
+    names.reserve(paths.size());
+    for (const auto& path : paths) {
+        auto& named = names.emplace_back();
+        const auto normal = path.lexically_normal();
+        if (normal.has_root_name())
+            named.push_back(utf8_string(normal.root_name()));
+        for (const auto& part : normal.relative_path())
+            if (part.has_filename())
+                named.push_back(utf8_string(part.filename()));
+        std::reverse(named.begin(), named.end());
+        if (named.empty())
+            named.emplace_back();
+    }
+    std::vector<std::size_t> counts(names.size(), std::max<std::size_t>(fewest, 1));
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        // Compared in place, without copying suffixes at each depth.
+        const auto& name = names[i];
+        for (const auto& other : names) {
+            const auto [a, b] = std::mismatch(name.begin(), name.end(), other.begin(), other.end());
+            if (a != name.end() || b != other.end())
+                counts[i] = std::max(counts[i], static_cast<std::size_t>(a - name.begin()) + 1);
+        }
+    }
+    for (std::size_t i = 0; i < names.size(); ++i)
+        names[i].resize(std::min(counts[i], names[i].size()));
+    return names;
 }
 } // namespace convolver::detail

@@ -497,6 +497,32 @@ void recent_tests(const fs::path& dir) {
             "name and folder: " + entries[0].title);
     require(entries[1].path == near && entries[1].title.rfind("near.wav — ", 0) == 0,
             "second entry: " + entries[1].title);
+    // PLUG-100 (jrp's GarageBand run on 1.2.19, 13 December 2026): copies
+    // of one example, installed and downloaded, read the same by name and
+    // folder, so each shows the folders that tell it apart, as a saved list
+    // entry's label does; a filter.cfg in a folder of another name, and a
+    // copy that is gone, widen nothing.
+    const auto example = [&](const fs::path& top) {
+        const auto folder = dir / top / "examples" / "echo";
+        fs::create_directories(folder);
+        std::ofstream(folder / "filter.cfg") << "x";
+        return (folder / "filter.cfg").string();
+    };
+    const auto installed = example("Convolver");
+    const auto downloaded = example(fs::path("Downloads") / "convolver-1.2.19");
+    fs::create_directories(dir / "stereo");
+    std::ofstream(dir / "stereo" / "filter.cfg") << "x";
+    const auto stereo = (dir / "stereo" / "filter.cfg").string();
+    const auto lost = (dir / "Lost" / "examples" / "echo" / "filter.cfg").string();
+    const auto alike = recent_entries({installed, room, downloaded, lost, stereo});
+    require(alike.size() == 4, "alike: missing files are left out");
+    require(alike[0].title == "filter.cfg — Convolver/examples/echo" && alike[0].path == installed,
+            "alike, installed: " + alike[0].title);
+    require(alike[1].title == "room.cfg — Filters", "alike, others unchanged: " + alike[1].title);
+    require(alike[2].title == "filter.cfg — convolver-1.2.19/examples/echo" &&
+                alike[2].path == downloaded,
+            "alike, downloaded: " + alike[2].title);
+    require(alike[3].title == "filter.cfg — stereo", "alike, another folder: " + alike[3].title);
 }
 
 void touch(const fs::path& file, const std::string& text, fs::file_time_type when) {

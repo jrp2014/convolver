@@ -1,0 +1,303 @@
+created_utc,run_id,workflow,branch,attempts,macos_seconds
+2026-11-21T00:00:14Z,44840815977,Audio Unit,claude/project-thread-0hcf2q,1,2870
+2026-11-21T00:04:18Z,44841308316,Audio Unit,claude/avaudioengine-host-orders,1,879
+2026-11-21T00:12:06Z,44842210181,Audio Unit,claude/project-thread-t60p8s,1,939
+2026-11-21T00:12:06Z,44842210213,VST3 compatibility,claude/project-thread-t60p8s,1,321
+2026-11-21T00:12:06Z,44842210253,Native and historical tests,claude/project-thread-t60p8s,1,301
+2026-11-21T00:19:36Z,44843059930,Native and historical tests,claude/project-thread-j7znji,1,278
+2026-11-21T00:19:36Z,44843060009,VST3 compatibility,claude/project-thread-j7znji,1,557
+2026-11-21T00:19:36Z,44843060021,Audio Unit,claude/project-thread-j7znji,1,1378
+2026-11-21T00:19:36Z,44843060023,Plug-in distribution candidates,claude/project-thread-j7znji,1,469
+2026-11-21T02:06:30Z,44854017950,Audio Unit,claude/project-thread-f5g124-ci47,1,282
+2026-11-21T02:06:30Z,44854017978,Plug-in distribution candidates,claude/project-thread-f5g124-ci47,1,490
+2026-11-21T10:19:08Z,44893762431,Native and historical tests,claude/project-thread-t60p8s,1,582
+2026-11-21T10:57:29Z,44896764409,Native and historical tests,claude/project-thread-f5g124-ci48,1,5
+2026-11-21T10:57:29Z,44896764426,Audio Unit,claude/project-thread-f5g124-ci48,1,3
+2026-11-21T10:57:44Z,44896781073,VST3 compatibility,claude/project-thread-f5g124-ci48,1,195
+2026-11-21T10:57:44Z,44896781096,Audio Unit,claude/project-thread-f5g124-ci48,1,454
+2026-11-21T10:57:44Z,44896781105,Native and historical tests,claude/project-thread-f5g124-ci48,1,289
+2026-11-21T11:02:33Z,44897174297,VST3 compatibility,claude/project-thread-f5g124-ci48,1,832
+2026-11-21T11:02:33Z,44897174343,Audio Unit,claude/project-thread-f5g124-ci48,1,952
+2026-11-21T11:15:44Z,44898255359,Audio Unit,claude/reaper-one-command,1,1332
+2026-11-21T11:15:44Z,44898255368,VST3 compatibility,claude/reaper-one-command,1,271
+2026-11-21T11:15:44Z,44898255379,Native and historical tests,claude/reaper-one-command,1,199
+2026-11-21T11:23:28Z,44898879475,Audio Unit,claude/reaper-one-command,1,700
+2026-11-21T11:23:28Z,44898879499,VST3 compatibility,claude/reaper-one-command,1,216
+2026-11-21T11:23:28Z,44898879558,Native and historical tests,claude/reaper-one-command,1,223
+2026-11-21T12:08:25Z,44902411621,Audio Unit,claude/project-thread-0hcf2q,1,2424
+2026-11-21T12:08:25Z,44902411645,Plug-in distribution candidates,claude/project-thread-0hcf2q,1,1003
+2026-11-21T13:39:43Z,44909965994,Native and historical tests,claude/project-thread-2byic3,1,301
+2026-11-21T13:39:43Z,44909966030,Plug-in distribution candidates,claude/project-thread-2byic3,1,210
+2026-11-21T13:39:43Z,44909966048,Audio Unit,claude/project-thread-2byic3,1,947
+2026-11-21T13:46:22Z,44910521402,VST3 compatibility,claude/project-thread-bi5bq2,1,280
+2026-11-21T13:50:09Z,44910834226,Plug-in distribution candidates,claude/project-thread-2byic3,1,638
+2026-11-21T13:50:09Z,44910834229,Native and historical tests,claude/project-thread-2byic3,1,391
+2026-11-21T13:50:09Z,44910834246,VST3 compatibility,claude/project-thread-2byic3,1,587
+2026-11-21T13:50:09Z,44910834415,Audio Unit,claude/project-thread-2byic3,1,1303
+2026-11-21T13:54:36Z,44911194684,Plug-in distribution candidates,claude/project-thread-2byic3-host10,1,693
+2026-11-21T14:00:14Z,44911646974,Plug-in distribution candidates,claude/project-thread-2byic3,1,910
+2026-11-21T14:04:52Z,44912059588,Audio Unit,claude/project-thread-bi5bq2,1,451
+2026-11-21T14:04:52Z,44912059646,Plug-in distribution candidates,claude/project-thread-bi5bq2,1,515
+2026-11-21T14:19:09Z,44913303931,Native and historical tests,claude/project-thread-bi5bq2,1,316
+2026-11-21T14:19:09Z,44913303941,Audio Unit,claude/project-thread-bi5bq2,1,717
+2026-11-21T14:19:09Z,44913303968,VST3 compatibility,claude/project-thread-bi5bq2,1,244
+2026-11-21T14:19:09Z,44913303980,Plug-in distribution candidates,claude/project-thread-bi5bq2,1,386
+2026-11-21T14:24:32Z,44913774201,Audio Unit,claude/project-thread-bi5bq2,1,669
+2026-11-21T14:24:32Z,44913774268,Native and historical tests,claude/project-thread-bi5bq2,1,224
+2026-11-21T14:24:32Z,44913774271,Plug-in distribution candidates,claude/project-thread-bi5bq2,1,376
+2026-11-21T14:24:32Z,44913774299,VST3 compatibility,claude/project-thread-bi5bq2,1,198
+2026-11-21T16:48:09Z,44926544869,Plug-in distribution candidates,claude/project-thread-j7znji,1,97
+2026-11-21T16:49:16Z,44926645614,Plug-in distribution candidates,claude/project-thread-j7znji,1,695
+2026-11-21T17:32:43Z,44930628773,VST3 compatibility,claude/project-thread-2byic3-compat1-prefix,1,150
+2026-11-21T17:32:43Z,44930628803,Native and historical tests,claude/project-thread-2byic3-compat1-prefix,1,248
+2026-11-21T17:32:43Z,44930628841,Audio Unit,claude/project-thread-2byic3-compat1-prefix,1,692
+2026-11-21T17:34:04Z,44930751316,Plug-in distribution candidates,claude/project-thread-2byic3-host10,1,822
+2026-11-21T17:36:53Z,44931013551,Audio Unit,claude/project-thread-0hcf2q,1,2547
+2026-11-21T17:36:53Z,44931013574,Native and historical tests,claude/project-thread-0hcf2q,1,1162
+2026-11-21T17:36:53Z,44931013609,VST3 compatibility,claude/project-thread-0hcf2q,1,910
+2026-11-21T17:37:18Z,44931050736,VST3 compatibility,claude/project-thread-2byic3-compat1-prefix,1,88
+2026-11-21T17:37:18Z,44931050757,Audio Unit,claude/project-thread-2byic3-compat1-prefix,1,1656
+2026-11-21T17:46:48Z,44931897169,Plug-in distribution candidates,claude/project-thread-2byic3-host10,1,561
+2026-11-21T17:58:49Z,44932961179,Plug-in distribution candidates,claude/project-thread-j7znji,1,1168
+2026-11-21T17:58:49Z,44932961199,Audio Unit,claude/project-thread-j7znji,1,1628
+2026-11-21T17:58:49Z,44932961381,Native and historical tests,claude/project-thread-j7znji,1,747
+2026-11-21T18:00:37Z,44933125736,Native and historical tests,claude/project-thread-0hcf2q,1,97
+2026-11-21T18:00:37Z,44933125830,Plug-in distribution candidates,claude/project-thread-0hcf2q,1,200
+2026-11-21T18:05:51Z,44933627507,Plug-in distribution candidates,claude/project-thread-2byic3-host10,1,350
+2026-11-21T18:05:51Z,44933627509,VST3 compatibility,claude/project-thread-2byic3-host10,1,188
+2026-11-21T19:06:09Z,44939106896,Plug-in distribution candidates,claude/project-thread-2byic3-host10,1,467
+2026-11-21T19:06:09Z,44939106903,VST3 compatibility,claude/project-thread-2byic3-host10,1,192
+2026-11-21T19:18:46Z,44940249148,VST3 compatibility,claude/project-thread-nceqtd,1,255
+2026-11-21T19:18:46Z,44940249160,Native and historical tests,claude/project-thread-nceqtd,1,269
+2026-11-21T19:18:46Z,44940249167,Audio Unit,claude/project-thread-nceqtd,1,383
+2026-11-21T19:24:04Z,44940735110,VST3 compatibility,claude/project-thread-nceqtd,1,240
+2026-11-21T19:24:04Z,44940735128,Native and historical tests,claude/project-thread-nceqtd,1,243
+2026-11-21T19:24:04Z,44940735147,Audio Unit,claude/project-thread-nceqtd,1,518
+2026-11-21T19:28:10Z,44941087572,Native and historical tests,claude/project-thread-nceqtd,1,785
+2026-11-21T19:39:34Z,44942101728,Native and historical tests,claude/project-thread-c1g7xv,1,24
+2026-11-21T19:39:34Z,44942101800,Audio Unit,claude/project-thread-c1g7xv,1,4
+2026-11-21T19:40:26Z,44942180470,Plug-in distribution candidates,claude/project-thread-c1g7xv,1,1134
+2026-11-21T19:40:26Z,44942180548,Audio Unit,claude/project-thread-c1g7xv,1,506
+2026-11-21T19:40:26Z,44942180566,Native and historical tests,claude/project-thread-c1g7xv,1,671
+2026-11-21T19:41:52Z,44942309752,Audio Unit,claude/project-thread-nceqtd,1,1302
+2026-11-21T19:41:52Z,44942309802,Native and historical tests,claude/project-thread-nceqtd,1,539
+2026-11-21T19:41:52Z,44942309845,VST3 compatibility,claude/project-thread-nceqtd,1,391
+2026-11-21T19:47:39Z,44942828802,Audio Unit,claude/project-thread-0hcf2q,1,72
+2026-11-21T19:47:39Z,44942828873,Native and historical tests,claude/project-thread-0hcf2q,1,31
+2026-11-21T19:48:31Z,44942904249,Plug-in distribution candidates,claude/project-thread-0hcf2q,1,914
+2026-11-21T19:48:31Z,44942904274,VST3 compatibility,claude/project-thread-0hcf2q,1,527
+2026-11-21T19:48:31Z,44942904293,Native and historical tests,claude/project-thread-0hcf2q,1,340
+2026-11-21T19:48:31Z,44942904318,Audio Unit,claude/project-thread-0hcf2q,1,1584
+2026-11-21T19:51:58Z,44943211501,Plug-in distribution candidates,claude/project-thread-c1g7xv,1,683
+2026-11-21T19:51:58Z,44943211503,VST3 compatibility,claude/project-thread-c1g7xv,1,183
+2026-11-21T19:52:29Z,44943259223,Audio Unit,claude/project-thread-nceqtd,1,1363
+2026-11-21T19:52:29Z,44943259236,VST3 compatibility,claude/project-thread-nceqtd,1,98
+2026-11-21T19:58:50Z,44943789947,Native and historical tests,claude/project-thread-2byic3-plug42,1,94
+2026-11-21T19:58:50Z,44943789981,VST3 compatibility,claude/project-thread-2byic3-plug42,1,77
+2026-11-21T19:58:50Z,44943789983,Audio Unit,claude/project-thread-2byic3-plug42,1,204
+2026-11-21T20:02:16Z,44944108459,Native and historical tests,claude/project-thread-2byic3-plug42,1,145
+2026-11-21T20:02:16Z,44944108485,VST3 compatibility,claude/project-thread-2byic3-plug42,1,107
+2026-11-21T20:02:16Z,44944108517,Plug-in distribution candidates,claude/project-thread-2byic3-plug42,1,234
+2026-11-21T20:02:16Z,44944108535,Audio Unit,claude/project-thread-2byic3-plug42,1,412
+2026-11-21T20:04:57Z,44944350706,Native and historical tests,claude/project-thread-2byic3-plug42,1,394
+2026-11-21T20:04:57Z,44944350739,Audio Unit,claude/project-thread-2byic3-plug42,1,4038
+2026-11-21T20:27:43Z,44946393842,Native and historical tests,claude/project-thread-2byic3-plug42,1,43
+2026-11-21T20:27:43Z,44946393851,VST3 compatibility,claude/project-thread-2byic3-plug42,1,210
+2026-11-21T20:27:43Z,44946393907,Plug-in distribution candidates,claude/project-thread-2byic3-plug42,1,577
+2026-11-21T20:51:31Z,44948482607,Audio Unit,claude/project-thread-nceqtd,1,1211
+2026-11-21T20:56:20Z,44948889671,VST3 compatibility,claude/project-thread-0hcf2q,1,107
+2026-11-21T20:56:20Z,44948889696,Audio Unit,claude/project-thread-0hcf2q,1,183
+2026-11-21T20:56:20Z,44948889718,Plug-in distribution candidates,claude/project-thread-0hcf2q,1,680
+2026-11-21T20:56:20Z,44948889719,Native and historical tests,claude/project-thread-0hcf2q,1,279
+2026-11-21T21:06:23Z,44949780614,Audio Unit,claude/project-thread-0hcf2q,1,272
+2026-11-21T21:06:23Z,44949780653,Native and historical tests,claude/project-thread-0hcf2q,1,499
+2026-11-21T21:06:23Z,44949780665,VST3 compatibility,claude/project-thread-0hcf2q,1,281
+2026-11-21T21:06:23Z,44949780756,Plug-in distribution candidates,claude/project-thread-0hcf2q,1,582
+2026-11-21T21:12:50Z,44950358692,Native and historical tests,claude/project-thread-nceqtd,1,534
+2026-11-21T22:05:48Z,44954928586,Native and historical tests,claude/project-thread-2byic3-plug42,1,501
+2026-11-21T22:05:48Z,44954928602,Plug-in distribution candidates,claude/project-thread-2byic3-plug42,1,440
+2026-11-21T22:05:48Z,44954928608,Audio Unit,claude/project-thread-2byic3-plug42,1,196
+2026-11-21T22:35:13Z,44957516458,Plug-in distribution candidates,claude/project-thread-32h50e,1,635
+2026-11-21T22:43:57Z,44958250559,Plug-in distribution candidates,claude/project-thread-j7znji,1,346
+2026-11-21T22:43:57Z,44958250849,VST3 compatibility,claude/project-thread-j7znji,1,192
+2026-11-21T23:10:32Z,44960474430,VST3 compatibility,claude/project-thread-ude5jl,1,200
+2026-11-21T23:10:32Z,44960474433,Plug-in distribution candidates,claude/project-thread-ude5jl,1,371
+2026-11-21T23:10:32Z,44960474446,Native and historical tests,claude/project-thread-ude5jl,1,212
+2026-11-21T23:10:32Z,44960474461,Audio Unit,claude/project-thread-ude5jl,1,204
+2026-11-21T23:13:59Z,44960764638,Audio Unit,claude/project-thread-ude5jl,1,460
+2026-11-21T23:13:59Z,44960764641,Plug-in distribution candidates,claude/project-thread-ude5jl,1,776
+2026-11-21T23:13:59Z,44960764692,Native and historical tests,claude/project-thread-ude5jl,1,470
+2026-11-21T23:20:49Z,44961338550,Plug-in distribution candidates,claude/project-thread-32h50e,1,465
+2026-11-21T23:28:41Z,44961978327,Plug-in distribution candidates,claude/project-thread-32h50e,1,160
+2026-11-21T23:40:11Z,44962913171,Audio Unit,claude/project-thread-1nhhat,1,407
+2026-11-21T23:40:11Z,44962913257,Native and historical tests,claude/project-thread-1nhhat,1,301
+2026-11-22T00:06:28Z,44965000568,VST3 compatibility,claude/project-thread-0hcf2q,1,85
+2026-11-22T00:06:28Z,44965000575,Audio Unit,claude/project-thread-0hcf2q,1,94
+2026-11-22T00:06:28Z,44965000577,Native and historical tests,claude/project-thread-0hcf2q,1,98
+2026-11-22T00:06:28Z,44965000662,Plug-in distribution candidates,claude/project-thread-0hcf2q,1,138
+2026-11-22T00:26:18Z,44966612004,Plug-in distribution candidates,claude/project-thread-0hcf2q,1,952
+2026-11-22T00:26:18Z,44966612006,VST3 compatibility,claude/project-thread-0hcf2q,1,489
+2026-11-22T00:26:18Z,44966612015,Native and historical tests,claude/project-thread-0hcf2q,1,496
+2026-11-22T00:26:18Z,44966612052,Audio Unit,claude/project-thread-0hcf2q,1,252
+2026-11-22T01:05:12Z,44969762933,Plug-in distribution candidates,claude/project-thread-32h50e,1,572
+2026-11-22T03:29:42Z,44980882211,VST3 compatibility,claude/project-thread-j7znji,1,2
+2026-11-22T03:29:42Z,44980882223,Native and historical tests,claude/project-thread-j7znji,1,25
+2026-11-22T03:29:42Z,44980882248,Audio Unit,claude/project-thread-j7znji,1,2
+2026-11-22T10:30:08Z,45012733080,Native and historical tests,claude/project-thread-1nhhat,1,549
+2026-11-22T10:30:08Z,45012733084,Plug-in distribution candidates,claude/project-thread-1nhhat,1,909
+2026-11-22T10:30:08Z,45012733100,VST3 compatibility,claude/project-thread-1nhhat,1,302
+2026-11-22T10:30:08Z,45012733199,Audio Unit,claude/project-thread-1nhhat,1,534
+2026-11-22T13:32:52Z,45028054914,Plug-in distribution candidates,claude/project-thread-32h50e,1,230
+2026-11-23T22:53:12Z,45283866436,Native and historical tests,claude/project-thread-ude5jl,1,616
+2026-11-23T22:53:21Z,45283886606,VST3 compatibility,claude/project-thread-kcas3v,1,44
+2026-11-24T11:09:57Z,45381640501,Audio Unit,claude/project-thread-i0s2rc,1,434
+2026-11-24T11:09:57Z,45381640553,Native and historical tests,claude/project-thread-i0s2rc,1,445
+2026-11-24T11:17:16Z,45382785774,Native and historical tests,claude/project-thread-i0s2rc,1,596
+2026-11-24T11:27:24Z,45384334315,Native and historical tests,claude/project-thread-i0s2rc,1,659
+2026-11-24T11:56:55Z,45388846954,VST3 compatibility,claude/project-thread-i0s2rc,1,288
+2026-11-24T11:56:55Z,45388847035,Native and historical tests,claude/project-thread-i0s2rc,1,288
+2026-11-24T11:56:55Z,45388847134,Audio Unit,claude/project-thread-i0s2rc,1,289
+2026-11-25T10:34:20Z,45596255367,Plug-in distribution candidates,claude/project-thread-u8sto3-shared,1,440
+2026-11-25T10:34:20Z,45596255392,VST3 compatibility,claude/project-thread-u8sto3-shared,1,221
+2026-11-25T16:44:00Z,45657098178,Plug-in distribution candidates,claude/project-thread-nvrdpm,1,653
+2026-11-25T17:04:12Z,45660743396,Native and historical tests,claude/project-thread-8lpxis,1,803
+2026-11-25T22:53:10Z,45716949674,Plug-in distribution candidates,claude/project-thread-nvrdpm,1,118
+2026-11-25T23:13:21Z,45719649003,Plug-in distribution candidates,claude/project-thread-rm2dfh,1,662
+2026-11-25T23:13:21Z,45719649100,VST3 compatibility,claude/project-thread-rm2dfh,1,311
+2026-11-27T08:00:49Z,45962431615,Plug-in distribution candidates,claude/project-thread-s1td4z-plug51,1,981
+2026-11-27T08:00:49Z,45962431669,Native and historical tests,claude/project-thread-s1td4z-plug51,1,1962
+2026-11-27T08:02:15Z,45962609811,Native and historical tests,claude/project-thread-ej5h63-fused-analysis,1,728
+2026-11-27T08:02:15Z,45962609835,Audio Unit,claude/project-thread-ej5h63-fused-analysis,1,1305
+2026-11-27T13:51:32Z,46010731318,Native and historical tests,claude/project-thread-7jar8c,1,11
+2026-11-27T14:06:09Z,46012868200,Audio Unit,claude/project-thread-ej5h63-preset-data,1,1079
+2026-11-27T14:06:09Z,46012868291,Native and historical tests,claude/project-thread-ej5h63-preset-data,1,696
+2026-11-27T14:06:09Z,46012868440,VST3 compatibility,claude/project-thread-ej5h63-preset-data,1,1046
+2026-11-27T16:01:58Z,46030085422,VST3 compatibility,claude/project-thread-arwc0m,1,288
+2026-11-27T16:01:58Z,46030085438,Native and historical tests,claude/project-thread-arwc0m,1,321
+2026-11-27T16:01:58Z,46030085439,Audio Unit,claude/project-thread-arwc0m,1,282
+2026-11-27T22:11:09Z,46075050267,VST3 compatibility,claude/project-thread-61q9y3,1,271
+2026-11-27T22:11:09Z,46075050327,Native and historical tests,claude/project-thread-61q9y3,1,342
+2026-11-27T22:11:09Z,46075050643,Audio Unit,claude/project-thread-61q9y3,1,347
+2026-11-27T22:46:13Z,46078624470,Plug-in distribution candidates,claude/project-thread-19dfxl,1,302
+2026-11-27T23:43:59Z,46084114450,VST3 compatibility,claude/project-thread-umv0m8-trackbar,1,749
+2026-11-27T23:48:56Z,46084555339,Plug-in distribution candidates,claude/project-thread-ej5h63-perf22,1,621
+2026-11-27T23:48:56Z,46084555392,VST3 compatibility,claude/project-thread-ej5h63-perf22,1,335
+2026-11-28T00:22:53Z,46087570938,Native and historical tests,claude/project-thread-umv0m8-library,1,129
+2026-11-28T00:22:53Z,46087570958,VST3 compatibility,claude/project-thread-umv0m8-library,1,73
+2026-11-28T00:22:53Z,46087570964,Audio Unit,claude/project-thread-umv0m8-library,1,149
+2026-11-28T00:22:53Z,46087571004,Plug-in distribution candidates,claude/project-thread-umv0m8-library,1,199
+2026-11-28T01:05:46Z,46091349950,Draft preview release,claude/project-thread-umv0m8-io,1,920
+2026-11-28T01:06:14Z,46091389573,Plug-in distribution candidates,claude/project-thread-umv0m8-io,1,1912
+2026-11-28T01:06:14Z,46091389593,VST3 compatibility,claude/project-thread-umv0m8-io,1,304
+2026-11-28T01:06:14Z,46091389618,Audio Unit,claude/project-thread-umv0m8-io,1,524
+2026-11-28T01:06:14Z,46091389619,Native and historical tests,claude/project-thread-umv0m8-io,1,881
+2026-11-28T09:25:13Z,46130388799,Audio Unit,claude/project-thread-nyrnez-host-doctor,1,249
+2026-11-28T09:25:13Z,46130388819,VST3 compatibility,claude/project-thread-nyrnez-host-doctor,1,259
+2026-11-28T09:25:13Z,46130388835,Native and historical tests,claude/project-thread-nyrnez-host-doctor,1,275
+2026-11-28T14:44:24Z,46156197993,Audio Unit,claude/project-thread-xi2x0h,1,86
+2026-11-28T14:44:24Z,46156198045,Native and historical tests,claude/project-thread-xi2x0h,1,128
+2026-11-28T17:36:59Z,46171430524,Audio Unit,claude/project-thread-bu9ivd-perf31,1,1051
+2026-11-28T17:46:59Z,46172308766,Plug-in distribution candidates,claude/project-thread-uot4be-preview,1,923
+2026-11-28T18:01:01Z,46173536097,Native and historical tests,claude/project-thread-bu9ivd-perf31,1,409
+2026-11-28T18:01:01Z,46173536150,Audio Unit,claude/project-thread-bu9ivd-perf31,1,371
+2026-11-28T18:01:01Z,46173536225,VST3 compatibility,claude/project-thread-bu9ivd-perf31,1,171
+2026-11-28T20:19:25Z,46185783362,Audio Unit,codex/rel-24-latest-tag-ci,1,51
+2026-11-28T20:19:25Z,46185783378,Native and historical tests,codex/rel-24-latest-tag-ci,1,335
+2026-11-28T20:19:25Z,46185783401,VST3 compatibility,codex/rel-24-latest-tag-ci,1,350
+2026-11-28T20:19:25Z,46185783446,Plug-in distribution candidates,codex/rel-24-latest-tag-ci,1,118
+2026-11-29T17:06:07Z,46287689293,Plug-in distribution candidates,claude/project-thread-uot4be-notes,1,595
+2026-11-29T18:33:49Z,46295947997,Native and historical tests,claude/project-thread-rsp0xt,1,30
+2026-11-29T18:33:49Z,46295948014,VST3 compatibility,claude/project-thread-rsp0xt,1,5
+2026-11-29T18:33:49Z,46295948038,Audio Unit,claude/project-thread-rsp0xt,1,6
+2026-11-29T18:41:59Z,46296708841,Plug-in distribution candidates,claude/project-thread-uot4be-notes,1,138
+2026-11-29T23:19:33Z,46322692628,VST3 compatibility,plug-76-window-layout,1,225
+2026-11-29T23:19:33Z,46322692698,Plug-in distribution candidates,plug-76-window-layout,1,238
+2026-11-29T23:19:33Z,46322692764,Native and historical tests,plug-76-window-layout,1,243
+2026-11-29T23:19:33Z,46322692843,Audio Unit,plug-76-window-layout,1,163
+2026-12-01T18:46:21Z,46718624433,Native and historical tests,claude/project-thread-8hzwob-ci62,1,1100
+2026-12-01T19:01:09Z,46721472786,Native and historical tests,claude/project-thread-8hzwob-rel26,1,778
+2026-12-01T21:35:11Z,46750483486,VST3 compatibility,claude/project-thread-8hzwob-perf33,1,122
+2026-12-01T21:35:11Z,46750483504,Audio Unit,claude/project-thread-8hzwob-perf33,1,139
+2026-12-01T21:35:11Z,46750483696,Native and historical tests,claude/project-thread-8hzwob-perf33,1,155
+2026-12-01T21:35:11Z,46750483803,Plug-in distribution candidates,claude/project-thread-8hzwob-perf33,1,172
+2026-12-02T01:22:24Z,46786670869,Plug-in distribution candidates,claude/project-thread-gp9qxr,1,521
+2026-12-02T01:22:24Z,46786670871,Audio Unit,claude/project-thread-gp9qxr,1,297
+2026-12-02T01:22:24Z,46786671023,Native and historical tests,claude/project-thread-gp9qxr,1,306
+2026-12-02T01:22:24Z,46786671235,VST3 compatibility,claude/project-thread-gp9qxr,1,288
+2026-12-02T09:24:34Z,46850683589,Native and historical tests,claude/project-thread-gp9qxr,1,1026
+2026-12-02T09:24:34Z,46850683684,Plug-in distribution candidates,claude/project-thread-gp9qxr,1,905
+2026-12-02T09:41:28Z,46853531177,Plug-in distribution candidates,claude/project-thread-gp9qxr,1,1174
+2026-12-02T09:41:28Z,46853531185,Native and historical tests,claude/project-thread-gp9qxr,1,787
+2026-12-04T23:27:11Z,47446849620,Native and historical tests,claude/project-thread-twl113,1,845
+2026-12-04T23:38:58Z,47448417066,Audio Unit,claude/project-thread-i31l2y,1,495
+2026-12-04T23:38:58Z,47448417166,Native and historical tests,claude/project-thread-i31l2y,1,511
+2026-12-04T23:38:58Z,47448417277,VST3 compatibility,claude/project-thread-i31l2y,1,326
+2026-12-05T09:29:04Z,47504471003,Audio Unit,claude/project-thread-twl113-labels,1,486
+2026-12-05T09:29:04Z,47504471096,Native and historical tests,claude/project-thread-twl113-labels,1,493
+2026-12-05T09:29:04Z,47504471120,Plug-in distribution candidates,claude/project-thread-twl113-labels,1,872
+2026-12-05T09:29:04Z,47504471255,VST3 compatibility,claude/project-thread-twl113-labels,1,180
+2026-12-05T09:29:05Z,47504472645,VST3 compatibility,claude/project-thread-twl113-access,1,282
+2026-12-05T09:29:05Z,47504472688,Audio Unit,claude/project-thread-twl113-access,1,734
+2026-12-05T09:29:05Z,47504472695,Plug-in distribution candidates,claude/project-thread-twl113-access,1,713
+2026-12-05T09:29:05Z,47504472746,Native and historical tests,claude/project-thread-twl113-access,1,784
+2026-12-05T16:52:45Z,47544554892,Plug-in distribution candidates,claude/project-thread-3imgz6,1,242
+2026-12-05T16:52:45Z,47544554913,Audio Unit,claude/project-thread-3imgz6,1,180
+2026-12-05T16:52:45Z,47544554937,Native and historical tests,claude/project-thread-3imgz6,1,174
+2026-12-05T16:52:45Z,47544554966,VST3 compatibility,claude/project-thread-3imgz6,1,162
+2026-12-05T22:31:46Z,47577406056,Native and historical tests,codex/rel-39-preview,1,724
+2026-12-06T00:20:11Z,47587200105,Plug-in distribution candidates,claude/project-thread-3imgz6-insert,1,400
+2026-12-06T01:13:59Z,47591992157,VST3 compatibility,claude/project-thread-4f7gqq-hint,1,131
+2026-12-06T01:13:59Z,47591992169,Audio Unit,claude/project-thread-4f7gqq-hint,1,160
+2026-12-06T01:13:59Z,47591992239,Native and historical tests,claude/project-thread-4f7gqq-hint,1,154
+2026-12-06T01:17:06Z,47592281753,Draft preview release,claude/project-thread-3imgz6-wording,1,90
+2026-12-06T21:22:45Z,47703523113,Plug-in distribution candidates,codex/robust-15-audit,1,1430
+2026-12-07T11:18:48Z,47808828309,Native and historical tests,claude/project-thread-13xtuv,1,717
+2026-12-07T21:14:51Z,47920675122,VST3 compatibility,claude/edge1-part2-17966756404670,1,346
+2026-12-07T21:14:51Z,47920675186,Native and historical tests,claude/edge1-part2-17966756404670,1,444
+2026-12-07T21:14:51Z,47920675193,Plug-in distribution candidates,claude/edge1-part2-17966756404670,1,721
+2026-12-07T21:14:51Z,47920675445,Audio Unit,claude/edge1-part2-17966756404670,1,439
+2026-12-08T03:17:08Z,47977598485,Audio Unit,claude/project-thread-2gvl62,1,473
+2026-12-08T03:17:08Z,47977598488,Native and historical tests,claude/project-thread-2gvl62,1,372
+2026-12-08T03:17:08Z,47977598505,VST3 compatibility,claude/project-thread-2gvl62,1,375
+2026-12-08T23:49:58Z,48190416425,VST3 compatibility,claude/project-thread-jru8jb,1,172
+2026-12-08T23:49:58Z,48190416549,Audio Unit,claude/project-thread-jru8jb,1,191
+2026-12-08T23:49:58Z,48190416625,Native and historical tests,claude/project-thread-jru8jb,1,188
+2026-12-10T22:50:00Z,48666371087,Audio Unit,claude/project-thread-6bidqi,1,439
+2026-12-10T22:50:00Z,48666371203,Native and historical tests,claude/project-thread-6bidqi,1,448
+2026-12-10T23:30:31Z,48673027040,Native and historical tests,claude/project-thread-4coswz,1,312
+2026-12-10T23:30:31Z,48673027142,Plug-in distribution candidates,claude/project-thread-4coswz,1,394
+2026-12-10T23:30:31Z,48673027149,VST3 compatibility,claude/project-thread-4coswz,1,315
+2026-12-10T23:30:31Z,48673027159,Audio Unit,claude/project-thread-4coswz,1,299
+2026-12-11T22:30:36Z,48889628206,Plug-in distribution candidates,codex/diag-32-diagnostics,1,1726
+2026-12-11T22:55:49Z,48893427079,Audio Unit,codex/diag-32-diagnostics,1,221
+2026-12-11T22:55:49Z,48893427085,Native and historical tests,codex/diag-32-diagnostics,1,261
+2026-12-11T22:55:49Z,48893427094,VST3 compatibility,codex/diag-32-diagnostics,1,246
+2026-12-11T23:28:00Z,48898056033,VST3 compatibility,codex/diag-32-diagnostics,1,238
+2026-12-11T23:28:00Z,48898056051,Audio Unit,codex/diag-32-diagnostics,1,284
+2026-12-11T23:28:00Z,48898056053,Native and historical tests,codex/diag-32-diagnostics,1,302
+2026-12-12T16:26:52Z,48997570115,Native and historical tests,claude/project-thread-khwa9r,1,342
+2026-12-12T16:26:52Z,48997570124,Audio Unit,claude/project-thread-khwa9r,1,298
+2026-12-12T16:26:52Z,48997570128,VST3 compatibility,claude/project-thread-khwa9r,1,260
+2026-12-12T16:32:27Z,48998159282,Native and historical tests,claude/project-thread-khwa9r,1,94
+2026-12-12T16:42:59Z,48999243392,Native and historical tests,claude/project-thread-1nyl8l,1,404
+2026-12-12T16:43:00Z,48999243461,VST3 compatibility,claude/project-thread-1nyl8l,1,108
+2026-12-12T16:43:00Z,48999243470,Audio Unit,claude/project-thread-1nyl8l,1,260
+2026-12-12T16:43:00Z,48999243471,Plug-in distribution candidates,claude/project-thread-1nyl8l,1,821
+2026-12-12T16:44:40Z,48999410274,Draft preview release,claude/project-thread-6bidqi,1,101
+2026-12-12T16:57:59Z,49000764845,Audio Unit,claude/project-thread-khwa9r,1,309
+2026-12-12T16:57:59Z,49000764846,Native and historical tests,claude/project-thread-khwa9r,1,364
+2026-12-12T16:57:59Z,49000764900,VST3 compatibility,claude/project-thread-khwa9r,1,244
+2026-12-12T19:59:19Z,49019438392,Plug-in distribution candidates,claude/project-thread-ujct4x,1,1005
+2026-12-12T21:00:13Z,49025632579,Plug-in distribution candidates,claude/project-thread-l9d7wy,1,762
+2026-12-12T21:00:13Z,49025632648,Audio Unit,claude/project-thread-l9d7wy,1,333
+2026-12-12T21:00:13Z,49025632668,Native and historical tests,claude/project-thread-l9d7wy,1,446
+2026-12-12T21:41:05Z,49029776080,Audio Unit,claude/project-thread-ofzfum,1,479
+2026-12-12T21:41:05Z,49029776090,Native and historical tests,claude/project-thread-ofzfum,1,605
+2026-12-12T21:41:05Z,49029776124,Plug-in distribution candidates,claude/project-thread-ofzfum,1,529
+2026-12-12T21:41:05Z,49029776396,VST3 compatibility,claude/project-thread-ofzfum,1,468
+2026-12-12T21:51:06Z,49030775428,VST3 compatibility,claude/project-thread-l9d7wy,1,247
+2026-12-12T21:51:06Z,49030775463,Audio Unit,claude/project-thread-l9d7wy,1,247
+2026-12-12T21:51:06Z,49030775475,Native and historical tests,claude/project-thread-l9d7wy,1,256
+2026-12-12T21:51:06Z,49030775514,Plug-in distribution candidates,claude/project-thread-l9d7wy,1,457
+2026-12-12T21:51:44Z,49030838365,Native and historical tests,claude/project-thread-ofzfum,1,198
+2026-12-12T21:51:44Z,49030838864,Audio Unit,claude/project-thread-ofzfum,1,118

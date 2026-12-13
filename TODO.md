@@ -74,10 +74,8 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
-| **DIAG-38** | The Mix note that says Mismatch while a chosen filter waits for the host | Found in Audacity on 13 December 2026; a test of Audacity's call order first |
-| **PLUG-100** | Recent Filters entries that look alike: enough parent folders to tell them apart | Found in GarageBand on 13 December 2026 |
-| **CI-59** | Compare the macOS runner-minutes of cancelled full runs before and after the full CI rules | Its fortnight ended on 12 December 2026 |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published releases | No code |
+| **PLUG-99** | Make the two diagnostic buttons less prominent than Choose Filter on macOS | Check REAPER and GarageBand |
 
 ### Order after 1.0
 
@@ -89,13 +87,13 @@ request unless it says otherwise, with one commit and fragment for each
 item ([full CI runs](docs/develop/workflow.md#full-ci-runs), rule 3).
 Step 1, EDGE-1's part 2 with HOST-17's list checks and IO-2's documented
 route, is done: merged in #581, and jrp's REAPER check of a list passed in
-the 1.2.7 smoke test. Step 3 follows step 2, one item at a time, and step 4
+the 1.2.7 smoke test. Step 2, PERF-68, is parked (see [parked](#parked)).
+Step 3 goes one item at a time, and step 4
 fits into free CI slots beside any step. A correctness regression still
 goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| 2 | **PERF-68** | A lone instance's costliest callbacks: the prototype's design needs more work, then jrp's decision on the rounding change | It lowers one instance's peaks (fewer dropouts at small buffers) but changes output by float rounding, so it needs jrp's decision first |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23; EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 
@@ -148,6 +146,7 @@ Media Foundation items are parked by owner decision instead.
 | Items | Note |
 | --- | --- |
 | **PERF-17** | Profiling and measurement-only work |
+| **PERF-68** | A lone instance's costliest callbacks: neither measured design helps every supported workload, and both change output by float rounding (jrp, 13 December 2026) |
 | **PERF-72** | One preparation for a restore that changes Latency, found by the external review of 1.2.24: optimisation, so parked until jrp places it |
 | **PERF-75** | Why the first load from a file broke the hold limit in REL-44's macOS qualification runs before passing on a retry: for later investigation (jrp, 13 December 2026) |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
@@ -249,16 +248,6 @@ Media Foundation items are parked by owner decision instead.
   until a user with such an installation asks; until then, PipeWire's
   `filter-chain` covers Linux desktops. **Done when** that user's
   installation plays a filter and the result is recorded.
-- [ ] **DIAG-38 — The Mix note while a chosen filter waits for the host.**
-  In Audacity 4.0.2, a 48 kHz `.cfg` chosen in a fresh instance before any
-  playback showed *Waiting for host* and *Not sent by the host yet*, while
-  the note under Mix said the filter does not suit the host's audio
-  settings (1.2.19, 13 December 2026, [record](docs/archive/reviews/2026-12-13-mac-todo-session.md)). Likely a filter kept
-  unsuited from Audacity's placeholder start that is awaited but not
-  waiting, which `dry_signal_rule()` still calls a mismatch. **Done when**
-  a test replaying Audacity's call order shows the window and Status
-  agree while the filter waits, and say Mismatch only once the host's own
-  settings refuse it.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
@@ -293,6 +282,14 @@ done once for all three formats:
   pairs its halves. **Done when** jrp has the report and has decided, and
   the plan is archived; a plug-in identity or saved state changes only by
   his decision.
+- [ ] **PLUG-99 — Make the two diagnostic buttons a little smaller on
+  macOS.** In the Technical details row, try one size smaller for the text
+  and padding of Copy Diagnostics and Show Log in Finder. Leave the
+  disclosure and its label as they are. **Done when** Choose Filter stands
+  out, both buttons remain easy to read and click, and keyboard focus and
+  VoiceOver still work in REAPER (VST3) and GarageBand (Audio Unit). Check
+  both appearances and the Copied confirmation.
+
 LV2 (Linux first; also PipeWire system audio):
 
 - [ ] **LV2-12 — Mismatch on the LV2 status port.** The port's values
@@ -349,14 +346,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   no message and a 2-in/6-out crossover's bypass says the outputs are
   silent; and the host makes room for the taller window, with Choose Filter
   keeping focus and the controls below it reachable.
-- [ ] **PLUG-100 — Recent Filters entries that look alike.** The menu
-  names a recent file by itself and its own folder (`recent_entries()`), so
-  copies of a filter in different places, such as an installed example
-  and one in Downloads, show the same label; in GarageBand several read
-  `echo-44100-stereo` (1.2.19, 13 December 2026, [record](docs/archive/reviews/2026-12-13-mac-todo-session.md)). **Done
-  when** entries whose labels would match add enough parent folders to
-  tell them apart, as a saved list entry's label does (jrp, 10 December
-  2026), with a test.
 
 ## FFmpeg integration
 
@@ -502,16 +491,19 @@ relevant to a convolver unless the product changes.
   costliest callback is still the one before each largest-block boundary,
   with its inverse transforms
   ([staggered instances](docs/develop/fft-measurements.md#staggered-instances)).
-  A prototype that finished each block size's spread work a different
-  number of boundaries early lowered a lone 30 s reverb's costliest
-  callback by 9% at 64 frames but raised the mean callback by 11% (PFFFT,
-  a Linux cloud machine, 7 December 2026), so the design needs more work
-  before it is worth jrp's decision. It changes output by float rounding,
-  the command line's too, which jrp must accept. **Done when** a lone
-  instance's p99 and costliest callback position at 64-frame callbacks
-  fall by a measured amount for the supported workloads, measured with
-  PFFFT and Accelerate, with the oracle tests passing and jrp's choice on
-  rounding recorded.
+  Two designs are measured: finishing each block size's work early (7
+  December 2026), and doing each spread unit once half its cost is due
+  (13 December 2026), which lowered long reverbs' costliest callback by
+  12–18% but left a stereo room correction's unchanged or up to 17% worse
+  ([measurements](docs/develop/fft-measurements.md#staggered-instances)).
+  A lone instance's p99 is set by the largest transforms, which no
+  placement splits. Either changes output by float rounding, the command
+  line's too. Parked. **Worth doing when** dropouts at small buffers are
+  reported for a lone instance, or a design that keeps different stages'
+  transforms off the same callback lowers the costliest callback for
+  every supported workload. **Done when** that design does so at
+  64-frame callbacks, measured with PFFFT and Accelerate, with the oracle
+  tests passing and jrp's choice on rounding recorded.
 
 ### Kernel rounding
 
@@ -709,14 +701,6 @@ and the owner's decision its row names, and keeps its
   Effort M.
 
 ## Developer tooling
-
-- [ ] **CI-59 — Check whether the full CI rules helped.** Compare the
-  macOS runner-minutes spent on cancelled full runs of pull requests in
-  the fortnight to 12 December 2026 with those of 21 to 28 November (since
-  CI-54), counting minutes, not red or cancelled entries
-  ([5 December baseline](docs/archive/reviews/2026-12-05-ci-queue-and-run-times.md)).
-  **Done when** jrp has the result to keep, change or drop the
-  [rules](docs/develop/workflow.md#full-ci-runs).
 
 - [ ] **CI-85 — Check what the portable pull request scope saves.** Since
   CI-84 (6 December 2026) a ready pull request that changes only portable

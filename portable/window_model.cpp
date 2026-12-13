@@ -445,15 +445,29 @@ SettingEdits::Typed SettingEdits::commit(std::size_t i, std::string_view text, d
 }
 
 std::vector<RecentEntry> recent_entries(const std::vector<std::string>& files) {
-    std::vector<RecentEntry> entries;
+    std::vector<std::string> shown;
+    std::vector<std::filesystem::path> paths;
     for (const auto& file : files) {
-        const auto path = detail::utf8_path(file);
+        auto path = detail::utf8_path(file);
         std::error_code error;
         if (file.empty() || !std::filesystem::exists(path, error))
             continue;
-        const auto name = detail::utf8_string(path.filename());
-        const auto folder = detail::utf8_string(path.parent_path().filename());
-        entries.push_back({folder.empty() ? name : name + " — " + folder, file});
+        shown.push_back(file);
+        paths.push_back(std::move(path));
+    }
+    // PLUG-100: the file's name and its folder's, and for files whose two
+    // would match (copies of a filter.cfg in an installed and a downloaded
+    // examples folder), the folders that tell them apart, outermost first.
+    const auto names = detail::distinguishing_names(paths, 2);
+    std::vector<RecentEntry> entries;
+    entries.reserve(shown.size());
+    for (std::size_t i = 0; i < shown.size(); ++i) {
+        const auto& named = names[i];
+        std::string folders;
+        for (std::size_t k = named.size(); k-- > 1;)
+            folders += named[k] + (k > 1 ? "/" : "");
+        entries.push_back(
+            {folders.empty() ? named[0] : named[0] + " — " + folders, std::move(shown[i])});
     }
     return entries;
 }

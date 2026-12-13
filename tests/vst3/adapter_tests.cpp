@@ -4390,13 +4390,18 @@ void chosen_before_host_plays() {
     // filter is wrong, so Status still says it is waiting.
     status_is(waiting, "after Audacity's flush at 44.1 kHz");
     // The window's report says the same, not Load failed against 44.1 kHz.
+    // DIAG-38 (jrp's Audacity run on 1.2.19, 13 December 2026): nor does
+    // the note under Mix or Bypass's help call the filter unsuited while
+    // Status waits.
     {
         const auto r = c.report();
         require(r && r->status_name == "Waiting for host" && r->status.text == waiting &&
                     r->plays.find(waiting) == 0 &&
-                    r->explanation.find("44100") == std::string::npos,
+                    r->explanation.find("44100") == std::string::npos && r->mix_note.empty() &&
+                    r->bypass_silence.empty(),
                 ("after Audacity's flush, the window's report: " +
-                 (r ? r->status_name + ": " + r->explanation : std::string("none")))
+                 (r ? r->status_name + ": " + r->explanation + " Mix note: " + r->mix_note
+                    : std::string("none")))
                     .c_str());
     }
     // Stopped: another file chosen is kept too.
@@ -4474,10 +4479,16 @@ void chosen_before_host_plays() {
     {
         const auto r = c.report();
         const auto summary = r ? r->status.text : std::string();
+        // DIAG-38: once the host's own settings refuse the filter, the
+        // note under Mix says so too.
+        const auto unsuited = std::string("The filter does not suit the host's audio settings");
         require(r && r->status_name == "Mismatch" && summary.find("Silent, waiting for ") == 0 &&
                     summary.find("44100 Hz") != std::string::npos &&
-                    summary.find("48000 Hz") != std::string::npos,
-                ("the window's report while playing at 48 kHz: " + summary).c_str());
+                    summary.find("48000 Hz") != std::string::npos &&
+                    r->mix_note.find(unsuited) == 0,
+                ("the window's report while playing at 48 kHz: " + summary +
+                 " Mix note: " + (r ? r->mix_note : std::string()))
+                    .c_str());
     }
     // ROBUST-14 (the independent review): that read confirmed the mismatch,
     // so Status shows Mismatch, which comes before Audio fault; a fault met
