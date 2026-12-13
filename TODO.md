@@ -74,7 +74,6 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
-| **DIAG-38** | The Mix note that says Mismatch while a chosen filter waits for the host | Found in Audacity on 13 December 2026; a test of Audacity's call order first |
 | **PLUG-100** | Recent Filters entries that look alike: enough parent folders to tell them apart | Found in GarageBand on 13 December 2026 |
 | **CI-59** | Compare the macOS runner-minutes of cancelled full runs before and after the full CI rules | Its fortnight ended on 12 December 2026 |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published releases | No code |
@@ -249,16 +248,6 @@ Media Foundation items are parked by owner decision instead.
   until a user with such an installation asks; until then, PipeWire's
   `filter-chain` covers Linux desktops. **Done when** that user's
   installation plays a filter and the result is recorded.
-- [ ] **DIAG-38 — The Mix note while a chosen filter waits for the host.**
-  In Audacity 4.0.2, a 48 kHz `.cfg` chosen in a fresh instance before any
-  playback showed *Waiting for host* and *Not sent by the host yet*, while
-  the note under Mix said the filter does not suit the host's audio
-  settings (1.2.19, 13 December 2026, [record](docs/archive/reviews/2026-12-13-mac-todo-session.md)). Likely a filter kept
-  unsuited from Audacity's placeholder start that is awaited but not
-  waiting, which `dry_signal_rule()` still calls a mismatch. **Done when**
-  a test replaying Audacity's call order shows the window and Status
-  agree while the filter waits, and say Mismatch only once the host's own
-  settings refuse it.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
