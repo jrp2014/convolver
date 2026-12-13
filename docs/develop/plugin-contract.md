@@ -849,7 +849,9 @@ the plan's Gain modes (12 November 2026); its meters follow later
   Bypass does (`show_bypass()`), so the Status and the report show it before
   the processor's next block; when it moves between 0, in between and 100%,
   the controller rebuilds the Status, which then reads Silent or Active
-  without the window (DIAG-40). The processor reads the last
+  without the window (DIAG-40). A Mix or Bypass the host set while the
+  halves were unpaired, and that the pairing keeps, goes to the processor
+  the same way when the pairing finishes. The processor reads the last
   point of each parameter queue in `process()`, as the SDK examples do, and
   hands Gain and Mix to the processor on every call. A Gain within 1e-5 dB
   of 0 counts as 0 dB, because hosts that keep normalized values as float
