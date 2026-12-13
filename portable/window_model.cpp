@@ -532,9 +532,9 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
     OutputMeterContent content;
     content.help = "What the plug-in's outputs actually played, measured on the samples the host "
                    "receives, since the host last started the plug-in, a filter was loaded or " +
-                   std::string(words::reset_peaks) +
-                   " was pressed. The theoretical peak in the Audio facts is the most the filter "
-                   "could reach; these are what the audio reached.";
+                   std::string(words::reset_peaks) + " was pressed. The theoretical peak under " +
+                   words::host_and_signal +
+                   " is the most the filter could reach; these are what the audio reached.";
     if (!meters) {
         frames_.reset();
         content.summary = "Measured once the host starts the plug-in.";
