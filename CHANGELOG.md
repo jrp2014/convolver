@@ -739,6 +739,10 @@ yet folded in are in [`changes/`](changes/README.md).
   sentence about the Downloads folder, and its I3 prompt quotes the
   window's refusal of a file for another sample rate as it now reads;
   `tests/mac_smoke_tests.py` pins both texts to the plug-in sources.
+- Releases (REL-3): the Mac smoke test saves and reopens a project
+  holding the Reservoir example (about 63 MiB of saved state) in REAPER
+  (F6) and GarageBand (G4), and G3 asks for the Cause line of the red box,
+  where DIAG-33 put the sentence about the Downloads folder.
 - Examples (PLUG-45): `examples/try/generate.py` writes the
   examples from fixed seeds into the build folder, which the build copies
   into the VST3 bundle (macOS and Windows) and the Audio Unit and the

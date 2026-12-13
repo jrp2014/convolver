@@ -493,7 +493,7 @@ ask "G2. Window: badge Active, Sample rate 44100 Hz? Each click back 3 times, a 
 # that folder is removed.
 if DOWNLOADS_COPY=$(mktemp -d "$HOME/Downloads/convolver-g3.XXXXXX") && run cp -R "$WORK/echo-44100-stereo" "$DOWNLOADS_COPY/"; then
   pause "Turn the plug-in's bypass off. In the window, Choose File..., press Command-Shift-G and open $DOWNLOADS_COPY/echo-44100-stereo/filter.cfg. Then play the first 7 s again."
-  ask "G3. Did the window refuse it, the red box saying that macOS never lets read the Downloads folder and suggesting a copy in Music/Convolver? Badge still Active, and each click back 3 times on the meter? Open Technical details: does Failed load details give the same reason? Type the red box's first sentence."
+  ask "G3. Did the window refuse it, the red box saying that macOS never lets read the Downloads folder and suggesting a copy in Music/Convolver? Badge still Active, and each click back 3 times on the meter? Open Technical details: does Failed load details give the same reason? Type the red box's Cause line."
   run rm -rf "$DOWNLOADS_COPY"
 else
   say "Could not copy the example into a new folder in $HOME/Downloads: G3 skipped."

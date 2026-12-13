@@ -39,7 +39,7 @@ pre-commit runs it whenever the file changes.
   plays one of nine examples at once, at the host's rate and channels, with
   nothing to find first: Echo, Ping-pong, Small room, Concert hall,
   Cathedral, Reservoir (a 30-second wash, stereo only, which adds about
-  63 MiB to a saved project), Reverse swell, Telephone and Identity. The
+  63 MiB to a saved project for each instance), Reverse swell, Telephone and Identity. The
   same files are in the package's `examples/try/` ([try an
   example]({docs}/first-sound-in-a-host.md#try-an-example)).
 - The window's new **Output** section shows what the outputs actually
@@ -76,7 +76,7 @@ pre-commit runs it whenever the file changes.
   fails and 2 for a command-line mistake. Usage mistakes that exited with 1
   now exit with 2 ([exit status]({docs}/command-line.md#exit-status)). A
   render now refuses to write over any file a configuration list names,
-  not only the entry it plays ([output
+  also those after the entry it plays ([output
   safety]({docs}/command-line.md#output-safety)), and a `.cfg` with a
   fractional sample rate gets its own message.
 - On Linux, `convolver --pipewire-config FILTER` prints the PipeWire
@@ -89,13 +89,13 @@ pre-commit runs it whenever the file changes.
   LV2, unusual host calls, damaged files and running out of memory are
   refused or reported instead of misread or ending the host; saving refuses
   a setting that could not be opened again; a filter refused while it is
-  prepared keeps its reason; and very large routings are summarised. On
-  Windows, long Technical details scroll, the file dialog filters by type,
+  prepared keeps its reason; and very large routings are summarised. Long
+  Technical details scroll in the window, and on Windows the file dialog filters by type,
   tooltips stay longer and Tab works after a click beside the controls.
 - Loading is quicker for configuration lists and linked files, the
   Convolver log says how long preparing each filter took, and Auto
-  (Estimated) keeps more precision for filters whose peak is close to their
-  maximum.
+  (Estimated) keeps more precision when it works out the chance of a peak
+  very close to the filter's maximum.
 - The guides gain a complete command-line and `.cfg` reference, an index,
   how Convolver processes audio, configuration examples and a guide for
   people who publish filters; statements a review found wrong are
@@ -127,11 +127,12 @@ pre-commit runs it whenever the file changes.
   presets]({docs}/presets.md)), and set Gain, Mix and Latency with the
   host's own controls. Each channel layout is its own plug-in. It was
   checked automatically, with lilv, lv2lint, pluginval and headless Ardour 9
-  sessions, and on a test machine with no sound card in Jalv 1.6.8 to
-  1.10.0, Carla 2.5.8 and PipeWire 1.6.11; nobody has used it on a Linux
+  sessions, and on a test machine with no sound card in Jalv 1.6.8 and
+  1.10.0 (Jalv 1.8 crashes as it starts the plug-in, a Jalv fault fixed in
+  1.10), Carla 2.5.8 and PipeWire 1.6.11; nobody has used it on a Linux
   desktop yet (a test in a desktop host, when the release has one, is
-  named above). In Jalv keep Latency at 0, as Jalv reports a plug-in's
-  latency to JACK on the wrong ports ([LV2]({docs}/plugin-lv2.md)). In
+  named above). In Jalv keep Latency at 0, as Jalv 1.6 reports a plug-in's
+  latency to JACK on the wrong ports and 1.10 reports none ([LV2]({docs}/plugin-lv2.md)). In
   hosts built on JUCE, pluginval among them, closing the plug-in waits up to
   100 ms for a queued Latency, Gain mode or fault report. Since 0.13.24 this
   mitigates a host crash rather than ruling it out: a file request the host
@@ -166,7 +167,7 @@ pre-commit runs it whenever the file changes.
 - GarageBand never lets a plug-in read the Downloads or Desktop folder,
   even a file chosen in Convolver's window: copy the filter's folder, with
   its sound files, into your Music folder, for example `Music/Convolver`,
-  and choose it there, as the window now advises ([GarageBand]({docs}/plugin-hosts.md#garageband)).
+  and choose it there, as the window advises ([GarageBand]({docs}/plugin-hosts.md#garageband)).
 
 ## Checks and earlier versions
 
