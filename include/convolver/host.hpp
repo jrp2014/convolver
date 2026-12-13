@@ -493,10 +493,10 @@ enum class HostRequestKind {
 struct HostFileStamp {
     std::uint64_t modified = 0, size = 0;
     bool available = false;
-    // PLUG-96: the file's identity (volume and file number) and its change
-    // time, which every write moves even when the modification time is set
-    // back. 0 where the system gives none.
-    std::uint64_t volume = 0, file = 0, changed = 0;
+    // PLUG-96: the file's identity (volume and file number), which a
+    // replacement changes even at equal size and time. 0 where the system
+    // gives none.
+    std::uint64_t volume = 0, file = 0;
     std::string target{}; // CFG-5: where a symbolic link leads, even at equal time and size.
     bool operator==(const HostFileStamp&) const = default;
 };

@@ -1061,7 +1061,6 @@ class ReportWriter {
             flag(stamp.available);
             number(stamp.volume);
             number(stamp.file);
-            number(stamp.changed);
             text(stamp.target);
         }
         return true;
@@ -1149,13 +1148,12 @@ class ReportReader {
     }
     bool stamps(std::vector<HostFileStamp>& list) {
         std::uint64_t n = 0;
-        if (!count(n, 7 * 8))
+        if (!count(n, 6 * 8))
             return false;
         list.resize(static_cast<std::size_t>(n));
         for (auto& stamp : list)
             if (!number(stamp.modified) || !number(stamp.size) || !flag(stamp.available) ||
-                !number(stamp.volume) || !number(stamp.file) || !number(stamp.changed) ||
-                !text(stamp.target))
+                !number(stamp.volume) || !number(stamp.file) || !text(stamp.target))
                 return false;
         return true;
     }

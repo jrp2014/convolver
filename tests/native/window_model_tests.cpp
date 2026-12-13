@@ -529,17 +529,21 @@ void watch_tests(const fs::path& dir) {
     require(check_now(), "a settled change is due");
     require(!check_now(), "then taken as what plays");
 
-    // PLUG-96: an edit that keeps the size and sets the time back is seen
-    // by the change time, and a replacement by the file's identity too.
-    touch(wav, "cc", start + std::chrono::minutes(1));
-    require(!check_now(), "an edit keeping size and time waits one check");
-    require(check_now(), "an edit keeping size and time is due");
+    // PLUG-96: a file replaced by another of the same size and time (a copy
+    // that keeps the original's time) has a new identity, so it is due.
+    // The spare exists while the old file does, so it has another number.
     const auto spare = dir / "spare.wav";
     touch(spare, "dd", start + std::chrono::minutes(1));
     fs::rename(spare, wav);
     require(!check_now(), "a replacement keeping size and time waits one check");
     require(check_now(), "a replacement keeping size and time is due");
     require(!check_now(), "then taken as what plays");
+    // Permissions alone are not an edit: nothing reloads.
+    const auto permissions = fs::status(wav).permissions();
+    fs::permissions(wav, fs::perms::owner_write, fs::perm_options::remove);
+    require(!check_now() && !check_now(), "a permissions change is not an edit");
+    fs::permissions(wav, permissions);
+    require(!check_now() && !check_now(), "nor is restoring them");
 
     // A file still being written is not read half way.
     touch(wav, "bbb", start + std::chrono::minutes(2));

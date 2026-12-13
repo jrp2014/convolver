@@ -1207,10 +1207,12 @@ How each adapter meets the contract where its format differs:
   files once a second while it is open, with window timers on the host's
   thread, each allowed a tenth of its interval so Windows can wake for it
   with other timers. On both systems a worker checks each file's size,
-  modification time, identity (volume and file number) and change time
-  for Auto-Reload (`detail::file_stamp`): the change time moves with every
-  write, even one that sets the modification time back, and the identity
-  with every replacement. Each tick collects any completed check and
+  modification time and identity (volume and file number) for
+  Auto-Reload, from one `stat` or one attribute-only handle per file
+  (`detail::file_stamp`). The identity catches a replacement at equal
+  size and time. The change time is left out: permissions, tags, other
+  extended attributes and hard links move it, and each would reload the
+  same filter and mark the project changed. Each tick collects any completed check and
   requests another if the worker is free. The loader records the same
   observation of each file before its first read. The accepted request
   passes these observations to the window in the private report, so the

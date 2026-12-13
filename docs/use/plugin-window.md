@@ -176,9 +176,12 @@ From the top, the window has:
   **Auto-Reload While Window Is Open** works even behind other windows.
   Convolver records each file’s size, modification time and identity
   before reading it, so the first background check can detect an edit
-  made during or just after loading. It also notices an edit that keeps
-  the file's size and sets its time back, and a file replaced by another
-  of the same size and time. Turning Auto-Reload back on starts a fresh check.
+  made during or just after loading. A file replaced by another of the
+  same size and time, as a copy that keeps the original's time can be,
+  is noticed too, on drives that number their files (not FAT or exFAT
+  memory cards, nor some network drives). A change of permissions or
+  tags alone is not an edit. A program that rewrites a file in place and
+  then sets its old size and time back is not noticed: press **Reload**. Turning Auto-Reload back on starts a fresh check.
   Use **Reload** to pick up edits made while it was off.
   Once a second it checks the file and, for a `.cfg` or list, the files
   that make up the filter that plays (for a list, the lists and

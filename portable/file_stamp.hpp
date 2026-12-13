@@ -5,6 +5,6 @@
 
 namespace convolver::detail {
 // The loader and the background watcher must compare the same observations:
-// size, modification time, identity and change time (file_stamp.cpp).
+// size, modification time and identity (file_stamp.cpp).
 HostFileStamp file_stamp(const std::filesystem::path& path);
 } // namespace convolver::detail
