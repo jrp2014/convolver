@@ -985,7 +985,18 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         // the preparation, so a report never has to compute it.
         if (!same && accepted.filter && !list) {
             const auto figures_begun = Clock::now();
-            accepted.find_figures(nonfinite_path);
+            try {
+                accepted.find_figures(nonfinite_path);
+            } catch (const std::logic_error& e) {
+                // Validation includes the engine's length limits. Keep its reason,
+                // leaving allocation failures to the fallback below.
+                refuse(HostFailureKind::preparation,
+                       {"the filter could not be prepared: " + std::string(e.what()),
+                        {},
+                        "Check the filter and its routing, or choose another filter.",
+                        {}},
+                       request, carried);
+            }
             times.figures = seconds_since(figures_begun);
         }
         if (suits)

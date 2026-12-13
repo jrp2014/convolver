@@ -3337,7 +3337,21 @@ void figures_cached() {
             }
             require(refused && f.failure() && f.failure()->kind == HostFailureKind::preparation,
                     "a filter with a nonfinite tap was not refused");
+            require(f.error().find("impulse contains nonfinite samples") != std::string::npos &&
+                        f.error().find("Memory may have run out") == std::string::npos,
+                    "a bad tap reported as a memory shortage: " + f.error());
         }
+        auto delayed = *f.filter();
+        delayed.input_delays[0] = max_engine_delay_frames + 1;
+        try {
+            f.load(HostState{delayed}, at);
+            require(false, "excessive delay accepted");
+        } catch (const std::invalid_argument& e) {
+            require(std::string(e.what()) == f.error(), "delay refusal differs from the record");
+        }
+        require(f.error().find("delay exceeds") != std::string::npos &&
+                    f.filter()->input_delays[0] == 0,
+                "lost the delay limit or the working filter: " + f.error());
     }
     detail::clear_figure_cache();
     const auto misses = [] { return figure_cache_counts().missed; };
