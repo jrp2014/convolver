@@ -639,9 +639,12 @@ For the [independent walkthrough (REL-3)](../project/status.md#next-milestone-an
 send the tester to the newest published package on GitHub Releases.
 
 People who already use the `.cfg` format find Convolver through search, the
-old SourceForge site and the forums where room correction is discussed. After
-each preview is published, jrp does the following; each step needs repository
-settings or jrp's own accounts:
+old SourceForge site and the forums where room correction is discussed. Posts
+and listings announce Convolver, not a release, and link the
+[README](../../README.md), whose Download line names the latest release, so
+they stay true after the next one. After each release jrp does steps 1, 2
+and 4; the others are done once. Each step needs repository settings or
+jrp's own accounts:
 
 1. In the [README](../../README.md), point the Download line, the quick
    start's release page and its links to the installation guide at the
@@ -653,18 +656,21 @@ settings or jrp's own accounts:
 2. Check that the repository description, topics, Website field and
    [social preview](../../.github/social-preview.html) still list the formats
    and platforms the project offers; regenerate and upload the image if not.
-3. Add a link to the release to the old [SourceForge project](https://sourceforge.net/projects/convolver/)
+3. Add a note linking to the README to the old
+   [SourceForge project](https://sourceforge.net/projects/convolver/)'s
    files, keeping the 4.4 Windows download available for Windows Media Player
    users. Uploading the packages there instead is redistribution, so the
    source bundle goes with them ([licences](#licences-and-corresponding-source)).
 4. Update the [KVR Audio listing](https://www.kvraudio.com/product/convolver_by_convolver_sf_net)
-   (formats, platforms, version) and post the release in KVR's news.
-5. For the first preview, and later for a preview that adds a format, post
-   once in each community where `.cfg` users ask questions: Roon
+   (formats, platforms, version; its download link goes to the README). Post
+   in KVR's news once, and again only when a release adds a format.
+5. Post once in each community where `.cfg` users ask questions: Roon
    Community (DSP), AV Nirvana (REW and Audiolense), JRiver Interact, diyAudio
-   (PC Based), Audio Science Review and Hydrogenaudio.
-6. Once a release includes LV2, propose it to
-   [awesome-linuxaudio](https://gitlab.com/nodiscc/awesome-linuxaudio).
+   (PC Based), Audio Science Review and Hydrogenaudio. Post again only when a
+   release adds a format.
+6. Propose the LV2 plug-in to
+   [awesome-linuxaudio](https://codeberg.org/nodiscc/awesome-linuxaudio),
+   which takes additions as pull requests on Codeberg.
 7. Once CFG-1 has tested Roon, ask Roon to link the repository from its
    [convolution help page](https://help.roonlabs.com/portal/en/kb/articles/dsp-engine-convolution),
    which links only to the old site's format pages.
