@@ -9,7 +9,12 @@
   IR, with the old IR then removed, was never reloaded, nor were any later
   edits, until Reload was pressed. A file that has gone, with nothing else
   changed, still leaves the playing filter alone, and a reload that fails
-  keeps it playing. Found by an outside review on 13 December 2026. See the
+  keeps it playing. On Windows, a symbolic link whose file has gone no
+  longer counts as there, and on every system a link whose destination
+  cannot be read counts as missing rather than as pointed elsewhere. While
+  a drive does not answer, the checks left waiting on it are capped (eight
+  in all), rather than one more per reload or window opened. Found by two
+  outside reviews on 13 December 2026. See the
   [plug-in window](../docs/use/plugin-window.md).
 
 ## Done

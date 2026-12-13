@@ -608,6 +608,15 @@ void watch_tests(const fs::path& dir) {
     require(!check_now() && check_now() && !check_now(),
             "an edit of the .cfg after its old IR had gone was never reloaded");
     fs::remove(replacement);
+    // Each new baseline starts a worker; a burst of them (more than the
+    // cancelled workers left waiting may number) still ends in a working
+    // check once they have ended.
+    for (int i = 0; i < 64; ++i)
+        watch.settle();
+    wait_for_baseline();
+    touch(cfg, "after a burst of new baselines", start + std::chrono::minutes(7));
+    require(!check_now() && check_now() && !check_now(),
+            "the watch stopped checking after a burst of new baselines");
 
     // No filter: nothing is due.
     watch.follow("", {});
@@ -688,6 +697,26 @@ void watch_tests(const fs::path& dir) {
     require(refreshed && !check_now() && !check_now(), "lost the newer load's stamps");
     watch.follow("", {});
     require(!watch.settled() && !check_now(), "sampler still active after clearing files");
+
+    // ROBUST-22: a link whose file has gone is not there, on every system
+    // (Windows described the link itself). Creating a link may need
+    // Developer Mode on Windows; without it the check is skipped.
+    {
+        const auto gone = dir / "gone.wav", dangling = dir / "dangling.wav";
+        touch(gone, "g", start);
+        std::error_code linked;
+        fs::create_symlink(gone, dangling, linked);
+        if (linked) {
+            std::cout << "dangling link: links cannot be made here (" << linked.message()
+                      << "); not checked\n";
+        } else {
+            require(detail::file_stamp(dangling).available, "a link to a file that is there");
+            fs::remove(gone);
+            require(!detail::file_stamp(dangling).available,
+                    "a link whose file has gone counted as there");
+            fs::remove(dangling);
+        }
+    }
 
 #ifndef _WIN32
     // CFG-5 (jrp, 12 December 2026): a link to the filter is watched with

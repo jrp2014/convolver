@@ -46,10 +46,12 @@ HostFileStamp observe(const std::filesystem::path& path) noexcept {
         }
         return stamp;
     }
-    // A file this account may list but not open: size and time alone.
+    // A file this account may list but not open: size and time alone. Not
+    // a link (ROBUST-22): GetFileAttributesExW describes the link itself, so
+    // a link whose file has gone would otherwise count as there.
     WIN32_FILE_ATTRIBUTE_DATA data{};
     if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data) &&
-        !(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+        !(data.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) {
         stamp.modified = ticks(data.ftLastWriteTime);
         stamp.size = (static_cast<std::uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
         stamp.available = true;
@@ -76,9 +78,18 @@ HostFileStamp observe(const std::filesystem::path& path) noexcept {
 
 HostFileStamp file_stamp(const std::filesystem::path& path) {
     auto stamp = observe(path);
+    if (!stamp.available)
+        return stamp;
+    // ROBUST-22: where a link leads cannot be read, so the file is not
+    // there as far as a check can tell, rather than a link with no
+    // destination, which would count as a link pointed elsewhere.
     std::error_code error;
-    if (stamp.available && std::filesystem::is_symlink(path, error))
-        stamp.target = utf8_string(std::filesystem::weakly_canonical(path, error));
-    return stamp;
+    const bool link = std::filesystem::is_symlink(path, error);
+    if (!error && link) {
+        auto target = std::filesystem::weakly_canonical(path, error);
+        if (!error)
+            stamp.target = utf8_string(target);
+    }
+    return error ? HostFileStamp{} : stamp;
 }
 } // namespace convolver::detail
