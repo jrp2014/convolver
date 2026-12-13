@@ -836,6 +836,16 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [self startWatching];
 }
 
+// Sizing an unattached view needs the Reload title and watch note. Leave
+// the files for attachment so the first scan uses the loader's stamps.
+- (void)followFilter:(const WindowContent&)c {
+    if (!timer_)
+        watch_.follow(c.filter_path, {}, 0, {}, [self examplesFolderPath]);
+    else
+        watch_.follow(c.filter_path, c.filter_files, c.filter_request, c.filter_stamps,
+                      [self examplesFolderPath]);
+}
+
 - (void)startWatching {
     watch_.enable(_watchItem.state == NSControlStateValueOn);
     __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;
@@ -845,6 +855,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                         static_cast<void>(timer);
                                         [weakSelf tick];
                                       }];
+    if (shown_)
+        [self followFilter:*shown_]; // An unchanged report skips show: on attachment.
     // PERF-33: a tenth of the interval, as Apple suggests, so macOS can wake
     // for this timer together with others.
     timer_.tolerance = refresh_interval / 10;
@@ -1017,8 +1029,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         coloured(c.tone) ? status_colour(c.tone) : [NSColor secondaryLabelColor];
     logPath_ = c.log_path.empty() ? nil : ns(c.log_path);
     _logButton.enabled = logPath_.length > 0;
-    watch_.follow(c.filter_path, c.filter_files, c.filter_request, c.filter_stamps,
-                  [self examplesFolderPath]);
+    [self followFilter:c];
     // Reload names the file it reads again ("Reload room.cfg").
     const BOOL reloadable = !watch_.path().empty();
     NSString* reload = ns(reload_title(watch_.path()));
