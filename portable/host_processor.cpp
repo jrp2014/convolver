@@ -5,6 +5,7 @@
 // contract stay in host.cpp.
 #include "convolver/host.hpp"
 #include "denormals.hpp"
+#include "engine_access.hpp"
 #include "host_common.hpp"
 #include <algorithm>
 #include <array>
@@ -57,7 +58,7 @@ static_assert(frames_at(8000, 64) == 11 && frames_at(768000, 256) == 4096);
 // processed in chunks of this many, so the scratch does not grow with the
 // host's largest block (up to max_block_frames).
 constexpr std::size_t process_chunk = 1024;
-// PERF-55: each processor's number for detail::stagger_schedule, so that
+// PERF-55: each processor's number for detail::EngineAccess::stagger_schedule, so that
 // instances playing together do their largest work in different callbacks.
 // A processor takes the lowest number no other living processor holds, so a
 // lone instance is number 0, unshifted, and plays as the command line does;
@@ -261,7 +262,7 @@ struct HostProcessor::Impl {
         Prepared(const Configuration& c, bool dry_, std::size_t block, const FilterGains& gains,
                  std::uint64_t instance)
             : engine(c, block), dry(dry_) {
-            detail::stagger_schedule(engine, instance);
+            detail::EngineAccess::stagger_schedule(engine, instance);
             set_gains(gains);
         }
         // Control thread; the audio thread reads them (relaxed: each figure
@@ -381,7 +382,7 @@ struct HostProcessor::Impl {
         meter_writes.store(sequence + 2, std::memory_order_release);
     }
     // PERF-7: one run of `chunk` frames for each channel, so the engines
-    // read and write them in place (detail::process_checked): the host's
+    // read and write them in place (detail::EngineAccess::process_checked): the host's
     // input, checked and as float, the new and old filters' output, and the
     // dry signal's delay line (`block` frames for each output).
     std::vector<float> input, wet, old_wet, dry;
@@ -743,7 +744,7 @@ struct HostProcessor::Impl {
                     any_input
                         ? std::span<const float* const>(input_at).first(engine.input_channels())
                         : std::span<const float* const>();
-                detail::process_checked(engine, from, to, n);
+                detail::EngineAccess::process_checked(engine, from, to, n);
             };
             run(current->engine, wet_at);
             if (previous)

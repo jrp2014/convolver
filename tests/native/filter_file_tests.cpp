@@ -516,7 +516,10 @@ void list_import(const fs::path& dir) {
             "the entries kept: " + kept);
     // What plays for each host: the entry, and how.
     HostFilter filter;
+    const auto original_id = list_identity(list);
     filter.load(std::move(*state), std::nullopt);
+    require(filter.saved_identity() == original_id,
+            "load changed the list identity for mixed rates and a true-stereo candidate");
     const auto plays = [&](const HostLayout& host, const std::string& label, bool true_stereo) {
         auto start = filter.activation(host);
         require(!start.failure && start.entry && (*filter.list())[*start.entry].label == label &&

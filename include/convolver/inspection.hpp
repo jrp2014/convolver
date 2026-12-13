@@ -108,5 +108,6 @@ struct InspectionReport {
 // planning or writing files. Expected configuration problems become diagnostics;
 // invalid options throw std::invalid_argument, and resource exhaustion or
 // unexpected failures propagate as exceptions.
-InspectionReport inspect_configuration(const std::filesystem::path&, const InspectionOptions& = {});
+[[nodiscard]] InspectionReport inspect_configuration(const std::filesystem::path&,
+                                                     const InspectionOptions& = {});
 } // namespace convolver

@@ -446,14 +446,14 @@ void run(const fs::path& dir) {
             InspectionOptions o;
             o.all_configurations = true;
             o.expected_rate = 48000;
-            inspect_configuration(dir / "list.txt", o);
+            (void)inspect_configuration(dir / "list.txt", o);
         },
         "all-entry mode rejects selectors");
     rejects_argument(
         [&] {
             InspectionOptions o;
             o.latency_frames = max_block_frames + 1;
-            inspect_configuration(dir / "room.cfg", o);
+            (void)inspect_configuration(dir / "room.cfg", o);
         },
         "latency above the limit");
     // Unicode, spaces and (where the filesystem allows) quotes in names survive.
@@ -542,7 +542,7 @@ void run(const fs::path& dir) {
         pcm8_inspect.raw_filter_encoding = pcm8.raw_filter_encoding;
         for (const auto& call : std::vector<std::function<void()>>{
                  [&] { load_configuration(dir / "s24.cfg", pcm8); },
-                 [&] { inspect_configuration(dir / "s24.cfg", pcm8_inspect); }}) {
+                 [&] { (void)inspect_configuration(dir / "s24.cfg", pcm8_inspect); }}) {
             bool refused = false;
             try {
                 call();
