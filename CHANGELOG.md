@@ -24,6 +24,803 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Added
+
+- Guides (DOC-95): answers the review found missing. Troubleshooting has a
+  section for a refused filter or clipping output: GarageBand's Downloads
+  and Desktop folders, the 64 MiB project limit, the Reservoir example's
+  63 MiB in each project, the red Output peak line, and a dimmed
+  **Reload** ([troubleshooting](docs/use/troubleshooting.md#a-plug-in-refuses-a-filter-or-the-output-clips)).
+  Also: the three ways to make a filter that does not fit play
+  ([when a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit));
+  the Reservoir example's size where the examples are listed; Windows
+  PowerShell 5.1 corrupting audio piped between programs
+  ([RAW streams](docs/use/command-line.md#raw-streams)); the Visual C++
+  runtime for the command-line tools on Windows; Linux's requirements on
+  the install page; and every way of loading a filter in what to write
+  down for a problem report, and **Try an Example** in the bug report
+  form ([report a problem](docs/use/report-a-problem.md)).
+- Command line (LV2-15): `convolver --pipewire-config FILTER` prints the
+  PipeWire configuration that adds a Linux sound device running the
+  Convolver LV2 plug-in with that filter, so system-wide filtering no longer
+  needs a hand-written file. It checks the filter plays at PipeWire's rate
+  (48 kHz unless `--sample-rate` says otherwise), chooses the plug-in whose
+  channel counts play it, labels the outputs with the `.cfg`'s speakers or
+  PipeWire's usual order, and takes `--name` for the device and `--target`
+  for the output it feeds. A configuration list is checked as the plug-in
+  reads it (an entry it cannot read refuses the list) and labelled from the
+  entry the plug-in plays at that rate. A filter that cannot be played, or that no
+  plug-in layout fits, is refused with the reason and nothing is written.
+  See [system-wide filtering with PipeWire](docs/use/pipewire.md#add-the-room-correction-device).
+- Guides (DOC-92): an A to Z [index](docs/use/index-of-terms.md) of
+  every command-line option, plug-in setting, `.cfg` field, message code
+  and term, each linked to the page that explains it, in the page list and
+  the website's sidebar.
+- Guides (DOC-91): [configuration examples](docs/use/configuration-examples.md),
+  a new page of `.cfg` recipes, each checked with `--validate` and a
+  render: a one-sample unit filter made with one command, swapping
+  channels, inverting polarity, lining up speakers in time, mono and
+  mid/side mixes, a gain above 1 by repeating a route, a 2.1 subwoofer fed
+  from both sides, and a 2 × 2 matrix such as cross-talk cancellation.
+- Guides (DOC-90): [how Convolver processes audio](docs/use/processing.md),
+  a new page that explains how a filter is split into directly summed taps
+  and blocks of 64 to 16384 frames, what a larger Latency saves, the
+  precision and its measured error, what costs processor time and what
+  costs nothing, six ways to make a heavy setup lighter, how to measure a
+  filter's cost on your own computer with a timed render, and why
+  Convolver has no clock of its own. Concepts now links to it.
+- Guides (DOC-89): the [command-line reference](docs/use/command-line.md#options)
+  now lists every option of each mode in tables, with its values, default
+  and where it is explained; gives each tool's and mode's
+  [exit status](docs/use/command-line.md#exit-status) exactly; and
+  gathers every numeric [limit](docs/use/command-line.md#limits) users
+  meet, which were partly only in the developer guide.
+  [Configuration files](docs/use/configuration.md#fields-and-their-checks)
+  gain a table of each field, what it accepts and the error it gives, how a
+  `.cfg` is told from a list, and that lists take `//` comments and their
+  nesting and entry limits.
+- Documentation (DOC-88): [publish filters for
+  Convolver](docs/use/publish-filters.md), a guide for people who share
+  impulse responses: one configuration list for every rate, relative ASCII
+  file names, the saved-state size, checking the package with
+  `convolver --validate --all-configurations --profile portable-paths --warnings-as-errors`,
+  presets made per rate with `convolver-preset`, and a click with its
+  expected render so users can check their host with `convolver --compare`.
+- Plug-ins (PLUG-10): the window's new Output section shows what the
+  outputs actually played, beside the theoretical peak: the loudest peak in
+  dBFS since the filter changed or Reset Peaks was pressed, how many samples
+  went over full scale (with what to do about it), and each output's level
+  now, so a crossover shows which outputs receive audio. Copy Diagnostics
+  lists every output's measurements, and the LV2 plug-in, which has no
+  window, gains two output ports, `output_peak` and `overs`. The audio is
+  unchanged. See [Convolver's window](docs/use/plugin-window.md#what-the-window-shows)
+  and [LV2 ports](docs/use/plugin-lv2.md#lv2-ports).
+- Plug-ins (PLUG-45): **Choose Filter** > **Try an Example** in the
+  window of the Audio Unit and of the VST3 plug-in on macOS and Windows
+  plays one of nine examples at once: Echo, Ping-pong, Small room, Concert
+  hall (2.3 s), Cathedral (6 s), Reservoir (30 s, for drones and ambient
+  music, on stereo tracks only), Reverse swell, Telephone and Identity. Each
+  is a configuration list of generated filters for 44100 to 96000 Hz, for
+  mono, stereo, mono-to-stereo and multichannel tracks, held inside the
+  plug-in, so it plays at the host's rate and channels with nothing to find
+  or set first. A project saves it as any
+  chosen filter; it is not added to Recent Filters. The same files are in
+  the package's `examples/try/`. With no filter loaded, the window points
+  to the menu. See
+  [your first sound in a host](docs/use/first-sound-in-a-host.md#try-an-example).
+
+### Changed
+
+- Plug-ins (DIAG-40): a new status, **Silent**, replaces Active when the
+  filter suits the host but nothing is heard: every value in its IR files
+  is zero or too small to play, or the Gain mode cannot work out a gain
+  for it, and Mix lets no dry signal through (Mix at 100%, or a filter
+  whose inputs and outputs differ). The window's badge reads Silent with
+  the orange warning symbol (a filled orange dot on Windows), and the
+  host's Status parameter shows Silent with the same text as before, which
+  says why. Where Mix still lets the dry signal through, the status stays
+  Active, in orange, and both the Status text ("The filter plays as
+  silence: only the dry signal plays") and the window's message ("Only the
+  dry signal plays, as Mix lets it through.") say so.
+  Silent is the last Status value, so saved automation of other parameters
+  is unaffected. LV2's status port shows it as running, as it does Active.
+  See [status and the Convolver log](docs/use/plugin-status.md).
+- Plug-ins (DIAG-40): the last places that called a Gain mode's gain a
+  "figure" now speak of a gain worked out from the filter's IR values: the
+  log's Gain mode line ("gain by Estimated: no filtered sound, as this
+  mode cannot work out a gain from this filter's IR values", and "each
+  filter gets its own gain when it loads" with no filter), the LV2 Gain
+  mode port's description, and the Gain row of the settings page.
+- Plug-in window (DIAG-39): a problem is no longer shown in green. When an
+  Active filter has a message of its own (it plays as silence, its Gain
+  mode has no gain for it, or its speaker labels differ from the host's
+  bus), the badge shows the orange warning symbol (a filled dot on
+  Windows) and the message box is orange. Previously the badge showed a green tick and the box was green.
+  See [what the window shows](docs/use/plugin-window.md#what-the-window-shows).
+- Plug-in window (DIAG-39): a filter whose Gain mode has no gain for it
+  (its IR values add up beyond the largest float) now explains itself in
+  the message box: why it is silent, and in Clip-safe (Static) the gain
+  Auto (Estimated) would play, or else to check how the IR files were
+  exported. The note under the Gain row now reads "No filtered sound: this
+  mode cannot work out a gain from this filter's IR values." in place of
+  "Silence: this filter has no figure.", and with no filter loaded it reads
+  "Each filter gets its own gain when it loads."
+  See [settings](docs/use/plugin-settings.md#gain-mode).
+- Plug-in window (DIAG-39): a refused file's box now gives its cause
+  beside the quickest fix, also when the problem is the host's sample rate
+  or channels. When the host's settings have changed so that the fix
+  answers a different problem, the box leaves the cause out, and Technical
+  details keep it. On a mono track,
+  the fix for a refused file now says "Choose a mono filter for this mono
+  track, or put Convolver on a stereo track." (the stereo-track part only
+  for a filter that a stereo track takes). A stereo filter kept on a mono
+  track now gives "Put Convolver on a stereo track" first in its Fix. It
+  used to suggest the host's track or routing settings, which GarageBand
+  does not have. See
+  [what the window shows](docs/use/plugin-window.md#what-the-window-shows).
+- Plug-in window (DIAG-39): with no filter loaded, the note on where the
+  examples are says how to reach them: "For filters to try, click Choose
+  Filter and choose Try an Example." On Windows it says to click the arrow
+  on Choose Filter, since the button itself opens the file dialog.
+- Plug-in window (DIAG-39): the Gain mode tooltip says what each mode
+  suits (Auto (Estimated) for reverbs, Clip-safe (Static) for room
+  correction and crossovers, but far quieter than music needs on a long
+  reverb). It no longer describes how the estimate is computed. The filter
+  facts' tooltip names the Host and signal section, which used to be
+  called Audio.
+- Plug-ins (DIAG-39): the message for a filter whose IRs are all zero or
+  too small to play says so in plain words ("every value in its IR files is
+  zero, or too small to play"). It now gives the 1.2e-38 threshold in its
+  cause, and names an empty or badly scaled export as the usual reason.
+- Long Technical details scroll in the plug-in window. On Windows the
+  file chooser can filter by type, tooltips stay visible longer, and Tab
+  works after a click beside the controls. On macOS the disclosure has a
+  single accessibility label (PLUG-95).
+- The Reservoir example shows how much filter data it saves per instance.
+- Auto-Reload checks for changes to filter files in the background
+  while the plug-in window is open. The first check can detect an edit
+  made during or just after loading, and it notices a file replaced by
+  another of the same size and modification time (PLUG-96).
+- Loading and inspecting filters (PERF-74) checks where a linked
+  configuration or list leads once per pass instead of for every
+  reference. Paths using the same IR share one file record. List labels
+  are compared without making temporary copies of their folders.
+- Plug-ins (DOC-93): the Output section's tooltip names the
+  **Host and signal** section for the theoretical peak, as the window
+  and the [window guide](docs/use/plugin-window.md#what-the-window-shows)
+  call it, instead of the old "Audio facts".
+- Guides (DOC-94): plainer user guides, from the same review. The two
+  kinds of bypass are told apart (Convolver's own Bypass, and switching the
+  effect off in the host), and Gain mode has its own section instead of a
+  219-word table cell ([settings](docs/use/plugin-settings.md#gain-mode));
+  the batch example is safe for file names with spaces
+  ([command-line reference](docs/use/command-line.md#file-rendering));
+  the PipeWire settings are a table with every value
+  ([PipeWire](docs/use/pipewire.md#settings-in-the-node)); the guides'
+  home and the install page link to the releases page; and the website's
+  **Get started** puts the first sound in a host before the first command
+  line filter. Internal names (the saved "state", `Quantizer`, the CRT
+  reader, CPU kernels, `auval` in the window page), test dates, a CI run
+  link and links to files a package does not ship are gone from the user
+  guides; the example folders' READMEs link their generators in the
+  source repository, since packages do not ship them, and name every
+  example folder.
+- Guides (DOC-94): a table of which settings a host can automate and how
+  each change sounds, Bypass and Status included, with when Gain and Mix
+  changes land within the host's blocks in each format, checked against
+  each format's code ([automation](docs/use/plugin-settings.md#automation)).
+- C++ callers can move an open audio reader or writer. Compilers can
+  warn when a caller ignores a filter analysis or inspection (API-1).
+- During playback the engine checks for a channel delay once per
+  chunk. Channels with no delay skip the delay line (PERF-73).
+- Loading a configuration list reuses the identities already calculated
+  for its filters and compares candidates within each sample rate.
+  Convolver checks the header of a VST3 preset before reading a large
+  file for another plug-in (PERF-73).
+- Documentation (DOC-85): The [plug-in settings guide](docs/use/plugin-settings.md#settings)
+  explains how block size affects Gain and Mix automation in VST3,
+  Audio Unit and LV2, including during export.
+- Plug-ins (PLUG-29): on macOS the window's Recent Filters list is kept in
+  `~/Library/Application Support/Convolver/` rather than with the
+  Convolver log in `~/Library/Logs/Convolver/`, so clearing old logs no
+  longer empties it. The first window to read the list moves the old file;
+  Windows and Linux already kept it in their per-user application data
+  folder, which is also the log's. With `CONVOLVER_LOG` set, the list is
+  still kept beside the log it names. See
+  [the window](docs/use/plugin-window.md#what-the-window-shows).
+- Plug-ins (PERF-16): in VST3 and the Audio Unit, the Convolver log's line
+  for an accepted filter ends with how long preparing it took and on what,
+  for example `Preparing it took 41.3 ms (checks 0.3 ms, gain figures
+  15.0 ms, building the playback 26.0 ms).`, so a slow load can be traced
+  to its stage; so does LV2's line for a saved filter the session keeps but
+  cannot play. Repeated failures that differ only in that time are still
+  logged once. See [the Convolver log](docs/use/plugin-status.md#the-convolver-log).
+- Plug-ins (LV2-4): the LV2 guide says how to play a filter in Jalv
+  without a plug-in host, through JACK or PipeWire's JACK layer, and to
+  keep Latency at 0 there, because Jalv 1.6 tells JACK the latency on the
+  wrong ports. See [the LV2 plug-in](docs/use/plugin-lv2.md#lv2-filter-files).
+- Configurations (CFG-5): a `.cfg` or configuration list reached through a
+  symbolic link now resolves its relative IR and entry names beside the file
+  the link leads to, as opening that file directly would, at every level of
+  a list, in the command-line tool and every plug-in. Before, names were
+  looked for beside the link, so Carla, which hands the LV2 plug-in a link
+  in its project folder, could not load a `.cfg` with relative IR names.
+  Absolute names are unchanged, and a file only beside the link is never
+  used: the error names both folders. Auto-Reload While Window Is Open also
+  reloads when a link to the `.cfg`, list or IR is pointed at another file,
+  and `--inspect --profile portable-paths` checks names beside the real
+  file. See
+  [paths and configuration lists](docs/use/configuration.md#paths-and-configuration-lists).
+- Command-line tools (DIAG-35): `convolver`, `convolver-preset` and
+  `convolver-equalizer-apo` now all exit with status 0 on success, 1 for
+  an operational failure (a file that cannot be read or written, an
+  invalid filter configuration, a render error) and 2 for incorrect
+  command-line usage (a missing argument, an unknown option, an option
+  value it does not take). These used to exit with 1 and now exit with 2:
+  every usage mistake when rendering with `convolver` or running
+  `--tune-fft`, including a `--dither` or `--noise-shaping` value it does
+  not take and `--fft-plan measure`, `patient` or `exhaustive` in a build
+  without FFTW; and in `convolver-preset`, a `--name` or a preset name
+  taken from an output's file name that it cannot store, an output name of
+  no known preset format, and `--sample-rate`, `--input-channels` or
+  `--output-channels` with a `.vstpreset` input. **A script that tests for
+  1 after one of these mistakes must now expect 2.** Each tool's `--help` lists the
+  statuses. See [exit status](docs/use/command-line.md#exit-status).
+- Plug-in window (DIAG-33): when a refused file's fix is its own, the red
+  box now gives the cause that fix answers, not only Technical details: in
+  GarageBand, a `filter.cfg` chosen from Downloads now says that Apple's
+  Audio Unit hosting process never lets a plug-in read the Downloads
+  folder, above the advice to copy it into `Music/Convolver`. A refusal
+  for the host's rate or channels, whose problem already says why, is
+  unchanged. When the refused file and the filter that keeps playing have
+  the same name, the note and the message name each with its folder
+  ("Could not load “filter.cfg” from Downloads." and "The filter
+  “filter.cfg” from Convolver keeps playing."), its whole path when the
+  folders' names match too, or, for the same file, say that it plays "as
+  it was last loaded". See
+  [Convolver's window](docs/use/plugin-window.md#what-the-window-shows).
+- README (DOC-87): the opening now says what Convolver is for, "Play the
+  filter you intended", and four demonstrations follow it, each with the
+  guide to repeat it and its evidence: lose the original files, change the
+  design and hear it, play a 30-second reverb, and build a six-output
+  crossover. "Accurate" becomes "accurate, and checkable", naming the
+  faults the tests catch. See the [README](README.md#four-demonstrations).
+- Plug-ins (AU-22): the release notes and the GarageBand guide say where
+  the window explains a file refused in Downloads or on the Desktop. Its
+  red box asks for a copy in Music, and Technical details give the reason,
+  as jrp's 1.2.19 smoke test showed; they had said the red box gave the
+  reason. See [GarageBand](docs/use/plugin-hosts.md#garageband).
+- Plug-ins (REL-3): the window guide, the host-testing steps and the
+  Convolver log example quote a refused file's message for another sample
+  rate as 1.2.19 shows it ("filter.cfg cannot be used with this host: its
+  sample rate is 44100 Hz, not 48000 Hz"). The window guide's screenshot
+  still shows the earlier wording; retaking it joins PLUG-76.
+
+### Fixed
+
+- Plug-in window (ROBUST-22): Auto-Reload While Window Is Open reloads an
+  edited `.cfg` or list even when a file it named before has gone, and then
+  watches the files it names now. Before, a `.cfg` edited to name another
+  IR, with the old IR then removed, was never reloaded, nor were any later
+  edits, until Reload was pressed. A file that has gone, with nothing else
+  changed, still leaves the playing filter alone, and a reload that fails
+  keeps it playing. On Windows, a symbolic link whose file has gone no
+  longer counts as there, and on every system a link whose destination
+  cannot be read counts as missing rather than as pointed elsewhere. While
+  a drive does not answer, the checks left waiting on it are capped (eight
+  in all), rather than one more per reload or window opened; once eight
+  wait, no window starts a new check, on any drive, until one ends. Found
+  by two outside reviews on 13 December 2026. See the
+  [plug-in window](docs/use/plugin-window.md).
+- Plug-in window (PLUG-100): Recent Filters entries that would read the
+  same, such as an installed example's `filter.cfg` and a downloaded copy
+  of it, now show as many of their folders as tell them apart
+  (`filter.cfg — Convolver/examples/echo`), as a saved list entry's label
+  does; other entries still show the file's name and its folder's. Found
+  in GarageBand on 1.2.19, where several entries read alike. See
+  [the plug-in window](docs/use/plugin-window.md).
+- Plug-in state (PLUG-98). Saving now rejects an invalid gain, mix, latency
+  or gain mode before writing a state that could not be opened again.
+- [Recent Filters](docs/use/plugin-window.md) (PERF-74) skips damaged
+  names and limits how much it reads, even if the file contains only blank
+  lines or one very long line.
+- Plug-ins (DIAG-36) now keep the engine's reason when it rejects a filter
+  during preparation. Very large mixes show route counts in the
+  [window](docs/use/plugin-window.md) and copied diagnostics, so repeated
+  routes can no longer turn a small configuration into megabytes of routing
+  text. Each output keeps its own delay and playback information.
+- Guides (DOC-93): the 12 December 2026 review of the user guides found
+  statements the code contradicts, now corrected. A kept filter that does
+  not fit (Mismatch) is silent in bypass and at any Mix on every page
+  ([how the plug-ins behave](docs/use/plugins.md)); a configuration list
+  with no entry for the host is kept or refused exactly as a single filter
+  that does not fit, also when chosen before the host plays
+  ([when a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit),
+  [Audacity](docs/use/audacity.md)); a preset from the host's preset menu
+  replaces the playing filter and plays silence until it fits, so the stereo
+  walkthrough's step 5 now chooses files during playback and says what a
+  preset does ([check a stereo filter](docs/use/check-a-stereo-filter.md#5-choose-a-filter-that-does-not-fit)).
+  Also: the example reverbs under **Try an Example**; Equalizer APO's exact
+  sample-rate match and a `.cfg` for a true-stereo IR file, which otherwise
+  silences a stereo device ([Equalizer APO](docs/use/equalizer-apo.md#a-true-stereo-ir-on-a-stereo-device));
+  two paths, not one, for a mono IR file on both channels, and a delay
+  example that is truncated ([configuration](docs/use/configuration.md));
+  which dither options float output refuses, and 2.9 dB at 22.05 kHz
+  ([output formats](docs/use/command-line-formats.md));
+  `--gain-db no-clip` and `auto` described as what they are
+  ([your first filter](docs/use/first-filter.md)); the silence of a
+  filter with no gain figure ([settings](docs/use/plugin-settings.md#settings));
+  the full Gain mode names on the first pages; and stale strings (an output
+  count no plug-in reaches, the old Audio section name, a 256-frame default
+  latency, `--block-size` with `--tune-fft`, a broken step reference).
+- LV2 (LV2-14): after a filter file is refused, the plug-in now tells the
+  host which file still plays, without being asked, so a host's file
+  chooser goes back to it. In Jalv's window the chooser used to keep
+  showing the refused file while the previous filter played on. See
+  [LV2 filter files](docs/use/plugin-lv2.md#lv2-filter-files).
+- Configuration files (DIAG-35): a `.cfg` whose sample rate has a
+  fraction, such as `48000.5 2 2 3`, is refused with a message that the
+  sample rate must be a whole number, instead of being read as a
+  configuration list whose first entry is the header line. It is told
+  apart from a list only when its first line cannot be anything else: a
+  number with a fraction, two whole channel counts and a hexadecimal mask,
+  followed by a line of delays. See
+  [fields and their checks](docs/use/configuration.md#fields-and-their-checks).
+- Plug-ins (PLUG-94): the window points to **Try an Example** with no
+  filter loaded only when its Choose Filter menu lists the examples, so a
+  build without them no longer names a menu item it lacks; copied
+  diagnostics, which cannot see the menu, no longer name it. A Try an
+  Example list, which never changes inside the plug-in, is no longer
+  watched: Reload and Auto-Reload are dimmed while one plays, the window no
+  longer says "Reloads when echo.txt changes.", and it no longer checks
+  the example's files every second. Found in two external reviews of
+  12 December 2026. See
+  [Convolver's window](docs/use/plugin-window.md#what-the-window-shows).
+- Command line (IO-25): a render could write over a filter that a
+  configuration list names after the entry it plays. With a list of a
+  48 kHz IR then a 44.1 kHz IR, rendering 48 kHz audio with the output
+  named as the 44.1 kHz IR replaced that IR; with the entries the other
+  way round it was refused. The output is now refused when it is any file
+  a list names, after the chosen entry too: an IR, a configuration, the
+  IRs a configuration names, or a nested list. Entries after the chosen one
+  may still be missing. Found in an external review of 12 December 2026.
+  See [output safety](docs/use/command-line.md#output-safety).
+- Plug-ins (DIAG-34): while a chosen filter waits after a start that may
+  have been at a host's placeholder rate (Audacity's window copy), Mix's
+  note and Bypass's help no longer say that the filter does not suit the
+  host, which Status and the message rightly leave unsaid; the log still
+  records what that start found.
+- Plug-ins (DIAG-34): a configuration list that no entry of suits the host
+  now names every rate or channel count its entries play at, in Status
+  ("Silent, waiting for 44100 or 96000 Hz: the host runs at 48000 Hz."),
+  the window's Host sample rate and channels notes and the message about a
+  kept list, rather than only the entry it suggests.
+- Plug-ins (DIAG-34): a Status line over its 127 characters now gives up,
+  in turn, the Latency note, the pointer to the log and the Gain mode's
+  figure before it cuts anything, so a warning such as "The filter plays as
+  silence" stays whole.
+- Plug-in window (DIAG-34): the Gain mode and Theoretical peak tooltips no
+  longer say that Estimated passes test noise through the filter; since
+  PLUG-87 it is worked out from how loud noise would come out of it.
+- Plug-ins (DIAG-34): Copy Diagnostics now includes what the Windows window
+  logs about a file dialog that would not open, and what any window logs
+  about Recent Filters, which before were logged under tags it left out.
+  See [status](docs/use/plugin-status.md) and
+  [reporting a problem](docs/use/report-a-problem.md).
+- Gain (GAIN-6) retains more precision when Auto (Estimated) works out
+  the chance of a peak very close to the filter's maximum. The static
+  bound and Manual gain are unchanged.
+- Plug-ins (ROBUST-21): hardening from the external review of 1.2.24.
+  - VST3: a host whose last read of the saved state also reports the end
+    of the stream no longer loses the filter's name; an infinite parameter
+    value is refused, as a value that is not a number already was; running
+    out of memory in a call from the host to the plug-in or its Windows
+    window fails that call instead of ending the host.
+  - VST3 on Windows: typing left in a Gain or Mix box when the window
+    closes is dropped, and the closed window's controls are forgotten;
+    Choose Filter's dialog and menu no longer have a filter reloaded or the
+    window resized underneath them; in high contrast the message's box is
+    no longer tinted; an unchanged scale from the host no longer rebuilds
+    the window.
+  - Audio Unit: input buffers too small for the frames asked for, or
+    holding more than one channel, are refused and logged instead of read;
+    an input-is-silent flag left over from the host no longer silences
+    real input; a restored Latency is reported at once while the unit is
+    not initialized; parameters are refused outside the global scope.
+  - LV2: an option meant for a port no longer sets the instance's block
+    size; saving still succeeds when only the filter file's path could not
+    be stored (the filter itself is saved), and the log says so.
+  - Audio Unit and VST3 on macOS: typing left in a box when the window
+    closes is dropped, as on Windows.
+- Files (ROBUST-21): a Wave64 file cut short while it is read (being
+  written or replaced) is refused instead of read as shorter; a
+  `.vstpreset` whose list of contents overlaps its header is refused as
+  damaged.
+
+### For contributors
+
+- Releases (REL-45): the release's loading-responsiveness qualification
+  now also requires each timing run to exit as its records say. A run that
+  wrote passing records and then crashed, was stopped by a signal or exited
+  with an error no longer qualifies the candidate; the job's error and
+  summary name the signal or exit code. A run whose exit matches its
+  records (1 for failed, 77 for not qualified or reported only) is
+  explained by its records alone. Found by an outside review on
+  13 December 2026 with a simulated run that aborted after passing records;
+  no published release was affected. See
+  [responsiveness qualification](docs/develop/releasing.md#responsiveness-qualification).
+- CI (CI-104): `scripts/apt_install.sh` runs under the Bash 3.2 that macOS
+  supplies, so `tests/apt_install_tests.py` passes there (checked with Bash
+  3.2.0 on Linux; on a Mac the tests need GNU `timeout`, and CI runs no
+  Bash 3.2). Under `set -u`
+  that Bash called an empty array unbound, which stopped the script when it
+  was given no apt options, or on its third try, which has no time limit.
+  Found by an outside review on 13 December 2026.
+- Plug-ins (DIAG-40): `HostStatus::silent` (7) and a
+  `host_status_value()` overload that takes the settings, since Silent
+  depends on the Gain mode and Mix. The VST3 controller passes each Mix to
+  the processor (`show_mix()`, as `show_bypass()` does) and rebuilds the
+  Status when Mix moves between 0, in between and 100%, and passes a Mix
+  or Bypass the host set before the halves paired when the pairing
+  finishes (an outside review found Silent shown while Mix 50% played the
+  dry signal), so hosts that show
+  the Status without the window see Silent or Active at once; the Audio
+  Unit refreshes its Status when Mix crosses 100%, as it already did for a
+  Gain mode change. Tests: `status_lines` in
+  `native.host`, `window_warnings` in `native.host_report` (Silent at Mix
+  100%, Active with an orange box at 50%, Bypassed, a refusal while the
+  silent filter is kept, and both Gain modes for a filter with no gain),
+  `native.window_model`, `silent_follows_mix` in `vst3.adapter` (fails
+  without the controller's Mix refresh), `silent_mix_set_before_pairing`
+  (fails without the pairing step), and the Status value counts in the VST3 and Audio
+  Unit adapter tests.
+- Measurements (PERF-68): a second design for a lone instance's costliest
+  callback, doing each spread unit once half its cost is due, lowered long
+  reverbs' by 12–18% but left a stereo room correction's unchanged or up to
+  17% worse; it is not in the engine, and PERF-68 is parked. See
+  [staggered instances](docs/develop/fft-measurements.md#staggered-instances).
+- Plug-in tests (DIAG-38): the VST3 adapter test of Audacity 4.0.2's order
+  for its window's copy now checks that, while a filter chosen before
+  playback waits after the copy's start at 44.1 kHz, the note under Mix and
+  Bypass's help say nothing of a mismatch, and that the note says the
+  filter does not suit the host once playback at the project's rate
+  confirms it. With 1.2.19's rule, which called every kept, unsuited filter
+  a mismatch, the test fails with the message jrp saw in Audacity on
+  13 December 2026; DIAG-34 (pull request #624, after 1.2.19) had already
+  fixed the rule.
+- CI (CI-59): under the full CI rules (DOC-32, then CI-90), pull requests
+  spent 50 macOS runner-minutes a day on runs cancelled part-way, against
+  94 between CI-54 and those rules and 450 before CI-54; 2.8 minutes for
+  each merged pull request against 4.3. Counted from every pull request
+  run of 21 November to 12 December 2026. See the
+  [record](docs/archive/reviews/2026-12-13-ci-59-cancelled-macos-minutes.md).
+- Tests (DIAG-39): `window_warnings` in `tests/native/host_report_tests.cpp`
+  covers a silent filter's warning tone and symbol, a filter that plays
+  staying green, and the message for a Gain mode with no gain, including
+  Clip-safe naming Auto (Estimated). The refusal tests now expect the
+  cause in the window, none once the host has changed, and both mono-track
+  remedies; `filter_file_tests.cpp` checks a stereo `.cfg` on a mono track.
+- Win32 window and drawing resources live in a separate header (PLUG-95).
+- Tests (TEST-1). Check the problem, playback, cause and remedy in the
+  corresponding fields of the plug-in report. Check the CLI verdict,
+  exit status and output stream together. Exercise the comparison limit
+  and combined gain, polarity and tail errors. Reject non-finite samples
+  on either side of audio comparisons and detect unwritten plug-in output.
+  The latency, FFT and fault tests share their repeated setup.
+- The adapters share the log queue directly. Activation failures take one
+  path, and the save tests use the same filter snapshot as the plug-ins.
+  State sizing counts the filter or list separately from the space reserved
+  for the name and settings. Existing state versions read and write as before.
+- The macOS window's gap under Mix (PLUG-77): 12 pt after Mix while its
+  note is hidden and 4 pt above the note when shown. jrp closed it on
+  screenshots of 1.2.19 in REAPER (a crossover, note shown) and GarageBand
+  (stereo, note hidden), 13 December 2026
+  ([record](docs/archive/reviews/2026-12-13-mac-todo-session.md)).
+- Tests (GAIN-6): `native.engine` checks one tap's saddle-point exponent
+  for Auto (Estimated) gain against high-precision references where every
+  term of the closed form matters (t = 0.1 to 30), and checks the series
+  used below t = 0.01 directly, so a wrong or missing series term now
+  fails. The earlier check used only values where the changed terms
+  vanish. The gain calculation is unchanged.
+- The [inspection CLI](docs/use/command-line-checks.md) (DIAG-37)
+  writes each JSON field with its value and shares one loop for arrays
+  of objects. A single flag now tracks commas at every nesting depth.
+- The installed engine header leaves the prechecked planar path and
+  instance scheduling to the private host interface (API-1).
+- Tests (ROBUST-1): a sixth libFuzzer harness, `fuzz_host_transitions`,
+  drives filter changes and the controls around them in any order through
+  the layer every plug-in format shares: filters built from the input
+  loaded and published while audio plays, restores of the filter that
+  plays, callbacks of 1 frame to the block with any input, resets, bypass,
+  Gain, Mix, Gain mode, mutes and collections, at every Latency. Every
+  callback must succeed, every output sample be finite, and the output be
+  exactly silent from a reset until input arrives. Its seeds replay on
+  every compiler (`fuzz.replay.host_transitions`), CI's campaigns run it
+  with the other five, and inputs it finds go in
+  `tests/fuzz/regressions/host_transitions/`. See
+  [the fuzz guide](tests/fuzz/README.md).
+- Tests (ROBUST-1): `native.transition_stress` loads filters of 1 tap to
+  5 s repeatedly from a control thread while an audio thread plays at 64
+  and 512 frames under an allocation guard, changing bypass, Gain, Mix and
+  Gain mode and resetting; every output must be finite and within the
+  filters' bound, and each block size's callback times are reported. See
+  [native production tests](docs/develop/testing.md#native-production-tests).
+- Evidence (ROBUST-1), 12 December 2026, a 4-CPU Linux cloud machine: a
+  30-minute campaign of `fuzz_host_transitions` ran 140,971 inputs from
+  the four seeds (coverage 5200 to 6101) and the other five targets ran
+  600 seconds each (169 thousand to 5.0 million inputs), with no failure.
+  `convolver_transition_stress --seconds 30 --seed 7` in a Release build
+  made about 4,700 loads at each block size with none refused; callbacks
+  took a median 1.2 µs, 99.9th percentile 35 µs at 64 frames and 7.6 and
+  236 µs at 512, and the worst at each size 5.7 and 6.8 ms. The worst are
+  of the order of the longest callbacks already measured on these machines
+  for long filters at full history (8 to 12 ms for 30 seconds,
+  [subnormal numbers](docs/develop/architecture.md#subnormal-numbers)),
+  which the test reports but does not judge; HOST-17 part 1 judges them.
+- Load timing (PERF-16): `HostFilter::load_times()` times each stage of a
+  load on the calling thread, never on the audio path. The load-timing
+  tests print the plug-in's stages under each load with the rest of the
+  hold (reading, decoding, logging), name them when a hold is over its
+  limit, and report when the new filter is heard in full (preparation and
+  the crossfade); the JSON records keep both. On a 4-core Linux machine the
+  30 s filter's `setState` held the thread 126.5 ms, half of it the gain
+  figures. See [load timing](docs/develop/load-timing.md).
+- Tests (HOST-17): `native.journeys` plays a boosting room-correction
+  filter (12 dB at 60 Hz on the left, 9 dB at 3 kHz on the right, 16,384
+  taps, read from a WAV as a window reads it) with its worst full-scale
+  input, the signs of its taps time-reversed. At the Manual gain the window
+  recommends (−13.7 dB), with Mix at half and in Clip-safe the output stays
+  within full scale up to float rounding (1e-5), and 0.1 dB above the
+  recommendation it clips, so the advice is safe and no lower than it needs
+  to be; a full-scale 60 Hz sine peaks at −1.7 dB at that gain. No defect
+  was found. See
+  [native production tests](docs/develop/testing.md#native-production-tests).
+- CI (HOST-17): a VST3 workflow run started by hand with `small_blocks`
+  also times a full-history 30 s filter at 64 and 128 frames on macOS
+  (`--small-blocks --warm`), as evidence rather than a gate; its records
+  join the job's load-timing artifact. See
+  [load timing](docs/develop/load-timing.md).
+- Tests (HOST-17): when a load-timing phase has a callback over half its
+  period, its reason also names the longest call: its place in the phase,
+  its time and CPU time, and the callback a reset ran in. The first macOS
+  run found a reset at 64 frames taking 2.03 ms of a 1.33 ms period; the
+  second placed that slow call 163 callbacks after the reset, and the
+  runner's slow calls do not recur where Convolver's costliest callbacks
+  are (0.23 ms at 64 frames on Linux), so they are the virtual machine's.
+  See
+  [load timing](docs/develop/load-timing.md).
+- Host testing (LV2-4): Jalv 1.6.8, 1.8.2 and 1.10.0, Carla 2.5.8 without
+  its window, PipeWire 1.6.11's `filter-chain` and Jalv through `pw-jack`
+  were tried on JACK's dummy driver on 12 December 2026; the results are in
+  the [host matrix](docs/develop/host-testing.md#jalv-and-carla). HOST-20
+  to HOST-22 file a JACK client, a PipeWire device and ALSA, for users
+  whom Jalv and `filter-chain` do not serve.
+- Build (PLUG-94): `check` and `convolver_vst3_suite` depend on
+  `convolver_try_examples`, which `release.stage` installs as
+  `examples/try`; on Linux no bundle copy built it first, so a build of
+  only those targets could fail to install.
+- Tests (PLUG-94): `native.window_model` checks the note with and without
+  examples and that a bundled example is followed as no file; the
+  `vst3.editor` tests check that an example has no Reload or watch note.
+- Tests (LV2-13): for the three LV2 tests that failed in a sanitizer build
+  on macOS (an external review of 12 December 2026; Linux, where CI runs
+  them, passes). Under AddressSanitizer on macOS a library unloaded and
+  loaded again fails, as a trivial library does too, so the LV2 test host
+  keeps the plug-in's library loaded in those builds; and that sanitizer
+  interposes `operator new` for every library, so `lv2.lifecycle` cannot
+  count or refuse the plug-in's allocations there: it runs its sequences
+  without the audio-thread checks and the out-of-memory restores, saying
+  so. Other builds are unchanged. jrp ran them on macOS on 12 December
+  2026, with sanitizers and in Release
+  ([record](docs/archive/reviews/2026-12-12-pr624-mac-checks.md)). See
+  [plug-in lifecycle tests](docs/develop/plugin-testing.md).
+- API (IO-25): `load_configuration()`'s `source_paths` now names every
+  file the filter names, those of a list's entries after the chosen one
+  included, read without decoding; an entry that cannot be read is passed
+  over, and one that is not an ordinary file (a pipe or a device) is named
+  but not opened, so it cannot hold up the render. `native.cli` renders over each such file and checks it is
+  untouched, and `native.io` checks the list of sources.
+- Tests (DIAG-34): `native.host_report` checks a placeholder start's notes
+  and a list at two rates; `native.host` checks a long Status line; the
+  diagnostics test checks the windows' shared lines; `native.journeys`
+  expects both of a list's rates. Found in an external review of
+  12 December 2026.
+- Tests (DIAG-33): `native.host_report` checks the cause in the box and
+  the ways the names are told apart. jrp checked it in GarageBand 10.4.15
+  on 12 December 2026
+  ([record](docs/archive/reviews/2026-12-12-pr624-mac-checks.md)).
+- Edges plan (DOC-87): a [by task](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#by-task-what-convolver-offers-and-what-comes-next)
+  section says what each kind of user gets now and next, with jrp's
+  summary of the 0.22.87 comparisons with ReaVerb and mcfx; the
+  [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build)
+  follow jrp's order of 12 December 2026, in the plan and in TODO's order
+  after 1.0, and EDGE-19 (import IR collections without writing a
+  configuration) is a new item. jrp's study of BruteFIR's users, the same
+  day, adds a section of its evidence, re-ranks the edges with filter banks
+  (EDGE-4, VST3-2) first, adds EDGE-20 to EDGE-24 (an Outputs panel,
+  control from other applications, combining filters offline, a
+  processing-load display, volume-dependent correction) and records the
+  BruteFIR features he declined.
+- Releases (REL-44): the release's macOS CI job qualifies loading
+  responsiveness. A manual candidate run on a `vX.Y.Z` tag runs the new
+  `responsiveness` job, which builds the candidate's own source with its
+  recorded SDKs and runs all 24 cold and warm VST3 and Audio Unit timing
+  cases on a hosted Mac. It enforces every entry's verdict, so a skipped,
+  failed or unqualified timing test is never a pass, and it writes the
+  release notes' sentence. "Draft preview release" takes that sentence, and
+  needs a named reference machine's result only when the job, in any
+  attempt of the run, did not qualify the candidate. The limits are
+  unchanged. See
+  [responsiveness qualification](docs/develop/releasing.md#responsiveness-qualification).
+- Build guide (DOC-86): the dependency policy now says that a release is a
+  tag upstream publishes as stable, never a branch head, an untagged commit
+  or a beta; lists PFFFT, its 1.3.2 lower bound and where its version is
+  recorded; names what is not taken from a newest release, and why (Ooura's
+  copy, pinned actions and hooks, benchmark kits, `historical/`); and says
+  that a published release's `Convolver-source.tar.gz` manifest is the
+  lasting record of what it was built from. Configuration downloads PFFFT
+  in a fresh PFFFT build, which the build guide's summary had denied. The
+  FFT pages now say that PFFFT `237ffa283b17` is the commit the November
+  review and Mac trial read, not what a build uses. See
+  [supporting libraries](docs/develop/build.md#supporting-libraries).
+- Robustness (ROBUST-21): the locks and caches a host's thread may still
+  use while the process exits are never destroyed (`portable/immortal.hpp`);
+  the reclaimer's close waits, outside Windows, for a processor that is
+  ending its thread;
+  frame counts a 32-bit build cannot hold saturate instead of wrapping, so
+  the decoded-sample limit still refuses the file; LV2's message walk sums
+  sizes in 64 bits, its file request is built in the instance rather than
+  on the audio thread's stack, and it never throws from `instantiate()`;
+  the LV2 description lists `state:mapPath` and `state:freePath` and no
+  longer marks Gain mode expensive. A `.vstpreset`'s version and a list
+  naming more entries than it holds are read as the VST3 SDK reads them
+  (not checked; the list ends at its last whole entry). Tests in
+  `native.presets`, `native.io` and `vst3.adapter` fail without these
+  fixes.
+- Plug-ins (PLUG-10, Codex reviews of 12 December 2026, before any release
+  had the meters): only the audio thread writes the meters, inside a
+  sequence lock, and `reset_meters()` asks it to start them afresh, so a
+  Reset Peaks during playback can no longer leave readings that contradict
+  themselves; `native.host` `meters_reset_while_playing` resets and reads
+  against a playing thread (17,047 of 3.9 million readings contradicted
+  themselves before the change, none after). The LV2 meter ports
+  `output_peak` and `overs` are `lv2:connectionOptional`, as LV2 requires
+  of ports added under existing URIs. The Audio Unit's window asks again
+  for a Reset Peaks refused while a load holds the unit; on Windows the
+  meter rows' screen-reader name no longer hides their text.
+  `HostMeters::loudest()`, `total_overs()`, `overs_words()` and
+  `loudest_words()` give the window and Copy Diagnostics one calculation.
+- Host testing (HOST-19): the release smoke test (`scripts/mac_smoke.sh`)
+  installs every package for the account only (`installer -target
+  CurrentUserHomeDirectory`, and **Install for me only** in part C), so the
+  installers no longer need a password. Before parts B and H it looks in
+  `/Library` as well as `~/Library`. Copies for all users are listed, then
+  removed with the uninstaller installed with them: the one step that runs
+  `sudo`, asking once with a prompt that says what the password is for.
+  The account's own plug-ins in `~/Library` are parked; at the end each
+  one newer than the session's, or of unknown version, goes back in its
+  place, and an older one (such as a candidate an earlier run left) stays
+  parked. Asked for by jrp after the
+  1.2.19 smoke test, 12 December 2026. See
+  [smoke test for a release](docs/develop/host-testing.md#smoke-test-for-a-release).
+- CI (CI-103): a scheduled overnight run tests nothing when `main` has had
+  no commit since the previous night that saw one through (decided there
+  was nothing to test, or ran every workflow to the end on it), even while
+  an incident is open; a night cancelled or unable to start its workflows
+  does not count. A night started by hand follows the earlier rules, so it
+  retests a failed commit while its incident is open. A workflow that failed
+  only outside the project (cancelled by a GitHub error, its runner lost,
+  or failed in GitHub's own step or another party's action) has no verdict:
+  its failed jobs are started again, twice at most, the incident lists each
+  attempt, and if it still has none the next night tests the commit again.
+  A failed project step or a job's time limit is a verdict and is not
+  started again. Each incident report names the overnight run it
+  reports, and the watchdog counts only that as a report, so an unrelated
+  edit to an incident no longer hides a failed night; nor do the quiet
+  nights after it, which the watchdog now looks past. The
+  watchdog's morning check stops at once when `main` has had no commit
+  since the previous morning's and the newest night, on that commit,
+  finished with nothing to test; a push to `main` still runs it. See
+  [overnight full CI](docs/develop/ci.md#overnight-full-ci).
+- Tests (COMPAT-1): the upgrade tests keep the files of the published
+  1.2.19, its LV2 and Audio Unit state included, which match 1.2.7's byte
+  for byte, their records apart, and a REAPER project jrp saved with the
+  published 1.2.7 in the 1.2.19 smoke test, which `vst3.upgrade` restores
+  and compares with 1.2.7's own render
+  ([files from released builds](tests/upgrade/README.md)).
+- TODO (DOC-84): jrp's spring-clean of 12 December 2026. Twenty long open
+  items are cut back to what remains, why and when they are done, with
+  their earlier text
+  [archived](docs/archive/todo/2026-12-12-open-item-history.md);
+  PLUG-83 merges into PLUG-88, its last open follow-up; PLUG-11, HOST-6,
+  PERF-18, PERF-19 and CI-32 are closed; DIAG-33 and CI-59 move to Ready;
+  the finished order step and the 22 done lines of 8 to 11 December
+  [move to the archive](docs/archive/todo/2026-12-12-done-items.md).
+- Releases (REL-3): 1.2.19 was published on 12 December 2026. The README,
+  the status page, TODO and the signing guide name it; the status page keeps
+  its results, and 1.2.7's moved to the
+  [earlier host results](docs/archive/releases/2026-12-08-earlier-host-results.md)
+  and [candidate runs](docs/archive/releases/2026-11-30-candidate-runs.md).
+- CI (CI-99): the workflows install Ubuntu packages through
+  `scripts/apt_install.sh`, which fetches them first and gives the
+  runner's first mirror four minutes for the index and four for the
+  packages before dropping it and trying the
+  next; the third try has no limit of its own. On 8 December 2026 an Ardour
+  job had spent 27 min 53 s fetching 80.9 MB from one slow mirror. See
+  [dependency caches](docs/develop/ci.md#action-versions-and-dependency-caches).
+- CI (CI-98): an overnight workflow runs every building workflow in full on
+  `main` at 03:17 UTC after code or tests changed there. A failure opens, or
+  adds to, an issue assigned to jrp with the failed jobs, their artifacts,
+  the last commit that passed in full and the commits since; the next full
+  pass closes it. A watchdog, each morning and on every push to `main`,
+  opens an issue when the night did not start or finish. While an incident
+  is open, investigate it before merging unrelated work. See
+  [overnight full CI](docs/develop/ci.md#overnight-full-ci).
+- CI (CI-97): the publication workflow's dry run on a draft pull request
+  now runs the four Linux clean machines alone, and marking the pull
+  request ready runs all nine, as a release does. From 7 to 11 December
+  2026 the dry run ran 33 times on pull requests, drafts included, and
+  spent 76 macOS and 125 Windows runner-minutes. See
+  [publishing](docs/develop/releasing.md#publishing-an-unsigned-preview).
+- CI (CI-96): a later run that carries an earlier result forward now
+  compares the first-use commands of `README.md`, the first-use example and
+  `docs/use/first-filter.md` with their text at the commits whose results
+  stand, instead of counting any change to those pages as code. Two merges
+  of prose in `README.md` (#590 and #599, 8 and 10 December 2026) each
+  reran every workflow on `main`, about 90 macOS runner-minutes; with the
+  comparison both would have run Lint alone, apart from a workflow whose
+  last run had failed. A page whose commands differ, or cannot be read from
+  GitHub, still runs everything. See
+  [drafts and later pushes](docs/develop/ci.md#drafts-and-later-pushes).
+- CI (CI-102): only runs on `main` save the compiler cache, and each job
+  first drops every object it neither compiled nor reused. Tag and branch
+  runs still restore `main`'s cache. Their saves could only be read by the
+  same tag or branch, yet counted against the repository's 10 GB of caches:
+  on 12 December manual runs on two branches pushed out the macOS VST3 cache
+  `main` had saved 25 minutes earlier. A full `main` run saved about 4.5 GB,
+  mostly older objects kept up to each cache's size limit; one cold Audio
+  Unit build writes 48 MB of its 2 GB. See
+  [compiler cache](docs/develop/ci.md#compiler-cache).
+- CI (CI-100), a trial, open until it is measured: the native workflow's Linux Clang Debug job runs as
+  two parts side by side, `fftw` and `backends`, with every test, flag,
+  sanitizer, analysis and comparison as before. The one job finished last
+  in all 24 passed pull request runs from 7 to 11 December 2026 that ran
+  Linux jobs alone, at a median 10.8 minutes; by its steps' times the parts
+  take about 5 and 6.5. See
+  [which configurations run which tests](docs/develop/ci.md#which-configurations-run-which-tests).
+- Load timing (PERF-69): the macOS load-timing tests qualify on CI. In the
+  runs jrp examined (11 December 2026) none had: the audio thread, an
+  ordinary thread, woke tens of milliseconds after each callback was due on
+  the hosted Macs, so every baseline was late. On macOS it now runs as a host's audio thread does,
+  with the time-constraint policy for the callback's period; the limits are
+  unchanged. Each timing test first runs a bare scheduler probe, empty
+  callbacks with no plug-in for each way the thread can wait, and
+  `convolver_scheduler_probe` runs it alone. A qualification summary lists
+  the entries passed, failed, not qualified and reported only, and warns,
+  on GitHub Actions also on the run's page and in the job's summary, when
+  an entry could not be qualified. See
+  [the audio thread's scheduling](docs/develop/load-timing.md#the-audio-threads-scheduling).
+- Releases (REL-3): 1.2.19's release evidence, from jrp's run of the guided
+  Mac smoke test on the signed candidates, is in
+  `packaging/evidence/1.2.19.json` and its
+  [record](docs/archive/reviews/2026-12-12-release-evidence-1.2.19.md).
+  The smoke test's G3 prompt sends the tester to Technical details for the
+  sentence about the Downloads folder, and its I3 prompt quotes the
+  window's refusal of a file for another sample rate as it now reads;
+  `tests/mac_smoke_tests.py` pins both texts to the plug-in sources.
+- Releases (REL-3): the Mac smoke test saves and reopens a project
+  holding the Reservoir example (about 63 MiB of saved state) in REAPER
+  (F6) and GarageBand (G4), and G3 asks for the Cause line of the red box,
+  where DIAG-33 put the sentence about the Downloads folder.
+- Examples (PLUG-45): `examples/try/generate.py` writes the
+  examples from fixed seeds into the build folder, which the build copies
+  into the VST3 bundle (macOS and Windows) and the Audio Unit and the
+  package installs under `examples/try/`; `native.try_examples` checks the
+  entry each example plays at every rate for one, two and six channels and
+  for mono to stereo, Identity's and Echo's exact taps, and that each whole
+  list saves inside the state's 64 MiB limit (Reservoir about 63 MiB,
+  Cathedral about 32 MiB, the others within 13 MiB).
+
 ## [1.2.19] - 2026-12-12
 
 ### Changed

@@ -363,9 +363,196 @@ Contents: [direction](#direction) · [releases](#releases) ·
   property crosses as bytes. This confirms the 13 November 2026 decision.
   jrp: "Simplify only, no split." See the
   [implementation map](../develop/architecture.md#components-and-source-of-truth).
+- **11 December 2026.** After an outside analysis of 7 to 11 December
+  (30 merges, 24 with the full post-merge run at a median 48.6 macOS
+  runner-minutes each, 1,178 in all against 1,451 for pull requests), jrp
+  set the order of CI
+  work: carry prose-only edits forward (CI-96), keep the publication dry
+  run's Macs and Windows off drafts (CI-97), then the Mac timing checks,
+  then overnight CI, and only "once overnight monitoring is proven" fewer
+  candidate builds after a merge, then the Linux split and dependency
+  downloads. Overnight CI needs operational ownership first: jrp as named
+  owner, a run every night following changes to `main`, an issue assigned
+  to him on failure with the failed jobs, logs, artifacts, last passing
+  commit and the changes since, an independent watchdog ("An alert
+  implemented solely inside the overnight workflow cannot report that the
+  workflow never started"), investigation before further unrelated merges,
+  and closing the incident after a later full pass. "I would run this
+  arrangement for a week alongside the existing merge checks before
+  reducing their scope", so `main` keeps its full post-merge run (21
+  November 2026) until then. On 12 December he adopted it as built (03:17
+  UTC nightly, 09:47 UTC watchdog also on every push to `main`, owner
+  `jrp2014`, post-merge CI unchanged for at least a week), asked that
+  workflows testing different commits never together count as a full pass
+  and that repeated failures added to an open incident raise no watchdog
+  incident, and that after the trial week reliability, incident reporting
+  and runner-minute savings be assessed before post-merge coverage is
+  reduced, with release-tag CI unchanged. See
+  [overnight full CI](../develop/ci.md#overnight-full-ci).
+- **12 December 2026.** jrp: "Ensure that overnight and watchdog runs only
+  do so when there has been a commit since the previous one." As
+  implemented, a commit is still tested once in full and a missing night
+  is still reported while a commit waits; a failed night with no newer
+  commit is not tested again unless started by hand. jrp, on a failed
+  night: "If a run fails for reasons outside the project (eg, github
+  outages), then it should be rerun until a verdict is reached." See
+  [overnight full CI](../develop/ci.md#overnight-full-ci).
+- **12 December 2026.** Convolver is positioned as the open reference
+  player for impulse responses ("Your impulse response. Exactly as
+  intended."): its advantage is the combination of features others have
+  singly, and the means to show that they work, not a reverb library or
+  sound design. The README leads with the human benefit and four
+  demonstrations. This answers the edges plan's decision 8 again, in
+  favour of bridging mixing and room-correction users. See the
+  [README](../../README.md#four-demonstrations).
+- **12 December 2026.** After studying BruteFIR's users, jrp aims to make
+  Convolver "the modern, cross-platform equivalent of BruteFIR for the
+  plug-in era", and re-ranked the edges: selectable filter banks with
+  level-matched comparison (EDGE-4, VST3-2), kept separate from
+  format-following configuration lists; each output's mute, solo, trim,
+  delay and polarity (EDGE-20); EDGE-2; EDGE-13 and EDGE-9; EDGE-5, with
+  BruteFIR among the comparisons; control from other applications
+  (EDGE-21); combining filters offline (EDGE-22); a processing-load display
+  (EDGE-23); EDGE-12 and EDGE-8; EDGE-6. Volume-dependent correction
+  (EDGE-24) starts through filter banks, BruteFIR import stays in CFG-2,
+  and EDGE-7 is deferred; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for
+  him to place them. He declined, without stronger evidence: user-set FFT
+  partitioning (Convolver keeps optimising it itself), assigning filters
+  to processors (too complex for ordinary users), a built-in graphic
+  equaliser (good design tools exist), managing the sound card directly
+  (suited to a standalone application), stopping processing below a
+  threshold (it risks changing quiet audio) and double precision (single
+  precision is enough in practice). Each item still passes the plan's gate.
+  This replaces the order in force since 7 November 2026. See the
+  [ranked edges](plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build).
+- **12 December 2026.** jrp brought four items forward for 1.3.0, to be
+  done without his help: PLUG-29 (the Recent list out of the log folder),
+  PERF-16 (each loading stage timed), ROBUST-1 (longer fuzz and transition
+  stress) and the second part of HOST-17 (a boosting impulse's full-scale
+  output against the recommended gain), with a check of whether HOST-17's
+  first part can now run on CI's macOS runners. PLUG-29, PERF-16 and
+  ROBUST-1 were parked until then. See [parked](../../TODO.md#parked).
+- **13 December 2026.** PERF-68 (a lone instance's costliest callbacks) is
+  parked: neither measured design lowers the peak for every supported
+  workload, both change output by float rounding, and a lone instance's
+  p99 is set by transforms no placement splits. Output stays as it is. See
+  [staggered instances](../develop/fft-measurements.md#staggered-instances).
+- **12 December 2026.** jrp approved the direction of the design for
+  filter banks, an Outputs panel, the filter display and a processing-time
+  line, in that order (his study of BruteFIR's users ranks them so), with
+  the visual design for all four developed together, as one set of
+  mock-ups of the whole window, before the window work starts. The
+  mock-up's visual language (native typography and colours, consistent
+  spacing, tabular numbers, restrained plots, plain explanations, no
+  gratuitous graphics or animation, equal care for Light and Dark mode)
+  applies throughout Convolver's window, the existing controls included:
+  "professional looking and functional", not "cyberpunk candy for kids".
+  He named the four things he is least willing to compromise:
+  reproducible project recall, deterministic switching, attenuation-only
+  level matching, and keeping the crossover and Clip-safe guarantees. See
+  [the plan](plans/2026-12-12-filter-banks-outputs-and-display.md#jrps-decisions).
+- **12 December 2026.** EDGE-2 is done when `--inspect --response` reports
+  each input-to-output pair's impulse response, magnitude, phase, group
+  delay, decay, decay times and routing, with text and JSON output checked
+  against independent double-precision calculations; the macOS and Windows
+  plug-in windows present the same information graphically and
+  accessibly, including comparisons between filters; individual
+  contributing paths remain identifiable where the source information is
+  available. The installed library API is considered separately after
+  API-1, and plain `--inspect` stays fast. See
+  [computing the analysis](plans/2026-12-12-filter-banks-outputs-and-display.md#computing-the-analysis).
+- **12 December 2026.** jrp, reviewing the whole-window mock-ups: "The
+  window should help someone make a listening decision. The measurements
+  support that decision." Every interpretation in the window distinguishes
+  what Convolver measured, what it might mean audibly and what the
+  listener can try next, and claims nothing a filter alone cannot show
+  (a 63 Hz cut does not establish a room resonance or a successful
+  correction without a room measurement). The suggested next step is a
+  neutral question ("Which correction do you prefer?") with one prominent
+  action, not a button repeated beside each finding. Hear Without
+  Correction is offered only when a slot is marked as an uncorrected
+  reference that keeps the crossover, never as Bypass. The plot keeps its
+  annotations and gains a precision cursor on demand, with keyboard and
+  screen-reader access; speakers show "Peak so far: 4 dB below clipping"
+  and a visible indication of current activity; a reverb's plain
+  interpretation is backed by its individual decay times in an optional
+  Details disclosure and in Copy Data. The column layout must work in 720
+  points of available height with the essential controls and any failure
+  message immediately accessible. See
+  [the window](plans/2026-12-12-filter-banks-outputs-and-display.md#the-window).
+- **13 December 2026.** jrp adopted Option E for the plug-in window: one
+  window that gains detail as it grows, with the listening decision always
+  at its centre. The smallest size is the complete everyday window, the
+  selected speaker's strip included (560 × 600 points in the mock-ups, a
+  target that step 0 confirms or changes with native controls); 760 × 640 adds a larger plot and
+  precision controls and keeps the strip, since widening a window should
+  never cost the user a capability; 960 × 680 replaces the strip with the
+  full speaker table. The selected speaker, comparison pair, view and
+  cursor survive resizing, and everything stays reachable at the smallest
+  size through disclosures. Choosing a comparison partner never switches
+  playback: it selects a candidate and shows its warnings, and pressing
+  its button plays it. Findings follow the selected speaker, and
+  bank-wide findings say so. Problems appear as exceptions instead of a
+  permanent checklist. The plot shows the effective response by default
+  (speaker settings and level matching included), with Filter only for
+  the design alone, and the cursor, findings and copied data follow the
+  mode. The uncorrected reference slot replaces a Hear Without Correction
+  button. Native sizing, accessibility and Dark mode are to be checked
+  before the window design is signed off. See
+  [the window](plans/2026-12-12-filter-banks-outputs-and-display.md#the-window).
+- **13 December 2026.** A single filter stays simple: slot letters "are
+  fine if there are several filters to test, but confusing otherwise"
+  (jrp). With one filter the window shows no slot letters, comparison
+  controls or bank wording, and Before and Now carry no letters; Choose
+  Filter's menu adds only Compare With Another Filter…, and letters appear
+  once a second filter is added, with a line saying what they are. See
+  [what a bank is](plans/2026-12-12-filter-banks-outputs-and-display.md#what-a-bank-is).
+- **13 December 2026.** jrp's corrections after reviewing Option E. Clip-safe
+  guarantees that full-scale input cannot make the filtered signal exceed
+  full scale at any output, trims included, at every sample: each
+  output's factors (gain, matching, Mix, level, trim, polarity, mute,
+  solo) ramp as one linear product, since separate trim and gain ramps
+  overshoot (+1.02 dB halfway for a +6 dB trim), and a numerical test
+  checks the transition. Clip-safe never scales the dry signal; a positive
+  trim's effect on the dry share is included in the peak bound and raises
+  a warning. The plot's effective response includes the gain each slot
+  plays at, with Mix explained in its caption. Clipping warnings come from
+  the effective peak bound, not from a boost's size; a large bass boost is
+  a separate advisory. The playing slot always stays in the comparison.
+  The panel is called Speakers, or Outputs where the filter names no
+  speakers. A filter's purpose is never inferred from its length. See
+  [the outputs panel](plans/2026-12-12-filter-banks-outputs-and-display.md#the-outputs-panel).
 
 ## Releases
 
+- **12 December 2026.** Release responsiveness is qualified by the
+  dedicated macOS CI job on the candidate source, including cold and
+  full-history tests. If CI cannot establish qualification, a named
+  reference machine may provide the missing evidence. All timing limits and
+  individual results remain recorded. Pull request and overnight CI keep
+  the cold timing tests; the verdicts are enforced, as a green workflow with
+  a skipped or unqualified timing test is not enough. jrp's Mac is the
+  fallback and the reference machine for regressions and inconclusive
+  results, and occasional reference measurements continue after substantial
+  engine, FFT, scheduling or loading changes; a genuine failure is
+  investigated, not overridden by a local pass. The real-host smoke test
+  stays separate (jrp, after PERF-69 made the macOS CI timings qualify).
+  A case that passes only on a retry counts, keeping the harness's three
+  attempts: one complete attempt must meet both limits, functional failures
+  stay immediate failures, every attempt is kept and the notes give the
+  cases that needed a retry, a case with no qualifying attempt falls back to
+  the reference machine, and first-attempt failures that recur for the same
+  workload are investigated (jrp, choosing this on 12 December 2026).
+  This replaces the 5 November 2026 rule that a named machine qualifies
+  each release. See
+  [responsiveness qualification](../develop/releasing.md#responsiveness-qualification).
+- **12 December 2026.** jrp chose to make the next release 1.3.0 rather
+  than another 1.2.x: the LV2 meter ports added in PLUG-10 are new ports
+  under the existing URIs, which LV2 allows only with a higher
+  `lv2:minorVersion`, and Convolver's LV2 version moves its minor version
+  only with VERSION's minor version (LV2-5). The pull request carries
+  `version:minor`. See
+  [plug-in identities](../develop/plugin-identities.md).
 - **6 December 2026.** The published 1.0.0 replaces the signed 0.22.87 as
   the baseline for the checks left: they run on its exact files, since
   the 5 December decision has them follow 1.0. Results recorded on earlier builds
@@ -1129,6 +1316,96 @@ Contents: [direction](#direction) · [releases](#releases) ·
   opened at another rate never loses it. A file given through `patch:Set`
   is still refused. One rule across the three formats. See the
   [adapter contract](../develop/plugin-contract.md#loading-and-failure).
+- **11 December 2026.** jrp promoted PLUG-45 ahead of the meters and
+  further performance work, to make a first sound two clicks. He chose
+  eight examples that show what convolution can do (Echo, Ping-pong, Small
+  room, Concert hall, Cathedral, Reverse swell, Telephone, Identity; not
+  Repeat), and that they ship as generated FIR files rather than being
+  synthesised in the plug-in: each a configuration list inside the plug-in's
+  bundle, listed under Choose Filter > Try an Example, with identical
+  copies in the package's examples, made once and copied to both places;
+  choosing one leaves Recent Filters and the file dialog's folder alone and
+  saves as any chosen list does. He preferred this to factory presets for
+  each format, since it reuses configuration lists and shows users how to
+  build such filters. To keep the package and projects small he chose
+  16-bit files at all four rates (44.1 to 96 kHz), keeping the
+  single-sample direct impulses as 32-bit float so that unity gain stays
+  exact, and the saved-state format unchanged.
+- **12 December 2026.** jrp set the reverbs' lengths: Small room 0.45 s,
+  Concert hall 2.3 s, Cathedral 6 s, Reverse swell 1.5 s, and added
+  Reservoir, a 30 s, 24-bit reverb for ambient music, drones and sound
+  design, in the same menu and the same single download, since the
+  examples exist to save clicks. A list holding it for every layout at
+  four rates would need about 166 MB of saved state, so he chose stereo
+  only at all four rates (about 63 MiB, inside the 64 MiB limit); it does
+  not play on other tracks. It adds about 50 MB to each copy of the examples. See
+  [your first sound in a host](../use/first-sound-in-a-host.md#try-an-example).
+- **11 December 2026.** The LV2 plug-in, which has no window, gets two
+  read-only output control ports for the meters, appended after the
+  existing ports so none changes number: the output peak in dBFS and the
+  samples over full scale. Hosts such as Ardour and Carla show them as
+  meters.
+- **13 December 2026.** Auto-Reload notices an edit that keeps a file's
+  size and modification time through the file's identity (volume and
+  file number), read with the size and time, not through the system's
+  file notifications (#637, closed) and not through the change time:
+  a permissions or tag change alone does not reload the filter, and an
+  in-place rewrite that sets its old size and time back needs Reload. See
+  the [plug-in window](../use/plugin-window.md).
+- **12 December 2026.** Filter banks: eight slots, A to H, with names the
+  user can edit, each holding a filter, `.cfg` or configuration list
+  (lists keep choosing by the host's format); a slot keeps its letter when
+  another is removed; a single filter stays as simple as today, and a bank
+  of two gets one-click comparison. Host switching (automation, VST3
+  program changes, the LV2 port) is offered only for a bank whose every
+  slot, with its gain and matching figures, is prepared inside the load;
+  whether a bank qualifies follows from its sizes alone, never from
+  machine load, with 256 MiB as the first memory target, to be fixed by
+  measurement. A host switch is never late: a selection that cannot be
+  honoured leaves the accepted filter playing, explains why and recalls
+  correctly. Larger banks switch from the window, which says each switch
+  prepares the filter first. "Repeatable rendering is fundamental." See
+  [switching](plans/2026-12-12-filter-banks-outputs-and-display.md#switching).
+- **12 December 2026.** After an accepted Auto-Reload the version before
+  is kept automatically: "Before (19:42)" and "Now (19:47)", with Keep
+  Before and Keep Now (on 13 December jrp dropped the slot letters, which
+  confuse a user with one filter). Later revisions replace Now until the user starts
+  comparing; then Auto-Reload pauses. Keeping never writes the source file
+  or makes it reload at once; closing the window keeps the comparison. A
+  project saved during a comparison holds whichever version is selected:
+  a project reopens sounding exactly as it did when saved. See
+  [Auto-Reload keeps the version before](plans/2026-12-12-filter-banks-outputs-and-display.md#auto-reload-keeps-the-version-before).
+- **12 December 2026.** Level matching uses EDGE-14's K-weighted pink-noise
+  measure (uncorrelated inputs, outputs weighted equally), is off by
+  default, and turns the compared filters down to the quietest one's
+  effective level, never up; the adjustment is shown, Clip-safe stays
+  safe, silent filters are left out, and it is stated to apply to the
+  filtered signal. Blind comparison randomises labels, hides what would
+  tell the filters apart (the display by default), keeps the log, offers
+  level matching (declinable) when it starts, has an obvious Reveal and
+  restores the previous settings when it ends; ABX is deferred. See
+  [level matching and blind mode](plans/2026-12-12-filter-banks-outputs-and-display.md#level-matching-and-blind-mode).
+- **12 December 2026.** The Outputs panel is per instance and acts after
+  the filter, Mix and Bypass, with alignment staying on during Bypass and
+  saying so: Trim −24 to +12 dB in 0.1 dB steps; Delay 0 to 50 ms in whole
+  samples, entered in ms or samples with single-sample steps; Polarity
+  Normal or Inverted; Mute saved, Solo a temporary audition, Mute taking
+  precedence over Solo, with Clear Solo, Reset Peaks and Reset Alignment.
+  Settings made for one speaker layout are never applied to another;
+  theoretical peaks and Clip-safe include the trim; the table stays
+  compact. Host automation of these settings is deferred. See
+  [the outputs panel](plans/2026-12-12-filter-banks-outputs-and-display.md#the-outputs-panel).
+- **12 December 2026.** The filter display follows the mock-up: all five
+  views, the overlay, difference, summary, cursor, smoothing and Copy Data;
+  it says what it leaves out (on 13 December jrp made the default the
+  effective response, with speaker settings and level matching, and the
+  designed response the Filter only option). The user's display preferences are remembered; refusal
+  messages stay immediately beneath Choose Filter; the display opens by
+  default only where the host and the screen's height allow. The load
+  figures under Technical details are called "Processing time" and are
+  figures only (callback budget, average, maximum, overruns), with no
+  gauge or coloured indicator. See
+  [the filter display](plans/2026-12-12-filter-banks-outputs-and-display.md#the-filter-display).
 
 ## Identities and file formats
 
@@ -1283,6 +1560,20 @@ Contents: [direction](#direction) · [releases](#releases) ·
   which filter plays after a project is reopened without its files. This
   replaces the label part of the 7 December 2026 decision ("without
   folders"). See the [state format](../develop/plugin-state-format.md#host-state).
+- **12 December 2026.** Filter banks and the output settings share one new
+  saved-state version, CNVS 7, written only when either is used, so
+  instances that use neither keep writing an earlier version (made precise
+  on 13 December: written whenever any bank or output information remains,
+  such as a single slot C after A and B are removed). Every slot is
+  saved whole within the 64 MiB limit for the whole state, which is checked
+  before any change is accepted; the comparison itself is not saved. The
+  host controls are named "Filter Slot" (parameter, default A), "Filter
+  Bank" (VST3 program list, replacing VST3-2's program list over a
+  configuration list's entries) and `filter_slot` (LV2 port), with eight
+  stable values. The plan reserves VST3 and Audio Unit parameter ID 1005,
+  VST3 program list ID 1 and the LV2 port after `overs`, for the
+  registry when host switching is built. See
+  [which slot plays](plans/2026-12-12-filter-banks-outputs-and-display.md#which-slot-plays-one-record).
 
 ## Configuration and sound
 
@@ -1435,6 +1726,18 @@ were recorded in the repository; this log is their first written record.
   the new figure; the upgrade check compares them after taking out the
   level change, up to 1 dB, rather than editing the retained files. See
   [settings](../develop/plugin-contract.md#settings).
+- **12 December 2026.** A `.cfg` or list reached through a symbolic link
+  behaves like opening the original: relative names resolve beside the real
+  file, in every format and the command-line tool alike, not only in the LV2
+  plug-in. jrp: "A symlink should behave like opening the original
+  configuration." He required resolution at every level of nested lists,
+  absolute paths unchanged, Auto-Reload watching both the link and its
+  target (including a redirected link), no silent fallback to a same-named
+  IR beside the link, and regression tests where both folders hold
+  different `room.wav` files. The accepted risk: someone who deliberately
+  linked one configuration into several folders, each with its own IRs
+  beside the link, now gets the real folder's IRs. See
+  [paths and configuration lists](../use/configuration.md#paths-and-configuration-lists).
 
 ## Diagnostics
 
@@ -1521,6 +1824,33 @@ were recorded in the repository; this log is their first written record.
   jrp chose to explain the cut in the plug-in (a note under the Gain row)
   rather than only reply to the user or wait for more diagnostics. See
   [settings](../use/plugin-settings.md#settings).
+- **12 December 2026.** jrp closed AU-22 on his 1.2.19 smoke test: "G3
+  verified the refusal, recovery advice and continued playback." The red
+  box naming the Downloads folder is tracked separately, after the
+  release (DIAG-33).
+- **12 December 2026.** Every Convolver command-line tool uses the same
+  exit statuses: 0 success; 1 operational failure, including unreadable
+  files, invalid filter configurations or rendering errors; 2 incorrect
+  command-line usage, including missing arguments, unknown options and
+  invalid option values. jrp: "This makes scripting more predictable and
+  distinguishes an incorrectly invoked command from one that encountered a
+  processing problem." The change is recorded in the changelog, because
+  existing scripts may test for 1. A `.cfg` with a decimal sample rate
+  gets its own diagnostic, that the rate must be a whole number, where it
+  can be identified unambiguously. See
+  [exit status](../use/command-line.md#exit-status).
+- **13 December 2026.** Keep ordinary routing reports as they are and
+  explicitly summarise oversized detail only
+  ([plug-in window](../use/plugin-window.md)).
+- **13 December 2026.** A filter that suits the host but whose outputs are
+  silent shows the status Silent, not Active, but only when the outputs
+  really are silent: every IR value zero or too small to play, or no gain
+  in the Gain mode, with no dry signal from Mix. With the dry signal
+  audible, or when only the speaker labels differ, it stays Active in
+  orange, so Status still never names silence that is not happening (4
+  December 2026). LV2's status port keeps its values. jrp chose "Add
+  Silent status" when asked what the window should say instead of Active.
+  See [status and the Convolver log](../use/plugin-status.md).
 
 ## Licences and dependencies
 
@@ -1658,6 +1988,12 @@ were recorded in the repository; this log is their first written record.
   over luacheck (which needs Lua and LuaRocks installed), moving the Lua
   without a linter, or leaving it in Python strings. See
   [lint checks](../../CONTRIBUTING.md#lint-checks).
+- **12 December 2026.** Builds pick up each dependency's newest tagged
+  release, never an upstream head (jrp: "Document our policy (picking up
+  latest tagged releases)"). PFFFT, adopted after the 24 October 2026
+  decision, follows the same rule; its 1.3.2 minimum (FFT-2) is a lower
+  bound, not a pin. See
+  [supporting libraries](../develop/build.md#supporting-libraries).
 
 ## Documentation
 
