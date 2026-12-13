@@ -52,14 +52,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 6
+          fetch-depth: 2
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
-      - name: Original host implementation
-        run: >-
-          git restore --source=9f864b6c --worktree --
-          portable/host.cpp tests/native/host_tests.cpp tests/native/cases.hpp
+      - name: Original allocation test
+        run: git restore --source=HEAD~1 --worktree -- tests/native/host_tests.cpp
       - run: >-
           cmake -S . -B build -G "Visual Studio 17 2022" -A Win32
           -DCONVOLVER_DEBUG_SYMBOLS=ON -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_FFT_BACKEND=PFFFT
@@ -67,8 +65,8 @@ jobs:
       - name: Control (original failure)
         continue-on-error: true
         run: ctest --test-dir build -C Release --output-on-failure --repeat until-fail:5 -R '^native[.]host$'
-      - name: Test the allocation failure handler
-        run: git restore --source=HEAD --worktree -- portable/host.cpp
+      - name: Isolate the load from its calling loop
+        run: git restore --source=HEAD --worktree -- tests/native/host_tests.cpp
       - run: cmake --build build --config Release --target convolver_host_tests --parallel 4
       - run: ctest --test-dir build -C Release --output-on-failure --repeat until-fail:10 -R '^native[.]host$'
 
