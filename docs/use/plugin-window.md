@@ -18,7 +18,7 @@ Contents: [opening it](#opening-the-window) · [what it shows](#what-the-window-
 ## Opening the window
 
 The Audio Unit, and the VST3 plug-in on macOS and Windows, offer hosts a
-window of their own (`auval` lists the Audio Unit's as a Cocoa view). Hosts that show plug-in
+window of their own. Hosts that show plug-in
 views open it from the plug-in's slot; if a host shows its generic sliders
 instead, choose the plug-in's own view in the plug-in window, where the host
 offers the choice. GarageBand opens it from the plug-in's button in the
@@ -309,7 +309,7 @@ From the top, the window has:
   | Host sample rate, Host channels | Otherwise a line each: the rate the host runs the plug-in at, and the inputs and outputs it gives it (`1 in → 1 out`) |
   | Routing | With a filter: which input feeds which output (`In 1 → Out 1`), with route gains such as `×0.5`; the first four paths, then how many more (Technical details, below, lists every output). `(mono filter on each channel)` or `(true stereo)` follows when Convolver chose that routing, and `bypassed` while the host bypasses the plug-in |
   | Tail | How long the output goes on after the input stops (the tail), at the host's rate; only when it says more than the filter's Length: delays in the filter, a Latency, or another rate |
-  | Theoretical peak | The loudest output any full-scale input could make through the filter, rounded up to a tenth of a decibel (`up to +6.1 dB` for a filter that doubles the input), and whether the current Gain and Mix keep it within full scale, up to float rounding (`won't clip input up to full scale at this Gain and Mix`). If you need to turn Manual Gain down, the window gives a safe value you can enter, rounded down to a tenth of a decibel (`set Manual gain to −6.1 dB or lower`). If Manual cannot go low enough, it suggests Clip-safe (Static), or tells you to reduce the source filter’s gain if Clip-safe would play silence. For a long reverb, where that bound is far above what music makes, it says the bound is rarely reached and names Gain mode Auto (Estimated), with its Gain once it has been found |
+  | Theoretical peak | The loudest output any full-scale input could make through the filter, rounded up to a tenth of a decibel (`up to +6.1 dB` for a filter that doubles the input), and whether the current Gain and Mix keep it within full scale, up to float rounding (`won't clip input up to full scale at this Gain and Mix`). If you need to turn Manual Gain down, the window gives a safe value you can enter, rounded down to a tenth of a decibel (`set Manual gain to −6.1 dB or lower`). If Manual cannot go low enough, it suggests Clip-safe (Static), or tells you to reduce the source filter’s gain if Clip-safe would play silence. For a long reverb, where that bound is far above what music makes, it says the bound is rarely reached and names Gain mode Auto (Estimated), with the gain it would play |
 
   A line that does not match (a filter for another rate, say) is marked with
   a warning sign and says what differs, in red: `44100 Hz ⚠ the filter is
@@ -337,8 +337,6 @@ From the top, the window has:
     second, reads `no audio now` (in grey on macOS); one that has had none
     since the reset reads `no audio yet`. For a crossover this shows which outputs receive audio. The
     level falls 20 dB a second after the audio stops, like a peak meter.
-    Past 16 outputs, one line counts the rest, and Copy Diagnostics lists
-    them all.
   - Before the host starts the plug-in the section says the measurements
     begin then.
 - **Technical details**, folded away under a disclosure triangle:
@@ -394,7 +392,9 @@ above, except:
   it is the same as the host's own bypass button, which it follows, and the
   host's undo and automation record it. The Audio Unit's window has none,
   since Audio Unit hosts show their own bypass button.
-- The filter's name after reopening comes from that record, whether or
+- The filter's name after reopening comes from the small record of the
+  file's name that VST3 keeps with the project and its presets (see the
+  title line, above), whether or
   not the window was open, and is shown only while the filter saved with it
   plays: a preset or an undo that brings another filter shows "Saved filter
   (no name)", unless it holds a preset's own name, which it shows instead. A

@@ -121,7 +121,8 @@ To see what the crossover does without filtering anything:
 ```
 
 It lists six paths, each taking input 0 or 1 to one output, with `x0.5` on
-outputs 2 and 5 (the high bands), the output delays (`0.5 ms=24` frames on
+outputs 2 and 5 (the high bands; a `.cfg` and `--inspect` count channels
+from 0, so a host and Convolver's window call them Out 3 and Out 6), the output delays (`0.5 ms=24` frames on
 those two), then `latency 0 frames, tail 153 frames`, and last `Valid`.
 
 ## 4. Try a filter that does not fit
@@ -196,8 +197,8 @@ input cannot clip ([gain](command-line.md#gain-and-attenuation)). Every option i
 ## If something went wrong
 
 - **macOS says the tool cannot be opened**, or that it is from an
-  unidentified developer: run the `xattr` command in step 1 from the
-  package folder.
+  unidentified developer: see
+  [unsigned downloads](install.md#unsigned-downloads).
 - **"cannot find" an IR** named in a `.cfg`: paths in a `.cfg` are relative
   to the `.cfg` file's folder. Run the commands from the package folder
   exactly as written.

@@ -24,8 +24,8 @@ You need a plug-in host that loads VST® 3, such as REAPER or Audacity
 (version 4 or later), or one that loads Audio Units, such as GarageBand or
 Logic. On macOS both formats have the same window, and the VST3 plug-in on
 Windows has it too, so the steps are the same. On Linux, see
-[on Linux](#on-linux). Set the host to the filter's sample rate first:
-Convolver never resamples.
+[on Linux](#on-linux). For your own filter, set the host to the filter's
+sample rate first: Convolver never resamples.
 
 ## 1. Choose a filter
 
@@ -62,7 +62,9 @@ outputs gets a stereo one. Reservoir is stereo only, and no example plays
 at 176400 or 192000 Hz: there, as a first filter, its status reads
 Mismatch; while another filter plays, the window says why it cannot play
 the example and the other filter keeps playing. Use your own filter at
-those rates. The window names
+those rates. Like any filter, an example is saved inside the project:
+Reservoir, at 30 s for each of four rates, adds about 63 MiB to the
+project for each instance that plays it. The window names
 the list (`echo.txt`), and **Technical details** names the entry that plays.
 Choosing an example leaves **Recent Filters** as it was. The
 [example files](#example-files) include the same lists.
@@ -163,8 +165,9 @@ more, quieter.
 
 At the default Gain mode, Manual, Convolver plays your Gain and does not
 lower the level for you. With your own filters, leave headroom, turn down
-**Gain**, or choose the Gain mode **Clip-safe** (room correction and
-crossovers) or **Estimated** (reverbs), which set the level for each filter
+**Gain**, or choose the Gain mode **Clip-safe (Static)** (room correction
+and crossovers) or **Auto (Estimated)** (reverbs), which set the level for
+each filter
 ([which Gain mode to choose](plugin-settings.md#settings)).
 
 ## 4. Save the project

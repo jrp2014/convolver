@@ -105,8 +105,8 @@ The error codes are:
 | `limit` | A size or count limit was reached |
 | `engine` | The audio engine refused the filter |
 
-A code can still be corrected to describe a case more accurately
-([decision](../project/decisions.md#diagnostics)); the release notes say when.
+A code can still be corrected to describe a case more accurately; the
+release notes say when.
 
 [Other programs](other-programs.md) lists the `portable-paths` profile's
 warnings and what is known about other programs that read the format. The same

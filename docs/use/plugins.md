@@ -36,12 +36,12 @@ Installing is in [install](install.md); making presets is in
   the phase delay of its filtering.) Every format has [settings](plugin-settings.md#settings) for
   the gain, the wet/dry mix and the latency.
 - A filter that does not fit the host's sample rate or channel counts never
-  plays unfiltered audio in its place: a first filter that fails to load
-  plays silence, even bypassed, and one that replaces a working filter is
-  refused, leaving the working filter playing. A filter that is kept but
-  does not fit (a project opened at another rate, say) plays silence too;
-  bypass and Mix pass the input only if that filter and the track each have
-  as many inputs as outputs (see [bypass](plugin-settings.md#bypass)).
+  plays unfiltered audio in its place. A file chosen in the window while a
+  working filter plays is refused, and the working filter plays on. Any
+  other filter that does not fit, such as a project opened at another
+  rate, is kept and plays silence, even bypassed and at any Mix, until the
+  host's settings suit it
+  ([when a filter does not fit](plugin-filters.md#when-a-filter-does-not-fit)).
 
 ## Pages about the plug-ins
 
@@ -191,9 +191,9 @@ A project saved by this version may not open in an earlier one:
   The first preview, 0.12.12, had no Latency 0, so it refuses a project
   saved at Latency 0 (the default) as damaged, plays silence and says so in
   the log; a build from before the settings existed refuses any such
-  project as a newer state.
+  project as saved by a newer version.
 - A project saved with Gain mode Estimated or Clip-safe needs a build with
-  the Gain mode: earlier VST3 builds refuse it as a newer state. The Audio
+  the Gain mode: earlier VST3 builds refuse it as saved by a newer version. The Audio
   Unit and LV2 plug-ins of earlier builds have no Gain mode either, but
   they play such a project at its Gain setting instead of refusing it,
   which can be louder.

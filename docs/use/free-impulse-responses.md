@@ -9,9 +9,11 @@ how to play each one.
 
 **In short:**
 
-- Convolver brings no reverbs of its own. The collections below are free to
-  download; each sets its own licence, so read it before using the IRs in
-  work you publish or sell.
+- Convolver includes a few short example reverbs, under **Choose Filter** >
+  **Try an Example** in its window and in the package's `examples/try/`
+  folder. For real halls, rooms and spaces, the collections below are free
+  to download; each sets its own licence, so read it before using the IRs
+  in work you publish or sell.
 - Check a file before you play it: `convolver --inspect file.wav` prints its
   sample rate and channel count.
 - A file plays only at its own sample rate. Run the host or render at that
@@ -25,9 +27,9 @@ how to play each one.
   sounds wrong. [Play its W channel](#play-a-b-format-file-as-a-mono-reverb)
   instead.
 - Measured reverbs are often much louder than the dry sound. Choose the
-  Gain mode **Estimated** in a plug-in, or render with `--gain-db auto`.
+  Gain mode **Auto (Estimated)** in a plug-in, or render with `--gain-db auto`.
   It is an estimate, not a guarantee: if the output still clips, lower the
-  gain. **Clip-safe** (`--gain-db no-clip`) keeps any input within full
+  gain. **Clip-safe (Static)** (`--gain-db no-clip`) keeps any input within full
   scale from clipping, but leaves a long reverb very quiet
   ([gain mode](plugin-settings.md#settings)).
 

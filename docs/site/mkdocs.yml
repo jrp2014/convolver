@@ -47,8 +47,8 @@ nav:
   - How Convolver processes audio: processing.md
   - Get started:
       - Install: install.md
-      - Your first filter: first-filter.md
       - Your first sound in a host: first-sound-in-a-host.md
+      - Your first filter: first-filter.md
   - Check a setup:
       - Check a stereo filter in a host: check-a-stereo-filter.md
       - Check a crossover in a host: check-a-crossover-in-a-host.md

@@ -29,9 +29,8 @@ December 2026, and menu names change between versions.
   For a default installation on 32-bit Windows the path is
   `C:\Program Files\Common Files\VST3\Convolver.vst3\Contents\x86-win\Convolver.vst3`.
   On 64-bit Windows substitute `Program Files (x86)` for `Program Files`.
-  The [VSTHost check on 64-bit Windows Server 2025](https://github.com/jrp2014/convolver/actions/runs/47656971102)
-  opened the released 32-bit plug-in this way and loaded a stereo filter.
-  Use **Choose Filter** in Convolver's editor to load a matching-rate WAV.
+  Use **Choose Filter** in Convolver's window to load an IR file at the
+  host's sample rate.
 - **Audacity 4:** accept when Audacity offers to validate new plug-ins at
   start, or use *Effect › Plugin manager › Rescan plugins*. Open the
   track's real-time effects (its **Effects** button, or **E**) and add

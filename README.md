@@ -246,9 +246,9 @@ tried.
   A reverb fading into the tiny numbers (subnormals) that slow some
   processors costs the same whether or not the host flushes them
   ([measurements](docs/develop/fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon)).
-  Gain mode Estimated finds a filter's level in the background, never on
-  the audio thread: on the M5 Max about 17 ms for a stereo room correction
-  and 0.4 s for a 30-second reverb
+  Gain mode Auto (Estimated) works out a filter's level when the filter
+  loads, never on the audio thread, in under a second even for a
+  two-minute true-stereo reverb
   ([settings](docs/use/plugin-settings.md#settings)).
   In the maintainer's November 2026 measurements on an Apple silicon Mac, each at a
   Latency of 256 frames, the 0.13.0 engine used 15 to 17 times less
@@ -365,7 +365,7 @@ playing for hours with the window closed. Convolver is built for that:
   in its details); a new filter that does
   not fit is refused and the working one keeps playing. Check your setup
   with a render ([check a crossover in a host](docs/use/check-a-crossover-in-a-host.md)),
-  and choose the Gain mode **Clip-safe** if the filter boosts
+  and choose the Gain mode **Clip-safe (Static)** if the filter boosts
   ([settings](docs/use/plugin-settings.md#settings)).
 - **Music at each track's own sample rate.** Convolver never resamples, so
   make one filter per rate with your design tool and name them in a
@@ -388,7 +388,7 @@ playing for hours with the window closed. Convolver is built for that:
   and once the input has been silent for longer than the tail, an instance
   costs 93 to 99% less
   ([idle after the tail](docs/develop/fft-measurements.md#idle-after-the-tail)).
-  Choose the Gain mode **Estimated**: **Clip-safe** plays a long reverb far
+  Choose the Gain mode **Auto (Estimated)**: **Clip-safe (Static)** plays a long reverb far
   more quietly than music needs ([settings](docs/use/plugin-settings.md#settings)).
   Gain and Mix changes ramp smoothly and keep the decay that is sounding.
   VST3 and the Audio Unit tell the host how long the tail is, so an export

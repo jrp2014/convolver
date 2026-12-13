@@ -93,7 +93,7 @@ convolver-preset --name "Living room" impulse.wav living.aupreset
   letters of other scripts two to four), without control characters: a
   longer or unstorable `--name` is refused for every format, and nothing is
   written. A name taken from a `.vstpreset` file name, or a longer one taken
-  from an AU or LV2 file name, is left out of the filter's state instead,
+  from an AU or LV2 file name, is not saved with the filter,
   and the window shows the filter file's name. Presets with a name open only in
   this version of Convolver or later: the previews up to 0.18.29 refuse
   them as made by a newer version.
@@ -239,10 +239,12 @@ for all users).
 A preset holds one filter at one sample rate, with fixed input and output
 channel counts. Its rate and outputs must match the host's, and the host must
 give at least its inputs: a filter reads the first ones and ignores the rest
-([channels](plugins.md#channels)). If the **first** filter of a
-plug-in does not fit, the plug-in plays **silence** rather than unfiltered
-audio. If a **new** filter does not fit while another is playing, the working
-filter keeps playing. [When a filter does not fit](plugin-filters.md#when-a-filter-does-not-fit)
+([channels](plugins.md#channels)). A preset that does not fit never plays
+unfiltered audio in its place. In VST3 and the Audio Unit, a preset loaded
+from the host's preset menu is kept even while another filter plays: it
+replaces that filter and plays **silence** (Status reads Mismatch) until
+the host's rate and channels suit it, so load one made for your project's
+settings. [When a filter does not fit](plugin-filters.md#when-a-filter-does-not-fit)
 gives every case and how each format reports it.
 
 Presets record channel *counts*, not speaker positions, so a 2-input, 6-output

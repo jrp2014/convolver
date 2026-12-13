@@ -22,11 +22,9 @@ filter for another rate or channel count must leave it playing.
 outputs than inputs differs most between hosts, so the routing steps below
 are the most likely to differ from what you see. In REAPER 7.85 on macOS
 the VST3 plug-in gets 6 inputs and 6 outputs on a six-channel track; it
-plays the crossover from inputs 1 and 2 and ignores the rest. On 7 November
-2026 the crossover played there with a test build, its render matched
-the expected output, and it survived saving, quitting and reopening, and FX
-Offline then Online
-([record](../archive/reviews/2026-11-07-reaper-crossover-retest.md)). The
+plays the crossover from inputs 1 and 2 and ignores the rest. There a test
+build played the crossover, its render matched the expected output, and it
+survived saving, quitting and reopening, and FX Offline then Online. The
 Audio Unit steps have not yet been tried. The
 [status page](../project/status.md) says what is ready.
 
@@ -154,8 +152,8 @@ preset again before step 3.)
 REAPER also loads Audio Units. Install `Components/Convolver.component` as
 [install](install.md) says and insert Convolver's Audio Unit in step 3 in
 place of the VST3 plug-in. It has the same window, so the steps are the
-same: after **Choose File…** the window reads `filter.cfg`, Active, and its Audio
-section 48000 Hz, 2 in, 6 out, and the render and comparison are as above.
+same: after **Choose File…** the window reads `filter.cfg`, Active, and its
+**Host and signal** section 48000 Hz, `2 in → 6 out`, and the render and comparison are as above.
 If the host gives it more than 2 inputs, it reads inputs 1 and 2 as in
 step 4. Its preset menu takes `.aupreset` files rather than `.vstpreset`;
 `convolver-preset` makes one from `filter.cfg`
