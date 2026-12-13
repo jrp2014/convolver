@@ -162,10 +162,10 @@ Media Foundation items are parked by owner decision instead.
   and for each step whether it worked, where they hesitated and what needed
   help; and each finding has fixed the guides or the product, with the
   affected steps repeated.
-- [ ] **REL-4 — Make each release findable.** The
-  [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable)
-  after each release, with the community posts and the LV2 list proposal
-  those steps name. Recurs with each release.
+- [ ] **REL-4 — Make Convolver findable.** The
+  [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable):
+  the listings after each release, and the community posts and the LV2 list
+  proposal once, linking the README rather than a release.
 - [ ] **REL-42 — Decide Windows signing and Linux packaging.** The
   releases ship unsigned Windows installers, so Windows shows a SmartScreen
   warning, and a Linux ZIP whose plug-ins are copied by hand; jrp's decision
