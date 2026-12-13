@@ -65,6 +65,13 @@
   button. Native sizing, accessibility and Dark mode are to be checked
   before the window design is signed off. See
   [the window](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-window).
+- **13 December 2026.** A single filter stays simple: slot letters "are
+  fine if there are several filters to test, but confusing otherwise"
+  (jrp). With one filter the window shows no slot letters, comparison
+  controls or bank wording, and Before and Now carry no letters; Choose
+  Filter's menu adds only Compare With Another Filter…, and letters appear
+  once a second filter is added, with a line saying what they are. See
+  [what a bank is](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#what-a-bank-is).
 - **13 December 2026.** jrp's corrections after reviewing Option E. Clip-safe
   guarantees that full-scale input cannot make the filtered signal exceed
   full scale at any output, trims included, at every sample: each
@@ -98,8 +105,9 @@
   prepares the filter first. "Repeatable rendering is fundamental." See
   [switching](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#switching).
 - **12 December 2026.** After an accepted Auto-Reload the version before
-  is kept automatically: "A · Before (19:42)" and "B · Now (19:47)", with
-  Keep A and Keep B. Later revisions replace Now until the user starts
+  is kept automatically: "Before (19:42)" and "Now (19:47)", with Keep
+  Before and Keep Now (on 13 December jrp dropped the slot letters, which
+  confuse a user with one filter). Later revisions replace Now until the user starts
   comparing; then Auto-Reload pauses. Keeping never writes the source file
   or makes it reload at once; closing the window keeps the comparison. A
   project saved during a comparison holds whichever version is selected:

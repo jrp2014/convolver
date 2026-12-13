@@ -57,8 +57,9 @@ edits that keep a file's size and time) still open.
   measure jrp chose for EDGE-14, never up; **Blind** hides which slot plays.
 - **The previous version, kept.** When Auto-Reload replaces the playing
   filter, the version before is kept beside it, so the user can compare
-  **A · Before (19:42)** and **B · Now (19:47)**, matched and blind if they
-  like, then **Keep A** or **Keep B**. Once the user starts comparing,
+  **Before (19:42)** and **Now (19:47)**, matched and blind if they like,
+  then **Keep Before** or **Keep Now**; no slot letters appear unless the
+  user has added a second filter. Once the user starts comparing,
   Auto-Reload pauses. A slot the user marks as the **uncorrected
   reference**, which keeps the crossover, is the natural partner for a
   correction; Bypass is never offered in its place.
@@ -143,17 +144,33 @@ host is refused; if the host's format changes so that the playing slot no
 longer suits it, it plays the same Mismatch silence as an unsuited filter
 does today.
 
-A bank of one slot is today's instance: the window shows no bank controls
-and, unless the Outputs panel has been changed, the saved state is today's,
-so nothing changes for a user who never adds a slot. A bank of two filled
+A bank of one slot is today's instance, and the window never mentions
+slots, letters or banks to a user who has one filter (jrp, 13 December
+2026): no comparison buttons, no Match loudness or Blind, no slot items in
+Choose Filter's menu, just the filter's name, a plain sentence of what it
+does, the plot and the speakers. Choose Filter's menu holds today's items
+and one more, **Compare With Another Filter…** ("Adds a second filter, so
+you can switch between them"). Unless the Speakers panel has been changed,
+the saved state is today's, so nothing changes for a user who never adds a
+filter. The one place a letter can show is the host's own parameter list,
+which cannot change with the bank: the Filter Slot parameter's value there
+reads the filter's name ("A · Living room 48k"). Auto-Reload's
+[Before and Now](#auto-reload-keeps-the-version-before) is a comparison of
+versions, not of slots, so it shows no letters either. A bank of two filled
 slots, the commonest comparison, is shown as the two sides of the
 [comparison](#the-comparison), so one click on the other side switches.
 
-**Building one.** In the window, Choose Filter's menu gains **Add Slot
-from File…** (a new slot, which then plays), **Replace Slot from File…**
-(today's Choose File…, renamed only once a bank has two slots),
-**Rename Slot…**, **Mark as Uncorrected Reference** and **Remove Slot**
-(which empties the slot; the others keep their letters). On the command line,
+**Building one.** **Compare With Another Filter…** opens a file dialog;
+the chosen filter becomes slot **B**, named after its file, and the first
+filter becomes **A**, named after its own; B does not play until its
+button is pressed. Only then does the [comparison](#the-comparison)
+appear, with a one-time line under it: "Two filters are loaded: A and B.
+Click either to hear it. The host can switch them too, with Filter Slot."
+From two slots on, Choose Filter's menu holds **Add Filter to Compare…**,
+**Replace This Filter…** (today's Choose File…, for the playing slot),
+**Rename…**, **Mark as Uncorrected Reference** and **Remove** (which
+empties the slot; the others keep their letters). Removing down to one
+filter returns the window to the single-filter view. On the command line,
 `convolver-preset` gains a way to write a preset holding a bank, so LV2
 users, who have no window, can build one too (the option's name is a
 decision).
@@ -349,9 +366,10 @@ registry and [plug-in identities](../../develop/plugin-identities.md):
 When Auto-Reload loads a changed file for the playing slot and the load is
 accepted, the version before is kept automatically beside it, and the
 revised version plays as a reload plays today. The window shows the pair
-with the files' times, **A · Before (19:42)** and **B · Now (19:47)**, and
-offers **Keep A** and **Keep B**; the user can switch them, match them and
-go blind like any slots.
+with the files' times, **Before (19:42)** and **Now (19:47)**, and offers
+**Keep Before** and **Keep Now**; the user can switch them, match them and
+go blind like any slots. The labels carry no slot letter, since the
+version before is not a slot.
 
 - **Until the user compares**, further reloads replace Now and leave
   Before, so the comparison stays against the version the user started
@@ -361,14 +379,15 @@ go blind like any slots.
   change under them. A change to the file meanwhile is noted, not loaded
   ("Paused while you compare: Living room.cfg changed at 19:51"), and
   Auto-Reload resumes when they keep one.
-- **Keeping never writes or reloads the file.** Keep B ends the comparison
-  with Now playing; Keep A ends it with Before playing in place of Now. In
+- **Keeping never writes or reloads the file.** Keep Now ends the
+  comparison with Now playing; Keep Before ends it with Before playing in
+  place of Now. In
   both cases Auto-Reload takes the file as it now stands as seen, so only a
   later change reloads it: keeping Before does not bring Now straight back.
   Convolver never writes a filter file.
-- **In a bank of two or more slots**, where A and B already name slots, the
-  pair takes the slot's letter instead: **C · Before (19:42)** and
-  **C · Now (19:47)**, with **Keep Before** and **Keep Now**.
+- **In a bank of two or more slots** the pair adds the slot's letter, so
+  it is clear which slot was revised: **C · Before (19:42)** and
+  **C · Now (19:47)**.
 
 The version before is not one of the slots A to H: host switching ignores
 it, and it is not saved as a version of its own (a project saved during the
@@ -768,7 +787,7 @@ playing one solid, both labelled. **Frequency** adds the difference in a
 strip under the plot, ±6 dB unless it needs more (**Show difference**, on
 by default); **Impulse** and **Decay** overlay both; **Routing** marks the
 cells whose file, gain or delay differ. The summary becomes a comparison:
-"B · Now vs A · Before: +1.8 dB at 63 Hz, within ±0.3 dB above 200 Hz; first
+"Now vs Before: +1.8 dB at 63 Hz, within ±0.3 dB above 200 Hz; first
 arrival 0.21 ms later; T30 at 1 kHz 1.92 s → 2.05 s."
 
 ### Computing the analysis
@@ -1025,8 +1044,9 @@ playing · uncorrected · −0.7 dB").
   the side with the menu.
 - **The default pair** is the playing slot and the uncorrected reference
   when one is marked, otherwise the slot played before; for a Before and
-  Now comparison it is **A · Before** and **B · Now**, with **Keep A** and
-  **Keep B** under the buttons.
+  Now comparison it is **Now** and **Before**, with **Keep Before** and
+  **Keep Now** under the buttons and no menu, since a version is compared
+  only with its predecessor.
 - **Host switching** (automation, program changes, the LV2 port) changes
   the playing slot; if it was the candidate the sides swap, and otherwise
   the new slot takes the playing side and the slot it replaced becomes the
@@ -1037,10 +1057,11 @@ playing · uncorrected · −0.7 dB").
 - **Blind** relabels the pair **1** and **2** and hides the names and the
   plot for the round, as decided.
 
-With one filter there is no comparison: the heading is the filter's name
-and a plain sentence of what it does ("Adding a concert hall to the stereo
-signal; each side reaches both sides, as in the hall."), and Choose
-Filter's menu offers **Compare With Another Filter…**, which adds a slot.
+With one filter there is no comparison and no slot letter anywhere in the
+window ([what a bank is](#what-a-bank-is)): the heading is the filter's
+name and a plain sentence of what it does ("Adding a concert hall to the
+stereo signal; each side reaches both sides, as in the hall."), and Choose
+Filter's menu offers **Compare With Another Filter…**.
 Someone loading one reverb meets none of the machinery for eight
 corrections.
 
@@ -1261,7 +1282,7 @@ and covers the macOS and Windows windows unless it says otherwise.
 | Step | What | Audio path | Effort | Verified by |
 | --- | --- | --- | --- | --- |
 | 0. The window's design | Mock-ups of the whole window with the comparison, the Outputs table, the display and Processing time, and the present controls in the same visual language; Light and Dark; default size and a laptop's height. Layouts A, B and C reviewed by jrp on 12 December 2026; Option E adopted on 13 December 2026; native sizing, accessibility and Dark mode remain to be checked | None (no code) | S | jrp's approval of the mock-ups |
-| 1. Banks in the window (EDGE-4) | Slots with stable letters and names, the uncorrected-reference mark, CNVS 7 (bank and neutral output settings, written whenever bank information remains), re-prepared switching through the new request kind, Before and Now on Auto-Reload with the pause and Keep, the comparison with candidates that never switch, the quiet line and the exceptions that need no analysis, `convolver-preset` banks, the window rebuilt to Option E at 560 × 600 with the present controls restyled | None: a switch is an ordinary replacement | M | `native.journeys` (add, remove keeping letters, switch, refuse unsuited, Before kept, paused and ended, Keep A not reloading, same-filter restore), state round trips (saving during a comparison reopens the selected version; a bank reduced to slot C reopens as C; earlier versions written only when nothing bank-specific remains) and the 64 MiB refusal, a render test of a switch (crossfade, no gap), `native.window_model` |
+| 1. Banks in the window (EDGE-4) | Slots with stable letters and names, the uncorrected-reference mark, CNVS 7 (bank and neutral output settings, written whenever bank information remains), re-prepared switching through the new request kind, Before and Now on Auto-Reload with the pause and Keep, the comparison with candidates that never switch, the quiet line and the exceptions that need no analysis, `convolver-preset` banks, the window rebuilt to Option E at 560 × 600 with the present controls restyled | None: a switch is an ordinary replacement | M | `native.journeys` (add, remove keeping letters, switch, refuse unsuited, Before kept, paused and ended, Keep Before not reloading, same-filter restore), state round trips (saving during a comparison reopens the selected version; a bank reduced to slot C reopens as C; earlier versions written only when nothing bank-specific remains) and the 64 MiB refusal, a render test of a switch (crossfade, no gap), `native.window_model` |
 | 2. Level matching and blind (EDGE-4, the EDGE-14 measure) | `convolver_analysis` with the double-precision transform and loudness; the per-filter offset, attenuation only | A fixed gain per filter, bit-identical while unset | S–M | Oracle tests with the worst error reported; loudness against the oracle; matched slots within 0.1 dB of the quietest and never raised; silent slots left out; Clip-safe peaks still within full scale; blind hides names in the window and Status and restores the settings after |
 | 3. Host switching (EDGE-4, VST3-2) | Prepared slots in `HostProcessor` with their figures, the size rule's constants fixed by measurement, the Filter Slot parameter and its recall, the Filter Bank program list, the `filter_slot` port, the identities registered | Prepared engines chosen by index and reset on the audio thread | M–L | A switch lands at its format's precision (the sample on VST3) in renders at several callback sizes, real-time and offline sample-identical; rapid switching and a switch during a switch; filters of long delay; refused selections keep playing and recall correctly; `engine_tests.cpp`'s allocation check; `vst3.unload` and lifecycle tests; jrp's REAPER program-change check |
 | 4. Outputs panel (EDGE-20) | The output stage with one combined ramp per output, its saved settings and layout check, peaks with trim and the dry share, the Speakers panel in both windows | A per-output gain and delay, skipped at neutral | M | Exact gain, delay and polarity against the oracle; bit-identical at neutral; ramps without clicks (render test); solo never passes unfiltered audio and mute wins over solo; settings withheld for another layout; **a numerical transition test**: identity filter, full-scale input, Clip-safe, trim 0 → +6 dB, every output sample at or below full scale through the ramp (independent ramps would reach +1.02 dB), repeated for polarity, mute, solo, a Gain-mode change during the ramp and a trim change during a switch's crossfade; the dry-share bound and its exception at Mix 70% and under Bypass |
@@ -1347,8 +1368,9 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
    checked before any change is accepted; every slot saved whole; the
    project reopens sounding exactly as it did when saved, a comparison
    saving whichever version is selected; the comparison itself not saved.
-4. **Before and Now.** Labelled **A · Before (19:42)** and **B · Now
-   (19:47)** with **Keep A** and **Keep B**; kept automatically after an
+4. **Before and Now.** Labelled **Before (19:42)** and **Now (19:47)**
+   with **Keep Before** and **Keep Now** (letters dropped on 13 December,
+   decision 15); kept automatically after an
    accepted Auto-Reload; later revisions replace Now until the user
    compares, then Auto-Reload pauses; keeping never writes the file or
    reloads it; closing the window keeps the comparison.
@@ -1451,6 +1473,12 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
     inferred from its length ([what Clip-safe guarantees](#the-outputs-panel),
     [what the plot includes](#what-it-shows), [saving](#saving),
     [the comparison](#the-comparison)).
+15. **A single filter stays simple** (jrp, 13 December 2026: slot letters
+    "are fine if there are several filters to test, but confusing
+    otherwise"). With one filter the window shows no slot letters,
+    comparison controls or bank wording; Before and Now carry no letters;
+    letters appear only once a second filter is added, with a line saying
+    what they are ([what a bank is](#what-a-bank-is)).
 
 Also decided: the load figures are called **Processing time** and shown as
 figures only, with no gauge or traffic-light colours; and the mock-up's
