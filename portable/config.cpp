@@ -8,6 +8,7 @@
 #include "true_stereo.hpp"
 #include <algorithm>
 #include <cctype>
+#include <exception>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -252,10 +253,8 @@ static std::optional<std::filesystem::path> named_link(const std::filesystem::pa
     return named;
 }
 
-std::filesystem::path resolve_reference(const std::filesystem::path& named_owner,
-                                        const ParsedReference& ref,
-                                        [[maybe_unused]] const FileExists& exists) {
-    const auto owner = real_owner(named_owner);
+std::filesystem::path resolve_from(const std::filesystem::path& owner, const ParsedReference& ref,
+                                   [[maybe_unused]] const FileExists& exists) {
     // The historical format originated on Windows. Treat both separators alike
     // in file references, without interpreting drive letters as POSIX filenames.
     const auto& name = ref.spelling;
@@ -713,6 +712,7 @@ namespace {
 // passed its checks, so nothing is copied for a configuration that fails.
 struct DecodedFile {
     AudioInfo info{};
+    std::vector<std::size_t> paths; // Indices in the configuration, in file order.
     std::optional<std::size_t> declared;
     std::size_t frames = 0;
     bool raw = false;
@@ -724,35 +724,39 @@ struct DecodedFile {
 std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration& cfg,
                                        std::size_t& budget, const SoundFiles& reader,
                                        RawEncoding raw_encoding, Chooser who) {
-    std::vector<DecodedIr> result;
     const auto& parsed = doc.configuration;
-    // The paths naming each file. A reference that cannot be resolved names
-    // none, and fails with its own diagnostic when its turn comes.
-    std::map<std::filesystem::path, std::vector<std::size_t>> named;
-    for (std::size_t i = 0; i < parsed.paths.size(); ++i) {
-        try {
-            named[resolve_reference(doc.source, parsed.paths[i].ir)].push_back(i);
-        } catch (const ConfigurationError&) {
-        }
-    }
+    const auto real = real_owner(doc.source);
+    std::vector<DecodedIr> result(parsed.paths.size());
     std::map<std::filesystem::path, DecodedFile> files;
-    std::vector<DecodedFile*> sources(parsed.paths.size()); // Each path's file.
-    for (std::size_t i = 0; i < parsed.paths.size(); ++i) {
+    std::vector<DecodedFile*> sources;
+    sources.reserve(parsed.paths.size());
+    // Group the channels to decode, retaining each reference's own spelling.
+    // An earlier file may fail first, so report a bad name only at its turn.
+    std::exception_ptr bad_name;
+    try {
+        for (std::size_t i = 0; i < parsed.paths.size(); ++i) {
+            auto& name = result[i].resolved;
+            name = resolve_from(real, parsed.paths[i].ir);
+            auto& file = files[name];
+            file.paths.push_back(i);
+            sources.push_back(&file);
+        }
+    } catch (const ConfigurationError&) {
+        bad_name = std::current_exception();
+    }
+    for (std::size_t i = 0; i < sources.size(); ++i) {
         const auto& path = parsed.paths[i];
-        const auto resolved = resolve_reference(doc.source, path.ir);
-        if (const auto found = files.find(resolved); found != files.end()) {
+        const auto& resolved = result[i].resolved;
+        auto& file = *sources[i];
+        if (file.paths.front() != i) {
             // Checked and charged as if the file were decoded again, so the
             // limits, and the configurations they reject, stay as they were.
-            auto& file = found->second;
             const auto channels = file.info.channels;
             check_ir_channel(path.ir_channel, channels, path.channel_location);
             if ((file.declared && *file.declared > (max_decoded_samples - budget) / channels) ||
                 file.frames > (max_decoded_samples - budget) / channels)
                 decoded_limit(path.ir.location);
             budget += file.frames * channels;
-            sources[i] = &file;
-            result.push_back({resolved, file.info, file.frames,
-                              file.raw ? std::optional<RawEncoding>(raw_encoding) : std::nullopt});
             continue;
         }
         std::unique_ptr<SoundFile> ir;
@@ -850,7 +854,7 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
             // CFG-5: a configuration reached through a link names IRs beside
             // the file the link leads to; say so, as the folder differs.
             std::string linked;
-            if (const auto real = real_owner(doc.source); real != doc.source)
+            if (real != doc.source)
                 linked = " itself, " + utf8_string(real) + ", not to the link " +
                          utf8_string(std::filesystem::absolute(doc.source, ec)) +
                          " that leads to it";
@@ -882,13 +886,14 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
         // Decode every channel that this and later paths name, so the file is
         // read once. A later path naming a channel the file lacks fails when
         // its turn comes, as before.
-        DecodedFile file{info, ir->declared_frames(), 0, raw, {}, {}};
+        file.info = info;
+        file.declared = ir->declared_frames();
+        file.raw = raw;
         file.channels.resize(info.channels);
         file.uses.resize(info.channels);
-        for (const auto j : named[resolved])
+        for (const auto j : file.paths)
             if (parsed.paths[j].ir_channel < info.channels)
                 ++file.uses[parsed.paths[j].ir_channel];
-        file.uses[path.ir_channel] = std::max<std::size_t>(file.uses[path.ir_channel], 1);
         std::vector<std::vector<float>*> targets(info.channels);
         for (std::size_t c = 0; c < info.channels; ++c)
             if (file.uses[c])
@@ -903,18 +908,20 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
                 raw ? about_raw_filter(path.ir.spelling, advice_of(e), raw_encoding, who)
                     : about_ir_file("IR file '" + path.ir.spelling + "': ", advice_of(e)));
         }
-        result.push_back({resolved, info, file.frames,
-                          raw ? std::optional<RawEncoding>(raw_encoding) : std::nullopt});
-        sources[i] = &files.emplace(resolved, std::move(file)).first->second;
     }
+    if (bad_name)
+        std::rethrow_exception(bad_name);
     // Every path passed: copy each channel to its paths, the last taking it.
     for (std::size_t i = 0; i < sources.size(); ++i) {
         auto& file = *sources[i];
+        result[i].info = file.info;
+        result[i].frames = file.frames;
+        if (file.raw)
+            result[i].raw = raw_encoding;
         const auto channel = parsed.paths[i].ir_channel;
         auto& samples = file.channels[channel];
         cfg.paths[i].impulse = file.uses[channel] > 1 ? samples : std::exchange(samples, {});
-        if (file.uses[channel])
-            --file.uses[channel];
+        --file.uses[channel];
     }
     return result;
 }
@@ -1077,7 +1084,7 @@ bool Resolver::visit(const std::filesystem::path& path) {
     sources_.push_back(resolved);
     chosen_sources_.push_back(resolved);
     // CFG-5: a file reached through a link resolves its names beside the
-    // file itself (resolve_reference()); the link is watched too
+    // file itself (resolve_from()); the link is watched too
     // (Auto-Reload), so pointing it at another file reloads the filter.
     if (auto link = named_link(path)) {
         sources_.push_back(*link);
@@ -1122,13 +1129,14 @@ bool Resolver::visit(const std::filesystem::path& path) {
              {}});
     text_bytes_ += text.size();
     const auto doc = parse_configuration_text(text, path);
+    const auto owner = real_owner(path);
     if (doc.kind == ParsedDocument::Kind::configuration) {
         const auto irs = sources_.size();
         std::vector<SourceLocation> named_at;
         for (const auto& p : doc.configuration.paths) {
             std::filesystem::path ir;
             try {
-                ir = resolve_reference(path, p.ir, files_.exists);
+                ir = resolve_from(owner, p.ir, files_.exists);
             } catch (const ConfigurationError& e) {
                 // CFG-3: on Windows a name that is not UTF-8 names no file.
                 // IRs of an entry that is not chosen need not be there, so
@@ -1187,10 +1195,10 @@ bool Resolver::visit(const std::filesystem::path& path) {
     for (const auto& entry : doc.entries) {
         std::filesystem::path child;
         try {
-            child = resolve_reference(path, entry, files_.exists);
+            child = resolve_from(owner, entry, files_.exists);
             // CFG-3: a name that is not UTF-8 and that no file has, reported
             // where a missing entry would be (macOS and Linux; Windows
-            // refuses it in resolve_reference()).
+            // refuses it in resolve_from()).
             std::error_code ec;
             if (!valid_utf8(entry.spelling) &&
                 !(files_.exists ? files_.exists(child) : std::filesystem::exists(child, ec)))

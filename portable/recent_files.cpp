@@ -3,6 +3,7 @@
 #include "advice.hpp"
 #include "bounded_read.hpp"
 #include "host_log.hpp"
+#include "utf8.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -15,6 +16,13 @@
 namespace convolver {
 namespace {
 constexpr const char* list_name = "recent-filters.txt";
+// More than ten Windows paths of 32767 UTF-16 units even at three bytes
+// per unit. Bound bytes too: duplicate and blank lines count no entries.
+constexpr std::size_t max_list_bytes = 1024 * 1024;
+bool valid_entry(const std::string& path) {
+    return !path.empty() && path.size() < max_list_bytes / recent_files_kept &&
+           path.find_first_of("\r\n\0", 0, 3) == std::string::npos && detail::valid_utf8(path);
+}
 
 // PLUG-29: the list's file from 1.2 and earlier is removed once the list has
 // been saved where it now belongs, so it is read only once. A file that
@@ -117,9 +125,12 @@ std::vector<std::string> read_list(const std::filesystem::path& path, std::error
     if (!in)
         throw std::runtime_error("cannot open Recent Filters" + detail::system_detail(error));
     std::string line;
+    std::size_t bytes = 0;
     while (files.size() < recent_files_kept) {
         errno = 0;
         const int ch = std::fgetc(in.get());
+        if (ch != EOF && ++bytes > max_list_bytes)
+            throw std::runtime_error("cannot read Recent Filters: more than 1 MiB of text");
         if (ch != EOF && ch != '\n') {
             line.push_back(static_cast<char>(ch));
             continue;
@@ -128,7 +139,7 @@ std::vector<std::string> read_list(const std::filesystem::path& path, std::error
             throw std::runtime_error("cannot read Recent Filters" + detail::system_detail(failure));
         if (!line.empty() && line.back() == '\r')
             line.pop_back();
-        if (!line.empty() && std::find(files.begin(), files.end(), line) == files.end())
+        if (valid_entry(line) && std::find(files.begin(), files.end(), line) == files.end())
             files.push_back(line);
         if (ch == EOF)
             break;
@@ -194,7 +205,7 @@ std::vector<std::string> recent_files() noexcept {
 }
 
 bool remember_recent_file(const std::string& path) noexcept {
-    if (path.empty() || path.find_first_of("\r\n") != std::string::npos)
+    if (!valid_entry(path))
         return false;
     try {
         auto files = read_recent();
