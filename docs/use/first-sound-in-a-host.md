@@ -140,8 +140,8 @@ the plug-in or open the project. If it stays, start playback once.
 
 The window above plays a [configuration list](plugin-filters.md#configuration-lists),
 `echo-48k-repeat-96k.txt`, in REAPER on macOS; at 48000 Hz it plays the
-stereo echo, and with `echo-48000-stereo/filter.cfg` itself the heading
-reads `echo-48000-stereo`.
+stereo echo; with `echo-48000-stereo/filter.cfg` chosen itself, the heading
+reads `filter.cfg`.
 
 If the status reads **Mismatch** or **Load failed**, the message under the name says which value differs and
 what to change: set the host to the filter's rate, use a track with the
