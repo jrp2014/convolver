@@ -315,7 +315,10 @@ inline constexpr const char* status_details = "Filter status details"; // The me
 
 // One recent file in the Choose Filter menu: "room.cfg — Filters" (the file's name and
 // its folder's, since several folders often hold a filter.cfg), and the
-// path it loads, also its tooltip.
+// path it loads, also its tooltip. PLUG-100: entries that would read the
+// same show as many more folders as tell them apart, outermost first, as a
+// saved list entry's label does ("filter.cfg — Convolver/examples/echo"
+// and "filter.cfg — Downloads/examples/echo").
 struct RecentEntry {
     std::string title, path;
     bool operator==(const RecentEntry&) const = default;

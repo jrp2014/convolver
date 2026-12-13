@@ -1526,9 +1526,30 @@ position in the largest block) at 64 frames by 9% in six alternating
 rounds, medians 99.9 → 90.7 µs, while the median of each round's mean
 callback rose from 16.5 to 18.3 µs (lower in two rounds) ([raw data](../benchmarks/2026-12-07-perf68-early-finish.csv)); a
 first run of three rounds that morning, not kept, gave 96–102 → 78–81 µs.
-It changes the command line's output by float rounding too. It is PERF-68
-in [TODO](../../TODO.md#fft-libraries-and-performance), which needs more
-work before jrp decides on the rounding.
+It changes the command line's output by float rounding too.
+
+A simpler rule, tried on 13 December 2026, does each spread unit (a
+transform, or a run of partitions) once half its cost is due rather than
+all of it, so that a stage's last inverse transform no longer always waits
+for the boundary before the next block. In the engine's own cost weights
+over 4,096 callbacks of 64 frames (deterministic, from the PERF-2 work
+probe), it lowered the costliest callback of a lone 30 s stereo reverb by
+16% at Latency 0 and 12% at 256, of a 10 s reverb by 18%, and of an
+eight-channel room correction by 11%, but raised a stereo room
+correction's by 2% at Latency 0 and 17% at 256, where another stage's
+transform now lands with the largest one; the mean is unchanged, and the
+reverbs' p99 rose by about 1%
+([cost model](../benchmarks/2026-12-13-perf68-cost-model.csv)). Timed on
+the Linux cloud VM (PFFFT 1.3.2, Clang 23, Release, alternating rounds of
+8 s), the 30 s reverb's costliest callback position fell 13%, medians of
+six rounds 153.7 → 134.2 µs, with the mean 24.9 → 24.5 µs and the p99
+122.6 → 121.0 µs; the stereo room correction's rose 37.0 → 49.0 µs, medians
+of twelve noisy rounds
+([raw data](../benchmarks/2026-12-13-perf68-half-cost.csv)). A lone
+instance's p99 cannot fall much under any placement, since it is set by
+the largest stage's transforms, each one indivisible unit. Neither design
+is in the engine: PERF-68 in [TODO](../../TODO.md#fft-libraries-and-performance)
+is parked.
 
 ## Supported workloads
 

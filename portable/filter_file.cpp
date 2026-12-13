@@ -73,40 +73,16 @@ namespace {
 // Entries that name the same file keep the same label; their positions tell
 // them apart.
 std::vector<std::string> entry_labels(const std::vector<std::filesystem::path>& paths) {
-    std::vector<std::vector<std::string>> parts; // Innermost first.
-    parts.reserve(paths.size());
-    for (const auto& path : paths) {
-        auto& named = parts.emplace_back();
-        const auto normal = path.lexically_normal();
-        // A root name (a drive such as C:, or a network share) is the
-        // outermost part, so that files on two drives are not taken for one.
-        if (normal.has_root_name())
-            named.push_back(detail::utf8_string(normal.root_name()));
-        for (const auto& part : normal.relative_path())
-            if (part.has_filename())
-                named.push_back(detail::utf8_string(part.filename()));
-        std::reverse(named.begin(), named.end());
-        if (named.empty()) // No name to show; list_label() gives one.
-            named.emplace_back();
-    }
     std::vector<std::string> labels;
     labels.reserve(paths.size());
-    for (std::size_t i = 0; i < parts.size(); ++i) {
-        std::size_t count = 1;
-        // One component beyond the longest suffix shared with another
-        // file. Compare in place, without copying suffixes at each depth.
-        const auto& name = parts[i];
-        for (const auto& other : parts) {
-            const auto [a, b] = std::mismatch(name.begin(), name.end(), other.begin(), other.end());
-            if (a != name.end() || b != other.end())
-                count = std::max(count, static_cast<std::size_t>(a - name.begin()) + 1);
-        }
-        count = std::min(count, name.size());
+    for (const auto& names : detail::distinguishing_names(paths)) {
         std::string label;
-        for (std::size_t k = count; k-- > 0;)
-            label += parts[i][k] + (k ? "/" : "");
+        for (std::size_t k = names.size(); k-- > 0;)
+            label += names[k] + (k ? "/" : "");
         // Too long to save: the file name alone, as before PLUG-91.
-        labels.push_back(label.size() <= max_list_label_bytes ? std::move(label) : parts[i][0]);
+        if (label.size() > max_list_label_bytes)
+            label = names[0];
+        labels.push_back(std::move(label));
     }
     return labels;
 }

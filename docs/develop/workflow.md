@@ -210,9 +210,11 @@ full run on the commit you intend to merge, with the runners kept busy.
 
 Most macOS time goes to `main`'s post-merge runs (53% against 34% for pull
 requests in that measurement), so merging documentation after the previous
-merge's run has finished saves a full re-run (CI-91). CI-59 judges these
-rules by the macOS runner-minutes spent on cancelled full runs, and CI-82
-aims to spend fewer macOS minutes
+merge's run has finished saves a full re-run (CI-91). Under these rules
+pull requests spent about half as many macOS runner-minutes a day on
+cancelled full runs as before them
+([CI-59's count](../archive/reviews/2026-12-13-ci-59-cancelled-macos-minutes.md)),
+and CI-82 aims to spend fewer macOS minutes
 ([the Linux split trial](../archive/reviews/2026-12-05-linux-split-trial.md)).
 
 ## Handoff note
