@@ -59,8 +59,8 @@ not touched.
 
 [`workspace.sh`](workspace.sh) works on the checkout that holds it (choose
 another with `--repo PATH`) and runs with the bash that ships with macOS.
-Run `delete_merged_branches.py` first, so finished branches are already gone
-from GitHub.
+Before `tidy`, run `delete_merged_branches.py` so finished branches are
+already gone from GitHub.
 
 ```sh
 scripts/maintenance/workspace.sh find-clones [--under ~/source]   # where are the checkouts?
@@ -75,6 +75,15 @@ Removing finished work, retiring a clone and permanently deleting a retired
 folder are separate commands because their consequences differ: the first
 two keep a backup, the last does not.
 
+- **`update-main`** fetches origin, switches a clean checkout to `main`
+  after confirmation and fast-forwards it. It leaves the old branch intact.
+  If the current branch has commits outside `origin/main`, a squash merge
+  counts when GitHub records this repository's branch name and exact tip
+  on a merged pull request into `main` and its merge commit is in
+  `origin/main`. This check needs Python 3 and access to the GitHub API.
+  If the check fails or you have committed more work since the merge,
+  the command stops for inspection. Local `main` must still be able to
+  fast-forward.
 - **`tidy`** fetches the branches and every pull request's head (kept under
   `refs/convolver-pr/`, so `git branch -r` is unchanged), and reads the
   merged pull requests from GitHub with `delete_merged_branches.py`. Its
