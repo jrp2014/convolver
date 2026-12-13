@@ -70,6 +70,10 @@ Priorities and items last checked against `main` at `74c0e61` (1.2.24) on
 
 Check the open pull requests for an ID before starting anything.
 
+| Item | What to do |
+| --- | --- |
+| **DIAG-36** | Keep host reports useful when a filter fails validation or has many routes |
+
 ### Ready
 
 | Item | What to do | Note |
@@ -353,6 +357,12 @@ upstream, or state support in FFmpeg's `lv2` filter
   FFMPEG-3 has users.
 
 ## Compatibility and robustness
+
+- [ ] **DIAG-36 — Bound routing text and preserve validation errors.**
+  A repeated input mix can expand a small configuration into megabytes of
+  report text. A rejected filter can lose its validation error.
+  **Done when** only oversized route details are summarised, ordinary
+  reports stay unchanged and a refusal keeps the engine's reason.
 
 - [ ] **CFG-1 — Verify other readers.** Run redistributable fixtures in
   Roon, JRiver or Audiolense workflows and record the subsets they accept
