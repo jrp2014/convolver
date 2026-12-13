@@ -103,7 +103,7 @@ SHOTS="$DIR/screenshots"
 shot() {
   local file="$SHOTS/$1.png"
   pause "Screenshot for the guides ($1): $2 Then press Return here, and click that window (Esc skips). If macOS asks to let Terminal record the screen, allow it and take this one again by hand with Command-Shift-4, Space and a click, and send it with the log."
-  mkdir -p "$SHOTS" && screencapture -i -W -o "$file" 2>>"$LOG"
+  mkdir -p "$SHOTS" && rm -f "$file" && screencapture -i -W -o "$file" 2>>"$LOG"
   if [ -s "$file" ]; then say "SCREENSHOT: $file"; else say "SCREENSHOT skipped: $1"; fi
 }
 check() {
@@ -486,7 +486,7 @@ ask "F5. Window: badge Active, Channels 2 in -> 6 out? List entry names crossove
 # project for each instance, close to the 64 MiB limit; saving and reopening
 # it is checked once in a real host at each release.
 RESERVOIR_PROJECT="$WORK/reservoir.rpp"
-pause "Stop. On the FIRST track (the stereo one), in Convolver's window Choose Filter > Try an Example > Reservoir, and play the first 10 s. Then save the project as $RESERVOIR_PROJECT, note roughly how long saving took, and quit REAPER."
+pause "Stop. Mute the six-channel track from F5 (its M button). On the FIRST track (the stereo one), in Convolver's window Choose Filter > Try an Example > Reservoir, and play the first 10 s. Then save the project as $RESERVOIR_PROJECT, note roughly how long saving took, and quit REAPER."
 run ls -l "$RESERVOIR_PROJECT"
 pause "Open REAPER, open $RESERVOIR_PROJECT, note roughly how long opening took, open Convolver's window on the first track and play the first 10 s."
 ask "F6. Reservoir (Try an Example): after each click a long, dark wash that keeps ringing, before and after reopening? Window after reopening: reservoir.txt, badge Active? Did saving and opening each take a few seconds at most (say how long)?"
