@@ -155,8 +155,9 @@ using FileExists = std::function<bool(const std::filesystem::path&)>;
 // the file a link leads to, so names in it resolve beside that file;
 // `owner` itself when it is not a link to a file that is there.
 std::filesystem::path real_owner(const std::filesystem::path& owner);
-std::filesystem::path resolve_reference(const std::filesystem::path& owner, const ParsedReference&,
-                                        const FileExists& = {});
+// Pass real_owner() once per document, rather than probing the same link per reference.
+std::filesystem::path resolve_from(const std::filesystem::path& owner, const ParsedReference&,
+                                   const FileExists& = {});
 
 // Header, delays and routes without coefficients.
 Configuration configuration_graph(const ParsedConfiguration&);

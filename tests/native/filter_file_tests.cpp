@@ -111,7 +111,7 @@ void run(const fs::path& dir) {
                                   why) &&
                     !has(why.message.fix, "exports at"),
                 "chosen file's channel refusal names the playback rate: " + why.message.fix);
-        // DIAG-38: a stereo .cfg chosen on a mono track: the stereo track
+        // DIAG-39: a stereo .cfg chosen on a mono track: the stereo track
         // first, as GarageBand has no routing settings.
         {
             std::ofstream cfg(dir / "stereo.cfg");

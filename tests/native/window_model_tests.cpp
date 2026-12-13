@@ -213,7 +213,7 @@ void content_tests() {
         const auto c6 = window_content(&early, true, true);
         require(c6.tone == StatusTone::plain && c6.status_name == "Waiting for host",
                 "waiting for the host is plain");
-        // DIAG-38: Active with a problem of its own (a filter that plays as
+        // DIAG-39: Active with a problem of its own (a filter that plays as
         // silence) is a warning, with the warning symbol, not green.
         HostReport noticed;
         noticed.status.status = HostStatus::active;

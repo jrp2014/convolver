@@ -220,8 +220,9 @@ new latency plus the filter's own delay, which is short for most room
 correction filters but can be most of a second for a long linear-phase
 one, and a filter's tail that was still sounding is cut. The
 [Convolver log](plugin-status.md#the-convolver-log) records each change. Hosts
-differ in when they line the audio up again after a latency change: some do
-it at once, others at the next playback.
+differ in when they line the audio up again after a latency change: REAPER
+does it at once, GarageBand at the next playback
+([GarageBand](plugin-hosts.md#garageband)).
 
 The tail is the time the filter keeps sounding after the input stops: its
 longest response plus any delays. VST3 and the Audio Unit report it (the Audio

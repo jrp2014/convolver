@@ -252,8 +252,16 @@ stereo, staggered), is 0.23 ms at 64 frames, 0.25 ms at 128 and 0.66 ms at
 512 on the Linux machine: 6 to 17% of the period, and the same on every
 run. A slow call that does not recur in the same place on a retry is the
 runner's: a virtual machine counts time its host takes the processor away
-as the thread's CPU time. Deadlines on real hardware still need a Mac
-that is not a virtual machine.
+as the thread's CPU time.
+
+On jrp's Mac, which is not a virtual machine (Apple M5 Max, macOS 27.2.1,
+a Release build of `57e00499` with Accelerate, on mains power, 13 December
+2026, [record](../archive/reviews/2026-12-13-mac-todo-session.md#part-5-load-timing-and-the-restore-benchmark)), `--small-blocks --warm` qualified and passed all 10
+cases in both the VST3 and the Audio Unit, each on its first run. None of
+the 142 plug-in phase rows had a late callback. At 64 and 128 frames, with
+the 30 s filter's history full, the longest call into the plug-in took
+0.05 ms in the VST3 and 0.17 ms in the Audio Unit, and the latest wake
+0.09 ms; the reset callback took 0.05 ms.
 
 ## The audio thread's scheduling
 
@@ -428,7 +436,18 @@ preparing the engine (the forward transforms of every partition);
 reading only the header as PLUG-58 does). For the 30 s filter: 47 to 55,
 17 to 23, 13 to 14 and under 0.1 ms. This machine's memory is slow
 (a warm 46 MB copy took 23 ms), so the passes that copy the state count for
-more here than on jrp's Mac; how the Mac's 403 ms divides was not measured.
+more here than on jrp's Mac.
+
+On jrp's Mac (Apple M5 Max, a Release build of 1.3.9 at `57e00499` with
+Accelerate, 13 December 2026, medians of 7 trials,
+[record](../archive/reviews/2026-12-13-mac-todo-session.md#part-5-load-timing-and-the-restore-benchmark)), the whole restore took 0.9 ms for the 1 s filter, 14.0 ms
+for the 30 s and 52.7 ms for the 120 s (a 46 MB state): `setState` 16.6 ms,
+`setActive` 32.2 ms, almost all of it preparing the engine (31.6 ms), the
+first block 0.2 ms and `getState` 3.7 ms. Inside them, finding the
+filter's key took 13.3 ms, the gain figures 6.8 ms and reading the state
+4.0 ms. That is about an eighth of the 403 ms that the 120 s filter added
+to Audacity's start with 0.19.21; the start in Audacity has not been
+timed again with this build.
 
 Two small changes were tried and not kept then: decoding the samples in
 one copy made no measurable difference, and summing a single path's gain

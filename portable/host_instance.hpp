@@ -70,7 +70,7 @@ class HostLines {
     // lines written. Never throws: a lock that fails leaves the lines queued
     // for the next call.
     void write(const char* tag) noexcept;
-    // For LV2, whose host has its own log: the queued lines, oldest first.
+    // Drain the queue in order, releasing its lock before writing.
     std::vector<Line> take() noexcept;
 
     // Tests: called with 0 before the writing lock is taken and with 1 once
@@ -96,7 +96,7 @@ class HostLines {
 // knows of the host's configuration and its log lines, with the steps every
 // format takes with them. The adapter owns the threads and the SDK: it holds
 // the control lock (Locked) around every step below except the log calls
-// (log(), log_each(), log_queued(), write_log() and take_log()), publishes
+// (lines and write_log()), publishes
 // the latency and tail after each step that may change them, and tells its
 // host and window. Nothing here allocates on, locks for or waits on the
 // audio thread, which reads playing and settling's played() only.
@@ -152,28 +152,18 @@ class HostInstance {
         return tag_;
     }
 
-    // ROBUST-19, from any thread: queues a line (HostLines::add()); a
-    // problem unless `problem` is false.
-    template <class Text> void log(Text&& line, bool problem = true) noexcept {
-        lines_.add(std::forward<Text>(line), problem);
-    }
-    template <class Text> void log_each(Text&& line, bool problem = true) noexcept {
-        lines_.add_each(std::forward<Text>(line), problem);
-    }
-    bool log_queued() noexcept {
-        return !lines_.empty();
-    }
+    // Keep control_ before the log locks (see HostLines).
+  private:
+    std::mutex control_;
+
+  public:
+    HostLines lines;
     // Outside the control lock: writes the queued lines (HostLines::write()).
     void write_log() noexcept {
-        lines_.write(tag_.c_str());
+        lines.write(tag_.c_str());
     }
-    // LV2: the queued lines, for the host's log.
-    std::vector<HostLines::Line> take_log() noexcept {
-        return lines_.take();
-    }
-
     // DIAG-1: explains the faults the newest processor counted that no earlier
-    // call explained, logging them each time (log_each()). Returns what was
+    // call explained, logging them each time. Returns what was
     // new; nothing without a processor.
     HostFaultReport observe_faults() noexcept;
     // Whether the faults are due a look: always unless `only_if_due`, then at
@@ -244,15 +234,13 @@ class HostInstance {
             return false;
         auto change = convolver::change_latency(filter, *started, max_frames, chosen, bypassed,
                                                 host()->latency_frames(), prepare, offer);
-        log(std::move(change.line), change.problem);
+        lines.add(std::move(change.line), change.problem);
         return change.changed;
     }
     // PLUG-64: a new Gain mode, logged (change_gain_mode()).
     void change_gain_mode(const HostSettings& chosen) noexcept;
 
   private:
-    std::mutex control_;
-    HostLines lines_;
     const std::string tag_;
     std::chrono::steady_clock::time_point faults_at_{}; // Under control_.
 };

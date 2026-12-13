@@ -449,7 +449,7 @@ LatencyChange change_latency(HostFilter& filter, const HostLayout& host, std::si
 std::string gain_note(const HostSettings& s, const FilterGains& gains, bool has_filter) {
     if (s.gain_mode == GainMode::set)
         return {};
-    // DIAG-38: "gain", not "figure", which a listener does not know; whole
+    // DIAG-39: "gain", not "figure", which a listener does not know; whole
     // in itself, as the message (gain_silence()) is not shown in every state.
     if (!has_filter)
         return "Each filter gets its own gain when it loads.";

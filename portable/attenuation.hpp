@@ -37,4 +37,7 @@ AttenuationEstimate estimate_attenuation(const Configuration& c, double worst_ca
 // One uniform tap's contribution to s K'(s) - K(s), for t = s |h|
 // at least 0.01 and e = exp(-2t). The series handles smaller t.
 double saddle_exponent(double t, double e) noexcept;
+// Below t = 0.01, where saddle_exponent() cancels: the same contribution
+// is t2 * saddle_series(t2), for t2 = t * t, to the t^6 term.
+double saddle_series(double t2) noexcept;
 } // namespace convolver::detail

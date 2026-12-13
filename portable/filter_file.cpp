@@ -89,25 +89,19 @@ std::vector<std::string> entry_labels(const std::vector<std::filesystem::path>& 
         if (named.empty()) // No name to show; list_label() gives one.
             named.emplace_back();
     }
-    // The innermost `count` names, or all of them for a shorter path.
-    const auto suffix = [&](std::size_t i, std::size_t count) {
-        const auto& named = parts[i];
-        return std::vector<std::string>(
-            named.begin(),
-            named.begin() + static_cast<std::ptrdiff_t>(std::min(count, named.size())));
-    };
     std::vector<std::string> labels;
     labels.reserve(paths.size());
     for (std::size_t i = 0; i < parts.size(); ++i) {
         std::size_t count = 1;
-        const auto clashes = [&] {
-            for (std::size_t j = 0; j < parts.size(); ++j)
-                if (parts[j] != parts[i] && suffix(j, count) == suffix(i, count))
-                    return true;
-            return false;
-        };
-        while (count < parts[i].size() && clashes())
-            ++count;
+        // One component beyond the longest suffix shared with another
+        // file. Compare in place, without copying suffixes at each depth.
+        const auto& name = parts[i];
+        for (const auto& other : parts) {
+            const auto [a, b] = std::mismatch(name.begin(), name.end(), other.begin(), other.end());
+            if (a != name.end() || b != other.end())
+                count = std::max(count, static_cast<std::size_t>(a - name.begin()) + 1);
+        }
+        count = std::min(count, name.size());
         std::string label;
         for (std::size_t k = count; k-- > 0;)
             label += parts[i][k] + (k ? "/" : "");
@@ -115,6 +109,17 @@ std::vector<std::string> entry_labels(const std::vector<std::filesystem::path>& 
         labels.push_back(label.size() <= max_list_label_bytes ? std::move(label) : parts[i][0]);
     }
     return labels;
+}
+// Publish the whole list only after every path has converted.
+void report_sources(std::vector<std::string>* files,
+                    const std::vector<std::filesystem::path>& sources) {
+    if (!files)
+        return;
+    std::vector<std::string> named;
+    named.reserve(sources.size());
+    for (const auto& source : sources)
+        named.push_back(detail::utf8_string(source));
+    *files = std::move(named);
 }
 // EDGE-1 (jrp, 6 December 2026): a configuration list is kept whole, each
 // entry a host could play read now, so that every host start chooses its
@@ -162,12 +167,7 @@ std::optional<HostState> read_list(const std::string& path, const std::optional<
             }
             state.list = std::make_shared<const HostList>(std::move(list));
         }
-        if (files) {
-            std::vector<std::string> named;
-            for (const auto& source : sources)
-                named.push_back(detail::utf8_string(source));
-            *files = std::move(named);
-        }
+        report_sources(files, sources);
         return state;
     } catch (const detail::NoMatch& e) {
         failure.kind = HostFailureKind::channels;
@@ -217,12 +217,7 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
             auto state = fitted ? std::move(*fitted)
                                 : filter_file_state(detail::utf8_path(path), {}, reader, nullptr,
                                                     true, false, &sources);
-            if (files) {
-                std::vector<std::string> named;
-                for (const auto& source : sources)
-                    named.push_back(detail::utf8_string(source));
-                *files = std::move(named);
-            }
+            report_sources(files, sources);
             return state;
         } catch (const std::exception& e) {
             failure.message = refusal(path, e);
@@ -254,13 +249,7 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
             failure.message = fractional_rate_refusal(path, host, c.sample_rate);
             return std::nullopt;
         }
-        if (files) {
-            // As UTF-8, which every window's file APIs take.
-            std::vector<std::string> named;
-            for (const auto& source : sources)
-                named.push_back(detail::utf8_string(source));
-            *files = std::move(named);
-        }
+        report_sources(files, sources);
         return state;
     } catch (const detail::NoMatch& e) {
         // Readable, but made for another rate or other channels.

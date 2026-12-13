@@ -544,7 +544,7 @@ cases.
   opens never refused. Audio Unit: an unrendered 44.1 kHz probe binds
   nothing; formats that rendered stay known while they match, and every
   request is then refused if it does not suit them.
-- `native.host_instance`: the instance core every plug-in format uses
+- `native.host_instance`: the instance core shared by VST3 and the Audio Unit
   (`HostInstance`, PLUG-90) and its log lines (`HostLines`, ROBUST-19).
   Which lines are queued (a repeat left out, a problem also under another
   request number, news each time and line by line, anything after an
@@ -567,11 +567,12 @@ cases.
   first load at Mix 50%; a refused replacement; playing; not checked yet; a
   fault; a fault and a refused replacement with bypass on, PLUG-39 step 4,
   for equal and unequal channel counts and before the host starts; a fault
-  once the host has stopped, with bypass off), and DIAG-38's
+  once the host has stopped, with bypass off), and DIAG-39's
   `window_warnings` (a silent filter in the warning colour, a filter that
   plays still green, and a Gain mode with no gain explained in the box),
-  checking the status, the explanation's wording and what it must
-  not say, the plain text, and that each case's report reads back equal
+  checking the status, the facts in each message field, their order in the
+  explanation, misleading advice that must stay out, the plain text, and
+  that each case's report reads back equal
   through the transport codec (PLUG-39 step 5); the Audio facts in order with
   their values, notes and help (a refused rate and a mono track's channels
   marked as problems, the Routing of a filter that is not playing, what is
@@ -644,7 +645,7 @@ cases.
   for a deleted file. PLUG-52: the Gain slider's taper (its points, both
   ways, the ends and NaN), the collapsible message height (`message_height()`,
   PLUG-76), the reload note (`watch_note()`), each status word's help, the
-  sliders' help, the warning tone for Mismatch and for Waiting for host or Active with a problem (Active then with the warning symbol, DIAG-38) and "No added delay"
+  sliders' help, the warning tone for Mismatch and for Waiting for host or Active with a problem (Active then with the warning symbol, DIAG-39) and "No added delay"
   at 0 frames. PLUG-73: Choose Filter's and Show Log's tooltips for each
   system, Reload's title, the Gain mode rule and a file check that reloads only
   while the report, read again, still names the file. PLUG-51: a crossover's report gives the window a line for every

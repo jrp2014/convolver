@@ -21,6 +21,9 @@ namespace convolver {
 double detail::saddle_exponent(double t, double e) noexcept {
     return 2 * t * e / (1 - e) - 1 - std::log1p(-e) + std::log(2 * t);
 }
+double detail::saddle_series(double t2) noexcept {
+    return 1 / 6.0 - t2 * (1 / 60.0 - t2 / 567.0);
+}
 namespace {
 // A tap as processing reads it at least: below the smallest normal float,
 // zero (PERF-15). (A slightly larger tap in an FFT stage can also be lost to
@@ -386,7 +389,7 @@ Cumulants cumulants(const std::vector<Bin>& bins, double s) {
         if (t < 1e-2) {
             // Series, where the closed forms below cancel.
             const double t2 = t * t;
-            c.exponent += count * t2 * (1 / 6.0 - t2 * (1 / 60.0 - t2 / 567.0));
+            c.exponent += count * t2 * detail::saddle_series(t2);
             c.k1 += count * h * t * (1 / 3.0 - t2 * (1 / 45.0 - t2 * 2 / 945.0));
             c.k2 += count * h * h * (1 / 3.0 - t2 * (1 / 15.0 - t2 * 2 / 189.0));
         } else {

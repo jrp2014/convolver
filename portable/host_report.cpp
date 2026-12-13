@@ -48,10 +48,7 @@ bool latency_waits(const HostReportFacts& facts) {
 // thing to know: a load failure, then a fault, then the filter's notice (a
 // filter that plays as silence, or speaker labels; filter_notice()), then
 // what plays (docs/use/plugin-window.md).
-struct Message {
-    std::string problem, plays, cause, fix, note, action;
-};
-void add_note(Message& m, const std::string& sentence) {
+void add_note(HostReport& m, const std::string& sentence) {
     if (!sentence.empty())
         m.note += (m.note.empty() ? "" : " ") + sentence;
 }
@@ -146,7 +143,7 @@ SameNames same_names(const HostRequest& refused, const HostRequest& kept) {
     return {told(refused.path), told(kept.path)};
 }
 // Show the shortest way to a working choice at the host's current settings.
-// DIAG-38: and whether it answers the refusal as it was explained: not when
+// DIAG-39: and whether it answers the refusal as it was explained: not when
 // the host's settings have changed since, so that another problem (or none)
 // is answered, as the refusal's cause then describes settings gone.
 struct Remedy {
@@ -168,7 +165,7 @@ Remedy first_remedy(const HostFailure& refusal, const std::optional<HostLayout>&
             if (host->inputs == 2 && host->outputs == 2)
                 return {"Choose a mono, stereo or true-stereo filter for this stereo track.",
                         !rate};
-            // DIAG-38: a mono track (GarageBand gives an effect one channel
+            // DIAG-39: a mono track (GarageBand gives an effect one channel
             // there) takes a mono filter; a stereo one plays on a stereo
             // track, which GarageBand offers instead of routing settings.
             if (host->inputs == 1 && host->outputs == 1)
@@ -230,7 +227,7 @@ std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
     return name + (host && facts.running ? " keeps playing." : " is still selected.");
 }
 
-Message message(const HostFilter& filter, const HostReportFacts& facts) {
+void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts& facts) {
     const auto& host = facts.host;
     const auto* layout = host ? &*host : nullptr;
     const auto& failure = filter.shown_failure();
@@ -256,7 +253,6 @@ Message message(const HostFilter& filter, const HostReportFacts& facts) {
         // unchanged."); the log puts "No filter." before the same words.
         return no_filter_words(filter, *host, facts.settings, facts.bypassed);
     };
-    Message m;
     const auto take = [&](const detail::Advice& a) {
         m.problem = detail::as_sentence(a.problem);
         m.cause = a.cause;
@@ -343,10 +339,11 @@ Message message(const HostFilter& filter, const HostReportFacts& facts) {
         else if (!host)
             m.plays = "Waiting for audio settings from the host. The filter then plays if it fits "
                       "the host's sample rate and channels.";
-        // DIAG-38: a Gain mode with no gain for the filter silences it,
-        // which matters more than a notice (the Gain row's note points here).
+        // DIAG-39: a Gain mode with no gain for the filter silences it,
+        // which matters more than a notice; not for a list's provisional
+        // entry, which the Gain row does not judge either (`unchosen`).
         if (const auto silent = gain_silence(facts.settings, filter.gains());
-            filter.filter() && !silent.problem.empty())
+            filter.filter() && (host || !filter.list()) && !silent.problem.empty())
             take(silent);
         else if (host && !filter.notice().empty())
             take(filter.notice());
@@ -369,11 +366,10 @@ Message message(const HostFilter& filter, const HostReportFacts& facts) {
                    "The host has not sent its audio settings yet.";
     // PLUG-44: a Latency not in use yet is said by the window's Latency row
     // and the Status line, not again in the message.
-    return m;
 }
 
 // The message as text: the problem and what plays, then the labelled parts.
-std::string explanation(const Message& m) {
+std::string explanation(const HostReport& m) {
     auto text =
         m.problem.empty() || m.plays.empty() ? m.problem + m.plays : m.problem + " " + m.plays;
     const std::string* parts[] = {&m.cause, &m.fix, &m.note};
@@ -412,24 +408,34 @@ std::string route_word(const Route& route, const char* side) {
     return text;
 }
 
-// "In 1 + In 2 ×0.5": a side's routes.
-std::string route_side(const std::vector<Route>& routes, const char* side) {
-    std::string text;
-    for (const auto& route : routes)
-        text += (text.empty() ? "" : " + ") + route_word(route, side);
-    return text;
-}
+// DIAG-36: limit each route expression separately. A single path can
+// repeat a mix of 4096 inputs on 4096 output routes.
+constexpr std::size_t max_route_terms = 256;
 
-// Which input feeds which output: "In 1 -> Out 1, In 2 -> Out 2", the first
-// few paths, then how many more (the reference lines give every output, PLUG-51).
-std::string routing_words(const Configuration& c) {
+// Which input feeds which output, in playback order. For a mono filter
+// repeated on each channel, only the displayed channel number changes.
+std::string routing_words(const Configuration& c, std::size_t channels) {
     constexpr std::size_t shown = 4;
+    const auto total = c.paths.size() * std::max<std::size_t>(1, channels);
     std::string text;
-    for (std::size_t i = 0; i < c.paths.size() && i < shown; ++i)
-        text += (text.empty() ? "" : ", ") + route_side(c.paths[i].inputs, "In") + " → " +
-                route_side(c.paths[i].outputs, "Out");
-    if (c.paths.size() > shown)
-        text += ", and " + std::to_string(c.paths.size() - shown) + " more";
+    for (std::size_t i = 0; i < std::min(shown, total); ++i) {
+        const auto& path = c.paths[i % c.paths.size()];
+        const auto side = [&](const std::vector<Route>& routes, bool input) {
+            if (routes.size() > max_route_terms)
+                return std::to_string(routes.size()) + (input ? " input routes" : " output routes");
+            std::string words;
+            for (auto route : routes) {
+                if (channels)
+                    route.channel = i / c.paths.size();
+                words += (words.empty() ? "" : " + ") + route_word(route, input ? "In" : "Out");
+            }
+            return words;
+        };
+        text += (text.empty() ? "" : ", ") + side(path.inputs, true) + " → " +
+                side(path.outputs, false);
+    }
+    if (total > shown)
+        text += ", and " + std::to_string(total - shown) + " more";
     return text;
 }
 
@@ -458,11 +464,12 @@ void add_output_routes(std::vector<std::pair<std::string, std::string>>& lines,
                (time.empty() ? "" : " (" + time + ")");
     };
     const std::size_t outputs = channels ? channels : c.output_channels;
-    // What reaches each output, and through how many paths. PLUG-66: the
+    // What reaches each output, and through how many routes. PLUG-66: the
     // punctuation follows from the routes, not from searching the words.
     struct Feed {
         std::string text;
-        std::size_t paths = 0;
+        std::size_t routes = 0;
+        std::uint64_t terms = 0; // Inputs times outputs can exceed 32 bits across paths.
     };
     std::vector<Feed> feeds(outputs);
     for (std::size_t copy = 0; copy < std::max<std::size_t>(channels, 1); ++copy)
@@ -470,37 +477,46 @@ void add_output_routes(std::vector<std::pair<std::string, std::string>>& lines,
             if (path.inputs.empty())
                 continue; // Nothing reaches the outputs; every loader refuses it.
             std::string from;
-            for (const auto& route : path.inputs) {
-                Route shown = route;
-                if (channels)
-                    shown.channel = copy;
-                from += (from.empty() ? "" : " + ") + route_word(shown, "In") +
-                        delay_words(c.input_delays, route.channel);
-            }
-            // One input with neither gain nor delay reads "In N" and needs
-            // no brackets before an output gain.
             const bool bare = path.inputs.size() == 1 && path.inputs[0].gain == 1 &&
                               delay_words(c.input_delays, path.inputs[0].channel).empty();
             for (const auto& route : path.outputs) {
                 const auto out = channels ? copy : route.channel;
                 if (out >= outputs)
                     continue;
+                auto& feed = feeds[out];
+                ++feed.routes;
+                feed.terms += path.inputs.size();
+                if (feed.terms > max_route_terms)
+                    continue;
+                // Build the input mix only if an output will show it.
+                if (from.empty()) {
+                    for (const auto& input : path.inputs) {
+                        auto shown = input;
+                        if (channels)
+                            shown.channel = copy;
+                        from += (from.empty() ? "" : " + ") + route_word(shown, "In") +
+                                delay_words(c.input_delays, input.channel);
+                    }
+                }
                 auto part = from;
                 // The gain written as the inputs' are, in any host locale (PLUG-55).
                 if (route.gain != 1)
                     part = (bare ? from : "(" + from + ")") + " ×" +
                            detail::general_text(static_cast<double>(route.gain), 3);
-                auto& feed = feeds[out];
                 feed.text += (feed.text.empty() ? "" : "; ") + part;
-                ++feed.paths;
             }
         }
     for (std::size_t out = 0; out < outputs; ++out) {
         const auto own = std::to_string(out + 1);
-        auto text = feeds[out].text;
+        auto& feed = feeds[out];
+        auto text = std::move(feed.text);
+        const bool summarised = feed.terms > max_route_terms;
+        if (summarised)
+            text = std::to_string(feed.routes) +
+                   (feed.routes == 1 ? " output route" : " output routes") + " (details omitted)";
         const auto later = delay_words(c.output_delays, channels ? 0 : out);
         if (!text.empty() && !later.empty())
-            text = (feeds[out].paths > 1 ? "(" + text + ")" : text) + ", output" + later;
+            text = (feed.routes > 1 && !summarised ? "(" + text + ")" : text) + ", output" + later;
         if (idle)
             text = (text.empty() ? std::string("nothing") : text) + " (not playing)";
         else if (text.empty())
@@ -613,33 +629,7 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         // EDGE-3: a one-channel filter shows the routes it plays on the
         // host's channels; true stereo is named.
         const bool each = host && !idle && plays_on_each_channel(*c, *host);
-        std::string routes;
-        if (each) {
-            // With the filter's own route gains (review of 4a7b9af), from
-            // the routes alone: the window reads this twice a second, so the
-            // coefficients are not copied for each channel.
-            constexpr std::size_t shown = 4;
-            Configuration first;
-            for (std::size_t channel = 0; channel < host->inputs; ++channel)
-                for (const auto& path : c->paths) {
-                    if (first.paths.size() == shown)
-                        break;
-                    FilterPath only;
-                    only.inputs = path.inputs;
-                    only.outputs = path.outputs;
-                    for (auto& route : only.inputs)
-                        route.channel = channel;
-                    for (auto& route : only.outputs)
-                        route.channel = channel;
-                    first.paths.push_back(std::move(only));
-                }
-            routes = routing_words(first);
-            const auto total = host->inputs * c->paths.size();
-            if (total > shown)
-                routes += ", and " + std::to_string(total - shown) + " more";
-        } else {
-            routes = routing_words(*c);
-        }
+        auto routes = routing_words(*c, each ? host->inputs : 0);
         // DIAG-28: bypass is named here too, as the routes do not play then.
         const std::string kind = idle                      ? "not playing"
                                  : each                    ? "mono filter on each channel"
@@ -656,8 +646,8 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
              "Which input feeds which output through the filter; ×0.5 is a linear "
              "gain on that route (half the level). A filter with one input and one "
              "output plays on each channel, and a four-channel IR file on two "
-             "channels plays as true stereo. Technical details list every output's "
-             "routes."});
+             "channels plays as true stereo. Technical details cover every output and "
+             "summarise very long mixes."});
     }
 
     // PLUG-22: the latency is not a fact here; the Latency setting shows the
@@ -846,14 +836,8 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     // DIAG-28: Apple's hosting service is left to the Software detail.
     r.title = "Convolver " + version + ", " + facts.format +
               (program.empty() || service ? std::string() : " in " + program);
-    const auto m = message(filter, facts);
-    r.problem = m.problem;
-    r.plays = m.plays;
-    r.cause = m.cause;
-    r.fix = m.fix;
-    r.note = m.note;
-    r.action = m.action;
-    r.explanation = explanation(m);
+    fill_message(r, filter, facts);
+    r.explanation = explanation(r);
 
     const auto& c = filter.filter();
     const auto& accepted = filter.accepted();
@@ -933,7 +917,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         r.playback_status = detail::playback_status(filter, facts.host.has_value(), facts.bypassed);
         auto remedy = first_remedy(*refusal, facts.host, r.fix);
         r.refusal_advice = std::move(remedy.fix);
-        // DIAG-38: the window shows the refusal's cause beside that remedy
+        // DIAG-39: the window shows the refusal's cause beside that remedy
         // only while it still describes the host; the explanation (Failed
         // load details) keeps it whole.
         if (!remedy.answers_refusal)

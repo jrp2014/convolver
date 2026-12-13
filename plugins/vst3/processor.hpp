@@ -203,22 +203,12 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     void send_key(std::uint64_t connection) noexcept;
     void ask_for_request() noexcept;
     void detach_bridge() noexcept;
-    // ROBUST-19: queues a line for the Convolver log (HostInstance::log()),
-    // a string or a callable that builds one; write_log() writes the queue
-    // after the control lock is released, so file access never holds up the
-    // host's other control calls.
-    template <class Text> void log(Text&& line, bool problem = true) noexcept {
-        core_.log(std::forward<Text>(line), problem);
-    }
-    void write_log() noexcept {
-        core_.write_log();
-    }
     // DIAG-1, under the control lock: takes the processor's fault counts into
     // the filter and queues their explanation for the log, with what the last
     // refused call held (ROBUST-16) and any skipped blocks
     // (observe_skipped()). True if there were new faults, so the status has
     // changed; a caller that writes the log only then also checks
-    // HostInstance::log_queued().
+    // whether core_.lines is empty.
     bool observe_faults() noexcept;
     // ROBUST-16, under the control lock: queues a line for each kind of skipped
     // block that skipped_.take() says is due (`now`, at activation and

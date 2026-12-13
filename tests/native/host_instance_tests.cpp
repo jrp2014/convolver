@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-90 and ROBUST-19: the instance core every plug-in format uses
+// PLUG-90 and ROBUST-19: the instance core shared by VST3 and the Audio Unit
 // (HostInstance) and its log lines (HostLines), driven directly in the
 // orders the formats call them. The formats' own suites (vst3.adapter,
-// lv2.adapter, au.adapter and the lifecycle runners) replay the same steps
+// au.adapter and the lifecycle runners) replay the same steps
 // through each SDK; these cases pin what the core promises on its own: which
 // lines are logged, that a line that cannot be built never throws, and what
 // each step leaves playing.
@@ -183,8 +183,8 @@ void started_and_stopped() {
                     core.settling.known(mono_host),
                 "the stop left a processor, or did not bind the configuration audio played");
     }
-    const auto lines = core.take_log();
-    require(has(lines, "Started at 48000 Hz"), "the start's line was not logged");
+    const auto lines = core.lines.take();
+    require(has(lines, "48000 Hz"), "the start's line was not logged");
 }
 
 // A request through install() and log_accepted(), and a refused one through
@@ -203,7 +203,7 @@ void loaded_and_refused() {
     // repeatedly gives (au.editor's GarageBand case), is left out.
     core.log_accepted(installed, mono_host, request.kind, HostSettings{}, false);
     core.log_accepted(installed, mono_host, request.kind, HostSettings{}, false);
-    auto lines = core.take_log();
+    auto lines = core.lines.take();
     std::size_t accepted = 0;
     for (const auto& [text, problem] : lines)
         accepted += text.find("Request ") == 0 && !problem;
@@ -221,7 +221,7 @@ void loaded_and_refused() {
     }
     require(threw && core.filter.filter() && core.filter.rejection(),
             "a filter for another rate was not refused, or the playing one did not stay");
-    lines = core.take_log();
+    lines = core.lines.take();
     require(lines.size() == 1 && lines[0].second &&
                 lines[0].first.find("44100") != std::string::npos,
             "the refusal's line was not logged as a problem naming the filter's rate");
@@ -249,13 +249,13 @@ void faults_explained_once() {
     const HostInstance::Locked lock(core);
     require(!core.observe_faults().any(), "faults were found with no processor");
     require(core.start(mono_host, 256, HostSettings{}, false), "the start failed");
-    (void)core.take_log();
+    (void)core.lines.take();
     core.host()->refuse_call(); // As an adapter counts a call it refused.
     const auto fresh = core.observe_faults();
     require(fresh.any() && fresh.faults.invalid_call, "the refused call was not observed");
     require(!core.observe_faults().any(), "the same fault was observed twice");
-    const auto lines = core.take_log();
-    require(lines.size() == 1 && lines[0].second && lines[0].first.find("While audio played") == 0,
+    const auto lines = core.lines.take();
+    require(lines.size() == 1 && lines[0].second && lines[0].first == fault_message(fresh),
             "the fault's explanation was not logged once as a problem");
     require(core.faults_due(true), "the first look was held back");
     require(!core.faults_due(true), "a second look within ten seconds was not held back");

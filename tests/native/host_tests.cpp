@@ -77,14 +77,6 @@ const std::string& text_of(const std::string& text) {
 std::string text_of(const Advice& advice) {
     return detail::advice_text(advice);
 }
-// What a host saves for an instance (PLUG-39 step 4a: a copy of the shared
-// filter, as an adapter's state encoding makes).
-HostState saved_of(const HostFilter& f) {
-    HostState s;
-    if (f.filter())
-        s.configuration = *f.filter();
-    return s;
-}
 Configuration mono(float gain = 1) {
     return {48000, 1, 1, 0, {}, {}, {{{gain, .25f}, {{0, 1}}, {{0, 1}}}}};
 }
@@ -548,21 +540,20 @@ void filter_contract() {
     require(first.failed() && !first.filter(), "failed initial load not recorded");
     // DIAG-2: the problem, cause and fix; what plays instead follows from
     // `silent` (failure_consequence()).
-    require(first.error().find("the filter is for 44100 Hz") == 0 &&
-                first.error().find("\nFix: Load a filter made for 48000 Hz") != std::string::npos &&
+    require(first.failure() && first.failure()->kind == HostFailureKind::sample_rate &&
                 first.failure()->silent,
-            "failed initial load not explained");
-    // PLUG-25: a rate refusal's fix says the playing rate can differ from
-    // the export's (decisions log, 8 November 2026); a channel refusal's does not.
-    const std::string playback_rate =
-        "or set the host's project or audio device to 44100 Hz. The host may play at a "
-        "different rate from the one it exports at.";
-    require(first.error().find(playback_rate) != std::string::npos,
-            "rate refusal without the playback-rate line: " + first.error());
+            "wrong initial refusal");
+    const auto& advice = first.failure()->message;
+    require(advice.problem.find("44100 Hz") != std::string::npos &&
+                advice.fix.find("48000 Hz") != std::string::npos &&
+                advice.fix.find("44100 Hz") != std::string::npos &&
+                advice.fix.find(detail::host_playback_rate_fix) != std::string::npos,
+            "rate refusal missing the two remedies or playback warning: " + first.error());
     require(test::started(first, stereo).filter->paths[0].impulse == std::vector<float>{0},
             "failed initial load does not play silence");
     expect_rejection([&] { first.load(HostState{wide}, std::nullopt); }, "channel bound unchecked");
-    require(first.error().find("exports at") == std::string::npos,
+    require(first.failure() && first.failure()->message.fix.find(detail::host_playback_rate_fix) ==
+                                   std::string::npos,
             "channel refusal names the playback rate: " + first.error());
     first.load(HostState{}, stereo); // Back to an empty instance.
     require(!first.failed() && first.error().empty() &&
@@ -707,7 +698,7 @@ void failure_reasons() {
                 f.failure()->request.source == HostFilterSource::file &&
                 f.failure()->request.path == "/music/room.cfg",
             "adapter-numbered file request not recorded");
-    f.reject({"damaged"});
+    f.reject(HostFailureKind::state_unreadable, {"damaged"});
     require(f.failure()->kind == Kind::state_unreadable && f.failure()->request.number == 11,
             "numbering does not continue after an adapter's number");
 
@@ -734,7 +725,8 @@ void failure_reasons() {
     require(test::started(early, {44100, 2, 2}).filter->sample_rate == 44100 && early.failure() &&
                 early.failure()->request.number == 4 && !early.failure()->silent,
             "rejected request's failure lost behind an activation failure");
-    early.fail_activation("out of memory");
+    const std::runtime_error startup_error("out of memory");
+    early.fail_activation(&startup_error);
     require(early.failure()->kind == Kind::activation && early.failure()->request.number == 1 &&
                 early.failure()->silent && contains(early.error(), "out of memory"),
             "activation failure not recorded");
@@ -762,7 +754,7 @@ void failure_reasons() {
     early.reject(Kind::filter_file, {"missing"}, {HostFilterSource::file, "/y.cfg", 12});
     require(early.failure()->request.number == 12 && early.failure()->request.path == "/y.cfg",
             "a supplied request number was not kept");
-    early.reject({"damaged"});
+    early.reject(HostFailureKind::state_unreadable, {"damaged"});
     require(early.failure()->request.number == 13, "numbering does not continue after 12");
     // A request abandoned by its install callback changes neither the filter
     // nor the failure (its number is used up all the same).
@@ -782,7 +774,7 @@ void failure_reasons() {
     require(!early.failure(), "empty state did not clear the failure");
     HostFilter empty(8);
     test::started(empty, stereo);
-    empty.fail_activation("out of memory");
+    empty.fail_activation(nullptr);
     require(empty.failure()->request.number == 0 && empty.failure()->inputs == 0,
             "an instance that never loaded a filter has a request");
 
@@ -1588,7 +1580,7 @@ void unrecorded_failures() {
     // the status is never Active with nothing playing, the record names the
     // accepted request, and the next activation clears it.
     for (const bool advised : {false, true}) {
-        const std::string label = advised ? " from an exception" : " from a reason";
+        const std::string label = advised ? " from an exception" : " without an exception";
         HostFilter f(8);
         f.load(HostState{stereo}, host, install);
         test::started(f, host);
@@ -1596,10 +1588,7 @@ void unrecorded_failures() {
                 ("activation before the failure" + label).c_str());
         const std::bad_alloc error;
         allocations_left = 0;
-        if (advised)
-            f.fail_activation(&error);
-        else
-            f.fail_activation(std::string());
+        f.fail_activation(advised ? &error : nullptr);
         allocations_left = -1;
         const auto& r = f.failure();
         require(r && r->kind == HostFailureKind::activation && r->silent && r->request.number > 0 &&
@@ -1706,12 +1695,12 @@ void saved_state_limit() {
     // Over a working filter: refused, the filter and its saved bytes kept.
     HostFilter kept(8);
     kept.load(HostState{mono(.5f)}, host, install);
-    const auto before = encode_host_state(saved_of(kept));
+    const auto before = encode_host_state(kept.snapshot().view());
     refused_over(kept);
     require(kept.failure() && kept.failure()->kind == Kind::too_large && !kept.failure()->silent &&
                 kept.failure()->inputs == 1 && kept.failure()->outputs == 1,
             "the refusal's failure record is wrong");
-    require(!kept.failed() && encode_host_state(saved_of(kept)) == before,
+    require(!kept.failed() && encode_host_state(kept.snapshot().view()) == before,
             "a refused oversized filter changed the saved state");
     // Without the host's configuration, the check still runs at once.
     try {
@@ -1719,37 +1708,37 @@ void saved_state_limit() {
         throw std::runtime_error("an oversized filter was accepted before activation");
     } catch (const std::invalid_argument&) {
     }
-    require(encode_host_state(saved_of(kept)) == before,
+    require(encode_host_state(kept.snapshot().view()) == before,
             "an oversized filter changed the saved state before activation");
     // An empty instance: a failed first load, which saves.
     HostFilter empty(8);
     refused_over(empty);
     require(empty.failed() && !empty.filter() && empty.failure()->silent,
             "an oversized first filter is not a failed first load");
-    HostState saved_failure;
-    saved_failure.failed = true;
-    require(encode_host_state(saved_failure).size() == 12, "the failed first load does not save");
+    const auto saved_failure = encode_host_state(empty.snapshot().view());
+    require(saved_failure.size() == 12 && decode_host_state(saved_failure).failed,
+            "the failed first load does not save");
     // Exactly at the limit: accepted and installed at default settings; it
     // saves without them and, after a setting changes, with them, and both
     // read back.
     empty.load(HostState{filter(at_limit)}, host, install);
     require(installed == at_limit && !empty.failure(), "the filter at the limit was refused");
-    require(encode_host_state(saved_of(empty)).size() ==
+    require(encode_host_state(empty.snapshot().view()).size() ==
                 max_host_state_bytes - host_settings_room_bytes,
             "the filter at the limit did not save at default settings");
-    HostState changed = saved_of(empty);
+    auto changed = empty.snapshot();
     changed.settings = quieter;
-    const auto bytes = encode_host_state(changed);
+    const auto bytes = encode_host_state(changed.view());
     require(bytes.size() == max_host_state_bytes - host_settings_room_bytes + 20,
             "the filter at the limit did not save after a setting changed");
-    const auto restored = decode_host_state(bytes);
+    auto restored = decode_host_state(bytes);
     require(restored.configuration->paths.at(0).impulse.size() == at_limit &&
                 restored.settings == quieter,
             "the filter at the limit does not read back with its settings");
     // PLUG-70 (jrp's decision before 1.0): the largest filter accepted, saved
     // with everything the room holds (the longest preset name, the settings
     // and a Gain mode), stays under the limit and reads back whole.
-    HostState full = saved_of(empty);
+    auto full = std::move(restored);
     full.preset_name = std::string(max_preset_name_bytes, 'n');
     // Any Gain mode but Set is saved; No clipping, unlike Estimate, needs no
     // costly noise estimate of this long filter when it reopens.
@@ -1791,7 +1780,7 @@ void saved_state_limit() {
             "a preview's largest state does not decode");
     HostFilter upgraded(8);
     upgraded.load(HostState{mono(.5f)}, host, install);
-    const auto playing = encode_host_state(saved_of(upgraded));
+    const auto playing = encode_host_state(upgraded.snapshot().view());
     try {
         upgraded.load(decode_host_state(preview_bytes), host, install);
         throw std::runtime_error("a preview's state over 1.0's limit was accepted");
@@ -1802,7 +1791,7 @@ void saved_state_limit() {
                 "the refusal of a preview's oversized state does not explain it: " + why);
     }
     require(upgraded.failure() && upgraded.failure()->kind == Kind::too_large &&
-                encode_host_state(saved_of(upgraded)) == playing,
+                encode_host_state(upgraded.snapshot().view()) == playing,
             "refusing a preview's oversized state did not keep the playing filter");
     // The message names earlier versions only for a state they could have
     // saved: one sample beyond, it is simply too large.
@@ -1946,8 +1935,8 @@ void kept_unless_one_plays() {
         require(f.filter() && f.filter()->output_channels == 6 && f.failure() &&
                     f.failure()->silent && f.failure()->kind == HostFailureKind::channels,
                 "the kept filter is not silent with its reason");
-        require(!f.failed() && saved_of(f).configuration &&
-                    saved_of(f).configuration->output_channels == 6,
+        const auto saved = f.snapshot();
+        require(!f.failed() && saved.configuration && saved.configuration->output_channels == 6,
                 "the kept filter not saved as the filter");
         require(!f.awaiting(), "a settled host's check counted as awaiting validation");
         const auto plays = test::started(f, six);
@@ -1992,7 +1981,8 @@ void kept_unless_one_plays() {
         static_cast<void>(test::started(f, six));
         require(f.filter() && f.filter()->output_channels == 2,
                 "a restart with the refused filter's outputs switched to it");
-        require(saved_of(f).configuration && saved_of(f).configuration->output_channels == 2,
+        const auto saved = f.snapshot();
+        require(saved.configuration && saved.configuration->output_channels == 2,
                 "the refused filter saved");
         require(!f.rejection()->list, "a single filter's refusal recorded as a list's");
         // PLUG-92: a list with no entry for the host is refused by the same
@@ -2879,7 +2869,7 @@ void status_lines() {
         // plays, bypassed or not.
         HostFilter unstarted(8);
         unstarted.load(HostState{a}, stereo);
-        unstarted.fail_activation("no memory");
+        unstarted.fail_activation(nullptr);
         check(host_status(unstarted, stereo, true, {}, true), Status::load_failed,
               "Silent: the plug-in could not start the filter.", "activation failure, bypassed");
         HostFilter empty(8);
@@ -2924,7 +2914,7 @@ void status_lines() {
     f.load(saved_failure, stereo);
     check(host_status(f, stereo), Status::load_failed,
           "Silent: a load had failed when this was saved.", "saved failure");
-    f.fail_activation("no memory");
+    f.fail_activation(nullptr);
     check(host_status(f, stereo), Status::load_failed,
           "Silent: the plug-in could not start the filter.", "activation failure");
     // A speaker notice is mentioned, briefly.
@@ -3164,7 +3154,7 @@ void status_lines() {
     require(!host_log_written(), "unwritable log not noticed");
     {
         HostFilter h(8);
-        h.reject({"why"});
+        h.reject(HostFailureKind::state_unreadable, {"why"});
         require(contains(host_status(h, std::nullopt, host_log_written()).text,
                          "The log could not be written."),
                 "unwritable log not in the status line");
@@ -3337,7 +3327,21 @@ void figures_cached() {
             }
             require(refused && f.failure() && f.failure()->kind == HostFailureKind::preparation,
                     "a filter with a nonfinite tap was not refused");
+            require(f.error().find("impulse contains nonfinite samples") != std::string::npos &&
+                        f.error().find("Memory may have run out") == std::string::npos,
+                    "a bad tap reported as a memory shortage: " + f.error());
         }
+        auto delayed = *f.filter();
+        delayed.input_delays[0] = max_engine_delay_frames + 1;
+        try {
+            f.load(HostState{delayed}, at);
+            require(false, "excessive delay accepted");
+        } catch (const std::invalid_argument& e) {
+            require(std::string(e.what()) == f.error(), "delay refusal differs from the record");
+        }
+        require(f.error().find("delay exceeds") != std::string::npos &&
+                    f.filter()->input_delays[0] == 0,
+                "lost the delay limit or the working filter: " + f.error());
     }
     detail::clear_figure_cache();
     const auto misses = [] { return figure_cache_counts().missed; };

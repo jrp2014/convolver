@@ -169,8 +169,13 @@ From the top, the window has:
     `~/Library/Application Support/Convolver/` and on Windows in
     `%LOCALAPPDATA%\Convolver\`, or beside the
     [Convolver log](plugin-status.md#the-convolver-log) when `CONVOLVER_LOG`
-    names one. Convolver 1.2 and earlier kept it with the log on macOS too;
-    the first window to read the list moves it. A sandboxed macOS host gives
+    names one. Convolver skips damaged names. If reading the current list
+    takes more than 1 MiB, Convolver logs the problem and leaves the file
+    unchanged. Move it aside to start a fresh list.
+    On macOS, Convolver 1.2 and earlier kept the list with the log.
+    The first window to read that old list moves it. If it cannot read
+    the old list, it starts empty and removes the old file when it
+    successfully saves the new one. A sandboxed macOS host gives
     Convolver its own home folder inside `~/Library/Containers/`, so that
     host keeps a list of its own. A sandboxed host may refuse to read a file from the list that
     it allowed through the file dialog; the explanation then gives the
@@ -230,9 +235,10 @@ From the top, the window has:
   “Choose a mono, stereo or true-stereo filter for this stereo track.”, and
   on a mono track “Choose a mono filter for this mono track, or put
   Convolver on a stereo track.” The cause says why, such as a folder that
-  macOS never lets GarageBand read; once the host's sample rate or channels
-  have changed since the refusal, the box leaves it out, as it described the
-  earlier settings, and the fix answers the new ones. When the refused file and the filter
+  macOS never lets GarageBand read. When the host's settings have changed
+  so that the fix answers a different problem (the settings now fit, or a
+  channel refusal now meets another rate), the box leaves the cause out,
+  and Technical details keep it. When the refused file and the filter
   that keeps playing have the same name, each is named with its folder
   (`Could not load “filter.cfg” from Downloads.`, `The filter “filter.cfg”
   from Convolver keeps playing.`), or, for the same file, the one that plays
@@ -368,6 +374,10 @@ From the top, the window has:
     playing (kept for another rate or channels, or one the host could not
     start) has each line marked `(not playing)`, and every output is then
     silent, in bypass too.
+    Very long mixes show a count with `details omitted` when listing them
+    would print more than 256 input terms on one output. Repeated inputs
+    count each time. The output delay still shows. In the Routing row,
+    either side of a path with more than 256 routes shows its route count.
   - **Host and software:** the largest block the host sends at a time
     (`Host block size: up to 512 frames (10.7 ms); the host's own, not
     delay Convolver adds`), the software (version, FFT library, CPU

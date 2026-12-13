@@ -390,7 +390,7 @@ void window() {
                 contains(view.explanationView.string, text(r.plays).c_str()) &&
                 contains(view.explanationView.string, ("\tCause:\t" + text(r.cause)).c_str()) &&
                 contains(view.explanationView.string, ("\tFix:\t" + text(r.fix)).c_str()) &&
-                // DIAG-38: the stereo track in the Fix, the routing settings in the note.
+                // DIAG-39: the stereo track in the Fix, the routing settings in the note.
                 contains(text(r.fix), "Put Convolver on a stereo track") &&
                 contains(view.noteField.stringValue, "track or routing settings") &&
                 !view.noteField.hidden,

@@ -55,13 +55,19 @@ std::string too_large() {
 constexpr std::uint32_t settings_flag = 8; // Version 5: the settings follow.
 constexpr std::uint32_t list_flag = 16;    // Version 6: a list follows.
 constexpr auto damaged_list = "its list of filters is damaged";
-// The words the settings take in this version (none before version 3).
-constexpr std::size_t settings_words_in(std::uint32_t format) noexcept {
-    return format >= 4 ? settings_words + 1 : format == 3 ? settings_words : 0;
+// Reject settings the host would be unable to restore, before writing
+// anything. A mode read from the wire is range-checked before narrowing.
+void check_settings(const HostSettings& settings) {
+    if (!std::isfinite(settings.gain_db) || settings.gain_db < min_gain_db ||
+        settings.gain_db > max_gain_db || !std::isfinite(settings.mix) || settings.mix < 0 ||
+        settings.mix > 1 || static_cast<std::size_t>(settings.gain_mode) >= gain_mode_count ||
+        std::find(host_latencies.begin(), host_latencies.end(), settings.latency) ==
+            host_latencies.end())
+        throw std::invalid_argument(damaged_settings);
 }
-// The words a preset name takes: its length, then its bytes in whole words.
+// A length word even for an unnamed list, then the bytes in whole words.
 constexpr std::size_t name_words(std::size_t bytes) noexcept {
-    return bytes ? 1 + (bytes + 3) / 4 : 0;
+    return 1 + (bytes + 3) / 4;
 }
 // A preset name and the settings fit in the room kept for them, so naming a
 // filter never makes it too large to save.
@@ -279,20 +285,12 @@ std::size_t filter_words(const Configuration& c) noexcept {
 }
 // The words of a list entry's position, kind and label (EDGE-1).
 std::size_t entry_words(const HostListEntry& e) noexcept {
-    return 2 + 1 + (e.label.size() + 3) / 4;
+    return 2 + name_words(e.label.size());
 }
-// The words before the filter or list: the name and the settings.
-std::size_t header_words(const HostStateView& state, std::uint32_t format) noexcept {
-    if (format >= 6) // The name's length is there even for no name.
-        return 1 + (state.preset_name.size() + 3) / 4 + (state.settings ? settings_words + 1 : 0);
-    if (format >= 5)
-        return name_words(state.preset_name.size()) + (state.settings ? settings_words + 1 : 0);
-    return settings_words_in(format);
-}
-// The words encode_host_state() writes, saturating.
-std::size_t encoded_words(const HostStateView& state) noexcept {
-    // Magic, version, flags.
-    auto words = add(3, header_words(state, state_version(state)));
+// Count the filter or list once. Space for the name and settings is
+// reserved at load time and measured exactly when saving.
+std::size_t payload_words(const HostStateView& state) noexcept {
+    std::size_t words = 3; // Magic, version, flags.
     if (state.list) {
         words = add(words, 1); // The entry count.
         for (const auto& e : *state.list)
@@ -324,7 +322,13 @@ std::size_t word_bytes(std::size_t words) noexcept {
 }
 } // namespace
 std::size_t encoded_host_state_size(const HostStateView& state) noexcept {
-    return word_bytes(encoded_words(state));
+    const auto format = state_version(state);
+    auto words = payload_words(state);
+    if (format >= 5)
+        words = add(words, name_words(state.preset_name.size()));
+    if (state.settings)
+        words = add(words, settings_words + (format >= 4 ? 1U : 0U));
+    return word_bytes(words);
 }
 HostStateView view_of(const HostState& state) noexcept {
     return {state.configuration ? &*state.configuration : nullptr,
@@ -354,12 +358,7 @@ Advice host_state_size_error(const HostState& whole) {
     // state holds them yet, so a filter accepted at default settings still
     // saves once a VST3 setting changes (jrp's review of 276c7dc), now and
     // after later settings are added.
-    static_assert(settings_words_in(version) * 4 <= host_settings_room_bytes);
-    // PLUG-53: the preset name's words come out of the same room. EDGE-1:
-    // a list keeps the room once, not for each entry; its entries' positions,
-    // kinds and labels count as samples do.
-    auto words = encoded_words(state);
-    words -= header_words(state, state_version(state));
+    auto words = payload_words(state);
     if (state.configuration || state.list)
         words = add(words, host_settings_room_bytes / 4);
     const auto size = word_bytes(words);
@@ -406,6 +405,8 @@ void encode_host_state(const HostStateView& state, const HostStateWrite& write) 
         check_host_list(*state.list, state.configuration != nullptr || state.failed);
     if (!state.preset_name.empty() && !storable_preset_name(state.preset_name))
         throw std::invalid_argument("the preset name cannot be saved");
+    if (state.settings)
+        check_settings(*state.settings);
     // Refused before anything is written.
     const auto size = encoded_host_state_size(state);
     if (size > max_host_state_bytes)
@@ -418,7 +419,7 @@ void encode_host_state(const HostStateView& state, const HostStateWrite& write) 
            (format >= 5 && state.settings ? settings_flag : 0) | (state.list ? list_flag : 0));
     if (format >= 5)
         w.text(state.preset_name);
-    if (format >= 3 && (format < 5 || state.settings)) {
+    if (state.settings) {
         w.number(state.settings->gain_db);
         w.number(state.settings->mix);
         w.word(state.settings->latency);
@@ -518,12 +519,7 @@ HostStateHeader read_header(Reader& r) {
                 throw std::invalid_argument(damaged_settings);
             settings.gain_mode = static_cast<GainMode>(mode);
         }
-        if (!std::isfinite(settings.gain_db) || settings.gain_db < min_gain_db ||
-            settings.gain_db > max_gain_db || !std::isfinite(settings.mix) || settings.mix < 0 ||
-            settings.mix > 1 ||
-            std::find(host_latencies.begin(), host_latencies.end(), settings.latency) ==
-                host_latencies.end())
-            throw std::invalid_argument(damaged_settings);
+        check_settings(settings);
         header.settings = settings;
     }
     return header;
@@ -662,20 +658,18 @@ bool same_configuration(const Configuration& a, const Configuration& b) noexcept
 }
 
 bool same_host_state(const HostStateView& a, const HostStateView& b) noexcept {
-    // What encode_host_state() writes: the version (from the name and the
-    // settings), the flags, the name, the settings it keeps (doubles by
-    // their bits, as it stores them) and the filter.
+    // The fields determine the version. Compare doubles by their stored
+    // bits so that positive and negative zero remain distinct.
     const auto bits = [](double v) { return std::bit_cast<std::uint64_t>(v); };
-    const auto format = state_version(a);
-    if (format != state_version(b) || a.bypass != b.bypass || a.failed != b.failed ||
-        a.preset_name != b.preset_name || a.settings.has_value() != b.settings.has_value() ||
+    if (a.bypass != b.bypass || a.failed != b.failed || a.preset_name != b.preset_name ||
+        a.settings.has_value() != b.settings.has_value() ||
         (a.configuration != nullptr) != (b.configuration != nullptr) ||
         (a.list != nullptr) != (b.list != nullptr))
         return false;
-    if (format >= 3 && a.settings) {
+    if (a.settings) {
         const auto &x = *a.settings, &y = *b.settings;
         if (bits(x.gain_db) != bits(y.gain_db) || bits(x.mix) != bits(y.mix) ||
-            x.latency != y.latency || (format >= 4 && x.gain_mode != y.gain_mode))
+            x.latency != y.latency || x.gain_mode != y.gain_mode)
             return false;
     }
     if (a.list && a.list != b.list &&

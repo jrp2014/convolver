@@ -52,7 +52,7 @@ enum class StatusTone {
     positive, // Active with no problem of its own.
     failure,  // Load failed.
     warning,  // Audio fault, Mismatch (PLUG-52: it plays silence), or Waiting for
-              // host or Active with a problem of its own (DIAG-38; Active
+              // host or Active with a problem of its own (DIAG-39; Active
               // then shows StatusSymbol::fault).
 };
 enum class StatusSymbol { none, active, failed, waiting, fault, bypassed, empty };

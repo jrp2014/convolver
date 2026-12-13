@@ -146,6 +146,19 @@ void run(const fs::path& dir) {
     require(recent_files() == std::vector<std::string>{"C:\\Filters\\room.cfg"},
             "CRLF list: " + joined(recent_files()));
 
+    // A damaged line must never select a prefix of the path. A missing
+    // newline or many blank lines must not defeat the ten-entry bound.
+    const std::string nul("a.cfg\0b.cfg", 11);
+    write_text(recent_files_path(), nul + "\ninvalid-\xff\nvalid.cfg");
+    require(recent_files() == std::vector<std::string>{"valid.cfg"} && !remember_recent_file(nul),
+            "damaged Recent Filters path accepted");
+    for (const char ch : {'a', '\n'}) {
+        const std::string large(1024 * 1024 + 1, ch);
+        write_text(recent_files_path(), large);
+        require(recent_files().empty() && !remember_recent_file("new.cfg") &&
+                    fs::file_size(recent_files_path()) == large.size(),
+                "oversized Recent Filters list read or replaced");
+    }
     require(forget_recent_files() && recent_files().empty(), "Clear Menu");
 
 #ifndef _WIN32 // Setting a variable empty removes it on Windows.

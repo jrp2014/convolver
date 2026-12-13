@@ -57,8 +57,8 @@ marker as before. The VST3 component state always holds them, defaults
 included (PLUG-35; jrp, 12 November 2026), so a preset a host saved at the
 defaults is told apart from a filter-only one and resets them when chosen
 in the window; before PLUG-35 they were written only when one differed
-from its default; decoding checks each setting's range and
-refuses the state otherwise. The Audio Unit and LV2 read a version 3 state's
+from its default. The writer checks each setting before writing any bytes.
+The reader applies the same limits. The Audio Unit and LV2 read a version 3 state's
 filter and ignore its settings, which they save their own way: the Audio
 Unit as parameter values under `data`, plus its Latency in frames under
 `convolver-latency-frames` since PERF-2 (see [settings](plugin-contract.md#settings)).

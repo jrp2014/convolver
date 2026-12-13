@@ -215,7 +215,11 @@ format.
   loudest peak from `HostFilter::filter_peak()`, host block size; each with a
   short note, a problem flag for what does not match, and help text), the
   settings in words, and reference lines: the filter file and request,
-  each output's routes (PLUG-51), `execution_line()` and the log. Everything a window says about the
+  each output's routes (PLUG-51), `execution_line()` and the log.
+  The report counts input terms before expanding a mix for an output
+  (DIAG-36), so even a path with thousands of repeated input and output
+  routes gives [bounded detail](../use/plugin-window.md).
+  Everything a window says about the
   filter and the audio comes from here, so the VST3 windows (VST3-11 to
   VST3-13) show the same; the control labels, hints and tooltips are the
   view's own. Messages passed to `HostFilter::reject()` and the other

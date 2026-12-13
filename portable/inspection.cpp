@@ -125,13 +125,14 @@ class Inspector {
             result.input_delays.push_back({d.token, d.milliseconds, d.frames});
         for (const auto& d : p.output_delays)
             result.output_delays.push_back({d.token, d.milliseconds, d.frames});
+        const auto owner = detail::real_owner(doc.source);
         for (const auto& path : p.paths) {
             InspectedFilterPath f;
             f.reference = path.ir.spelling;
             f.location = position(path.ir.location);
             f.ir_channel = path.ir_channel;
             try {
-                f.resolved = detail::resolve_reference(doc.source, path.ir);
+                f.resolved = detail::resolve_from(owner, path.ir);
             } catch (const ConfigurationError& e) {
                 // Only syntax-only inspection reaches this: the resolver already
                 // resolved every reference of a visited configuration.
@@ -531,17 +532,24 @@ class Inspector {
     void portability(const ParsedDocument& doc, const detail::IncludeChain& c) {
         if (options_.profile != InspectionProfile::portable_paths)
             return;
-        const auto& refs = doc.kind == ParsedDocument::Kind::list ? doc.entries : [&] {
-            std::vector<detail::ParsedReference> irs;
-            for (const auto& p : doc.configuration.paths)
-                irs.push_back(p.ir);
-            return irs;
-        }();
-        for (const auto& ref : refs)
-            for (auto& [code, message] : portability_problems(doc.source, ref.spelling))
+        const auto owner = detail::real_owner(doc.source);
+        std::error_code ec;
+        const auto root =
+            std::filesystem::absolute(
+                doc.source == report_.path ? owner : detail::real_owner(report_.path), ec)
+                .parent_path()
+                .lexically_normal();
+        const auto check = [&](const detail::ParsedReference& ref) {
+            for (auto& [code, message] : portability_problems(owner, root, ref.spelling))
                 add({code, DiagnosticSeverity::warning, message, position(ref.location), chain(c)});
-        if (doc.kind != ParsedDocument::Kind::configuration)
+        };
+        if (doc.kind == ParsedDocument::Kind::list) {
+            for (const auto& entry : doc.entries)
+                check(entry);
             return;
+        }
+        for (const auto& path : doc.configuration.paths)
+            check(path.ir);
         const auto encoding = raw_encoding_name(options_.raw_filter_encoding);
         const std::string others =
             "other programs that read .cfg files expect sound files such as WAV";
@@ -555,7 +563,7 @@ class Inspector {
                               "sound-file header, Convolver reads it as mono " +
                               encoding + ", but " + others +
                               " (--syntax-only did not open it to check)";
-            } else if (raw_filter_reference(doc.source, p.ir, raw_files_))
+            } else if (raw_filter_reference(owner, p.ir, raw_files_))
                 message = "'" + p.ir.spelling + "' is a raw filter; Convolver reads it as mono " +
                           encoding + ", but " + others;
             if (!message.empty())
@@ -573,7 +581,7 @@ class Inspector {
                                      const detail::ParsedReference& ref,
                                      std::map<std::filesystem::path, bool>& known) {
         try {
-            const auto resolved = detail::resolve_reference(owner, ref);
+            const auto resolved = detail::resolve_from(owner, ref);
             if (const auto found = known.find(resolved); found != known.end())
                 return found->second;
             const auto raw = detail::raw_filter(resolved, detail::libsndfile_files());
@@ -598,10 +606,10 @@ class Inspector {
         return listings_.emplace(dir, std::move(names)).first->second;
     }
     std::vector<std::pair<std::string, std::string>>
-    portability_problems(const std::filesystem::path& named_owner, const std::string& spelling) {
+    portability_problems(const std::filesystem::path& owner, const std::filesystem::path& root,
+                         const std::string& spelling) {
         // CFG-5: names in a linked file are checked beside the real file,
         // where they resolve, not beside the link.
-        const auto owner = detail::real_owner(named_owner);
         std::vector<std::pair<std::string, std::string>> found;
         const auto quoted = "'" + spelling + "'";
         for (const char bad : std::string_view("<>\"|?*"))
@@ -618,9 +626,6 @@ class Inspector {
             return found;
         }
         std::error_code ec;
-        const auto root = std::filesystem::absolute(detail::real_owner(report_.path), ec)
-                              .parent_path()
-                              .lexically_normal();
         const auto target =
             std::filesystem::absolute(owner.parent_path() / lexical, ec).lexically_normal();
         const auto inside = target.lexically_relative(root);

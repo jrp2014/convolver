@@ -70,6 +70,11 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
   ([settings](plugin-settings.md#settings)).
 - Its plug-in button opens Convolver's window, which replaces the generic
   controls.
+- A Latency changed while playing reaches GarageBand's delay compensation
+  only at the next playback: until you stop and start, the track plays
+  out of time with the others by the change (512 frames, 11.6 ms at
+  44.1 kHz, from 512 to 1024). Change Latency while stopped, or stop and
+  start after changing it (GarageBand 10.4.15, 13 December 2026).
 
 ## REAPER
 

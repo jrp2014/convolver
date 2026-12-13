@@ -25,6 +25,8 @@ import threading
 import wave
 from pathlib import Path
 
+from fixtures import read_float_wav
+
 REPOSITORY = Path(__file__).resolve().parents[2]
 REGISTRY = json.loads((REPOSITORY / 'plugins/identities.json').read_text(encoding='utf-8'))
 CROSSOVER = REPOSITORY / 'examples/first-use/crossover'
@@ -224,15 +226,6 @@ def write_pcm16(path, rate, channels):
         wav.setsampwidth(2)
         wav.setframerate(rate)
         wav.writeframes(b''.join(struct.pack(f'<{len(channels)}h', *frame) for frame in zip(*channels)))
-
-
-def read_float_wav(path):
-    """The DOC-1 fixtures: canonical 32-bit float WAV, planar result."""
-    data = path.read_bytes()
-    channels = struct.unpack_from('<H', data, 22)[0]
-    at = data.index(b'data') + 8
-    samples = struct.unpack_from(f'<{(len(data) - at) // 4}f', data, at)
-    return [list(samples[c::channels]) for c in range(channels)]
 
 
 def check_crossover(state):

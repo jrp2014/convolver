@@ -8,6 +8,7 @@
 #include <cmath>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <mutex>
 #include <random>
 #include <sstream>
@@ -554,7 +555,7 @@ class Runner {
                 ip[c] = in[c].data();
             }
             for (std::size_t c = 0; c < no; ++c) {
-                out[c].assign(n, .75f); // Not silence: the plug-in must write every frame.
+                out[c].assign(n, std::numeric_limits<float>::quiet_NaN());
                 op[c] = out[c].data();
             }
             quiet("the audio-thread calls before a callback");
@@ -567,8 +568,12 @@ class Runner {
             expect(!counted.locks, "a callback locked a mutex " + std::to_string(counted.locks) +
                                        " times (contract: nothing on the audio thread locks)");
             for (std::size_t c = 0; c < no; ++c)
-                for (std::size_t t = 0; t < n; ++t)
+                for (std::size_t t = 0; t < n; ++t) {
+                    if (!std::isfinite(out[c][t]))
+                        throw Mismatch("unwritten or non-finite output at frame " +
+                                       std::to_string(done + t) + ", channel " + std::to_string(c));
                     result[(done + t) * no + c] = out[c][t];
+                }
             done += n;
         }
         return result;
@@ -908,8 +913,12 @@ class Runner {
                     want[(t + latency) * no + c] = input[t * ni + c];
         }
         double worst = 0;
-        for (std::size_t i = 0; i < want.size(); ++i)
+        expect(out.size() == want.size(), "wrong number of rendered samples");
+        for (std::size_t i = 0; i < want.size(); ++i) {
+            if (!std::isfinite(want[i]))
+                throw Mismatch("non-finite reference at sample " + std::to_string(i));
             worst = std::max(worst, std::abs(out[i] - want[i]));
+        }
         const bool ok = a.kind == Audible::silence
                             ? std::all_of(out.begin(), out.end(), [](float v) { return v == 0; })
                             : worst <= tolerance;

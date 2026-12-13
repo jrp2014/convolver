@@ -149,7 +149,7 @@ WindowContent window_content(const HostReport* report, bool can_load, bool examp
         // host and Active are too when their message reports a problem of
         // its own (a filter that plays as silence, speaker labels, a Gain
         // mode with no gain for the filter), but not for a refusal, which
-        // has its own red box. DIAG-38: so a problem is never boxed in
+        // has its own red box. DIAG-39: so a problem is never boxed in
         // green, and Active then shows the warning symbol.
         if (!refused && !c.problem.empty()) {
             if (c.status == status_number(HostStatus::active))
@@ -162,7 +162,7 @@ WindowContent window_content(const HostReport* report, bool can_load, bool examp
         if (refused) {
             // DIAG-28: why the file was refused and the quickest fix, in the
             // box; the whole explanation stays under the details. DIAG-33,
-            // DIAG-38: its cause too, also beside a fix for the host's rate
+            // DIAG-39: its cause too, also beside a fix for the host's rate
             // or channels, which says what to choose but not why; the report
             // leaves it out once the host's settings have changed since.
             c.cause = r.cause;
@@ -273,7 +273,7 @@ std::string choice_help(std::string_view name) {
         // named in a plug-in.
         // DIAG-34: since PLUG-87 worked out from the filter's taps, not by
         // playing noise through it.
-        // DIAG-38: what each mode is for, in the words a listener uses.
+        // DIAG-39: what each mode is for, in the words a listener uses.
         return "Which gain plays. Manual: the Gain setting. Auto (Estimated): a gain "
                "Convolver works out for each filter so that music rarely clips, though a loud "
                "transient can; suits reverbs. Clip-safe (Static): the gain at which no input "
@@ -541,9 +541,9 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
     OutputMeterContent content;
     content.help = "What the plug-in's outputs actually played, measured on the samples the host "
                    "receives, since the host last started the plug-in, a filter was loaded or " +
-                   std::string(words::reset_peaks) +
-                   " was pressed. The theoretical peak in the Audio facts is the most the filter "
-                   "could reach; these are what the audio reached.";
+                   std::string(words::reset_peaks) + " was pressed. The theoretical peak under " +
+                   words::host_and_signal +
+                   " is the most the filter could reach; these are what the audio reached.";
     if (!meters) {
         frames_.reset();
         content.summary = "Measured once the host starts the plug-in.";
