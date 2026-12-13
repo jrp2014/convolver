@@ -147,6 +147,7 @@ Media Foundation items are parked by owner decision instead.
 | --- | --- |
 | **PERF-17** | Profiling and measurement-only work |
 | **PERF-72** | One preparation for a restore that changes Latency, found by the external review of 1.2.24: optimisation, so parked until jrp places it |
+| **PERF-75** | Why the first load from a file broke the hold limit in REL-44's macOS qualification runs before passing on a retry: for later investigation (jrp, 13 December 2026) |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
@@ -510,6 +511,22 @@ the test in [load timing](docs/develop/load-timing.md) and the procedure in
   back to preparing it at the old Latency when that processor cannot be
   built. **Done when** such a restore prepares the filter once in each
   format, with a test that counts the preparations.
+- [ ] **PERF-75 — Find why the first load from a file holds the host's
+  thread longer.** For later investigation (jrp, 13 December 2026). In
+  both test runs of the release's macOS qualification (REL-44; candidate
+  runs 49006847071 and 49008894992 on a GitHub-hosted Apple M1), the
+  first attempt of the same two cold cases broke the 100 ms hold limit:
+  VST3 "window file" with the 1 s filter (first load 110 and 123 ms) and
+  the Audio Unit's "load property" with the 1 s filter (160 and 196 ms).
+  The replacement in the same attempt took 2.6 to 8 ms, and each retry
+  passed, so the release still qualified. Both are the second entry of
+  the first workload, the first load by file path in a new process, and
+  neither recurred in the warm runs. It may be a one-time cost on first
+  use, such as reading the first file or a cache filling, that a host
+  would see on the first filter loaded after launch. **Done when** the
+  cost is found and either removed or kept off the host's thread, or
+  shown to come from the runner, with the evidence in
+  [load timing](docs/develop/load-timing.md).
 
 ## Edges over other convolvers
 
