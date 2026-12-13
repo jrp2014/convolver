@@ -360,6 +360,94 @@ class Workspace(Repositories):
         self.assertEqual(len(folders), 1)
         return folders[0]
 
+    def squash_to_main(self):
+        """Two commits on a deleted topic branch, one new commit on origin/main."""
+        self.commit('codex/topic', 'first')
+        self.git(self.clone, 'switch', 'codex/topic')
+        (self.clone / 'second').write_text('second', encoding='utf-8')
+        self.git(self.clone, 'add', 'second')
+        self.git(self.clone, 'commit', '--quiet', '-m', 'second')
+        self.push('codex/topic', 7)
+        self.git(self.clone, 'switch', '--detach', 'main')
+        self.git(self.clone, 'merge', '--squash', 'codex/topic')
+        self.git(self.clone, 'commit', '--quiet', '-m', 'Combined (#7)')
+        merge = self.git(self.clone, 'rev-parse', 'HEAD').stdout.strip()
+        self.pulls[0].update(base={'ref': 'main'}, merge_commit_sha=merge)
+        self.save_pulls()
+        self.git(self.clone, 'commit', '--quiet', '--allow-empty', '-m', 'later')
+        self.git(self.clone, 'push', '--quiet', 'origin', 'HEAD:main')
+        self.git(self.clone, 'switch', 'codex/topic')
+
+    def test_update_main_recognises_the_exact_squashed_tip(self):
+        self.squash_to_main()
+        result = self.workspace('update-main', answer='yes\n')
+        self.assertIn('#7', result.stdout)
+        self.assertEqual(self.git(self.clone, 'branch', '--show-current').stdout.strip(), 'main')
+        self.assertEqual(self.git(self.clone, 'log', '-1', '--format=%s').stdout.strip(), 'later')
+        topic = self.git(self.clone, 'rev-parse', 'codex/topic').stdout.strip()
+        self.assertEqual(topic, self.pulls[0]['head']['sha'], 'leave the old branch intact')
+
+    def test_update_main_requires_a_matching_merge_on_main(self):
+        self.squash_to_main()
+        pr = self.pulls[0]
+        head = pr['head']
+        for change in (
+            {'merged_at': None},
+            {'head': dict(head, ref='other')},
+            {'head': dict(head, repo={'full_name': 'fork/convolver'})},
+            {'base': {'ref': 'other'}},
+            {'merge_commit_sha': head['sha']},
+            {'merge_commit_sha': None},
+        ):
+            with self.subTest(change=change):
+                self.pulls = [{**pr, **change}]
+                self.save_pulls()
+                result = self.workspace('update-main', answer='yes\n', check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('inspect them first', result.stderr)
+                self.assertEqual(self.git(self.clone, 'branch', '--show-current').stdout.strip(), 'codex/topic')
+
+    def test_update_main_stops_for_a_commit_after_the_squash(self):
+        self.squash_to_main()
+        self.git(self.clone, 'commit', '--quiet', '--allow-empty', '-m', 'local work')
+        result = self.workspace('update-main', answer='yes\n', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('3 commit(s)', result.stderr)
+
+    def test_update_main_still_checks_local_main_and_asks_before_switching(self):
+        self.squash_to_main()
+        result = self.workspace('update-main', answer='no\n', check=False)
+        self.assertIn('nothing changed', result.stderr)
+        self.assertEqual(self.git(self.clone, 'branch', '--show-current').stdout.strip(), 'codex/topic')
+        self.git(self.clone, 'switch', 'main')
+        self.commit('main', 'local')
+        self.git(self.clone, 'switch', 'codex/topic')
+        result = self.workspace('update-main', answer='yes\n', check=False)
+        self.assertIn('local main has 1 commit', result.stderr)
+
+    def test_update_main_does_not_leave_a_dirty_checkout_or_a_detached_squashed_tip(self):
+        self.squash_to_main()
+        self.git(self.clone, 'switch', '--detach', 'HEAD')
+        result = self.workspace('update-main', answer='yes\n', check=False)
+        self.assertIn('inspect them first', result.stderr)
+        self.assertNotIn('GitHub API', result.stdout)
+        self.git(self.clone, 'switch', 'codex/topic')
+        (self.clone / 'notes').write_text('keep', encoding='utf-8')
+        result = self.workspace('update-main', answer='yes\n', check=False)
+        self.assertIn('uncommitted or untracked', result.stderr)
+        self.assertEqual(self.git(self.clone, 'branch', '--show-current').stdout.strip(), 'codex/topic')
+
+    def test_update_main_without_pull_request_data(self):
+        self.commit('topic', 'first')
+        self.pulls_file.unlink()
+        self.git(self.clone, 'switch', 'topic')
+        result = self.workspace('update-main', answer='yes\n', check=False)
+        self.assertIn('inspect them first', result.stderr)
+        self.git(self.clone, 'switch', '-c', 'already-in-main', 'main')
+        result = self.workspace('update-main', answer='yes\n')
+        self.assertNotIn('GitHub API', result.stdout)
+        self.assertEqual(self.git(self.clone, 'branch', '--show-current').stdout.strip(), 'main')
+
     def test_tidy_removes_only_what_a_merged_pull_request_accounts_for(self):
         self.commit('merged', 'a')
         self.push('merged', 1)  # a pull request's head; its branch is gone from GitHub
