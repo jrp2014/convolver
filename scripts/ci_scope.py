@@ -402,6 +402,7 @@ FUZZED = (
     # calls, and what its object file brings with it:
     'include/convolver/engine.hpp',
     'portable/engine.cpp',
+    'portable/engine_access.hpp',
     'portable/partitions.cpp',
     'portable/partitions.hpp',
     'portable/kernels.cpp',

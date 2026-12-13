@@ -16,6 +16,7 @@
 #include <bit>
 #include <cctype>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -553,7 +554,8 @@ Configuration unfiltered_configuration(const HostLayout& host, bool failed) {
     return c;
 }
 
-std::uint64_t list_identity(const HostList& list) noexcept {
+template <class Identity>
+static std::uint64_t list_identity_with(const HostList& list, Identity identify) noexcept {
     // FNV-1a over each entry's own fields and its filter's identity.
     std::uint64_t h = 1469598103934665603ULL;
     const auto mix = [&](std::uint64_t v) {
@@ -562,15 +564,22 @@ std::uint64_t list_identity(const HostList& list) noexcept {
             h *= 1099511628211ULL;
         }
     };
-    for (const auto& e : list) {
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        const auto& e = list[i];
         mix(e.position);
         mix((e.sound_file ? 1U : 0U) | (e.ambisonic ? 2U : 0U));
         for (const auto ch : e.label)
             mix(static_cast<unsigned char>(ch));
         mix(e.label.size());
-        mix(e.filter ? configuration_identity(*e.filter) : 0);
+        mix(identify(i));
     }
     return h;
+}
+std::uint64_t list_identity(const HostList& list) noexcept {
+    return list_identity_with(list, [&](std::size_t i) {
+        const auto& f = list[i].filter;
+        return f ? configuration_identity(*f) : 0;
+    });
 }
 
 std::uint64_t configuration_identity(const Configuration& c) noexcept {
@@ -788,6 +797,13 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                             const std::function<void(const HostPlayback&)>& install,
                             HostRequest request, HostProcessor* counting, HostLoadCheck check) {
     touch();
+    // PERF-16: each stage's time, kept only when the load is accepted.
+    using Clock = std::chrono::steady_clock;
+    const auto begun = Clock::now();
+    HostLoadTimes times;
+    const auto seconds_since = [](Clock::time_point t) {
+        return std::chrono::duration<double>(Clock::now() - t).count();
+    };
     // PLUG-42: a filter that does not suit a host that may start the plug-in
     // with another configuration later is refused only where that keeps
     // something playing: an accepted filter that suits the host (no failure
@@ -918,6 +934,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         // EDGE-1: a list kept whole. Every entry's figures are found now, for
         // each way a start may play it, so that a start only chooses.
         if (list) {
+            const auto figures_begun = Clock::now();
             entries.reserve(list->size());
             for (const auto& e : *list) {
                 ListFilters f;
@@ -928,9 +945,13 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                         std::make_shared<const Configuration>(detail::as_true_stereo(c)));
                 entries.push_back(std::move(f));
             }
-            listed = list_identity(*list);
+            // figures_for already hashed every tap. The list names the
+            // original filter even when a track plays its true-stereo form.
+            listed = list_identity_with(*list,
+                                        [&](std::size_t i) { return entries[i].as_read.identity; });
             accepted = entries[entry].played(picked && picked->true_stereo);
             identity = listed;
+            times.figures = seconds_since(figures_begun);
         }
         // PLUG-39: whether the request holds the accepted filter, equal in
         // every stored value, not by name or identity alone (PLUG-38). Decided
@@ -973,8 +994,11 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             offered = OfferedName{filter_file_name(request), identity};
         // For the window's Worst-case peak; on the control side with the rest of
         // the preparation, so a report never has to compute it.
-        if (!same && accepted.filter && !list)
+        if (!same && accepted.filter && !list) {
+            const auto figures_begun = Clock::now();
             accepted.find_figures(nonfinite_path);
+            times.figures = seconds_since(figures_begun);
+        }
         if (suits)
             notice = filter_notice(*accepted.filter, *host, accepted.silent);
         if (state.failed) {
@@ -1008,6 +1032,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             // or a failure, already plays silence.
             const bool heard_before = plays_suiting() || state_.holds() == State::Holds::nothing;
             const auto before = counting ? counting->publications() : 0;
+            const auto install_begun = Clock::now();
+            times.installed = true;
             try {
                 if (accepted.filter && !kept_failure) {
                     // Shared, not copied: a filter can be large.
@@ -1032,6 +1058,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 refuse(HostFailureKind::preparation, preparation_message(detail::advice_of(e)),
                        request, carried);
             }
+            times.playback = seconds_since(install_begun);
         }
     } catch (const Refused&) {
         throw; // Recorded above.
@@ -1071,6 +1098,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     load_failure_ = std::move(saved_failure);
     start_failure_ = std::move(kept_failure);
     notice_ = std::move(notice);
+    times.checks = std::max(0.0, seconds_since(begun) - times.figures - times.playback);
+    load_times_ = times;
     // A new filter, or a new start for the same one: Fault clears. One
     // snapshot of the processor's counts is the baseline of both the audio
     // side's signal and faults(), so faults counted while the filter was

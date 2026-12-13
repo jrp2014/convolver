@@ -336,14 +336,18 @@ struct Instance {
     }
     // PLUG-84: restored state kept although it does not suit this
     // instance's fixed rate or ports: what was loaded, why it is silent,
-    // and that the session keeps it.
+    // and that the session keeps it, then how long preparing it took
+    // (accepted_line() ends with load_time_sentence(), PERF-16).
     void log_kept() noexcept {
         log_error([&] {
-            return accepted_line(filter, layout, layout, HostRequestKind::restore,
-                                 HostLoadCheck::refuse_mismatch, false, settings(),
-                                 bypass.load(std::memory_order_relaxed)) +
-                   " Convolver keeps it and saves it with the session, which plays it when "
-                   "opened at the rate and with the channels it was made for.";
+            auto line = accepted_line(filter, layout, layout, HostRequestKind::restore,
+                                      HostLoadCheck::refuse_mismatch, false, settings(),
+                                      bypass.load(std::memory_order_relaxed));
+            const auto timing = load_time_sentence(filter).size();
+            line.insert(line.size() - std::min(timing, line.size()),
+                        " Convolver keeps it and saves it with the session, which plays it when "
+                        "opened at the rate and with the channels it was made for.");
+            return line;
         });
     }
     // ROBUST-19: `line` is a string or a callable that builds one
