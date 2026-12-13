@@ -428,14 +428,17 @@ version before is not a slot.
 - **Once the user compares** (switches to Before, or ticks **Match levels**
   or **Blind**), Auto-Reload pauses, so what they are comparing does not
   change under them. A change to the file meanwhile is noted, not loaded
-  ("Living room.cfg changed again at 19:51; that version waits on disk"),
-  and Auto-Reload loads it once they keep one.
-- **Keeping never writes or reloads the file.** Keep Now ends the
-  comparison with Now playing; Keep Before ends it with Before playing in
-  place of Now. In
-  both cases Auto-Reload takes the file as it now stands as seen, so only a
-  later change reloads it: keeping Before does not bring Now straight back.
-  Convolver never writes a filter file.
+  ("Living room.cfg changed again at 19:51; that version is on disk.
+  Choose Reload to hear it.").
+- **Keep means keep** (jrp, 13 December 2026). Keeping never writes or
+  reloads the file. Keep Now ends the comparison with Now playing; Keep
+  Before ends it with Before playing in place of Now. In both cases
+  Auto-Reload takes the file as it now stands as seen, so neither Now nor
+  a version that changed during the comparison loads in place of the one
+  kept: only **Reload** or a later save does. The line under the pair
+  says so: "Playing Before (19:42). The 19:51 version is on disk. Choose
+  Reload to hear it. Auto-Reload resumes on the next save." Convolver
+  never writes a filter file.
 - **In a bank of two or more slots** the pair adds the slot's letter, so
   it is clear which slot was revised: **C · Before (19:42)** and
   **C · Now (19:47)**.
@@ -1243,8 +1246,10 @@ outside review).
   while the pair is only offered, reloading carries on ("Living room
   48k.cfg changed at 19:47; the version before is kept to compare.
   Further changes replace Now."); once the user compares, it pauses
-  ("Living room 48k.cfg changed again at 19:51; that version waits on
-  disk. Auto-Reload loads it once you keep Now or Before."). There is no
+  ("Living room 48k.cfg changed again at 19:51; that version is on disk.
+  Choose Reload to hear it."), and keeping one says what plays and what
+  waits ("Playing Before (19:42). The 19:51 version is on disk. Choose
+  Reload to hear it. Auto-Reload resumes on the next save."). There is no
   Change D…, since a
   version is compared only with its predecessor.
 - **Host switching** (automation, program changes, the LV2 port) changes
@@ -1843,7 +1848,9 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
     uncorrected reference and still fail with long names. Instead the two
     sides are equal and **Change D…** is a menu of its own beside them
     (192 + 8 + 192 + 8 + 120 points at 560), and the walkthrough checks
-    that it reads as choosing without playing.
+    that it reads as choosing without playing. Keep means keep: a
+    version that changed on disk during a comparison never loads in place
+    of the one kept; only Reload or the next save brings it.
 
 Also decided: the load figures are called **Processing time** and shown as
 figures only, with no gauge or traffic-light colours; and the mock-up's

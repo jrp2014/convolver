@@ -35,5 +35,7 @@
   exceptions. The Play button keeps its full words, since shortening them
   hides which slot is the uncorrected reference and still fails with long
   names: the two sides are equal and **Change D…** is a menu of its own
-  beside them. See the
+  beside them. Keep means keep: a version that changed on disk during a
+  Before and Now comparison never loads in place of the one kept; only
+  Reload or the next save brings it, and the confirmation says so. See the
   [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-window).

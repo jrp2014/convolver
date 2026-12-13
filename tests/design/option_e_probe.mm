@@ -1333,11 +1333,12 @@ struct TrySlot {
     const char* name;
     const char* detail;
     e::Change off;
+    double clip_safe_db = 0; // How much lower Clip-safe plays it.
 };
 const TrySlot try_bank[] = {
     {"A · Original", "Version 1 · matched −2.2 dB", {1, 1200, 1.5, 1.2, 0}},
-    {"B · Revised", "Version 3 · matched −1.6 dB", {0, 1000, 0, 1, 0}},
-    {"C · Quiet", "Version 1 · matched −4.0 dB", {0, 28, 4.9, 1.5, -4.0}},
+    {"B · Revised", "Version 3 · matched −1.6 dB", {0, 1000, 0, 1, 0}, 0.3},
+    {"C · Quiet", "Version 1 · matched −4.0 dB", {0, 28, 4.9, 1.5, -4.0}, 2.5},
     {"D · Reference", "Uncorrected · matched 0.0 dB", {2, 9000, 1.0, 1.0, 0}},
 };
 // Before and Now: Now differs from Before by its bass.
@@ -1346,7 +1347,26 @@ const TrySlot try_versions[] = {
     {"Now (19:47)", "Matched −0.4 dB", {0, 63, -1.8, 2.2, 0}},
 };
 
-enum class Stage { no_filter, single, bank, versions, kept };
+enum class Stage { no_filter, single, reverb, bank, versions, kept };
+
+// What Clip-safe does to one slot: "C plays 2.5 dB lower", "D is unchanged".
+std::string clip_safe_effect(const TrySlot& slot) {
+    const std::string who = std::string(slot.name).substr(0, std::string(slot.name).find(' '));
+    if (slot.clip_safe_db == 0)
+        return who + " is unchanged";
+    char db[16];
+    std::snprintf(db, sizeof db, "%.1f", slot.clip_safe_db);
+    return who + " plays " + db + " dB lower";
+}
+// A speaker's trim as the window shows it: "−2.0", "0.0".
+std::string trim_text(double db) {
+    char text[16];
+    std::snprintf(text, sizeof text, "%.1f", std::fabs(db));
+    return (db < -0.04 ? "−" : "") + std::string(text);
+}
+double parse_db(NSString* text) {
+    return [[text stringByReplacingOccurrencesOfString:@"−" withString:@"-"] doubleValue];
+}
 
 std::string letter(const char* name) {
     const std::string all(name);
@@ -1369,6 +1389,11 @@ std::string figure(double db) {
     std::string _headline, _try, _quiet, _description, _keep_note, _change_title;
     std::array<e::Problem, 1> _playing_clips;
     e::Problem _candidate;
+    std::string _candidate_detail, _playing_detail;
+    // The speakers' settings, which the listener can change and which
+    // every slot shares.
+    std::array<e::Speaker, 6> _speakers;
+    std::array<std::string, 6> _trims, _delays, _delays_ms, _polarities;
 }
 @property(nonatomic, strong) NSWindow* window;
 @property(nonatomic) Stage stage;
@@ -1387,6 +1412,61 @@ std::string figure(double db) {
     std::fflush(stdout);
 }
 
+- (instancetype)init {
+    self = [super init];
+    for (std::size_t i = 0; i < e::speakers.size(); ++i) {
+        _speakers[i] = e::speakers[i];
+        _trims[i] = e::speakers[i].trim;
+        _delays[i] = e::speakers[i].delay_samples;
+        _delays_ms[i] = e::speakers[i].delay_ms;
+        _polarities[i] = e::speakers[i].polarity;
+    }
+    return self;
+}
+
+// The speaker an Adjust control belongs to, from its accessible name.
+- (int)speakerNamed:(NSString*)spoken {
+    for (std::size_t i = 0; i < e::speakers.size(); ++i)
+        if ([spoken hasPrefix:[ns(e::speakers[i].name) stringByAppendingString:@" · "]])
+            return static_cast<int>(i);
+    return -1;
+}
+// Stores a trim or delay, and shows it in the field and its stepper.
+- (void)setSpeaker:(int)i trim:(BOOL)trim value:(double)value {
+    if (trim) {
+        value = std::clamp(std::round(value * 10) / 10, -30.0, 12.0);
+        _trims[static_cast<std::size_t>(i)] = trim_text(value);
+    } else {
+        value = std::clamp(std::round(value), 0.0, 48000.0);
+        char text[32];
+        std::snprintf(text, sizeof text, "%.0f", value);
+        _delays[static_cast<std::size_t>(i)] = text;
+        std::snprintf(text, sizeof text, "%.2f", value / 48.0);
+        _delays_ms[static_cast<std::size_t>(i)] = text;
+    }
+    [self note:[NSString stringWithFormat:@"Set %@ %@ to %@",
+                                          ns(e::speakers[static_cast<std::size_t>(i)].name),
+                                          trim ? @"trim" : @"delay",
+                                          ns(trim ? _trims[static_cast<std::size_t>(i)]
+                                                  : _delays[static_cast<std::size_t>(i)])]];
+}
+- (void)edited:(NSTextField*)field {
+    const int i = [self speakerNamed:field.accessibilityLabel];
+    if (i < 0)
+        return;
+    const BOOL trim = [field.accessibilityLabel hasSuffix:@"trim, dB"];
+    [self setSpeaker:i trim:trim value:parse_db(field.stringValue)];
+    [self rebuild:"selected speaker"];
+}
+- (void)stepped:(NSStepper*)stepper {
+    const int i = [self speakerNamed:stepper.accessibilityLabel];
+    if (i < 0)
+        return;
+    const BOOL trim = [stepper.accessibilityLabel hasSuffix:@"trim, dB"];
+    [self setSpeaker:i trim:trim value:stepper.doubleValue];
+    [self rebuild:"selected speaker"];
+}
+
 - (const TrySlot*)slots {
     return self.stage == Stage::versions ? try_versions : try_bank;
 }
@@ -1401,15 +1481,18 @@ std::string figure(double db) {
     case Stage::no_filter:
         _scenario = no_filter;
         break;
+    case Stage::reverb:
+        _scenario = e::scenarios[2];
+        break;
     case Stage::single:
     case Stage::kept:
         _scenario = single;
         if (self.stage == Stage::kept) {
             _description = self.keptBefore
-                               ? "Kept Before, the version from 19:42. Auto-Reload now loads "
-                                 "the version saved at 19:51 and keeps this one to compare."
-                               : "Kept Now, the version from 19:47. Auto-Reload now loads the "
-                                 "version saved at 19:51 and keeps this one to compare.";
+                               ? "Playing Before (19:42). The 19:51 version is on disk. Choose "
+                                 "Reload to hear it. Auto-Reload resumes on the next save."
+                               : "Playing Now (19:47). The 19:51 version is on disk. Choose "
+                                 "Reload to hear it. Auto-Reload resumes on the next save.";
             _scenario.description = _description.c_str();
         }
         break;
@@ -1450,11 +1533,14 @@ std::string figure(double db) {
         std::snprintf(hz, sizeof hz, big.hz >= 1000 ? "%.0f kHz" : "%.0f Hz",
                       big.hz >= 1000 ? big.hz / 1000 : big.hz);
         if (any) {
+            // The sentence's subject is the slot with less: `db` and `shelf`
+            // are the playing slot less the other, so they turn round with it.
+            const double subject_shelf = db < 0 ? shelf : -shelf;
             _headline = std::string(who) + ": " + (db < 0 ? pl : ol) + " has " + figure(db) +
                         " dB less " + band + " than " + (db < 0 ? ol : pl) + " around " + hz;
             if (shelf != 0)
                 _headline += std::string(", and ") + figure(shelf) + " dB " +
-                             (shelf < 0 ? "less" : "more") + " level above 200 Hz";
+                             (subject_shelf < 0 ? "less" : "more") + " level above 200 Hz";
             _headline += ".";
         } else if (big.db != 0 || big.shelf_db != 0) {
             _headline = std::string(who) + ": " + pl + " and " + ol +
@@ -1481,28 +1567,41 @@ std::string figure(double db) {
         _scenario.problems = {};
         if (self.stage == Stage::bank) {
             _change_title = letter(o.name);
+            // What Clip-safe would do to the two slots compared, C first.
+            const TrySlot& c = ol == "C" ? o : p;
+            const TrySlot& partner = ol == "C" ? p : o;
+            const std::string effects = clip_safe_effect(c) + ", " + clip_safe_effect(partner);
             if (c_unsafe && ol == "C") {
                 _candidate = e::c_could_clip;
+                _candidate_detail = "Use Clip-safe sets Gain mode to Clip-safe: " + effects +
+                                    ". Nothing has switched.";
+                _candidate.detail = _candidate_detail.c_str();
                 _scenario.candidate = &_candidate;
             } else if (c_unsafe) {
+                _playing_detail = "Use Clip-safe sets Gain mode to Clip-safe: " + effects + ".";
                 _playing_clips = {{{e::Tone::warning,
                                     "C, which is playing, could clip Left bass by up to 2.5 dB at "
                                     "full input.",
-                                    "Use Clip-safe sets Gain mode to Clip-safe: C plays 2.5 dB "
-                                    "lower, B 0.3 dB lower.",
-                                    "Use Clip-safe"}}};
+                                    _playing_detail.c_str(), "Use Clip-safe"}}};
                 _scenario.problems = _playing_clips;
             }
             if (self.clipSafe) {
                 _scenario.gain_mode = "Clip-safe (Static)";
-                _quiet = "Clip-safe: B plays 0.3 dB lower and C 2.5 dB lower, so full-scale "
-                         "input cannot clip · delay 12.8 ms";
+                _quiet = "Clip-safe: " + clip_safe_effect(p) + " and " + clip_safe_effect(o) +
+                         ", so full-scale input cannot clip · delay 12.8 ms";
                 _scenario.quiet = _quiet.c_str();
             }
         }
         break;
     }
     }
+    for (std::size_t i = 0; i < _speakers.size(); ++i) {
+        _speakers[i].trim = _trims[i].c_str();
+        _speakers[i].delay_samples = _delays[i].c_str();
+        _speakers[i].delay_ms = _delays_ms[i].c_str();
+        _speakers[i].polarity = _polarities[i].c_str();
+    }
+    _scenario.speaker_list = _speakers;
     _scenario.width = self.width;
     _scenario.height = self.height;
     _scenario.table = self.width >= 960;
@@ -1590,8 +1689,34 @@ std::string figure(double db) {
 // Gives the window's controls their actions.
 - (void)hook:(NSView*)view {
     for (NSView* child in view.subviews) {
-        if ([child isKindOfClass:[NSPopUpButton class]]) {
+        if ([child isKindOfClass:[NSStepper class]]) {
+            // A stepper moves its field's value, and both are stored.
+            NSStepper* stepper = (NSStepper*)child;
+            const int i = [self speakerNamed:stepper.accessibilityLabel];
+            const BOOL trim = [stepper.accessibilityLabel hasSuffix:@"trim, dB"];
+            if (i >= 0) {
+                stepper.minValue = trim ? -30 : 0;
+                stepper.maxValue = trim ? 12 : 48000;
+                stepper.increment = trim ? 0.5 : 1;
+                stepper.valueWraps = NO;
+                stepper.doubleValue = trim ? parse_db(ns(_trims[static_cast<std::size_t>(i)]))
+                                           : [ns(_delays[static_cast<std::size_t>(i)]) doubleValue];
+                stepper.target = self;
+                stepper.action = @selector(stepped:);
+            }
+        } else if ([child isKindOfClass:[NSTextField class]] && ((NSTextField*)child).editable &&
+                   [self speakerNamed:child.accessibilityLabel] >= 0) {
+            NSTextField* field = (NSTextField*)child;
+            field.target = self;
+            field.action = @selector(edited:);
+            field.cell.sendsActionOnEndEditing = YES;
+        } else if ([child isKindOfClass:[NSPopUpButton class]]) {
             NSPopUpButton* menu = (NSPopUpButton*)child;
+            if ([menu.accessibilityLabel isEqualToString:@"Try an Example"]) {
+                while (menu.numberOfItems > 1)
+                    [menu removeItemAtIndex:1];
+                [menu addItemsWithTitles:@[ @"Concert hall (reverb)", @"Living room (crossover)" ]];
+            }
             if ([menu.accessibilityLabel hasPrefix:@"Change "] && self.stage == Stage::bank) {
                 // Every filled slot but the one playing; the compared one
                 // is ticked.
@@ -1660,8 +1785,10 @@ std::string figure(double db) {
     if ([name isEqualToString:@"Choose Filter"] || [name isEqualToString:@"Try an Example"]) {
         if ([item hasPrefix:@"Compare With"]) {
             [self startBank];
-        } else if ([item hasPrefix:@"Choose File"] || [item hasPrefix:@"Try an Example"] ||
-                   [name isEqualToString:@"Try an Example"]) {
+        } else if ([item hasPrefix:@"Concert hall"] || [item isEqualToString:@"Try an Example"]) {
+            self.stage = Stage::reverb;
+            [self rebuild:nullptr];
+        } else if ([item hasPrefix:@"Choose File"] || [item hasPrefix:@"Living room"]) {
             self.stage = Stage::single;
             [self rebuild:nullptr];
         }
@@ -1673,6 +1800,11 @@ std::string figure(double db) {
         if ([item isEqualToString:ns(try_bank[self.playing].name)])
             [self note:@"(That slot is playing: it stays the playing side.)"];
         [self rebuild:nullptr];
+    } else if ([name hasSuffix:@", polarity"]) {
+        const int i = [self speakerNamed:name];
+        if (i >= 0)
+            _polarities[static_cast<std::size_t>(i)] = item.UTF8String;
+        [self rebuild:"selected speaker"];
     } else if ([name isEqualToString:@"Gain mode"]) {
         self.clipSafe = [item hasPrefix:@"Clip-safe"];
         [self rebuild:nullptr];
@@ -1742,6 +1874,12 @@ void check_try(OptionETry* walk) {
     walk.playingRight = YES;
     [walk rebuild:nullptr];
     walk.selected = 2; // Left mid, where C and B differ little.
+    [walk rebuild:nullptr];
+    [walk setSpeaker:2 trim:YES value:-5]; // Left mid's trim, kept across switching.
+    std::swap(walk->_playing, walk->_other);
+    walk.playingRight = NO;
+    [walk rebuild:"selected speaker"];
+    walk.stage = Stage::reverb;
     [walk rebuild:nullptr];
     walk.clipSafe = YES;
     [walk rebuild:nullptr];

@@ -314,8 +314,8 @@ inline constexpr std::array<Scenario, 13> scenarios{{
      .other = {"Before (19:42)", "Matched 0.0 dB"},
      .change_menu = false,
      .keep = true,
-     .keep_note = "Living room 48k.cfg changed again at 19:51; that version waits on disk. "
-                  "Auto-Reload loads it once you keep Now or Before.",
+     .keep_note = "Living room 48k.cfg changed again at 19:51; that version is on disk. "
+                  "Choose Reload to hear it.",
      .quiet = quiet_room,
      .change = bass_change,
      .finding = {"Left bass: Now has 1.8 dB less bass than Before at 63 Hz.",
