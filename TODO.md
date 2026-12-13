@@ -70,6 +70,10 @@ Priorities and items last checked against `main` at `74c0e61` (1.2.24) on
 
 Check the open pull requests for an ID before starting anything.
 
+| Item | What to do |
+| --- | --- |
+| **PERF-74** | Bound the work of resolving and remembering filter paths |
+
 ### Ready
 
 | Item | What to do | Note |
@@ -491,6 +495,12 @@ nothing changes before then. The reasoning is in the
 [archived text](docs/archive/todo/2026-11-20-open-item-history.md#kernel-rounding).
 
 ### Loading responsiveness
+
+- [ ] **PERF-74 — Bound work on filter paths.** Loading a linked
+  configuration checks the same link for each reference. The Recent
+  Filters reader limits entries but can read unlimited text.
+  **Done when** repeated paths avoid repeated work, a damaged list has a
+  read limit and the same files are chosen and watched.
 
 The first preview's loading gate, met by REL-6 for the 0.12.5 source; how it
 was set and the measurements behind it are in the
