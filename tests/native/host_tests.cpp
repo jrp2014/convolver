@@ -1461,6 +1461,22 @@ void control_silence() {
         host.collect();
     }
 }
+// Limit allocations only for the load. All the test's setup and checks
+// run with allocations enabled, including after a rejected load. Keep the
+// exception handler out of the loop below. With it in the loop, VS 2022
+// Win32 Release crashed in allocation_failures while handling bad_alloc.
+static bool try_load(HostFilter& f, HostState& next, const std::optional<HostLayout>& layout,
+                     const std::function<void(const HostPlayback&)>& install, long limit) {
+    allocations_left = limit;
+    try {
+        f.load(std::move(next), layout, install);
+    } catch (const std::exception&) {
+        allocations_left = -1;
+        return false;
+    }
+    allocations_left = -1;
+    return true;
+}
 // A load is a transaction: whichever allocation runs out of memory, what
 // plays (the last configuration `install` published) is what the filter
 // saves, and a rejected load leaves the previous state whole. Found in jrp's
@@ -1511,13 +1527,7 @@ void allocation_failures() {
                     HostFilter cached(8);
                     cached.load(next, host, [](const HostPlayback&) {});
                 }
-                allocations_left = limit;
-                try {
-                    f.load(std::move(next), layout, install);
-                    done = true;
-                } catch (const std::exception&) {
-                }
-                allocations_left = -1;
+                done = try_load(f, next, layout, install, limit);
                 const auto what = std::string(c.name) + (warm ? " (figures cached)" : "") +
                                   " with " + std::to_string(limit) + " allocations: ";
                 require(audible == saved_sound(f),
