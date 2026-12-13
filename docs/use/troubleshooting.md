@@ -111,12 +111,22 @@ passed buffers that do not match its setup (report it to the host's
 developers). The log says which, and how often. Audio fault clears when a filter loads or the host restarts
 the plug-in, for example when the sample rate changes.
 
+## A plug-in refuses a filter, or the output clips
+
+| Symptom | Fix |
+| --- | --- |
+| GarageBand refuses a file in Downloads or on the Desktop, and the window asks for a copy in Music | GarageBand never lets a plug-in read those folders. Copy the filter's folder, with every IR file its `.cfg` names, into your Music folder and choose the copy ([GarageBand](plugin-hosts.md#garageband)) |
+| A filter is refused as too large to save with the project | A project holds at most 64 MiB of filter, about 2.9 minutes of a stereo filter at 48 kHz. Shorten the impulse responses, or render with the [command-line tool](command-line.md) ([size limit](plugin-filters.md#when-a-filter-does-not-fit)) |
+| A project grows by about 63 MiB | Each instance playing the **Reservoir** example saves all four rates of its 30-second filter in the project. Use another example, or your own reverb, where the project's size matters |
+| The window's Output peak line is red: samples went over full scale | Choose Gain mode Clip-safe (Static), or set a lower Gain in Manual, then press **Reset Peaks**. If Bypass or a Mix below 100% plays the input over full scale, lower the level coming into the plug-in ([Convolver's window](plugin-window.md#what-the-window-shows)) |
+| **Reload** is dimmed after reopening a project | A reopened project holds the filter, not the file, so there is nothing to read again until you choose the file once more ([Convolver's window](plugin-window.md#what-the-window-shows)) |
+
 ## Filters and configurations
 
 | Symptom | Next step |
 | --- | --- |
 | Rate or channel mismatch | Read the error: it lists each candidate filter and what differs. Choose the matching configuration or generate the right IR |
-| Cannot find an IR | Check its name relative to the configuration, including upper and lower case; run `--profile portable-paths` |
+| Cannot find an IR | Check its name relative to the configuration, including upper and lower case; run `convolver --inspect FILE.cfg --profile portable-paths`, which also warns about names that work only on some systems |
 | A Windows drive path fails on a Mac or Linux | Copy the IRs beside the configuration and replace the drive path with a relative path |
 | An old configuration is rejected for missing delays | Add input and output delay lines ([old Windows configurations](other-programs.md#configurations-from-the-old-windows-convolver)) |
 | The output is too loud | Check summed routes and lower the [gain](command-line.md#gain-and-attenuation); integer output clips |

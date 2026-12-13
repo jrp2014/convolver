@@ -150,10 +150,19 @@ The plug-in chooses the entry for PipeWire's rate and the layout's channels,
 as in any host ([loading a filter](plugin-filters.md#loading-a-filter)). A rate no
 entry has plays silence.
 
-The [Settings](plugin-settings.md#settings) can be set in the node's `control`
-section beside `config`, named by their port symbols: `gain` in dB,
-`gain_mode` (0 Manual, 1 Estimated, 2 Clip-safe), `mix` in percent and
-`latency_frames` in frames, for example `control = { gain = -6.0 }`. For
+### Settings in the node
+
+Set the [settings](plugin-settings.md#settings) in the node's `control`
+section beside `config`, named by their port symbols:
+
+| Port | Values |
+| --- | --- |
+| `gain` | −100 to 24, in dB |
+| `gain_mode` | 0 Manual, 1 Auto (Estimated), 2 Clip-safe (Static) |
+| `mix` | 0 to 100, in percent |
+| `latency_frames` | 0, 64, 128, 256, 512, 1024, 2048 or 4096 frames |
+
+For example, `control = { gain = -6.0 }`. For
 system-wide playback through room correction, `control = { gain_mode = 2 }`
 plays the filter at the gain at which no input within full scale can clip
 ([which Gain mode to choose](plugin-settings.md#settings)).

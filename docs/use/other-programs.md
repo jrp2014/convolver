@@ -93,8 +93,7 @@ configurations in that program.
 
 ## What other programs read
 
-The other programs' columns come from their own documentation, recorded in
-[downstream-evidence.json](../review-2026-10/downstream-evidence.json):
+The other programs' columns come from their own documentation:
 
 - **Roon**: its convolution help page states Convolver-format support, requires
   relative paths and ZIP packaging with the WAV files, and excludes configurations
@@ -111,8 +110,9 @@ what worked, with the program's version.
 
 ## Configurations from the old Windows Convolver
 
-The 40 sample configurations and lists in `historical/configs/` (including
-`filters/`) came with the Windows releases. None loads unchanged: most predate
+The 40 sample configurations and lists in the source repository's
+`historical/configs/` folder (including `filters/`) came with the Windows
+releases. None loads unchanged: most predate
 the 3.0 format (no delay lines, or an older header) and the rest name absolute
 `C:\` or `D:\` paths on the original developer's computer.
 `convolver --validate FILE --syntax-only` reports which, and on which line.

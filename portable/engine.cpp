@@ -2,6 +2,7 @@
 #include "convolver/engine.hpp"
 #include "attenuation.hpp"
 #include "denormals.hpp"
+#include "engine_access.hpp"
 #include "fft.hpp"
 #include "kernels.hpp"
 #include "partitions.hpp"
@@ -33,9 +34,11 @@ struct Delay {
     std::vector<float> samples;
     std::size_t position = 0;
     explicit Delay(std::size_t delay) : samples(delay + 1) {}
+    bool active() const noexcept {
+        return samples.size() > 1;
+    }
+    // Only called for a nonzero delay. Test once per channel and chunk.
     float push(float value) noexcept {
-        if (samples.size() == 1) // No delay (PERF-35): the value, as below.
-            return value;
         samples[position] = value;
         if (++position == samples.size())
             position = 0;
@@ -375,7 +378,7 @@ struct Engine::Impl {
     std::size_t inputs, outputs, latency, tail, first, planned, ring_mask, recent_mask;
     std::uint64_t time = 0; // Frames processed since construction or reset, plus start.
     // PERF-55: where time starts, a multiple of the first block below the
-    // largest (detail::stagger_schedule); 0 unless staggered.
+    // largest (detail::EngineAccess::stagger_schedule); 0 unless staggered.
     std::uint64_t start = 0;
     // EDGE-11: exactly silent input frames since the last nonzero one (or
     // since construction or reset), counted in whole chunks, and how many
@@ -679,7 +682,7 @@ struct Engine::Impl {
     }
     // PERF-7: where the frames come from and go to: interleaved spans
     // (Engine::process) or one buffer for each channel
-    // (detail::process_checked). Empty input, and a null input channel, is
+    // (detail::EngineAccess::process_checked). Empty input, and a null input channel, is
     // silence. Each channel's delay is its own, so reading a channel at a
     // time is the same as reading a frame at a time.
     struct Interleaved {
@@ -726,9 +729,17 @@ struct Engine::Impl {
     };
     // Frames up to the next boundary of the first block size.
     template <class IO> void chunk(const IO& io, std::size_t at, std::size_t frames) noexcept {
-        for (std::size_t c = 0; c < inputs; ++c)
-            for (std::size_t t = 0; t < frames; ++t)
-                delayed[c * first + t] = input_delays[c].push(io.in(c, at + t));
+        for (std::size_t c = 0; c < inputs; ++c) {
+            auto& delay = input_delays[c];
+            float* dest = delayed.data() + c * first;
+            if (delay.active()) {
+                for (std::size_t t = 0; t < frames; ++t)
+                    dest[t] = delay.push(io.in(c, at + t));
+            } else {
+                for (std::size_t t = 0; t < frames; ++t)
+                    dest[t] = io.in(c, at + t);
+            }
+        }
         const auto from = static_cast<std::size_t>(time) & recent_mask;
         for (auto& mix : mixes) {
             float* x = mix.recent.data() + from;
@@ -768,11 +779,16 @@ struct Engine::Impl {
                           mix.head_history.begin());
         for (std::size_t c = 0; c < outputs; ++c) {
             float* out = output_rings.data() + c * ring + position;
-            for (std::size_t t = 0; t < frames; ++t) {
-                // + 0.f makes a -0 +0 (EDGE-11, the comment above Impl).
-                io.out(c, at + t) = output_delays[c].push(out[t] + 0.f);
-                out[t] = 0;
+            // + 0.f makes a -0 +0 (EDGE-11, the comment above Impl).
+            auto& delay = output_delays[c];
+            if (delay.active()) {
+                for (std::size_t t = 0; t < frames; ++t)
+                    io.out(c, at + t) = delay.push(out[t] + 0.f);
+            } else {
+                for (std::size_t t = 0; t < frames; ++t)
+                    io.out(c, at + t) = out[t] + 0.f;
             }
+            std::fill_n(out, frames, 0.f);
         }
         time += frames;
         if (time % first == 0)
@@ -876,7 +892,7 @@ Engine::Engine(const Configuration& c, std::size_t b, FftOptions options)
 // run of consecutive numbers evenly, in steps of the first block, over the
 // largest block the engine uses: the one whose last boundary carries the
 // most work (docs/develop/fft-measurements.md, "Staggered instances").
-std::size_t detail::stagger_schedule(Engine& e, std::uint64_t instance) noexcept {
+std::size_t detail::EngineAccess::stagger_schedule(Engine& e, std::uint64_t instance) noexcept {
     if (!e.impl_)
         return 0;
     auto& s = *e.impl_;
@@ -940,8 +956,9 @@ void Engine::process(std::span<const float> input, std::span<float> output, std:
 }
 // PERF-7: the caller (HostProcessor) has checked what Engine::process checks,
 // so this only runs the chunks, and the input stays in the caller's buffers.
-void detail::process_checked(Engine& e, std::span<const float* const> input,
-                             std::span<float* const> output, std::size_t frames) noexcept {
+void detail::EngineAccess::process_checked(Engine& e, std::span<const float* const> input,
+                                           std::span<float* const> output,
+                                           std::size_t frames) noexcept {
     const detail::ScopedFlushDenormals flush;
     e.impl_->run(Engine::Impl::Planar{input, output}, frames);
 }

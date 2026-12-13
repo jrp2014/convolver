@@ -34,11 +34,10 @@ has the filter you chose (for example with `convolver --compare`, as in
 2. Add Convolver as a real-time effect, open its window (*Preset options ›
    Use vendor UI*) and choose the filter with **Choose Filter** >
    **Choose File…**, as in [your first sound in a host](first-sound-in-a-host.md).
-   A single IR file or `.cfg` chosen before Audacity first plays is kept
-   and checked when it plays. A configuration list should load when
-   Audacity first plays with the window open (checked by automated tests,
-   not yet in Audacity), and otherwise needs choosing again after one
-   playback.
+   A filter chosen before Audacity first plays is kept and checked when it
+   plays; a configuration list then plays its entry for the project's rate
+   (checked by automated tests in Audacity's order of calls, not yet in
+   Audacity itself).
 3. Or use Audacity's preset menu. It does not import `.vstpreset` files; it
    lists those in the VST3 folder for all users,
    `/Library/Audio/Presets/Convolver/Convolver/` on macOS

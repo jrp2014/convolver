@@ -81,6 +81,7 @@ body:
       multiple: true
       options:
         - Choose File… or dropped on Convolver's window
+        - Try an Example in Convolver's window
         - A recent file or Reload in Convolver's window
         - A preset from the host's preset menu
         - A reopened project

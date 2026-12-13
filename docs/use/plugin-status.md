@@ -194,7 +194,7 @@ held. A save that fails is logged in every format,
 since some hosts do not say so: the project or preset saved then does not
 hold the filter. The first line each
 time a host starts Convolver says what is running: the version, the FFT
-library, the CPU kernels, the plug-in SDK it was built with (VST3 and Audio Unit) and the process. When something does not work, send
+library, the processor instructions it uses, the plug-in SDK it was built with (VST3 and Audio Unit) and the process. When something does not work, send
 this file with your [report](report-a-problem.md).
 
 If the file cannot be written (its folder cannot be created or written to, or

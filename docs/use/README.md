@@ -24,6 +24,9 @@ helps you choose how to run it and points to the page for each step.
   only where the plug-in has no file chooser ([plug-in presets](presets.md)).
 - The filter must be made for the audio's sample rate and channel counts.
   Convolver never resamples or adapts a filter's channels.
+- Download it from the
+  [releases page](https://github.com/jrp2014/convolver/releases/latest), then
+  [install](install.md) it.
 
 **Status:** the release notes identify signed Mac downloads. The project has tried the plug-ins in only a few hosts. The
 [status page](../project/status.md) says which, and what is ready.
@@ -48,9 +51,9 @@ own filter in place of the example.
 
 | Job | Your filter | In the host | Read |
 | --- | --- | --- | --- |
-| Stereo room correction from REW, DRC or another design program | Its stereo IR file; or, for one mono file per channel (`left.wav`, `right.wav`), a short `.cfg` naming both | A stereo track or bus at the filter's rate, Gain mode **Clip-safe** | [One IR file per channel](configuration.md#one-ir-file-per-channel), [which Gain mode](plugin-settings.md#settings) |
-| Convolution reverb on a send | The reverb's IR file: stereo, mono (on each channel) or four-channel true stereo | An aux or send track, Mix at its 100% default, Gain mode **Estimated** | [Free impulse responses to try](free-impulse-responses.md), [mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |
-| Active crossover, such as 2 inputs to 6 outputs | A `.cfg` from your design program, with its routes and per-driver delays | A track with as many channels as the filter has outputs, Gain mode **Clip-safe**; check what your host's bypass does before playing loud | [Check a crossover in a host](check-a-crossover-in-a-host.md), [bypass](plugin-settings.md#bypass), [channels](plugins.md#channels) |
+| Stereo room correction from REW, DRC or another design program | Its stereo IR file; or, for one mono file per channel (`left.wav`, `right.wav`), a short `.cfg` naming both | A stereo track or bus at the filter's rate, Gain mode **Clip-safe (Static)** | [One IR file per channel](configuration.md#one-ir-file-per-channel), [which Gain mode](plugin-settings.md#settings) |
+| Convolution reverb on a send | The reverb's IR file: stereo, mono (on each channel) or four-channel true stereo | An aux or send track, Mix at its 100% default, Gain mode **Auto (Estimated)** | [Free impulse responses to try](free-impulse-responses.md), [mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |
+| Active crossover, such as 2 inputs to 6 outputs | A `.cfg` from your design program, with its routes and per-driver delays | A track with as many channels as the filter has outputs, Gain mode **Clip-safe (Static)**; check what your host's bypass does before playing loud | [Check a crossover in a host](check-a-crossover-in-a-host.md), [bypass](plugin-settings.md#bypass), [channels](plugins.md#channels) |
 
 ## All pages for users
 

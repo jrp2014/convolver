@@ -21,8 +21,9 @@ here even if you installed the
 plug-ins with an installer: the commands write their output files into
 the folder they run in.
 Open Terminal in that folder (on Windows, PowerShell, and use
-`.\bin\convolver.exe` in place of `./bin/convolver`) and check the tool
-runs:
+`.\bin\convolver.exe` in place of `./bin/convolver`; the tools need
+Microsoft's Visual C++ runtime, `vc_redist.x64.exe`, which the installer
+asks for and many computers already have) and check the tool runs:
 
 ```sh
 ./bin/convolver --version
@@ -106,8 +107,10 @@ each candidate filter and what differs.
 
 - **"cannot find" an IR:** paths in a `.cfg` are relative to the `.cfg`
   file's folder. Check the spelling, including upper and lower case.
-- **The output is too loud or clips:** lower it with `--gain-db -6`, or let
-  Convolver estimate the gain with `--gain-db no-clip`
+- **The output is too loud or clips:** lower it with `--gain-db -6`, or
+  let Convolver work out the gain: `--gain-db no-clip` lowers it until no
+  input within full scale can clip, and `--gain-db auto` estimates a
+  gain that suits music, such as through a reverb
   ([gain](command-line.md#gain-and-attenuation)).
 - Anything else: [troubleshooting](troubleshooting.md).
 

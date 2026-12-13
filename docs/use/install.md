@@ -9,8 +9,9 @@ package or from your own build. Afterwards, follow
 
 **In short:**
 
-- On macOS and Windows, run the installer from the release page and keep its
-  choices. On Linux, copy the bundles from the ZIP archive into your plug-in
+- Download Convolver from its
+  [releases page](https://github.com/jrp2014/convolver/releases/latest). On
+  macOS and Windows, run the installer and keep its choices. On Linux, copy the bundles from the ZIP archive into your plug-in
   folders.
 - On macOS 15 or later, take `macos-arm64` for Apple silicon or `macos-x86_64` for Intel.
   On Windows 11, take `windows-x86_64` unless your host is a
@@ -185,7 +186,8 @@ installer neither replaces nor removes those files. So after installing:
 
 ## Linux
 
-Linux has the ZIP archive only ([check the download](#check-the-download)
+Linux has the ZIP archive only, for x86-64 with glibc 2.35 or later
+(Ubuntu 22.04 or later) ([check the download](#check-the-download)
 if you wish). Extract it into a new folder and copy the
 bundles for your account:
 
