@@ -44,9 +44,6 @@ TAB=$(printf '\t')
 # Separates the fields of a planned worktree; unlike a tab, an empty field
 # (a detached worktree's branch) survives read.
 SEP=$(printf '\037')
-# shellcheck disable=SC2034 # used through eval in add_line
-NL='
-'
 
 TMPLIST=$(mktemp "${TMPDIR:-/tmp}/convolver-workspace.XXXXXX")
 # The checkout in which bundle_refs has made temporary refs, listed in
@@ -72,9 +69,16 @@ confirm() {
   [ "$answer" = "yes" ]
 }
 
-add_line() { # add_line VAR VALUE: append VALUE as a line to the list in VAR
-  eval "_cur=\${$1}"
-  if [ -z "$_cur" ]; then eval "$1=\$2"; else eval "$1=\${_cur}\${NL}\$2"; fi
+# add_line VAR VALUE: append VALUE as a line to the list in VAR (ARGS,
+# VERIFY_MISSING or VERIFY_LOCAL). Nothing is evaluated: printf -v and
+# ${!VAR} both exist in macOS's bash 3.2.
+add_line() {
+  case "$1" in
+    ARGS | VERIFY_MISSING | VERIFY_LOCAL) ;;
+    *) die "add_line: $1 is not a list this script keeps" ;;
+  esac
+  _cur=${!1}
+  if [ -z "$_cur" ]; then printf -v "$1" '%s' "$2"; else printf -v "$1" '%s\n%s' "$_cur" "$2"; fi
 }
 
 parse() {
