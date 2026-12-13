@@ -1588,10 +1588,23 @@ HostStatus accepted_status(const HostFilter& filter, bool host_known, bool bypas
     return HostStatus::no_filter;
 }
 
+// DIAG-40: Active becomes Silent when the filter's outputs are silent
+// (every tap zero or too small, or no gain in the Gain mode) and Mix lets
+// no dry signal through under `host`, which is nullopt while not judged.
+HostStatus silent_or(HostStatus status, const HostFilter& filter,
+                     const std::optional<HostLayout>& host, const HostSettings& settings) noexcept {
+    if (status != HostStatus::active || !filter.filter())
+        return status;
+    const bool silent_filter =
+        filter.filter_plays_silence() || !applied_gain_db(settings, filter.gains());
+    const bool dry_heard =
+        dry_signal_rule(filter, host) == HostDrySignal::present && clamp_mix(settings.mix) < 1;
+    return silent_filter && !dry_heard ? HostStatus::silent : status;
+}
 } // namespace
 
-HostStatus detail::playback_status(const HostFilter& filter, bool host_known,
-                                   bool bypassed) noexcept {
+HostStatus detail::playback_status(const HostFilter& filter, const std::optional<HostLayout>& known,
+                                   const HostSettings& settings, bool bypassed) noexcept {
     // DIAG-28: a filter kept only because the host's one start was a
     // placeholder (PLUG-27: Audacity's 44.1 kHz) is not judged yet, as
     // host_status_value() does not judge it.
@@ -1599,13 +1612,22 @@ HostStatus detail::playback_status(const HostFilter& filter, bool host_known,
         return filter.waiting() ? HostStatus::unchecked : HostStatus::mismatch;
     if (filter.filter() && !filter.plays_suiting())
         return HostStatus::load_failed;
-    return accepted_status(filter, host_known && !filter.waiting(), bypassed);
+    const auto host = filter.waiting() ? std::optional<HostLayout>() : known;
+    return silent_or(accepted_status(filter, host.has_value(), bypassed), filter, host, settings);
 }
 
 HostStatus host_status_value(const HostFilter& filter, bool host_known, bool bypassed) noexcept {
     if (filter.shown_failure())
         return filter.waits_for_settings() ? HostStatus::mismatch : HostStatus::load_failed;
     return accepted_status(filter, host_known && !filter.waiting(), bypassed);
+}
+
+HostStatus host_status_value(const HostFilter& filter, const std::optional<HostLayout>& known,
+                             const HostSettings& settings, bool bypassed) noexcept {
+    // PLUG-27: a chosen filter awaiting validation is not judged against a
+    // start that may have been at a placeholder rate.
+    const auto host = filter.waiting() ? std::optional<HostLayout>() : known;
+    return silent_or(host_status_value(filter, host.has_value(), bypassed), filter, host, settings);
 }
 
 HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLayout>& known,
@@ -1644,7 +1666,7 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
         return "Silent: ";
     };
     // Which status, in the one order host_status_value() gives; then its words.
-    line.status = host_status_value(filter, host.has_value(), bypassed);
+    line.status = host_status_value(filter, host, settings, bypassed);
     const auto& f = failure;
     switch (line.status) {
     case HostStatus::load_failed:
@@ -1685,6 +1707,7 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
         break;
     }
     case HostStatus::active:
+    case HostStatus::silent: // DIAG-40: the same words, which say why.
     case HostStatus::unchecked:
     case HostStatus::mismatch: {
         const auto& c = filter.filter();
@@ -1741,9 +1764,14 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
             line.text += gain_part;
         }
         if (host && !filter.notice().empty())
-            // A silent filter's notice outranks a speaker notice.
-            line.text += std::string(filter.filter_plays_silence() ? " The filter plays as silence"
-                                                                   : " Speaker labels differ") +
+            // A silent filter's notice outranks a speaker notice. DIAG-40:
+            // where Mix lets the dry signal through, the line says that it
+            // plays (the status is then Active, not Silent).
+            line.text += std::string(!filter.filter_plays_silence() ? " Speaker labels differ"
+                                     : dry_known && clamp_mix(settings.mix) > 0 &&
+                                             clamp_mix(settings.mix) < 1
+                                         ? " The filter plays as silence: only the dry signal plays"
+                                         : " The filter plays as silence") +
                          (log_written ? "; see the Convolver log." : ".");
         if (mix_dry_only)
             line.text += " Mix 0%: only the dry signal plays.";

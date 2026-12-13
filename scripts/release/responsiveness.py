@@ -23,6 +23,7 @@ import json
 import os
 import platform
 import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -45,11 +46,37 @@ TARGETS = ('convolver_vst3_lifecycle', 'convolver_au_lifecycle')
 RUN_TIMEOUT = 1800
 
 
-def judge_one(label, records):
-    """The problems with one run's records (FORMAT-load-timing.json), or none."""
-    problems = []
+# The harness's exit code for each result its records give
+# (tests/plugins/load_timing.cpp, overall() and exit_code()): the records
+# already explain these.
+EXPECTED_EXIT = {'PASSED': 0, 'FAILED': 1, 'NOT QUALIFIED': 77, 'REPORTED ONLY': 77}
+
+
+def exit_problem(label, code, result):
+    """The problem with a run's exit, or none. A run exits as its records'
+    result says; one that crashed, was stopped or exited otherwise has not
+    passed, whatever the records say. A result the harness never writes is
+    a problem of the records (judge_one), so only a non-zero exit is added."""
+    expected = EXPECTED_EXIT.get(result)
+    if code is None or code == expected or (expected is None and code == 0):
+        return []
+    if code < 0:
+        try:
+            name = f' ({signal.Signals(-code).name})'
+        except ValueError:
+            name = ''
+        records = f'its records ({result})' if result else 'its records'
+        return [f'{label}: stopped by signal {-code}{name}, so {records} do not count']
+    return [f'{label}: exited with code {code}' + (f', not {expected}' if expected is not None else '')]
+
+
+def judge_one(label, records, code=0):
+    """The problems with one run: its exit code and its records
+    (FORMAT-load-timing.json), or none. `code` is None when the run timed out,
+    and then it has no records."""
     if records is None:
         return [f'{label}: no records (the run did not finish)']
+    problems = exit_problem(label, code, records.get('result'))
     if not records.get('limits_enforced'):
         problems.append(f'{label}: the build did not enforce the limits ({records.get("build")})')
     entries = records.get('entries')
@@ -126,12 +153,13 @@ def unjudged_late(records):
 
 def judge(results):
     """The verdict on the four runs: `results` is [(format, kind, records or
-    None)]. Qualified only when every run passed every entry it judged."""
+    None, exit code)], the exit code None when the run timed out. Qualified
+    only when every run exited 0 and passed every entry it judged."""
     problems, passed, reported, retried, unjudged = [], 0, 0, [], 0
     short = long = 0.0
-    for name, kind, records in results:
+    for name, kind, records, code in results:
         label = f'{name} {kind}'
-        problems += judge_one(label, records)
+        problems += judge_one(label, records, code)
         if records and records.get('entries'):
             passed += records['entries'].get('passed', 0)
             reported += records['entries'].get('reported_only', 0)
@@ -214,10 +242,13 @@ def summary_markdown(verdict, results, text):
         '| Run | Result | Passed | Failed | Not qualified | Reported only |',
         '| --- | --- | ---: | ---: | ---: | ---: |',
     ]
-    for name, kind, records in results:
+    for name, kind, records, code in results:
         entries = (records or {}).get('entries') or {}
+        result = (records or {}).get('result', 'no records')
+        if exit_problem(name, code, result):
+            result += f', exit {code}'
         lines.append(
-            f'| {name} {kind} | {(records or {}).get("result", "no records")} | {entries.get("passed", "-")} | '
+            f'| {name} {kind} | {result} | {entries.get("passed", "-")} | '
             f'{entries.get("failed", "-")} | {entries.get("not_qualified", "-")} | '
             f'{entries.get("reported_only", "-")} |'
         )
@@ -252,8 +283,9 @@ def qualify(archive, identifier, work, cmake, output, run_url, jobs=None):
         folder = work / f'{name.lower()}-{kind}'
         command = [str(build_dir / tool), '--load-timing', str(folder), *flags]
         print(f'::group::{name} {kind}: {" ".join(command)}', flush=True)
-        # Its exit code says only passed, failed or not qualified (77); the
-        # records say which entries, and judge() reads those.
+        # Its exit code says passed (0), failed or not qualified (77), and
+        # the records say which entries. judge() requires both: a run that
+        # wrote passing records and then crashed has not passed.
         try:
             code = subprocess.run(command, check=False, timeout=RUN_TIMEOUT).returncode
         except subprocess.TimeoutExpired:
@@ -267,7 +299,7 @@ def qualify(archive, identifier, work, cmake, output, run_url, jobs=None):
         if records is not None:
             shutil.copy(path, output / f'{name}-{kind}-load-timing.json')
         print(f'{name} {kind}: exit {code}, {(records or {}).get("result", "no records")}', flush=True)
-        results.append((name, kind, records))
+        results.append((name, kind, records, code))
     verdict = judge(results)
     text = notes_text(verdict, machine(), run_url) if verdict['qualified'] else ''
     verdict.update(

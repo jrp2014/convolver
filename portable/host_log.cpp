@@ -372,7 +372,8 @@ std::string gain_words(const HostSettings& s, const FilterGains* gains) {
     const auto played = applied_gain_db(s, *gains);
     if (!played)
         return "gain by " + mode +
-               ": silence, as the filter's peak is beyond the range of a no-clipping figure";
+               ": no filtered sound, as this mode cannot work out a gain from this filter's "
+               "IR values";
     return "gain " + figure_text(*played) + " (" + mode + ")";
 }
 
@@ -381,7 +382,7 @@ std::string gain_mode_line(const HostSettings& s, const FilterGains& gains, bool
     if (s.gain_mode == GainMode::set)
         line += ": " + gain_words(s, &gains) + ", the Gain setting.";
     else if (!has_filter)
-        line += ". No filter is loaded; a filter loaded plays at its own figure.";
+        line += ". No filter is loaded; each filter gets its own gain when it loads.";
     else
         line += ": " + gain_words(s, &gains) + ".";
     // DIAG-31: as the note under the window's Gain row says.

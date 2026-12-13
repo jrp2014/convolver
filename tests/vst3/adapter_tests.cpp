@@ -1580,8 +1580,8 @@ void status_and_log() {
     require(c.getParameterCount() == 6 && c.getParameterInfo(5, info) == kResultOk &&
                 info.id == status_id && (info.flags & ParameterInfo::kIsReadOnly) &&
                 (info.flags & ParameterInfo::kIsList) &&
-                !(info.flags & ParameterInfo::kCanAutomate) && info.stepCount == 6,
-            "Status parameter not read-only list");
+                !(info.flags & ParameterInfo::kCanAutomate) && info.stepCount == 7,
+            "Status parameter not read-only list"); // DIAG-40: eight values, Silent last.
     // The text the host shows for the parameter's current value.
     const auto shown = [&] {
         String128 text{};
@@ -1749,19 +1749,19 @@ void status_and_log() {
                 require(std::isfinite(left[i]) && std::isfinite(right[i]), "overflow not silenced");
         }
         // One Fault point, written once however many blocks overflow: Fault
-        // is value 4 of 0 to 6 (Mismatch is last, DIAG-28), so 4/6.
+        // is value 4 of 0 to 7 (Silent is last, DIAG-40), so 4/7.
         require(changes.getParameterCount() == 1, "Fault not written to the Status parameter");
         auto* queue = changes.getParameterData(0);
         int32 offset = -1;
         ParamValue value = 0;
         require(queue && queue->getParameterId() == status_id && queue->getPointCount() == 1 &&
                     queue->getPoint(0, offset, value) == kResultOk &&
-                    std::abs(value - 4.0 / 6) < 1e-12,
+                    std::abs(value - 4.0 / 7) < 1e-12,
                 "Fault point");
         require(contains(log_text(), "too large") == false, "fault logged on the audio thread");
         // The host hands the value to the controller, which reads it as the
         // name until the processor has explained; here as a host that keeps
-        // normalized values as float does (0.80000001).
+        // normalized values as float does (0.5714286).
         require(c.setParamNormalized(status_id, static_cast<float>(value)) == kResultOk,
                 "host passes Fault on");
     }
@@ -2558,6 +2558,122 @@ void settings_parameters() {
     c.terminate();
     p.terminate();
 }
+// DIAG-40: the Status parameter, which hosts show without the window, reads
+// Silent for a filter whose taps are all zero while Mix lets no dry signal
+// through, and follows Mix at once when the host or the user moves it to or
+// from 100%, before the processor's next block.
+void silent_follows_mix() {
+    HostApplication context;
+    Handler handler;
+    Processor p;
+    Controller c;
+    require(initialize_connected(context, handler, p, c), "silent status initialize");
+    SpeakerArrangement mono = SpeakerArr::kMono;
+    require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "silent status buses");
+    activate_audio_buses(p);
+    convolver::HostState zero;
+    zero.configuration = convolver::Configuration{
+        48000, 1, 1, 0, {}, {}, {{std::vector<float>(64, 0.f), {{0, 1}}, {{0, 1}}}}};
+    MemoryStream state;
+    write_rewound_state(state, zero, "silent status state");
+    require(p.setState(&state) == kResultOk, "silent status restore");
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk &&
+                p.setProcessing(true) == kResultOk,
+            "silent status activate");
+    play_block(p, 1, 1, 512);
+    const auto status = [&] {
+        return static_cast<convolver::HostStatus>(
+            std::lround(c.getParameterObject(status_id)->toPlain(c.getParamNormalized(status_id))));
+    };
+    // Bypass on and off: each refreshes the Status, as a host's bypass does.
+    c.setParamNormalized(bypass_id, 1);
+    require(status() == convolver::HostStatus::bypassed, "silent status: not Bypassed");
+    c.setParamNormalized(bypass_id, 0);
+    require(status() == convolver::HostStatus::silent, "a silent filter at Mix 100% is not Silent");
+    require(c.setParamNormalized(mix_id, .5) == kResultOk &&
+                status() == convolver::HostStatus::active,
+            "Mix 50% (the dry signal plays) still shows Silent");
+    require(p.settings().mix == 1, "the controller's Mix played before the processor's block");
+    require(c.setParamNormalized(mix_id, .6) == kResultOk &&
+                status() == convolver::HostStatus::active,
+            "Mix 60% changed the Status");
+    require(c.setParamNormalized(mix_id, 1) == kResultOk &&
+                status() == convolver::HostStatus::silent,
+            "Mix back to 100% does not show Silent");
+    p.setProcessing(false);
+    p.setActive(false);
+    p.disconnect(&c);
+    c.disconnect(&p);
+    c.terminate();
+    p.terminate();
+}
+// DIAG-40 (outside review of #656): a host that sets Mix on the controller
+// before the halves pair. The pairing keeps the host's Mix and tells the
+// processor, so the Status reads Active, not Silent, while the dry signal
+// plays; before the fix it read Silent with the output at 0.4 or more.
+void silent_mix_set_before_pairing() {
+    HostApplication context;
+    Handler handler;
+    Processor p;
+    Controller c;
+    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
+                c.setComponentHandler(&handler) == kResultOk,
+            "unpaired Mix initialize");
+    SpeakerArrangement mono = SpeakerArr::kMono;
+    require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "unpaired Mix buses");
+    activate_audio_buses(p);
+    convolver::HostState zero;
+    zero.configuration = convolver::Configuration{
+        48000, 1, 1, 0, {}, {}, {{std::vector<float>(64, 0.f), {{0, 1}}, {{0, 1}}}}};
+    MemoryStream state;
+    write_rewound_state(state, zero, "unpaired Mix state");
+    require(p.setState(&state) == kResultOk, "unpaired Mix restore");
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk &&
+                p.setProcessing(true) == kResultOk,
+            "unpaired Mix activate");
+    // After the processor's restore, before the halves pair.
+    require(c.setParamNormalized(mix_id, .5) == kResultOk, "unpaired Mix set");
+    require(p.connect(&c) == kResultOk && c.connect(&p) == kResultOk, "unpaired Mix connect");
+    const auto status = [&] {
+        return static_cast<convolver::HostStatus>(
+            std::lround(c.getParameterObject(status_id)->toPlain(c.getParamNormalized(status_id))));
+    };
+    require(std::abs(c.getParamNormalized(mix_id) - .5) < 1e-9,
+            "the host's Mix was replaced by the processor's at pairing");
+    require(status() == convolver::HostStatus::active,
+            "Mix 50% set before pairing: the Status reads Silent while the dry signal plays");
+    // The host passes the same Mix to the processor; the dry half plays.
+    std::array<float, 512> in{}, out{};
+    in.fill(1);
+    float* ins[] = {in.data()};
+    float* outs[] = {out.data()};
+    AudioBusBuffers input{}, output{};
+    input.numChannels = output.numChannels = 1;
+    input.channelBuffers32 = ins;
+    output.channelBuffers32 = outs;
+    auto d = process_data(input, output);
+    d.numSamples = 512;
+    ParameterChanges mix;
+    int32 index = 0;
+    mix.addParameterData(mix_id, index)->addPoint(0, .5, index);
+    d.inputParameterChanges = &mix;
+    require(p.process(d) == kResultOk, "unpaired Mix process");
+    d.inputParameterChanges = nullptr;
+    for (int b = 0; b < 4; ++b)
+        require(p.process(d) == kResultOk, "unpaired Mix process");
+    require(out[511] > .3f && p.status().status == convolver::HostStatus::active &&
+                status() == convolver::HostStatus::active,
+            "the dry signal plays at Mix 50% but the Status is not Active (output " +
+                std::to_string(out[511]) + ")");
+    p.setProcessing(false);
+    p.setActive(false);
+    p.disconnect(&c);
+    c.disconnect(&p);
+    c.terminate();
+    p.terminate();
+}
 // PLUG-10: the Gain mode. Estimated and Clip-safe play the filter's own
 // figure, found on the control side when the mode is chosen (Estimated) or
 // as the filter loads, and the mode travels in host state version 4.
@@ -2962,12 +3078,12 @@ void skipped_blocks_logged() {
             "a good block was logged as skipped: " + log.text());
     d.numSamples = 512; // Twice the setup's largest block.
     require(p.process(d) == kInvalidArgument, "skipped blocks: an oversized block was not refused");
-    // Fault is value 4 of 0 to 6 (as in faults_and_status).
+    // Fault is value 4 of 0 to 7 (as in faults_and_status).
     int32 offset = -1;
     ParamValue value = 0;
     auto* queue = changes.getParameterCount() == 1 ? changes.getParameterData(0) : nullptr;
     require(queue && queue->getParameterId() == status_id && queue->getPointCount() == 1 &&
-                queue->getPoint(0, offset, value) == kResultOk && std::abs(value - 4.0 / 6) < 1e-12,
+                queue->getPoint(0, offset, value) == kResultOk && std::abs(value - 4.0 / 7) < 1e-12,
             "a refused oversized block did not write Audio fault to Status");
     require(p.process(d) == kInvalidArgument, "skipped blocks: a second oversized block");
     d.numSamples = 256;
@@ -6690,6 +6806,8 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"string128_text", string128_text},
         {"settings_parameters", settings_parameters},
         {"gain_modes", gain_modes},
+        {"silent_follows_mix", silent_follows_mix},
+        {"silent_mix_set_before_pairing", silent_mix_set_before_pairing},
         {"estimate_waits", estimate_waits},
         {"log_written_on_return", log_written_on_return},
         {"skipped_blocks_logged", skipped_blocks_logged},

@@ -469,7 +469,7 @@ bool Processor::chooses_files() const noexcept {
 }
 HostStatusLine Processor::status_locked() const {
     // DIAG-10: the latency that plays, as report_facts() gives it.
-    return host_status(core_.filter, known_layout(), host_log_written(), settings(),
+    return host_status(core_.filter, known_layout(), host_log_written(), shown_settings(),
                        shown_bypass_.load(), chooses_files(),
                        host() ? host()->latency_frames() : settings().latency);
 }
@@ -492,7 +492,7 @@ HostReportFacts Processor::report_facts() const {
     facts.host = known_layout();
     facts.max_frames = host() ? static_cast<std::size_t>(processSetup.maxSamplesPerBlock) : 0;
     facts.running = host() != nullptr; // setActive(false) frees every processor.
-    facts.settings = settings();
+    facts.settings = shown_settings();
     facts.latency_frames = host() ? host()->latency_frames() : facts.settings.latency;
     const auto tail = tail_.load();
     facts.tail_frames = tail.frames;
@@ -619,6 +619,14 @@ void Processor::reset_meters() {
 }
 void Processor::show_bypass(bool bypass) {
     shown_bypass_.store(bypass);
+}
+void Processor::show_mix(double mix) {
+    shown_mix_.store(std::clamp(mix, 0.0, 1.0));
+}
+HostSettings Processor::shown_settings() const noexcept {
+    auto shown = settings();
+    shown.mix = shown_mix_.load();
+    return shown;
 }
 void Processor::offer_name(const std::string& name, const std::string& identity) {
     // Offered to the filter, which shows it only while its filter plays
@@ -771,6 +779,7 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
     if (const auto& saved = change.settings) {
         gain_db_.store(saved->gain_db);
         mix_.store(saved->mix);
+        shown_mix_.store(saved->mix);
         if (gain_mode_.exchange(saved->gain_mode) != saved->gain_mode)
             core_.lines.add(
                 [&] {
@@ -1013,8 +1022,10 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
                 continue;
             if (id == gain_id)
                 gain_db_.store(gain_db(value));
-            else
+            else {
                 mix_.store(std::clamp(value, 0.0, 1.0));
+                shown_mix_.store(std::clamp(value, 0.0, 1.0));
+            }
         }
         // Gain and Mix apply from the first sample even if bypass came first.
         // Revisit only the range containing bypass automation, in host order.

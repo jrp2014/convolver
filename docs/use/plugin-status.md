@@ -37,6 +37,7 @@ example (some hosts show only the status name in the first column):
 | Status | Example text |
 | --- | --- |
 | Active | `Filter loaded: 48000 Hz, 2 in, 2 out.` |
+| Silent (a filter that suits the host but plays no sound) | `Filter loaded: 48000 Hz, 2 in, 6 out. The filter plays as silence; see the Convolver log.` (or `… Silent: no gain figure for this filter.` when the Gain mode cannot work out a gain for it) |
 | No filter | `No filter: audio passes unchanged. Choose a filter or load a Convolver preset.` (without a window, on Linux: `… Load a Convolver preset.`) |
 | Load failed (silence) | `Silent: the plug-in could not start the filter. Details in the Convolver log.` (or, for a damaged first preset or file, what is wrong with it) |
 | Load failed (previous filter kept) | `Load failed, previous filter kept: the filter has 2 in, 6 out, the host 2 in, 2 out. Details in the Convolver log.` |
@@ -48,7 +49,16 @@ example (some hosts show only the status name in the first column):
 **Active** means a filter is loaded and the host has started the plug-in at
 a rate and channel layout the filter suits. It does not follow the host's
 transport: a paused or stopped project still reads Active, as the filter is
-ready to play the moment audio arrives. **Bypassed** shows while the host's
+ready to play the moment audio arrives. **Silent** replaces Active when
+the filter suits the host but nothing is heard: every value in its IR
+files is zero or too small to play, or the Gain mode cannot work out a
+gain for it, and Mix lets no dry signal through (Mix at 100%, or a filter
+whose inputs and outputs differ). Where Mix still lets the dry signal
+through, the status stays Active and the text says `The filter plays as
+silence: only the dry signal plays` (or `No gain figure for this filter:
+only the dry signal plays.`); the window's message says the same. Silent clears when a filter that sounds loads, or when the
+Gain mode or Mix lets sound through. LV2 hosts show it as running, as
+they do Active. **Bypassed** shows while the host's
 bypass (or, in VST3, the window's Bypass checkbox) is on and a filter is
 loaded; a problem (Load failed, Audio fault) still shows first. A host that
 switches the effect off altogether, rather than bypassing it, may route the

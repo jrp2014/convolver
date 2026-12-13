@@ -89,6 +89,8 @@ class ProcessorLink {
     virtual std::optional<PairView> poll_window(std::uint64_t report_shown) = 0;
     // PLUG-22: the Status reads Bypassed at once, not at the next block.
     virtual void show_bypass(bool) = 0;
+    // DIAG-40: likewise Mix, on which Silent and the line's words depend.
+    virtual void show_mix(double) = 0;
     // PLUG-22: the controller state's name, shown while that filter plays.
     virtual void offer_name(const std::string& name, const std::string& identity) = 0;
     // DIAG-1: explain processing faults; `only_if_due`: at most every ten

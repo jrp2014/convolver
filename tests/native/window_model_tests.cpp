@@ -160,7 +160,8 @@ void content_tests() {
          {std::tuple{HostStatus::no_filter, StatusTone::plain, StatusSymbol::empty},
           std::tuple{HostStatus::unchecked, StatusTone::plain, StatusSymbol::waiting},
           std::tuple{HostStatus::fault, StatusTone::warning, StatusSymbol::fault},
-          std::tuple{HostStatus::bypassed, StatusTone::plain, StatusSymbol::bypassed}}) {
+          std::tuple{HostStatus::bypassed, StatusTone::plain, StatusSymbol::bypassed},
+          std::tuple{HostStatus::silent, StatusTone::warning, StatusSymbol::fault}}) {
         active.status.status = status;
         const auto c4 = window_content(&active, true, true);
         require(c4.tone == tone && c4.symbol == symbol,
@@ -173,7 +174,7 @@ void content_tests() {
           std::pair{HostStatus::unchecked, "Waiting for host:"},
           std::pair{HostStatus::fault, "Audio fault:"},
           std::pair{HostStatus::bypassed, "Bypassed:"},
-          std::pair{HostStatus::mismatch, "Mismatch:"}}) {
+          std::pair{HostStatus::mismatch, "Mismatch:"}, std::pair{HostStatus::silent, "Silent:"}}) {
         active.status.status = status;
         const auto help = window_content(&active, true, true).status_help;
         require(help.rfind(word, 0) == 0, "status help: " + help);
@@ -605,6 +606,45 @@ void watch_tests(const fs::path& dir) {
     fs::remove(wav);
     require(!check_now() && !check_now() && !check_now(), "a deleted file");
 
+    // ROBUST-22 (outside review, 13 December 2026): a changed .cfg may name
+    // other files, so it reloads even when a file the old one named has
+    // gone; the loader then reads what the new one names (a failed load
+    // keeps the filter that plays). Here the .cfg is edited to name
+    // replacement.wav and previous.wav is removed between two checks.
+    const auto previous = dir / "previous.wav", replacement = dir / "replacement.wav";
+    touch(cfg, "a", start);
+    touch(previous, "p", start);
+    watch.follow(cfg.string(), {cfg.string(), previous.string()});
+    require(!check_now() && !check_now(), "a .cfg and its IR, unchanged");
+    touch(replacement, "r", start + std::chrono::minutes(5));
+    touch(cfg, "names replacement.wav", start + std::chrono::minutes(5));
+    require(!check_now(), "the edited .cfg waits one check");
+    fs::remove(previous);
+    require(!check_now(), "the removal waits one check too");
+    require(check_now(), "an edited .cfg whose old IR has gone is due");
+    require(!check_now(), "then taken as what plays");
+    // A file that has gone, alone, is still not reloaded, and a later edit
+    // of the .cfg is not blocked by it.
+    touch(previous, "p", start);
+    watch.settle();
+    wait_for_baseline();
+    require(!check_now() && !check_now(), "the old IR is back and watched");
+    fs::remove(previous);
+    require(!check_now() && !check_now() && !check_now(), "a removed IR alone");
+    touch(cfg, "names replacement.wav again", start + std::chrono::minutes(6));
+    require(!check_now() && check_now() && !check_now(),
+            "an edit of the .cfg after its old IR had gone was never reloaded");
+    fs::remove(replacement);
+    // Each new baseline starts a worker; a burst of them (more than the
+    // cancelled workers left waiting may number) still ends in a working
+    // check once they have ended.
+    for (int i = 0; i < 64; ++i)
+        watch.settle();
+    wait_for_baseline();
+    touch(cfg, "after a burst of new baselines", start + std::chrono::minutes(7));
+    require(!check_now() && check_now() && !check_now(),
+            "the watch stopped checking after a burst of new baselines");
+
     // No filter: nothing is due.
     watch.follow("", {});
     require(!check_now(), "no filter");
@@ -684,6 +724,26 @@ void watch_tests(const fs::path& dir) {
     require(refreshed && !check_now() && !check_now(), "lost the newer load's stamps");
     watch.follow("", {});
     require(!watch.settled() && !check_now(), "sampler still active after clearing files");
+
+    // ROBUST-22: a link whose file has gone is not there, on every system
+    // (Windows described the link itself). Creating a link may need
+    // Developer Mode on Windows; without it the check is skipped.
+    {
+        const auto gone = dir / "gone.wav", dangling = dir / "dangling.wav";
+        touch(gone, "g", start);
+        std::error_code linked;
+        fs::create_symlink(gone, dangling, linked);
+        if (linked) {
+            std::cout << "dangling link: links cannot be made here (" << linked.message()
+                      << "); not checked\n";
+        } else {
+            require(detail::file_stamp(dangling).available, "a link to a file that is there");
+            fs::remove(gone);
+            require(!detail::file_stamp(dangling).available,
+                    "a link whose file has gone counted as there");
+            fs::remove(dangling);
+        }
+    }
 
 #ifndef _WIN32
     // CFG-5 (jrp, 12 December 2026): a link to the filter is watched with
