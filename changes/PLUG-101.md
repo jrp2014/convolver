@@ -20,8 +20,9 @@
   a Frequency comparison stays on by default; today's Gain and Mix sliders
   and typed values stay; the wording is **Plot shows: Effective
   response ▾**, **Match levels**, **Polarity:**, **Reset Alignment…**,
-  "Playing · Version 3", "Mix 30% wet", **More about this difference**
-  and legends with full names; every figure says what its decibels are
+  the version under the playing slot's name ("Version 3 · matched
+  −1.6 dB"), "Mix 30% wet", **More about this difference** and legends
+  with full names; every figure says what its decibels are
   relative to; "Which correction do you prefer?" stays once an
   uncorrected reference is marked; exceptions are never collapsed to make
   room. 560 × 640, 760 × 680 and 960 × 680 are working targets, simplified
