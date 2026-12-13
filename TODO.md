@@ -74,7 +74,6 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
-| **PLUG-100** | Recent Filters entries that look alike: enough parent folders to tell them apart | Found in GarageBand on 13 December 2026 |
 | **CI-59** | Compare the macOS runner-minutes of cancelled full runs before and after the full CI rules | Its fortnight ended on 12 December 2026 |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published releases | No code |
 
@@ -338,14 +337,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   no message and a 2-in/6-out crossover's bypass says the outputs are
   silent; and the host makes room for the taller window, with Choose Filter
   keeping focus and the controls below it reachable.
-- [ ] **PLUG-100 — Recent Filters entries that look alike.** The menu
-  names a recent file by itself and its own folder (`recent_entries()`), so
-  copies of a filter in different places, such as an installed example
-  and one in Downloads, show the same label; in GarageBand several read
-  `echo-44100-stereo` (1.2.19, 13 December 2026, [record](docs/archive/reviews/2026-12-13-mac-todo-session.md)). **Done
-  when** entries whose labels would match add enough parent folders to
-  tell them apart, as a saved list entry's label does (jrp, 10 December
-  2026), with a test.
 
 ## FFmpeg integration
 
