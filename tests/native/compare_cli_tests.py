@@ -68,6 +68,13 @@ def compare(output, expected, code, stdin=None, *, error=False):
     return text
 
 
+def mismatch(text, actual, expected):
+    # The file headers alone already contain both values. The verdict must
+    # identify which file needs changing and which value to aim for.
+    verdict = next(line for line in text.splitlines() if line.startswith('Different:'))
+    assert 0 <= verdict.find('output') < verdict.find(actual) < verdict.find('expected') < verdict.find(expected), text
+
+
 def main():
     expected = STEREO / 'expected.wav'
     rate, channels, samples = read(expected)
@@ -154,28 +161,27 @@ def main():
         # DIAG-18: shortening the render must not hide a simultaneous
         # gain or polarity error. A sub-threshold tail needs no warning.
         faint = write(d / 'faint_tail.wav', rate, channels, samples + [1e-9] * channels * 100)
-        for name, gain, clues in [
-            ('quieter', 0.5, ('-6.02 dB',)),
-            ('inverted', -1, ('polarity',)),
-            ('both', -0.5, ('polarity', '-6.02 dB')),
-        ]:
+        for name, gain in [('quieter', 0.5), ('inverted', -1), ('both', -0.5)]:
             scaled = [s * gain for s in samples]
             full = write(d / f'{name}.wav', rate, channels, scaled)
-            for target in (expected, faint):
-                text = compare(full, target, 1)
-                assert all(clue in text for clue in clues) and 'too soon' not in text, text
             short = write(d / f'{name}_short.wav', rate, channels, scaled[: channels * 4096])
-            text = compare(short, expected, 1)
-            assert all(clue in text for clue in clues) and '3048 frames' in text and 'tail' in text, text
+            for output, target in [(full, expected), (full, faint), (short, expected)]:
+                # The measurement line can also say -6.02 dB. Check the diagnosis.
+                diagnosis = compare(output, target, 1).split('Different:', 1)[1]
+                assert ('polarity is reversed' in diagnosis) == (gain < 0), diagnosis
+                assert ('-6.02 dB' in diagnosis) == (abs(gain) == 0.5), diagnosis
+                assert ('too soon' in diagnosis) == (output == short), diagnosis
+                if output == short:
+                    assert '3048 frames' in diagnosis and 'tail' in diagnosis, diagnosis
         # Swapped channels: nothing simpler explains it.
         swapped = [samples[i + 1 - 2 * (i % 2)] for i in range(len(samples))]
         text = compare(write(d / 'swapped.wav', rate, channels, swapped), expected, 1)
         assert 'Different' in text and 'Check that the output was rendered' in text, text
         # Another rate or channel count is refused before comparing.
         text = compare(write(d / 'rate.wav', 44100, channels, samples), expected, 1)
-        assert 0 <= text.find('44100 Hz') < text.rfind('48000 Hz'), text
+        mismatch(text, '44100 Hz', '48000 Hz')
         text = compare(write(d / 'mono.wav', rate, 1, samples[::2]), expected, 1)
-        assert 0 <= text.find('1 channel') < text.rfind('2 channels'), text
+        mismatch(text, '1 channel', '2 channels')
         # PERF-39: a three-minute 8-channel file, 69,120,000 samples, more
         # than the 67,108,864 Convolver holds of a file, compares with itself
         # a block at a time, in bounded memory.
@@ -190,7 +196,8 @@ def main():
         # A rate or channel mismatch with it is refused from the headers,
         # showing the lengths they declare, without decoding it.
         text = compare(long, write(d / 'rate_short.wav', 44100, 8, [0.0] * 8), 1)
-        assert '8640000 frames (180000.00 ms)' in text and 'at 48000 Hz and the expected file at 44100' in text, text
+        assert '8640000 frames (180000.00 ms)' in text, text
+        mismatch(text, '48000 Hz', '44100 Hz')
         # Files too long to hold that differ: the difference is found, and
         # the diagnosis says it cannot look for a cause.
         changed = d / 'changed.wav'
@@ -219,7 +226,7 @@ def main():
             text = compare('/dev/stdin', expected, 0, stdin=expected.read_bytes())
             assert 'Match' in text, text
             text = compare('/dev/stdin', expected, 1, stdin=(d / 'quieter.wav').read_bytes())
-            assert '-6.02 dB' in text, text
+            assert '-6.02 dB' in text.split('Different:', 1)[1], text
             # Two pipes that one program writes in turn, as a shell's process
             # substitution can: each is read whole before the next is opened,
             # since the second opens only once the first has been drained.
@@ -264,7 +271,7 @@ def main():
         # A rate mismatch is found from the headers: a file whose samples
         # could not be decoded (a NaN) still gets the rate verdict.
         text = compare(write(d / 'rate_nan.wav', 44100, channels, [float('nan')] * channels), expected, 1)
-        assert 0 <= text.find('44100 Hz') < text.rfind('48000 Hz'), text
+        mismatch(text, '44100 Hz', '48000 Hz')
         # Unreadable files and usage.
         compare(d / 'missing.wav', expected, 1, error=True)
         compare('-', expected, 2, error=True)

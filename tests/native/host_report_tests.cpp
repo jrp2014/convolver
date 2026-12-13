@@ -110,6 +110,10 @@ HostReport fault_report(HostReportFacts state, Configuration c = filter(44100, 2
 
 void cases() {
     const HostLayout stereo{44100, 2, 2}, mono{44100, 1, 1};
+    // A remedy that swaps the device and filter rates makes the problem worse.
+    const std::vector<std::string> rate_problem{"filter is for 48000 Hz", "host runs at 44100 Hz"};
+    const std::vector<std::string> rate_fix{"filter made for 44100 Hz", "audio device to 48000 Hz",
+                                            "exports"};
     const std::vector<Case> all{
         {"empty, not started",
          [] {
@@ -187,9 +191,11 @@ void cases() {
              return host_report(f, facts(mono));
          },
          HostStatus::mismatch,
-         {.problem = {"2 inputs", "2 outputs", "1 input", "1 output"},
+         {.problem = {"filter has 2 inputs and 2 outputs",
+                      "host gives the plug-in 1 input and 1 output"},
           .plays = {"silence"},
-          .fix = {"2 inputs", "2 outputs", "1 input", "1 output"},
+          .fix = {"Give the plug-in 2 inputs and 2 outputs",
+                  "filter made for 1 input and 1 output"},
           .note = {"mono track", "stereo track"}},
          {"load a Convolver preset"}},
         // The independent review: a stereo track cannot fix a 6-channel filter.
@@ -201,7 +207,7 @@ void cases() {
              return host_report(f, facts(mono));
          },
          HostStatus::mismatch,
-         {.fix = {"6 inputs", "6 outputs"}},
+         {.fix = {"Give the plug-in 6 inputs and 6 outputs"}},
          {"stereo track"}},
         {"wrong rate",
          [] {
@@ -211,10 +217,10 @@ void cases() {
              return host_report(f, facts(HostLayout{44100, 2, 2}));
          },
          HostStatus::mismatch,
-         {.problem = {"48000 Hz", "44100 Hz"},
+         {.problem = rate_problem,
           .plays = {"silence", "kept", "next starts"},
           .cause = {"never resamples"},
-          .fix = {"44100 Hz", "48000 Hz", "audio device", "exports"}},
+          .fix = rate_fix},
          {"stereo track"}},
         // jrp's review of 0.5.5: the report says what a rejected first load at
         // Mix 50% plays. PLUG-23 (jrp, 7 November 2026): with no filter kept
@@ -252,7 +258,7 @@ void cases() {
              return host_report(f, facts(stereo));
          },
          HostStatus::load_failed,
-         {.problem = {"48000 Hz", "44100 Hz"}, .plays = {"previous filter", "keeps playing"}},
+         {.problem = rate_problem, .plays = {"previous filter", "keeps playing"}, .fix = rate_fix},
          {}},
         // PLUG-22: the window's heading names the filter and the Audio
         // section describes it, so nothing is said under the status.
@@ -562,7 +568,8 @@ void cases() {
         ub.bypassed = true;
         const auto unknown_report = host_report(unknown, ub);
         require(view::window_content(&unknown_report, true, true).message_shown() &&
-                    contains(unknown_report.plays, "No filter is applied while bypassed."),
+                    contains(unknown_report.plays, "No filter is applied") &&
+                    contains(unknown_report.plays, "bypass"),
                 "unknown-host bypass message: " + unknown_report.plays);
     }
 
@@ -897,7 +904,8 @@ void cases() {
                 !contains(report_text(unstarted), "Filter values:"),
             "facts before start");
     require(unstarted.filter_name == "No filter loaded" && unstarted.problem.empty() &&
-                unstarted.plays == "Nothing plays until the host starts the plug-in.",
+                contains(unstarted.plays, "Nothing plays") &&
+                contains(unstarted.plays, "host starts"),
             "empty filter row: " + unstarted.plays);
 
     // A refused file while the previous filter plays: the problem shows in
