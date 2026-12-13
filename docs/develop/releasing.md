@@ -260,10 +260,12 @@ runs [`responsiveness.py`](../../scripts/release/responsiveness.py):
    entries, two entry points with the 1, 10 and 30 s filters: 24 cases.
 3. **The verdict.** The limits are those in [load timing](load-timing.md)
    and are not relaxed here. The candidate qualifies only if all 24 cases
-   passed. An entry that failed, was not qualified or was reported only, a
-   run that wrote no records or took over 30 minutes, or a build that did
-   not enforce the limits means it did not, and the job fails with an error
-   naming them. Each entry gets up to three runs, and every run is kept.
+   passed and every run exited as its records say. An entry that failed,
+   was not qualified or was reported only, a run that wrote no records,
+   took over 30 minutes or crashed or exited with an error after writing
+   its records, or a build that did not enforce the limits means it did
+   not, and the job fails with an error naming them. Each entry gets up to
+   three runs, and every run is kept.
    An entry passes when one complete run met both limits; a functional
    error fails it at once, with no retry. An entry that passed only after a
    run that did not counts (jrp, 12 December 2026): the notes name it, and

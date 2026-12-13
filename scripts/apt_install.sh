@@ -20,6 +20,9 @@
 # (-o NAME=VALUE, -t SUITE) would be read as a package.
 
 set -euo pipefail
+# An empty array is expanded as ${name[@]+"${name[@]}"}: under set -u, the
+# Bash 3.2 that macOS supplies (where contributors run tests/apt_install_tests.py)
+# calls a plain "${name[@]}" of an empty array unbound.
 
 limit=${APT_FETCH_SECONDS:-240}
 mirrors=${APT_MIRRORS_FILE:-/etc/apt/apt-mirrors.txt}
@@ -64,8 +67,8 @@ fetch() {
   if (($1 > 0)); then
     bound=(timeout --kill-after=10 "$1")
   fi
-  "${bound[@]}" sudo "${apt[@]}" update &&
-    "${bound[@]}" sudo "${apt[@]}" install -y --download-only "${options[@]}" "${packages[@]}"
+  ${bound[@]+"${bound[@]}"} sudo "${apt[@]}" update &&
+    ${bound[@]+"${bound[@]}"} sudo "${apt[@]}" install -y --download-only ${options[@]+"${options[@]}"} "${packages[@]}"
 }
 
 for attempt in 1 2 3; do
@@ -88,4 +91,4 @@ for attempt in 1 2 3; do
   echo "::warning::apt's fetch of ${packages[*]} $reason, try $attempt of 3; switching the Ubuntu mirror."
   switch_mirror
 done
-sudo "${apt[@]}" install -y "${options[@]}" "${packages[@]}"
+sudo "${apt[@]}" install -y ${options[@]+"${options[@]}"} "${packages[@]}"

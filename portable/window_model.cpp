@@ -14,6 +14,7 @@
 #include <locale>
 #include <mutex>
 #include <sstream>
+#include <stdexcept>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -500,6 +501,18 @@ bool is_try_example(const std::string& path, const std::filesystem::path& folder
 // The worker owns its mailbox until its last filesystem call returns.
 // It sees copied paths only, never a window or a host. A replacement
 // baseline supersedes any scan in flight, even for the same file.
+//
+// ROBUST-22: each new baseline starts a worker rather than wait for one
+// stalled in a filesystem call (an unresponsive network drive), and a
+// cancelled worker ends once that call returns. At most
+// max_abandoned_scans cancelled workers are left waiting so, process-wide;
+// past that no new check starts (the filter that plays stays) until one
+// ends, and the window's next check tries again.
+namespace {
+constexpr int max_abandoned_scans = 8;
+std::atomic<int> abandoned_scans{0};
+} // namespace
+
 struct FileWatch::Sampler {
     std::mutex mutex;
     std::condition_variable wake;
@@ -509,6 +522,12 @@ struct FileWatch::Sampler {
     std::atomic<bool> stopped{false};
 
     void run() {
+        // run() returns only once cancel() has counted this worker.
+        struct Ended {
+            ~Ended() {
+                abandoned_scans.fetch_sub(1);
+            }
+        } ended;
         std::unique_lock lock(mutex);
         for (;;) {
             wake.wait(lock, [this] { return stopped || !next.empty(); });
@@ -539,11 +558,16 @@ struct FileWatch::Sampler {
 
     void cancel() noexcept {
         std::lock_guard lock(mutex);
-        stopped = true;
+        if (!stopped) {
+            abandoned_scans.fetch_add(1); // Counted before run() can see it and end.
+            stopped = true;
+        }
         wake.notify_one();
     }
 
     static std::shared_ptr<Sampler> start() {
+        if (abandoned_scans.load() >= max_abandoned_scans)
+            throw std::runtime_error("too many file checks still waiting for the system");
         auto state = std::make_shared<Sampler>();
 #if defined(_WIN32) && defined(_MSC_VER)
         // As for the processor reclaimer, the Microsoft CRT holds the DLL
@@ -710,19 +734,16 @@ bool FileWatch::stable(Stamps now) {
         changed_ = std::move(now); // Changed: due once it has stayed so for one check.
         return false;
     }
-    // The previous list of files can include a link's old destination.
-    // Let the loader resolve the new dependencies even if the old file
-    // has gone. A missing file alone still leaves the filter playing.
-    bool complete = true;
-    for (std::size_t i = 0; i < now.size(); ++i) {
-        const auto& stamp = now[i];
-        if (stamp.available && !stamp.target.empty() && stamp.target != loaded_[i].target)
+    // ROBUST-22: due when a file that is there changed. The files watched
+    // are those the loaded filter named, so a changed .cfg or list, or a
+    // link pointed elsewhere (CFG-5), may no longer need one that has gone:
+    // the loader resolves the new dependencies, and a failed load keeps
+    // the filter that plays. A change that only removed files is taken as
+    // seen, and the loaded filter keeps playing.
+    for (std::size_t i = 0; i < now.size(); ++i)
+        if (now[i].available && (i >= loaded_.size() || now[i] != loaded_[i]))
             return true;
-        complete = complete && stamp.available;
-    }
-    if (complete)
-        return true;
-    acknowledge(); // Keep playing the loaded filter while a file is missing.
+    acknowledge();
     return false;
 }
 

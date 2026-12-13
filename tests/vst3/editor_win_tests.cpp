@@ -718,9 +718,45 @@ void window(const fs::path& picture) {
     tick(shown, win::files_timer);
     tick(shown, win::files_timer);
     require(handler.dirty == 3, "reloaded a change made while the automatic reload was unticked");
+    // PLUG-96, as the macOS test checks (ROBUST-22): a fresh view reads the
+    // playing filter for sizing before the host attaches it, and its first
+    // check still sees an edit made since the file was loaded.
+    {
+        // Loaded again first, so the only edit since the load is the one
+        // made between sizing and attachment.
+        const int reloaded = handler.dirty;
+        menu(win::menu_reload);
+        require(handler.dirty == reloaded + 1, "Reload before the second view");
+        IPlugView* second = c.createView(ViewType::kEditor);
+        ViewRect second_size;
+        require(second && second->getSize(&second_size) == kResultTrue, "size the second view");
+        fs::last_write_time(file, now + std::chrono::minutes(3));
+        HWND second_host = host_window(second_size.getWidth(), second_size.getHeight());
+        require(second->attached(second_host, kPlatformTypeHWND) == kResultOk,
+                "attach the second view");
+        pump();
+        HWND opened = FindWindowExW(second_host, nullptr, win::window_class, nullptr);
+        require(opened != nullptr && KillTimer(opened, win::files_timer) != FALSE,
+                "the second view's file check timer");
+        const int before = handler.dirty;
+        tick(opened, win::files_timer);
+        require(handler.dirty == before, "the second view reloaded before the edit settled");
+        for (int i = 0; i < 500 && handler.dirty == before; ++i) {
+            Sleep(2);
+            tick(opened, win::files_timer);
+        }
+        tick(opened, win::files_timer);
+        require(handler.dirty == before + 1,
+                "lost or repeated an edit between sizing and first attachment: " +
+                    std::to_string(handler.dirty - before) + " reloads");
+        require(second->removed() == kResultOk, "remove the second view");
+        second->release();
+        DestroyWindow(second_host);
+    }
     // A recent file from the menu loads it.
+    const int before_recent = handler.dirty;
     menu(win::menu_recent_first);
-    require(handler.dirty == 4, "the recent file did not load");
+    require(handler.dirty == before_recent + 1, "the recent file did not load");
 
     // Copy Diagnostics puts the report and the log lines on the clipboard.
     click(item(shown, win::diagnostics));
