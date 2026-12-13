@@ -11,10 +11,18 @@
   the orange warning symbol (a filled orange dot on Windows), and the
   host's Status parameter shows Silent with the same text as before, which
   says why. Where Mix still lets the dry signal through, the status stays
-  Active, in orange, and the text says that only the dry signal plays.
+  Active, in orange, and both the Status text ("The filter plays as
+  silence: only the dry signal plays") and the window's message ("Only the
+  dry signal plays, as Mix lets it through.") say so.
   Silent is the last Status value, so saved automation of other parameters
   is unaffected. LV2's status port shows it as running, as it does Active.
   See [status and the Convolver log](../docs/use/plugin-status.md).
+- Plug-ins (DIAG-40): the last places that called a Gain mode's gain a
+  "figure" now speak of a gain worked out from the filter's IR values: the
+  log's Gain mode line ("gain by Estimated: no filtered sound, as this
+  mode cannot work out a gain from this filter's IR values", and "each
+  filter gets its own gain when it loads" with no filter), the LV2 Gain
+  mode port's description, and the Gain row of the settings page.
 
 ## For contributors
 

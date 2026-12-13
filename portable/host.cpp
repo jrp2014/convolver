@@ -1764,9 +1764,14 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
             line.text += gain_part;
         }
         if (host && !filter.notice().empty())
-            // A silent filter's notice outranks a speaker notice.
-            line.text += std::string(filter.filter_plays_silence() ? " The filter plays as silence"
-                                                                   : " Speaker labels differ") +
+            // A silent filter's notice outranks a speaker notice. DIAG-40:
+            // where Mix lets the dry signal through, the line says that it
+            // plays (the status is then Active, not Silent).
+            line.text += std::string(!filter.filter_plays_silence() ? " Speaker labels differ"
+                                     : dry_known && clamp_mix(settings.mix) > 0 &&
+                                             clamp_mix(settings.mix) < 1
+                                         ? " The filter plays as silence: only the dry signal plays"
+                                         : " The filter plays as silence") +
                          (log_written ? "; see the Convolver log." : ".");
         if (mix_dry_only)
             line.text += " Mix 0%: only the dry signal plays.";

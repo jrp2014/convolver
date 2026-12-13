@@ -2588,6 +2588,15 @@ void window_warnings() {
     require(dry.status.status == HostStatus::active && dw.status_name == "Active" &&
                 dw.tone == view::StatusTone::warning && dw.boxed(),
             "a silent filter at Mix 50%: " + dw.status_name);
+    // The message and the Status line say what is heard (second outside
+    // review of #656).
+    require(dw.plays == "Only the dry signal plays, as Mix lets it through." &&
+                contains(dry.status.text, "The filter plays as silence: only the dry signal plays"),
+            "a silent filter at Mix 50% does not say the dry signal plays: " + dw.plays + " / " +
+                dry.status.text);
+    require(view::window_content(&sr, true, true).plays.empty() &&
+                !contains(sr.status.text, "dry signal"),
+            "a Silent filter at Mix 100% says the dry signal plays");
     auto bypassed_facts = facts(stereo);
     bypassed_facts.bypassed = true;
     require(host_report(silent, bypassed_facts).status.status == HostStatus::bypassed,
@@ -2654,7 +2663,9 @@ void window_warnings() {
     const HostSettings half{0, .5, 0, GainMode::no_clipping};
     const auto half_report = host_report(loud, facts(mono, half));
     require(half_report.status.status == HostStatus::active &&
-                contains(half_report.status.text, "only the dry signal plays"),
+                contains(half_report.status.text, "only the dry signal plays") &&
+                view::window_content(&half_report, true, true).plays ==
+                    "Only the dry signal plays, as Mix lets it through.",
             "no gain at Mix 50%: " + half_report.status.text);
     const auto manual = host_report(loud, facts(mono));
     require(manual.problem.empty() && manual.gain_note.empty(),

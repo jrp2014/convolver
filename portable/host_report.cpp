@@ -347,6 +347,12 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
             take(silent);
         else if (host && !filter.notice().empty())
             take(filter.notice());
+        // DIAG-40: a filter that plays no sound, with Mix letting the dry
+        // signal through, is Active, not Silent: the message says so.
+        if (status == HostStatus::active && host && filter.filter() &&
+            (filter.filter_plays_silence() || !applied_gain_db(facts.settings, filter.gains())) &&
+            dry_signal(filter, *host) && detail::clamp_mix(facts.settings.mix) < 1)
+            m.plays = "Only the dry signal plays, as Mix lets it through.";
     } else if (status == HostStatus::load_failed) {
         m.plays = host ? playing_words(filter, *host, facts.settings, facts.bypassed)
                        : std::string("Silent after a failed load.");

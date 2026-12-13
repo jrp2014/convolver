@@ -54,8 +54,9 @@ the filter suits the host but nothing is heard: every value in its IR
 files is zero or too small to play, or the Gain mode cannot work out a
 gain for it, and Mix lets no dry signal through (Mix at 100%, or a filter
 whose inputs and outputs differ). Where Mix still lets the dry signal
-through, the status stays Active and the text says that only the dry
-signal plays. Silent clears when a filter that sounds loads, or when the
+through, the status stays Active and the text says `The filter plays as
+silence: only the dry signal plays` (or `No gain figure for this filter:
+only the dry signal plays.`); the window's message says the same. Silent clears when a filter that sounds loads, or when the
 Gain mode or Mix lets sound through. LV2 hosts show it as running, as
 they do Active. **Bypassed** shows while the host's
 bypass (or, in VST3, the window's Bypass checkbox) is on and a filter is

@@ -106,7 +106,7 @@ Which settings a host can automate, and how a change sounds:
 
 | Setting | Automation | A change |
 | --- | --- | --- |
-| **Gain** | Yes, in every format | Fades over 1.3 ms. Heard only when Gain mode is **Manual**: Auto (Estimated) and Clip-safe (Static) play the filter's own figure, so automating Gain moves the control but not the level until you choose Manual |
+| **Gain** | Yes, in every format | Fades over 1.3 ms. Heard only when Gain mode is **Manual**: Auto (Estimated) and Clip-safe (Static) play a gain worked out from the filter, so automating Gain moves the control but not the level until you choose Manual |
 | **Mix** | Yes, in every format | Fades over 1.3 ms. Heard only where there is a dry signal: with none, such as for a crossover with more outputs than inputs, Mix stays at 100% ([bypass](#bypass)) |
 | **Bypass** | VST3's Bypass and LV2's `enabled` control, yes; in an Audio Unit, the host's own bypass button | Fades over 1.3 ms; in VST3 at the exact point in the block where the host puts it |
 | **Gain mode** | No: choose it from the menu | Fades like Gain |
