@@ -224,9 +224,38 @@ Advice not_utf8_advice(const std::filesystem::path& owner, const std::string& na
 }
 } // namespace
 
-std::filesystem::path resolve_reference(const std::filesystem::path& owner,
+std::filesystem::path real_owner(const std::filesystem::path& owner) {
+    // CFG-5 (jrp, 12 December 2026): names in a configuration or list
+    // reached through a link (Carla hands plug-ins one, as LV2 state allows)
+    // resolve beside the file itself, as opening it directly would, at every
+    // level of a list; names beside the link are never used. Only a link to
+    // a file that is there counts: a pipe's /dev/fd/N leads to no file, and
+    // a linked folder holds the same files either way.
+    std::error_code ec;
+    if (!std::filesystem::is_symlink(owner, ec))
+        return owner;
+    auto real = std::filesystem::weakly_canonical(owner, ec);
+    if (ec || !std::filesystem::is_regular_file(real, ec))
+        return owner;
+    return real;
+}
+
+// A path that is a link to a file (real_owner() follows it), absolute, for
+// Auto-Reload to watch beside the file it leads to; nothing for any other.
+static std::optional<std::filesystem::path> named_link(const std::filesystem::path& path) {
+    if (real_owner(path) == path)
+        return std::nullopt;
+    std::error_code ec;
+    auto named = std::filesystem::absolute(path, ec).lexically_normal();
+    if (ec)
+        return std::nullopt;
+    return named;
+}
+
+std::filesystem::path resolve_reference(const std::filesystem::path& named_owner,
                                         const ParsedReference& ref,
                                         [[maybe_unused]] const FileExists& exists) {
+    const auto owner = real_owner(named_owner);
     // The historical format originated on Windows. Treat both separators alike
     // in file references, without interpreting drive letters as POSIX filenames.
     const auto& name = ref.spelling;
@@ -818,12 +847,19 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
                      "Check the path and the drive, then try again.",
                      {}});
             const auto owner = utf8_string(doc.source.filename());
+            // CFG-5: a configuration reached through a link names IRs beside
+            // the file the link leads to; say so, as the folder differs.
+            std::string linked;
+            if (const auto real = real_owner(doc.source); real != doc.source)
+                linked = " itself, " + utf8_string(real) + ", not to the link " +
+                         utf8_string(std::filesystem::absolute(doc.source, ec)) +
+                         " that leads to it";
             throw ConfigurationError(
                 "missing-asset", path.ir.location,
                 {"IR file '" + path.ir.spelling + "' not found",
                  "There is no file at " + utf8_string(std::filesystem::absolute(resolved, ec)) +
                      ". IR file names are relative to the folder that holds " +
-                     (owner.empty() ? std::string("the configuration") : owner) + ".",
+                     (owner.empty() ? std::string("the configuration") : owner) + linked + ".",
                  "Correct the name on line " + std::to_string(path.ir.location.line) +
                      ", or put the IR file in that folder.",
                  "Letter case counts on Linux and on case-sensitive macOS volumes."});
@@ -1040,6 +1076,13 @@ bool Resolver::visit(const std::filesystem::path& path) {
     const auto resolved = canonical(path, {path, 0, 0});
     sources_.push_back(resolved);
     chosen_sources_.push_back(resolved);
+    // CFG-5: a file reached through a link resolves its names beside the
+    // file itself (resolve_reference()); the link is watched too
+    // (Auto-Reload), so pointing it at another file reloads the filter.
+    if (auto link = named_link(path)) {
+        sources_.push_back(*link);
+        chosen_sources_.push_back(std::move(*link));
+    }
     if (!active_.insert(resolved).second)
         throw ConfigurationError(
             "cycle", {path, 0, 0},
@@ -1106,8 +1149,14 @@ bool Resolver::visit(const std::filesystem::path& path) {
         const std::function<void()> choose = [&] {
             if (resolved)
                 return;
-            for (std::size_t k = 0; k < named_at.size(); ++k)
+            // CFG-5: an IR named through a link is watched as the link too.
+            std::vector<std::filesystem::path> links;
+            for (std::size_t k = 0; k < named_at.size(); ++k) {
+                if (auto link = named_link(sources_[irs + k]))
+                    links.push_back(std::move(*link));
                 sources_[irs + k] = canonical(sources_[irs + k], named_at[k]);
+            }
+            sources_.insert(sources_.end(), links.begin(), links.end());
             resolved = true;
         };
         if (!visitor_({path, chain_, &doc, nullptr, &choose})) {
@@ -1341,15 +1390,30 @@ std::vector<ImportedEntry> import_configuration_list(const std::filesystem::path
     // Then the entries a host could play: each rate's winner for every count
     // of inputs and outputs a plug-in takes.
     std::vector<bool> kept(entries.size());
-    std::vector<int> rates;
-    for (const auto& e : entries)
-        if (std::find(rates.begin(), rates.end(), e.sample_rate) == rates.end())
-            rates.push_back(e.sample_rate);
-    for (const auto rate : rates)
+    // Keep source order within each rate so ties and the fallback
+    // rules stay with pick_entry. A single rate needs no extra index.
+    const auto select = [&](const auto& candidates, int rate, const auto& index) {
         for (std::size_t in = 1; in <= channels; ++in)
             for (std::size_t out = 1; out <= channels; ++out)
-                if (const auto pick = pick_entry(entries, rate, in, out))
-                    kept[pick->index] = true;
+                if (const auto pick = pick_entry(candidates, rate, in, out))
+                    kept[index(pick->index)] = true;
+    };
+    if (!entries.empty() && std::all_of(entries.begin(), entries.end(), [&](const auto& e) {
+            return e.sample_rate == entries.front().sample_rate;
+        })) {
+        select(entries, entries.front().sample_rate, [](std::size_t i) { return i; });
+    } else {
+        std::map<int, std::vector<std::size_t>> groups;
+        for (std::size_t i = 0; i < entries.size(); ++i)
+            groups[entries[i].sample_rate].push_back(i);
+        std::vector<ListCandidate> candidates;
+        for (const auto& [rate, indices] : groups) {
+            candidates.clear();
+            for (const auto i : indices)
+                candidates.push_back(entries[i]);
+            select(candidates, rate, [&](std::size_t i) { return indices[i]; });
+        }
+    }
     if (std::find(kept.begin(), kept.end(), true) == kept.end()) {
         // At most shown_entries of them (ROBUST-18: as ROBUST-2 limits the
         // other messages; a list can hold 4096 entries).

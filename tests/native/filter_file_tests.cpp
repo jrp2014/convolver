@@ -516,7 +516,10 @@ void list_import(const fs::path& dir) {
             "the entries kept: " + kept);
     // What plays for each host: the entry, and how.
     HostFilter filter;
+    const auto original_id = list_identity(list);
     filter.load(std::move(*state), std::nullopt);
+    require(filter.saved_identity() == original_id,
+            "load changed the list identity for mixed rates and a true-stereo candidate");
     const auto plays = [&](const HostLayout& host, const std::string& label, bool true_stereo) {
         auto start = filter.activation(host);
         require(!start.failure && start.entry && (*filter.list())[*start.entry].label == label &&
@@ -1085,6 +1088,47 @@ void single_read(const fs::path& dir) {
 // (plugin) and convolver-preset (options) explain a raw filter that cannot
 // be read in their own terms, and none speaks of a channel count, as a raw
 // filter is mono. A NaN sample is not called cut short.
+// CFG-5: what the window watches (Auto-Reload) holds a link to the .cfg,
+// and a link to an IR, as well as the files they lead to, so pointing a
+// link at another file is seen.
+void linked_sources(const fs::path& dir) {
+#ifdef _WIN32
+    (void)dir; // Links need a privilege on Windows; the rule is the same code.
+#else
+    const auto real = dir / "linked-real", beside = dir / "linked-beside";
+    fs::create_directories(real);
+    fs::create_directories(beside);
+    impulse(real / "room.wav", 48000, 1);
+    fs::create_symlink(real / "room.wav", real / "link.wav");
+    {
+        std::ofstream(real / "room.cfg") << "48000 1 1 0\n0\n0\nlink.wav\n0\n0\n0\n";
+    }
+    fs::create_symlink(real / "room.cfg", beside / "room.cfg");
+    // The .cfg's names resolve beside the real file (CFG-5), so its IR link is
+    // named in the real folder, through any link to that folder (macOS's
+    // /var is one).
+    for (const auto* list : {"", "list.txt"}) {
+        auto named = beside / "room.cfg";
+        if (*list) {
+            std::ofstream(real / list) << "../linked-beside/room.cfg\n";
+            named = real / list;
+        }
+        std::vector<fs::path> sources;
+        filter_file_state(named, ConfigurationSelection{48000, 1, 1}, detail::libsndfile_files(),
+                          nullptr, true, false, &sources);
+        const auto watched = [&](const fs::path& p) {
+            return std::find(sources.begin(), sources.end(), p) != sources.end();
+        };
+        require(watched(fs::canonical(real / "room.cfg")) &&
+                    watched(fs::absolute(beside / "room.cfg").lexically_normal()) &&
+                    watched(fs::canonical(real / "room.wav")) &&
+                    watched(fs::canonical(real) / "link.wav"),
+                std::string("the window watches each link and the file it leads to") +
+                    (*list ? ", through a list" : ""));
+    }
+#endif
+}
+
 void plugin_raw_filter(const fs::path& dir) {
     {
         std::ofstream(dir / "short.pcm", std::ios::binary) << "abc";
@@ -1142,6 +1186,7 @@ int main() {
         {"default_layouts", [&] { default_layouts(dir); }},
         {"single_read", [&] { single_read(dir); }},
         {"plugin_raw_filter", [&] { plugin_raw_filter(dir); }},
+        {"linked_sources", [&] { linked_sources(dir); }},
     });
     std::error_code ec;
     fs::remove_all(dir, ec);

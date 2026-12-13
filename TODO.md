@@ -105,13 +105,14 @@ goes first whenever one is found.
 | **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9 | jrp's Mac session; after 1.0, apart from what each preview's short smoke test covers (jrp, 5 December 2026) |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
-| **LV2-4** | Desktop LV2 hosts and PipeWire on a real sound card | A Linux tester |
+| **LV2-4** | The Jalv and Carla windows, REAPER and Qtractor on a Linux desktop; PipeWire on a real sound card | A Linux tester |
+| **HOST-20**, **HOST-21**, **HOST-22** | Convolver without a plug-in host: a JACK client, a PipeWire device, then ALSA alone | A user whom Jalv and PipeWire's `filter-chain` do not serve; for HOST-22, a user with a dedicated ALSA installation |
 | **HOST-8** | Ardour 9.0's abort as `new_session` exits | A fixed Ardour on `ubuntu-latest` |
 | **CFG-1**, then **CFG-2** | Other `.cfg` readers, then importing and exporting their formats | Access to Roon, JRiver or Audiolense workflows |
 | **VST3-5** | Progress for slow filter preparation | A workload that needs it; PERF-3's [measurements](docs/develop/fft-measurements.md#supported-workloads) showed none, though 60 s and large 96 kHz multichannel filters may |
 | **VST3-13**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
-| **HOST-17** | Deadlines while a full-history 30 s filter plays at 64 and 128 frames, a host's exported tail, and a boosting impulse against the gain the window recommends | A machine the load-timing tests qualify (since PERF-69, CI's macOS runners), or jrp's Mac session after the checks left |
+| **HOST-17** | Deadlines while a full-history 30 s filter plays at 64 and 128 frames, and a host's exported tail | A machine the load-timing tests qualify (since PERF-69, CI's macOS runners), or jrp's Mac session after the checks left |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
 | **PERF-29** | A quicker start for long filters in Audacity: the restore benchmark on jrp's Mac first, then shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76**, **PLUG-77** | The new window layout and the gap under Mix, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), screenshots of the gap under Mix, then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
@@ -144,8 +145,7 @@ Media Foundation items are parked by owner decision instead.
 
 | Items | Note |
 | --- | --- |
-| **ROBUST-1**, **PLUG-29** | Robustness and lifecycle corner cases |
-| **PERF-16**, **PERF-17** | Profiling and measurement-only work |
+| **PERF-17** | Profiling and measurement-only work |
 | **PERF-72** | One preparation for a restore that changes Latency, found by the external review of 1.2.24: optimisation, so parked until jrp places it |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
@@ -205,15 +205,48 @@ Media Foundation items are parked by owner decision instead.
   checks the output of all five difficulties through the layer every format
   shares, and `--small-blocks` times callbacks at 64 and 128 frames while a
   30 s filter loads ([load timing](docs/develop/load-timing.md)); no defect
-  was found. **Remains:** (1) callback deadlines, not average CPU, while a
-  full-history 30 s filter plays at 64 and 128 frames, on a machine the
-  load-timing tests qualify (since PERF-69, CI's macOS runners do;
-  [the audio thread's scheduling](docs/develop/load-timing.md#the-audio-threads-scheduling)),
-  and a host's exported tail; (2) a boosting impulse's full-scale output
-  against the gain the window recommends. **Done when** each is tested
+  was found, and since 12 December 2026 (PR #636) `boosting_impulse` holds
+  a boosting filter's worst full-scale input within full scale at the
+  Manual gain the window recommends and in Clip-safe. **Remains:** callback
+  deadlines, not average CPU, while a full-history 30 s filter plays at 64
+  and 128 frames, on a machine the load-timing tests qualify (since
+  PERF-69, CI's macOS runners do;
+  [the audio thread's scheduling](docs/develop/load-timing.md#the-audio-threads-scheduling)):
+  the first manual macOS run (12 December 2026,
+  [load timing](docs/develop/load-timing.md)) qualified and found a reset at
+  64 frames taking a callback over half its period twice. The second run
+  placed it 163 callbacks after the reset, and like the runner's other slow
+  calls it does not recur where Convolver's costliest callbacks are (0.23
+  ms at 64 frames on Linux), so it is the virtual machine's. What remains is
+  a run on a Mac that is not a virtual machine (jrp's), and a host's
+  exported tail. **Done when** each is tested
   automatically or recorded from a host as
   [every report](docs/develop/host-testing.md#every-report) asks, with an
   item for each defect found.
+- [ ] **HOST-20 — Convolver as a JACK client.** A program that plays a
+  filter as its own JACK client, without a plug-in host: ports named and
+  counted from the filter, its latency told to JACK on the right ports, a
+  configuration list chosen by JACK's rate, the file read again when it
+  changes, and a refused filter explained. Today Jalv hosting the LV2
+  plug-in does this, short of the latency
+  ([Jalv and Carla](docs/develop/host-testing.md#jalv-and-carla)). Control
+  from other programs belongs to EDGE-21, not to a socket of its own. **Done when** a
+  render through `jackd`'s dummy driver matches the command-line tool
+  within 1e-5 in CI, and JACK reports the latency. Needs jrp's decision on
+  the program and its packaging, which HOST-21 shares.
+- [ ] **HOST-21 — A PipeWire virtual device.** A program that adds a
+  PipeWire sink with the filter's channel positions, as PipeWire's
+  `filter-chain` does with the LV2 plug-in and
+  `convolver --pipewire-config`'s configuration, but without editing
+  PipeWire's configuration or restarting it, and with the status and the
+  file it plays visible. **Done when** a render through a virtual sink
+  matches the command-line tool within 1e-5 and a rate change chooses a
+  list's entry, tested in CI.
+- [ ] **HOST-22 — Playing through ALSA alone.** For a dedicated
+  installation without JACK or PipeWire (a music server, say). Deferred
+  until a user with such an installation asks; until then, PipeWire's
+  `filter-chain` covers Linux desktops. **Done when** that user's
+  installation plays a filter and the result is recorded.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
@@ -240,9 +273,6 @@ done once for all three formats:
   a state. **Needs** a user asking for it; jrp then decides. **Done when**
   he has decided and, if he wants it, the contract and adapter tests cover
   it.
-- [ ] **PLUG-29 — Keep the Recent list out of the log folder.** Save it in
-  each platform's application-support folder, reading the old file once.
-  **Done when** the tests cover both paths and the guide names the folder.
 - [ ] **PLUG-88 — Whether VST3 could be a single component.** The last
   open follow-up of the
   [PLUG-83 review](docs/project/plans/2026-12-06-plug-83-host-state-review.md#8-vst3s-processor-and-controller):
@@ -265,9 +295,13 @@ LV2 (Linux first; also PipeWire system audio):
 - [ ] **LV2-3 — Named layouts.** **Done when** each PLUG-4 named layout has
   an LV2 URI checked by `lv2lint` and pluginval; only when a host or user
   needs named speakers.
-- [ ] **LV2-4 — User guide and host matrix.** Jalv, Carla, REAPER and
-  Qtractor, and PipeWire on a desktop with a real sound card. **Done when**
-  those are recorded in the [host matrix](docs/develop/host-testing.md#lv2-hosts).
+- [ ] **LV2-4 — User guide and host matrix.** Jalv 1.6.8, 1.8.2 and 1.10.0,
+  Carla 2.5.8 without its window, and PipeWire 1.6.11 were tried in a cloud
+  session on 12 December 2026 ([Jalv and Carla](docs/develop/host-testing.md#jalv-and-carla)).
+  **Remains:** a person using the Jalv and Carla windows on a Linux
+  desktop, REAPER and Qtractor, and PipeWire on a desktop with a real sound
+  card. **Done when** those are recorded in the
+  [host matrix](docs/develop/host-testing.md#lv2-hosts).
 - [ ] **LV2-6 — Editor report and UI (optional).** The report on the notify
   port, then an LV2 UI reusing the macOS and Windows views; only if Linux
   users need it.
@@ -352,9 +386,6 @@ upstream, or state support in FFmpeg's `lv2` filter
   **Done when** he has decided and any conversion is an explicit operation
   tested for gain, delay, length and metadata, with a mismatch still
   refused by default.
-- [ ] **ROBUST-1 — Longer fuzz and transition stress.** Worst callback
-  times under repeated filter changes, with found inputs kept as
-  regressions.
 
 ## VST3 SDK features not yet used
 
@@ -422,10 +453,6 @@ relevant to a convolver unless the product changes.
   **Done when** the benchmark and jrp's Audacity test show the gain, output
   is bit-identical, and the VST3 adapter and load-timing tests still
   pass.
-- [ ] **PERF-16 — Loading stages timed inside the plug-in.** Split a load's
-  hold into its stages outside the audio path, so a failed run names the
-  stage, and report the time from choosing a filter until it is fully
-  heard (preparation plus the crossfade) beside the host-thread limits.
 - [ ] **PERF-17 — Platform audio scheduling in the measurement host.**
   Audio workgroups on macOS and MMCSS on Windows, in the test host only.
 - [ ] **PERF-34 — Accumulate in cache-sized tiles.** Tiles of 512 to 1,024
@@ -724,7 +751,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | FFTW wisdom is CPU-, build- and size-sensitive and process-global | None | [Planning](docs/use/command-line-fft-tuning.md) |
 | Core processing takes interleaved float buffers that must not overlap | None | [Engine API](docs/develop/library.md#engine-api) |
 | Latency and filter replacement are not instantaneous | None | [Replacement](docs/develop/plugin-contract.md#replacement-and-threads) |
-| Callback safety depends on the thread contract | ROBUST-1 | [Invariants](docs/develop/architecture.md#invariants-to-preserve) |
+| Callback safety depends on the thread contract | None | [Invariants](docs/develop/architecture.md#invariants-to-preserve) |
 | Resource limits cap channels, paths, delays, text, IRs and state | EDGE-12 | [Core limits](docs/develop/library.md#resource-limits) |
 | The configuration format is not identical across consumers | CFG-1 | [What Convolver accepts](docs/use/other-programs.md#what-convolver-accepts) |
 | Path portability checks are partial | None | [Check that a configuration will travel](docs/use/other-programs.md#check-that-a-configuration-will-travel) |
@@ -736,7 +763,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | Source tags and configured CI do not prove a release is qualified | None | [Versioning](docs/develop/versioning.md) |
 | Subnormal numbers are flushed to zero while processing on x86 (64-bit, and 32-bit with SSE2) and AArch64 | None | [Subnormal numbers](docs/develop/architecture.md#subnormal-numbers) |
 | The 32-bit Windows package is VST3 for 32-bit hosts only, without the AVX2 kernels, and pluginval cannot test it | None | [32-bit Windows hosts](docs/use/install.md#32-bit-windows-hosts) |
-| Finite tests do not prove all-input correctness or hard real time | ROBUST-1 | [Validation limits](docs/develop/testing.md#validation-limits-and-release-work) |
+| Finite tests do not prove all-input correctness or hard real time | None | [Validation limits](docs/develop/testing.md#validation-limits-and-release-work) |
 | Equalizer APO 1.4.2 drops up to three bins near half the rate for blocks not a multiple of four | Upstream | [Equalizer APO tests](docs/develop/testing.md#equalizer-apo-export-tests) |
 | The historical Windows applications are not built or host-tested | None | [Historical coverage](docs/develop/testing.md#historical-coverage) |
 

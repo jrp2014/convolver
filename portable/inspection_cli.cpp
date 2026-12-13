@@ -2,9 +2,14 @@
 #include "inspection_cli.hpp"
 #include "advice.hpp"
 #include "cli_files.hpp"
+#include "convolver/host.hpp"
 #include "convolver/io.hpp"
+#include "convolver_identities.hpp"
 #include "convolver_version.hpp"
 #include "decimal_text.hpp"
+#include "list_selection.hpp"
+#include "sound_files.hpp"
+#include "true_stereo.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <array>
@@ -35,6 +40,18 @@ FILTER is an IR file, a .cfg or a configuration list.
   --warnings-as-errors     Fail when any warning is reported
   --json                   Print one JSON report (schema 1) on stdout
 Exit status: 0 valid, 1 invalid, unreadable or report write failed, 2 invalid usage.
+
+       convolver --pipewire-config FILTER [--name TEXT] [--target NODE] [options]
+Prints a PipeWire filter-chain configuration that adds a sound device running
+the Convolver LV2 plug-in with FILTER (PipeWire 1.6.2 or later, with LV2).
+  --name TEXT              The device's name in the sound settings (default:
+                           Convolver and the filter's file name)
+  --target NODE            Send the filtered sound to this PipeWire device (its
+                           node.name) instead of the default output
+  --sample-rate HZ         The rate PipeWire runs at, to choose a list's entry
+                           (default 48000, PipeWire's own default)
+  --input-channels N, --output-channels N
+                           Choose a list's entry, as above
 )";
 struct Usage : std::invalid_argument {
     using std::invalid_argument::invalid_argument;
@@ -586,6 +603,301 @@ void check_report_utf8(InspectionReport& r) {
                                  {},
                                  {}});
 }
+// --- PipeWire filter-chain configuration (LV2-15) --------------------------------
+
+// PipeWire's names for the WAVE_FORMAT_EXTENSIBLE speaker bits a .cfg's mask
+// uses, in bit order.
+constexpr std::array<std::string_view, 18> pipewire_speakers{
+    "FL", "FR", "FC", "LFE", "RL",  "RR",  "FLC", "FRC", "RC",
+    "SL", "SR", "TC", "TFL", "TFC", "TFR", "TRL", "TRC", "TRR"};
+// Positions for a count where no speaker mask names them: the WAVE order,
+// which ALSA's surround profiles also name (for six, FL FR FC LFE RL RR).
+std::vector<std::string> default_positions(std::size_t count) {
+    switch (count) {
+    case 1:
+        return {"MONO"};
+    case 2:
+        return {"FL", "FR"};
+    case 4:
+        return {"FL", "FR", "RL", "RR"};
+    case 6:
+        return {"FL", "FR", "FC", "LFE", "RL", "RR"};
+    case 8:
+        return {"FL", "FR", "FC", "LFE", "RL", "RR", "SL", "SR"};
+    default: {
+        std::vector<std::string> aux;
+        for (std::size_t i = 0; i < count; ++i)
+            aux.push_back("AUX" + std::to_string(i));
+        return aux;
+    }
+    }
+}
+// The mask's speakers when it names exactly `count` of them, else the defaults.
+std::vector<std::string> positions(std::uint32_t mask, std::size_t count) {
+    std::vector<std::string> named;
+    for (std::size_t bit = 0; bit < pipewire_speakers.size(); ++bit)
+        if ((mask >> bit) & 1U)
+            named.emplace_back(pipewire_speakers[bit]);
+    if (named.size() == count && (mask >> pipewire_speakers.size()) == 0)
+        return named;
+    return default_positions(count);
+}
+std::string joined(const std::vector<std::string>& names) {
+    std::string text;
+    for (const auto& name : names)
+        text += (text.empty() ? "" : " ") + name;
+    return text;
+}
+// Text for a # comment line: a control character (a newline in --name,
+// say) would end the comment and start configuration, so it becomes '?'.
+std::string comment_text(std::string text) {
+    for (auto& c : text)
+        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f)
+            c = '?';
+    return text;
+}
+// A quoted SPA JSON string, escaped as PipeWire's spa_json_encode_string()
+// does, so a control character cannot end the string or the line.
+std::string spa_string(std::string_view text) {
+    static constexpr std::string_view hex = "0123456789abcdef";
+    std::string out = "\"";
+    for (const char c : text) {
+        const auto byte = static_cast<unsigned char>(c);
+        switch (c) {
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        case '\b':
+            out += "\\b";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
+        case '\f':
+            out += "\\f";
+            break;
+        case '"':
+        case '\\':
+            out += '\\';
+            out += c;
+            break;
+        default:
+            if (byte < 0x20) {
+                out += "\\u00";
+                out += hex[byte >> 4];
+                out += hex[byte & 0xf];
+            } else
+                out += c;
+        }
+    }
+    return out + '"';
+}
+// A node name: letters, digits and underscores.
+std::string node_name(std::string_view stem) {
+    std::string name = "convolver";
+    std::string part;
+    for (const char c : stem) {
+        const bool plain =
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+        part += plain ? static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c) : '_';
+    }
+    while (!part.empty() && part.back() == '_')
+        part.pop_back();
+    return part.empty() ? name : name + "_" + part;
+}
+// The LV2 layout that plays a filter with these counts: the same outputs and
+// the fewest inputs at or above the filter's, as the plug-in reads the first
+// ones (docs/use/plugins.md#channels). A mono filter plays on each channel of
+// the stereo layout, which suits system-wide playback.
+const identity::Layout* pipewire_layout(std::size_t inputs, std::size_t outputs) {
+    if (inputs == 1 && outputs == 1)
+        inputs = outputs = 2;
+    const identity::Layout* best = nullptr;
+    for (const auto& layout : identity::fixed_layouts)
+        if (static_cast<std::size_t>(layout.outputs) == outputs &&
+            static_cast<std::size_t>(layout.inputs) >= inputs &&
+            (!best || layout.inputs < best->inputs))
+            best = &layout;
+    return best;
+}
+std::string layouts_text() {
+    std::string text;
+    for (const auto& layout : identity::fixed_layouts)
+        text += (text.empty() ? "" : ", ") + std::to_string(layout.inputs) + "->" +
+                std::to_string(layout.outputs);
+    return text;
+}
+struct PipeWireRequest {
+    std::string description, target;
+};
+// The configuration text for the selected entry `c` of the filter at `path`.
+std::string pipewire_text(const std::filesystem::path& path, const identity::Layout& layout,
+                          std::uint32_t mask, const PipeWireRequest& request, bool named) {
+    const auto inputs = static_cast<std::size_t>(layout.inputs);
+    const auto outputs = static_cast<std::size_t>(layout.outputs);
+    const auto capture = default_positions(inputs);
+    const auto playback = positions(mask, outputs);
+    // The node's name follows --name when given, else the filter's file name.
+    const auto name = node_name(named ? request.description : utf8_generic_string(path.stem()));
+    const std::string uri = std::string(identity::lv2_base_uri) + std::string(layout.id);
+    std::string out;
+    out += "# Convolver as a PipeWire sound device (written by convolver --pipewire-config).\n";
+    out += "# Needs PipeWire 1.6.2 or later with its LV2 support, and Convolver's LV2\n";
+    out += "# bundle in ~/.lv2. Filter: " + comment_text(utf8_generic_string(path)) + "\n";
+    out += "# Outputs in the filter's order:";
+    for (std::size_t i = 0; i < outputs; ++i)
+        out += " " + std::to_string(i + 1) + "=" + playback[i];
+    out += "\n# Save in ~/.config/pipewire/pipewire.conf.d/ with a name ending .conf, then run\n";
+    out += "#   systemctl --user restart pipewire\n";
+    out += "# and choose " + comment_text(request.description) + " as the output.\n";
+    out += "# See https://jrp2014.github.io/convolver/pipewire/\n";
+    out += "context.modules = [\n";
+    out += "  { name = libpipewire-module-filter-chain\n";
+    out += "    flags = [ nofail ]\n";
+    out += "    args = {\n";
+    out += "      node.description = " + spa_string(request.description) + "\n";
+    out += "      filter.graph = {\n";
+    out += "        nodes = [\n";
+    out += "          { type = lv2  name = convolver\n";
+    out += "            plugin = " + spa_string(uri) + "\n";
+    out += "            config = {\n";
+    out += "              " + spa_string(std::string(identity::lv2_base_uri) + "filter") + " = " +
+           spa_string(utf8_generic_string(path)) + "\n";
+    out += "            }\n";
+    out += "          }\n";
+    out += "        ]\n";
+    out += "      }\n";
+    out += "      capture.props = { node.name = " + spa_string(name) +
+           " media.class = Audio/Sink audio.position = [ " + joined(capture) + " ] }\n";
+    out += "      playback.props = { node.name = " + spa_string(name + ".output") +
+           " node.passive = true audio.position = [ " + joined(playback) + " ]" +
+           (request.target.empty() ? "" : " target.object = " + spa_string(request.target)) +
+           " }\n";
+    out += "    }\n";
+    out += "  }\n";
+    out += "]\n";
+    return out;
+}
+// --pipewire-config: inspect as --validate does for the rate PipeWire runs
+// at, choose the layout that plays the selection, and print the
+// configuration on stdout; diagnostics go to stderr.
+int print_pipewire_config(const std::filesystem::path& named, InspectionOptions options,
+                          PipeWireRequest request) {
+    const bool given_name = !request.description.empty();
+    try {
+        if (!options.expected_rate)
+            options.expected_rate = 48000;
+        std::error_code ec;
+        const auto path = std::filesystem::absolute(named, ec).lexically_normal();
+        if (ec)
+            throw std::runtime_error("cannot make " + detail::utf8_string(named) +
+                                     " an absolute path" + detail::system_detail(ec));
+        auto report = inspect_configuration(path, options);
+        check_report_utf8(report);
+        print_diagnostics(report);
+        const InspectedConfiguration* chosen = nullptr;
+        for (const auto& c : report.configurations)
+            if (report.selected && c.file == *report.selected)
+                chosen = &c;
+        if (!chosen && report.configurations.size() == 1)
+            chosen = &report.configurations.front();
+        if (!passes(report, false) || !chosen || !chosen->valid) {
+            std::cerr << detail::cli_error(
+                "convolver", detail::utf8_string(path) + " cannot be played at " +
+                                 std::to_string(options.expected_rate) +
+                                 " Hz; no configuration written\nFix the problems above, or give "
+                                 "--sample-rate for the rate PipeWire runs at.");
+            return 1;
+        }
+        const auto* layout = pipewire_layout(chosen->input_channels, chosen->output_channels);
+        if (!layout) {
+            std::cerr << detail::cli_error(
+                "convolver",
+                detail::utf8_string(path) + " has " + std::to_string(chosen->input_channels) +
+                    " inputs and " + std::to_string(chosen->output_channels) +
+                    " outputs, which no Convolver LV2 plug-in plays; no configuration "
+                    "written\nThe LV2 plug-ins have " +
+                    layouts_text() +
+                    " channels (inputs->outputs). Use a filter with one of those output "
+                    "counts.");
+            return 1;
+        }
+        auto mask = chosen->channel_mask;
+        std::string played_text = detail::utf8_string(path.filename());
+        if (std::any_of(report.traversal.begin(), report.traversal.end(),
+                        [](const SelectionStep& s) { return s.outcome == "list"; })) {
+            // EDGE-1: the LV2 plug-in keeps the whole list (any entry it
+            // cannot read refuses the list) and chooses its entry for the
+            // layout at each start, which may not be the entry inspection
+            // chose for the filter's own counts. Check the list as the
+            // plug-in reads it, and label the entry it plays.
+            const auto entries = detail::import_configuration_list(path, detail::libsndfile_files(),
+                                                                   host_list_channels);
+            std::vector<detail::ListCandidate> candidates;
+            for (const auto& e : entries) {
+                const bool as_file = e.sound_file && detail::read_as_is(e.filter);
+                candidates.push_back({e.filter.sample_rate, e.filter.input_channels,
+                                      e.filter.output_channels, as_file, as_file && e.ambisonic});
+            }
+            const auto pick = detail::pick_entry(candidates, options.expected_rate,
+                                                 static_cast<std::size_t>(layout->inputs),
+                                                 static_cast<std::size_t>(layout->outputs));
+            const auto entry_text = [](const std::filesystem::path& file, std::size_t in,
+                                       std::size_t out) {
+                return detail::utf8_string(file) + " (" + std::to_string(in) + "->" +
+                       std::to_string(out) + ")";
+            };
+            std::error_code same_error;
+            const bool same = pick && std::filesystem::equivalent(entries[pick->index].path,
+                                                                  chosen->file, same_error);
+            if (!pick || (!same && (options.expected_inputs || options.expected_outputs))) {
+                std::cerr << detail::cli_error(
+                    "convolver",
+                    detail::utf8_string(path) + ": the Convolver LV2 plug-in for " +
+                        std::to_string(layout->inputs) + "->" + std::to_string(layout->outputs) +
+                        " at " + std::to_string(options.expected_rate) + " Hz plays " +
+                        (pick ? "the entry " +
+                                    entry_text(entries[pick->index].path,
+                                               entries[pick->index].filter.input_channels,
+                                               entries[pick->index].filter.output_channels)
+                              : std::string("no entry of the list")) +
+                        ", not " +
+                        entry_text(chosen->file, chosen->input_channels, chosen->output_channels) +
+                        "; no configuration written\nThe plug-in chooses a list's entry for its "
+                        "own "
+                        "rate and channel counts: the first with exactly those, else the first "
+                        "with its outputs and the most inputs below its own, else the first a "
+                        "mono or true-stereo routing plays. Name the entry's .cfg instead of "
+                        "the list, or put it in a list of its own.");
+                return 1;
+            }
+            const auto& played = entries[pick->index];
+            mask = played.filter.channel_mask;
+            played_text = entry_text(played.path, played.filter.input_channels,
+                                     played.filter.output_channels);
+        }
+        if (request.description.empty())
+            request.description = "Convolver: " + utf8_generic_string(path.filename());
+        if (!detail::valid_utf8(request.description) || !detail::valid_utf8(request.target))
+            throw std::invalid_argument("--name and --target must be UTF-8 text");
+        std::cout << pipewire_text(path, *layout, mask, request, given_name);
+        std::cout.flush();
+        if (!std::cout)
+            throw std::runtime_error("cannot write the configuration to standard output");
+        std::cerr << detail::cli_message(
+            "convolver", "note",
+            "the device runs " + std::string(identity::lv2_base_uri) + std::string(layout->id) +
+                " with " + played_text + " at " + std::to_string(options.expected_rate) +
+                " Hz; PipeWire reads the filter file each time it starts the device");
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << detail::cli_error("convolver", e.what());
+        return 1;
+    }
+}
 } // namespace
 
 bool is_inspection(int argc, char** argv) {
@@ -613,7 +925,7 @@ bool is_inspection(int argc, char** argv) {
     }};
     for (int i = 1; i < argc; ++i) {
         const std::string_view a = argv[i];
-        if (a == "--inspect" || a == "--validate")
+        if (a == "--inspect" || a == "--validate" || a == "--pipewire-config")
             return true;
         for (const auto& [option, values] : render_values)
             if (a == option)
@@ -626,6 +938,10 @@ int run_inspection(int argc, char** argv) {
     InspectionOptions options;
     std::filesystem::path path;
     bool validate = false, json = false, warnings_as_errors = false, mode = false;
+    bool raw_format = false;
+    bool pipewire = false;
+    PipeWireRequest request;
+    bool named = false;
     for (int i = 1; i < argc; ++i)
         if (std::string_view(argv[i]) == "--help" || std::string_view(argv[i]) == "-h") {
             std::cout << usage;
@@ -639,13 +955,20 @@ int run_inspection(int argc, char** argv) {
                     throw Usage("missing value for " + option);
                 return argv[i];
             };
-            if (option == "--inspect" || option == "--validate") {
+            if (option == "--inspect" || option == "--validate" || option == "--pipewire-config") {
                 if (mode)
-                    throw Usage("--inspect and --validate are mutually exclusive");
+                    throw Usage("--inspect, --validate and --pipewire-config are mutually "
+                                "exclusive");
                 mode = true;
                 validate = option == "--validate";
+                pipewire = option == "--pipewire-config";
                 path = utf8_path(value());
-            } else if (option == "--sample-rate")
+            } else if (option == "--name") {
+                request.description = value();
+                named = true;
+            } else if (option == "--target")
+                request.target = value();
+            else if (option == "--sample-rate")
                 options.expected_rate =
                     static_cast<int>(count(value(), max_sample_rate, "--sample-rate"));
             else if (option == "--input-channels")
@@ -670,6 +993,7 @@ int run_inspection(int argc, char** argv) {
                                 " (use s16le, s24le, s32le, f32le or f64le, or the same with "
                                 "be for big-endian)");
                 options.raw_filter_encoding = *parsed;
+                raw_format = true;
             } else if (option == "--profile") {
                 const auto name = value();
                 if (name == "convolver")
@@ -688,8 +1012,23 @@ int run_inspection(int argc, char** argv) {
         if (options.all_configurations && options.syntax_only)
             throw Usage("--all-configurations and --syntax-only are mutually exclusive");
         if (path.empty() || path == "-")
-            throw Usage("--inspect and --validate need a filter: an IR file, a .cfg or a "
-                        "configuration list");
+            throw Usage("--inspect, --validate and --pipewire-config need a filter: an IR file, "
+                        "a .cfg or a configuration list");
+        if (!pipewire && (named || !request.target.empty()))
+            throw Usage("--name and --target are for --pipewire-config");
+        if (pipewire &&
+            (json || options.all_configurations || options.syntax_only || options.latency_frames ||
+             warnings_as_errors || options.profile != InspectionProfile::convolver))
+            throw Usage("--pipewire-config takes only --name, --target, --sample-rate, "
+                        "--input-channels and --output-channels");
+        if (pipewire && raw_format)
+            throw Usage("--pipewire-config takes no --raw-filter-format: the LV2 plug-in "
+                        "always reads a headerless .pcm or .raw filter as f32le");
+        if (pipewire && named && request.description.empty())
+            throw Usage("--name needs a name for the device");
+        if (pipewire && is_stream(path))
+            throw Usage("--pipewire-config needs a filter file, not a pipe: PipeWire reads the "
+                        "file each time it starts the device");
     } catch (const Usage& e) {
         std::cerr << detail::cli_error("convolver", e.what()) << usage;
         return 2;
@@ -706,6 +1045,8 @@ int run_inspection(int argc, char** argv) {
                     "IR file that needs no default routing\nSave the filter to a file and inspect "
                     "that, or render with it: rendering reads a filter from a pipe whole first.");
     };
+    if (pipewire)
+        return print_pipewire_config(path, options, request);
     try {
         auto report = inspect_configuration(readable_path(path), options);
         // Use the same encoding check for JSON and human-readable reports;

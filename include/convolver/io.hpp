@@ -161,6 +161,10 @@ class AudioReader {
     explicit AudioReader(const std::filesystem::path&, std::optional<RawSpec> = {},
                          RawEncoding = {});
     ~AudioReader();
+    // After a move the source reports zero rate and channels and no frame count.
+    // read() throws std::logic_error until reassigned. close() does nothing.
+    AudioReader(AudioReader&&) noexcept;
+    AudioReader& operator=(AudioReader&&);
     AudioReader(const AudioReader&) = delete;
     AudioReader& operator=(const AudioReader&) = delete;
     AudioInfo info() const noexcept;
@@ -182,6 +186,10 @@ class AudioWriter {
     AudioWriter(const std::filesystem::path&, AudioInfo, OutputEncoding, QuantizationOptions = {},
                 OutputMetadata = {});
     ~AudioWriter();
+    // After a move the source reports no clipping counts.
+    // write() throws std::logic_error until reassigned. close() does nothing.
+    AudioWriter(AudioWriter&&) noexcept;
+    AudioWriter& operator=(AudioWriter&&);
     AudioWriter(const AudioWriter&) = delete;
     AudioWriter& operator=(const AudioWriter&) = delete;
     void write(std::span<const float> interleaved);

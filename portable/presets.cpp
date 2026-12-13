@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <optional>
 #include <stdexcept>
@@ -255,9 +256,7 @@ std::optional<std::span<const std::byte>> vst3_chunk(std::span<const std::byte> 
     }
     return std::nullopt;
 }
-} // namespace
-
-HostState read_vst3_preset(std::span<const std::byte> bytes) {
+void check_vst3_header(std::span<const std::byte> bytes) {
     if (bytes.size() < vst3_header_bytes || !equal_text(bytes, "VST3"))
         throw std::invalid_argument("it is not a VST3 preset: it does not start as one does");
     std::string class_id;
@@ -274,6 +273,8 @@ HostState read_vst3_preset(std::span<const std::byte> bytes) {
     if (class_id != vst3_class_id())
         throw std::invalid_argument("this VST3 preset belongs to another plug-in (class ID " +
                                     class_id + "), not Convolver (" + vst3_class_id() + ")");
+}
+HostState read_vst3_component(std::span<const std::byte> bytes) {
     const auto chunk = vst3_chunk(bytes, "Comp");
     if (!chunk)
         throw std::invalid_argument("it is a VST3 preset with no saved plug-in data");
@@ -286,6 +287,13 @@ HostState read_vst3_preset(std::span<const std::byte> bytes) {
         throw std::invalid_argument(damaged + "the size it records for its data is not one "
                                               "Convolver writes");
     return decode_host_state(chunk->subspan(4, length));
+}
+
+} // namespace
+
+HostState read_vst3_preset(std::span<const std::byte> bytes) {
+    check_vst3_header(bytes);
+    return read_vst3_component(bytes);
 }
 
 vst3::ControllerState read_vst3_filter_name(std::span<const std::byte> bytes) {
@@ -319,7 +327,9 @@ Vst3PresetFile read_vst3_preset_file(const std::filesystem::path& path) {
     namespace fs = std::filesystem;
     const auto name = detail::utf8_string(path);
     std::error_code error;
-    if (const auto size = fs::file_size(path, error); !error && size > max_vst3_preset_file_bytes)
+    const auto size = fs::file_size(path, error);
+    const bool sized = !error;
+    if (sized && size > max_vst3_preset_file_bytes)
         throw too_large_preset(name);
     // PERF-41: before opening it, as each platform's library opens and reads
     // a folder differently (found by the independent review).
@@ -340,15 +350,20 @@ Vst3PresetFile read_vst3_preset_file(const std::filesystem::path& path) {
                        "case-sensitive macOS volumes).",
              {}});
     }
-    // Read a regular file in one operation, and a pipe in pieces that double.
-    const auto size = fs::file_size(path, error);
-    const auto chunk =
-        error
-            ? std::size_t{64 * 1024}
-            : static_cast<std::size_t>(std::min<std::uintmax_t>(size, max_vst3_preset_file_bytes)) +
-                  1;
-    const auto text = detail::bounded_read(file.get(), read_error, max_vst3_preset_file_bytes,
-                                           chunk, nullptr, true);
+    // Reject a foreign regular file before allocating its payload. A
+    // pipe has no trustworthy size, so keep the bounded read and report
+    // an oversized input before interpreting any of its bytes (PERF-41).
+    std::string text;
+    if (sized) {
+        text = detail::bounded_read(file.get(), read_error, vst3_header_bytes - 1);
+        if (!read_error)
+            check_vst3_header(std::as_bytes(std::span(text)));
+    }
+    if (!read_error && !std::feof(file.get())) {
+        const auto chunk = sized ? static_cast<std::size_t>(size) + 1 : std::size_t{64 * 1024};
+        text = detail::bounded_read(file.get(), read_error, max_vst3_preset_file_bytes, chunk,
+                                    nullptr, true, std::move(text));
+    }
     if (read_error)
         throw detail::AdvisedError<std::runtime_error>(
             {"cannot read " + name,
@@ -358,7 +373,9 @@ Vst3PresetFile read_vst3_preset_file(const std::filesystem::path& path) {
     if (text.size() > max_vst3_preset_file_bytes)
         throw too_large_preset(name);
     const std::span bytes(reinterpret_cast<const std::byte*>(text.data()), text.size());
-    Vst3PresetFile result{read_vst3_preset(bytes), {}};
+    if (!sized)
+        check_vst3_header(bytes);
+    Vst3PresetFile result{read_vst3_component(bytes), {}};
     // The name is kept only while it still names this filter, as the plug-in
     // shows it.
     const auto kept = read_vst3_filter_name(bytes);

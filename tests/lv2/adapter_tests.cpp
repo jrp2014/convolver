@@ -457,6 +457,19 @@ void status_and_log(host::World& world, const Fixture& f) {
     check(p->log.contains(LV2_LOG__Error, "never resamples") &&
               p->log.contains(LV2_LOG__Error, "saves it with the session"),
           label + "kept wrong rate: explained in log:log");
+    {
+        // PERF-16: the line ends with how long preparing the filter took,
+        // after what the session does with it.
+        const std::lock_guard lock(p->log.mutex);
+        bool last = false;
+        for (const auto& m : p->log.messages) {
+            const auto kept = m.text.find("saves it with the session");
+            const auto timed = m.text.find(" Preparing it took ");
+            last = last || (kept != std::string::npos && timed != std::string::npos &&
+                            kept < timed && m.text.find(").") != std::string::npos);
+        }
+        check(last, label + "kept wrong rate: its preparation time ends the line");
+    }
     check(same(decode_host_state(p->save().bytes).configuration, wrong_rate(a)),
           label + "kept wrong rate: saved as the filter");
     check(silent(render(*p, f.input, 2000, 300)), label + "kept wrong rate plays silence");
@@ -1101,6 +1114,10 @@ void worker_loads(host::World& world, const fs::path& work) {
         p->set_filter(files.missing.string());
         settle(*p);
         check(p->status == as_float(Status::load_failed), "missing file: status load failed");
+        // LV2-14: unasked, the notify port names the file that plays (none
+        // yet), so a host's chooser leaves the refused file.
+        check(!p->notified.empty() && p->notified.back().empty(),
+              "missing file as the first load: the notify port names no file");
         auto r = p->failure();
         check(r && r->kind == HostFailureKind::filter_file && r->silent &&
                   r->request.source == HostFilterSource::file &&
@@ -1120,9 +1137,13 @@ void worker_loads(host::World& world, const fs::path& work) {
               std::tuple{files.wide_ir.string(), HostFailureKind::channels, "3 channels"},
               std::tuple{files.missing.string(), HostFailureKind::filter_file, "missing"}}) {
             p->log.messages.clear();
+            p->notified.clear();
             p->set_filter(path);
             settle(*p);
             r = p->failure();
+            check(!p->notified.empty() && p->notified.back() == original,
+                  "failed replacement with " + path +
+                      ": the notify port names the original, unasked");
             check(p->status == as_float(Status::load_failed) && r && r->kind == kind &&
                       !r->silent &&
                       p->log.contains(LV2_LOG__Error, "the previous filter keeps playing") &&
@@ -1164,6 +1185,8 @@ void worker_loads(host::World& world, const fs::path& work) {
         p->set_filter(original);
         p->run_empty();
         check(p->status == as_float(Status::load_failed), "no worker: status load failed at once");
+        check(!p->notified.empty() && p->notified.back().empty(),
+              "no worker: the notify port names no file, unasked");
         p->save();
         const auto r = p->failure();
         check(r && r->kind == HostFailureKind::filter_file &&

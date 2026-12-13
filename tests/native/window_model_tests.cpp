@@ -563,6 +563,24 @@ void watch_tests(const fs::path& dir) {
                 watch.path() == wav.string(),
             "the host replaced the filter: nothing reloads");
 
+#ifndef _WIN32
+    // CFG-5 (jrp, 12 December 2026): a link to the filter is watched with
+    // the file it leads to, and pointing it at another file reloads, even
+    // one with the same time and size.
+    const auto first = dir / "first.cfg", second = dir / "second.cfg", link = dir / "link.cfg";
+    touch(first, "same", start);
+    touch(second, "same", start);
+    fs::create_symlink(first, link);
+    watch.follow(link.string(), {first.string(), link.string()});
+    require(!watch.due() && !watch.due(), "a link, unchanged");
+    touch(first, "samf", start + std::chrono::minutes(8));
+    require(!watch.due() && watch.due(), "the file behind the link changed");
+    touch(first, "same", start);
+    watch.settle();
+    fs::remove(link);
+    fs::create_symlink(second, link);
+    require(!watch.due() && watch.due(), "the link now leads to another file");
+#endif
     // PLUG-94: a Try an Example list, read-only in the bundle, is followed
     // as no file (no Reload, no watch note); a file of the same name
     // elsewhere is watched as any other.
