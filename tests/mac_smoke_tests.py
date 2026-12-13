@@ -101,6 +101,14 @@ class ScriptText(unittest.TestCase):
             self.assertIn(asked, TEXT)
             self.assertTrue(any(entry.endswith(asked) for entry in entries), asked)
 
+    def test_screenshots_replace_the_guides_images(self):
+        # jrp, 13 December 2026: the candidate's smoke test retakes the
+        # guides' Mac images, each named after the image it replaces.
+        names = re.findall(r'^\s*shot ([a-z0-9-]+) ', TEXT, re.MULTILINE)
+        self.assertEqual(sorted(names), ['mac-installer-destination', 'window-reaper-stereo', 'window-refused-rate'])
+        for name in names:
+            self.assertTrue((ROOT / 'docs/use/images' / f'{name}.jpg').is_file(), name)
+
     def test_status_and_window_texts_are_the_plugins_own(self):
         sources = plugin_sources()
         for text in PLUGIN_TEXTS:

@@ -174,8 +174,13 @@ From two slots on, Choose Filter's menu holds **Add Filter to Compare…**,
 empties the slot; the others keep their letters). Removing down to one
 filter returns the window to the single-filter view. On the command line,
 `convolver-preset` gains a way to write a preset holding a bank, so LV2
-users, who have no window, can build one too (the option's name is a
-decision).
+users, who have no window, can build one too: `--bank`, with a repeatable
+`--slot LETTER=FILE` (jrp, 13 December 2026), leaving every single-filter
+command as it is:
+
+```sh
+convolver-preset --bank --slot A=reference.cfg --slot B=corrected.cfg --name "Living room" comparison.vstpreset
+```
 
 **The uncorrected reference.** The user can mark one slot as the
 uncorrected reference: a filter that keeps the crossover and the speaker
@@ -263,9 +268,11 @@ inside the load** that restores or builds it:
   cover (100 ms for filters up to 10 s, 250 ms for 30 s), so the load stays
   within them. Both are fixed constants, so a bank qualifies or not the
   same way on every machine and at every moment, never because of how busy
-  the machine is or how long a load took. The budget starts at 256 MiB;
-  step 3 measures preparation and memory for banks at the limits and fixes
-  both constants before host switching ships. A bank of room corrections
+  the machine is or how long a load took. The budget starts at 256 MiB
+  (jrp, 13 December 2026); step 3 measures preparation time, memory and the
+  worst-case switching cost for banks at the limits and fixes both
+  constants before host switching ships. Larger banks keep switching from
+  the window. A bank of room corrections
   fits easily (a 65,536-tap correction prepares in about a millisecond and
   takes a few MiB); two 30 s true-stereo reverbs (76 MiB each prepared) do
   not.
@@ -506,9 +513,10 @@ jrp's rule: **a project reopens sounding exactly as it did when saved.**
   4,096 bytes the state keeps beside the settings,
   `host_settings_room_bytes`, hold only the preset name and the playback
   settings, as today; names and output settings are not in that room.)
-- **Layout of version 7** (proposed; jrp confirms it in step 1, where
-  [the state format](../../develop/plugin-state-format.md) defines it byte
-  for byte). Positional, like versions 5 and 6: version 6's header,
+- **Layout of version 7** (accepted in principle by jrp on 13 December
+  2026; step 1 confirms its byte-level specification, which
+  [the state format](../../develop/plugin-state-format.md) defines, and its
+  compatibility tests before it is built). Positional, like versions 5 and 6: version 6's header,
   preset name and settings; then the slot count and, for each slot, its
   letter, its flags (the reference mark, a list kept whole), its name and
   its filter or list as version 6 stores one; the playing slot's letter;
@@ -623,8 +631,8 @@ filter's channel mask, or from neither. A channel mask names positions
 ("Front left"), not drivers, and a crossover `.cfg` usually has none, so
 the panel offers **Rename Speaker…** for each row ("Left treble"), saved
 with the output settings in CNVS 7; without a name a row is "Out 5" and
-the panel is titled **Outputs**. (User names are this plan's proposal, a
-saved-state addition for jrp to confirm.) Below 960 points of width the window shows the
+the panel is titled **Outputs**. (jrp, 13 December 2026: user names are
+saved in CNVS 7, up to 64 bytes of UTF-8 each.) Below 960 points of width the window shows the
 **selected speaker's strip** instead (its name in a menu, live level, peak
 so far, Trim, Delay, Polarity, Mute and Solo), with the whole table one
 disclosure away (**▸ All speakers**); at 960 points and wider the table
@@ -1232,7 +1240,7 @@ current mode, its matching offset, the trims and the dry share, against
 full scale, never from the size of a boost alone (a 9 dB boost played
 15 dB down is safe). The bound is a worst case for full-scale input, so
 the wording is "could", never "will". An unusually large bass boost (more
-than 6 dB below 100 Hz, a proposed figure) is a separate **advisory**
+than +6 dB below 100 Hz, jrp's starting figure of 13 December 2026) is a separate **advisory**
 among the findings, not an exception: "C boosts 9.5 dB at 28 Hz, which
 asks much more of the woofers and amplifier there". An exception about a
 slot that is not playing (a candidate or any other loaded slot) says so
@@ -1622,19 +1630,27 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
     comparison controls or bank wording; Before and Now carry no letters;
     letters appear only once a second filter is added, with a line saying
     what they are ([what a bank is](#what-a-bank-is)).
+16. **The questions left open** (jrp, 13 December 2026, accepting an
+    outside review's recommendations): speakers get user names, saved in
+    CNVS 7, up to 64 bytes of UTF-8 each ("Left tweeter" rather than
+    "Output 5", above all for crossovers); the bass advisory appears for
+    more than +6 dB below 100 Hz, informational and separate from the
+    clipping exceptions; `convolver-preset`'s bank option is `--bank` with
+    a repeatable `--slot LETTER=FILE`; host switching's memory budget
+    starts at 256 MiB, with the final limits set by measuring preparation
+    time, memory and worst-case switching cost, and window switching kept
+    for larger banks; and version 7's positional layout is accepted in
+    principle, its byte-level specification and compatibility tests to be
+    confirmed before it is built.
 
 Also decided: the load figures are called **Processing time** and shown as
 figures only, with no gauge or traffic-light colours; and the mock-up's
 visual language applies throughout Convolver's window.
 
 **Still open**, for the step that needs it: the native sizing,
-accessibility and Dark-mode checks of Option E (step 0); the bass boost
-above which the advisory appears (more than 6 dB below 100 Hz proposed,
-step 6); user names for speakers, a CNVS 7 addition (proposed, step 4);
-version 7's layout (proposed above, step 1); the sizes, which step 0
-confirms with native controls; the most a host-switched reset may zero
-(step 3);
-the name of `convolver-preset`'s bank option (step 1); and the
-constants of the size rule, which step 3 fixes by measurement and reports
-to jrp. TODO's EDGE-2,
+accessibility and Dark-mode checks of Option E (step 0); the sizes, which
+step 0 confirms with native controls; version 7's byte-level
+specification and compatibility tests (step 1); the most a host-switched
+reset may zero (step 3); and the constants of the size rule, which step 3
+fixes by measurement and reports to jrp. TODO's EDGE-2,
 EDGE-4, EDGE-20 and EDGE-23 lines and the edges plan link here.
