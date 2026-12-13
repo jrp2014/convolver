@@ -1739,8 +1739,7 @@ void Editor::refresh() {
     const WindowContent c =
         window_content(report ? &*report : nullptr, true, !try_entries(examples_).empty());
     // Enable first: a disabled watch drops the loader's stamps, and every
-    // attach starts disabled (forget_controls), as the macOS view enables
-    // before its first refresh.
+    // attach starts disabled (forget_controls).
     watch_.enable(hwnd_ && watching_);
     watch_.follow(c.filter_path, c.filter_files, c.filter_request, c.filter_stamps, examples_);
     EnableWindow(log_, !c.log_path.empty());
