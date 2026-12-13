@@ -148,7 +148,7 @@ Media Foundation items are parked by owner decision instead.
 | **PERF-17** | Profiling and measurement-only work |
 | **PERF-68** | A lone instance's costliest callbacks: neither measured design helps every supported workload, and both change output by float rounding (jrp, 13 December 2026) |
 | **PERF-72** | One preparation for a restore that changes Latency, found by the external review of 1.2.24: optimisation, so parked until jrp places it |
-| **PERF-75** | Why the first load from a file broke the hold limit in REL-44's macOS qualification runs before passing on a retry: for later investigation (jrp, 13 December 2026) |
+| **PERF-75** | Why loads broke the hold limit in REL-44's macOS qualification runs before passing on a retry, cold and warm, first loads and a replacement: for later investigation (jrp, 13 December 2026) |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
@@ -538,8 +538,8 @@ the test in [load timing](docs/develop/load-timing.md) and the procedure in
   back to preparing it at the old Latency when that processor cannot be
   built. **Done when** such a restore prepares the filter once in each
   format, with a test that counts the preparations.
-- [ ] **PERF-75 — Find why the first load from a file holds the host's
-  thread longer.** For later investigation (jrp, 13 December 2026). In
+- [ ] **PERF-75 — Find why a load sometimes holds the host's thread far
+  longer on the qualification's Mac.** For later investigation (jrp, 13 December 2026). In
   both test runs of the release's macOS qualification (REL-44; candidate
   runs 49006847071 and 49008894992 on a GitHub-hosted Apple M1), the
   first attempt of the same two cold cases broke the 100 ms hold limit:
@@ -550,7 +550,15 @@ the test in [load timing](docs/develop/load-timing.md) and the procedure in
   the first workload, the first load by file path in a new process, and
   neither recurred in the warm runs. It may be a one-time cost on first
   use, such as reading the first file or a cache filling, that a host
-  would see on the first filter loaded after launch. **Done when** the
+  would see on the first filter loaded after launch. v1.3.22's candidate
+  run 49138559141 weakens that reading: three cases broke the limit on
+  their first attempt and passed on a retry, the Audio Unit's "load
+  property" with the 1 s filter both cold (first load 328.0 ms) and warm
+  (397.4 ms), and VST3 "window file" with the 10 s filter warm, whose
+  replacement, not its first load, took 519.2 ms. The AU case has now
+  recurred in three qualification runs; whether the runner or Convolver
+  causes it is not known. A pause when loading or replacing a filter in
+  jrp's Mac sessions is worth noting against it. **Done when** the
   cost is found and either removed or kept off the host's thread, or
   shown to come from the runner, with the evidence in
   [load timing](docs/develop/load-timing.md).
