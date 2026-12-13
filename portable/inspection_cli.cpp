@@ -105,13 +105,13 @@ class Json {
             return;
         separator();
         out += c;
-        first_.push_back(true);
+        comma_ = false;
     }
     void close(char c) {
         if (check_only_)
             return;
         out += c;
-        first_.pop_back();
+        comma_ = true;
     }
     void key(std::string_view k) {
         if (check_only_)
@@ -119,9 +119,9 @@ class Json {
         separator();
         quoted(k);
         out += ':';
-        pending_ = true;
+        comma_ = false;
     }
-    void string(std::string_view s) {
+    void value(std::string_view s) {
         if (check_only_) {
             replaced_invalid_utf8 = replaced_invalid_utf8 || !detail::valid_utf8(s);
             return;
@@ -135,51 +135,59 @@ class Json {
         separator();
         out += s;
     }
-    void number(std::size_t n) {
+    void value(std::size_t n) {
         if (!check_only_)
             raw(std::to_string(n));
     }
-    void number(float f) {
+    void value(float f) {
         if (!check_only_)
             raw(decimal(f));
     }
-    void boolean(bool b) {
+    void boolean(std::string_view name, bool b) {
+        key(name);
         raw(b ? "true" : "false");
     }
     void null() {
         raw("null");
     }
-    template <class T> void optional(const std::optional<T>& v) {
+    template <class T> void value(const std::optional<T>& v) {
         if (v)
             value(*v);
         else
             null();
-    }
-    void value(const std::string& s) {
-        string(s);
-    }
-    void value(float f) {
-        number(f);
-    }
-    void value(std::size_t n) {
-        number(n);
     }
     void value(int n) {
         if (!check_only_)
             raw(std::to_string(n));
     }
 
+    void field(std::string_view name, const auto& v) {
+        key(name);
+        value(v);
+    }
+    // Only source coordinates and selection constraints use zero for unknown.
+    void nonzero(std::string_view name, auto n) {
+        key(name);
+        n ? value(n) : null();
+    }
+    void objects(std::string_view name, const auto& entries, auto write) {
+        key(name);
+        open('[');
+        for (const auto& entry : entries) {
+            open('{');
+            write(*this, entry);
+            close('}');
+        }
+        close(']');
+    }
+
   private:
+    // Only a completed value needs a comma before the next key or element.
+    // Opening a container or writing a key starts a fresh value.
     void separator() {
-        if (pending_) {
-            pending_ = false;
-            return;
-        }
-        if (!first_.empty()) {
-            if (!first_.back())
-                out += ',';
-            first_.back() = false;
-        }
+        if (comma_)
+            out += ',';
+        comma_ = true;
     }
     void quoted(std::string_view s) {
         out += '"';
@@ -213,7 +221,7 @@ class Json {
                 ++i;
                 continue;
             }
-            const auto length = utf8_length(s.substr(i));
+            const auto length = detail::utf8_character_length(s.substr(i));
             if (length) {
                 out.append(s.substr(i, length));
                 i += length;
@@ -225,12 +233,7 @@ class Json {
         }
         out += '"';
     }
-    // Length of one well-formed UTF-8 sequence at the start of s, or zero.
-    static std::size_t utf8_length(std::string_view s) {
-        return detail::utf8_character_length(s);
-    }
-    std::vector<bool> first_;
-    bool pending_ = false;
+    bool comma_ = false;
     bool check_only_ = false;
 };
 
@@ -239,135 +242,77 @@ void position(Json& j, const SourcePosition& p) {
     if (p.file.empty())
         j.null();
     else
-        j.string(utf8_generic_string(p.file));
-    j.key("line");
-    p.line ? j.number(p.line) : j.null();
-    j.key("column");
-    p.column ? j.number(p.column) : j.null();
+        j.value(utf8_generic_string(p.file));
+    j.nonzero("line", p.line);
+    j.nonzero("column", p.column);
 }
-void positions(Json& j, const std::vector<SourcePosition>& chain) {
-    j.open('[');
-    for (const auto& p : chain) {
-        j.open('{');
-        position(j, p);
-        j.close('}');
-    }
-    j.close(']');
+void route(Json& j, const InspectedRoute& r) {
+    j.field("token", r.token);
+    j.field("channel", r.channel);
+    j.field("gain", r.gain);
 }
-void routes(Json& j, const std::vector<InspectedRoute>& rs) {
-    j.open('[');
-    for (const auto& r : rs) {
-        j.open('{');
-        j.key("token");
-        j.optional(r.token);
-        j.key("channel");
-        j.number(r.channel);
-        j.key("gain");
-        j.number(r.gain);
-        j.close('}');
-    }
-    j.close(']');
-}
-void delays(Json& j, const std::vector<InspectedDelay>& ds) {
-    j.open('[');
-    for (const auto& d : ds) {
-        j.open('{');
-        j.key("token");
-        j.optional(d.token);
-        j.key("milliseconds");
-        j.optional(d.milliseconds);
-        j.key("frames");
-        j.number(d.frames);
-        j.close('}');
-    }
-    j.close(']');
+void delay(Json& j, const InspectedDelay& d) {
+    j.field("token", d.token);
+    j.field("milliseconds", d.milliseconds);
+    j.field("frames", d.frames);
 }
 void configuration(Json& j, const InspectedConfiguration& c) {
-    j.open('{');
-    j.key("file");
-    j.string(utf8_generic_string(c.file));
-    j.key("include_chain");
-    positions(j, c.include_chain);
-    j.key("kind");
-    j.string(c.sound_file ? "sound-file" : "configuration");
-    j.key("valid");
-    j.boolean(c.valid);
-    j.key("coefficients_verified");
-    j.boolean(c.coefficients_verified);
-    j.key("layout");
-    j.string(c.layout.empty() ? "as-written" : c.layout);
-    j.key("sample_rate");
-    j.value(c.sample_rate);
-    j.key("input_channels");
-    j.number(c.input_channels);
-    j.key("output_channels");
-    j.number(c.output_channels);
-    j.key("channel_mask");
-    j.number(static_cast<std::size_t>(c.channel_mask));
-    j.key("input_delays");
-    delays(j, c.input_delays);
-    j.key("output_delays");
-    delays(j, c.output_delays);
-    j.key("paths");
-    j.open('[');
-    for (const auto& p : c.paths) {
-        j.open('{');
-        j.key("ir");
-        j.open('{');
-        j.key("reference");
-        j.string(p.reference);
-        j.key("line");
-        p.location.line ? j.number(p.location.line) : j.null();
-        j.key("column");
-        p.location.column ? j.number(p.location.column) : j.null();
-        j.key("resolved");
+    j.field("file", utf8_generic_string(c.file));
+    j.objects("include_chain", c.include_chain, position);
+    j.field("kind", c.sound_file ? "sound-file" : "configuration");
+    j.boolean("valid", c.valid);
+    j.boolean("coefficients_verified", c.coefficients_verified);
+    j.field("layout", c.layout.empty() ? "as-written" : c.layout);
+    j.field("sample_rate", c.sample_rate);
+    j.field("input_channels", c.input_channels);
+    j.field("output_channels", c.output_channels);
+    j.field("channel_mask", static_cast<std::size_t>(c.channel_mask));
+    j.objects("input_delays", c.input_delays, delay);
+    j.objects("output_delays", c.output_delays, delay);
+    j.objects("paths", c.paths, [](Json& json, const InspectedFilterPath& p) {
+        json.key("ir");
+        json.open('{');
+        json.field("reference", p.reference);
+        json.nonzero("line", p.location.line);
+        json.nonzero("column", p.location.column);
+        json.key("resolved");
         if (p.resolved.empty())
-            j.null();
+            json.null();
         else
-            j.string(utf8_generic_string(p.resolved));
-        j.key("channel");
-        j.number(p.ir_channel);
-        j.key("sample_rate");
-        j.optional(p.ir_sample_rate);
-        j.key("file_channels");
-        j.optional(p.ir_file_channels);
-        j.key("frames");
-        j.optional(p.ir_frames);
-        j.key("raw_format");
+            json.value(utf8_generic_string(p.resolved));
+        json.field("channel", p.ir_channel);
+        json.field("sample_rate", p.ir_sample_rate);
+        json.field("file_channels", p.ir_file_channels);
+        json.field("frames", p.ir_frames);
+        json.key("raw_format");
         if (p.raw_encoding)
-            j.string(raw_encoding_name(*p.raw_encoding));
+            json.value(raw_encoding_name(*p.raw_encoding));
         else
-            j.null();
-        j.close('}');
-        j.key("partitions");
-        j.optional(p.partitions);
-        j.key("inputs");
-        routes(j, p.inputs);
-        j.key("outputs");
-        routes(j, p.outputs);
-        j.close('}');
-    }
-    j.close(']');
+            json.null();
+        json.close('}');
+        json.field("partitions", p.partitions);
+        json.objects("inputs", p.inputs, route);
+        json.objects("outputs", p.outputs, route);
+    });
     const auto* a = c.analysis ? &*c.analysis : nullptr;
     j.key("timing");
     j.open('{');
     j.key("latency_frames");
-    a ? j.number(a->latency_frames) : j.null();
+    a ? j.value(a->latency_frames) : j.null();
     j.key("tail_frames");
-    a ? j.number(a->tail_frames) : j.null();
+    a ? j.value(a->tail_frames) : j.null();
     j.close('}');
     j.key("resources");
     j.open('{');
     j.key("fft_frames");
-    a ? j.number(a->fft_frames) : j.null();
+    a ? j.value(a->fft_frames) : j.null();
     j.key("accounted_buffer_bytes");
-    a ? j.number(a->accounted_buffer_bytes) : j.null();
+    a ? j.value(a->accounted_buffer_bytes) : j.null();
     j.key("excludes");
     j.open('[');
     for (const auto* e : {"FFT plan internals", "allocator overhead", "file decoding buffers"})
-        j.string(e);
+        j.value(e);
     j.close(']');
-    j.close('}');
     j.close('}');
 }
 bool has(const InspectionReport& r, DiagnosticSeverity s) {
@@ -497,93 +442,52 @@ Json serialize_report(const InspectionReport& r, bool validate, bool warnings_as
                       bool check_only = false) {
     Json j(check_only);
     j.open('{');
-    j.key("schema_version");
-    j.value(InspectionReport::schema_version);
+    j.field("schema_version", InspectionReport::schema_version);
     j.key("convolver");
     j.open('{');
-    j.key("version");
-    j.string(CONVOLVER_VERSION_STRING);
-    j.key("fft_backend");
-    j.string(fft_backend_name());
-    j.key("fft_backend_version");
-    j.string(fft_backend_version());
-    j.key("cpu_kernels");
-    j.string(cpu_kernels_name());
-    j.key("sndfile_version");
-    j.string(sndfile_version());
+    j.field("version", CONVOLVER_VERSION_STRING);
+    j.field("fft_backend", fft_backend_name());
+    j.field("fft_backend_version", fft_backend_version());
+    j.field("cpu_kernels", cpu_kernels_name());
+    j.field("sndfile_version", sndfile_version());
     j.close('}');
-    j.key("mode");
-    j.string(validate ? "validate" : "inspect");
-    j.key("validation");
-    j.string(r.options.syntax_only          ? "syntax-only"
-             : r.options.all_configurations ? "all-configurations"
-                                            : "selected");
-    j.key("profile");
-    j.string(profile_name(r.options.profile));
-    j.key("warnings_as_errors");
-    j.boolean(warnings_as_errors);
-    j.key("valid");
-    j.boolean(passes(r, warnings_as_errors));
+    j.field("mode", validate ? "validate" : "inspect");
+    j.field("validation", r.options.syntax_only          ? "syntax-only"
+                          : r.options.all_configurations ? "all-configurations"
+                                                         : "selected");
+    j.field("profile", profile_name(r.options.profile));
+    j.boolean("warnings_as_errors", warnings_as_errors);
+    j.boolean("valid", passes(r, warnings_as_errors));
     j.key("selection");
     j.open('{');
-    j.key("path");
-    j.string(utf8_generic_string(r.path));
-    j.key("expected_sample_rate");
-    r.options.expected_rate ? j.value(r.options.expected_rate) : j.null();
-    j.key("expected_input_channels");
-    r.options.expected_inputs ? j.number(r.options.expected_inputs) : j.null();
-    j.key("expected_output_channels");
-    r.options.expected_outputs ? j.number(r.options.expected_outputs) : j.null();
-    j.key("block_frames");
-    j.number(r.options.latency_frames);
-    j.key("reason");
-    j.string(r.selection_reason);
+    j.field("path", utf8_generic_string(r.path));
+    j.nonzero("expected_sample_rate", r.options.expected_rate);
+    j.nonzero("expected_input_channels", r.options.expected_inputs);
+    j.nonzero("expected_output_channels", r.options.expected_outputs);
+    j.field("block_frames", r.options.latency_frames);
+    j.field("reason", r.selection_reason);
     j.key("selected");
     if (r.selected)
-        j.string(utf8_generic_string(*r.selected));
+        j.value(utf8_generic_string(*r.selected));
     else
         j.null();
-    j.key("traversal");
-    j.open('[');
-    for (const auto& s : r.traversal) {
-        j.open('{');
-        j.key("file");
-        j.string(utf8_generic_string(s.file));
-        j.key("include_chain");
-        positions(j, s.include_chain);
-        j.key("outcome");
-        j.string(s.outcome);
-        j.key("sample_rate");
-        j.optional(s.sample_rate);
-        j.key("input_channels");
-        j.optional(s.input_channels);
-        j.key("output_channels");
-        j.optional(s.output_channels);
-        j.close('}');
-    }
-    j.close(']');
+    j.objects("traversal", r.traversal, [](Json& json, const SelectionStep& s) {
+        json.field("file", utf8_generic_string(s.file));
+        json.objects("include_chain", s.include_chain, position);
+        json.field("outcome", s.outcome);
+        json.field("sample_rate", s.sample_rate);
+        json.field("input_channels", s.input_channels);
+        json.field("output_channels", s.output_channels);
+    });
     j.close('}');
-    j.key("configurations");
-    j.open('[');
-    for (const auto& c : r.configurations)
-        configuration(j, c);
-    j.close(']');
-    j.key("diagnostics");
-    j.open('[');
-    for (const auto& d : r.diagnostics) {
-        j.open('{');
-        j.key("code");
-        j.string(d.code);
-        j.key("severity");
-        j.string(severity(d.severity));
-        j.key("message");
-        j.string(d.message);
-        position(j, d.location);
-        j.key("include_chain");
-        positions(j, d.include_chain);
-        j.close('}');
-    }
-    j.close(']');
+    j.objects("configurations", r.configurations, configuration);
+    j.objects("diagnostics", r.diagnostics, [](Json& json, const Diagnostic& d) {
+        json.field("code", d.code);
+        json.field("severity", severity(d.severity));
+        json.field("message", d.message);
+        position(json, d.location);
+        json.objects("include_chain", d.include_chain, position);
+    });
     j.close('}');
     return j;
 }

@@ -34,7 +34,7 @@ def report(args, code=0, cwd=None):
     assert text.count('\n') == 1 and text.endswith('\n'), 'one JSON document per line'
     data = json.loads(text)
     assert data['schema_version'] == 1
-    assert data['valid'] == (code == 0), data
+    assert data['valid'] is (code == 0), data
     return data
 
 
@@ -64,6 +64,9 @@ def damaged_audio_reports():
         (d / 'inner.txt').write_text('bad.wav\ngood.wav\n')
         (d / 'outer.txt').write_text('inner.txt\n')
         r = report(['--inspect', 'bad.wav'], 1, d)
+        # A sound file has no source coordinates, but channel zero is known.
+        ir = r['configurations'][0]['paths'][0]['ir']
+        assert ir['line'] is None and ir['column'] is None and ir['channel'] == 0
         assert r['diagnostics'][0]['code'] == 'damaged-asset'
         assert r['diagnostics'][0]['file'] == 'bad.wav'
         r = report(['--validate', 'outer.txt', '--all-configurations'], 1, d)

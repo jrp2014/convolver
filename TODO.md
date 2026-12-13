@@ -74,7 +74,6 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
-| **DIAG-37** | Simplify inspection JSON writing | Keep schema 1 byte for byte |
 | **CI-59** | Compare the macOS runner-minutes of cancelled full runs before and after the full CI rules | Its fortnight ended on 12 December 2026 |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published releases | No code |
 
@@ -248,9 +247,6 @@ Media Foundation items are parked by owner decision instead.
   until a user with such an installation asks; until then, PipeWire's
   `filter-chain` covers Linux desktops. **Done when** that user's
   installation plays a filter and the result is recorded.
-- [ ] **DIAG-37 — Simplify inspection JSON writing.** Share the repeated
-  field and array handling. **Done when** inspection and validation
-  produce the same reports, diagnostics and exit codes with less code.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
