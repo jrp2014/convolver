@@ -405,6 +405,8 @@ class Workspace(Repositories):
                 result = self.workspace('update-main', answer='yes\n', check=False)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('inspect them first', result.stderr)
+                reason = 'not in the fetched origin/main' if change.get('merge_commit_sha') else 'records no merged'
+                self.assertIn(reason, result.stdout)
                 self.assertEqual(self.git(self.clone, 'branch', '--show-current').stdout.strip(), 'codex/topic')
 
     def test_update_main_stops_for_a_commit_after_the_squash(self):

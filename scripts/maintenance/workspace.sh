@@ -465,8 +465,10 @@ cmd_update_main() {
         say "Checking the GitHub API for a merged pull request from $cur at this commit..."
         if ! pr=$(cd "$REPO" && python3 "$SCRIPT_DIR/delete_merged_branches.py" \
           --merged-into-main "$cur" "$tip" 2>"$TMPLIST.merr"); then
-          say "Could not confirm the merge ($(tail -1 "$TMPLIST.merr"))."
+          say "Could not confirm the merge: $(tail -1 "$TMPLIST.merr")."
           pr=""
+        elif [ -z "$pr" ]; then
+          say "GitHub records no merged pull request into main from $cur at this commit."
         fi
       fi
       [ -n "$pr" ] || die "$cur has $n commit(s) not on origin/main; inspect them first"

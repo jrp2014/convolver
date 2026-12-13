@@ -186,7 +186,13 @@ def merged_into_main(slug, branch, tip):
         merge = pull.get('merge_commit_sha')
         if head.get('ref') != branch or head.get('sha') != tip or not merge:
             continue
-        git('merge-base', '--is-ancestor', merge, 'refs/remotes/origin/main')
+        try:
+            git('merge-base', '--is-ancestor', merge, 'refs/remotes/origin/main')
+        except GitError:
+            raise SystemExit(
+                f'#{pull["number"]} merged {branch} into main as {merge[:9]}, '
+                'but that commit is not in the fetched origin/main'
+            ) from None
         return pull['number']
     return None
 
