@@ -182,22 +182,22 @@ Remedy first_remedy(const HostFailure& refusal, const std::optional<HostLayout>&
     return {original_fix.empty() ? "Technical details, below, give the whole reason."
                                  : original_fix};
 }
-// DIAG-41: whether the host has left the settings a refusal was checked
-// against, those its problem names: the rate for a filter made for another
-// rate, the channels for one with other channels, both for a list (whose
-// problem names both). Unknown settings (a request no host was known for)
-// count as unchanged.
+// DIAG-41: whether the host has left the settings a refusal's message
+// names (HostFailure::host: the rate, the channels or both, the others 0).
+// A refusal that names none (one no host was known for, or one that holds
+// whatever the host) counts as unchanged.
+bool rate_named(const HostLayout& then) {
+    return then.sample_rate != 0;
+}
+bool channels_named(const HostLayout& then) {
+    return then.inputs != 0 || then.outputs != 0;
+}
 bool settings_changed(const HostFailure& refusal, const HostLayout& now) {
     if (!refusal.host)
         return false;
     const auto& then = *refusal.host;
-    const bool rate = !same_rate(then, now);
-    const bool channels = then.inputs != now.inputs || then.outputs != now.outputs;
-    if (refusal.list)
-        return rate || channels;
-    if (refusal.kind == HostFailureKind::sample_rate)
-        return rate;
-    return refusal.kind == HostFailureKind::channels && channels;
+    return (rate_named(then) && !same_rate(then, now)) ||
+           (channels_named(then) && (then.inputs != now.inputs || then.outputs != now.outputs));
 }
 std::string inputs_and_outputs(std::size_t inputs, std::size_t outputs) {
     const auto count = [](std::size_t n, const char* noun) {
@@ -215,17 +215,22 @@ std::string refused_then(const HostFailure& f) {
         return "No entry in the list fitted " + host_rate_text(then) + " with " +
                inputs_and_outputs(then.inputs, then.outputs) + ", the host's settings at the time" +
                since;
-    // "The filter", as the refusal's own problem calls it.
-    if (f.kind == HostFailureKind::sample_rate)
-        return "The filter" +
-               (f.sample_rate > 0 ? " is for " + std::to_string(f.sample_rate) + " Hz"
-                                  : " is for another rate") +
-               ", and the host ran at " + host_rate_text(then) + " at the time" + since;
-    return "The filter" +
-           (f.inputs || f.outputs ? " has " + inputs_and_outputs(f.inputs, f.outputs)
-                                  : " has other channel counts") +
-           ", and the host gave the plug-in " + inputs_and_outputs(then.inputs, then.outputs) +
-           " at the time" + since;
+    // "The filter", as the refusal's own problem calls it, and each setting
+    // the message named, of the filter and of the host.
+    std::string filter = "The filter", host = "the host";
+    if (rate_named(then)) {
+        filter += f.sample_rate > 0 ? " is for " + std::to_string(f.sample_rate) + " Hz"
+                                    : std::string(" is for another rate");
+        host += " ran at " + host_rate_text(then);
+    }
+    if (channels_named(then)) {
+        const auto* both = rate_named(then) ? " and" : "";
+        filter += both + (f.inputs || f.outputs ? " has " + inputs_and_outputs(f.inputs, f.outputs)
+                                                : std::string(" has other channel counts"));
+        host += both + std::string(" gave the plug-in ") +
+                inputs_and_outputs(then.inputs, then.outputs);
+    }
+    return filter + ", and " + host + " at the time" + since;
 }
 // The retained filter has its own sentence after the refusal. Keep its name
 // verbatim, including the capitalization chosen by the user.

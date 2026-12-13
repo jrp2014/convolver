@@ -577,9 +577,10 @@ struct HostFailure {
     // EDGE-1: no entry of a configuration list fits the host; the rate and
     // counts above are those of the entry the message suggests.
     bool list = false;
-    // DIAG-41: the host's settings the request was checked against, when it
-    // was: the message describes them, so a report shows it only while the
-    // host still has them.
+    // DIAG-41: the host's settings the message names, when it names any:
+    // the rate (sample_rate and fractional_rate), the channels (inputs and
+    // outputs), or both; a setting it does not name is 0. A report shows
+    // the message only while the host still has them.
     std::optional<HostLayout> host;
     // What failed, why and what to change, as the CLI explains its errors.
     // Empty when memory ran out before it could be recorded (ROBUST-7).

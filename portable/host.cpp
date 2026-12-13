@@ -110,6 +110,21 @@ std::optional<Mismatch> mismatch(const Configuration& c, const HostLayout& host,
     }
     return std::nullopt;
 }
+// DIAG-41: the settings of `host` that a mismatch() or list_mismatch()
+// message names (HostFailure::host): a single filter's names the rate or
+// the channels, by its kind; a list's names both.
+HostLayout named_settings(const HostLayout& host, HostFailureKind kind, bool list) {
+    HostLayout named;
+    if (list || kind == HostFailureKind::sample_rate) {
+        named.sample_rate = host.sample_rate;
+        named.fractional_rate = host.fractional_rate;
+    }
+    if (list || kind == HostFailureKind::channels) {
+        named.inputs = host.inputs;
+        named.outputs = host.outputs;
+    }
+    return named;
+}
 // EDGE-1: the entry of `list` a host start plays (detail::pick_entry(), as a
 // chosen list's entry has always been chosen), and whether as true stereo;
 // none at a fractional rate, which no entry can be made for.
@@ -929,7 +944,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     // settings, which its message describes; the others
                     // (the plug-in's channel limit, damaged state, size,
                     // preparation) hold whatever the host.
-                    refuse(m->kind, std::move(m->why), request, found.named, host, found.list);
+                    refuse(m->kind, std::move(m->why), request, found.named,
+                           named_settings(*host, m->kind, found.list), found.list);
                 }
                 // Kept, as activation() keeps a filter that does not suit.
                 kept_failure = unsuited_failure(std::move(found), request);
