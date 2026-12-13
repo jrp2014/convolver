@@ -204,8 +204,10 @@ its window:
    not show this: it plays on each channel of a stereo track.)
 3. Stop, render again and compare: still `Match`.
 
-A file chosen while the host is stopped is not refused: it is kept and
-plays silence until the host's settings suit it. So is a preset from the
+A file chosen while the host has stopped the plug-in itself is not
+refused (some hosts keep it running after the transport stops, and then
+refuse it as above): it is kept and plays silence until the host's
+settings suit it. So is a preset from the
 host's preset menu, whether the host plays or not, the only way without the
 window (Linux): loading
 `examples/echo-44100-stereo/echo-44100-stereo.vstpreset` replaces the stereo
