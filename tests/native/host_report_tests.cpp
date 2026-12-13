@@ -983,6 +983,87 @@ void cases() {
                     contains(cw.reference.front().second, "Cause: "),
                 "a channel refusal after the host changed: " + cw.fix + " / " + cw.cause);
     }
+    const auto shown = [](const HostFilter& f, const HostLayout& now) {
+        const auto r = host_report(f, facts(now));
+        return view::window_content(&r, true, true);
+    };
+    // DIAG-41: also when the new settings still refuse the filter. A
+    // four-channel filter refused on a stereo track, which then becomes
+    // mono: the box answers the mono track, its problem says the stereo
+    // track was then, and the cause, which explained the stereo track, is
+    // left to the details, which keep the refusal as it was explained.
+    HostFilter four_on_stereo(8);
+    four_on_stereo.load(HostState{filter(48000, 2)}, HostLayout{48000, 2, 2},
+                        [](const HostPlayback&) {});
+    try {
+        four_on_stereo.load(
+            HostState{filter(48000, 4)}, HostLayout{48000, 2, 2}, [](const HostPlayback&) {},
+            HostRequest{HostFilterSource::file, "/filters/quad.cfg"});
+    } catch (const std::invalid_argument&) {
+    }
+    const auto still_stereo = shown(four_on_stereo, HostLayout{48000, 2, 2});
+    require(contains(still_stereo.problem, "2 inputs and 2 outputs") && !still_stereo.cause.empty(),
+            "the refusal as the host still is: " + still_stereo.problem);
+    const auto now_mono = shown(four_on_stereo, HostLayout{48000, 1, 1});
+    require(now_mono.fix == "Choose a mono filter for this mono track." && now_mono.cause.empty() &&
+                contains(now_mono.problem, "has 4 inputs and 4 outputs") &&
+                contains(now_mono.problem, "2 inputs and 2 outputs at the time") &&
+                contains(now_mono.problem, "changed since") &&
+                contains(now_mono.reference.front().second, "2 inputs and 2 outputs"),
+            "a channel refusal after the track became mono: " + now_mono.problem + " / " +
+                now_mono.cause + " / " + now_mono.fix);
+    // A rate refusal at 44100 Hz, then a host at 96000 Hz: a filter made for
+    // 96000 Hz, and 44100 Hz only as the rate then.
+    const auto now_96k = shown(refused, HostLayout{96000, 2, 2});
+    require(now_96k.fix == "Choose a filter made for 96000 Hz." && now_96k.cause.empty() &&
+                contains(now_96k.problem, "is for 48000 Hz") &&
+                contains(now_96k.problem, "44100 Hz at the time") &&
+                contains(now_96k.problem, "changed since") &&
+                contains(now_96k.reference.front().second, "44100 Hz"),
+            "a rate refusal after the host changed rate: " + now_96k.problem + " / " +
+                now_96k.cause + " / " + now_96k.fix);
+    // Only the settings the refusal named: a rate refusal still describes
+    // a host whose channels alone changed.
+    const auto more_channels = shown(refused, HostLayout{44100, 4, 4});
+    require(contains(more_channels.problem, "44100 Hz") && !more_channels.cause.empty(),
+            "a rate refusal after a channel change: " + more_channels.problem);
+    // A list's problem names the rate and the channels.
+    HostFilter list_refused(8);
+    list_refused.load(HostState{filter(48000, 2)}, HostLayout{48000, 2, 2},
+                      [](const HostPlayback&) {});
+    HostState fast_list;
+    fast_list.list = std::make_shared<const HostList>(HostList{
+        {1, false, false, "fast.cfg", std::make_shared<const Configuration>(filter(96000, 2))},
+        {2, false, false, "faster.cfg", std::make_shared<const Configuration>(filter(192000, 2))}});
+    try {
+        list_refused.load(
+            fast_list, HostLayout{48000, 2, 2}, [](const HostPlayback&) {},
+            HostRequest{HostFilterSource::file, "/filters/rates.txt"});
+    } catch (const std::invalid_argument&) {
+    }
+    const auto list_now = shown(list_refused, HostLayout{44100, 2, 2});
+    require(list_refused.rejection() && list_refused.rejection()->list &&
+                list_now.problem == "No entry in the list fitted 48000 Hz with 2 inputs and 2 "
+                                    "outputs, the host's settings at the time; the host's "
+                                    "settings have changed since." &&
+                list_now.cause.empty(),
+            "a refused list after the host changed rate: " + list_now.problem);
+    // A refusal an adapter records (a file read for the host's settings)
+    // carries those settings too.
+    HostFilter rejected(8);
+    rejected.load(HostState{filter(48000, 2)}, HostLayout{48000, 2, 2}, [](const HostPlayback&) {});
+    const auto quad = filter(48000, 4);
+    rejected.reject(HostFailureKind::channels,
+                    {"the filter has 4 inputs and 4 outputs, and the host gives the plug-in 2 "
+                     "inputs and 2 outputs",
+                     "A filter plays only with the outputs it was made for.",
+                     "Load a filter made for 2 inputs and 2 outputs.",
+                     {}},
+                    HostRequest{HostFilterSource::file, "/filters/quad.cfg"}, &quad,
+                    HostLayout{48000, 2, 2});
+    const auto rejected_mono = shown(rejected, HostLayout{48000, 1, 1});
+    require(rejected_mono.cause.empty() && contains(rejected_mono.problem, "at the time"),
+            "an adapter's refusal after the track became mono: " + rejected_mono.problem);
     HostRequest other_file{HostFilterSource::file, "/presets/Alternative.vstpreset"};
     other_file.preset = "Stereo echo";
     refused.reject(HostFailureKind::state_unreadable, {"Unreadable preset."}, other_file);

@@ -739,7 +739,7 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
     if (r.generation < newest())
         return Outcome::superseded;
     if (!next) {
-        p.filter.reject(why.kind, std::move(why.message), request, why.filter());
+        p.filter.reject(why.kind, std::move(why.message), request, why.filter(), why.host);
         return failed();
     }
     try {
@@ -1601,7 +1601,7 @@ LV2_State_Status restore_locked(Instance& p, LV2_State_Retrieve_Function retriev
             } catch (...) {
             }
         } else {
-            p.filter.reject(why.kind, std::move(why.message), from_file, why.filter());
+            p.filter.reject(why.kind, std::move(why.message), from_file, why.filter(), why.host);
         }
         if (!loaded && held_back) {
             // The file's reason, unless it is the copy's own mismatch again.

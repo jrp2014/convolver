@@ -159,6 +159,7 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
                                   std::vector<std::string>* files, bool settled) {
     failure.kind = HostFailureKind::filter_file;
     failure.carried.reset();
+    failure.host = known;
     if (files)
         files->clear();
     if (configuration_list(path))

@@ -265,12 +265,12 @@ void Effect::fail_unrecorded() noexcept {
 }
 
 void Effect::reject(HostFailureKind kind, const Advice& why, const HostRequest& request,
-                    const Configuration* carried) {
+                    const Configuration* carried, const std::optional<HostLayout>& host) {
     bool latency = false;
     {
         const Locked lock(*this);
         observe_faults(); // Explained under the filter that played.
-        core_.filter.reject(kind, why, request, carried);
+        core_.filter.reject(kind, why, request, carried, host);
         // ROBUST-14: the line under the same lock as the rejection, so a load
         // or restore on another thread cannot change the failure it explains.
         core_.refuse(bypass_.load());
@@ -384,7 +384,7 @@ OSStatus Effect::load_file(const std::string& path) {
     std::string preset_name;
     bool accepted = false;
     if (!next) {
-        reject(why.kind, why.message, request, why.filter());
+        reject(why.kind, why.message, request, why.filter(), why.host);
     } else {
         preset_name = next->preset_name;
         // PLUG-26: a preset's Gain, Mix and Latency apply with its filter.

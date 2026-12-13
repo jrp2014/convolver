@@ -577,6 +577,10 @@ struct HostFailure {
     // EDGE-1: no entry of a configuration list fits the host; the rate and
     // counts above are those of the entry the message suggests.
     bool list = false;
+    // DIAG-41: the host's settings the request was checked against, when it
+    // was: the message describes them, so a report shows it only while the
+    // host still has them.
+    std::optional<HostLayout> host;
     // What failed, why and what to change, as the CLI explains its errors.
     // Empty when memory ran out before it could be recorded (ROBUST-7).
     Advice message;
@@ -957,8 +961,11 @@ class HostFilter {
     // `carried`, when given, is the filter the request held (a readable file
     // made for another rate or other channels): the failure keeps its rate
     // and counts for the short status text. Its paths are not used.
+    // `host`, when given, is the host's settings `why` describes (DIAG-41):
+    // those a file was read for.
     void reject(HostFailureKind, Advice why, HostRequest request = {},
-                const Configuration* carried = nullptr) noexcept;
+                const Configuration* carried = nullptr,
+                const std::optional<HostLayout>& host = std::nullopt) noexcept;
     // ROBUST-7: a request failed, recorded or not. Without an accepted filter
     // the instance now fails (failed()): it plays silence, and saved state
     // records the failure. Allocates nothing, so it cannot fail. reject() and
@@ -1036,17 +1043,19 @@ class HostFilter {
     HostRequest numbered(HostRequest);
     // `list`: the failure is that no entry of a list kept whole fits
     // (HostFailure::list).
+    // `host`: the settings the request was checked against (HostFailure::host).
     [[noreturn]] void refuse(HostFailureKind, Advice why, const HostRequest&, const Configuration*,
-                             bool list = false);
-    void record(HostFailureKind, Advice why, const HostRequest&, const Configuration*);
+                             const std::optional<HostLayout>& host, bool list = false);
+    void record(HostFailureKind, Advice why, const HostRequest&, const Configuration*,
+                const std::optional<HostLayout>& host);
     // ROBUST-9: fail_activation()'s record, without allocating, then its
     // message and full request, which may throw (the record stands).
     void fail_activation_unexplained() noexcept;
     // EDGE-1: makes entry `entry` of list(), as true stereo or as read,
     // filter(), with its figures; nothing without a list or such an entry.
     void take_entry(std::size_t entry, bool true_stereo) noexcept;
-    HostFailure& record_unexplained(HostFailureKind, const HostRequest&,
-                                    const Configuration*) noexcept;
+    HostFailure& record_unexplained(HostFailureKind, const HostRequest&, const Configuration*,
+                                    const std::optional<HostLayout>& host) noexcept;
     // PLUG-63: the accepted filter with the figures found for it when it
     // was accepted, replaced whole by an accepted load's commit. A new
     // figure is a member here, found in find_figures(), with its accessor.
