@@ -900,34 +900,29 @@ if(CONVOLVER_BUILD_TESTS)
         # at once, so each check counted as two had waited for the end of
         # the run and then run alone.
         set_tests_properties(${consumer_builds} PROPERTIES PROCESSORS 2)
+        # The source-tree build is the longest consumer (18 s in a Linux
+        # sanitizer build): as a two-CPU test it started only at the end of
+        # the run, which then waited for it alone. Counted as one CPU, with a
+        # COST (below), it starts first.
+        set_tests_properties(packaging.consumer.source-core PROPERTIES PROCESSORS 1)
     endif()
     # CI-9: ctest --parallel starts the costliest ready tests first, so the
     # long ones do not start late and finish last. Each COST is about the
-    # test's longest time in CI, in seconds (macOS Debug with sanitizers, 25
-    # October 2026; native.engine_stress, native.engine and native.host on 16
-    # November 2026, CI-38; native.engine_stress again from Linux's Ooura build
-    # on 26 November 2026, CI-55; native.torture from macOS on 27 November 2026,
-    # ROBUST-10). CI-73 raised or added the rest from the slowest of the five
-    # macOS test runs and the Windows runs of the native workflow on main at
-    # 58c2316 (run 46754493680, 1 December 2026); the two 30 s reverb cases
-    # share the 152 s their program took there in proportion to their times
-    # in a Linux sanitizer build (13.7 and 12.5 s). native.engine and its two
-    # idle cases (PERF-49) share the 120 s the program reached on macOS
-    # after PERF-49 in the same way (22.6, 14.7 and 12.2 s in a Linux
-    # sanitizer build with Ooura); native.engine was raised to the 76 s it
-    # took in Linux CI's Debug build with Ooura after PERF-35 (CI-92, 7
-    # December 2026). Once a run is under way,
-    # CTest fills each CPU that comes free with the costliest ready test
-    # that fits in it, so a test that needs two CPUs (PROCESSORS 2) and
-    # waits for a fixture, as the package consumers do, gains nothing from
-    # a COST. Fixture setups still run before the tests that need them. A name not defined
-    # in this build is skipped, so rename tests here too.
+    # test's longest time in seconds in CI's slowest configuration (macOS or
+    # Windows Debug with sanitizers) when it was last measured; the history
+    # is in CHANGELOG (CI-38, CI-55, CI-73, CI-92, PERF-49). Once a run is
+    # under way, CTest fills each CPU that comes free with the costliest
+    # ready test that fits in it, so a two-CPU test (PROCESSORS 2) waits
+    # until two CPUs are free at once. Fixture setups still run before the
+    # tests that need them. A name not defined in this build is skipped, so
+    # rename tests here too.
     set(test_costs native.engine_stress 120 upgrade.cli 20 native.journeys.long_reverb_64 79
         native.journeys.long_reverb_128 73 native.engine 76 native.engine.idle_baseline 36
         native.engine.idle_selected 30 native.cli 55 native.torture 50
         compatibility.corpus 45 native.fft_planning 36 versioning 36 native.host 35
         native.compare_cli 29 native.limits 28 native.load_timing_harness 27 native.kernel_divergence 25
-        native.host_settings 20 native.host_lifecycle 20 native.fft 19)
+        native.host_settings 20 native.host_lifecycle 20
+        packaging.consumer.install 200 packaging.consumer.source-core 60)
     while(test_costs)
         list(POP_FRONT test_costs test_name test_cost)
         if(TEST ${test_name})

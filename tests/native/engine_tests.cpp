@@ -216,7 +216,11 @@ void cases() {
         for (auto& x : in)
             x = sample(random);
         scenario(c, b, in);
-        if (trial < 4 && fft_supports_wisdom()) {
+        // Measured planning under the smallest layout only: exhaustive
+        // planning takes seconds a transform above 32 points (10 s at 128 in
+        // a Release build), and FFTW plans each size the engine asks for.
+        // native.fft_planning plans every size the default layout uses.
+        if (trial < 4 && fft_supports_wisdom() && detail::partition_layout().largest <= 16) {
             scenario(c, b, in, {FftPlanning::measure, false});
             scenario(c, b, in, {FftPlanning::patient, false});
             scenario(c, b, in, {FftPlanning::patient, true});

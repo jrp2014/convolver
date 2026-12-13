@@ -46,7 +46,11 @@ int main() {
             for (std::size_t b : {1, 2, 3, 7, 8, 15, 16, 17, 64, 127}) {
                 const auto n = transform_length(b);
                 // A time limit (FFTW only) must still yield a correct plan.
-                const bool limit = convolver::fft_supports_wisdom() && b % 2;
+                // Exhaustive plans are always limited: unlimited, they take
+                // seconds from 32 points up (native.engine plans its smallest
+                // layout unlimited).
+                const bool limit = convolver::fft_supports_wisdom() &&
+                                   (b % 2 || mode == convolver::FftPlanning::exhaustive);
                 convolver::detail::RealFft fft(n, {mode, false, limit ? 0.05 : 0.0});
                 for (int kind = 0; kind < 4; ++kind) {
                     std::vector<float> input(n);
