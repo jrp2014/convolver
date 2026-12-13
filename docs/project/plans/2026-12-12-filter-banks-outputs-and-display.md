@@ -22,10 +22,10 @@ the repository:
   narrower A/B design of this plan's first draft: the comparison of a
   reloaded filter with its previous version is now one use of a bank.
 
-The design is against `main` at `84b20c5` (1.3.3), which has jrp's new
-order and the new items (pull request #639), with pull requests #633, #634
-and #637 (window keyboard access, background file checks, and catching
-edits that keep a file's size and time) still open.
+The design was written against `main` at `84b20c5` (1.3.3), which has
+jrp's new order and the new items (pull request #639), and checked again
+against 1.3.18, by which #633 (window keyboard access) and #634
+(background file checks) had merged and #637 had closed unmerged.
 
 **In short:**
 
@@ -640,13 +640,17 @@ curve on the plot.
   signal, which Mix and Bypass pass as set, because a comparison with Mix
   or Bypass must keep the dry level the user chose. So at an output with a
   positive trim, the dry share (Mix below 100%, or Bypass) is raised by the
-  trim and can exceed full scale by up to the trim: that output's bound is
+  trim and can exceed full scale: that output's bound is
   trim × (Mix × filtered bound × gain + (1 − Mix)), using the shares the
-  processor plays. The theoretical peak in Technical details includes the
-  dry share, and when it exceeds full scale an
-  [exception](#exceptions) says so ("Left treble's +3.0 dB trim also
-  raises the dry signal at Mix 70%: full-scale input could exceed clipping
-  by up to 2.1 dB"), suggesting a lower trim or a lower input level.
+  processor plays. With Clip-safe holding the filtered share at its bound
+  (filtered bound × gain × trim = 1) this is Mix + (1 − Mix) × trim: a
+  +3.0 dB trim (× 1.41) at Mix 70% gives 0.7 + 0.3 × 1.41 = 1.12, 1.0 dB
+  over, and under Bypass, where only the dry signal plays, the whole
+  trim. The theoretical peak in Technical details includes the dry share,
+  and when it exceeds full scale an [exception](#exceptions) says so
+  ("Left treble's +3.0 dB trim also raises the dry signal at Mix 70%:
+  full-scale input could exceed clipping by up to 1.0 dB"), suggesting a
+  lower trim or a lower input level.
 - **One ramp per output, never two that multiply** (jrp, 13 December
   2026). Ramping a trim and the gain that compensates for it separately
   overshoots: with an identity filter, a trim from 0 to +6 dB and the
@@ -886,6 +890,24 @@ and a quick answer (`include/convolver/inspection.hpp`); added keys keep
 the report at schema 1, as [the JSON rules](../../use/command-line-checks.md)
 allow.
 
+### Which work finishes before a filter is accepted
+
+A load (adding, replacing or reloading a slot, keeping a version before,
+restoring a project, or a Latency or rate change rebuilding the processor)
+is accepted only when the work that a switch or Match levels could need
+has finished, on the load's own thread as loads run today:
+
+| Work | When it must be finished |
+| --- | --- |
+| The playing slot's preparation and its Gain-mode figures (Estimated, Clip-safe, the bound) | Before acceptance, as today |
+| Each filled slot's loudness for level matching | Before acceptance of the load that adds, replaces or reloads it, in a bank of two or more or with a version before, so ticking Match levels never waits and a slot is never heard unmatched |
+| Every slot's preparation and figures, when the bank qualifies for host switching | Before acceptance of any load of that bank, so a host switch never waits ([switching](#switching)) |
+| Other slots' preparation, when host switching is off | Not before acceptance: each window switch prepares its slot first, as an ordinary replacement |
+| The display's analysis (responses, decay, findings) | Never before acceptance: the analysis worker computes it on demand while the display is shown, and the plot says "Analysing…" meanwhile |
+
+The load-timing limits cover the first three, which is why the size rule
+counts them.
+
 ### Data flow
 
 Nothing new runs on the audio thread, and nothing new runs inside an
@@ -901,22 +923,33 @@ flowchart LR
 ```
 
 1. **Only while shown.** The window asks for the playing slot's response
-   (by `filter_identity()`, which the report carries) only while the display
-   is open and on screen, on its 500 ms refresh (`view::refresh_ms`).
+   only while the display is open and on screen, on its 500 ms refresh
+   (`view::refresh_ms`), by the identity of the **configuration that
+   plays**: `HostFilter::filter_identity()`, the `configuration_identity()`
+   of `filter()`, which for a configuration list is the entry chosen for
+   the host's format. The report's present `filter_identity` field is
+   `saved_identity()`, the list's identity whenever a list plays, so it
+   stays the same when a format change moves a list from its stereo entry
+   to its six-output one (checked on 1.3.18, `host_report.cpp`); it keeps
+   naming what is saved, and the report gains a separate field for the
+   playing configuration's identity, which the analysis request, the cache
+   and the overlay use.
 2. **A worker, not the host's thread.** The control side hands the shared,
    immutable `Configuration` (`HostFilter::filter()`, PLUG-39 step 4a) to
    one worker per plug-in library at low priority (macOS's utility quality
    of service; Windows' below-normal priority), newest request first, with a
    weak reference to the instance's result, so an instance destroyed
-   mid-analysis drops its result. The same worker computes level-matching
-   figures and prepares a bank's other slots.
+   mid-analysis drops its result. It computes the display's analysis and
+   nothing else: no figure that a switch, matching or acceptance waits for
+   ([which work finishes before acceptance](#which-work-finishes-before-a-filter-is-accepted)).
 3. **Its lifetime follows PERF-50's reclaimer**
    (`portable/host_processor.cpp`): started on demand, returning when idle,
    never joined from static destruction or under Windows' loader lock
    (ROBUST-20), so unloading the plug-in mid-analysis neither hangs nor
    crashes.
-4. **Cached by filter identity**, the playing slot's and a compared slot's,
-   so switching redraws at once.
+4. **Cached by the playing configuration's identity** and the input, the
+   playing slot's and a compared slot's, so switching slots or list entries
+   redraws at once and never shows another filter's response.
 5. **To the window by value**: on the Audio Unit a new custom property
    whose element is the input, as the report travels by value today
    (`plugins/au/view_properties.hpp`; `reset_meters_property` is 64005, so
@@ -1086,7 +1119,7 @@ names its cost:
 | A refused filter | "Could not load “Living room 96k.cfg”: it names left_bass_96k.wav, which is not in its folder. B keeps playing." (directly under Choose Filter, as today) | None |
 | Clipping | "Left bass reached clipping at 21:04. Clip-safe would lower the level 3.0 dB so that full-scale input cannot clip." | **Use Clip-safe** |
 | A candidate that could clip | "Playing C, full-scale input could exceed clipping by up to 3.5 dB at Left bass (its effective peak bound with the Manual gain, matching and trims). Nothing has switched." | **Use Clip-safe** |
-| The dry share could clip | "Left treble's +3.0 dB trim also raises the dry signal at Mix 70%: full-scale input could exceed clipping by up to 2.1 dB." | None; it suggests a lower trim or input level |
+| The dry share could clip | "Left treble's +3.0 dB trim also raises the dry signal at Mix 70%: full-scale input could exceed clipping by up to 1.0 dB." | None; it suggests a lower trim or input level |
 | An unusually expensive setting | "Latency 1.3 ms uses up to 70% of each buffer's time; dropouts are likely." (needs PERF-2's estimate) | "Use 2.7 ms" |
 | Late buffers | "3 buffers were late since 21:00. The computer could not keep up." | A larger Latency |
 | An active Solo | "Left treble is soloed: the other speakers are silent." | **Clear Solo** |
@@ -1291,8 +1324,8 @@ and covers the macOS and Windows windows unless it says otherwise.
 | 7. The display on Windows (EDGE-2) | The same from the shared model | None | M | The Windows editor tests; `vst3.unload` on Windows; a tester's Narrator or NVDA check |
 | 8. Processing time (EDGE-23) | The timing atomics and the Technical details line | Two clock reads a callback | S | Counts and resets in `native.host_report`; the line's wording |
 
-The window steps wait for pull requests #633, #634 and #637, which change
-the same files. jrp's other ranked items stay separate designs: the
+The window steps build on #633's keyboard access and #634's background
+file checks, both merged. jrp's other ranked items stay separate designs: the
 filter's own delay and alignment (EDGE-13, EDGE-9), runtime control from
 other applications (EDGE-21), and combining filters offline (EDGE-22).
 
@@ -1346,7 +1379,7 @@ other applications (EDGE-21), and combining filters offline (EDGE-22).
 | A host cannot resize the window | The larger sizes are out of reach | Nothing is lost: every capability is at 560 × 600 |
 | The plot and the sound disagree | A user adjusts a speaker and the curve does not move | The effective response is the default and includes every per-speaker setting and the matching; the caption names the mode |
 | Blind mode leaks | A determined user can find out | Stated as a listening aid; the log keeps the truth |
-| Overlap with open pull requests | Conflicts in the window and TODO | Window steps start after #633, #634 and #637; TODO links follow #639 |
+| Overlap with other work in the window | Conflicts in the window code | Each window step starts from current `main` and checks open pull requests for the same files |
 
 ## jrp's decisions
 
