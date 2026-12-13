@@ -966,6 +966,7 @@ ConfigurationError refused_sound_file(const std::filesystem::path& path, Advice 
 
 Resolver::Sources Resolver::from(const SoundFiles& reader) {
     Sources files;
+    files.before_read = reader.before_read;
     files.open_audio = [&reader](const std::filesystem::path& p) -> std::unique_ptr<SoundFile> {
         try {
             return reader.open(p);
@@ -1083,10 +1084,14 @@ bool Resolver::visit(const std::filesystem::path& path) {
     const auto resolved = canonical(path, {path, 0, 0});
     sources_.push_back(resolved);
     chosen_sources_.push_back(resolved);
+    if (files_.before_read)
+        files_.before_read(resolved);
     // CFG-5: a file reached through a link resolves its names beside the
     // file itself (resolve_from()); the link is watched too
     // (Auto-Reload), so pointing it at another file reloads the filter.
     if (auto link = named_link(path)) {
+        if (files_.before_read)
+            files_.before_read(*link);
         sources_.push_back(*link);
         chosen_sources_.push_back(std::move(*link));
     }
@@ -1160,9 +1165,15 @@ bool Resolver::visit(const std::filesystem::path& path) {
             // CFG-5: an IR named through a link is watched as the link too.
             std::vector<std::filesystem::path> links;
             for (std::size_t k = 0; k < named_at.size(); ++k) {
-                if (auto link = named_link(sources_[irs + k]))
+                if (auto link = named_link(sources_[irs + k])) {
+                    if (files_.before_read)
+                        files_.before_read(*link);
                     links.push_back(std::move(*link));
-                sources_[irs + k] = canonical(sources_[irs + k], named_at[k]);
+                }
+                auto& source = sources_[irs + k];
+                source = canonical(source, named_at[k]);
+                if (files_.before_read)
+                    files_.before_read(source);
             }
             sources_.insert(sources_.end(), links.begin(), links.end());
             resolved = true;

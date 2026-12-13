@@ -488,6 +488,18 @@ enum class HostRequestKind {
     // them; bypass stays.
     chosen_file,
 };
+// A transient observation for the editor, never part of saved project state.
+// The times are tick counts used only for equality on the same host.
+struct HostFileStamp {
+    std::uint64_t modified = 0, size = 0;
+    bool available = false;
+    // PLUG-96: the file's identity (volume and file number), which a
+    // replacement changes even at equal size and time. 0 where the system
+    // gives none.
+    std::uint64_t volume = 0, file = 0;
+    std::string target{}; // CFG-5: where a symbolic link leads, even at equal time and size.
+    bool operator==(const HostFileStamp&) const = default;
+};
 struct HostRequest {
     HostFilterSource source = HostFilterSource::state;
     std::string path; // The filter file, for HostFilterSource::file.
@@ -545,6 +557,8 @@ struct HostRequest {
     // PLUG-39: what the request is, which decides what an accepted one
     // changes (HostChange).
     HostRequestKind kind = HostRequestKind::restore;
+    // In files order, before the first read of each source.
+    std::vector<HostFileStamp> stamps{};
 };
 inline constexpr std::size_t max_filter_name_bytes = 1024;
 // PLUG-53: the filter file's name a request gives its filter, which is saved
@@ -922,8 +936,8 @@ class HostFilter {
     // abandon the request with nothing recorded or changed (a newer request has arrived). Without
     // `host`, well-formed state is accepted and checked at activation. On rejection this records
     // the error, keeps the accepted filter (a failed initial load if there was none) and throws
-    // std::invalid_argument with an explanation, or std::bad_alloc when memory runs out even for
-    // that; failed() is set before anything is allocated for the record (ROBUST-7). A transaction:
+    // std::invalid_argument with an explanation or propagates std::bad_alloc on allocation
+    // failure. failed() is set before allocating for the record (ROBUST-7). A transaction:
     // everything kept is built before `install` is called and nothing after it throws, so `install`
     // must publish as its last step (prepare, which may throw, then publish, which cannot). What
     // plays is then always what is saved, even when memory runs out. `request` says where the state

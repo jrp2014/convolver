@@ -877,6 +877,8 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     if (c && accepted.source == HostFilterSource::file) {
         r.filter_path = accepted.path;
         r.filter_files = accepted.files;
+        r.filter_request = accepted.number;
+        r.filter_stamps = accepted.stamps;
     }
     // A refused request (not a failure found when the host started the
     // accepted filter, which names no new file). Named even while a kept
@@ -1001,7 +1003,7 @@ namespace {
 // same order by the two classes below, so the encoding cannot drift from
 // the decoding. Numbers are 8 bytes, least significant first; a text is its
 // length then its bytes; a list is its count then its items.
-constexpr std::uint64_t report_encoding = 5; // The first number; bump on any change.
+constexpr std::uint64_t report_encoding = 7; // The first number; bump on any change.
 
 class ReportWriter {
   public:
@@ -1032,6 +1034,18 @@ class ReportWriter {
         number(list.size());
         for (const auto& t : list)
             text(t);
+        return true;
+    }
+    bool stamps(const std::vector<HostFileStamp>& list) {
+        number(list.size());
+        for (const auto& stamp : list) {
+            number(stamp.modified);
+            number(stamp.size);
+            flag(stamp.available);
+            number(stamp.volume);
+            number(stamp.file);
+            text(stamp.target);
+        }
         return true;
     }
     bool facts(const std::vector<HostFact>& list) {
@@ -1115,6 +1129,17 @@ class ReportReader {
         list.assign(static_cast<std::size_t>(n), {});
         return std::all_of(list.begin(), list.end(), [&](std::string& t) { return text(t); });
     }
+    bool stamps(std::vector<HostFileStamp>& list) {
+        std::uint64_t n = 0;
+        if (!count(n, 6 * 8))
+            return false;
+        list.resize(static_cast<std::size_t>(n));
+        for (auto& stamp : list)
+            if (!number(stamp.modified) || !number(stamp.size) || !flag(stamp.available) ||
+                !number(stamp.volume) || !number(stamp.file) || !text(stamp.target))
+                return false;
+        return true;
+    }
     bool facts(std::vector<HostFact>& list) {
         std::uint64_t n = 0;
         if (!count(n, 5 * 8)) // Four lengths and a flag.
@@ -1156,12 +1181,14 @@ template <class Io, class Report> bool report_io(Io& io, Report& r) {
            io.text(r.filter_name) && io.text(r.filter_note) && io.text(r.filter_rate) &&
            io.text(r.filter_channels) && io.text(r.filter_length) && io.text(r.filter_speakers) &&
            io.text(r.filter_taps) && io.text(r.filter_identity) && io.text(r.filter_saved_name) &&
-           io.text(r.filter_path) && io.texts(r.filter_files) && io.facts(r.audio) &&
-           io.text(r.settings) && io.rate(r.sample_rate) && io.flag(r.latency_waits) &&
-           io.flag(r.latency_next_start) && io.text(r.mix_note) && io.text(r.bypass_silence) &&
-           io.text(r.gain_note) && io.text(r.gain_played) && io.decibels(r.gain_played_db) &&
-           io.pairs(r.reference) && io.text(r.log_path) && io.flag(r.log_written) &&
-           io.status(r.playback_status) && io.text(r.refusal_advice);
+           io.text(r.filter_path) && io.texts(r.filter_files) && io.number(r.filter_request) &&
+           io.stamps(r.filter_stamps) &&
+           (r.filter_stamps.empty() || r.filter_stamps.size() == r.filter_files.size()) &&
+           io.facts(r.audio) && io.text(r.settings) && io.rate(r.sample_rate) &&
+           io.flag(r.latency_waits) && io.flag(r.latency_next_start) && io.text(r.mix_note) &&
+           io.text(r.bypass_silence) && io.text(r.gain_note) && io.text(r.gain_played) &&
+           io.decibels(r.gain_played_db) && io.pairs(r.reference) && io.text(r.log_path) &&
+           io.flag(r.log_written) && io.status(r.playback_status) && io.text(r.refusal_advice);
 }
 } // namespace
 

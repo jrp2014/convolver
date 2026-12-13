@@ -718,6 +718,7 @@ void Editor::close_window() {
 // given to screen readers, the Audio rows, the colours, what the controls
 // show and where the window paints.
 void Editor::forget_controls() {
+    watch_.enable(false);
     if (hwnd_) {
         KillTimer(hwnd_, win::refresh_timer);
         KillTimer(hwnd_, win::files_timer);
@@ -1733,20 +1734,23 @@ void Editor::refresh() {
         read_settings();
         return;
     }
-    read_ = std::move(report);
     // PLUG-94: Try an Example named only when the menu lists it, and a
     // bundled example neither watched nor reloaded.
     const WindowContent c =
-        window_content(read_ ? &*read_ : nullptr, true, !try_entries(examples_).empty());
-    watch_.follow(c.filter_path, c.filter_files, examples_);
+        window_content(report ? &*report : nullptr, true, !try_entries(examples_).empty());
+    // Enable first: a disabled watch drops the loader's stamps, and every
+    // attach starts disabled (forget_controls).
+    watch_.enable(hwnd_ && watching_);
+    watch_.follow(c.filter_path, c.filter_files, c.filter_request, c.filter_stamps, examples_);
     EnableWindow(log_, !c.log_path.empty());
     // The settings once a refresh (PLUG-73): show() reads them for new
     // content, once content_ holds it (the Latency row's note uses the rate).
-    if (shown_ && *shown_ == c) {
+    if (shown_ && *shown_ == c)
         read_settings();
-        return;
-    }
-    show(c);
+    else
+        show(c);
+    // A failed refresh must retry follow() before any pending reload.
+    read_ = std::move(report);
 }
 
 // PLUG-10: the Output section from the meters as they are now, read at
@@ -2163,8 +2167,6 @@ bool Editor::load(const std::string& path) {
         remember_recent_file(path);
     shown_.reset();
     refresh(); // The report says what plays now, and why a refused file was refused.
-    if (accepted)
-        watch_.settle(); // What was read is what plays: nothing to reload.
     return accepted;
 }
 
@@ -2312,7 +2314,7 @@ void Editor::menu_command(int id) {
         return;
     case win::menu_watch:
         watching_ = !watching_;
-        watch_.settle(); // Changes made while it was off are not reloaded.
+        watch_.enable(watching_);
         if (shown_) {
             const WindowContent c = *shown_;
             show(c); // The note beside Choose Filter says so (PLUG-76).

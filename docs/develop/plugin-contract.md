@@ -1206,7 +1206,23 @@ How each adapter meets the contract where its format differs:
   polls the report twice a second while it is on screen and the filter's
   files once a second while it is open, with window timers on the host's
   thread, each allowed a tenth of its interval so Windows can wake for it
-  with other timers. A report equal to the last one is not made into text
+  with other timers. On both systems a worker checks each file's size,
+  modification time and identity (volume and file number) for
+  Auto-Reload, from one `stat` or one attribute-only handle per file
+  (`detail::file_stamp`). The identity catches a replacement at equal
+  size and time. The change time is left out: permissions, tags, other
+  extended attributes and hard links move it, and each would reload the
+  same filter and mark the project changed. Each tick collects any completed check and
+  requests another if the worker is free. The loader records the same
+  observation of each file before its first read. The accepted request
+  passes these observations to the window in the private report, so the
+  first scan can detect a change. Even a new load of the same path
+  supersedes an unfinished scan. Enabling Auto-Reload without a new load
+  starts a fresh baseline in the background. Disabling the watch, clearing
+  the filter or detaching the view stops the worker after its current
+  call without waiting in the window. The worker owns only copied paths
+  and results. The Microsoft runtime holds the DLL during thread exit.
+  Other builds join any outstanding workers at module unload. A report equal to the last one is not made into text
   again, and only the settings and Bypass are read (PERF-33). The
   processor builds the report only when its count (`HostReportCount`,
   raised by any change to the filter's state or to what the report says

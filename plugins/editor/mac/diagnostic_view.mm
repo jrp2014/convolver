@@ -325,6 +325,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     self = [super initWithFrame:NSMakeRect(NSMinX(frame), NSMinY(frame), width, 400)];
     if (!self)
         return nil;
+    watch_.enable(false); // Start with the first window attachment.
     _pasteboard = [NSPasteboard generalPasteboard];
     report_ = [report copy];
     diagnostics_ = [diagnostics copy];
@@ -788,6 +789,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // window ends ends here too (ROBUST-18: a drag cut short by the host closing
 // the window ends its edit, so the host's automation is not left touched).
 - (void)windowWillClose:(NSNotification*)notification {
+    watch_.enable(false);
+    [timer_ invalidate];
+    timer_ = nil;
     static_cast<void>(notification);
     [self stopChoosing];
     [settings_ endGesture];
@@ -799,6 +803,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // it has closed the window, which need not remove the view.
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
+    watch_.enable(false);
     [timer_ invalidate];
     timer_ = nil;
     // A file chosen for another window, or none, is not loaded, and a drag
@@ -806,15 +811,43 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self stopChoosing];
     [settings_ endGesture];
     [settings_ dropAllTyping];
-    [[NSNotificationCenter defaultCenter] removeObserver:self
-                                                    name:NSWindowWillCloseNotification
-                                                  object:nil];
+    NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+    [center removeObserver:self name:NSWindowWillCloseNotification object:nil];
+    [center removeObserver:self name:NSWindowDidChangeOcclusionStateNotification object:nil];
     if (!self.window)
         return;
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(windowWillClose:)
                                                  name:NSWindowWillCloseNotification
                                                object:self.window];
+    [center addObserver:self
+               selector:@selector(windowVisibilityChanged:)
+                   name:NSWindowDidChangeOcclusionStateNotification
+                 object:self.window];
+    [self startWatching];
+    [self refresh];
+    [self fit];
+}
+
+- (void)windowVisibilityChanged:(NSNotification*)notification {
+    // A host can order the same retained window back on screen without
+    // reattaching its view. Never query a closed unit on a hide notification.
+    if (!timer_ && notification.object == self.window && [self shown])
+        [self startWatching];
+}
+
+// Sizing an unattached view needs the Reload title and watch note. Leave
+// the files for attachment so the first scan uses the loader's stamps.
+- (void)followFilter:(const WindowContent&)c {
+    if (!timer_)
+        watch_.follow(c.filter_path, {}, 0, {}, [self examplesFolderPath]);
+    else
+        watch_.follow(c.filter_path, c.filter_files, c.filter_request, c.filter_stamps,
+                      [self examplesFolderPath]);
+}
+
+- (void)startWatching {
+    watch_.enable(_watchItem.state == NSControlStateValueOn);
     __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;
     timer_ = [NSTimer timerWithTimeInterval:refresh_interval
                                     repeats:YES
@@ -822,12 +855,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                         static_cast<void>(timer);
                                         [weakSelf tick];
                                       }];
+    if (shown_)
+        [self followFilter:*shown_]; // An unchanged report skips show: on attachment.
     // PERF-33: a tenth of the interval, as Apple suggests, so macOS can wake
     // for this timer together with others.
     timer_.tolerance = refresh_interval / 10;
     [[NSRunLoop mainRunLoop] addTimer:timer_ forMode:NSRunLoopCommonModes];
-    [self refresh];
-    [self fit];
 }
 
 - (BOOL)shown {
@@ -901,15 +934,17 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         report_ ? report_() : std::optional<convolver::HostReport>();
     std::optional<WindowContent> changed;
     if (!shown_ || report != read_) {
-        read_ = std::move(report);
         // PLUG-94: the note names Try an Example only when the menu lists it.
-        changed = window_content(read_ ? &*read_ : nullptr, loader_ != nil,
+        changed = window_content(report ? &*report : nullptr, loader_ != nil,
                                  !try_entries([self examplesFolderPath]).empty());
     }
     // The settings first, so the Mix note is in place when the window fits.
     [self readSettings:changed ? *changed : *shown_];
-    if (changed)
+    if (changed) {
         [self show:*changed];
+        // Retry the report if formatting or updating the watch failed.
+        read_ = std::move(report);
+    }
     // PLUG-10: the meters change while audio plays, so they are read every time.
     [self showMeters];
 }
@@ -994,7 +1029,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         coloured(c.tone) ? status_colour(c.tone) : [NSColor secondaryLabelColor];
     logPath_ = c.log_path.empty() ? nil : ns(c.log_path);
     _logButton.enabled = logPath_.length > 0;
-    watch_.follow(c.filter_path, c.filter_files, [self examplesFolderPath]); // PLUG-94
+    [self followFilter:c];
     // Reload names the file it reads again ("Reload room.cfg").
     const BOOL reloadable = !watch_.path().empty();
     NSString* reload = ns(reload_title(watch_.path()));
@@ -1130,6 +1165,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         action == WindowAction::copy_diagnostics ? [NSColor controlAccentColor] : nil;
 }
 
+- (BOOL)fileWatchReady {
+    return watch_.settled();
+}
+
 - (BOOL)checkForChanges {
     if (!loader_ || _watchItem.state != NSControlStateValueOn)
         return NO;
@@ -1146,7 +1185,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 - (void)watchToggled:(NSMenuItem*)item {
     item.state =
         item.state == NSControlStateValueOn ? NSControlStateValueOff : NSControlStateValueOn;
-    watch_.settle(); // Changes made while it was off are not reloaded.
+    watch_.enable(item.state == NSControlStateValueOn);
     [self showWatchNote];
 }
 
@@ -1277,8 +1316,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (accepted && path.UTF8String && !is_try_example(path.UTF8String, [self examplesFolderPath]))
         convolver::remember_recent_file(path.UTF8String);
     [self refresh]; // The report says what plays now, and why a refused file was refused.
-    if (accepted)
-        watch_.settle(); // What was read is what plays: nothing to reload.
     return accepted;
 }
 

@@ -701,7 +701,10 @@ void window(const fs::path& picture) {
     fs::last_write_time(file, now + std::chrono::minutes(1));
     tick(shown, win::files_timer);
     require(handler.dirty == 2, "reloaded before the change settled");
-    tick(shown, win::files_timer);
+    for (int i = 0; i < 500 && handler.dirty == 2; ++i) {
+        Sleep(2);
+        tick(shown, win::files_timer);
+    }
     require(handler.dirty == 3, "a changed file was not reloaded");
     tick(shown, win::files_timer);
     require(handler.dirty == 3, "reloaded again without a change");

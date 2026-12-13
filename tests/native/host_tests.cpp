@@ -44,10 +44,13 @@
 #include <vector>
 
 thread_local bool audio_thread = false;
+thread_local unsigned refused_allocations = 0;
 using convolver::test::allocations_left;
 void* operator new(std::size_t n) {
     if (audio_thread)
         std::abort();
+    if (allocations_left == 0)
+        ++refused_allocations;
     convolver::test::count_allocation();
     if (auto p = std::malloc(n ? n : 1))
         return p;
@@ -1450,6 +1453,22 @@ void control_silence() {
         host.collect();
     }
 }
+// Limit allocations only for the load. All the test's setup and checks
+// run with allocations enabled, including after a rejected load. Keep the
+// exception handler out of the loop below. With it in the loop, VS 2022
+// Win32 Release crashed in allocation_failures while handling bad_alloc.
+static bool try_load(HostFilter& f, HostState& next, const std::optional<HostLayout>& layout,
+                     const std::function<void(const HostPlayback&)>& install, long limit) {
+    allocations_left = limit;
+    try {
+        f.load(std::move(next), layout, install);
+    } catch (const std::exception&) {
+        allocations_left = -1;
+        return false;
+    }
+    allocations_left = -1;
+    return true;
+}
 // A load is a transaction: whichever allocation runs out of memory, what
 // plays (the last configuration `install` published) is what the filter
 // saves, and a rejected load leaves the previous state whole. Found in jrp's
@@ -1500,13 +1519,7 @@ void allocation_failures() {
                     HostFilter cached(8);
                     cached.load(next, host, [](const HostPlayback&) {});
                 }
-                allocations_left = limit;
-                try {
-                    f.load(std::move(next), layout, install);
-                    done = true;
-                } catch (const std::exception&) {
-                }
-                allocations_left = -1;
+                done = try_load(f, next, layout, install, limit);
                 const auto what = std::string(c.name) + (warm ? " (figures cached)" : "") +
                                   " with " + std::to_string(limit) + " allocations: ";
                 require(audible == saved_sound(f),
@@ -1558,13 +1571,15 @@ void unrecorded_failures() {
         Configuration nine{48000, 9, 9, 0, {}, {}, {{{1}, {{0, 1}}, {{0, 1}}}}};
         HostState refused{std::move(nine)};
         bool threw = false;
+        refused_allocations = 0;
         allocations_left = 0;
         try {
             g.load(std::move(refused), host, install);
-        } catch (...) {
+        } catch (const std::bad_alloc&) {
             threw = true;
         }
         allocations_left = -1;
+        require(refused_allocations == 1, "load tried to allocate again to report bad_alloc");
         const auto& q = g.failure();
         require(threw && g.failed() == !kept && (g.filter() != nullptr) == kept && q &&
                     q->kind == HostFailureKind::preparation && q->silent == !kept &&

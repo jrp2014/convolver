@@ -5,6 +5,7 @@
 // Recent menu and reloading when a filter's files change.
 #include "comma_locale.hpp"
 #include "convolver/host.hpp"
+#include "file_stamp.hpp"
 #include "host_report.hpp"
 #include "require.hpp"
 #include "temp_path.hpp"
@@ -17,6 +18,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -504,50 +506,86 @@ void watch_tests(const fs::path& dir) {
     touch(cfg, "a", start);
     touch(wav, "b", start);
     FileWatch watch;
-    require(!watch.due(), "nothing followed");
+    const auto wait_for_baseline = [&] {
+        for (int i = 0; i < 2000 && !watch.settled(); ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        require(watch.settled(), "file baseline timed out");
+    };
+    const auto check_now = [&] {
+        for (int i = 0; i < 2000; ++i) {
+            if (auto result = watch.due())
+                return *result;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        throw std::runtime_error("file check timed out");
+    };
+    require(!check_now(), "nothing followed");
     watch.follow(cfg.string(), {cfg.string(), wav.string()});
-    require(watch.path() == cfg.string() && !watch.due(), "unchanged files");
+    require(watch.path() == cfg.string() && !check_now(), "unchanged files");
 
     // A change is due once it has stayed the same for one check.
     touch(wav, "bb", start + std::chrono::minutes(1));
-    require(!watch.due(), "a change waits one check");
-    require(watch.due(), "a settled change is due");
-    require(!watch.due(), "then taken as what plays");
+    require(!check_now(), "a change waits one check");
+    require(check_now(), "a settled change is due");
+    require(!check_now(), "then taken as what plays");
+
+    // PLUG-96: a file replaced by another of the same size and time (a copy
+    // that keeps the original's time) has a new identity, so it is due.
+    // The spare exists while the old file does, so it has another number.
+    const auto spare = dir / "spare.wav";
+    touch(spare, "dd", start + std::chrono::minutes(1));
+    fs::rename(spare, wav);
+    require(!check_now(), "a replacement keeping size and time waits one check");
+    require(check_now(), "a replacement keeping size and time is due");
+    require(!check_now(), "then taken as what plays");
+    // Permissions alone are not an edit: nothing reloads.
+    const auto permissions = fs::status(wav).permissions();
+    fs::permissions(wav, fs::perms::owner_write, fs::perm_options::remove);
+    require(!check_now() && !check_now(), "a permissions change is not an edit");
+    fs::permissions(wav, permissions);
+    require(!check_now() && !check_now(), "nor is restoring them");
 
     // A file still being written is not read half way.
     touch(wav, "bbb", start + std::chrono::minutes(2));
-    require(!watch.due(), "first change");
+    require(!check_now(), "first change");
     touch(wav, "bbbb", start + std::chrono::minutes(3));
-    require(!watch.due(), "still changing");
-    require(watch.due(), "settled");
+    require(!check_now(), "still changing");
+    require(check_now(), "settled");
 
     // settle() takes the files as they are: a change made while watching
     // was off is not reloaded.
     touch(cfg, "aa", start + std::chrono::minutes(4));
     watch.settle();
-    require(!watch.due() && !watch.due(), "settled by hand");
+    require(!check_now() && !check_now(), "settled by hand");
 
     // The same list keeps what was recorded; a new list starts again.
     touch(cfg, "aaa", start + std::chrono::minutes(5));
     watch.follow(cfg.string(), {cfg.string(), wav.string()});
-    require(!watch.due() && watch.due(), "the same list keeps its record");
+    require(!check_now() && check_now(), "the same list keeps its record");
     watch.follow(wav.string(), {wav.string()});
-    require(watch.files() == std::vector<std::string>{wav.string()} && !watch.due() && !watch.due(),
+    require(watch.files() == std::vector<std::string>{wav.string()} && !check_now() && !check_now(),
             "a new list starts from now");
 
     // A deleted file is not reloaded, and its change is then taken as seen.
     fs::remove(wav);
-    require(!watch.due() && !watch.due() && !watch.due(), "a deleted file");
+    require(!check_now() && !check_now() && !check_now(), "a deleted file");
 
     // No filter: nothing is due.
     watch.follow("", {});
-    require(!watch.due(), "no filter");
+    require(!check_now(), "no filter");
 
     // PLUG-73: the window's check reloads the file only while the report,
     // read again, still names it.
     touch(cfg, "a", start);
     const std::vector<std::string> listed{cfg.string()};
     watch.follow(cfg.string(), listed);
+    wait_for_baseline();
+    watch.enable(false);
+    touch(cfg, "disabled", start);
+    require(!watch.settled() && !check_now(), "disabled watch still sampled files");
+    watch.enable(true);
+    wait_for_baseline();
+    require(!check_now() && !check_now(), "reloaded an edit made while off");
     int reads = 0;
     const auto same = [&] {
         ++reads;
@@ -556,12 +594,61 @@ void watch_tests(const fs::path& dir) {
     require(!watch.reload_due(same) && reads == 0, "nothing due, nothing read");
     touch(cfg, "aa", start + std::chrono::minutes(6));
     require(!watch.reload_due(same) && reads == 0, "a change waits one check");
-    require(watch.reload_due(same) == cfg.string() && reads == 1, "the file that still plays");
+    const auto wait_for_check = [&](const auto& reread) {
+        for (int i = 0; i < 2000; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            if (const auto path = watch.reload_due(reread))
+                return *path;
+            if (watch.path() != cfg.string())
+                break;
+        }
+        return std::string{};
+    };
+    require(wait_for_check(same) == cfg.string() && reads == 1, "the file that still plays");
+    watch.settle(); // Ignore the pending scan, even if it has already completed.
+    wait_for_baseline();
     touch(cfg, "aaa", start + std::chrono::minutes(7));
     const auto replaced = [&] { watch.follow(wav.string(), {wav.string()}); };
-    require(!watch.reload_due(replaced) && !watch.reload_due(replaced) &&
-                watch.path() == wav.string(),
+    require(wait_for_check(replaced).empty() && watch.path() == wav.string(),
             "the host replaced the filter: nothing reloads");
+    watch.follow(cfg.string(), listed);
+    wait_for_baseline();
+    touch(cfg, "aaaa", start + std::chrono::minutes(8));
+    bool attempted = false;
+    for (int i = 0; i < 2000 && !attempted; ++i) {
+        require(!watch.reload_due([&] {
+            attempted = true;
+            throw std::bad_alloc();
+        }),
+                "a failed report read should not reload");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    require(attempted, "did not exercise the failed report read");
+    require(wait_for_check(same) == cfg.string() && !check_now(),
+            "a temporary report failure lost or repeated the edit");
+
+    // Edit once, before a worker can possibly see the loaded version.
+    const std::vector<HostFileStamp> loaded{detail::file_stamp(cfg)};
+    touch(cfg, "bbbb", start + std::chrono::minutes(9));
+    watch.follow(cfg.string(), listed, 1, loaded);
+    require(!check_now() && check_now() && !check_now(),
+            "the first scan swallowed an edit or reloaded it twice");
+
+    // A manual reload of the same path supersedes an outstanding check.
+    watch.follow(cfg.string(), listed, 2, loaded);
+    require(!check_now(), "reload without two observations");
+    bool refreshed = false;
+    for (int i = 0; i < 2000 && !refreshed; ++i) {
+        require(!watch.reload_due([&] {
+            watch.follow(cfg.string(), listed, 3, {detail::file_stamp(cfg)});
+            refreshed = true;
+        }),
+                "reloaded an obsolete request for the same file");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    require(refreshed && !check_now() && !check_now(), "lost the newer load's stamps");
+    watch.follow("", {});
+    require(!watch.settled() && !check_now(), "sampler still active after clearing files");
 
 #ifndef _WIN32
     // CFG-5 (jrp, 12 December 2026): a link to the filter is watched with
@@ -572,14 +659,22 @@ void watch_tests(const fs::path& dir) {
     touch(second, "same", start);
     fs::create_symlink(first, link);
     watch.follow(link.string(), {first.string(), link.string()});
-    require(!watch.due() && !watch.due(), "a link, unchanged");
+    require(!check_now() && !check_now(), "a link, unchanged");
     touch(first, "samf", start + std::chrono::minutes(8));
-    require(!watch.due() && watch.due(), "the file behind the link changed");
+    require(!check_now() && check_now(), "the file behind the link changed");
     touch(first, "same", start);
     watch.settle();
+    wait_for_baseline();
     fs::remove(link);
     fs::create_symlink(second, link);
-    require(!watch.due() && watch.due(), "the link now leads to another file");
+    require(!check_now() && check_now(), "the link now leads to another file");
+    watch.follow(link.string(), {second.string(), link.string()});
+    wait_for_baseline();
+    fs::remove(link);
+    fs::create_symlink(first, link);
+    fs::remove(second);
+    require(!check_now() && check_now() && !check_now(),
+            "a missing old target blocked or repeated a link reload");
 #endif
     // PLUG-94: a Try an Example list, read-only in the bundle, is followed
     // as no file (no Reload, no watch note); a file of the same name
@@ -588,12 +683,12 @@ void watch_tests(const fs::path& dir) {
     fs::create_directories(examples);
     const auto echo = examples / "echo.txt";
     touch(echo, "a", start);
-    watch.follow(echo.string(), {echo.string(), cfg.string()}, examples);
+    watch.follow(echo.string(), {echo.string(), cfg.string()}, 0, {}, examples);
     touch(echo, "aa", start + std::chrono::minutes(8));
-    require(watch.path().empty() && watch.files().empty() && !watch.due() && !watch.due() &&
+    require(watch.path().empty() && watch.files().empty() && !check_now() && !check_now() &&
                 reload_title(watch.path()) == "Reload" && watch_note(watch.path(), true).empty(),
             "a bundled example is not watched: " + watch.path());
-    watch.follow(echo.string(), {echo.string()}, dir / "other");
+    watch.follow(echo.string(), {echo.string()}, 0, {}, dir / "other");
     require(watch.path() == echo.string(), "an echo.txt outside the examples folder");
 }
 

@@ -186,6 +186,7 @@ PORTABLE = (
 PLATFORM_FILES = (
     'portable/audio_toolbox.cpp',  # macOS: reads sound files with AudioToolbox.
     'portable/fft_accelerate.cpp',  # macOS: the Accelerate backend.
+    'portable/file_stamp.cpp',  # Windows and POSIX file identity (PLUG-96).
     'plugins/vst3/editor.mm',  # macOS window.
     'plugins/vst3/editor_win.cpp',  # Windows window.
     'plugins/vst3/editor_win.hpp',

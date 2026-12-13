@@ -18,6 +18,7 @@
 #import "view_layout.h"
 #include "window_model.hpp"
 #import <AppKit/AppKit.h>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -340,6 +341,12 @@ void window() {
 
     // A change to the file reloads it once the change has settled for one
     // check; a missing file does not.
+    const auto await_baseline = [&] {
+        for (int i = 0; i < 2000 && ![shown fileWatchReady]; ++i)
+            [NSThread sleepForTimeInterval:0.001];
+        require([shown fileWatchReady], "automatic reload did not start");
+    };
+    require([shown fileWatchReady], "reload did not supply the file's original stamp");
     NSString* room = @(file.c_str());
     NSFileManager* files = [NSFileManager defaultManager];
     require([files
@@ -347,7 +354,18 @@ void window() {
                  ofItemAtPath:room
                         error:nil],
             "touch the file");
-    require(![shown checkForChanges] && [shown checkForChanges] && handler.dirty == 3,
+    const auto await_check = [&](bool replaced_by_host) {
+        for (int i = 0; i < 2000; ++i) {
+            [NSThread sleepForTimeInterval:0.001];
+            if ([shown checkForChanges])
+                return !replaced_by_host;
+            if (replaced_by_host &&
+                [shown.filterNameField.stringValue isEqualToString:@"other.wav"])
+                return true;
+        }
+        return false;
+    };
+    require(![shown checkForChanges] && await_check(false) && handler.dirty == 3,
             "a changed file was not reloaded");
     require(![shown checkForChanges], "reloaded again without a change");
     [menu performActionForItemAtIndex:[menu indexOfItem:shown.watchItem]]; // Off.
@@ -357,10 +375,11 @@ void window() {
                         error:nil] &&
                 ![shown checkForChanges] && ![shown checkForChanges],
             "reloaded with the item unticked");
-    require(shown.watchItem.state == NSControlStateValueOff,
+    require(![shown fileWatchReady] && shown.watchItem.state == NSControlStateValueOff,
             "the automatic reload is still ticked");
     // On again: the change made while off is not reloaded.
     [menu performActionForItemAtIndex:[menu indexOfItem:shown.watchItem]];
+    await_baseline();
     std::filesystem::remove(file);
     require(![shown checkForChanges] && ![shown checkForChanges] && handler.dirty == 3,
             "a missing file was reloaded");
@@ -382,16 +401,18 @@ void window() {
     const int listed = handler.dirty;
     require([shown loadFile:@((folder / "list.txt").c_str())] && handler.dirty == listed + 1,
             "list not loaded: " + text(shown.explanationView.string));
+    require([shown fileWatchReady], "no load-time stamps for the list");
     require([files
                 setAttributes:@{NSFileModificationDate : [NSDate dateWithTimeIntervalSinceNow:180]}
                  ofItemAtPath:room
                         error:nil] &&
-                ![shown checkForChanges] && [shown checkForChanges] && handler.dirty == listed + 2,
+                ![shown checkForChanges] && await_check(false) && handler.dirty == listed + 2,
             "a list with a missing unused filter was not reloaded");
 
     // The filter replaced without the window reading the report (a preset
     // restored while the window was covered): a change to the file the
     // window loaded does not bring that file back.
+    require([shown fileWatchReady], "automatic reload lost the list stamps");
     const auto other = folder / "other.wav";
     write_impulse_wav(other, 48000, 1, 8);
     require(c.load_file(other.string()), "other.wav not loaded");
@@ -400,10 +421,32 @@ void window() {
                 setAttributes:@{NSFileModificationDate : [NSDate dateWithTimeIntervalSinceNow:240]}
                  ofItemAtPath:room
                         error:nil] &&
-                ![shown checkForChanges] && ![shown checkForChanges] && handler.dirty == replaced &&
+                ![shown checkForChanges] && await_check(true) && handler.dirty == replaced &&
                 [shown.filterNameField.stringValue isEqualToString:@"other.wav"],
             "a change to the old file replaced the newer filter: " +
                 text(shown.filterNameField.stringValue));
+    // PLUG-96: a fresh view reads the playing filter for sizing before the
+    // host attaches it. The first scan must still see an edit in that gap.
+    IPlugView* second = c.createView(ViewType::kEditor);
+    require(second && second->getSize(&size) == kResultTrue, "size the second view");
+    std::filesystem::last_write_time(other, std::filesystem::last_write_time(other) +
+                                                std::chrono::minutes(1));
+    NSWindow* another = [[NSWindow alloc] initWithContentRect:host.frame
+                                                    styleMask:NSWindowStyleMaskTitled
+                                                      backing:NSBackingStoreBuffered
+                                                        defer:NO];
+    another.releasedWhenClosed = NO;
+    require(second->attached((__bridge void*)another.contentView, kPlatformTypeNSView) == kResultOk,
+            "attach the second view");
+    auto* opened = find_view(another.contentView);
+    require(opened && ![opened checkForChanges], "reloaded before the edit settled");
+    for (int i = 0; i < 2000 && ![opened checkForChanges]; ++i)
+        [NSThread sleepForTimeInterval:0.001];
+    require(handler.dirty == replaced + 1 && ![opened checkForChanges],
+            "lost or repeated an edit between sizing and first attachment");
+    require(second->removed() == kResultOk, "remove the second view");
+    second->release();
+    [another close];
     std::filesystem::remove(other);
     std::filesystem::remove(file);
     std::filesystem::remove(folder / "list.txt");

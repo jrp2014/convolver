@@ -178,22 +178,32 @@ From the top, the window has:
     it allowed through the file dialog; the explanation then gives the
     system's reason, and Choose File… works.
 
-  **Auto-Reload While Window Is Open** works even behind other windows:
-  once a second it checks the file and, for a `.cfg` or list, the files it
-  names that make up the filter that plays (for a list, the lists and
+  **Auto-Reload While Window Is Open** works even behind other windows.
+  Convolver records each file’s size, modification time and identity
+  before reading it, so the first background check can detect an edit
+  made during or just after loading. A file replaced by another of the
+  same size and time, as a copy that keeps the original's time can be,
+  is noticed too, on drives that number their files (not FAT or exFAT
+  memory cards, nor some network drives). A change of permissions or
+  tags alone is not an edit. A program that rewrites a file in place and
+  then sets its old size and time back is not noticed: press **Reload**. Turning Auto-Reload back on starts a fresh check.
+  Use **Reload** to pick up edits made while it was off.
+  Once a second it checks the file and, for a `.cfg` or list, the files
+  that make up the filter that plays (for a list, the lists and
   `.cfg` files it reads and the IR files of the entries it keeps, not those
   of entries it never uses, which need not be installed), and reloads once a
-  change has stayed the same for a second. That makes it less likely to
+  change appears in two successive checks. Slow drives can delay the
+  reload. Waiting for the second check makes it less likely to
   read a file still being written, but cannot rule it out: a program that
   pauses while writing, or writes a filter's files one after another, can
   still be caught part-way. A script or tool that writes filters for
   Convolver should write each file under a temporary name in the same
   folder and then rename it over the old one, so the file is only ever
   seen whole, and rename all of a filter's files at the end, together.
-  A file that has gone (moved or deleted)
-  is not reloaded; the filter that plays stays, as it does when a reload
-  is refused (say, a `.cfg` that names a file not written yet): press
-  Reload once the file is ready. A filter the host has restored since
+  If a symbolic link points to a new file, Convolver reloads it even if
+  the old file has gone. If a file is missing or Convolver cannot load
+  the new filter, the current filter keeps playing. Press **Reload**
+  once the file is ready. A filter the host has restored since
   (a preset, an undo) is not replaced by a reload. Each reload tells the
   host the project has changed, as choosing the file does. A reloaded list
   is kept whole: an edit to an entry that is not playing is saved with

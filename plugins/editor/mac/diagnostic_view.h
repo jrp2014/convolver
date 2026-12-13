@@ -104,6 +104,8 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // being written is not read half way. A missing file is not reloaded (the
 // filter that plays stays). Returns whether it reloaded.
 - (BOOL)checkForChanges;
+// The baseline is read asynchronously. Tests wait for it before editing a watched file.
+- (BOOL)fileWatchReady;
 // Fills the Choose Filter menu's recent files from the recent-files list
 // (portable/recent_files.hpp), leaving out files that are no longer there,
 // as it does when it opens.

@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <limits>
 #include <memory>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -1066,11 +1067,16 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         throw; // Recorded above.
     } catch (const SupersededRequest&) {
         throw;
+    } catch (const std::bad_alloc&) {
+        // ROBUST-7: keep any reason already recorded by refuse(). Otherwise
+        // record the failure without allocating and let failure_message()
+        // supply the prebuilt explanation. Building another message here
+        // can throw again while handling the original allocation failure.
+        if (!load_failure_ || load_failure_->request.number != request.number)
+            record_unexplained(HostFailureKind::preparation, request, carried);
+        throw;
     } catch (...) {
-        // Out of memory building a message, or a non-standard exception:
-        // recorded first without a message, in case that fails too (ROBUST-7).
-        // A record refuse() made for this request stands: only copying its
-        // message into the exception, or its path, ran out.
+        // Record an unexpected failure before trying to explain it.
         if (load_failure_ && load_failure_->request.number == request.number)
             throw;
         record_unexplained(HostFailureKind::preparation, request, carried);

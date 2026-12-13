@@ -277,7 +277,7 @@ if(CONVOLVER_BUILD_NATIVE)
     endif()
     add_library(convolver_host STATIC portable/host.cpp portable/figure_cache.cpp
     portable/host_processor.cpp portable/host_log.cpp portable/host_report.cpp portable/host_instance.cpp
-        portable/recent_files.cpp portable/state.cpp portable/window_model.cpp)
+        portable/recent_files.cpp portable/state.cpp portable/window_model.cpp portable/file_stamp.cpp)
     add_library(Convolver::host ALIAS convolver_host)
     set_target_properties(convolver_host PROPERTIES EXPORT_NAME host POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(convolver_host PUBLIC Convolver::core)
@@ -588,7 +588,7 @@ if(CONVOLVER_BUILD_NATIVE)
             # PLUG-9: a refused filter file's short status text.
             convolver_native_test(native.filter_file convolver_filter_file_tests
                 SOURCES tests/native/filter_file_tests.cpp
-                LIBRARIES convolver_io convolver_filter_file)
+                LIBRARIES convolver_io convolver_chosen_file)
             # PLUG-45: the Try an Example filters, as a window loads them.
             include(cmake/ConvolverTryExamples.cmake)
             convolver_native_test(native.try_examples convolver_try_examples_tests
