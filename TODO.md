@@ -93,7 +93,7 @@ goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| 2 | **PERF-68** | A lone instance's costliest callbacks: the prototype's design needs more work, then jrp's decision on the rounding change | It lowers one instance's peaks (fewer dropouts at small buffers) but changes output by float rounding, so it needs jrp's decision first |
+| 2 | **PERF-68** | A lone instance's costliest callbacks: jrp's decision between parking it, the half-cost rule (long reverbs' peak down 12–18%, stereo room correction's up to 17% worse) and a placement that keeps stages' transforms apart | It lowers one instance's peaks (fewer dropouts at small buffers) but changes output by float rounding, so it needs jrp's decision first |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23; EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 
@@ -482,16 +482,20 @@ relevant to a convolver unless the product changes.
   costliest callback is still the one before each largest-block boundary,
   with its inverse transforms
   ([staggered instances](docs/develop/fft-measurements.md#staggered-instances)).
-  A prototype that finished each block size's spread work a different
-  number of boundaries early lowered a lone 30 s reverb's costliest
-  callback by 9% at 64 frames but raised the mean callback by 11% (PFFFT,
-  a Linux cloud machine, 7 December 2026), so the design needs more work
-  before it is worth jrp's decision. It changes output by float rounding,
-  the command line's too, which jrp must accept. **Done when** a lone
-  instance's p99 and costliest callback position at 64-frame callbacks
-  fall by a measured amount for the supported workloads, measured with
-  PFFFT and Accelerate, with the oracle tests passing and jrp's choice on
-  rounding recorded.
+  Two designs are measured: finishing each block size's work early (7
+  December 2026), and doing each spread unit once half its cost is due
+  (13 December 2026), which lowered long reverbs' costliest callback by
+  12–18% but left a stereo room correction's unchanged or up to 17% worse
+  ([measurements](docs/develop/fft-measurements.md#staggered-instances)).
+  A lone instance's p99 is set by the largest transforms, which no
+  placement splits. Either changes output by float rounding, the command
+  line's too. **Remains:** jrp's choice: park it, accept the half-cost
+  rule, or ask for a placement that keeps different stages' transforms
+  off the same callback (more state in the engine). **Done when** the
+  chosen design lowers the costliest callback position at 64-frame
+  callbacks for the supported workloads, measured with PFFFT and
+  Accelerate, with the oracle tests passing and jrp's choice on rounding
+  recorded.
 
 ### Kernel rounding
 
