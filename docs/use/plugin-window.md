@@ -88,8 +88,8 @@ From the top, the window has:
   reads at any tone. Waiting for host is plain. Active and Waiting for host
   turn orange when their own message reports a problem (a filter that plays
   as silence, a Gain mode with no gain for the filter, speaker labels that
-  differ), and Active then shows a warning triangle, so a problem is never
-  shown in green; a refused file does not change them, as it has its red
+  differ), and Active then shows the warning symbol (a triangle on macOS,
+  a filled dot on Windows), so a problem is never shown in green; a refused file does not change them, as it has its red
   box. Hold the pointer over the
   word for what it means and when it clears.
 - **Choose Filter**, directly under the filter facts and aligned with the
@@ -229,9 +229,10 @@ From the top, the window has:
   or silence), its cause, then the quickest fix: on a stereo track, for example,
   “Choose a mono, stereo or true-stereo filter for this stereo track.”, and
   on a mono track “Choose a mono filter for this mono track, or put
-  Convolver on a stereo track.” The cause says why, such as a four-channel
-  file marked as Ambisonics B-format, which is not played as true stereo, or
-  a folder that macOS never lets GarageBand read. When the refused file and the filter
+  Convolver on a stereo track.” The cause says why, such as a folder that
+  macOS never lets GarageBand read; once the host's sample rate or channels
+  have changed since the refusal, the box leaves it out, as it described the
+  earlier settings, and the fix answers the new ones. When the refused file and the filter
   that keeps playing have the same name, each is named with its folder
   (`Could not load “filter.cfg” from Downloads.`, `The filter “filter.cfg”
   from Convolver keeps playing.`), or, for the same file, the one that plays
@@ -276,8 +277,9 @@ From the top, the window has:
   gain that mode plays for the filter; Gain keeps its value and plays again
   when you choose Manual. A note under the row says what the box cannot: that
   each filter gets its own gain when it loads, while none is loaded; that the
-  mode has no gain for the filter, so it is silent (the message above says
-  why and what to do); or, in Clip-safe for a filter such as a long reverb
+  mode cannot work out a gain from the filter's IR values, so there is no
+  filtered sound (the message box says why and what to do while the filter
+  plays); or, in Clip-safe for a filter such as a long reverb
   whose worst case is far above what music makes through it, that it plays
   far quieter than music needs, naming Auto (Estimated) and its gain.
   Moving or resetting a slider drops a value you had not finished typing
@@ -432,8 +434,8 @@ as the VST3 window above, except:
   arrow opens the menu. The file dialog is Windows' own, and the host's
   window waits while it is open.
 - The status is a dot and a word. The dot is filled where macOS draws a
-  filled symbol (Active in green, Load failed in red, Audio fault in orange)
-  and a ring otherwise: orange for Mismatch, a kept filter that does not suit
+  filled symbol (Active in green, Load failed in red, Audio fault and Active
+  with a problem of its own in orange) and a ring otherwise: orange for Mismatch, a kept filter that does not suit
   the host, and grey for the other statuses. The
   green, red and orange are dark shades, each above 4.5:1 against the
   window. The word is in

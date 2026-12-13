@@ -143,8 +143,10 @@ block boundaries:
   filter, in under a second even for a two-minute true-stereo one,
   so an export plays the chosen figure from its first sample, and the log
   names it. A filter whose taps add up to more than a floating-point
-  number can hold has neither figure: it plays silence in Auto (Estimated)
-  and Clip-safe (Static), and the window and log say why. An LV2 preset
+  number can hold has no Clip-safe (Static) figure, and often no Auto
+  (Estimated) one either: it plays no filtered sound in a mode without
+  one, and the window and log say why (the window names Auto (Estimated)
+  and its gain when only Clip-safe has none). An LV2 preset
   saved before Gain mode existed has none, so loading it leaves the mode
   as it is.
 - The host saves the settings in the project and in presets it saves itself.

@@ -111,6 +111,20 @@ void run(const fs::path& dir) {
                                   why) &&
                     !has(why.message.fix, "exports at"),
                 "chosen file's channel refusal names the playback rate: " + why.message.fix);
+        // DIAG-38: a stereo .cfg chosen on a mono track: the stereo track
+        // first, as GarageBand has no routing settings.
+        {
+            std::ofstream cfg(dir / "stereo.cfg");
+            cfg << "44100 2 2 0\n0 0\n0 0\nmono.wav\n0\n0.0\n0.0\nmono.wav\n0\n1.1\n1.1\n";
+        }
+        require(!read_filter_file((dir / "stereo.cfg").string(), HostLayout{44100, 1, 1},
+                                  detail::libsndfile_files(), why) &&
+                    why.message.fix.rfind("Put Convolver on a stereo track, or load a "
+                                          "configuration made for 1 input channel and 1 output "
+                                          "channel",
+                                          0) == 0 &&
+                    has(why.message.note, "in its track or routing settings"),
+                "a stereo .cfg on a mono track: " + why.message.fix + " / " + why.message.note);
     }
 
     // VST3-9: a host rate that is not whole hertz is kept exactly, and no

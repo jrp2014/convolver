@@ -163,8 +163,8 @@ WindowContent window_content(const HostReport* report, bool can_load, bool examp
             // DIAG-28: why the file was refused and the quickest fix, in the
             // box; the whole explanation stays under the details. DIAG-33,
             // DIAG-38: its cause too, also beside a fix for the host's rate
-            // or channels, which says what to choose but not why (a file
-            // marked as Ambisonics B-format is not played as true stereo).
+            // or channels, which says what to choose but not why; the report
+            // leaves it out once the host's settings have changed since.
             c.cause = r.cause;
             c.fix = r.refusal_advice;
             c.reference.insert(c.reference.begin(), {"Failed load details", r.explanation});

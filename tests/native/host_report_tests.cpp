@@ -959,6 +959,29 @@ void cases() {
                     "track." &&
                 contains(mono_window.cause, "only with the outputs it was made for"),
             "a stereo file on a mono track: " + mono_window.fix + " / " + mono_window.cause);
+    // A filter no stereo track takes either: a mono filter only.
+    HostFilter six_on_mono(8);
+    six_on_mono.load(HostState{filter(48000, 1)}, mono_layout, [](const HostPlayback&) {});
+    try {
+        six_on_mono.load(
+            HostState{filter(48000, 6)}, mono_layout, [](const HostPlayback&) {},
+            HostRequest{HostFilterSource::file, "/filters/six.cfg"});
+    } catch (const std::invalid_argument&) {
+    }
+    const auto six_report = host_report(six_on_mono, facts(mono_layout));
+    require(view::window_content(&six_report, true, true).fix ==
+                "Choose a mono filter for this mono track.",
+            "a six-channel file on a mono track: " + six_report.refusal_advice);
+    // Once the host's settings change, the remedy answers them, and the
+    // refusal's cause, which described the earlier ones, is left to the
+    // details (the independent review of DIAG-38).
+    for (const auto& now : {HostLayout{48000, 2, 2}, HostLayout{44100, 1, 1}}) {
+        const auto changed = host_report(on_mono, facts(now));
+        const auto cw = view::window_content(&changed, true, true);
+        require(cw.cause.empty() && !cw.fix.empty() &&
+                    contains(cw.reference.front().second, "Cause: "),
+                "a channel refusal after the host changed: " + cw.fix + " / " + cw.cause);
+    }
     HostRequest other_file{HostFilterSource::file, "/presets/Alternative.vstpreset"};
     other_file.preset = "Stereo echo";
     refused.reject(HostFailureKind::state_unreadable, {"Unreadable preset."}, other_file);
@@ -2544,12 +2567,28 @@ void window_warnings() {
                     w.problem == std::string("Gain mode ") + gain_mode_label(mode) +
                                      " has no gain for this filter, so the filtered sound is "
                                      "silent." &&
-                    contains(w.cause, "beyond the largest number") &&
+                    contains(w.cause, "beyond the range of numbers") &&
                     contains(w.fix, "exported or scaled") &&
-                    r.gain_note == "Silent: this mode has no gain for this filter; the message "
-                                   "above says why.",
+                    r.gain_note == "No filtered sound: this mode cannot work out a gain from "
+                                   "this filter's IR values.",
                 "no gain in " + std::string(gain_mode_label(mode)) + ": " + w.problem + " / " +
                     w.fix + " / " + r.gain_note);
+    }
+    // Many taps whose sum is beyond the largest float but whose noise is
+    // not: Clip-safe has no gain, Estimated has one, which the fix names.
+    Configuration wide{48000, 1, 1, 0, {}, {}, {}};
+    wide.paths.push_back({std::vector<float>(100, 1e37f), {{0, 1}}, {{0, 1}}});
+    HostFilter some(8);
+    some.load(HostState{wide}, mono, [](const HostPlayback&) {});
+    const auto sg = some.gains();
+    if (!sg.no_clipping_db && sg.estimate_db) {
+        const HostSettings clip{0, 1, 0, GainMode::no_clipping};
+        const auto wr = host_report(some, facts(mono, clip));
+        require(wr.fix.rfind("Choose Gain mode Auto (Estimated), which plays ", 0) == 0 &&
+                    contains(wr.fix, "exported or scaled"),
+                "Clip-safe names Estimated: " + wr.fix);
+    } else {
+        throw std::runtime_error("the wide filter should have an estimate and no bound");
     }
     const auto manual = host_report(loud, facts(mono));
     require(manual.problem.empty() && manual.gain_note.empty(),

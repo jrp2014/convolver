@@ -460,7 +460,8 @@ void settings_text() {
                   "gain by Estimated: silence, as the filter's peak is beyond the range of a "
                   "no-clipping figure",
                   "",
-                  "Silent: this mode has no gain for this filter; the message above says why."}}) {
+                  "No filtered sound: this mode cannot work out a gain from this filter's IR "
+                  "values."}}) {
             require(gain_words(mode, gains) == words, "gain words: " + gain_words(mode, gains));
             require(gain_played(mode, *gains, true) == box && gain_note(mode, *gains, true) == note,
                     "gain box and note: " + gain_played(mode, *gains, true) + " | " +

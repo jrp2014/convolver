@@ -6,22 +6,23 @@
 - Plug-in window (DIAG-38): a problem is no longer shown in green. When an
   Active filter has a message of its own (it plays as silence, its Gain
   mode has no gain for it, or its speaker labels differ from the host's
-  bus), the badge shows an orange warning triangle and the message box is
-  orange. Previously the badge showed a green tick and the box was green.
+  bus), the badge shows the orange warning symbol (a filled dot on
+  Windows) and the message box is orange. Previously the badge showed a green tick and the box was green.
   See [what the window shows](../docs/use/plugin-window.md#what-the-window-shows).
 - Plug-in window (DIAG-38): a filter whose Gain mode has no gain for it
   (its IR values add up beyond the largest float) now explains itself in
   the message box: why it is silent, and in Clip-safe (Static) the gain
   Auto (Estimated) would play, or else to check how the IR files were
-  exported. The note under the Gain row now reads "Silent: this mode has
-  no gain for this filter; the message above says why." in place of
+  exported. The note under the Gain row now reads "No filtered sound: this
+  mode cannot work out a gain from this filter's IR values." in place of
   "Silence: this filter has no figure.", and with no filter loaded it reads
   "Each filter gets its own gain when it loads."
   See [settings](../docs/use/plugin-settings.md#gain-mode).
 - Plug-in window (DIAG-38): a refused file's box now gives its cause
   beside the quickest fix, also when the problem is the host's sample rate
-  or channels. For example, a four-channel file marked as Ambisonics
-  B-format now says why it is not played as true stereo. On a mono track,
+  or channels. Once the host's settings have changed since the refusal,
+  the box leaves the cause out, since it described the earlier settings,
+  and Technical details keep it. On a mono track,
   the fix for a refused file now says "Choose a mono filter for this mono
   track, or put Convolver on a stereo track." (the stereo-track part only
   for a filter that a stereo track takes). A stereo filter kept on a mono
@@ -48,8 +49,10 @@
 
 - Tests (DIAG-38): `window_warnings` in `tests/native/host_report_tests.cpp`
   covers a silent filter's warning tone and symbol, a filter that plays
-  staying green, and the message for a Gain mode with no gain. The refusal
-  tests now expect the cause in the window and the mono-track remedy.
+  staying green, and the message for a Gain mode with no gain, including
+  Clip-safe naming Auto (Estimated). The refusal tests now expect the
+  cause in the window, none once the host has changed, and both mono-track
+  remedies; `filter_file_tests.cpp` checks a stereo `.cfg` on a mono track.
 
 ## Done
 

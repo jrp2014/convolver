@@ -276,7 +276,7 @@ void properties(const au_test::LogSince& log) {
     // the start line that explains the silence.
     const auto copied = diagnostics(unit);
     require(contains(copied, "Convolver diagnostics") &&
-                contains(copied, "put Convolver on a stereo track") &&
+                contains(copied, "Put Convolver on a stereo track") &&
                 contains(copied, "Recent Convolver log lines for Audio Unit #") &&
                 contains(copied, "Started at 44100 Hz, 1 in, 1 out"),
             "diagnostics:\n" + text(copied));
@@ -390,7 +390,9 @@ void window() {
                 contains(view.explanationView.string, text(r.plays).c_str()) &&
                 contains(view.explanationView.string, ("\tCause:\t" + text(r.cause)).c_str()) &&
                 contains(view.explanationView.string, ("\tFix:\t" + text(r.fix)).c_str()) &&
-                contains(view.noteField.stringValue, "put Convolver on a stereo track") &&
+                // DIAG-38: the stereo track in the Fix, the routing settings in the note.
+                contains(text(r.fix), "Put Convolver on a stereo track") &&
+                contains(view.noteField.stringValue, "track or routing settings") &&
                 !view.noteField.hidden,
             "window text:\n" + text(view.explanationView.string) +
                 "\nNote: " + text(view.noteField.stringValue));
@@ -790,7 +792,7 @@ void window() {
             "copy retry was not acknowledged");
     NSString* pasted = [board stringForType:NSPasteboardTypeString];
     require(contains(pasted, "Convolver diagnostics") &&
-                contains(pasted, "put Convolver on a stereo track") &&
+                contains(pasted, "Put Convolver on a stereo track") &&
                 contains(pasted, "Recent Convolver log lines"),
             "copied:\n" + text(pasted));
     [board releaseGlobally];
