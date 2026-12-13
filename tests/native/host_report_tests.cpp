@@ -2051,6 +2051,37 @@ void output_routes() {
     require(contains(report_text(r), "Out 6: nothing: silent, in bypass too\n"),
             "the report text lacks the unfed output");
 
+    // Repeated routes are legal. Expanding the full input mix once per output
+    // route used to turn this one path into more than a megabyte of text.
+    Configuration dense{48000, 2, 3, 0, {}, {48, 0, 0}, {}};
+    dense.paths = {{{1.f}, std::vector<Route>(512, {0, .5f}), std::vector<Route>(512, {0, 1})},
+                   {{1.f}, {{1, 1}}, {{1, 1}}}};
+    const HostLayout layout{48000, 2, 3};
+    HostFilter many(8);
+    many.load(HostState{dense}, layout);
+    const auto big = host_report(many, facts(layout));
+    const auto lines = outputs_of(big);
+    require(lines.size() == 3 && contains(lines[0].second, "512 output routes") &&
+                contains(lines[0].second, "details omitted") &&
+                contains(lines[0].second, "delayed 48 frames") && lines[1].second == "In 2" &&
+                lines[2].second == "nothing: silent, in bypass too",
+            "oversized routing should summarise only the affected output");
+    require(contains(fact(big, "Routing").value, "512 input routes") &&
+                encode_report(big).size() < 16384,
+            "oversized routing still expands in the report");
+    // Neither side alone exceeds the limit. Count the expanded mix per
+    // output, including subsequent paths, and keep the full 256th term.
+    dense.paths[0].inputs.resize(16);
+    dense.paths[0].outputs.resize(16);
+    many.load(HostState{dense}, layout);
+    const auto full = outputs_of(host_report(many, facts(layout)))[0].second;
+    require(std::count(full.begin(), full.end(), '+') == 16 * 15, "lost routing at the limit");
+    dense.paths[1].outputs.push_back({0, 1});
+    many.load(HostState{dense}, layout);
+    require(contains(outputs_of(host_report(many, facts(layout)))[0].second,
+                     "17 output routes (details omitted)"),
+            "a later path exceeded the output's routing limit");
+
     // A matrix, 3 in → 3 out with crossfeed: two paths reach Out 1 and
     // Out 2; nothing reaches Out 3, where In 3's dry share plays.
     Configuration matrix{48000, 3, 3, 0, {}, {}, {}};
