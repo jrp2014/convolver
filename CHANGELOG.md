@@ -111,6 +111,26 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Changed
 
+- Plug-ins (DIAG-40): a new status, **Silent**, replaces Active when the
+  filter suits the host but nothing is heard: every value in its IR files
+  is zero or too small to play, or the Gain mode cannot work out a gain
+  for it, and Mix lets no dry signal through (Mix at 100%, or a filter
+  whose inputs and outputs differ). The window's badge reads Silent with
+  the orange warning symbol (a filled orange dot on Windows), and the
+  host's Status parameter shows Silent with the same text as before, which
+  says why. Where Mix still lets the dry signal through, the status stays
+  Active, in orange, and both the Status text ("The filter plays as
+  silence: only the dry signal plays") and the window's message ("Only the
+  dry signal plays, as Mix lets it through.") say so.
+  Silent is the last Status value, so saved automation of other parameters
+  is unaffected. LV2's status port shows it as running, as it does Active.
+  See [status and the Convolver log](docs/use/plugin-status.md).
+- Plug-ins (DIAG-40): the last places that called a Gain mode's gain a
+  "figure" now speak of a gain worked out from the filter's IR values: the
+  log's Gain mode line ("gain by Estimated: no filtered sound, as this
+  mode cannot work out a gain from this filter's IR values", and "each
+  filter gets its own gain when it loads" with no filter), the LV2 Gain
+  mode port's description, and the Gain row of the settings page.
 - Plug-in window (DIAG-39): a problem is no longer shown in green. When an
   Active filter has a message of its own (it plays as silence, its Gain
   mode has no gain for it, or its speaker labels differ from the host's
@@ -278,6 +298,20 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Fixed
 
+- Plug-in window (ROBUST-22): Auto-Reload While Window Is Open reloads an
+  edited `.cfg` or list even when a file it named before has gone, and then
+  watches the files it names now. Before, a `.cfg` edited to name another
+  IR, with the old IR then removed, was never reloaded, nor were any later
+  edits, until Reload was pressed. A file that has gone, with nothing else
+  changed, still leaves the playing filter alone, and a reload that fails
+  keeps it playing. On Windows, a symbolic link whose file has gone no
+  longer counts as there, and on every system a link whose destination
+  cannot be read counts as missing rather than as pointed elsewhere. While
+  a drive does not answer, the checks left waiting on it are capped (eight
+  in all), rather than one more per reload or window opened; once eight
+  wait, no window starts a new check, on any drive, until one ends. Found
+  by two outside reviews on 13 December 2026. See the
+  [plug-in window](docs/use/plugin-window.md).
 - Plug-in window (PLUG-100): Recent Filters entries that would read the
   same, such as an installed example's `filter.cfg` and a downloaded copy
   of it, now show as many of their folders as tell them apart
@@ -405,6 +439,41 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Releases (REL-45): the release's loading-responsiveness qualification
+  now also requires each timing run to exit as its records say. A run that
+  wrote passing records and then crashed, was stopped by a signal or exited
+  with an error no longer qualifies the candidate; the job's error and
+  summary name the signal or exit code. A run whose exit matches its
+  records (1 for failed, 77 for not qualified or reported only) is
+  explained by its records alone. Found by an outside review on
+  13 December 2026 with a simulated run that aborted after passing records;
+  no published release was affected. See
+  [responsiveness qualification](docs/develop/releasing.md#responsiveness-qualification).
+- CI (CI-104): `scripts/apt_install.sh` runs under the Bash 3.2 that macOS
+  supplies, so `tests/apt_install_tests.py` passes there (checked with Bash
+  3.2.0 on Linux; on a Mac the tests need GNU `timeout`, and CI runs no
+  Bash 3.2). Under `set -u`
+  that Bash called an empty array unbound, which stopped the script when it
+  was given no apt options, or on its third try, which has no time limit.
+  Found by an outside review on 13 December 2026.
+- Plug-ins (DIAG-40): `HostStatus::silent` (7) and a
+  `host_status_value()` overload that takes the settings, since Silent
+  depends on the Gain mode and Mix. The VST3 controller passes each Mix to
+  the processor (`show_mix()`, as `show_bypass()` does) and rebuilds the
+  Status when Mix moves between 0, in between and 100%, and passes a Mix
+  or Bypass the host set before the halves paired when the pairing
+  finishes (an outside review found Silent shown while Mix 50% played the
+  dry signal), so hosts that show
+  the Status without the window see Silent or Active at once; the Audio
+  Unit refreshes its Status when Mix crosses 100%, as it already did for a
+  Gain mode change. Tests: `status_lines` in
+  `native.host`, `window_warnings` in `native.host_report` (Silent at Mix
+  100%, Active with an orange box at 50%, Bypassed, a refusal while the
+  silent filter is kept, and both Gain modes for a filter with no gain),
+  `native.window_model`, `silent_follows_mix` in `vst3.adapter` (fails
+  without the controller's Mix refresh), `silent_mix_set_before_pairing`
+  (fails without the pairing step), and the Status value counts in the VST3 and Audio
+  Unit adapter tests.
 - Measurements (PERF-68): a second design for a lone instance's costliest
   callback, doing each spread unit once half its cost is due, lowered long
   reverbs' by 12–18% but left a stereo room correction's unchanged or up to

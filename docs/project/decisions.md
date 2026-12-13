@@ -1842,6 +1842,15 @@ were recorded in the repository; this log is their first written record.
 - **13 December 2026.** Keep ordinary routing reports as they are and
   explicitly summarise oversized detail only
   ([plug-in window](../use/plugin-window.md)).
+- **13 December 2026.** A filter that suits the host but whose outputs are
+  silent shows the status Silent, not Active, but only when the outputs
+  really are silent: every IR value zero or too small to play, or no gain
+  in the Gain mode, with no dry signal from Mix. With the dry signal
+  audible, or when only the speaker labels differ, it stays Active in
+  orange, so Status still never names silence that is not happening (4
+  December 2026). LV2's status port keeps its values. jrp chose "Add
+  Silent status" when asked what the window should say instead of Active.
+  See [status and the Convolver log](../use/plugin-status.md).
 
 ## Licences and dependencies
 

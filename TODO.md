@@ -829,6 +829,18 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **ROBUST-22 — Let Auto-Reload follow an edited `.cfg` whose old IR
+  has gone.** 13 December 2026
+  ([plug-in window](docs/use/plugin-window.md)).
+- [x] **REL-45 — Require a clean exit from each timing run of the
+  release's responsiveness qualification.** 13 December 2026
+  ([responsiveness qualification](docs/develop/releasing.md#responsiveness-qualification)).
+- [x] **CI-104 — Run the apt installation script and its tests under
+  macOS's Bash 3.2.** 13 December 2026.
+- [x] **DIAG-40 — A Silent status for a filter whose outputs are
+  silent.** jrp asked what the badge should say instead of Active for a
+  filter that plays as silence (after DIAG-39). 13 December 2026
+  ([status and the Convolver log](docs/use/plugin-status.md)).
 - [x] **PLUG-100 — Recent Filters entries that look alike.**
   13 December 2026 ([the plug-in window](docs/use/plugin-window.md)).
 - [x] **DIAG-38 — The Mix note while a chosen filter waits for the host.**
