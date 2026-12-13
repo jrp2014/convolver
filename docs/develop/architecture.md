@@ -239,7 +239,7 @@ Test programs link what they test; `convolver_native_test()` in
    falls on the same callback, the one before each largest-block boundary;
    instances a host starts or resets together would all do it in the same
    callback. So each `HostProcessor` staggers its engines
-   (`detail::stagger_schedule`, PERF-55): the engine's schedule starts
+   (`detail::EngineAccess::stagger_schedule`, PERF-55): the engine's schedule starts
    part of the way through its largest block, as if after that much
    silence, chosen from the processor's number by the golden ratio. A
    processor takes the lowest number no living processor of the same
@@ -256,7 +256,7 @@ Test programs link what they test; `convolver_native_test()` in
    numbering, including after a replacement.
 9. `HostProcessor` checks the host's samples once, converts them to float
    in one buffer for each channel, and hands its engines those buffers
-   through `detail::process_checked` (PERF-7), which skips
+   through `detail::EngineAccess::process_checked` (PERF-7), which skips
    `Engine::process`'s checks and interleaving and cannot throw; a channel
    the host leaves null reaches the engine as null, which it reads as
    silence without scanning. Outside a ramp or crossfade, each callback's
@@ -278,7 +278,7 @@ cloud VM the LV2 plug-in's longest callbacks with a 30-second filter at full
 history took 37 to 43 ms with them and 8 to 12 ms without. Most hosts flush on their audio threads, but not all, and the
 CLI's thread never does, so Convolver does not rely on the caller.
 
-- `Engine::process`, `detail::process_checked` and `HostProcessor::process` each hold a
+- `Engine::process`, `detail::EngineAccess::process_checked` and `HostProcessor::process` each hold a
   `ScopedFlushDenormals` for the whole call: in `HostProcessor` that covers
   the sample conversion, gain, mixing and crossfades as well as the engines.
   The CLI holds one for its whole render, so `--gain-db` and quantization
@@ -457,14 +457,14 @@ configuration before reporting success. [Testing](testing.md) gives commands.
 | FFT backend | `fft.hpp`, all four adapters, CMake discovery/exports | `native.fft`, `native.engine`, `native.fft_planning`, `native.pffft_allocation`, external consumer, cross-backend comparison |
 | Configuration syntax or selection | Parser, resolver, inspection, CLI and preset selectors | `native.config_parse`, `native.inspection`, `native.inspection_cli`, corpus, config fuzz replays |
 | Decoder or quantizer | I/O API, CLI validation, direct-audio decoding, IR fuzz caller | `native.io`, `native.cli`, `native.limits`, `fuzz.replay.ir_file` |
-| Host lifecycle or state | Host/state implementation, `host_instance.hpp`, `playing_processor.hpp`, `host_settling.hpp`, VST3, AU and LV2 adapters, [threads and locks](#threads-and-locks) | `native.host`, `native.host_lifecycle`, `native.host_instance`, `native.playing_processor`, `native.host_settling`, `native.state`, `vst3.sync` (the processor and controller agreeing over generated sequences), host-state fuzz replay, all VST3 tests including `vst3.harness`, `vst3.lifecycle` and `vst3.upgrade`, `ctest -L lv2` (`lv2.upgrade` included), and on macOS `au.harness`, `au.adapter`, `au.lifecycle` and `run_upgrade.py --au-render` with the unit installed |
+| Host lifecycle or state | Host/state implementation, `host_instance.hpp`, `playing_processor.hpp`, `host_settling.hpp`, VST3, AU and LV2 adapters, [threads and locks](#threads-and-locks) | `native.host`, `native.host_lifecycle`, `native.host_instance`, `native.transition_stress` (loads against a running audio thread), `fuzz.replay.host_transitions`, `native.playing_processor`, `native.host_settling`, `native.state`, `vst3.sync` (the processor and controller agreeing over generated sequences), host-state fuzz replay, all VST3 tests including `vst3.harness`, `vst3.lifecycle` and `vst3.upgrade`, `ctest -L lv2` (`lv2.upgrade` included), and on macOS `au.harness`, `au.adapter`, `au.lifecycle` and `run_upgrade.py --au-render` with the unit installed |
 | Settings, Gain mode or estimates | `host_common.hpp`, `attenuation.cpp`, `figure_cache.cpp`, each adapter's `choose_gain_mode()` | `native.engine` (`estimate_against_noise`: the estimate against noise runs), `native.host_settings` (gain and Mix against the oracle), `native.host` (the figure cache), each adapter's tests, `lv2.upgrade` (states saved in Estimated) |
 | Plug-in identities or layouts | [Plug-in identities](plugin-identities.md); never change a released value | `identities` (also pre-commit), `vst3.identities`, `vst3.adapter` |
 | Preset files or the preset tool | [Presets guide](../use/presets.md); version-1 state must keep loading | `native.presets`, `plugins.presets`, `upgrade.cli`, and with the SDK `vst3.preset_format`, `vst3.preset` and `vst3.upgrade` (presets from releases) |
 | The PipeWire configuration (`--pipewire-config`) | [PipeWire guide](../use/pipewire.md), `inspection_cli.cpp`, the LV2 layouts in [plug-in identities](plugin-identities.md) | `native.pipewire_config`; a change to what PipeWire is given needs a run in PipeWire 1.6.2 or later ([LV2 hosts](host-testing.md#pipewire-filter-chain)) |
 | The Equalizer APO export | [Equalizer APO guide](../use/equalizer-apo.md); the model in the test must follow Equalizer APO's sources | `export.equalizer_apo`, and `export.equalizer_apo.runtime` in Equalizer APO itself on Windows CI; report their worst errors |
 | A plug-in adapter | Its format folder, the [shared adapter contract](plugin-contract.md) | Its `Adapter` driver for the [PLUG-2 harness](plugin-testing.md#plug-in-comparisons), its validator, pluginval where it applies |
-| A plug-in window | What it does in `portable/window_model.*` (PLUG-34); the macOS window in `plugins/editor/mac/` and both formats that show it; the Windows window in `plugins/vst3/editor_win.*` | `native.window_model` everywhere; on macOS `au.editor` and `vst3.editor`; on Windows `vst3.editor` and `vst3.pluginval` (its editor tests) |
+| A plug-in window | What it does in `portable/window_model.*` (PLUG-34); the macOS window in `plugins/editor/mac/` and both formats that show it; the Windows window in `plugins/vst3/editor_win.*` | `native.window_model` and `native.recent_files` (the Recent Filters list, its folder and the one-time move) everywhere; on macOS `au.editor` and `vst3.editor`; on Windows `vst3.editor` and `vst3.pluginval` (its editor tests) |
 | First-use examples or their generator | `examples/first-use/`, `tests/plugins/fixtures.py`, marked commands in the READMEs | `examples.fixtures`, `examples.first_use`, then every adapter's harness test |
 | Try an Example filters or their generator (PLUG-45) | `examples/try/generate.py`, its README, `view::try_examples` in `portable/window_model.hpp`, `cmake/ConvolverTryExamples.cmake` | `native.try_examples` (the entry each layout plays, exact Identity and Echo taps, each list's saved size); on macOS and Windows `vst3.editor`, on macOS `au.editor` |
 | Adding a native test | `convolver_native_test` in [`CMakeLists.txt`](../../CMakeLists.txt) | The new test is built by `cmake --build build --target check` from a fresh build directory, and is listed by `ctest -N -L native` |

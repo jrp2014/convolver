@@ -152,9 +152,37 @@ half a second of filter, for 130 ms (run 42522591379, 8 November 2026).
 That limit stays below the 0.3 s each load's phase waits afterwards, so a
 hold timed over that wait would still fail. It takes about 13 seconds in a
 local sanitizer build (about 30 on macOS CI), where the first version,
-which slept and spun, took 40 to 60. It also checks the input the audio
-thread plays: noise from -0.1 to 0.1 of both signs (PERF-11; the first
+which slept and spun, took 40 to 60. PERF-16's parts are checked on made-up
+input too: the last stages sentence read from log lines, a hold over its
+limit naming the stages and the rest, the crossfade's length at four rates,
+and the time until heard at 512 and 64-frame callbacks. It also checks the
+input the audio thread plays: noise from -0.1 to 0.1 of both signs (PERF-11; the first
 version wrapped its negative half to about 1.8e15).
+
+Each load phase also says where its time went and when its filter was
+heard (PERF-16). With `CONVOLVER_LOG` set, as CTest sets it, the harness
+reads the line the plug-in logged for the load, which ends with its own
+stages (`Preparing it took 109.1 ms (checks 6.2 ms, gain figures 63.0 ms,
+building the playback 39.9 ms).`; [the plug-in's log](plugin-diagnostics.md)),
+and prints it under the phase with the rest of the hold: reading the file or
+decoding the state, and logging. A hold over its limit names them in its
+reason. LV2 logs no line for an accepted load, so its phases have no
+stages. Each load the host does not hold audio back for also gets the time
+from the start of its call until its filter is heard in full: from the first
+callback that entered after the call returned (an earlier one may have
+taken the filter sooner, so this is an upper bound) through the 5.33 ms
+crossfade at zero Latency, to the return of the callback in which it ends.
+Neither has a limit; both are reported. On a 4-core Linux cloud machine
+(Release, Clang 23, FFTW, VST3, 12 December 2026) the 30 s filter's
+`setState` held the thread 126.5 ms, of which 63.0 ms were the gain figures,
+39.9 ms building the playback, 6.2 ms the checks and 17.4 ms decoding and
+logging, and it was heard in full 127.8 ms after the call began; the
+window's file, whose figures were already cached from that state (PERF-47),
+was prepared in 49.8 ms. On CI's macOS runner (VST3 run 49020963578 at
+`9df1c8e`, 12 December 2026) the 1 s filter's first load from a file held
+the thread 84.3 ms, of which preparing it took 2.9 ms: the cost of a
+process's first file load (PERF-69's retried cases) is in reading the file
+or logging, before and after `HostFilter::load()`, not in it.
 
 Each test also writes every run's records as JSON (PERF-13), as
 `FORMAT-load-timing.json` in its work folder (`vst3-load-timing/` and the
@@ -163,7 +191,8 @@ compiler, the FFT backend, the operating system and processor count, the
 time, the overall result and the count of entries by verdict, the audio
 thread's scheduling, the bare scheduler probe with every wake (PERF-69),
 and for each run its workload, limits, verdict and reasons, and for
-each phase its hold, a summary and every callback (due, wake, entry, return,
+each phase its hold, the plug-in's stages and their total (`stages`,
+`prepared`), the time until heard (`heard`), a summary and every callback (due, wake, entry, return,
 CPU time and success, in seconds). The Release jobs of the VST3 and Audio
 Unit workflows keep these files as a `load-timing-*` artifact, and a failed
 job keeps them with its test evidence.
@@ -191,7 +220,40 @@ first run, and the 128-frame window file's first run failed on one call of
 added, the same machine could qualify none of the four: every slow call was
 off the CPU, using at most 0.30 ms of it. Deadlines while a full-history
 30 s filter plays at these buffers need a machine that qualifies, and
-remain part of HOST-17.
+remain part of HOST-17: a VST3 workflow run started by hand with
+`small_blocks` (Actions, VST3 compatibility, Run workflow, or
+`gh workflow run vst3.yml --ref BRANCH -f small_blocks=true`) runs
+`--small-blocks --warm` on the macOS runner after its tests, as evidence
+rather than a gate (a failure leaves the job green), and keeps the records
+with the job's load-timing artifact. Its first run (run 49020963578 at
+`9df1c8e`, 12 December 2026) qualified and passed 9 of the 10 cases,
+the 128-frame window file on its second run. The 64-frame window file failed
+twice on its reset, where one callback took 2.03 ms and then 1.02 ms of a
+1.33 ms period, and its third run could not be qualified. Both calls
+were on the CPU: the report did not call them mostly off it. While the
+full-history 30 s filter played, 0 to 2 of each phase's 189 or 376
+callbacks were late, the worst by 0.70 ms at 64 frames and, once, 8.17 ms
+at 128 frames. Every one of those was the thread waking late (the `sched.`
+column), not Convolver's work. On the Linux cloud machine the engine's
+reset took 0.05 ms, and the reset callback and the eight after it at most
+0.12 ms, at full history, at 43 points in its largest block, staggered or
+not. So a slow call's reason now also names the longest call: its place in
+the phase, its time and its CPU time, and in which callback the reset ran
+(HOST-17). The second run (run 49026830709 at `cd108f5`) qualified and
+passed all 10 cases, three after a retry. Its slow calls were all on the
+CPU but in no fixed place. In the reset phase the reset ran in callback 1
+and the slow call was callback 164 (1.30 ms). At full history, calls took
+1.3 to 1.6 ms at 64 frames and 3.74 ms at 128. In the same job's
+ordinary timing, at 512 frames, a 30 s replacement's callback 28 of 33
+took 10.49 ms of a 10.67 ms period, and the retry passed. Convolver's own
+work does not explain these. The engine's costliest callback position,
+the least of three identical runs at each position (Release, FFTW, 30 s
+stereo, staggered), is 0.23 ms at 64 frames, 0.25 ms at 128 and 0.66 ms at
+512 on the Linux machine: 6 to 17% of the period, and the same on every
+run. A slow call that does not recur in the same place on a retry is the
+runner's: a virtual machine counts time its host takes the processor away
+as the thread's CPU time. Deadlines on real hardware still need a Mac
+that is not a virtual machine.
 
 ## The audio thread's scheduling
 

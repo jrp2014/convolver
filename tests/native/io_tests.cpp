@@ -1656,21 +1656,51 @@ void run(const fs::path& dir) {
     raw_encoding_tests(dir);
     dither_tests(dir);
     quantizer_tests(dir);
+    const auto closed_stream = [](auto operation) {
+        try {
+            operation();
+        } catch (const std::logic_error&) {
+            return;
+        }
+        throw std::runtime_error("expected a closed stream");
+    };
     const std::vector<float> samples{-1, 1, -.5f, .5f, 0, .125f, -.75f, .75f};
     for (auto format : {wav_float, wav_pcm8, wav_pcm16, wav_pcm24, wav_pcm32, raw_float}) {
         const auto p = dir / "roundtrip.audio";
         {
-            AudioWriter w(p, {48000, 2}, format);
-            w.write(samples);
+            AudioWriter opened(p, {48000, 2}, format);
+            opened.write(std::span<const float>(samples).first(2));
+            AudioWriter w(std::move(opened));
+            require(opened.clipped_samples().empty(), "moved writer has no clipping counts");
+            closed_stream([&] { opened.write(samples); });
+            opened.close();
+            opened = std::move(w);
+            require(w.clipped_samples().empty(), "writer after move assignment");
+            closed_stream([&] { w.write(samples); });
+            opened.write(std::span<const float>(samples).subspan(2));
+            w = std::move(opened);
             w.close();
             w.close();
             rejects([&] { w.write(samples); });
         }
-        AudioReader r(p, format == raw_float ? std::optional<RawSpec>({48000, 2}) : std::nullopt);
+        AudioReader opened(p,
+                           format == raw_float ? std::optional<RawSpec>({48000, 2}) : std::nullopt);
+        AudioReader r(std::move(opened));
+        const auto check_moved = [&](AudioReader& source) {
+            require(source.info().channels == 0 && source.info().sample_rate == 0 &&
+                        !source.declared_frames(),
+                    "moved reader has no metadata");
+            closed_stream([&] { source.read({}); });
+            source.close();
+        };
+        check_moved(opened);
         require(r.info().sample_rate == 48000 && r.info().channels == 2, "metadata roundtrip");
         std::vector<float> result(12, 99);
         require(r.read(std::span<float>(result).first(6)) == 3, "chunk read");
-        require(r.read(std::span<float>(result).subspan(6)) == 1, "short final read");
+        opened = std::move(r);
+        check_moved(r);
+        require(opened.read(std::span<float>(result).subspan(6)) == 1, "short final read");
+        r = std::move(opened);
         std::vector<float> eof_buffer(2);
         require(r.read(eof_buffer) == 0, "EOF");
         for (std::size_t i = 0; i < samples.size(); ++i)

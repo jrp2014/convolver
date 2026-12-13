@@ -244,6 +244,17 @@ int main() {
             read = presets::read_vst3_preset_file(
                 write("other.vstpreset", presets::vst3_preset(stereo, other)));
             require(read.filter_name.empty(), "preset file: another filter's name kept");
+            const auto header = std::span(foreign).first(48);
+            const auto wrong = write("foreign.vstpreset", header);
+            std::filesystem::resize_file(wrong, 8 * 1024 * 1024);
+            require(rejects([&] { presets::read_vst3_preset_file(wrong); }, "foreign file") ==
+                        rejects([&] { presets::read_vst3_preset(header); }, "foreign header"),
+                    "file and memory readers disagreed on the class");
+            const auto short_file = write("short.vstpreset", header.first(47));
+            require(
+                rejects([&] { presets::read_vst3_preset_file(short_file); }, "short file") ==
+                    rejects([&] { presets::read_vst3_preset(header.first(47)); }, "short header"),
+                "file and memory readers disagreed on a short header");
             const auto missing = rejects(
                 [&] { presets::read_vst3_preset_file(folder / "gone.vstpreset"); }, "no file");
             require(missing.find("cannot open") != std::string::npos &&
