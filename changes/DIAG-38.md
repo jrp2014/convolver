@@ -55,5 +55,5 @@
 
 - [x] **DIAG-38 — Plain, complete window messages for a new user.** An
   outside walkthrough of the plug-in window, checked against the code. 13
-  December 2026, PR #TBD
+  December 2026, PR #654
   ([Convolver's window](../docs/use/plugin-window.md#what-the-window-shows)).
