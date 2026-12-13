@@ -31,8 +31,14 @@ static_assert(static_cast<std::size_t>(HostStatus::mismatch) == host_status_name
 // Choose Filter button is the fix). PLUG-45: the window's own examples,
 // which play at once. PLUG-94: only a window whose menu lists them says it
 // (window_content()); the report, which cannot see the menu, does not.
+// DIAG-38: how to reach it. The window on Windows, the only one there, has a
+// split button whose main part opens the file dialog (choose_help()).
 inline constexpr const char* host_examples_hint =
-    "Try an Example in the Choose Filter menu has filters to try.";
+#ifdef _WIN32
+    "For filters to try, click the arrow on Choose Filter and choose Try an Example.";
+#else
+    "For filters to try, click Choose Filter and choose Try an Example.";
+#endif
 
 // What the adapter knows besides its HostFilter, under its control lock.
 // PLUG-46: a tail and the rate it counts at (0 for the host's), which the

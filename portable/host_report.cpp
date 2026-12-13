@@ -161,6 +161,15 @@ std::string first_remedy(const HostFailure& refusal, const std::optional<HostLay
                            : refusal.kind == HostFailureKind::channels) {
             if (host->inputs == 2 && host->outputs == 2)
                 return "Choose a mono, stereo or true-stereo filter for this stereo track.";
+            // DIAG-38: a mono track (GarageBand gives an effect one channel
+            // there) takes a mono filter; a stereo one plays on a stereo
+            // track, which GarageBand offers instead of routing settings.
+            if (host->inputs == 1 && host->outputs == 1)
+                return channels_known && detail::channels_fit(refusal.inputs, refusal.outputs,
+                                                              HostLayout{host->sample_rate, 2, 2})
+                           ? "Choose a mono filter for this mono track, or put Convolver on a "
+                             "stereo track."
+                           : "Choose a mono filter for this mono track.";
             return "Choose a filter for " + ports(host->inputs, host->outputs) + ".";
         }
         return "The host audio settings have changed. Try the filter again.";
@@ -325,7 +334,12 @@ Message message(const HostFilter& filter, const HostReportFacts& facts) {
         else if (!host)
             m.plays = "Waiting for audio settings from the host. The filter then plays if it fits "
                       "the host's sample rate and channels.";
-        if (host && !filter.notice().empty())
+        // DIAG-38: a Gain mode with no gain for the filter silences it,
+        // which matters more than a notice (the Gain row's note points here).
+        if (const auto silent = gain_silence(facts.settings, filter.gains());
+            host && filter.filter() && !silent.problem.empty())
+            take(silent);
+        else if (host && !filter.notice().empty())
             take(filter.notice());
     } else if (status == HostStatus::load_failed) {
         m.plays = host ? playing_words(filter, *host, facts.settings, facts.bypassed)

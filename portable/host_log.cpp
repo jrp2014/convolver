@@ -449,10 +449,12 @@ LatencyChange change_latency(HostFilter& filter, const HostLayout& host, std::si
 std::string gain_note(const HostSettings& s, const FilterGains& gains, bool has_filter) {
     if (s.gain_mode == GainMode::set)
         return {};
+    // DIAG-38: "gain", not "figure", which a listener does not know; why
+    // a filter has none is in the message (gain_silence()).
     if (!has_filter)
-        return "Each filter plays at its own figure.";
+        return "Each filter gets its own gain when it loads.";
     if (!applied_gain_db(s, gains))
-        return "Silence: this filter has no figure.";
+        return "Silent: this mode has no gain for this filter; the message above says why.";
     // DIAG-31: a long reverb in Clip-safe can be tens of decibels below
     // Estimated, which sounds like silence; the box shows only the figure.
     if (s.gain_mode == GainMode::no_clipping && gains.bound_far_above_music)
@@ -461,6 +463,22 @@ std::string gain_note(const HostSettings& s, const FilterGains& gains, bool has_
                          figure_text(*gains.estimate_db) + "."
                    : std::string("Plays far quieter than music needs: try Auto (Estimated).");
     return {};
+}
+
+detail::Advice gain_silence(const HostSettings& s, const FilterGains& gains) {
+    if (applied_gain_db(s, gains))
+        return {};
+    const std::string check = "check how the IR files were exported or scaled: values this "
+                              "large are almost always a mistake.";
+    return {std::string("Gain mode ") + gain_mode_label(s.gain_mode) +
+                " has no gain for this filter, so the filtered sound is silent",
+            "The filter's IR values add up beyond the largest number Convolver plays with "
+            "(about 3.4e38), so this mode cannot work out a gain for it.",
+            s.gain_mode == GainMode::no_clipping && gains.estimate_db
+                ? "Choose Gain mode " + std::string(gain_mode_label(GainMode::estimate)) +
+                      ", which plays " + figure_text(*gains.estimate_db) + ", or " + check
+                : "Check that the right IR files are named, and " + check,
+            {}};
 }
 
 std::string gain_played(const HostSettings& s, const FilterGains& gains, bool has_filter) {

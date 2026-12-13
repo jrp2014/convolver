@@ -213,6 +213,15 @@ void content_tests() {
         const auto c6 = window_content(&early, true, true);
         require(c6.tone == StatusTone::plain && c6.status_name == "Waiting for host",
                 "waiting for the host is plain");
+        // DIAG-38: Active with a problem of its own (a filter that plays as
+        // silence) is a warning, with the warning symbol, not green.
+        HostReport noticed;
+        noticed.status.status = HostStatus::active;
+        noticed.problem = "The filter plays as silence.";
+        const auto c7 = window_content(&noticed, true, true);
+        require(c7.tone == StatusTone::warning && c7.message_tone() == StatusTone::warning &&
+                    c7.symbol == StatusSymbol::fault && c7.status_name == "Active",
+                "Active with a problem is a warning");
     }
 
     // REL-32 (jrp's 0.23.0 smoke test, 6 December 2026): with no filter, a

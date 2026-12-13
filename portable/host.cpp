@@ -89,11 +89,15 @@ std::optional<Mismatch> mismatch(const Configuration& c, const HostLayout& host,
                  {}};
         // GarageBand runs effects with one channel on a mono track (jrp's
         // first GarageBand run, 25 October 2026). Only a stereo filter is
-        // fixed by a stereo track.
+        // fixed by a stereo track. DIAG-38: that fix first, since GarageBand
+        // has no routing settings to give the plug-in two channels.
         if (host.inputs == 1 && host.outputs == 1 && c.input_channels == 2 &&
-            c.output_channels == 2)
-            a.note = "Hosts run an effect with one channel on a mono track (GarageBand does): "
-                     "put Convolver on a stereo track instead.";
+            c.output_channels == 2) {
+            a.fix = "Put Convolver on a stereo track, or load a filter made for " + given + ".";
+            a.note = "Hosts run an effect with one channel on a mono track (GarageBand does). "
+                     "A host that can give the plug-in " +
+                     made + " in its track or routing settings plays the filter that way too.";
+        }
         // EDGE-3: a four-channel IR file is read as true stereo only for two
         // channels, so one chosen before the host gave the plug-in its
         // channels was read with four.
@@ -373,11 +377,14 @@ Advice speaker_notice(const Configuration& c, const HostLayout& host) {
 
 Advice filter_notice(const Configuration& c, const HostLayout& host, bool plays_silence) {
     if (plays_silence)
-        return Advice{"the filter plays as silence: every tap of its IRs is zero or below the "
-                      "smallest normal float (about 1.2e-38)",
-                      "Taps below that play as zero, so the filter's outputs are silent.",
+        // DIAG-38: in a listener's words: 1.2e-38 is the smallest normal
+        // float, below which processing reads a tap as zero.
+        return Advice{"the filter plays as silence: every value in its IR files is zero, or "
+                      "too small to play",
+                      "Convolver plays values below about 1.2e-38 as zero, so the filter's "
+                      "outputs are silent.",
                       "Check that the right IR files are named, and how they were exported or "
-                      "scaled.",
+                      "scaled: an empty recording, or an export scaled far too low, does this.",
                       {}};
     return speaker_notice(c, host);
 }

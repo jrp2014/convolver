@@ -499,15 +499,24 @@ Advice explain_one(const std::filesystem::path& filter, const SelectionCandidate
         };
         append(a.cause,
                "The host gives the plug-in " + counts(w.input_channels, w.output_channels) + ".");
-        append(a.fix, "Give the plug-in " + counts(c.input_channels, c.output_channels) +
-                          " in the host's track or routing settings, or load a configuration "
-                          "made for " +
-                          counts(w.input_channels, w.output_channels) +
-                          " (a configuration list can hold one for each layout).");
+        const auto other = " (a configuration list can hold one for each layout).";
+        // DIAG-38: on a mono track, the stereo track first, since GarageBand
+        // has no routing settings to give the plug-in two channels.
         if (w.input_channels == 1 && w.output_channels == 1 && c.input_channels == 2 &&
-            c.output_channels == 2)
+            c.output_channels == 2) {
+            append(a.fix, "Put Convolver on a stereo track, or load a configuration made for " +
+                              counts(w.input_channels, w.output_channels) + other);
             append(a.note, "Hosts run an effect with one channel on a mono track (GarageBand "
-                           "does): put Convolver on a stereo track instead.");
+                           "does). A host that can give the plug-in " +
+                               counts(c.input_channels, c.output_channels) +
+                               " in its track or routing settings plays the configuration that "
+                               "way too.");
+        } else {
+            append(a.fix, "Give the plug-in " + counts(c.input_channels, c.output_channels) +
+                              " in the host's track or routing settings, or load a configuration "
+                              "made for " +
+                              counts(w.input_channels, w.output_channels) + other);
+        }
     } else if (!laid && w.input_channels && w.input_channels != c.input_channels) {
         if (c.sound_file && c.ambisonic) {
             // EDGE-3: four channels on two, but marked as B-format.

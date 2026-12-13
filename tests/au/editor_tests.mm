@@ -258,8 +258,8 @@ void properties(const au_test::LogSince& log) {
                 r.status.text.rfind("Silent, waiting for 2 in, 2 out: the host has 1 in, 1 out.",
                                     0) == 0,
             "mono track: " + text(r.status_name) + ": " + text(r.status.text));
-    for (const char* part : {"plays silence", "Give the plug-in 2 inputs and 2 outputs",
-                             "put Convolver on a stereo track"})
+    for (const char* part : {"plays silence", "Put Convolver on a stereo track",
+                             "give the plug-in 2 inputs and 2 outputs"})
         require(contains(r.explanation, part), "mono track explanation lacks \"" +
                                                    std::string(part) +
                                                    "\": " + text(r.explanation));

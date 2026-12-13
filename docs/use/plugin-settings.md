@@ -53,8 +53,9 @@ defaults Convolver plays the filter as it is, with no added delay.
   than Auto (Estimated), and louder than 0 dB for a filter that can only
   make input quieter.
 
-Each filter plays at its own figure, so loading another filter changes the
-level to suit it, and Gain keeps its value for Manual. A filter that plays
+Each filter gets its own gain (its figure) when it loads, so loading
+another filter changes the level to suit it, and Gain keeps its value for
+Manual. A filter that plays
 as silence (every tap zero, or below the smallest normal float) has 0 dB
 for both figures. Neither mode is a limiter: input above full scale, such
 as floating-point audio another plug-in makes louder than 0 dBFS, can
