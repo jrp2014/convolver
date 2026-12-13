@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Guided smoke test of a signed release candidate on a Mac, about 50
+# Guided smoke test of a signed release candidate on a Mac, about 55
 # minutes: the host test a release needs (docs/develop/releasing.md#production-gates),
 # on the files each installer installed:
 #   VST3 and Audio Unit on Apple silicon (REAPER, GarageBand), and
@@ -34,8 +34,9 @@
 # (D) REAPER from one command, three times, the first under load
 # (ROBUST-16); (E) the old project reopened, and Auto
 # (Estimated); (F) a list that follows the host's format in REAPER: 48 and
-# 96 kHz, reopened without its files, the shipped formats.txt and a
-# six-channel track; (G) GarageBand; (H) the Intel installer and REAPER
+# 96 kHz, reopened without its files, the shipped formats.txt, a
+# six-channel track and the Reservoir example saved and reopened; (G)
+# GarageBand, with Reservoir saved and reopened; (H) the Intel installer and REAPER
 # under Rosetta; (I) corner cases: no entry for 44.1 kHz shows Mismatch, and
 # a file that does not fit is refused while the list plays; (J) your own
 # copies back and the session's Convolver log saved.
@@ -452,7 +453,7 @@ ask "E2. Did the Gain box show Estimated's figure at once, and the level on the 
 pause "Quit REAPER (don't save)."
 
 say ""
-say "== F. A list that follows the host's format, in REAPER (about 10 minutes)"
+say "== F. A list that follows the host's format, and Reservoir saved, in REAPER (about 13 minutes)"
 LIST_PROJECT="$WORK/list-follows-format.rpp"
 pause "Open REAPER and $(rate_steps 48000). New project; put $WORK/transients-48000-stereo.wav on a stereo track, insert Convolver (VST3), and in its window Choose Filter > Choose File... > $LIST. Play the first 7 s, and open Technical details in the window."
 ask "F1. Each click back 3 times, a falling staircase on the meter? Window: badge Active, Sample rate 48000 Hz, Channels 2 in -> 2 out? List entry names echo-48000-stereo?"
@@ -467,10 +468,18 @@ pause "Still at 48 kHz: in Convolver's window, Choose File... > $INSTALLED_FORMA
 ask "F4. At 48 kHz: List entry names stereo/filter.cfg, Sample rate 48000 Hz; at 96 kHz: stereo-96000.cfg and 96000 Hz? (This filter is a short room, so read the window rather than listen.)"
 pause "Now $(rate_steps 48000). Insert a NEW track, give it six channels (its Route button, then Track channels: 6), put $WORK/transients-48000-stereo.wav on it, insert Convolver (VST3) and Choose File... > $INSTALLED_FORMATS. Play 5 s and watch the track's meter."
 ask "F5. Window: badge Active, Channels 2 in -> 6 out? List entry names crossover/filter.cfg? Six meter bars moving, with bars 3 and 6 (the tweeters) clearly lower, about 19 dB?"
+# PLUG-45: the Reservoir example puts about 63 MiB of filter data in the
+# project for each instance, close to the 64 MiB limit; saving and reopening
+# it is checked once in a real host at each release.
+RESERVOIR_PROJECT="$WORK/reservoir.rpp"
+pause "Stop. On the FIRST track (the stereo one), in Convolver's window Choose Filter > Try an Example > Reservoir, and play the first 10 s. Then save the project as $RESERVOIR_PROJECT, note roughly how long saving took, and quit REAPER."
+run ls -l "$RESERVOIR_PROJECT"
+pause "Open REAPER, open $RESERVOIR_PROJECT, note roughly how long opening took, open Convolver's window on the first track and play the first 10 s."
+ask "F6. Reservoir (Try an Example): after each click a long, dark wash that keeps ringing, before and after reopening? Window after reopening: reservoir.txt, badge Active? Did saving and opening each take a few seconds at most (say how long)?"
 pause "Quit REAPER (don't save)."
 
 say ""
-say "== G. Audio Unit on Apple silicon: GarageBand (about 6 minutes)"
+say "== G. Audio Unit on Apple silicon: GarageBand (about 9 minutes)"
 pause "Open GarageBand; dismiss anything it or macOS asks first (microphone, audio device, What's New, sound library). New empty project (44.1 kHz), drag $WORK/transients-44100-stereo.wav onto an audio track, and add Convolver (Audio Units > Convolver) to that track."
 ask "G1. Does the window say $VERSION and No filter loaded?"
 # The installed copy, as the user guide says: in jrp's 1.2.7 run GarageBand
@@ -484,11 +493,17 @@ ask "G2. Window: badge Active, Sample rate 44100 Hz? Each click back 3 times, a 
 # that folder is removed.
 if DOWNLOADS_COPY=$(mktemp -d "$HOME/Downloads/convolver-g3.XXXXXX") && run cp -R "$WORK/echo-44100-stereo" "$DOWNLOADS_COPY/"; then
   pause "Turn the plug-in's bypass off. In the window, Choose File..., press Command-Shift-G and open $DOWNLOADS_COPY/echo-44100-stereo/filter.cfg. Then play the first 7 s again."
-  ask "G3. Did the window refuse it, the red box suggesting a copy in Music/Convolver? Badge still Active, and each click back 3 times on the meter? Open Technical details: does Failed load details say that macOS never lets read the Downloads folder? Type that sentence."
+  ask "G3. Did the window refuse it, the red box saying that macOS never lets read the Downloads folder and suggesting a copy in Music/Convolver? Badge still Active, and each click back 3 times on the meter? Open Technical details: does Failed load details give the same reason? Type the red box's first sentence."
   run rm -rf "$DOWNLOADS_COPY"
 else
   say "Could not copy the example into a new folder in $HOME/Downloads: G3 skipped."
 fi
+# PLUG-45: Reservoir's 63 MiB of saved state, through GarageBand's
+# out-of-process Audio Unit host.
+RESERVOIR_BAND="$WORK/reservoir.band"
+pause "Turn the plug-in's bypass off. In Convolver's window Choose Filter > Try an Example > Reservoir, and play the first 10 s. Then File > Save As..., save the project as $RESERVOIR_BAND (press Command-Shift-G for the folder), note roughly how long saving took, and quit GarageBand."
+pause "Open $RESERVOIR_BAND in GarageBand (File > Open...), open Convolver's window and play the first 10 s."
+ask "G4. Reservoir: after each click a long, dark wash that keeps ringing, before and after reopening? Window after reopening: reservoir.txt, badge Active? Did saving and opening each take a few seconds at most (say how long)?"
 pause "Quit GarageBand (don't save)."
 
 restore_arm() {

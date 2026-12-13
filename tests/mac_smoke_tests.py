@@ -44,6 +44,9 @@ PLUGIN_TEXTS = (
     'Auto (Estimated)',
     'never lets read the ',
     'Music/Convolver',
+    'Try an Example',
+    'Reservoir',
+    'reservoir.txt',
 )
 
 

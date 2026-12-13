@@ -30,42 +30,76 @@ pre-commit runs it whenever the file changes.
 
 ## Previous preview
 
-1.2.7
+1.2.19
 
 ## What changed
 
-- On Windows, a host that unloaded Convolver while an instance was still
-  open, after a filter change, could be ended as it did so. It no longer
-  is.
-- When two entries of a configuration list have files of the same name,
-  such as each folder's `filter.cfg`, the window's List entry and the
-  Convolver log name each with the folders that tell them apart, such as
-  `stereo/filter.cfg` and `crossover/filter.cfg`, also after a project is
-  reopened without the files ([configuration
-  lists]({docs}/plugin-filters.md#configuration-lists)).
-- GarageBand runs plug-ins in a sandbox that never lets them read the
-  Downloads or Desktop folder. A filter, sound file or preset refused there
-  now asks for a copy of the filter's folder in your Music folder, for
-  example `Music/Convolver`, and the window's Technical details give the
-  reason ([GarageBand]({docs}/plugin-hosts.md#garageband)).
-  A file the system will not let Convolver read now gives the system's own
-  reason, such as "Operation not permitted", and on macOS the window opens
-  a file chosen in its dialog or dropped on it through the file's security
-  scope, as a sandboxed host may require.
-- Clearer reports when something cannot be written or read: the tools tell
-  a destination they cannot write from a file that already exists, keep
-  the system's error when they remove an incomplete preset, and say when a
-  comparison cannot write its verdict. The plug-ins give more detail when
-  saving fails, Copy Diagnostics says when the copy failed and tells an
-  unreadable Convolver log from an empty one, and a recent-files list that
-  could not be read is no longer replaced by the next filter chosen.
-- The guides are split by task: the plug-in guide into loading a filter,
-  settings, status and the log, notes for particular hosts and the LV2
-  plug-in, and the command-line reference into rendering, output formats,
-  checking files and FFTW tuning ([how the plug-ins
-  behave]({docs}/plugins.md)).
-- The plug-ins' host layer and their windows' settings code were
-  simplified, with no change to the sound, saved projects or wording.
+- **Try an Example**: in the window of the Audio Unit and of the VST3
+  plug-in on macOS and Windows, **Choose Filter** > **Try an Example**
+  plays one of nine examples at once, at the host's rate and channels, with
+  nothing to find first: Echo, Ping-pong, Small room, Concert hall,
+  Cathedral, Reservoir (a 30-second wash, stereo only, which adds about
+  63 MiB to a saved project), Reverse swell, Telephone and Identity. The
+  same files are in the package's `examples/try/` ([try an
+  example]({docs}/first-sound-in-a-host.md#try-an-example)).
+- The window's new **Output** section shows what the outputs actually
+  played: the loudest peak since the filter changed or Reset Peaks was
+  pressed, how many samples went over full scale and what to do about it,
+  and each output's level now, so a crossover shows which outputs receive
+  audio. Copy Diagnostics lists every output's measurements, and the LV2
+  plug-in gains two meter ports, `output_peak` and `overs` ([what the
+  window shows]({docs}/plugin-window.md#what-the-window-shows), [LV2
+  ports]({docs}/plugin-lv2.md#lv2-ports)). The sound is unchanged.
+- A filter that plays nothing now says so. A new status, **Silent**,
+  replaces Active when every value in the filter's IR files is zero or too
+  small to play, or its Gain mode cannot work out a gain for it, and Mix
+  lets no dry signal through. A problem is never shown in green: an Active
+  filter with a message of its own shows an orange badge and box. A
+  refused file's red box gives the cause beside the quickest fix, such as
+  GarageBand's refusal to read the Downloads folder, and names both files
+  when the refused one and the one that keeps playing have the same name
+  ([status]({docs}/plugin-status.md)).
+- Auto-Reload While Window Is Open checks filter files in the background,
+  notices a file replaced by another of the same size and time, and keeps
+  following an edited `.cfg` whose old IR file has gone. On macOS, Recent
+  Filters moves out of the log folder into
+  `~/Library/Application Support/Convolver/`, so clearing old logs no
+  longer empties it, and entries that would read the same show the folders
+  that tell them apart ([the window]({docs}/plugin-window.md)).
+- A `.cfg` or configuration list reached through a symbolic link now finds
+  its relative file names beside the file the link leads to, as opening
+  that file would, in every plug-in and the command-line tool. Before, they
+  were looked for beside the link
+  ([paths]({docs}/configuration.md#paths-and-configuration-lists)).
+- **For scripts:** `convolver`, `convolver-preset` and
+  `convolver-equalizer-apo` exit with 0 on success, 1 when a file or filter
+  fails and 2 for a command-line mistake. Usage mistakes that exited with 1
+  now exit with 2 ([exit status]({docs}/command-line.md#exit-status)). A
+  render now refuses to write over any file a configuration list names,
+  not only the entry it plays ([output
+  safety]({docs}/command-line.md#output-safety)), and a `.cfg` with a
+  fractional sample rate gets its own message.
+- On Linux, `convolver --pipewire-config FILTER` prints the PipeWire
+  configuration for a sound device that plays through the LV2 plug-in with
+  that filter, checked against PipeWire's rate
+  ([PipeWire]({docs}/pipewire.md#add-the-room-correction-device)). After
+  refusing a filter file, the LV2 plug-in tells the host which file still
+  plays, so a host's file chooser goes back to it.
+- More robust plug-ins, from outside reviews: in VST3, the Audio Unit and
+  LV2, unusual host calls, damaged files and running out of memory are
+  refused or reported instead of misread or ending the host; saving refuses
+  a setting that could not be opened again; a filter refused while it is
+  prepared keeps its reason; and very large routings are summarised. On
+  Windows, long Technical details scroll, the file dialog filters by type,
+  tooltips stay longer and Tab works after a click beside the controls.
+- Loading is quicker for configuration lists and linked files, the
+  Convolver log says how long preparing each filter took, and Auto
+  (Estimated) keeps more precision for filters whose peak is close to their
+  maximum.
+- The guides gain a complete command-line and `.cfg` reference, an index,
+  how Convolver processes audio, configuration examples and a guide for
+  people who publish filters; statements a review found wrong are
+  corrected ([user guide]({docs}/README.md)).
 
 ## Known limitations
 
@@ -93,8 +127,11 @@ pre-commit runs it whenever the file changes.
   presets]({docs}/presets.md)), and set Gain, Mix and Latency with the
   host's own controls. Each channel layout is its own plug-in. It was
   checked automatically, with lilv, lv2lint, pluginval and headless Ardour 9
-  sessions, and from a source build in PipeWire 1.6.8 on virtual devices
-  (a test in a desktop host, when the release has one, is named above). In
+  sessions, and on a test machine with no sound card in Jalv 1.6.8 to
+  1.10.0, Carla 2.5.8 and PipeWire 1.6.11; nobody has used it on a Linux
+  desktop yet (a test in a desktop host, when the release has one, is
+  named above). In Jalv keep Latency at 0, as Jalv reports a plug-in's
+  latency to JACK on the wrong ports ([LV2]({docs}/plugin-lv2.md)). In
   hosts built on JUCE, pluginval among them, closing the plug-in waits up to
   100 ms for a queued Latency, Gain mode or fault report. Since 0.13.24 this
   mitigates a host crash rather than ruling it out: a file request the host
@@ -105,7 +142,7 @@ pre-commit runs it whenever the file changes.
   pass. Nobody has tried it in a Windows host or with a screen reader yet.
 - <!-- full releases --> Not verified on this release's files, and to follow
   it: an independent walkthrough of the guides by someone outside the
-  project; listening in any host; the loading-responsiveness qualification;
+  project; listening in any host;
   VoiceOver on macOS and a screen reader on Windows; Audacity; the stereo and crossover journeys in a host;
   and GarageBand's Latency changes and recent files ([checks
   left]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication)).
@@ -133,25 +170,30 @@ pre-commit runs it whenever the file changes.
 
 ## Checks and earlier versions
 
-- Checks of the changes since 1.2.7 include automated tests, on GitHub's
-  test machines for macOS, Windows and Linux: on Windows x64 and x86, a
-  host unloading the plug-in's library with an instance still open after a
-  filter change, which ended the host before the fix; list entries with
-  files of the same name labelled by their folders; failed writes and
-  reads named with the system's reason; and
-  the files kept from 1.2.7 and a REAPER project saved with 0.22.87,
-  restored and rendered as those versions did.
+- Checks of the changes since 1.2.19 include automated tests, on GitHub's
+  test machines for macOS, Windows and Linux: every Try an Example list at
+  each rate it covers, for one, two and six channels; the Output
+  section's peak, overs and per-output levels; the Silent status as Mix
+  and the Gain mode change, also when the host sets Mix before the
+  plug-in's halves pair; Auto-Reload after an edit, a same-size
+  replacement and a removed IR; linked configurations whose two folders
+  hold different IR files; each tool's exit statuses; the host calls
+  and damaged files that outside reviews found mishandled; and the files kept from 1.2.19 and a
+  REAPER project saved with 1.2.7, restored and rendered as those versions
+  did. The release's smoke test in REAPER and GarageBand saves and reopens
+  a project holding the Reservoir example.
 - <!-- full releases --> Opening a project in an earlier version: a project
   or preset that holds a configuration list of two or more entries, saved
   with this version, is refused by 1.0.0 and earlier as saved by a newer
   version; one holding a single filter opens there as before
   ([configuration lists]({docs}/plugin-filters.md#configuration-lists));
-  1.2.7 opens it too. A project saved in Estimated with 1.0.0 or earlier plays at the
+  1.2.7 and 1.2.19 open it too. A project saved in Estimated with 1.0.0 or earlier plays at the
   figure 1.2.7 introduced ([projects from earlier
   versions]({docs}/plugins.md#projects-from-earlier-versions)).
 - <!-- full releases --> Coming from an earlier version: what was checked
   on which version, and what changes for projects saved with earlier
-  versions, is in [1.2.7's notes]({base}/releases/tag/v1.2.7), [1.0.0's
+  versions, is in [1.2.19's notes]({base}/releases/tag/v1.2.19), [1.2.7's
+  notes]({base}/releases/tag/v1.2.7), [1.0.0's
   notes]({base}/releases/tag/v1.0.0), [0.23.2's
   notes]({base}/releases/tag/v0.23.2) and the
   [changelog]({base}/blob/{tag}/CHANGELOG.md).
