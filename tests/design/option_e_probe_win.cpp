@@ -887,6 +887,8 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
             Item change = p.button(L"Compare with… ▾");
             Probe::name(change.hwnd, L"Compare with: choose another filter to compare with the "
                                      L"one playing; does not play it");
+            // The menu's own width, measured against the 120 it has.
+            p.widths_.push_back({"Compare with… menu", change.w, px(120)});
             change.w = px(120);
             pair.push_back(change);
         }

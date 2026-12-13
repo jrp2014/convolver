@@ -807,6 +807,8 @@ NSView* comparison(Built& b, const e::Scenario& s, CGFloat wide) {
                       @"does not play it",
                       @[ @"A · Original", @"C · Quiet", @"D · Reference" ]);
         fixed_width(change, 120);
+        // The menu's own width, measured against the 120 it has.
+        width_matters(b, "Compare with… menu", change, 120);
         [sides addObject:change];
         slot = (wide - 8 - 8 - 120) / 2;
     }
