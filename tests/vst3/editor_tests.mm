@@ -175,7 +175,7 @@ void window() {
     require(handler.kinds(gain_mode_id) == "bpe" &&
                 p.settings().gain_mode == convolver::GainMode::no_clipping &&
                 [shown.settingValues[1].stringValue
-                    isEqualToString:@"Each filter plays at its own figure."] &&
+                    isEqualToString:@"Each filter gets its own gain when it loads."] &&
                 !shown.settingValues[1].hidden && !shown.settingSliders[0].enabled &&
                 !shown.settingValues[0].enabled && shown.settingValues[0].stringValue.length == 0,
             "Gain mode choice: " + handler.kinds(gain_mode_id) + ", " +

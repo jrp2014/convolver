@@ -191,12 +191,13 @@ void cases() {
              return host_report(f, facts(mono));
          },
          HostStatus::mismatch,
+         // DIAG-39: the stereo track first, as GarageBand has no routing
+         // settings; the other way to two channels in the note.
          {.problem = {"filter has 2 inputs and 2 outputs",
                       "host gives the plug-in 1 input and 1 output"},
           .plays = {"silence"},
-          .fix = {"Give the plug-in 2 inputs and 2 outputs",
-                  "filter made for 1 input and 1 output"},
-          .note = {"mono track", "stereo track"}},
+          .fix = {"Put Convolver on a stereo track", "filter made for 1 input and 1 output"},
+          .note = {"mono track", "track or routing settings"}},
          {"load a Convolver preset"}},
         // The independent review: a stereo track cannot fix a 6-channel filter.
         {"6-channel filter on a mono track",
@@ -925,7 +926,9 @@ void cases() {
     const auto window = view::window_content(&rr, true, true);
     require(rr.status.status == HostStatus::load_failed && window.status_name == "Active" &&
                 window.problem == rr.problem && !window.problem.empty() &&
-                window.fix == "Choose a filter made for 44100 Hz." && window.cause.empty() &&
+                window.fix == "Choose a filter made for 44100 Hz." &&
+                // DIAG-39: the cause too, beside the first remedy.
+                window.cause == rr.cause && contains(window.cause, "never resamples") &&
                 window.plays == rr.plays && window.filter_note == rr.filter_note &&
                 window.reference.front().second == rr.explanation &&
                 window.tone == view::StatusTone::positive &&
@@ -936,9 +939,50 @@ void cases() {
     require(view::window_content(&new_rate, true, true).fix.find("Try the filter again") !=
                 std::string::npos,
             "the refused rate now fits");
-    const auto new_buses = host_report(refused, facts(HostLayout{48000, 1, 1}));
-    require(view::window_content(&new_buses, true, true).fix == "Choose a filter for 1 in, 1 out.",
+    const auto new_buses = host_report(refused, facts(HostLayout{48000, 4, 4}));
+    require(view::window_content(&new_buses, true, true).fix == "Choose a filter for 4 in, 4 out.",
             new_buses.refusal_advice);
+    // DIAG-39: on a mono track, a mono filter, or a stereo track for a stereo
+    // one (GarageBand has no routing settings); with the cause.
+    const HostLayout mono_layout{48000, 1, 1};
+    HostFilter on_mono(8);
+    on_mono.load(HostState{filter(48000, 1)}, mono_layout, [](const HostPlayback&) {});
+    try {
+        on_mono.load(
+            HostState{filter(48000, 2)}, mono_layout, [](const HostPlayback&) {},
+            HostRequest{HostFilterSource::file, "/filters/stereo.cfg"});
+    } catch (const std::invalid_argument&) {
+    }
+    const auto mono_track = host_report(on_mono, facts(mono_layout));
+    const auto mono_window = view::window_content(&mono_track, true, true);
+    require(mono_window.fix ==
+                    "Choose a mono filter for this mono track, or put Convolver on a stereo "
+                    "track." &&
+                contains(mono_window.cause, "only with the outputs it was made for"),
+            "a stereo file on a mono track: " + mono_window.fix + " / " + mono_window.cause);
+    // A filter no stereo track takes either: a mono filter only.
+    HostFilter six_on_mono(8);
+    six_on_mono.load(HostState{filter(48000, 1)}, mono_layout, [](const HostPlayback&) {});
+    try {
+        six_on_mono.load(
+            HostState{filter(48000, 6)}, mono_layout, [](const HostPlayback&) {},
+            HostRequest{HostFilterSource::file, "/filters/six.cfg"});
+    } catch (const std::invalid_argument&) {
+    }
+    const auto six_report = host_report(six_on_mono, facts(mono_layout));
+    require(view::window_content(&six_report, true, true).fix ==
+                "Choose a mono filter for this mono track.",
+            "a six-channel file on a mono track: " + six_report.refusal_advice);
+    // Once the host's settings change, the remedy answers them, and the
+    // refusal's cause, which described the earlier ones, is left to the
+    // details (the independent review of DIAG-39).
+    for (const auto& now : {HostLayout{48000, 2, 2}, HostLayout{44100, 1, 1}}) {
+        const auto changed = host_report(on_mono, facts(now));
+        const auto cw = view::window_content(&changed, true, true);
+        require(cw.cause.empty() && !cw.fix.empty() &&
+                    contains(cw.reference.front().second, "Cause: "),
+                "a channel refusal after the host changed: " + cw.fix + " / " + cw.cause);
+    }
     HostRequest other_file{HostFilterSource::file, "/presets/Alternative.vstpreset"};
     other_file.preset = "Stereo echo";
     refused.reject(HostFailureKind::state_unreadable, {"Unreadable preset."}, other_file);
@@ -1389,10 +1433,10 @@ void log_agrees() {
     static_cast<void>(test::started(f, mono));
     const auto line = started_line(f, mono, 512, nullptr, false);
     require(
-        contains(line, "put Convolver on a stereo track") &&
-            contains(host_report(f, facts(mono)).explanation, "put Convolver on a stereo track"),
+        contains(line, "Put Convolver on a stereo track") &&
+            contains(host_report(f, facts(mono)).explanation, "Put Convolver on a stereo track"),
         "log line lacks the mono-track hint: " + line);
-    const auto hint = std::string("put Convolver on a stereo track");
+    const auto hint = std::string("Put Convolver on a stereo track");
     const auto& explained = host_report(f, facts(mono)).explanation;
     require(explained.find(hint) == explained.rfind(hint), "hint given twice: " + explained);
     // DIAG-12: with no filter, the window says what plays under its "No filter loaded"
@@ -2510,6 +2554,81 @@ void meters_words() {
                 !contains(busy, "has not started"),
             "meters not read:\n" + busy);
 }
+
+// DIAG-39 (an outside walkthrough of the window, 13 December 2026): a
+// problem while a filter plays is never boxed in green, and a Gain mode with
+// no gain for the filter says why it is silent and what to do.
+void window_warnings() {
+    const HostLayout stereo{48000, 2, 2}, mono{48000, 1, 1};
+    // An exported file of zeros: Active, in the warning colour and symbol.
+    Configuration zeros{48000, 2, 2, 0, {}, {}, {}};
+    for (std::size_t i = 0; i < 2; ++i)
+        zeros.paths.push_back({{0.f, 0.f}, {{i, 1}}, {{i, 1}}});
+    HostFilter silent(8);
+    silent.load(HostState{zeros}, stereo, [](const HostPlayback&) {});
+    const auto sr = host_report(silent, facts(stereo));
+    const auto sw = view::window_content(&sr, true, true);
+    require(sw.status_name == "Active" && sw.tone == view::StatusTone::warning &&
+                sw.message_tone() == view::StatusTone::warning &&
+                sw.symbol == view::StatusSymbol::fault && sw.boxed() &&
+                sw.problem.rfind("The filter plays as silence: every value in its IR files is "
+                                 "zero, or too small to play",
+                                 0) == 0 &&
+                contains(sw.fix, "exported or scaled"),
+            "a silent filter: " + sw.problem + " / tone " +
+                std::to_string(static_cast<int>(sw.tone)));
+    // A filter that plays: Active stays green, with no box.
+    HostFilter plays(8);
+    plays.load(HostState{filter(48000, 2)}, stereo, [](const HostPlayback&) {});
+    const auto pr = host_report(plays, facts(stereo));
+    const auto pw = view::window_content(&pr, true, true);
+    require(pw.tone == view::StatusTone::positive && pw.symbol == view::StatusSymbol::active &&
+                !pw.boxed(),
+            "a filter that plays stays positive");
+    // Taps whose sum is beyond the largest float: no gain in either mode,
+    // so the filtered sound is silent, said in the box as well as the Gain
+    // row's note; Manual has no such message.
+    Configuration huge{48000, 1, 1, 0, {}, {}, {}};
+    for (int i = 0; i < 2; ++i)
+        huge.paths.push_back({{3e38f}, {{0, 1}}, {{0, 1}}});
+    HostFilter loud(8);
+    loud.load(HostState{huge}, mono, [](const HostPlayback&) {});
+    for (const auto mode : {GainMode::no_clipping, GainMode::estimate}) {
+        const HostSettings s{0, 1, 0, mode};
+        const auto r = host_report(loud, facts(mono, s));
+        const auto w = view::window_content(&r, true, true);
+        require(w.status_name == "Active" && w.tone == view::StatusTone::warning &&
+                    w.problem == std::string("Gain mode ") + gain_mode_label(mode) +
+                                     " has no gain for this filter, so the filtered sound is "
+                                     "silent." &&
+                    contains(w.cause, "beyond the range of numbers") &&
+                    contains(w.fix, "exported or scaled") &&
+                    r.gain_note == "No filtered sound: this mode cannot work out a gain from "
+                                   "this filter's IR values.",
+                "no gain in " + std::string(gain_mode_label(mode)) + ": " + w.problem + " / " +
+                    w.fix + " / " + r.gain_note);
+    }
+    // Many taps whose sum is beyond the largest float but whose noise is
+    // not: Clip-safe has no gain, Estimated has one, which the fix names.
+    Configuration wide{48000, 1, 1, 0, {}, {}, {}};
+    wide.paths.push_back({std::vector<float>(100, 1e37f), {{0, 1}}, {{0, 1}}});
+    HostFilter some(8);
+    some.load(HostState{wide}, mono, [](const HostPlayback&) {});
+    const auto sg = some.gains();
+    if (!sg.no_clipping_db && sg.estimate_db) {
+        const HostSettings clip{0, 1, 0, GainMode::no_clipping};
+        const auto wr = host_report(some, facts(mono, clip));
+        require(wr.fix.rfind("Choose Gain mode Auto (Estimated), which plays ", 0) == 0 &&
+                    contains(wr.fix, "exported or scaled"),
+                "Clip-safe names Estimated: " + wr.fix);
+    } else {
+        throw std::runtime_error("the wide filter should have an estimate and no bound");
+    }
+    const auto manual = host_report(loud, facts(mono));
+    require(manual.problem.empty() && manual.gain_note.empty(),
+            "Manual has a gain: " + manual.problem);
+}
+
 int main() {
     if (convolver::test::run_cases({
             {"bypass_follows_status", bypass_follows_status},
@@ -2520,6 +2639,7 @@ int main() {
             {"cases", cases},
             {"cases_in_comma_locale", [] { convolver::test::in_comma_locale("report", cases); }},
             {"actions", actions},
+            {"window_warnings", window_warnings},
             {"manual_gain_advice", manual_gain_advice},
             {"log_agrees", log_agrees},
             {"diagnostics", diagnostics},

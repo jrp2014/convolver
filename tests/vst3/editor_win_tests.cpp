@@ -477,7 +477,8 @@ void window(const fs::path& picture) {
     tick(shown, win::refresh_timer);
     require(handler.kinds(gain_mode_id) == "bpe" &&
                 p.settings().gain_mode == convolver::GainMode::no_clipping &&
-                text(setting(shown, 1, win::value)) == L"Each filter plays at its own figure." &&
+                text(setting(shown, 1, win::value)) ==
+                    L"Each filter gets its own gain when it loads." &&
                 IsWindowVisible(setting(shown, 1, win::value)) && !IsWindowEnabled(gain) &&
                 !IsWindowEnabled(gain_box) && text(gain_box).empty(),
             "Gain mode choice: " + handler.kinds(gain_mode_id) + ", " +
@@ -488,7 +489,7 @@ void window(const fs::path& picture) {
     require(font_of(setting(shown, 1, win::value)) == font_of(item(shown, win::mix_note)) &&
                 fits(setting(shown, 1, win::value)),
             "the note under the Gain row is not in the notes' small type, or is cut off");
-    reads(gain, L"Each filter plays at its own figure.", "Gain in No clipping");
+    reads(gain, L"Each filter gets its own gain when it loads.", "Gain in No clipping");
     SendMessageW(mode, CB_SETCURSEL, 0, 0);
     SendMessageW(shown, WM_COMMAND,
                  MAKEWPARAM(win::settings + win::setting_stride + win::control, CBN_SELCHANGE),

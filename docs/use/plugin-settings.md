@@ -53,8 +53,9 @@ defaults Convolver plays the filter as it is, with no added delay.
   than Auto (Estimated), and louder than 0 dB for a filter that can only
   make input quieter.
 
-Each filter plays at its own figure, so loading another filter changes the
-level to suit it, and Gain keeps its value for Manual. A filter that plays
+Each filter gets its own gain (its figure) when it loads, so loading
+another filter changes the level to suit it, and Gain keeps its value for
+Manual. A filter that plays
 as silence (every tap zero, or below the smallest normal float) has 0 dB
 for both figures. Neither mode is a limiter: input above full scale, such
 as floating-point audio another plug-in makes louder than 0 dBFS, can
@@ -142,8 +143,10 @@ block boundaries:
   filter, in under a second even for a two-minute true-stereo one,
   so an export plays the chosen figure from its first sample, and the log
   names it. A filter whose taps add up to more than a floating-point
-  number can hold has neither figure: it plays silence in Auto (Estimated)
-  and Clip-safe (Static), and the window and log say why. An LV2 preset
+  number can hold has no Clip-safe (Static) figure, and often no Auto
+  (Estimated) one either: it plays no filtered sound in a mode without
+  one, and the window and log say why (the window names Auto (Estimated)
+  and its gain when only Clip-safe has none). An LV2 preset
   saved before Gain mode existed has none, so loading it leaves the mode
   as it is.
 - The host saves the settings in the project and in presets it saves itself.

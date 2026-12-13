@@ -143,26 +143,44 @@ SameNames same_names(const HostRequest& refused, const HostRequest& kept) {
     return {told(refused.path), told(kept.path)};
 }
 // Show the shortest way to a working choice at the host's current settings.
-std::string first_remedy(const HostFailure& refusal, const std::optional<HostLayout>& host,
-                         const std::string& original_fix) {
-    if (host && (refusal.kind == HostFailureKind::sample_rate ||
-                 refusal.kind == HostFailureKind::channels)) {
+// DIAG-39: and whether it answers the refusal as it was explained: not when
+// the host's settings have changed since, so that another problem (or none)
+// is answered, as the refusal's cause then describes settings gone.
+struct Remedy {
+    std::string fix;
+    bool answers_refusal = true;
+};
+Remedy first_remedy(const HostFailure& refusal, const std::optional<HostLayout>& host,
+                    const std::string& original_fix) {
+    const bool rate = refusal.kind == HostFailureKind::sample_rate;
+    if (host && (rate || refusal.kind == HostFailureKind::channels)) {
         if (host->fractional_rate != 0)
-            return "Set the project or audio device to a whole-number sample rate.";
+            return {"Set the project or audio device to a whole-number sample rate.", rate};
         const bool rate_known = refusal.sample_rate > 0;
-        if (rate_known ? refusal.sample_rate != host->sample_rate
-                       : refusal.kind == HostFailureKind::sample_rate)
-            return "Choose a filter made for " + host_rate_text(*host) + ".";
+        if (rate_known ? refusal.sample_rate != host->sample_rate : rate)
+            return {"Choose a filter made for " + host_rate_text(*host) + ".", rate};
         const bool channels_known = refusal.inputs > 0 && refusal.outputs > 0;
         if (channels_known ? !detail::channels_fit(refusal.inputs, refusal.outputs, *host)
-                           : refusal.kind == HostFailureKind::channels) {
+                           : !rate) {
             if (host->inputs == 2 && host->outputs == 2)
-                return "Choose a mono, stereo or true-stereo filter for this stereo track.";
-            return "Choose a filter for " + ports(host->inputs, host->outputs) + ".";
+                return {"Choose a mono, stereo or true-stereo filter for this stereo track.",
+                        !rate};
+            // DIAG-39: a mono track (GarageBand gives an effect one channel
+            // there) takes a mono filter; a stereo one plays on a stereo
+            // track, which GarageBand offers instead of routing settings.
+            if (host->inputs == 1 && host->outputs == 1)
+                return {channels_known && detail::channels_fit(refusal.inputs, refusal.outputs,
+                                                               HostLayout{host->sample_rate, 2, 2})
+                            ? "Choose a mono filter for this mono track, or put Convolver on a "
+                              "stereo track."
+                            : "Choose a mono filter for this mono track.",
+                        !rate};
+            return {"Choose a filter for " + ports(host->inputs, host->outputs) + ".", !rate};
         }
-        return "The host audio settings have changed. Try the filter again.";
+        return {"The host audio settings have changed. Try the filter again.", false};
     }
-    return original_fix.empty() ? "Technical details, below, give the whole reason." : original_fix;
+    return {original_fix.empty() ? "Technical details, below, give the whole reason."
+                                 : original_fix};
 }
 // The retained filter has its own sentence after the refusal. Keep its name
 // verbatim, including the capitalization chosen by the user.
@@ -321,7 +339,13 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
         else if (!host)
             m.plays = "Waiting for audio settings from the host. The filter then plays if it fits "
                       "the host's sample rate and channels.";
-        if (host && !filter.notice().empty())
+        // DIAG-39: a Gain mode with no gain for the filter silences it,
+        // which matters more than a notice; not for a list's provisional
+        // entry, which the Gain row does not judge either (`unchosen`).
+        if (const auto silent = gain_silence(facts.settings, filter.gains());
+            filter.filter() && (host || !filter.list()) && !silent.problem.empty())
+            take(silent);
+        else if (host && !filter.notice().empty())
             take(filter.notice());
     } else if (status == HostStatus::load_failed) {
         m.plays = host ? playing_words(filter, *host, facts.settings, facts.bypassed)
@@ -893,7 +917,13 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
                                           : "Could not load “" + attempted + "”" +
                                                 same_names(request, accepted).refused + ".";
         r.playback_status = detail::playback_status(filter, facts.host.has_value(), facts.bypassed);
-        r.refusal_advice = first_remedy(*refusal, facts.host, r.fix);
+        auto remedy = first_remedy(*refusal, facts.host, r.fix);
+        r.refusal_advice = std::move(remedy.fix);
+        // DIAG-39: the window shows the refusal's cause beside that remedy
+        // only while it still describes the host; the explanation (Failed
+        // load details) keeps it whole.
+        if (!remedy.answers_refusal)
+            r.cause.clear();
     }
 
     r.audio = audio_facts(filter, facts);

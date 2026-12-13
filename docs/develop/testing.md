@@ -567,7 +567,9 @@ cases.
   first load at Mix 50%; a refused replacement; playing; not checked yet; a
   fault; a fault and a refused replacement with bypass on, PLUG-39 step 4,
   for equal and unequal channel counts and before the host starts; a fault
-  once the host has stopped, with bypass off),
+  once the host has stopped, with bypass off), and DIAG-39's
+  `window_warnings` (a silent filter in the warning colour, a filter that
+  plays still green, and a Gain mode with no gain explained in the box),
   checking the status, the facts in each message field, their order in the
   explanation, misleading advice that must stay out, the plain text, and
   that each case's report reads back equal
@@ -643,7 +645,7 @@ cases.
   for a deleted file. PLUG-52: the Gain slider's taper (its points, both
   ways, the ends and NaN), the collapsible message height (`message_height()`,
   PLUG-76), the reload note (`watch_note()`), each status word's help, the
-  sliders' help, the warning tone for Mismatch and for Waiting for host with a problem and "No added delay"
+  sliders' help, the warning tone for Mismatch and for Waiting for host or Active with a problem (Active then with the warning symbol, DIAG-39) and "No added delay"
   at 0 frames. PLUG-73: Choose Filter's and Show Log's tooltips for each
   system, Reload's title, the Gain mode rule and a file check that reloads only
   while the report, read again, still names the file. PLUG-51: a crossover's report gives the window a line for every

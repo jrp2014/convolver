@@ -152,19 +152,26 @@ WindowContent window_content(const HostReport* report, bool can_load, bool examp
         c.problem = r.problem;
         // PLUG-52: a kept filter that does not suit the host is Mismatch
         // (DIAG-28), drawn in the warning colour by tone_of(); Waiting for
-        // host is too when its message reports a problem of its own (a
-        // notice), but not for a refusal, which has its own red box.
-        if (!refused && c.status == status_number(HostStatus::unchecked) && !c.problem.empty())
-            c.tone = StatusTone::warning;
+        // host and Active are too when their message reports a problem of
+        // its own (a filter that plays as silence, speaker labels, a Gain
+        // mode with no gain for the filter), but not for a refusal, which
+        // has its own red box. DIAG-39: so a problem is never boxed in
+        // green, and Active then shows the warning symbol.
+        if (!refused && !c.problem.empty()) {
+            if (c.status == status_number(HostStatus::active))
+                c.symbol = StatusSymbol::fault;
+            if (c.status == status_number(HostStatus::active) ||
+                c.status == status_number(HostStatus::unchecked))
+                c.tone = StatusTone::warning;
+        }
         c.plays = r.plays;
         if (refused) {
             // DIAG-28: why the file was refused and the quickest fix, in the
-            // box; the whole explanation stays under the details. DIAG-33:
-            // with the failure's own fix, its cause too, which that fix
-            // answers (a folder the host never lets Convolver read); a fix
-            // for the host's rate or channels answers the problem itself.
-            if (r.refusal_advice == r.fix)
-                c.cause = r.cause;
+            // box; the whole explanation stays under the details. DIAG-33,
+            // DIAG-39: its cause too, also beside a fix for the host's rate
+            // or channels, which says what to choose but not why; the report
+            // leaves it out once the host's settings have changed since.
+            c.cause = r.cause;
             c.fix = r.refusal_advice;
             c.reference.insert(c.reference.begin(), {"Failed load details", r.explanation});
         } else {
@@ -272,12 +279,14 @@ std::string choice_help(std::string_view name) {
         // named in a plug-in.
         // DIAG-34: since PLUG-87 worked out from the filter's taps, not by
         // playing noise through it.
+        // DIAG-39: what each mode is for, in the words a listener uses.
         return "Which gain plays. Manual: the Gain setting. Auto (Estimated): a gain "
-               "Convolver works out from how loud noise would come out of the filter. "
-               "Clip-safe (Static): "
-               "the gain at which no input within full scale can clip; it is not a limiter, so "
-               "input above full scale still can. Each filter plays at its own figure; the Gain "
-               "setting is kept for Manual.";
+               "Convolver works out for each filter so that music rarely clips, though a loud "
+               "transient can; suits reverbs. Clip-safe (Static): the gain at which no input "
+               "within full scale can clip; suits room correction and crossovers, but plays a "
+               "long reverb far quieter than music needs. Neither is a limiter: input above "
+               "full scale can still clip. Each filter gets its own gain when it loads; the "
+               "Gain setting is kept for Manual.";
     if (name == "Latency")
         return "The delay Convolver adds, in frames. Smaller is less delay and more processor "
                "load. A new choice plays at once, after a gap in the sound; if it cannot be "
@@ -289,8 +298,8 @@ std::string choice_help(std::string_view name) {
 
 const char* const value_box_help = "Type a value and press Return to set it exactly; a value "
                                    "beyond the range stops at its end.";
-const char* const facts_help = "The filter's own sample rate, channels and length. The Audio "
-                               "section gives the host's, which need not be the same.";
+const char* const facts_help = "The filter's own sample rate, channels and length. Host and "
+                               "signal gives the host's, which need not be the same.";
 
 double message_height(double text, double most) {
     return std::min(std::max(text, 0.0), most);

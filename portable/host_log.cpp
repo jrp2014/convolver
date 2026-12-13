@@ -449,10 +449,13 @@ LatencyChange change_latency(HostFilter& filter, const HostLayout& host, std::si
 std::string gain_note(const HostSettings& s, const FilterGains& gains, bool has_filter) {
     if (s.gain_mode == GainMode::set)
         return {};
+    // DIAG-39: "gain", not "figure", which a listener does not know; whole
+    // in itself, as the message (gain_silence()) is not shown in every state.
     if (!has_filter)
-        return "Each filter plays at its own figure.";
+        return "Each filter gets its own gain when it loads.";
     if (!applied_gain_db(s, gains))
-        return "Silence: this filter has no figure.";
+        return "No filtered sound: this mode cannot work out a gain from this filter's IR "
+               "values.";
     // DIAG-31: a long reverb in Clip-safe can be tens of decibels below
     // Estimated, which sounds like silence; the box shows only the figure.
     if (s.gain_mode == GainMode::no_clipping && gains.bound_far_above_music)
@@ -461,6 +464,26 @@ std::string gain_note(const HostSettings& s, const FilterGains& gains, bool has_
                          figure_text(*gains.estimate_db) + "."
                    : std::string("Plays far quieter than music needs: try Auto (Estimated).");
     return {};
+}
+
+detail::Advice gain_silence(const HostSettings& s, const FilterGains& gains) {
+    if (applied_gain_db(s, gains))
+        return {};
+    const std::string check = "how the IR files were exported or scaled: values like these "
+                              "are almost always a mistake.";
+    // figure_db(): absent when the gain is not a finite float, as for a
+    // filter whose taps add up beyond the largest float or, rarely, to so
+    // little that the gain to match would be beyond it.
+    return {std::string("Gain mode ") + gain_mode_label(s.gain_mode) +
+                " has no gain for this filter, so the filtered sound is silent",
+            "This mode works out a gain from the filter's IR values, and for these it is "
+            "beyond the range of numbers Convolver plays with: the values add up to more than "
+            "about 3.4e38 or, rarely, to so little that the gain would be that large.",
+            s.gain_mode == GainMode::no_clipping && gains.estimate_db
+                ? "Choose Gain mode " + std::string(gain_mode_label(GainMode::estimate)) +
+                      ", which plays " + figure_text(*gains.estimate_db) + ", or check " + check
+                : "Check that the right IR files are named, and " + check,
+            {}};
 }
 
 std::string gain_played(const HostSettings& s, const FilterGains& gains, bool has_filter) {

@@ -50,10 +50,11 @@ inline constexpr int copied_ms = 2000;
 // the colour and symbol are never the only signal.
 enum class StatusTone {
     plain,    // No filter, Waiting for host, Bypassed, or no report.
-    positive, // Active.
+    positive, // Active with no problem of its own.
     failure,  // Load failed.
     warning,  // Audio fault, Mismatch (PLUG-52: it plays silence), or Waiting for
-              // host with a problem of its own.
+              // host or Active with a problem of its own (DIAG-39; Active
+              // then shows StatusSymbol::fault).
 };
 enum class StatusSymbol { none, active, failed, waiting, fault, bypassed, empty };
 

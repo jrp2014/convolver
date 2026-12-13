@@ -85,9 +85,12 @@ From the top, the window has:
   nothing left to play shows **Load failed**, as the Status parameter does.
   The symbol is coloured for Active (green), Load failed (red), and Audio
   fault and Mismatch (orange); the word is in the ordinary text colour, so it
-  reads at any tone. Waiting for host is plain; it turns orange only when
-  its own message reports a problem, never for a refused file, which has
-  its red box. Hold the pointer over the
+  reads at any tone. Waiting for host is plain. Active and Waiting for host
+  turn orange when their own message reports a problem (a filter that plays
+  as silence, a Gain mode with no gain for the filter, speaker labels that
+  differ), and Active then shows the warning symbol (a triangle on macOS,
+  a filled dot on Windows), so a problem is never shown in green; a refused file does not change them, as it has its red
+  box. Hold the pointer over the
   word for what it means and when it clears.
 - **Choose Filter**, directly under the filter facts and aligned with the
   filter's name: one menu with every file action,
@@ -238,11 +241,14 @@ From the top, the window has:
   After a refused choice, the note names the attempted file or preset when
   known. The box gives the reason in bold (`filter.cfg cannot be used with
   this host: its sample rate is 44100 Hz, not 48000 Hz.`), then what plays now (the previous filter,
-  or silence), then the quickest fix: on a stereo track, for example,
-  “Choose a mono, stereo or true-stereo filter for this stereo track.” When
-  the fix is the file's own, such as copying it out of Downloads in
-  GarageBand, the box also gives the cause it answers (“…which macOS never
-  lets read the Downloads folder…”). When the refused file and the filter
+  or silence), its cause, then the quickest fix: on a stereo track, for example,
+  “Choose a mono, stereo or true-stereo filter for this stereo track.”, and
+  on a mono track “Choose a mono filter for this mono track, or put
+  Convolver on a stereo track.” The cause says why, such as a folder that
+  macOS never lets GarageBand read. When the host's settings have changed
+  so that the fix answers a different problem (the settings now fit, or a
+  channel refusal now meets another rate), the box leaves the cause out,
+  and Technical details keep it. When the refused file and the filter
   that keeps playing have the same name, each is named with its folder
   (`Could not load “filter.cfg” from Downloads.`, `The filter “filter.cfg”
   from Convolver keeps playing.`), or, for the same file, the one that plays
@@ -259,16 +265,19 @@ From the top, the window has:
   For example, a stereo preset on a GarageBand mono track reads "**The saved
   filter has 2 inputs and 2 outputs, and the host gives the plug-in 1 input
   and 1 output.** Convolver plays silence.", then Cause: "A filter plays only with
-  the channel counts it was made for.", **Fix**: "Give the plug-in 2 inputs
-  and 2 outputs in the host's track or routing settings, or load a filter
-  made for 1 input and 1 output." (with Choose Filter highlighted), and Note:
-  "Hosts run an effect with one channel on a mono track (GarageBand does):
-  put Convolver on a stereo track instead." While a filter simply plays,
+  the outputs it was made for, and with at least its inputs…", **Fix**: "Put
+  Convolver on a stereo track, or load a filter made for 1 input and 1
+  output." (with Choose Filter highlighted), and Note: "Hosts run an effect
+  with one channel on a mono track (GarageBand does). A host that can give
+  the plug-in 2 inputs and 2 outputs in its track or routing settings plays
+  the filter that way too." While a filter simply plays,
   there is no message: the heading and the Host and signal section say what plays.
   With no filter loaded, Choose Filter is highlighted and the message says
-  what plays at the current settings, and that **Try an Example** in the
-  Choose Filter menu has filters to try (when the menu has it: a build
-  without the examples leaves out both).
+  what plays at the current settings, and where the filters to try are:
+  “For filters to try, click Choose Filter and choose Try an Example.” (on
+  Windows, “click the arrow on Choose Filter”, since the button itself opens
+  the file dialog). A build without the examples leaves out both the
+  submenu and the sentence.
 - **Gain** and **Mix**: a slider, the value in a box beside it and its unit.
   Most of the Gain slider's travel is between −30 and +12 dB, where gains
   are set, with the rest of its range (down to −100 dB and up to +24 dB)
@@ -283,8 +292,10 @@ From the top, the window has:
   With Estimated or Clip-safe, the slider and box are dimmed and show the
   gain that mode plays for the filter; Gain keeps its value and plays again
   when you choose Manual. A note under the row says what the box cannot: that
-  each filter plays at its own figure while none is loaded, that the filter has no
-  figure (silence), or, in Clip-safe for a filter such as a long reverb
+  each filter gets its own gain when it loads, while none is loaded; that the
+  mode cannot work out a gain from the filter's IR values, so there is no
+  filtered sound (the message box says why and what to do while the filter
+  plays); or, in Clip-safe for a filter such as a long reverb
   whose worst case is far above what music makes through it, that it plays
   far quieter than music needs, naming Auto (Estimated) and its gain.
   Moving or resetting a slider drops a value you had not finished typing
@@ -444,8 +455,8 @@ as the VST3 window above, except:
   arrow opens the menu. The file dialog is Windows' own, and the host's
   window waits while it is open.
 - The status is a dot and a word. The dot is filled where macOS draws a
-  filled symbol (Active in green, Load failed in red, Audio fault in orange)
-  and a ring otherwise: orange for Mismatch, a kept filter that does not suit
+  filled symbol (Active in green, Load failed in red, Audio fault and Active
+  with a problem of its own in orange) and a ring otherwise: orange for Mismatch, a kept filter that does not suit
   the host, and grey for the other statuses. The
   green, red and orange are dark shades, each above 4.5:1 against the
   window. The word is in

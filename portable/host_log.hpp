@@ -210,6 +210,10 @@ LatencyChange change_latency(HostFilter& filter, const HostLayout& host, std::si
 // figure while none is loaded, or that this one has no figure (silence).
 // Empty otherwise.
 std::string gain_note(const HostSettings&, const FilterGains&, bool has_filter);
+// DIAG-39: the window's message for a Gain mode with no gain for the
+// filter (applied_gain_db() absent), which plays the filtered sound as
+// silence: why, and what to do. Empty when the mode has a gain.
+detail::Advice gain_silence(const HostSettings&, const FilterGains&);
 // PLUG-50: the gain Estimated or Clip-safe plays for the filter, as the
 // Gain row's box writes it ("-12.3"); empty in Manual mode, without a filter,
 // or when the filter has no figure.
