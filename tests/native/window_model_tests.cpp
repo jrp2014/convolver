@@ -579,6 +579,36 @@ void watch_tests(const fs::path& dir) {
     fs::remove(wav);
     require(!check_now() && !check_now() && !check_now(), "a deleted file");
 
+    // ROBUST-22 (outside review, 13 December 2026): a changed .cfg may name
+    // other files, so it reloads even when a file the old one named has
+    // gone; the loader then reads what the new one names (a failed load
+    // keeps the filter that plays). Here the .cfg is edited to name
+    // replacement.wav and previous.wav is removed between two checks.
+    const auto previous = dir / "previous.wav", replacement = dir / "replacement.wav";
+    touch(cfg, "a", start);
+    touch(previous, "p", start);
+    watch.follow(cfg.string(), {cfg.string(), previous.string()});
+    require(!check_now() && !check_now(), "a .cfg and its IR, unchanged");
+    touch(replacement, "r", start + std::chrono::minutes(5));
+    touch(cfg, "names replacement.wav", start + std::chrono::minutes(5));
+    require(!check_now(), "the edited .cfg waits one check");
+    fs::remove(previous);
+    require(!check_now(), "the removal waits one check too");
+    require(check_now(), "an edited .cfg whose old IR has gone is due");
+    require(!check_now(), "then taken as what plays");
+    // A file that has gone, alone, is still not reloaded, and a later edit
+    // of the .cfg is not blocked by it.
+    touch(previous, "p", start);
+    watch.settle();
+    wait_for_baseline();
+    require(!check_now() && !check_now(), "the old IR is back and watched");
+    fs::remove(previous);
+    require(!check_now() && !check_now() && !check_now(), "a removed IR alone");
+    touch(cfg, "names replacement.wav again", start + std::chrono::minutes(6));
+    require(!check_now() && check_now() && !check_now(),
+            "an edit of the .cfg after its old IR had gone was never reloaded");
+    fs::remove(replacement);
+
     // No filter: nothing is due.
     watch.follow("", {});
     require(!check_now(), "no filter");

@@ -687,19 +687,16 @@ bool FileWatch::stable(Stamps now) {
         changed_ = std::move(now); // Changed: due once it has stayed so for one check.
         return false;
     }
-    // The previous list of files can include a link's old destination.
-    // Let the loader resolve the new dependencies even if the old file
-    // has gone. A missing file alone still leaves the filter playing.
-    bool complete = true;
-    for (std::size_t i = 0; i < now.size(); ++i) {
-        const auto& stamp = now[i];
-        if (stamp.available && !stamp.target.empty() && stamp.target != loaded_[i].target)
+    // ROBUST-22: due when a file that is there changed. The files watched
+    // are those the loaded filter named, so a changed .cfg or list, or a
+    // link pointed elsewhere (CFG-5), may no longer need one that has gone:
+    // the loader resolves the new dependencies, and a failed load keeps
+    // the filter that plays. A change that only removed files is taken as
+    // seen, and the loaded filter keeps playing.
+    for (std::size_t i = 0; i < now.size(); ++i)
+        if (now[i].available && (i >= loaded_.size() || now[i] != loaded_[i]))
             return true;
-        complete = complete && stamp.available;
-    }
-    if (complete)
-        return true;
-    acknowledge(); // Keep playing the loaded filter while a file is missing.
+    acknowledge();
     return false;
 }
 

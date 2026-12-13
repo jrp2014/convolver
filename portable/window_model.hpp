@@ -389,9 +389,10 @@ class FileWatch {
     // Whether a baseline is available from the loader or the worker.
     bool settled() noexcept;
     // One check: whether the filter's files changed since it was loaded and
-    // the change has stayed the same since the last check, with every file
-    // still there. A moved or deleted file is not reloaded (the filter that
-    // plays stays), and its change is then taken as seen.
+    // the change has stayed the same since the last check, with at least one
+    // changed file still there (ROBUST-22: an edited .cfg may no longer name
+    // a file that has gone). A change that only moved or deleted files is
+    // not reloaded (the filter that plays stays), and is then taken as seen.
     // No value while the worker is still checking. A completed check
     // starts the next scan only when the next check is requested.
     std::optional<bool> due() noexcept;
