@@ -3793,8 +3793,9 @@ void meters_reset_by_load() {
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <dbghelp.h>
 #include <windows.h>
+// Requires Windows types above.
+#include <dbghelp.h>
 #pragma comment(lib, "dbghelp.lib")
 static LONG WINAPI explain_crash(EXCEPTION_POINTERS* fault) {
     allocations_left = -1;
