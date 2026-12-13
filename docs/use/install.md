@@ -44,7 +44,7 @@ computer; the [status page](../project/status.md) says what has.
    installer opens lists the versions in both places and gives the rule
    each choice follows (see [older copies](#older-copies-on-macos)).
 
-   <img src="images/mac-installer-destination.jpg" alt="The Convolver 0.22.87 installer on macOS at Destination Select, asking How do you want to install this software? with Install for all users of this computer selected and Install for me only below it" width="500">
+   <img src="images/mac-installer-destination.jpg" alt="The Convolver 1.3.22 installer on macOS at Destination Select, asking How do you want to install this software? with Install for me only selected under Install for all users of this computer, and the note You have chosen to install this software in your home folder. Only the current user will be able to use this software." width="500">
 
 4. Keep the selected items: both plug-ins, the tools, and **Move older
    copies in your account to the Trash**. **Customize** shows the version
@@ -277,7 +277,8 @@ name of a 32-bit program.
 `VST3/Convolver.vst3`, on macOS the Audio Unit `Components/Convolver.component`,
 on Linux the LV2 bundle `LV2/convolver.lv2`, the tools in `bin/` (`convolver`, `convolver-preset`
 and `convolver-equalizer-apo`), example filters and their presets in `examples/`, with the first-use
-examples and presets made from them in `examples/first-use/`, a listening
+examples and presets made from them in `examples/first-use/`, the filters
+that **Try an Example** plays in `examples/try/`, a listening
 clip to play through Convolver in `examples/host-audio/`, these pages in
 `docs/use/` (start with `docs/use/README.md`) and licence notices in
 `licenses/`. [Licences](#licences) says which licence covers each program.

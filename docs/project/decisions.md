@@ -525,6 +525,22 @@ Contents: [direction](#direction) · [releases](#releases) ·
 
 ## Releases
 
+- **13 December 2026.** The release after 1.2.19 is published with the
+  checks still outstanding listed in its notes as not verified, rather than
+  held for them. Testers are recruited separately, in this order: an
+  independent Windows user following the installation guide from scratch; a
+  Windows VST3 user checking the window, keyboard operation and display
+  scaling; and a Linux user checking Jalv, Carla and PipeWire with real
+  audio hardware; the independent walkthrough would give the most useful new
+  evidence. The guides' Mac screenshots are retaken during this candidate's
+  smoke test (the REAPER window with the Output section, a refused filter,
+  the installer's Destination Select); the GarageBand images stay, and
+  photography never holds up a release. The REL-4 posts wait for this
+  release and invite Windows and Linux testers. After publication,
+  development concentrates on Option E and filter banks; PERF-68 stays
+  parked, with no further general restructuring unless a concrete defect
+  warrants it. See
+  [releasing](../develop/releasing.md#after-publishing-make-it-findable).
 - **12 December 2026.** Release responsiveness is qualified by the
   dedicated macOS CI job on the candidate source, including cold and
   full-history tests. If CI cannot establish qualification, a named
@@ -1406,6 +1422,17 @@ Contents: [direction](#direction) · [releases](#releases) ·
   figures only (callback budget, average, maximum, overruns), with no
   gauge or coloured indicator. See
   [the filter display](plans/2026-12-12-filter-banks-outputs-and-display.md#the-filter-display).
+- **13 December 2026.** The bass advisory appears for a boost of more than
+  +6 dB below 100 Hz, as a starting point; it stays informational and
+  separate from the clipping exceptions, which come from the effective peak
+  bound. `convolver-preset` writes a bank with `--bank` and a repeatable
+  `--slot LETTER=FILE` (`convolver-preset --bank --slot A=reference.cfg
+  --slot B=corrected.cfg --name "Living room" comparison.vstpreset`),
+  leaving every single-filter command unchanged. Host switching's memory
+  budget starts at 256 MiB; the final limits are set by measuring
+  preparation time, memory and the worst-case switching cost, and larger
+  banks keep switching from the window. See the
+  [filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#jrps-decisions).
 
 ## Identities and file formats
 
@@ -1574,6 +1601,14 @@ Contents: [direction](#direction) · [releases](#releases) ·
   VST3 program list ID 1 and the LV2 port after `overs`, for the
   registry when host switching is built. See
   [which slot plays](plans/2026-12-12-filter-banks-outputs-and-display.md#which-slot-plays-one-record).
+- **13 December 2026.** Speakers get names the user gives them, saved in
+  CNVS 7, up to 64 bytes of UTF-8 each: "Left tweeter" is far more useful
+  than "Output 5", above all for crossovers. Version 7's positional layout,
+  consistent with versions 5 and 6, is accepted in principle; its
+  byte-level specification and compatibility tests are confirmed before it
+  is built. jrp accepted these, with the rest of an outside review's
+  recommendations, on 13 December 2026. See the
+  [filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#jrps-decisions).
 
 ## Configuration and sound
 

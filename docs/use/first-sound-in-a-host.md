@@ -136,9 +136,12 @@ symbol, when the filter fits and plays. The host's Status parameter reads
 has not sent its audio settings yet; hosts usually send them when you add
 the plug-in or open the project. If it stays, start playback once.
 
-<img src="images/window-reaper-stereo.jpg" alt="Convolver's window in REAPER on macOS playing the stereo echo example: echo-48000-stereo, Active, Sample rate 48000 Hz, Channels 2 in to 2 out, and Host audio settings 48000 Hz, 2 in to 2 out, matching the filter" width="560">
+<img src="images/window-reaper-stereo.jpg" alt="Convolver 1.3.22's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz, whose entry for that rate is the stereo echo: Active, Sample rate 48000 Hz, Channels 2 in to 2 out, Reloads when echo-48k-repeat-96k.txt changes, Host audio settings 48000 Hz, 2 in to 2 out, matching the filter, and in the Output section a peak of −24.1 dBFS on Out 1 with no samples over full scale and each output's level now" width="560">
 
-The window above plays `echo-48000-stereo/filter.cfg` in REAPER on macOS.
+The window above plays a [configuration list](plugin-filters.md#configuration-lists),
+`echo-48k-repeat-96k.txt`, in REAPER on macOS; at 48000 Hz it plays the
+stereo echo; with `echo-48000-stereo/filter.cfg` chosen itself, the heading
+reads `filter.cfg`.
 
 If the status reads **Mismatch** or **Load failed**, the message under the name says which value differs and
 what to change: set the host to the filter's rate, use a track with the

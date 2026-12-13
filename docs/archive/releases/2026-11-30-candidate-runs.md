@@ -7,11 +7,12 @@
 > When the checks left moved to the signed 0.22.33, the status page kept only
 > the newest preview's runs; the earlier ones moved here unchanged, newest
 > first. 0.22.33's runs joined them on 1 December 2026, when 0.22.41 was
-> published, 0.22.41's on 3 December 2026, after 0.22.68 was published, 0.22.68's on 4 December 2026, after 0.22.79, 0.22.79's on 5 December 2026, after 0.22.87, 0.22.87's on 6 December 2026, after 0.23.2, and 0.23.2's the same day, after 1.0.0, and 1.0.0's on 10 December 2026, after 1.2.7, and 1.2.7's on 12 December 2026, after 1.2.19. Each passed: the candidates workflow on the preview's tag, then the
+> published, 0.22.41's on 3 December 2026, after 0.22.68 was published, 0.22.68's on 4 December 2026, after 0.22.79, 0.22.79's on 5 December 2026, after 0.22.87, 0.22.87's on 6 December 2026, after 0.23.2, and 0.23.2's the same day, after 1.0.0, and 1.0.0's on 10 December 2026, after 1.2.7, 1.2.7's on 12 December 2026, after 1.2.19, and 1.2.19's on 13 December 2026, after 1.3.22. Each passed: the candidates workflow on the preview's tag, then the
 > draft release's clean-machine checks.
 
 | Preview | Runs |
 | --- | --- |
+| 1.2.19 | [signed candidates](https://github.com/jrp2014/convolver/actions/runs/48904819100), with the Windows packages on two Windows images, [nine clean-machine checks, the 32-bit Windows and Intel Mac packages' among them, and draft](https://github.com/jrp2014/convolver/actions/runs/49002697102) and [everyday workload budget](https://github.com/jrp2014/convolver/actions/runs/48904837596) |
 | 1.2.7 | [signed candidates](https://github.com/jrp2014/convolver/actions/runs/48311344344), with the Windows packages on two Windows images, [nine clean-machine checks, the 32-bit Windows and Intel Mac packages' among them, and draft](https://github.com/jrp2014/convolver/actions/runs/48651946517) and [everyday workload budget](https://github.com/jrp2014/convolver/actions/runs/48311376749) |
 | 1.0.0 | [signed candidates](https://github.com/jrp2014/convolver/actions/runs/47655565537), [nine clean-machine checks, the 32-bit Windows and Intel Mac packages' among them, and draft](https://github.com/jrp2014/convolver/actions/runs/47686948816) and [everyday workload budget](https://github.com/jrp2014/convolver/actions/runs/47655580985) |
 | 0.23.2 | [signed candidates](https://github.com/jrp2014/convolver/actions/runs/47593741268), [nine clean-machine checks, the 32-bit Windows and Intel Mac packages' among them, and draft](https://github.com/jrp2014/convolver/actions/runs/47596569707) and [everyday workload budget](https://github.com/jrp2014/convolver/actions/runs/47593755538) |

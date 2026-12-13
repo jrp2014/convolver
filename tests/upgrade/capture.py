@@ -98,10 +98,11 @@ def capture_examples(package, out):
     found = cases(package, folder)
     out.mkdir(parents=True)
     # REL-32: retain the source layout, including first-use in older packages.
-    # No upgrade test plays the listening clips added by REL-41.
+    # No upgrade test plays the listening clips added by REL-41, or the Try an
+    # Example filters (`try/`, about 60 MiB from 1.3.22, its Reservoir 48 MiB).
     if folder == 'presets':
         shutil.copytree(package / folder, out / 'package' / folder)
-    shutil.copytree(package / 'examples', out / 'package/examples', ignore=shutil.ignore_patterns('host-audio'))
+    shutil.copytree(package / 'examples', out / 'package/examples', ignore=shutil.ignore_patterns('host-audio', 'try'))
     return found
 
 
