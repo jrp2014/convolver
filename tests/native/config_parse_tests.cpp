@@ -129,11 +129,14 @@ int main() {
             located("// c\n48000.5 2 2 0x3\n0 0\n0 0\nir.wav\n0\n0\n0\n", 2, 1,
                     "decimal sample rate");
             const auto a = rejected("44100. 1 1 0\n0\n0\nir.wav\n0\n0\n0\n").advice();
-            require(a.problem.ends_with("the sample rate '44100.' is not a whole number") &&
-                        a.fix.find("such as 44100, on line 1") != std::string::npos,
+            require(a.problem.find("'44100.'") != std::string::npos &&
+                        a.fix.find("44100") != std::string::npos &&
+                        a.fix.find("line 1") != std::string::npos,
                     "decimal sample rate advice");
-            require(rejected("0.5 1 1 0\n0\n0\nir.wav\n0\n0\n0\n").advice().fix ==
-                        "Write the rate the filter was made for as a whole number, on line 1.",
+            const auto fix = rejected("0.5 1 1 0\n0\n0\nir.wav\n0\n0\n0\n").advice().fix;
+            require(fix.find("whole number") != std::string::npos &&
+                        fix.find("line 1") != std::string::npos &&
+                        fix.find('0') == std::string::npos,
                     "no whole rate to suggest");
             // Anything else stays a list entry, as before.
             for (const auto* text : {"48000.5 2 2 3\nroom.cfg\n", "48000.5 2 2\n0 0\n",
@@ -148,39 +151,45 @@ int main() {
         located("44100 2 2 0\nD:\\media\\center.pcm\n0\n0.0\n0.0\n", 2, 1,
                 "pre-3.0 configuration without delay lines");
         {
-            const std::string what = rejected("44100 2 2 0\nir.wav\n0\n0\n0\n").what();
-            require(what.find("\nCause: This looks like a configuration from before Convolver "
-                              "3.0") != std::string::npos &&
-                        what.find("\nFix: Insert a line of 2 zeros") != std::string::npos,
+            const auto old = rejected("44100 2 2 0\nir.wav\n0\n0\n0\n").advice();
+            require(old.cause.find("3.0") != std::string::npos &&
+                        old.fix.find("2 zeros") != std::string::npos,
                     "pre-3.0 diagnostic says what to add");
         }
-        // A malformed delay is reported as one, not as a pre-3.0 file.
         for (const auto* delay : {"0,5", "nan", "x"}) {
-            const std::string what =
-                rejected("48000 1 1 0\n" + std::string(delay) + "\n0\nir.wav\n0\n0\n0\n").what();
-            require(what.find("pre-3.0") == std::string::npos &&
-                        what.find("t.cfg:2:") != std::string::npos,
-                    "malformed delays are not called pre-3.0");
+            const auto e =
+                rejected("48000 1 1 0\n" + std::string(delay) + "\n0\nir.wav\n0\n0\n0\n");
+            require(
+                e.location().line == 2 && e.location().column == 1 &&
+                    e.advice().problem.find("'" + std::string(delay) + "'") != std::string::npos &&
+                    !e.advice().fix.empty() && e.advice().cause.find("3.0") == std::string::npos,
+                "malformed delays are not called pre-3.0");
         }
-        require(rejected("48000 1 1 0\n0\n0\nir.wav\n0\n2\n0\n").code() == "syntax", "code");
-        // DIAG-2: the location and problem, then the cause and the fix.
-        require(std::string(rejected("48000 1 1 0\n0\n0\nir.wav\n0\n2\n0\n").what()) ==
-                    "t.cfg:6:1: route channel out of range: 2\n"
-                    "Cause: The header declares 1 channel, numbered from 0. A route's whole part "
-                    "is the channel and its fraction the gain (1.5 is channel 1 at gain 0.5).\n"
-                    "Fix: Use channel 0, or raise the channel count on the header line.",
-                "message format");
         for (const auto bad : {std::string_view(""), std::string_view("// only\n\n"),
                                std::string_view("48\0", 3), std::string_view("a\x01")})
             rejected(bad);
         rejected(std::string(max_text_bytes + 1, 'x'));
         auto chained = rejected("48000 1 1 0\n0\n0\nir.wav\n0\n2\n0\n");
+        const auto route = chained.advice();
+        require(chained.code() == "syntax" && chained.location().line == 6 &&
+                    chained.location().column == 1 && route.problem.starts_with("t.cfg:6:1:") &&
+                    route.problem.ends_with("2") &&
+                    route.cause.find("1 channel") != std::string::npos &&
+                    route.cause.find("gain") != std::string::npos &&
+                    route.fix.find("channel 0") != std::string::npos &&
+                    route.fix.find("header") != std::string::npos &&
+                    advice_text(route) == chained.what(),
+                "out-of-range route must identify the channel, range and remedies");
         chained.included_from({"inner.txt", 2, 1});
         chained.included_from({"outer.txt", 4, 1});
-        require(chained.include_chain().front().file == "outer.txt" &&
-                    std::string(chained.what())
-                        .starts_with("t.cfg:6:1: route channel out of range: 2; included from "
-                                     "inner.txt:2; included from outer.txt:4\nCause: "),
+        const auto& chain = chained.include_chain();
+        const auto& advice = chained.advice();
+        require(chain.size() == 2 && chain[0].file == "outer.txt" && chain[0].line == 4 &&
+                    chain[1].file == "inner.txt" && chain[1].line == 2 &&
+                    advice.problem ==
+                        route.problem + "; included from inner.txt:2; included from outer.txt:4" &&
+                    advice.cause == route.cause && advice.fix == route.fix &&
+                    advice_text(advice) == chained.what(),
                 "include chain is reported innermost first, on the problem line");
         // DIAG-22: a plug-in preset given as a filter is named as one, not
         // read as a list whose first entry is its XML declaration.

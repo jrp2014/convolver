@@ -743,6 +743,10 @@ void staggered_schedule() {
             expected.erase(expected.begin(), expected.begin() + static_cast<std::ptrdiff_t>(
                                                                     shift * c.output_channels));
             const auto got = run(staggered, in, frames, chunks);
+            const auto finite = [](float sample) { return std::isfinite(sample); };
+            require(std::all_of(got.begin(), got.end(), finite) &&
+                        std::all_of(expected.begin(), expected.end(), finite),
+                    "non-finite output in staggered comparison");
             bool same = same_bits(got, expected);
             if (!same && c.paths.size() > 1 && got.size() == expected.size()) {
                 float peak = 0, worst = 0;

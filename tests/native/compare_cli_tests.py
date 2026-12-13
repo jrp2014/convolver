@@ -18,7 +18,7 @@ except ImportError:  # Windows: memory is not measured there.
     resource = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugins'))
-from fixtures import wav_header
+from fixtures import read_float_wav, wav_header
 
 EXE = str(Path(sys.argv[1]).resolve())
 EXAMPLES = Path(__file__).resolve().parents[2] / 'examples/first-use'
@@ -27,10 +27,8 @@ STEREO = EXAMPLES / 'stereo'
 
 def read(path):
     """Interleaved samples of a canonical 32-bit float WAV, with rate and channels."""
-    data = path.read_bytes()
-    channels, rate = struct.unpack_from('<HI', data, 22)
-    size = struct.unpack_from('<I', data, 40)[0]
-    return rate, channels, list(struct.unpack_from(f'<{size // 4}f', data, 44))
+    planar, rate = read_float_wav(path, with_rate=True)
+    return rate, len(planar), [sample for frame in zip(*planar) for sample in frame]
 
 
 def write(path, rate, channels, samples):
@@ -56,11 +54,17 @@ def write_pcm16(path, rate, channels, frames, marks):
     return path
 
 
-def compare(output, expected, code, stdin=None):
+def compare(output, expected, code, stdin=None, *, error=False):
     p = subprocess.run([EXE, '--compare', str(output), str(expected)], input=stdin, capture_output=True, check=False)
     # Windows writes text-mode newlines as CRLF.
-    text = (p.stdout.decode('utf-8') + p.stderr.decode('utf-8')).replace('\r\n', '\n')
-    assert p.returncode == code, (output, expected, p.returncode, text)
+    assert p.returncode == code, (output, expected, p)
+    if error:
+        assert p.stderr and b'Match:' not in p.stdout and b'Different:' not in p.stdout, p
+        return p.stderr.decode('utf-8').replace('\r\n', '\n')
+    assert not p.stderr, p
+    text = p.stdout.decode('utf-8').replace('\r\n', '\n')
+    verdicts = [line.split(':')[0] for line in text.splitlines() if line.startswith(('Match:', 'Different:'))]
+    assert verdicts == ['Match' if code == 0 else 'Different'], text
     return text
 
 
@@ -87,7 +91,7 @@ def main():
                 capture_output=True,
             )
             text = compare(d / name, expected, 0)
-            assert 'Match' in text and 'relative to the expected peak' in text, text
+            assert 'relative to the expected peak' in text, text
         # The crossover's quieter peak (0.32): dithered 16-bit still matches,
         # within two 16-bit steps rather than -80 dB of its peak.
         crossover = EXAMPLES / 'crossover'
@@ -102,26 +106,34 @@ def main():
         text = compare(tiny, reference, 0)
         # DIAG-20: a difference that still matches is said to be within the
         # limit, before the verdict, with no warning to contradict it.
-        assert '5.96e-08' in text and 'within the limit. This difference is expected to be inaudible' in text, text
+        assert '5.96e-08' in text and 'within the limit' in text and 'inaudible' in text, text
         assert 'Warning' not in text and text.rstrip().splitlines()[-1].startswith('Match:'), text
         dither = write(d / 'dither.wav', rate, 1, [0.5 + 2**-16])
         text = compare(dither, reference, 0)
-        assert 'within the limit\n' in text and 'inaudible' not in text and 'Warning' not in text, text
+        assert 'within the limit' in text and 'inaudible' not in text and 'Warning' not in text, text
         silence = write(d / 'silence.wav', rate, 1, [0.0])
         quiet = write(d / 'quiet.wav', rate, 1, [2**-24])
         assert 'inaudible' not in compare(quiet, silence, 0)
+        # Exactly the absolute limit matches. The next float past it fails,
+        # even if it is in just one channel after the reference ends.
+        stereo = write(d / 'pair.wav', rate, 2, [0.5, 0.0])
+        limit = 2**-14
+        for step, code in [(0, 0), (2**-37, 1)]:
+            tail = write(d / 'tail.wav', rate, 2, [0.5, 0.0, 0.0, limit + step])
+            text = compare(tail, stereo, code)
+            assert 'channel 2, frame 1 ' in text, text
         # A render with silence after the tail (a host's longer tail) matches.
         longer = write(d / 'longer.wav', rate, channels, samples + [0.0] * channels * 1000)
         compare(longer, expected, 0)
         # Late by the plug-in's 256 frames: explained as uncompensated latency.
         late = write(d / 'late.wav', rate, channels, [0.0] * channels * 256 + samples)
         text = compare(late, expected, 1)
-        assert 'started 256 frames (5.33 ms) earlier' in text and 'latency' in text, text
+        assert '256 frames (5.33 ms) earlier' in text and 'latency' in text and 'too soon' not in text, text
         # Early: the expected file's start is cut off, so only an expected file
         # that starts with silence can show it.
         padded = write(d / 'padded.wav', rate, channels, [0.0] * channels * 10 + samples)
         text = compare(expected, padded, 1)
-        assert '10 frames (0.21 ms) later' in text and 'starts where the input does' in text, text
+        assert '10 frames (0.21 ms) later' in text and 'input' in text and 'latency' not in text, text
         # Cut short: explained as a missing tail.
         short = write(d / 'short.wav', rate, channels, samples[: channels * 4096])
         text = compare(short, expected, 1)
@@ -129,45 +141,41 @@ def main():
         # Late and short together: both are said.
         late_short = write(d / 'late_short.wav', rate, channels, [0.0] * channels * 256 + samples[: channels * 6000])
         text = compare(late_short, expected, 1)
-        assert 'started 256 frames (5.33 ms) earlier' in text and 'also ends 1144 frames' in text, text
+        assert '256 frames (5.33 ms) earlier' in text and 'also ends 1144 frames' in text, text
         # Late against an expected file whose extra frames are silent: only
         # the timing is said, as for a level or polarity difference.
         silent_end = write(d / 'silent_end.wav', rate, channels, samples + [0.0] * channels * 500)
         text = compare(late, silent_end, 1)
-        assert 'started 256 frames (5.33 ms) earlier' in text and 'too soon' not in text, text
+        assert '256 frames (5.33 ms) earlier' in text and 'too soon' not in text, text
         # Empty and silent output.
         assert 'The output is empty' in compare(write(d / 'empty.wav', rate, channels, []), expected, 1)
         silent = write(d / 'silent.wav', rate, channels, [0.0] * len(samples))
         assert 'The output is silent' in compare(silent, expected, 1)
-        # Inverted polarity.
-        inverted = write(d / 'inverted.wav', rate, channels, [-s for s in samples])
-        text = compare(inverted, expected, 1)
-        assert 'polarity is reversed. ' in text, text
-        # Another level: explained with the gain.
-        quieter = write(d / 'quieter.wav', rate, channels, [s * 0.5 for s in samples])
-        text = compare(quieter, expected, 1)
-        assert '-6.02 dB relative to the expected file' in text and 'too soon' not in text, text
-        # DIAG-18: quieter, or inverted, and cut short: both causes are said,
-        # since changing only the level would still fail.
-        cut = channels * 4096
-        text = compare(write(d / 'quieter_short.wav', rate, channels, [s * 0.5 for s in samples[:cut]]), expected, 1)
-        assert '-6.02 dB relative to the expected file' in text and 'also ends 3048 frames' in text, text
-        text = compare(write(d / 'inverted_short.wav', rate, channels, [-s for s in samples[:cut]]), expected, 1)
-        assert 'polarity is reversed' in text and 'also ends 3048 frames' in text, text
-        # A short render whose omitted samples are all within the limit names
-        # only the level.
+        # DIAG-18: shortening the render must not hide a simultaneous
+        # gain or polarity error. A sub-threshold tail needs no warning.
         faint = write(d / 'faint_tail.wav', rate, channels, samples + [1e-9] * channels * 100)
-        text = compare(quieter, faint, 1)
-        assert '-6.02 dB relative to the expected file' in text and 'too soon' not in text, text
+        for name, gain, clues in [
+            ('quieter', 0.5, ('-6.02 dB',)),
+            ('inverted', -1, ('polarity',)),
+            ('both', -0.5, ('polarity', '-6.02 dB')),
+        ]:
+            scaled = [s * gain for s in samples]
+            full = write(d / f'{name}.wav', rate, channels, scaled)
+            for target in (expected, faint):
+                text = compare(full, target, 1)
+                assert all(clue in text for clue in clues) and 'too soon' not in text, text
+            short = write(d / f'{name}_short.wav', rate, channels, scaled[: channels * 4096])
+            text = compare(short, expected, 1)
+            assert all(clue in text for clue in clues) and '3048 frames' in text and 'tail' in text, text
         # Swapped channels: nothing simpler explains it.
         swapped = [samples[i + 1 - 2 * (i % 2)] for i in range(len(samples))]
         text = compare(write(d / 'swapped.wav', rate, channels, swapped), expected, 1)
         assert 'Different' in text and 'Check that the output was rendered' in text, text
         # Another rate or channel count is refused before comparing.
         text = compare(write(d / 'rate.wav', 44100, channels, samples), expected, 1)
-        assert 'at 44100 Hz and the expected file at 48000 Hz' in text, text
+        assert 0 <= text.find('44100 Hz') < text.rfind('48000 Hz'), text
         text = compare(write(d / 'mono.wav', rate, 1, samples[::2]), expected, 1)
-        assert 'has 1 channel and the expected file 2 channels' in text, text
+        assert 0 <= text.find('1 channel') < text.rfind('2 channels'), text
         # PERF-39: a three-minute 8-channel file, 69,120,000 samples, more
         # than the 67,108,864 Convolver holds of a file, compares with itself
         # a block at a time, in bounded memory.
@@ -200,9 +208,9 @@ def main():
         changed.unlink()
         # A missing second file or "-" is refused as such, not after the
         # first file has been read whole (when it would be too long).
-        text = compare(long, d / 'missing.wav', 1)
+        text = compare(long, d / 'missing.wav', 1, error=True)
         assert 'missing.wav' in text and 'too long' not in text, text
-        text = compare(long, '-', 2)
+        text = compare(long, '-', 2, error=True)
         assert 'not standard input' in text, text
         long.unlink()
         # A stream, which cannot be read twice, is read whole first: it still
@@ -210,8 +218,8 @@ def main():
         if os.name != 'nt':
             text = compare('/dev/stdin', expected, 0, stdin=expected.read_bytes())
             assert 'Match' in text, text
-            text = compare('/dev/stdin', expected, 1, stdin=quieter.read_bytes())
-            assert '-6.02 dB relative to the expected file' in text, text
+            text = compare('/dev/stdin', expected, 1, stdin=(d / 'quieter.wav').read_bytes())
+            assert '-6.02 dB' in text, text
             # Two pipes that one program writes in turn, as a shell's process
             # substitution can: each is read whole before the next is opened,
             # since the second opens only once the first has been drained.
@@ -256,10 +264,10 @@ def main():
         # A rate mismatch is found from the headers: a file whose samples
         # could not be decoded (a NaN) still gets the rate verdict.
         text = compare(write(d / 'rate_nan.wav', 44100, channels, [float('nan')] * channels), expected, 1)
-        assert 'at 44100 Hz and the expected file at 48000 Hz' in text, text
+        assert 0 <= text.find('44100 Hz') < text.rfind('48000 Hz'), text
         # Unreadable files and usage.
-        compare(d / 'missing.wav', expected, 1)
-        compare('-', expected, 2)
+        compare(d / 'missing.wav', expected, 1, error=True)
+        compare('-', expected, 2, error=True)
         for args in (['--compare'], ['--compare', str(expected)], ['--compare', 'a', 'b', 'c']):
             p = subprocess.run([EXE, *args], capture_output=True, check=False)
             assert p.returncode == 2 and b'Usage: convolver --compare' in p.stderr, (args, p)

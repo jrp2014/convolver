@@ -568,8 +568,9 @@ cases.
   fault; a fault and a refused replacement with bypass on, PLUG-39 step 4,
   for equal and unequal channel counts and before the host starts; a fault
   once the host has stopped, with bypass off),
-  checking the status, the explanation's wording and what it must
-  not say, the plain text, and that each case's report reads back equal
+  checking the status, the facts in each message field, their order in the
+  explanation, misleading advice that must stay out, the plain text, and
+  that each case's report reads back equal
   through the transport codec (PLUG-39 step 5); the Audio facts in order with
   their values, notes and help (a refused rate and a mono track's channels
   marked as problems, the Routing of a filter that is not playing, what is

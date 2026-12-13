@@ -83,13 +83,30 @@ HostReportFacts facts(std::optional<HostLayout> host, HostSettings settings = {}
     return f;
 }
 
+// Check the facts in their own fields. For example, a rate in the
+// problem cannot make up for a missing rate in the remedy.
+struct ExpectedMessage {
+    std::vector<std::string> problem{}, plays{}, cause{}, fix{}, note{};
+};
 struct Case {
     const char* name;
     std::function<HostReport()> make;
     HostStatus status;
-    std::vector<std::string> explained; // Parts the explanation must hold.
-    std::vector<std::string> absent;    // Parts it must not.
+    ExpectedMessage message;
+    std::vector<std::string> absent; // Parts it must not.
 };
+
+HostReport fault_report(HostReportFacts state, Configuration c = filter(44100, 2)) {
+    HostFilter f(8);
+    if (state.host)
+        f.load(HostState{c}, state.host, [](const HostPlayback&) {});
+    else
+        f.load(HostState{c}, std::nullopt);
+    HostFaults totals;
+    totals.rejected_input = 3;
+    static_cast<void>(f.observe(totals));
+    return host_report(f, state);
+}
 
 void cases() {
     const HostLayout stereo{44100, 2, 2}, mono{44100, 1, 1};
@@ -103,7 +120,7 @@ void cases() {
          // PLUG-44: the heading's "No filter loaded" and the status say there is no
          // filter, so the message does not repeat it.
          // PLUG-52: the part for what plays says nothing plays yet.
-         {"Nothing plays until the host starts the plug-in.", "Fix: Load a Convolver preset"},
+         {.plays = {"Nothing plays", "host starts"}, .fix = {"Convolver preset"}},
          {"Silent", "No filter is loaded.", "The host has not sent"}},
         // The Audio Unit's window has Choose Filter.
         {"empty, the window chooses files",
@@ -120,8 +137,7 @@ void cases() {
              return r;
          },
          HostStatus::no_filter,
-         {"Fix: Choose an IR file, .cfg, configuration list or Convolver .vstpreset",
-          "load a Convolver preset"},
+         {.fix = {"IR file", ".cfg", "configuration list", ".vstpreset", "Convolver preset"}},
          // PLUG-94: only the window, which sees its menu, names Try an Example.
          {"Silent", "Try an Example"}},
         // DIAG-28 (jrp, 4 December 2026): a restored failure says what is
@@ -137,9 +153,9 @@ void cases() {
              return host_report(f, x);
          },
          HostStatus::load_failed,
-         {"No filter is playing.",
-          "Cause: The project or preset was saved after a filter failed to load.",
-          "Fix: Choose a filter to hear audio again."},
+         {.problem = {"No filter is playing"},
+          .cause = {"saved", "failed to load"},
+          .fix = {"Choose a filter"}},
          {"Note:", "Convolver plays silence"}},
         {"restored failure, no window",
          [&] {
@@ -150,7 +166,9 @@ void cases() {
              return host_report(f, facts(stereo));
          },
          HostStatus::load_failed,
-         {"No filter is playing.", "Fix: Load a Convolver preset to hear audio again."},
+         {.problem = {"No filter is playing"},
+          .cause = {"saved", "failed to load"},
+          .fix = {"Convolver preset"}},
          {"Choose a filter"}},
         {"empty, Gain -20 dB",
          [&] {
@@ -158,7 +176,7 @@ void cases() {
              return host_report(f, facts(stereo, {-20, 1}));
          },
          HostStatus::no_filter,
-         {"Audio passes at -20", "Load a Convolver preset"},
+         {.plays = {"-20", "dB"}, .fix = {"Convolver preset"}},
          {"unchanged"}},
         // jrp's GarageBand run: a stereo preset on a mono track plays silence.
         {"stereo filter on a mono track",
@@ -169,12 +187,10 @@ void cases() {
              return host_report(f, facts(mono));
          },
          HostStatus::mismatch,
-         {"The saved filter has 2 inputs and 2 outputs, and the host gives the plug-in 1 input "
-          "and 1 output. Convolver plays silence.",
-          "Fix: Give the plug-in 2 inputs and 2 outputs",
-          "load a filter made for 1 input and 1 output",
-          "Note: Hosts run an effect with one channel on a mono track",
-          "put Convolver on a stereo track"},
+         {.problem = {"2 inputs", "2 outputs", "1 input", "1 output"},
+          .plays = {"silence"},
+          .fix = {"2 inputs", "2 outputs", "1 input", "1 output"},
+          .note = {"mono track", "stereo track"}},
          {"load a Convolver preset"}},
         // The independent review: a stereo track cannot fix a 6-channel filter.
         {"6-channel filter on a mono track",
@@ -185,7 +201,7 @@ void cases() {
              return host_report(f, facts(mono));
          },
          HostStatus::mismatch,
-         {"Give the plug-in 6 inputs and 6 outputs"},
+         {.fix = {"6 inputs", "6 outputs"}},
          {"stereo track"}},
         {"wrong rate",
          [] {
@@ -195,13 +211,10 @@ void cases() {
              return host_report(f, facts(HostLayout{44100, 2, 2}));
          },
          HostStatus::mismatch,
-         {"The saved filter is for 48000 Hz, and the host runs at 44100 Hz.",
-          "Cause: Convolver never resamples",
-          "Fix: Load a filter made for 44100 Hz, or set the host's project or audio device to "
-          "48000 Hz. The host may play at a different rate from the one it exports at.",
-          // PLUG-42: it plays at the next start that suits it.
-          "Convolver plays silence. The filter is kept and waits for audio settings that suit "
-          "it: it plays when the host next starts the plug-in with them."},
+         {.problem = {"48000 Hz", "44100 Hz"},
+          .plays = {"silence", "kept", "next starts"},
+          .cause = {"never resamples"},
+          .fix = {"44100 Hz", "48000 Hz", "audio device", "exports"}},
          {"stereo track"}},
         // jrp's review of 0.5.5: the report says what a rejected first load at
         // Mix 50% plays. PLUG-23 (jrp, 7 November 2026): with no filter kept
@@ -213,7 +226,7 @@ void cases() {
              return host_report(f, facts(stereo, {0, .5}));
          },
          HostStatus::load_failed,
-         {"The saved state could not be read. Convolver plays silence."},
+         {.problem = {"saved state", "could not be read"}, .plays = {"silence"}},
          {"load a Convolver preset", "only the dry signal", "The filter is kept"}},
         // PLUG-84 (jrp, 6 December 2026): a kept filter with equal counts
         // that does not suit the host plays silence at Mix 50% too (before
@@ -226,7 +239,7 @@ void cases() {
              return host_report(f, facts(HostLayout{44100, 2, 2}, {0, .5}));
          },
          HostStatus::mismatch,
-         {"Convolver plays silence."},
+         {.plays = {"silence"}},
          {"only the dry signal"}},
         {"refused replacement",
          [&] {
@@ -239,8 +252,7 @@ void cases() {
              return host_report(f, facts(stereo));
          },
          HostStatus::load_failed,
-         {"The filter is for 48000 Hz, and the host runs at 44100 Hz. The previous filter keeps "
-          "playing."},
+         {.problem = {"48000 Hz", "44100 Hz"}, .plays = {"previous filter", "keeps playing"}},
          {}},
         // PLUG-22: the window's heading names the filter and the Audio
         // section describes it, so nothing is said under the status.
@@ -277,7 +289,7 @@ void cases() {
              return host_report(f, bypassed);
          },
          HostStatus::bypassed,
-         {"The outputs are silent: with 2 in, 4 out, the filter has no unfiltered signal"},
+         {.plays = {"silent", "2 in, 4 out", "no unfiltered signal"}},
          {"plays unfiltered"}},
         {"bypassed, host unknown",
          [&] {
@@ -288,7 +300,7 @@ void cases() {
              return host_report(f, bypassed);
          },
          HostStatus::bypassed,
-         {"No filter is applied while bypassed. Turn bypass off to hear the filter."},
+         {.plays = {"No filter is applied", "bypass off"}},
          {"silent", "Fix:"}},
         {"bypassed without a filter",
          [&] {
@@ -298,7 +310,7 @@ void cases() {
          },
          HostStatus::no_filter,
          // PLUG-52: the heading's "No filter loaded" and the status say there is no filter.
-         {"Bypass is on: audio passes unchanged."},
+         {.plays = {"Bypass is on", "passes unchanged"}},
          {"No filter", "turn bypass off"}},
         // PLUG-36: bypass plays the untouched input where there is a dry
         // signal, whatever Gain and Mix say, so the report says that when no
@@ -310,7 +322,7 @@ void cases() {
              return host_report(HostFilter(8), bypassed);
          },
          HostStatus::no_filter,
-         {"Bypass is on: audio passes unchanged."},
+         {.plays = {"Bypass is on", "passes unchanged"}},
          {"Gain and Mix", "-2.5 dB"}},
         {"wrong rate, bypassed",
          [] {
@@ -323,7 +335,7 @@ void cases() {
          },
          // PLUG-84: bypass is silent too, and says so.
          HostStatus::mismatch,
-         {"Bypass is on: the outputs are silent."},
+         {.plays = {"Bypass is on", "silent"}},
          {"only the dry signal", "Mix at"}},
         // Bypass with no dry signal plays silence, and the report says so:
         // a kept filter with unequal counts (PLUG-23).
@@ -339,7 +351,7 @@ void cases() {
              return host_report(f, bypassed);
          },
          HostStatus::mismatch,
-         {"Bypass is on: the outputs are silent."},
+         {.plays = {"Bypass is on", "silent"}},
          {"dry signal plays"}},
         // A failed load with no filter kept stays silent, bypassed too
         // (PLUG-23, jrp, 7 November 2026).
@@ -352,7 +364,7 @@ void cases() {
              return host_report(f, bypassed);
          },
          HostStatus::load_failed,
-         {"Bypass is on: the outputs are silent."},
+         {.plays = {"Bypass is on", "silent"}},
          {"dry signal plays"}},
         // A filter the adapter could not start has no processor, so bypass
         // has nothing to pass either.
@@ -366,7 +378,7 @@ void cases() {
              return host_report(f, bypassed);
          },
          HostStatus::load_failed,
-         {"Convolver plays silence."},
+         {.plays = {"silence"}},
          {"Bypass is on", "dry signal plays"}},
         {"waiting",
          [] {
@@ -375,37 +387,26 @@ void cases() {
              return host_report(f, facts(std::nullopt));
          },
          HostStatus::unchecked,
-         {"Waiting for audio settings from the host", "fits the host's sample rate and channels"},
+         {.plays = {"Waiting", "sample rate", "channels"}},
          {"has not sent"}},
         {"fault",
-         [&] {
-             HostFilter f(8);
-             f.load(HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {});
-             HostFaults totals;
-             totals.rejected_input = 3;
-             static_cast<void>(f.observe(totals));
-             return host_report(f, facts(stereo));
-         },
+         [&] { return fault_report(facts(stereo)); },
          HostStatus::fault,
-         {"The host sent invalid samples (3 times). The filter keeps playing.",
-          "Fix: Bypass the plug-ins before Convolver", "Note: The status shows Audio fault until"},
+         {.plays = {"keeps playing"},
+          .fix = {"Bypass", "before Convolver"},
+          .note = {"Audio fault", "restarts"}},
          {}},
         // PLUG-39 step 4 (jrp's review, 20 November 2026): with bypass on,
         // a fault and a refused replacement describe what bypass plays, not
         // the filter.
         {"fault, bypassed",
          [&] {
-             HostFilter f(8);
-             f.load(HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {});
-             HostFaults totals;
-             totals.rejected_input = 3;
-             static_cast<void>(f.observe(totals));
              auto bypassed = facts(stereo);
              bypassed.bypassed = true;
-             return host_report(f, bypassed);
+             return fault_report(bypassed);
          },
          HostStatus::fault,
-         {"The host sent invalid samples (3 times). Bypass is on: the input plays unfiltered."},
+         {.plays = {"Bypass is on", "input plays unfiltered"}},
          {"keeps playing"}},
         {"fault, bypassed, unequal counts",
          [&] {
@@ -413,62 +414,40 @@ void cases() {
              Configuration c{44100, 2, 4, 0, {}, {}, {}};
              for (std::size_t i = 0; i < 4; ++i)
                  c.paths.push_back({{1.f}, {{i % 2, 1}}, {{i, 1}}});
-             HostFilter f(8);
-             f.load(HostState{c}, two_to_four, [](const HostPlayback&) {});
-             HostFaults totals;
-             totals.rejected_input = 3;
-             static_cast<void>(f.observe(totals));
              auto bypassed = facts(two_to_four);
              bypassed.bypassed = true;
-             return host_report(f, bypassed);
+             return fault_report(bypassed, c);
          },
          HostStatus::fault,
-         {"Bypass is on: the outputs are silent."},
+         {.plays = {"Bypass is on", "silent"}},
          {"keeps playing", "plays unfiltered"}},
         {"fault, bypassed, not started",
          [&] {
-             HostFilter f(8);
-             f.load(HostState{filter(44100, 2)}, std::nullopt);
-             HostFaults totals;
-             totals.rejected_input = 3;
-             static_cast<void>(f.observe(totals));
              auto bypassed = facts(std::nullopt);
              bypassed.bypassed = true;
-             return host_report(f, bypassed);
+             return fault_report(bypassed);
          },
          HostStatus::fault,
-         {"Bypass is on: no filter is applied."},
+         {.plays = {"Bypass is on", "no filter is applied"}},
          {"keeps playing", "plays unfiltered"}},
         // A fault counted before the host stopped, with bypass off: no
         // processor runs, so nothing keeps playing until the host starts.
         {"fault, not started",
-         [&] {
-             HostFilter f(8);
-             f.load(HostState{filter(44100, 2)}, std::nullopt);
-             HostFaults totals;
-             totals.rejected_input = 3;
-             static_cast<void>(f.observe(totals));
-             return host_report(f, facts(std::nullopt));
-         },
+         [&] { return fault_report(facts(std::nullopt)); },
          HostStatus::fault,
-         {"The filter is kept and plays when the host starts again."},
+         {.plays = {"kept", "starts again"}},
          {"keeps playing", "Bypass is on"}},
         // jrp's review of PR #236: after the host rendered and stopped, its
         // layout stays known (the Audio Unit binds it, VST3 keeps the last
         // start), but no processor runs, so nothing keeps playing.
         {"fault, stopped with the layout known",
          [&] {
-             HostFilter f(8);
-             f.load(HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {});
-             HostFaults totals;
-             totals.rejected_input = 3;
-             static_cast<void>(f.observe(totals));
              auto stopped = facts(stereo);
              stopped.running = false;
-             return host_report(f, stopped);
+             return fault_report(stopped);
          },
          HostStatus::fault,
-         {"The filter is kept and plays when the host starts again."},
+         {.plays = {"kept", "starts again"}},
          {"keeps playing", "Bypass is on"}},
         {"refused replacement, bypassed",
          [&] {
@@ -483,7 +462,7 @@ void cases() {
              return host_report(f, bypassed);
          },
          HostStatus::load_failed,
-         {"The previous filter is still selected. Bypass is on: the input plays unfiltered."},
+         {.plays = {"previous filter", "still selected", "Bypass is on", "input plays unfiltered"}},
          {"keeps playing"}},
         {"refused replacement after activation failed, bypassed",
          [&] {
@@ -499,7 +478,7 @@ void cases() {
              return host_report(f, bypassed);
          },
          HostStatus::load_failed,
-         {"Unreadable preset. The filter “room.wav” is still selected. Convolver plays silence."},
+         {.problem = {"Unreadable preset"}, .plays = {"room.wav", "still selected", "silence"}},
          {"input plays unfiltered", "keeps playing"}},
     };
     for (const auto& c : all) {
@@ -508,9 +487,24 @@ void cases() {
         require(r.status.status == c.status, name + ": status " + r.status_name);
         require(r.status_name == host_status_names[static_cast<std::size_t>(c.status)],
                 name + ": status name");
-        for (const auto& part : c.explained)
-            require(contains(r.explanation, part),
-                    name + ": explanation lacks \"" + part + "\": " + r.explanation);
+        if (c.status == HostStatus::fault)
+            require(contains(r.problem, "invalid samples") && contains(r.problem, "3 times"),
+                    name + ": missing fault or count");
+        std::string explanation;
+        const auto check = [&](const std::string& field, const std::vector<std::string>& clues,
+                               const std::string& label) {
+            for (const auto& clue : clues)
+                require(contains(field, clue), name + ": missing " + clue + " in " + label + field);
+            if (!field.empty())
+                explanation += label + field;
+        };
+        check(r.problem, c.message.problem, "");
+        check(r.plays, c.message.plays, r.problem.empty() ? "" : " ");
+        check(r.cause, c.message.cause, "\nCause: ");
+        check(r.fix, c.message.fix, "\nFix: ");
+        check(r.note, c.message.note, "\nNote: ");
+        require(explanation == r.explanation,
+                name + ": wrong message fields or order: " + r.explanation);
         for (const auto& part : c.absent)
             require(!contains(r.explanation, part),
                     name + ": explanation has \"" + part + "\": " + r.explanation);

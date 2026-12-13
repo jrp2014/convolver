@@ -89,6 +89,32 @@ def check_au(case, change=None):
             run_upgrade.run = original
 
 
+class RenderChecks(unittest.TestCase):
+    def test_nonfinite_sample_on_either_side(self):
+        for value in (math.nan, math.inf, -math.inf):
+            good, bad = [[0.0, 1.0]], [[0.0, value]]
+            for actual, expected in ((good, bad), (bad, good)):
+                with self.subTest(value=value, reference=expected is bad):
+                    with self.assertRaises(AssertionError):
+                        run_upgrade.fixtures.worst_error(actual, expected)
+                    for exact in (True, False):
+                        failure = run_upgrade.compare('test', actual, expected, exact, {})
+                        self.assertIsNotNone(failure)
+                        self.assertIn('sample 1 of channel 0', failure)
+                        self.assertEqual('reference' in failure, expected is bad)
+
+    def test_invalid_wav_frames(self):
+        wav = run_upgrade.fixtures
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / 'broken.wav'
+            for channels, declared, actual in [(2, 16, 8), (2, 12, 12), (0, 0, 0)]:
+                with self.subTest(channels=channels, declared=declared, actual=actual):
+                    header = wav.wav_header(48000, channels, tag=3, bits=32, data_size=declared)
+                    path.write_bytes(header + bytes(actual))
+                    with self.assertRaisesRegex(AssertionError, 'broken.wav'):
+                        wav.read_float_wav(path)
+
+
 class AudioUnitPrefix(unittest.TestCase):
     def setUp(self):
         self.latency = CASE['latency']
@@ -100,27 +126,19 @@ class AudioUnitPrefix(unittest.TestCase):
     def test_release_audio_after_silence_passes(self):
         self.assertIsNone(self.check())
 
-    def test_nan_before_the_latency_fails(self):
-        def change(channels):
-            channels[1][10] = math.nan
+    def test_invalid_prefix(self):
+        for channel, frame, value in [(1, 10, math.nan), (0, self.latency - 1, -math.inf), (0, 100, 0.5)]:
+            with self.subTest(channel=channel, frame=frame, value=value):
 
-        failure = self.check(change)
-        self.assertIsNotNone(failure)
-        self.assertIn('sample 10 of channel 1 is nan, before the reported latency of 256 frames', failure)
+                def change(channels, c=channel, i=frame, v=value):
+                    channels[c][i] = v
 
-    def test_infinity_before_the_latency_fails(self):
-        def change(channels):
-            channels[0][self.latency - 1] = -math.inf
-
-        failure = self.check(change)
-        self.assertIsNotNone(failure)
-        self.assertIn('is -inf, before the reported latency', failure)
-
-    def test_sound_before_the_latency_fails(self):
-        def change(channels):
-            channels[0][100] = 0.5
-
-        self.assertIn('0.5 before the reported latency of 256 frames', self.check(change) or '')
+                failure = self.check(change)
+                self.assertIsNotNone(failure)
+                self.assertIn(str(value), failure)
+                self.assertIn(f'{self.latency} frames', failure)
+                if not math.isfinite(value):
+                    self.assertIn(f'sample {frame} of channel {channel}', failure)
 
     def test_nan_after_the_latency_fails(self):
         def change(channels):
