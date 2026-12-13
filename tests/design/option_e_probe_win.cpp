@@ -475,7 +475,9 @@ double contrast(COLORREF a, COLORREF b) {
 }
 
 // Builds one mock-up's window; returns its report rows.
-std::string probe(const e::Scenario& s, const fs::path& folder, int& failures) {
+// `squeeze` 1: the finding compact; 2: the exceptions collapsed too, as on
+// macOS. `fits` says whether the window fits its height and width.
+std::string probe(const e::Scenario& s, const fs::path& folder, int squeeze, bool& fits) {
     grey.clear();
     plot_decay = s.decay;
     plot_compared = s.question != nullptr;
@@ -533,7 +535,7 @@ std::string probe(const e::Scenario& s, const fs::path& folder, int& failures) {
     // 3. The quiet line, or the exceptions.
     if (s.quiet)
         p.row("quiet line", "quiet line", {p.wrapped(s.quiet, small_font, wide_px, true)}, gap);
-    if (s.exception && s.collapsed) {
+    if (s.exception && squeeze >= 2) {
         p.row("exception, collapsed", "exception, collapsed",
               {p.check("Show 1 more that needs attention: C could clip", false)}, gap);
     } else if (s.exception) {
@@ -607,9 +609,16 @@ std::string probe(const e::Scenario& s, const fs::path& folder, int& failures) {
             before = 2;
         };
         line("Measured", f.measured);
-        line("Might mean", f.might_mean);
-        line("Try", f.try_this);
-        if (f.more) {
+        if (squeeze >= 1) {
+            p.row("finding", "more findings",
+                  {p.check(f.more ? "Show Might mean, Try and more" : "Show Might mean and Try",
+                           false)},
+                  2);
+        } else {
+            line("Might mean", f.might_mean);
+            line("Try", f.try_this);
+        }
+        if (f.more && squeeze == 0) {
             const std::string more = std::string("Show ") + f.more;
             p.row("finding", "more findings", {p.check(more.c_str(), false)}, 2);
         }
@@ -841,11 +850,11 @@ std::string probe(const e::Scenario& s, const fs::path& folder, int& failures) {
         detail << "; no name: " << u;
     if (!unnamed.empty())
         detail << "\n";
+    const char* shorter[] = {"no", "finding compact", "finding compact, exceptions collapsed"};
     summary << "| " << s.id << " | " << s.width << " x " << s.height << " | " << least << " | "
             << p.plot_height() << (least > s.height ? " (does not fit)" : "") << " | "
-            << (too_wide.empty() ? "none" : too_wide) << " |\n";
-    if (least > s.height || !too_wide.empty())
-        ++failures;
+            << shorter[squeeze] << " | " << (too_wide.empty() ? "none" : too_wide) << " |\n";
+    fits = least <= s.height && too_wide.empty();
     DestroyWindow(window);
     return summary.str() + '\x1f' + detail.str();
 }
@@ -895,11 +904,17 @@ int main(int argc, char** argv) {
            << GetDpiForSystem() << "); margins " << e::margin << " at the sides and "
            << e::margin_vertical << " above and below, gaps " << e::gap
            << "; the plot's curves at least " << e::plot_least << ".\n\n"
-           << "| Mock-up | Target | Needs (plot at least) | Plot's curves at the target | Rows "
-              "too wide |\n| --- | --- | --- | --- | --- |\n";
+           << "| Mock-up | Size | Needs (plot at least) | Plot's curves at the size | Made "
+              "shorter | Rows too wide |\n| --- | --- | --- | --- | --- | --- |\n";
     int failures = 0;
     for (const e::Scenario& s : e::scenarios) {
-        const std::string both = probe(s, folder, failures);
+        // As designed; then, while it does not fit, shorter (as on macOS).
+        bool fits = false;
+        std::string both;
+        for (int squeeze = 0; squeeze <= 2 && !fits; ++squeeze)
+            both = probe(s, folder, squeeze, fits);
+        if (!fits)
+            ++failures;
         const auto split = both.find('\x1f');
         report << both.substr(0, split);
         details << both.substr(split + 1);

@@ -61,7 +61,10 @@ struct Finding {
 struct Scenario {
     const char* id; // The pictures' file names.
     const char* what;
-    int width, height; // The target size, points (macOS) or 1/96 inch (Windows).
+    // The size, points (macOS) or 1/96 inch (Windows): the plan's targets
+    // were 560 × 600, 760 × 640 and 960 × 680; the first runs (13 December
+    // 2026) found the first two too short, so these are the proposed sizes.
+    int width, height;
     const char* filter_name;
     const char* status;
     const char* refusal; // A refused file, under Choose Filter; nullptr: none.
@@ -87,8 +90,6 @@ struct Scenario {
     bool table;           // The full speaker table beside the plot (960).
     bool reverb_playback; // A Mix slider (reverb) rather than the Mix menu.
     bool all_speakers;    // ▸ All speakers under playback.
-    // A window too short for every exception shows the first and "▸ 1 more".
-    bool collapsed = false;
 };
 
 inline constexpr const char* quiet_room =
@@ -106,11 +107,11 @@ inline constexpr Finding bass{
     "Switch between B and D while a steady bass line plays.", "2 more findings"};
 inline constexpr const char* as_heard = "As heard: gain, matching and speaker settings included.";
 
-inline constexpr std::array<Scenario, 8> scenarios{{
-    {"E-560x600-room-correction",
+inline constexpr std::array<Scenario, 7> scenarios{{
+    {"E-560-room-correction",
      "Comparing B and D, adjusting Left treble",
      560,
-     600,
+     640,
      "Living room 48k.cfg",
      "Active, filtering",
      nullptr,
@@ -136,10 +137,10 @@ inline constexpr std::array<Scenario, 8> scenarios{{
      false,
      false,
      true},
-    {"E-560x600-exceptions",
+    {"E-560-exceptions",
      "A refused file and a candidate that could clip",
      560,
-     600,
+     640,
      "Living room 48k.cfg",
      "Active, filtering",
      "Could not load “Living room 96k.cfg”: it names left_bass_96k.wav, which is not in its "
@@ -171,46 +172,10 @@ inline constexpr std::array<Scenario, 8> scenarios{{
      false,
      false,
      true},
-    {"E-560x600-exceptions-collapsed",
-     "The same, the exception collapsed under the refusal",
-     560,
-     600,
-     "Living room 48k.cfg",
-     "Active, filtering",
-     "Could not load “Living room 96k.cfg”: it names left_bass_96k.wav, which is not in its "
-     "folder. B keeps playing.",
-     "Which correction do you prefer?",
-     {"B · Revised", "Playing · rev 3, 19:47"},
-     {"C · Quiet", "Chosen, not playing · −4.0 dB"},
-     true,
-     false,
-     nullptr,
-     nullptr,
-     "Playing C, full-scale input could exceed clipping by up to 2.5 dB at Left bass. Nothing "
-     "has switched.",
-     "Use Clip-safe",
-     "Frequency",
-     "1 (Left)",
-     3,
-     false,
-     as_heard,
-     false,
-     nullptr,
-     {"Left bass, the selected speaker",
-      "As heard, C is 4.9 dB above B at 28 Hz and 4.0 dB below it above 200 Hz, after "
-      "matching.",
-      "Deeper bass and a leaner midrange, if your woofers can play 28 Hz at this level.",
-      "Start quietly, then press C on a track with deep bass.", "1 advisory: a large bass boost"},
-     0,
-     true,
-     false,
-     false,
-     true,
-     true},
-    {"E-560x600-single-reverb",
+    {"E-560-single-reverb",
      "One reverb: no letters, no comparison",
      560,
-     600,
+     640,
      "Concert hall, true stereo.wav",
      "Active, filtering",
      nullptr,
@@ -240,10 +205,10 @@ inline constexpr std::array<Scenario, 8> scenarios{{
      false,
      true,
      false},
-    {"E-560x600-single-filter",
+    {"E-560-single-filter",
      "One six-speaker filter: no letters, no comparison",
      560,
-     600,
+     640,
      "Living room 48k.cfg",
      "Active, filtering",
      nullptr,
@@ -273,10 +238,10 @@ inline constexpr std::array<Scenario, 8> scenarios{{
      false,
      false,
      true},
-    {"E-560x600-before-and-now",
+    {"E-560-before-and-now",
      "Auto-Reload kept the version before",
      560,
-     600,
+     640,
      "Living room 48k.cfg",
      "Active, filtering",
      nullptr,
@@ -306,10 +271,10 @@ inline constexpr std::array<Scenario, 8> scenarios{{
      false,
      false,
      true},
-    {"E-760x640-room-correction",
+    {"E-760-room-correction",
      "Larger plot, cursor readout and Copy Data",
      760,
-     640,
+     680,
      "Living room 48k.cfg",
      "Active, filtering",
      nullptr,
@@ -336,7 +301,7 @@ inline constexpr std::array<Scenario, 8> scenarios{{
      false,
      false,
      true},
-    {"E-960x680-room-correction",
+    {"E-960-room-correction",
      "The full speaker table beside the plot",
      960,
      680,

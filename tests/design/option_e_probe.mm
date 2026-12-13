@@ -560,7 +560,9 @@ NSView* comparison(Built& b, const e::Scenario& s, CGFloat wide) {
     return stack(lines, NSUserInterfaceLayoutOrientationVertical, 6);
 }
 
-NSView* finding(const e::Finding& f, CGFloat wide) {
+// `compact`: the Measured line alone, the rest one click away, for a window
+// whose content would otherwise squeeze the plot below its least.
+NSView* finding(const e::Finding& f, CGFloat wide, bool compact) {
     NSMutableArray<NSView*>* parts = [NSMutableArray array];
     if (f.scope)
         [parts
@@ -576,12 +578,17 @@ NSView* finding(const e::Finding& f, CGFloat wide) {
         [grid addRowWithViews:@[ key, value ]];
     };
     line("Measured", f.measured);
-    line("Might mean", f.might_mean);
-    line("Try", f.try_this);
+    if (!compact) {
+        line("Might mean", f.might_mean);
+        line("Try", f.try_this);
+    }
     [grid columnAtIndex:0].width = head;
     grid.translatesAutoresizingMaskIntoConstraints = NO;
     [parts addObject:grid];
-    if (f.more)
+    if (compact)
+        [parts addObject:disclosure(f.more ? "Might mean, Try and more" : "Might mean and Try",
+                                    small_font())];
+    else if (f.more)
         [parts addObject:disclosure(f.more, small_font())];
     return stack(parts, NSUserInterfaceLayoutOrientationVertical, 3);
 }
@@ -763,7 +770,8 @@ NSView* speaker_table(Built& b, CGFloat wide) {
     return stack(@[ top, hint, scroll, editor ], NSUserInterfaceLayoutOrientationVertical, 8);
 }
 
-Built build(const e::Scenario& s) {
+// `squeeze` 1: the finding compact; 2: the exceptions collapsed too.
+Built build(const e::Scenario& s, int squeeze) {
     Built b;
     b.root = [[OptionEBackground alloc] initWithFrame:NSMakeRect(0, 0, s.width, s.height)];
     const CGFloat column_width = s.table ? e::left_column_960 : s.width;
@@ -802,7 +810,7 @@ Built build(const e::Scenario& s) {
     // 3. The quiet line, or the exceptions.
     if (s.quiet)
         add(b, "quiet line", wrapped(s.quiet, tabular(small_font()), secondary_text(), wide));
-    if (s.exception && s.collapsed)
+    if (s.exception && squeeze >= 2)
         add(b, "exception, collapsed",
             disclosure("1 more needs attention: C could clip", body_font()));
     else if (s.exception)
@@ -885,7 +893,7 @@ Built build(const e::Scenario& s) {
         NSButton* copy = push("Copy Data");
         NSTextField* readout = wrapped(s.cursor_line, tabular(body_font()), [NSColor labelColor],
                                        wide - copy.fittingSize.width - 10);
-        NSStackView* cursor_row = row(@[ readout, spacer(), copy ], 10);
+        NSStackView* cursor_row = row(@[ readout, copy ], 10);
         fixed_width(cursor_row, wide);
         add(b, "cursor readout", cursor_row, true);
     }
@@ -903,7 +911,7 @@ Built build(const e::Scenario& s) {
         fixed_width(caption_row, wide);
         add(b, "caption", caption_row, true);
     }
-    add(b, "finding", finding(s.finding, wide));
+    add(b, "finding", finding(s.finding, wide, squeeze >= 1));
     // 5. The selected speaker.
     if (s.strip)
         add(b, "selected speaker strip", strip(b, s.selected, wide));
@@ -1007,12 +1015,25 @@ int main(int argc, const char* argv[]) {
                     [[NSProcessInfo processInfo] operatingSystemVersionString],
                     [NSFont systemFontSize], [NSFont smallSystemFontSize], e::margin,
                     e::margin_vertical, e::gap, e::plot_least];
-        [report appendString:@"| Mock-up | Target | Needs (plot at least) | Plot's curves at the "
-                             @"target | Rows too wide |\n| --- | --- | --- | --- | --- |\n"];
+        [report appendString:@"| Mock-up | Size | Needs (plot at least) | Plot's curves at the "
+                             @"size | Made shorter | Rows too wide |\n| --- | --- | --- | --- | "
+                             @"--- | --- |\n"];
         NSMutableString* detail = [NSMutableString string];
         int failures = 0;
         for (const e::Scenario& s : e::scenarios) {
-            Built b = build(s);
+            // The window as designed; then, while it needs more than its
+            // height, with the finding compact, then the exceptions collapsed.
+            int squeeze = 0;
+            Built b = build(s, squeeze);
+            const auto least_of = [](const Built& built) {
+                NSSize size = built.column.fittingSize;
+                if (built.right)
+                    size.height = std::max(size.height,
+                                           built.right.fittingSize.height + 2 * e::margin_vertical);
+                return size;
+            };
+            while (least_of(b).height > s.height && squeeze < 2)
+                b = build(s, ++squeeze);
             NSWindow* window =
                 [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, s.width, s.height)
                                             styleMask:NSWindowStyleMaskBorderless
@@ -1021,10 +1042,7 @@ int main(int argc, const char* argv[]) {
             window.releasedWhenClosed = NO;
             // The least height: everything at its fitting size, the plot at
             // its least (it hugs least, so fitting gives it its minimum).
-            NSSize least = b.column.fittingSize;
-            if (b.right)
-                least.height =
-                    std::max(least.height, b.right.fittingSize.height + 2 * e::margin_vertical);
+            const NSSize least = least_of(b);
             window.contentView = b.root;
             const CGFloat height = std::max<CGFloat>(s.height, least.height);
             [window setContentSize:NSMakeSize(s.width, height)];
@@ -1054,10 +1072,12 @@ int main(int argc, const char* argv[]) {
                     too_wide += (too_wide.empty() ? "" : ", ") + name + " (" +
                                 std::to_string(static_cast<int>(std::lround(natural))) + ")";
             }
-            [report appendFormat:@"| %s | %d × %d | %.0f | %.0f%@ | %s |\n", s.id, s.width,
+            const char* shorter[] = {"no", "finding compact",
+                                     "finding compact, exceptions collapsed"};
+            [report appendFormat:@"| %s | %d × %d | %.0f | %.0f%@ | %s | %s |\n", s.id, s.width,
                                  s.height, least.height, curves,
                                  least.height > s.height ? @" (does not fit)" : @"",
-                                 too_wide.empty() ? "none" : too_wide.c_str()];
+                                 shorter[squeeze], too_wide.empty() ? "none" : too_wide.c_str()];
             if (least.height > s.height || !too_wide.empty())
                 ++failures;
             std::vector<std::string> unnamed;
