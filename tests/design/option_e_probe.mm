@@ -1924,6 +1924,12 @@ void all_words(NSView* view, NSMutableString* out) {
         return;
     const BOOL trim = [field.accessibilityLabel hasSuffix:@"trim, dB"];
     const double typed = parse_number(field.stringValue);
+    // A box that loses the focus to an update sends its unchanged value.
+    const auto at = static_cast<std::size_t>(i);
+    if (trim              ? std::fabs(typed - _trim[at]) < 0.05
+        : !self.delayInMs ? std::lround(typed) == _delay[at]
+                          : std::lround(typed * sample_rate_khz) == _delay[at])
+        return;
     // A delay typed in ms is kept as the nearest whole sample.
     [self setSpeaker:i trim:trim value:trim || !self.delayInMs ? typed : typed * sample_rate_khz];
     [self rebuild:nullptr];
@@ -2137,7 +2143,7 @@ int check_try(OptionETry* w, NSString* folder) {
     w.other = 2;
     [w rebuild:nullptr];
     words = [w words];
-    [w expect:[words containsString:@"C plays 2.5 dB lower, D is unchanged"]
+    [w expect:[words containsString:@"D is unchanged, C plays 2.5 dB lower"]
          what:@"with D playing, Clip-safe's warning names D and C"];
     NSPopUpButton* compare = (NSPopUpButton*)find_control(w.window.contentView, @"Compare with");
     [w expect:[compare itemWithTitle:@"B · Revised"] != nil &&
