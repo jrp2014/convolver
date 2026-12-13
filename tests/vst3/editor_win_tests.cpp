@@ -767,6 +767,11 @@ void window(const fs::path& picture) {
     pump();
     require(GetFocus() == shown, "a click on the filter's name did not end typing in a box");
 
+    SendMessageW(shown, WM_KEYDOWN, VK_TAB, 0);
+    require(GetFocus() == GetNextDlgTabItem(shown, nullptr, FALSE), "Tab from the background");
+    require(GetWindowLongW(item(shown, win::reference), GWL_STYLE) & WS_VSCROLL,
+            "Technical details need a scrollbar");
+
     // Showing the file, software and log lines makes the window taller: it
     // asks the host for the new size.
     frame.asked.clear();

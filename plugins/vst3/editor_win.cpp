@@ -45,6 +45,7 @@
 #endif
 #include "editor_win.hpp"
 #include "editor.hpp"
+#include "editor_win_resources.hpp"
 #include "host_log.hpp"
 #include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
 #include "processor.hpp"
@@ -95,6 +96,7 @@ std::string hresult_text(HRESULT result) {
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 using namespace convolver::view;
+using namespace convolver::vst3::resources;
 
 // IAccPropServices takes the object and child IDs as DWORD, while winuser.h
 // defines OBJID_CLIENT as a (negative) LONG: the same 32 bits, as the DWORD
@@ -183,15 +185,6 @@ void set_text(HWND control, const std::wstring& text) {
         SetWindowTextW(control, text.c_str());
 }
 
-// This DLL, for its window class, its manifest and its activation context.
-HMODULE own_module() {
-    HMODULE module = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                           GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       reinterpret_cast<LPCWSTR>(&own_module), &module);
-    return module;
-}
-
 // PLUG-45: Try an Example's folder in this bundle, Contents/Resources/Examples
 // beside the Contents/<architecture> folder that holds this DLL; empty when
 // the DLL's name cannot be read.
@@ -213,98 +206,6 @@ std::filesystem::path examples_folder() {
     return std::filesystem::path(name).parent_path().parent_path() / L"Resources" /
            detail::utf8_path(try_examples_folder);
 }
-
-// What every open window shares: the window class and the activation
-// context for Common Controls 6, made by the first window and released by
-// the last, since a DLL's classes outlive it otherwise.
-struct Shared {
-    int windows = 0;
-    HANDLE context = INVALID_HANDLE_VALUE;
-    ATOM window_class = 0;
-};
-Shared& shared() {
-    static Shared s;
-    return s;
-}
-
-// Controls created while this is alive take Common Controls 6's styles.
-class Styles {
-  public:
-    Styles() {
-        if (shared().context != INVALID_HANDLE_VALUE)
-            active_ = ActivateActCtx(shared().context, &cookie_) != FALSE;
-    }
-    ~Styles() {
-        if (active_)
-            DeactivateActCtx(0, cookie_);
-    }
-    Styles(const Styles&) = delete;
-    Styles& operator=(const Styles&) = delete;
-
-  private:
-    ULONG_PTR cookie_ = 0;
-    bool active_ = false;
-};
-
-// COM on this thread for the file dialog, Explorer and the accessible names;
-// hosts have usually started it already.
-class Com {
-  public:
-    Com() : started_(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {}
-    ~Com() {
-        if (started_)
-            CoUninitialize();
-    }
-    Com(const Com&) = delete;
-    Com& operator=(const Com&) = delete;
-
-  private:
-    bool started_;
-};
-
-bool high_contrast() {
-    HIGHCONTRASTW contrast{};
-    contrast.cbSize = sizeof contrast;
-    return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof contrast, &contrast, 0) &&
-           (contrast.dwFlags & HCF_HIGHCONTRASTON);
-}
-
-COLORREF blend(COLORREF over, COLORREF under, double alpha) {
-    const auto mix = [&](int a, int b) {
-        return static_cast<BYTE>(std::lround(a * alpha + b * (1 - alpha)));
-    };
-    return RGB(mix(GetRValue(over), GetRValue(under)), mix(GetGValue(over), GetGValue(under)),
-               mix(GetBValue(over), GetBValue(under)));
-}
-
-// The status ring can be wider than a stock DC pen. Keep the most recent
-// pen for this editor; its key includes both the DPI-scaled width and the
-// actual colour, including system colours used in high contrast.
-class StatusPen {
-  public:
-    StatusPen() = default;
-    StatusPen(const StatusPen&) = delete;
-    StatusPen& operator=(const StatusPen&) = delete;
-    ~StatusPen() {
-        if (pen_)
-            DeleteObject(pen_);
-    }
-    HPEN get(int width, COLORREF colour) {
-        if (!pen_ || width != width_ || colour != colour_) {
-            if (pen_)
-                DeleteObject(pen_);
-            pen_ = CreatePen(PS_SOLID, width, colour);
-            width_ = width;
-            colour_ = colour;
-        }
-        return pen_;
-    }
-
-  private:
-    HPEN pen_ = nullptr;
-    int width_ = 0;
-    COLORREF colour_ = 0;
-};
 
 // DIAG-2's message as the window's text: the problem and what plays, then
 // the cause and the fix on lines of their own.
@@ -823,6 +724,12 @@ LRESULT CALLBACK Editor::window_proc(HWND window, UINT message, WPARAM w, LPARAM
 
 LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
     switch (message) {
+    case WM_KEYDOWN:
+        // Clicking the background or a label ends a text edit and leaves
+        // focus on the parent. Tab must still enter the control sequence.
+        if (w == VK_TAB && control_key(nullptr, message, w))
+            return 0;
+        break;
     case WM_TIMER:
         // ROBUST-21: nothing loads or resizes the view under the file
         // dialog or the menu, whose modal loops still deliver timers; the
@@ -1210,7 +1117,9 @@ void Editor::create_controls() {
     diagnostics_ = make(L"BUTTON", wide(words::copy_diagnostics),
                         shown | WS_TABSTOP | BS_PUSHBUTTON, win::diagnostics);
     log_ = make(L"BUTTON", L"Show Log in Explorer", shown | WS_TABSTOP | BS_PUSHBUTTON, win::log);
-    reference_ = make(L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_READONLY, win::reference);
+    reference_ =
+        make(L"EDIT", L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY,
+             win::reference);
     name_for_screen_readers(reference_, wide(words::technical_details));
 
     // Tooltips, as the macOS window has them, from the shared window model
@@ -1218,6 +1127,8 @@ void Editor::create_controls() {
     tips_ = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr,
                             WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, CW_USEDEFAULT, CW_USEDEFAULT,
                             CW_USEDEFAULT, CW_USEDEFAULT, hwnd_, nullptr, own_module(), nullptr);
+    if (tips_)
+        SendMessageW(tips_, TTM_SETDELAYTIME, TTDT_AUTOPOP, MAKELPARAM(20000, 0));
     add_tip(bypass_, wide(bypass_help));
     add_tip(choose_, wide(choose_help(true))); // The split button's arrow opens the menu.
     add_tip(diagnostics_, wide(diagnostics_help));
@@ -1680,10 +1591,14 @@ int Editor::arrange(bool place_controls, bool defer) {
         put(reference_toggle_, left, y + (button - px(check_height)) / 2, check_wide(toggle),
             px(check_height));
         y += button + px(8);
-        const int h =
-            reference_shown_
-                ? wrapped_height(small_, reference_text(c.reference), full - px(4)) + px(4)
-                : 0;
+        const auto dpi = static_cast<UINT>(px(96));
+        const int h = reference_shown_
+                          ? std::min(px(most_text),
+                                     wrapped_height(small_, reference_text(c.reference),
+                                                    full - px(4) -
+                                                        GetSystemMetricsForDpi(SM_CXVSCROLL, dpi)) +
+                                         px(4))
+                          : 0;
         put(reference_, left, y, full, h, reference_shown_);
         y += h;
     }
@@ -2193,6 +2108,13 @@ void Editor::choose_filter() {
     dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST);
     // DIAG-30: the title bar cut the whole prompt short, so it holds a short
     // title, and the file name box says which files will do.
+    // A list can have any extension. Keep all files available by default.
+    constexpr COMDLG_FILTERSPEC types[] = {
+        {L"All files", L"*.*"},
+        {L"Configurations and lists", L"*.cfg;*.txt"},
+        {L"Impulse responses", L"*.wav;*.wave;*.aif;*.aiff;*.caf;*.w64;*.rf64"},
+        {L"Convolver presets", L"*.vstpreset"}};
+    dialog->SetFileTypes(static_cast<UINT>(std::size(types)), types);
     dialog->SetTitle(wide(words::choose_filter).c_str());
     dialog->SetFileNameLabel(L"IR file, .cfg, list or .vstpreset:");
     dialog->SetOkButtonLabel(wide(choose_button).c_str());

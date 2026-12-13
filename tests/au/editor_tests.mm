@@ -470,6 +470,8 @@ void window() {
     require(view.referenceField.hidden && view.referenceButton.state == NSControlStateValueOff,
             "the reference lines are not folded away");
     [view showReference:YES];
+    require(view.referenceField.enclosingScrollView.hasVerticalScroller,
+            "Technical details need a scrollbar");
     require(!view.referenceField.hidden && NSHeight(view.frame) > folded + 20 &&
                 contains(view.referenceField.stringValue, "Software\tConvolver ") &&
                 contains(view.referenceField.stringValue, "Log\t"),
@@ -866,6 +868,41 @@ void window() {
     require(![view refreshIfShown], "a closed window still reads the unit");
     [view removeFromSuperview];
     unit.uninitialize();
+}
+
+// A live report replacement should reveal its first row, but an unrelated
+// update must leave the reader's scroll position alone.
+void details_scroll() {
+    __block HostReport current;
+    current.reference.assign(40, {"File", "room.wav"});
+    auto* view = [[CONVOLVER_DIAGNOSTIC_VIEW alloc] initWithFrame:NSZeroRect
+        report:^std::optional<HostReport> {
+          return current;
+        }
+        diagnostics:^NSString* {
+          return @"";
+        }
+        settings:@[]
+        bypass:nil
+        loader:nil];
+    [view showReference:YES];
+    NSTextField* field = view.referenceField;
+    const auto at_top = [&] {
+        const NSRect visible = field.enclosingScrollView.documentVisibleRect;
+        return field.isFlipped ? NSMinY(visible) < 1
+                               : NSMaxY(visible) >= NSHeight(field.bounds) - 1;
+    };
+    require(NSHeight(field.bounds) > NSHeight(field.enclosingScrollView.documentVisibleRect) &&
+                at_top(),
+            "long details did not open at the top");
+    [field scrollPoint:NSMakePoint(0, field.isFlipped ? NSHeight(field.bounds) : 0)];
+    current.filter_name = "another.wav";
+    [view refresh];
+    require(!at_top(), "an unrelated update moved the reader");
+    current.reference.insert(current.reference.begin(), {"Refused file", "other.wav"});
+    [view refresh];
+    require(at_top() && [field.stringValue hasPrefix:@"Refused file"],
+            "new details did not start at the top");
 }
 
 // Filter files: the Choose Filter menu and the drop registration (the
@@ -1525,6 +1562,7 @@ int main() {
             const au_test::LogSince log(au_test::use_test_log("convolver-editor-tests.log"));
             properties(log);
             window();
+            details_scroll();
             files();
             chosen_before_rendering();
             list_follows_host();

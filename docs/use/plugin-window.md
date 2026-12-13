@@ -423,8 +423,9 @@ above, except:
   file it was made from.
 - Bypass changed in the window or by the host shows as Bypassed at once,
   before audio next runs.
-- The window grows when the technical details are shown, and
-  asks the host to make its window fit; the user cannot resize it.
+- The window grows when you show the technical details. You can scroll
+  through long reports. The plug-in asks the host to fit the window
+  to the contents.
 - The software line names macOS AudioToolbox as the reader of sound files,
   as in the Audio Unit.
 
@@ -452,7 +453,7 @@ as the VST3 window above, except:
   Text in the message and in the technical details can be
   selected and copied; other labels cannot.
 - The technical details fold away under a **Show technical details**
-  checkbox rather than a disclosure triangle.
+  checkbox. Scroll inside the details to read a long report.
 - Tab and Shift+Tab move between the window's controls, unless the host
   takes those keys for itself first.
 - Each control has a name that screen readers (Narrator, NVDA) read

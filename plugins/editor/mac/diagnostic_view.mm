@@ -284,6 +284,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     CONVOLVER_SETTING* bypass_; // The format's bypass (diagnostic_view.h), or nil.
     NSStackView* stack_;        // Everything, top to bottom.
     NSScrollView* scroll_;
+    NSScrollView* detailsScroll_;
+    NSLayoutConstraint* detailsHeight_;
     NSLayoutConstraint* scrollHeight_;
     NSStackView* audio_;  // The Audio facts' rows, rebuilt when they change.
     NSStackView* output_; // PLUG-10: the Output section, hidden without a meter source.
@@ -689,6 +691,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSTextField* caption = label(small_font(), secondary_text());
     caption.stringValue = @(words::technical_details);
     caption.selectable = NO;
+    [caption setAccessibilityElement:NO]; // The disclosure already has this name.
     // Copy Diagnostics and Show Log on the same row as the section they
     // belong with, Show Log rightmost, rather than in a bar along the bottom.
     _diagnosticsButton = [NSButton buttonWithTitle:@(words::copy_diagnostics)
@@ -707,12 +710,25 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [disclosure setCustomSpacing:12 afterView:_diagnosticsButton];
     fixed_width(disclosure, inner);
     [self add:disclosure after:8];
-    _referenceField = wrapping(small_font(), secondary_text(), inner);
+    detailsScroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, inner, 40)];
+    detailsScroll_.hasVerticalScroller = YES;
+    detailsScroll_.autohidesScrollers = YES;
+    detailsScroll_.drawsBackground = NO;
+    detailsScroll_.hidden = YES;
+    fixed_width(detailsScroll_, inner);
+    detailsHeight_ = [detailsScroll_.heightAnchor constraintEqualToConstant:40];
+    detailsHeight_.active = YES;
+    // Reserve room even when the system uses always-visible scrollbars.
+    const CGFloat detailsWidth =
+        inner - [NSScroller scrollerWidthForControlSize:NSControlSizeRegular
+                                          scrollerStyle:NSScrollerStyleLegacy];
+    _referenceField = wrapping(small_font(), secondary_text(), detailsWidth);
     _referenceField.allowsEditingTextAttributes = YES; // Keeps the tab stops when selected.
     _referenceField.hidden = YES;
     _referenceField.accessibilityLabel = @(words::technical_details); // DIAG-28: as its disclosure.
-    fixed_width(_referenceField, inner);
-    [self add:_referenceField after:0];
+    _referenceField.translatesAutoresizingMaskIntoConstraints = YES;
+    detailsScroll_.documentView = _referenceField;
+    [self add:detailsScroll_ after:0];
 
     [self refresh];
     return self;
@@ -759,6 +775,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                                    (scroll_.hidden ? 0 : message_spacing);
         const CGFloat slot = message_height(text + note, most_text);
         scrollHeight_.constant = scroll_.hidden ? 0 : std::max(slot - note, CGFloat{17});
+    }
+    if (!detailsScroll_.hidden) {
+        const CGFloat wide = _referenceField.preferredMaxLayoutWidth;
+        const auto size =
+            [_referenceField.cell cellSizeForBounds:NSMakeRect(0, 0, wide, CGFLOAT_MAX)];
+        const CGFloat height = std::max(CGFloat{20}, ceil(size.height));
+        [_referenceField setFrameSize:NSMakeSize(wide, height)];
+        detailsHeight_.constant = std::min(height, most_text);
     }
     [stack_ layoutSubtreeIfNeeded];
     [self setFrameSize:NSMakeSize(width, ceil(stack_.fittingSize.height))];
@@ -1046,6 +1070,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     }
     if (!shown_ || shown_->audio != c.audio)
         [self showAudio:c.audio];
+    const bool newDetails = !shown_ || shown_->reference != c.reference;
     shown_ = c;
     [_explanationView.textStorage
         setAttributedString:message_text(ns(c.problem), ns(c.plays), ns(c.cause), ns(c.fix))];
@@ -1056,8 +1081,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _filterNameField.stringValue = ns(c.filter_name);
     _filterNameField.toolTip = c.filter_name.empty() ? nil : ns(c.filter_name);
     [self showGlance:c];
-    _referenceField.attributedStringValue = reference_text(c.reference);
+    if (newDetails)
+        _referenceField.attributedStringValue = reference_text(c.reference);
     [self fit];
+    if (newDetails && !detailsScroll_.hidden)
+        [self showFirstDetail];
     // A message longer than the slot scrolls: show that there is more.
     if (!message_.hidden && !scroll_.hidden &&
         NSHeight(_explanationView.frame) > scrollHeight_.constant + 1)
@@ -1307,7 +1335,17 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 - (void)showReference:(BOOL)shown {
     _referenceButton.state = shown ? NSControlStateValueOn : NSControlStateValueOff;
     _referenceField.hidden = !shown;
+    detailsScroll_.hidden = !shown;
     [self fit];
+    if (shown)
+        [self showFirstDetail];
+}
+
+// Only a new report or opening the disclosure should change where the
+// reader is. Use the field's own coordinate system after layout.
+- (void)showFirstDetail {
+    const CGFloat top = _referenceField.isFlipped ? 0 : NSHeight(_referenceField.bounds);
+    [_referenceField scrollPoint:NSMakePoint(0, top)];
 }
 
 - (BOOL)loadFile:(NSString*)path {
