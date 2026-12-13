@@ -117,7 +117,7 @@ goes first whenever one is found.
 | **HOST-17** | A host's exported tail (the deadlines at 64 and 128 frames passed on jrp's Mac, 13 December 2026) | jrp's Mac session after the checks left |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
 | **PERF-29** | A quicker start for long filters in Audacity: Audacity's start timed again on the current release (the restore benchmark on jrp's Mac, 13 December 2026, put Convolver's part of a 120 s restore at 53 ms), then, if preparation still dominates, shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
-| **PLUG-76**, **PLUG-77** | The new window layout and the gap under Mix, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), screenshots of the gap under Mix, then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
+| **PLUG-76** | The new window layout, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
 | **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
@@ -357,11 +357,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   when** entries whose labels would match add enough parent folders to
   tell them apart, as a saved list entry's label does (jrp, 10 December
   2026), with a test.
-- [ ] **PLUG-77 — The gap under Mix in the macOS window.** Built in PR #421:
-  12 pt after Mix while its note is hidden, 4 pt above the note when shown.
-  **Remains:** jrp's check of the screenshots taken on 1.2.19 in REAPER and
-  GarageBand, 13 December 2026 ([record](docs/archive/reviews/2026-12-13-mac-todo-session.md)). **Done when** a screenshot
-  of each on jrp's Mac shows it.
 
 ## FFmpeg integration
 

@@ -109,6 +109,9 @@ fixture played on one track, metronome off.
   be read, and **Reload filter.cfg**, kept Active and the echo playing.
 - **Appearance.** Readable in macOS's light and dark appearances;
   GarageBand kept the plug-in's window dark in both.
+- **The gap under Mix (PLUG-77).** Screenshots in REAPER with the 2→6
+  crossover (Mix's note shown) and in GarageBand with a stereo echo (note
+  hidden) show both spacings; jrp closed PLUG-77 on them.
 - **VoiceOver (check 5, AU-6): not done.** With VoiceOver on, its speech
   followed another window while GarageBand took the keystrokes, so there
   was no spoken walkthrough and no Gain change by VoiceOver. The
