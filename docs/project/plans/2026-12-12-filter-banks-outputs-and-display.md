@@ -217,8 +217,11 @@ inside the load** that restores or builds it:
 - `HostProcessor` holds a prepared engine per slot. The audio thread,
   adopting a switch, calls the chosen engine's `Engine::reset()` (which
   already exists, allocates nothing and costs the same whatever the
-  filter's length, because it clears only the rings and delays and marks
-  the stage history stale), then starts the usual warm-up and crossfade.
+  filter's length, because it clears only the output rings, the recent
+  input and the input and output delay lines, and marks the stage history
+  stale), then starts the usual warm-up and crossfade. What it clears
+  grows with the Latency, the channels and the `.cfg`'s delays, so step 3
+  measures it at the largest of each and counts it in the size rule.
   No allocation, lock or I/O, in every processing mode, so realtime,
   anticipative and offline processing all render the same.
 - Every slot is prepared in the load, so a render started the moment a
@@ -266,8 +269,13 @@ inside the load** that restores or builds it:
 A switch asked for during another switch's warm-up and crossfade (one
 Latency block and 5.33 ms) waits for that crossfade to end, the newest
 request winning, since `HostProcessor` adopts a new filter only when no
-crossfade is running. That wait is counted in samples, so it is the same in
-every render. Step 3's tests switch rapidly (every block, and faster than
+crossfade is running. Today it adopts only at the start of a
+`process()` call, so a waiting switch would land at the first call after
+the crossfade ends, which depends on the callback size. For host
+switching the processor therefore splits its own work at the sample where
+the crossfade ends and adopts the waiting slot there, so the wait is
+counted in samples and the same in every render whatever the callback
+size. Step 3's tests switch rapidly (every block, and faster than
 the crossfade), with filters of long delay, and render the same automation
 in real time and offline at several callback sizes, comparing the outputs
 sample for sample.
@@ -314,7 +322,11 @@ The host controls:
   list over a configuration list's entries, since lists choose by format.
 - **An LV2 control port**, symbol `filter_slot`, with eight enumerated
   values (0 to 7, labelled A to H), default 0, appended after the present
-  ports in `plugins/lv2/plugin.hpp` and `generate_ttl.py`.
+  ports in `plugins/lv2/plugin.hpp` and `generate_ttl.py`. Like the
+  meters before it, a port added under the same URI is marked
+  `lv2:connectionOptional`, and the plug-in's `lv2:minorVersion`, which
+  `generate_ttl.py` takes from `VERSION`, rises with the release, as
+  lv2core asks; `run()` treats an unconnected port as slot A.
 - **Audio Unit effects** receive no MIDI, so program changes reach the slot
   parameter through the host's own MIDI assignment (Logic's Learn, for
   example).
@@ -532,8 +544,13 @@ instance, not to a slot: speaker alignment applies to every treatment.
 Adjust **Left treble**: Trim [−2.0] dB · Delay [0.45] ms = [22] samples ·
 Polarity [Inverted]
 
-(Figures illustrative.) Output names come from the filter's speaker names
-where it gives them. Below 960 points of width the window shows the
+(Figures illustrative.) Output names come from the user, from the
+filter's channel mask, or from neither. A channel mask names positions
+("Front left"), not drivers, and a crossover `.cfg` usually has none, so
+the panel offers **Rename Speaker…** for each row ("Left treble"), saved
+with the output settings in CNVS 7; without a name a row is "Out 5" and
+the panel is titled **Outputs**. (User names are this plan's proposal, a
+saved-state addition for jrp to confirm.) Below 960 points of width the window shows the
 **selected speaker's strip** instead (its name in a menu, live level, peak
 so far, Trim, Delay, Polarity, Mute and Solo), with the whole table one
 disclosure away (**▸ All speakers**); at 960 points and wider the table
@@ -583,8 +600,14 @@ curve on the plot.
   throughout. What Bypass and a failure play is unchanged before the stage
   (silence where there is no dry signal), so a crossover stays silent.
 - **One layout's calibration never reaches another.** The settings record
-  the layout they were made for: the output count and the filter's speaker
-  names. When the playing filter's layout differs (another slot, a reload,
+  the layout they were made for: the output count, the speaker positions
+  the filter's channel mask names when it has one, and, for every output,
+  its **routing signature**: the file name and channel of each path that
+  feeds it, without folders, and its input. A crossover `.cfg` usually has
+  no channel mask (`channel_mask = 0`), so for it the signature is what
+  tells one six-output layout from another; a revised filter that keeps
+  its file names keeps its calibration. When the playing filter's layout
+  differs (another slot, a reload,
   a list entry for another format), the settings are held but not applied:
   the outputs play as the filter makes them, and the panel's heading and
   the Status say why ("Output settings were made for 6 outputs (Left bass,
@@ -792,9 +815,17 @@ std::vector<std::string> response_summaries(const FilterResponse&); // Per view 
   (as upstream and `historical/fft/fftsg.cpp` have it) as its own vendored
   copy, compiled in every configuration, so the analysis is the same on
   every platform whatever FFT the engine uses.
-- **Pairs, then one transform each.** Each pair is summed in double
-  precision, zero-padded so the bin spacing is at most the narrowest grid
-  cell (0.145 Hz at 10 Hz), and transformed once; group delay uses a
+- **Pairs, then one transform each.** Each pair of length `L` is summed
+  in double precision and transformed once, zero-padded to the power of
+  two at or above `max(L, min(8L, rate / 0.145 Hz))`: fine enough for the
+  narrowest grid cell (0.145 Hz at 10 Hz) when the filter is long enough
+  to vary that finely, and only eight times the length when it is not.
+  Cells narrower than the resulting bin spacing are evaluated directly
+  from the taps at the cell's own frequencies, which costs cells × taps
+  and is cheap exactly when the filter is short: a 64-tap crossover at
+  192 kHz takes a 512-point transform and about 540 direct sums of 64
+  taps, not a 2^21-point transform; a 30 s filter at 48 kHz still takes
+  2^21 points; group delay uses a
   second transform of `n·h[n]` (the derivative property), which needs no
   phase unwrapping.
 - **Cells, not point samples.** The grid is 1/48-octave cells from 10 Hz
@@ -889,6 +920,13 @@ numbers with no gauge, bar or coloured indicator (jrp, 12 December 2026):
 | Maximum as a share of the budget | 16% |
 | Overruns: callbacks that took longer than the budget | 0 |
 
+- **Calls that are not real time are not counted.** A call with no
+  frames is skipped. An offline render (VST3's `kOffline` process mode,
+  the Audio Unit's offline render property) runs at whatever speed the
+  host chooses, so it is neither timed against a budget nor counted as an
+  overrun, and the line says "Offline render: not measured". LV2 has no
+  such flag, so its line states that a faster-than-real-time export can
+  show overruns that do not matter.
 - **Measured per host callback** in each adapter (VST3's `process()`, the
   Audio Unit's render, LV2's `run()`), which also knows the block and the
   rate, with the monotonic clock at its start and end, not per
@@ -1047,6 +1085,9 @@ slot that is not playing (a candidate or any other loaded slot) says so
 ("Nothing has switched"), so a risk is known before the first switch, not
 after it clips. Exceptions are listed most severe
 first; a window too short for all of them shows the first and "▸ 2 more".
+The plot never gets less than 110 points of height at 560 × 600 (the
+mock-ups give it 112 to 122 with a refused file and an exception showing),
+so exceptions collapse before the plot shrinks below that.
 
 ### Layout and sizes
 
@@ -1418,7 +1459,8 @@ visual language applies throughout Convolver's window.
 **Still open**, for the step that needs it: the native sizing,
 accessibility and Dark-mode checks of Option E (step 0); the bass boost
 above which the advisory appears (more than 6 dB below 100 Hz proposed,
-step 6); the name of `convolver-preset`'s bank option (step 1); and the
+step 6); user names for speakers, a CNVS 7 addition (proposed, step 4);
+the name of `convolver-preset`'s bank option (step 1); and the
 constants of the size rule, which step 3 fixes by measurement and reports
 to jrp. TODO's EDGE-2,
 EDGE-4, EDGE-20 and EDGE-23 lines and the edges plan link here.
