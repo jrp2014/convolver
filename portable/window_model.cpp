@@ -32,6 +32,7 @@ StatusTone tone_of(int status) {
         return StatusTone::failure;
     case status_number(HostStatus::fault):
     case status_number(HostStatus::mismatch): // DIAG-28: it plays silence.
+    case status_number(HostStatus::silent):   // DIAG-40: so does this.
         return StatusTone::warning;
     default:
         return StatusTone::plain;
@@ -48,6 +49,8 @@ StatusSymbol symbol_of(int status) {
     case status_number(HostStatus::mismatch):
         return StatusSymbol::waiting;
     case status_number(HostStatus::fault):
+    case status_number(
+        HostStatus::silent): // DIAG-40: the warning symbol, as Active with a problem.
         return StatusSymbol::fault;
     case status_number(HostStatus::bypassed):
         return StatusSymbol::bypassed;
@@ -90,6 +93,12 @@ std::string status_help_of(int status, const std::string& silence) {
                "the samples affected. The message says what plays; Copy Diagnostics gives the "
                "details for a problem report. It clears when a filter loads or the host restarts "
                "the plug-in.";
+    case status_number(HostStatus::silent):
+        return "Silent: the filter suits the host and runs, but its outputs are silent: every "
+               "value in its IR files is zero or too small to play, or the Gain mode cannot "
+               "work out a gain for it, and Mix lets no dry signal through. The message says "
+               "which and what to do. It clears when a filter that sounds loads, or the Gain "
+               "mode or Mix lets sound through.";
     case status_number(HostStatus::bypassed):
         return passes ? std::string("Bypassed: the input plays unfiltered until bypass is "
                                     "turned off.")

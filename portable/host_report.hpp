@@ -21,10 +21,11 @@ namespace convolver {
 // The Status parameter's value names, in HostStatus order.
 // DIAG-28: Waiting split into "Waiting for host" and "Mismatch", and Fault
 // named "Audio fault".
-inline constexpr std::array<const char*, 7> host_status_names{
+// DIAG-40: "Silent" added last.
+inline constexpr std::array<const char*, 8> host_status_names{
     "Active",      "No filter", "Load failed", "Waiting for host",
-    "Audio fault", "Bypassed",  "Mismatch"};
-static_assert(static_cast<std::size_t>(HostStatus::mismatch) == host_status_names.size() - 1);
+    "Audio fault", "Bypassed",  "Mismatch",    "Silent"};
+static_assert(static_cast<std::size_t>(HostStatus::silent) == host_status_names.size() - 1);
 
 // REL-32: where to find filters to try, said with no filter loaded as the
 // window's note, since a window that chooses files shows no fix then (its

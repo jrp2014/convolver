@@ -8,8 +8,10 @@
 #include <cmath>
 
 namespace convolver::detail {
-// Status of the accepted filter independently of the last request to replace it.
-HostStatus playback_status(const HostFilter&, bool host_known, bool bypassed) noexcept;
+// Status of the accepted filter independently of the last request to replace it,
+// Silent (DIAG-40) as host_status_value() gives it.
+HostStatus playback_status(const HostFilter&, const std::optional<HostLayout>& host,
+                           const HostSettings&, bool bypassed) noexcept;
 
 inline bool mono_on_each_channel(std::size_t inputs, std::size_t outputs,
                                  const HostLayout& host) noexcept {

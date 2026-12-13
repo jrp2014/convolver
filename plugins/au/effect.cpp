@@ -418,7 +418,7 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
         // explains it.
         const auto status_for = [&](bool bypassed) {
             return static_cast<AudioUnitParameterValue>(
-                host_status_value(core_.filter, known_layout().has_value(), bypassed));
+                host_status_value(core_.filter, known_layout(), current, bypassed)); // DIAG-40
         };
         const auto shown = Globals()->GetParameter(status_parameter);
         const bool bypassed = bypass_.load();

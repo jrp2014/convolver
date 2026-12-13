@@ -1198,6 +1198,14 @@ enum class HostStatus {
     // 2026). Before DIAG-28 it shared Waiting's value; it is added last so
     // that the others keep their numbers.
     mismatch = 6,
+    // DIAG-40 (jrp, 13 December 2026): "Silent": the filter suits the host
+    // and is not bypassed, but its outputs are silent: every tap is zero or
+    // too small to play (HostFilter::filter_plays_silence()), or the Gain
+    // mode has no gain for it (applied_gain_db()), and Mix lets no dry
+    // signal through. Where the dry signal still plays the status stays
+    // Active, as Status never names silence that is not happening (4
+    // December 2026). Added last, so the others keep their numbers.
+    silent = 7,
 };
 struct HostStatusLine {
     HostStatus status = HostStatus::no_filter;
@@ -1230,9 +1238,16 @@ inline constexpr std::size_t max_status_text = 127; // VST3's String128, less it
 // load left no filter), then Bypassed with a filter, then the filter (Active
 // once the host's configuration is known, Waiting for host before), then a failed
 // load, then No filter. `host_known`: the instance plays under a known configuration.
+// Silent (DIAG-40) needs the settings: only the overload below gives it.
 // Adapters with a status of their own (LV2's port) map this value rather
 // than ordering the record again.
 HostStatus host_status_value(const HostFilter&, bool host_known, bool bypassed = false) noexcept;
+// DIAG-40: the same, then Silent for Active when the outputs are silent
+// under `host` with `settings` (HostStatus::silent), as host_status() and
+// the window give it. Adapters that publish the Status value use this one;
+// it depends on Mix and the Gain mode as well as on the record.
+HostStatus host_status_value(const HostFilter&, const std::optional<HostLayout>& host,
+                             const HostSettings& settings, bool bypassed) noexcept;
 HostStatusLine host_status(const HostFilter&, const std::optional<HostLayout>& host,
                            bool log_written = true, const HostSettings& settings = {},
                            bool bypassed = false, bool chooses_files = false,

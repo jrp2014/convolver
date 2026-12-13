@@ -52,7 +52,7 @@ constexpr Steinberg::Vst::ParamValue normalized_status(HostStatus status) {
            static_cast<Steinberg::Vst::ParamValue>(status_names.size() - 1);
 }
 // The status value nearest `value`: a host that keeps normalized values as
-// float hands back 0.8 (Fault, since PLUG-22 added Bypassed) as 0.80000001.
+// float hands back 4/7 (Fault, since DIAG-40 added Silent) as 0.5714286.
 // Clamped first, so that no value reaches lround() out of its range
 // (ROBUST-21); not a number reads as the first.
 inline long status_index(Steinberg::Vst::ParamValue value) {

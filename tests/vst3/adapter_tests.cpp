@@ -1580,8 +1580,8 @@ void status_and_log() {
     require(c.getParameterCount() == 6 && c.getParameterInfo(5, info) == kResultOk &&
                 info.id == status_id && (info.flags & ParameterInfo::kIsReadOnly) &&
                 (info.flags & ParameterInfo::kIsList) &&
-                !(info.flags & ParameterInfo::kCanAutomate) && info.stepCount == 6,
-            "Status parameter not read-only list");
+                !(info.flags & ParameterInfo::kCanAutomate) && info.stepCount == 7,
+            "Status parameter not read-only list"); // DIAG-40: eight values, Silent last.
     // The text the host shows for the parameter's current value.
     const auto shown = [&] {
         String128 text{};
@@ -1749,19 +1749,19 @@ void status_and_log() {
                 require(std::isfinite(left[i]) && std::isfinite(right[i]), "overflow not silenced");
         }
         // One Fault point, written once however many blocks overflow: Fault
-        // is value 4 of 0 to 6 (Mismatch is last, DIAG-28), so 4/6.
+        // is value 4 of 0 to 7 (Silent is last, DIAG-40), so 4/7.
         require(changes.getParameterCount() == 1, "Fault not written to the Status parameter");
         auto* queue = changes.getParameterData(0);
         int32 offset = -1;
         ParamValue value = 0;
         require(queue && queue->getParameterId() == status_id && queue->getPointCount() == 1 &&
                     queue->getPoint(0, offset, value) == kResultOk &&
-                    std::abs(value - 4.0 / 6) < 1e-12,
+                    std::abs(value - 4.0 / 7) < 1e-12,
                 "Fault point");
         require(contains(log_text(), "too large") == false, "fault logged on the audio thread");
         // The host hands the value to the controller, which reads it as the
         // name until the processor has explained; here as a host that keeps
-        // normalized values as float does (0.80000001).
+        // normalized values as float does (0.5714286).
         require(c.setParamNormalized(status_id, static_cast<float>(value)) == kResultOk,
                 "host passes Fault on");
     }
@@ -2962,12 +2962,12 @@ void skipped_blocks_logged() {
             "a good block was logged as skipped: " + log.text());
     d.numSamples = 512; // Twice the setup's largest block.
     require(p.process(d) == kInvalidArgument, "skipped blocks: an oversized block was not refused");
-    // Fault is value 4 of 0 to 6 (as in faults_and_status).
+    // Fault is value 4 of 0 to 7 (as in faults_and_status).
     int32 offset = -1;
     ParamValue value = 0;
     auto* queue = changes.getParameterCount() == 1 ? changes.getParameterData(0) : nullptr;
     require(queue && queue->getParameterId() == status_id && queue->getPointCount() == 1 &&
-                queue->getPoint(0, offset, value) == kResultOk && std::abs(value - 4.0 / 6) < 1e-12,
+                queue->getPoint(0, offset, value) == kResultOk && std::abs(value - 4.0 / 7) < 1e-12,
             "a refused oversized block did not write Audio fault to Status");
     require(p.process(d) == kInvalidArgument, "skipped blocks: a second oversized block");
     d.numSamples = 256;

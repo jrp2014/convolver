@@ -160,7 +160,8 @@ void content_tests() {
          {std::tuple{HostStatus::no_filter, StatusTone::plain, StatusSymbol::empty},
           std::tuple{HostStatus::unchecked, StatusTone::plain, StatusSymbol::waiting},
           std::tuple{HostStatus::fault, StatusTone::warning, StatusSymbol::fault},
-          std::tuple{HostStatus::bypassed, StatusTone::plain, StatusSymbol::bypassed}}) {
+          std::tuple{HostStatus::bypassed, StatusTone::plain, StatusSymbol::bypassed},
+          std::tuple{HostStatus::silent, StatusTone::warning, StatusSymbol::fault}}) {
         active.status.status = status;
         const auto c4 = window_content(&active, true, true);
         require(c4.tone == tone && c4.symbol == symbol,
@@ -173,7 +174,7 @@ void content_tests() {
           std::pair{HostStatus::unchecked, "Waiting for host:"},
           std::pair{HostStatus::fault, "Audio fault:"},
           std::pair{HostStatus::bypassed, "Bypassed:"},
-          std::pair{HostStatus::mismatch, "Mismatch:"}}) {
+          std::pair{HostStatus::mismatch, "Mismatch:"}, std::pair{HostStatus::silent, "Silent:"}}) {
         active.status.status = status;
         const auto help = window_content(&active, true, true).status_help;
         require(help.rfind(word, 0) == 0, "status help: " + help);

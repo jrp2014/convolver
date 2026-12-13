@@ -88,13 +88,15 @@ are silent or refused a load in two places, with the same words in every
 format.
 
 - **A read-only Status parameter** whose value is a `HostStatus` (Active, No
-  filter, Load failed, Waiting for host, Audio fault, Bypassed, Mismatch;
+  filter, Load failed, Waiting for host, Audio fault, Bypassed, Mismatch,
+  Silent;
   PLUG-22 renamed Playing to Active and added Bypassed as the last value, so
   saved automation of other parameters is unaffected; DOC-9 renamed Not
   checked yet to Waiting, the value unchanged; DIAG-28 renamed Waiting to
   Waiting for host and Fault to Audio fault, and added Mismatch as the last
   value for a kept filter that does not suit the host, which had shared
-  Waiting) and whose text for the current value
+  Waiting; DIAG-40 added Silent as the last value for a filter that suits
+  the host but whose outputs are silent, which had shown Active) and whose text for the current value
   is `host_status()`'s one line of at most 127 ASCII characters
   ([`host.hpp`](../../include/convolver/host.hpp)). The status follows
   `HostFilter::failure()`, so a refused replacement shows Load failed while

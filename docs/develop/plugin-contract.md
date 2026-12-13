@@ -407,7 +407,7 @@ rules it follows.
 | State | What plays (active, Bypass off) | What is saved | Status |
 | --- | --- | --- | --- |
 | **Empty:** nothing accepted, or an empty state accepted | Equal host counts: identity, at the level Gain and Mix give it. Unequal: silence | No filter | No filter |
-| **Active:** an accepted filter that suits the host | The filter at Gain, with Mix's dry share when the filter's own counts are equal | The filter (VST3: with the settings and bypass) | Active; Waiting for host while the host's configuration is not known, as the filter is not checked yet |
+| **Active:** an accepted filter that suits the host | The filter at Gain, with Mix's dry share when the filter's own counts are equal | The filter (VST3: with the settings and bypass) | Active; Waiting for host while the host's configuration is not known, as the filter is not checked yet; Silent when its outputs are silent and no dry share plays (DIAG-40) |
 | **Kept, unsuited:** an accepted filter that does not suit the host's rate or counts: found at activation, restored into VST3 or the Audio Unit (PLUG-84), chosen in VST3 or the Audio Unit while the host was not playing audio through the plug-in (PLUG-27), or chosen while the host played but with no filter that suits it playing (PLUG-42) | Silence, with no dry share whatever Mix and the counts (PLUG-84, jrp, 6 December 2026: "make Mismatch play pure silence (same as Load failed)") | The filter, so correcting the host brings it back | Mismatch (DIAG-28) with what it waits for: "Silent, waiting for 44100 Hz: the host runs at 48000 Hz.", or "Silent, bypass too, waiting for …" while bypassed (PLUG-44, `HostFilter::waits_for_settings()`); while a refused request is still shown, Load failed with the same reason ("Silent: …") |
 | **Failed:** a first load failed, or a saved failure was restored | Silence, with no dry signal whatever the counts or Mix | The failure (flag 4), no filter | Load failed: "Silent:" with the reason, or "an earlier load failed" |
 
@@ -469,6 +469,13 @@ first match wins:
    adds them as a note.
 3. Bypassed, when a filter is loaded.
 4. Active, or Waiting for host before the host's configuration is known.
+   Active becomes Silent when the filter's outputs are silent and no dry
+   signal plays (DIAG-40, jrp, 13 December 2026): every value in its IR
+   files is zero or too small to play (`filter_plays_silence()`), or the
+   Gain mode has no gain for it, and Mix is 100% or the filter's counts
+   differ. With Mix's dry share audible it stays Active, and the report
+   says only the dry signal plays. `host_status_value()` with the settings
+   gives it; LV2's port shows running for it, as for Active.
 5. Load failed after a failed load.
 6. No filter.
 
@@ -1295,7 +1302,7 @@ How each adapter meets the contract where its format differs:
   otherwise the record's status in the order Status gives it in the other
   formats: the control side maps `host_status_value()` to the port's values
   (`port_status()` in `plugin.hpp`; Active, Waiting for host and Bypassed are
-  all 0, running, and Mismatch is 2, Load failed; PLUG-39 step 4), and `run()` lays its own Audio fault and a refusal it
+  all 0, running, as is Silent (DIAG-40), and Mismatch is 2, Load failed; PLUG-39 step 4), and `run()` lays its own Audio fault and a refusal it
   made itself over that, Load failed first; the path
   it reports and saves follows the installed filter. The design, with the full
   lifecycle, is in the archived formats plan's

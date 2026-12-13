@@ -2568,7 +2568,9 @@ void window_warnings() {
     silent.load(HostState{zeros}, stereo, [](const HostPlayback&) {});
     const auto sr = host_report(silent, facts(stereo));
     const auto sw = view::window_content(&sr, true, true);
-    require(sw.status_name == "Active" && sw.tone == view::StatusTone::warning &&
+    // DIAG-40: its status is Silent, not Active.
+    require(sw.status_name == "Silent" && sr.status.status == HostStatus::silent &&
+                sw.tone == view::StatusTone::warning &&
                 sw.message_tone() == view::StatusTone::warning &&
                 sw.symbol == view::StatusSymbol::fault && sw.boxed() &&
                 sw.problem.rfind("The filter plays as silence: every value in its IR files is "
@@ -2577,6 +2579,30 @@ void window_warnings() {
                 contains(sw.fix, "exported or scaled"),
             "a silent filter: " + sw.problem + " / tone " +
                 std::to_string(static_cast<int>(sw.tone)));
+    // DIAG-40: where Mix lets the dry signal through, the outputs are not
+    // silent, so the status stays Active (in the warning colour, for the
+    // problem the box gives); bypass still shows Bypassed, and a refused
+    // file leaves the kept filter's Silent on the badge.
+    const auto dry = host_report(silent, facts(stereo, HostSettings{0, .5, 0}));
+    const auto dw = view::window_content(&dry, true, true);
+    require(dry.status.status == HostStatus::active && dw.status_name == "Active" &&
+                dw.tone == view::StatusTone::warning && dw.boxed(),
+            "a silent filter at Mix 50%: " + dw.status_name);
+    auto bypassed_facts = facts(stereo);
+    bypassed_facts.bypassed = true;
+    require(host_report(silent, bypassed_facts).status.status == HostStatus::bypassed,
+            "a bypassed silent filter is Bypassed");
+    try {
+        silent.load(
+            HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {},
+            HostRequest{HostFilterSource::file, "/filters/other-rate.cfg"});
+    } catch (const std::invalid_argument&) {
+    }
+    const auto kept = host_report(silent, facts(stereo));
+    const auto kw = view::window_content(&kept, true, true);
+    require(kept.status.status == HostStatus::load_failed && kw.status_name == "Silent" &&
+                kw.message_tone() == view::StatusTone::failure,
+            "a refusal while a silent filter is kept: " + kw.status_name);
     // A filter that plays: Active stays green, with no box.
     HostFilter plays(8);
     plays.load(HostState{filter(48000, 2)}, stereo, [](const HostPlayback&) {});
@@ -2597,7 +2623,7 @@ void window_warnings() {
         const HostSettings s{0, 1, 0, mode};
         const auto r = host_report(loud, facts(mono, s));
         const auto w = view::window_content(&r, true, true);
-        require(w.status_name == "Active" && w.tone == view::StatusTone::warning &&
+        require(w.status_name == "Silent" && w.tone == view::StatusTone::warning &&
                     w.problem == std::string("Gain mode ") + gain_mode_label(mode) +
                                      " has no gain for this filter, so the filtered sound is "
                                      "silent." &&
@@ -2624,6 +2650,12 @@ void window_warnings() {
     } else {
         throw std::runtime_error("the wide filter should have an estimate and no bound");
     }
+    // At Mix 50% on equal counts the dry signal plays: Active, not Silent.
+    const HostSettings half{0, .5, 0, GainMode::no_clipping};
+    const auto half_report = host_report(loud, facts(mono, half));
+    require(half_report.status.status == HostStatus::active &&
+                contains(half_report.status.text, "only the dry signal plays"),
+            "no gain at Mix 50%: " + half_report.status.text);
     const auto manual = host_report(loud, facts(mono));
     require(manual.problem.empty() && manual.gain_note.empty(),
             "Manual has a gain: " + manual.problem);

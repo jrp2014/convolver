@@ -2157,7 +2157,8 @@ void status_parameter() {
                                au::status_parameter, &info, &size),
           "Status parameter info");
     require(info.unit == kAudioUnitParameterUnit_Indexed && info.minValue == 0 &&
-                info.maxValue == 6 && (info.flags & kAudioUnitParameterFlag_IsReadable) &&
+                info.maxValue == 7 &&
+                (info.flags & kAudioUnitParameterFlag_IsReadable) && // DIAG-40
                 !(info.flags & kAudioUnitParameterFlag_IsWritable) &&
                 (info.flags & kAudioUnitParameterFlag_ValuesHaveStrings),
             "Status parameter not a read-only indexed parameter");
@@ -2168,7 +2169,7 @@ void status_parameter() {
     check(AudioUnitGetProperty(au, kAudioUnitProperty_ParameterValueStrings, kAudioUnitScope_Global,
                                au::status_parameter, &names, &size),
           "Status value strings");
-    require(names && CFArrayGetCount(names) == 7, "Status value strings");
+    require(names && CFArrayGetCount(names) == 8, "Status value strings");
     CFRelease(names);
     const auto value = [&] {
         AudioUnitParameterValue v = -1;

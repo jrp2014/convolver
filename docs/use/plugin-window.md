@@ -81,13 +81,17 @@ From the top, the window has:
   and the host's Status parameter records the failed load. A bypassed filter
   shows **Bypassed**; a filter loaded before the host has sent its audio
   settings shows **Waiting for host**; a kept filter that does not suit the
-  host's sample rate or channels shows **Mismatch**; and a refusal with
+  host's sample rate or channels shows **Mismatch**; a filter that suits
+  the host but plays no sound, with no dry signal from Mix, shows
+  **Silent**; and a refusal with
   nothing left to play shows **Load failed**, as the Status parameter does.
   The symbol is coloured for Active (green), Load failed (red), and Audio
-  fault and Mismatch (orange); the word is in the ordinary text colour, so it
+  fault, Mismatch and Silent (orange, Silent with the warning symbol); the
+  word is in the ordinary text colour, so it
   reads at any tone. Waiting for host is plain. Active and Waiting for host
   turn orange when their own message reports a problem (a filter that plays
-  as silence, a Gain mode with no gain for the filter, speaker labels that
+  as silence while Mix's dry signal is heard, a Gain mode with no gain for
+  the filter while the dry signal is heard, speaker labels that
   differ), and Active then shows the warning symbol (a triangle on macOS,
   a filled dot on Windows), so a problem is never shown in green; a refused file does not change them, as it has its red
   box. Hold the pointer over the
@@ -455,8 +459,8 @@ as the VST3 window above, except:
   arrow opens the menu. The file dialog is Windows' own, and the host's
   window waits while it is open.
 - The status is a dot and a word. The dot is filled where macOS draws a
-  filled symbol (Active in green, Load failed in red, Audio fault and Active
-  with a problem of its own in orange) and a ring otherwise: orange for Mismatch, a kept filter that does not suit
+  filled symbol (Active in green, Load failed in red, Audio fault, Silent
+  and Active with a problem of its own in orange) and a ring otherwise: orange for Mismatch, a kept filter that does not suit
   the host, and grey for the other statuses. The
   green, red and orange are dark shades, each above 4.5:1 against the
   window. The word is in
