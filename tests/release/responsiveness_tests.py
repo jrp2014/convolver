@@ -57,16 +57,26 @@ def records(runs=None, *, enforced=True, entries=None, result=None):
     if entries is None:
         entries = {'passed': 6, 'failed': 0, 'not_qualified': 0, 'reported_only': 0}
     if result is None:
-        result = 'FAILED' if entries['failed'] else 'NOT QUALIFIED' if entries['not_qualified'] else 'PASSED'
+        # As the harness's overall() decides it.
+        result = (
+            'FAILED'
+            if entries['failed']
+            else 'NOT QUALIFIED'
+            if entries['not_qualified']
+            else 'REPORTED ONLY'
+            if not entries['passed']
+            else 'PASSED'
+        )
     return {'limits_enforced': enforced, 'build': 'optimised', 'result': result, 'entries': entries, 'runs': runs}
 
 
 def exit_code(run_records):
-    """The harness's exit code for these records: 0 passed, 1 failed, 77 not
-    qualified; None (timed out) when there are none."""
+    """The harness's exit code for these records (load_timing.cpp's
+    exit_code()): 0 passed, 1 failed, 77 not qualified or reported only;
+    None (timed out) when there are none."""
     if run_records is None:
         return None
-    return {'FAILED': 1, 'NOT QUALIFIED': 77}.get(run_records.get('result'), 0)
+    return {'FAILED': 1, 'NOT QUALIFIED': 77, 'REPORTED ONLY': 77}.get(run_records.get('result'), 0)
 
 
 def four(**changed):
@@ -252,9 +262,29 @@ class QualifyTests(unittest.TestCase):
         # The process wrote passing records, then was stopped by SIGABRT.
         qualified, verdict = self.qualify({'AU_warm': -6})
         self.assertFalse(qualified)
-        self.assertIn('AU warm: stopped by signal 6 (SIGABRT) after writing its records', verdict['problems'])
+        self.assertIn(
+            'AU warm: stopped by signal 6 (SIGABRT), so its records (PASSED) do not count', verdict['problems']
+        )
         self.assertEqual(verdict['text'], '')
         self.assertIn('| AU warm | PASSED, exit -6 | 6 |', self.markdown)
+
+    def test_a_reported_only_run_is_explained_by_its_records_not_again_by_its_exit(self):
+        # The harness exits 77 when it judged no entry (every one reported only).
+        reported = records(entries={'passed': 0, 'failed': 0, 'not_qualified': 0, 'reported_only': 6})
+        results = four(AU_cold=reported)
+        self.assertEqual(results[1][2]['result'], 'REPORTED ONLY')
+        self.assertEqual(results[1][3], 77)
+        verdict = responsiveness.judge(results)
+        self.assertFalse(verdict['qualified'])
+        self.assertFalse(any('exited' in p for p in verdict['problems']), verdict['problems'])
+        self.assertIn('AU cold: REPORTED ONLY', verdict['problems'])
+        self.assertIn('| AU cold | REPORTED ONLY | 0 |', responsiveness.summary_markdown(verdict, results, ''))
+
+    def test_a_result_the_harness_never_writes_is_named_with_any_error_exit(self):
+        odd = records(result='ODD')
+        self.assertEqual(responsiveness.judge(four(AU_cold=odd))['problems'], ['AU cold: ODD'])
+        problems = responsiveness.judge([*four()[:1], ('AU', 'cold', odd, 3), *four()[2:]])['problems']
+        self.assertEqual(problems, ['AU cold: exited with code 3', 'AU cold: ODD'])
 
     def test_a_failed_run_is_explained_by_its_records_not_again_by_its_exit(self):
         results = four(VST3_cold=records(entries={'passed': 5, 'failed': 1, 'not_qualified': 0, 'reported_only': 0}))

@@ -264,7 +264,8 @@ runs [`responsiveness.py`](../../scripts/release/responsiveness.py):
    was not qualified or was reported only, a run that wrote no records,
    took over 30 minutes or crashed or exited with an error after writing
    its records, or a build that did not enforce the limits means it did
-   not, and the job fails with an error naming them. Each entry gets up to three runs, and every run is kept.
+   not, and the job fails with an error naming them. Each entry gets up to
+   three runs, and every run is kept.
    An entry passes when one complete run met both limits; a functional
    error fails it at once, with no retry. An entry that passed only after a
    run that did not counts (jrp, 12 December 2026): the notes name it, and

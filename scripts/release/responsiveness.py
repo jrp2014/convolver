@@ -47,23 +47,26 @@ RUN_TIMEOUT = 1800
 
 
 # The harness's exit code for each result its records give
-# (tests/plugins/load_timing.hpp): the records already explain these.
-EXPECTED_EXIT = {'PASSED': 0, 'FAILED': 1, 'NOT QUALIFIED': 77}
+# (tests/plugins/load_timing.cpp, overall() and exit_code()): the records
+# already explain these.
+EXPECTED_EXIT = {'PASSED': 0, 'FAILED': 1, 'NOT QUALIFIED': 77, 'REPORTED ONLY': 77}
 
 
 def exit_problem(label, code, result):
-    """The problem with a run's exit, or none. A run that passed exits 0; one
-    that crashed, was stopped or exited otherwise than its records say has
-    not passed, whatever the records say."""
-    if code is None or code == EXPECTED_EXIT.get(result):
+    """The problem with a run's exit, or none. A run exits as its records'
+    result says; one that crashed, was stopped or exited otherwise has not
+    passed, whatever the records say. A result the harness never writes is
+    a problem of the records (judge_one), so only a non-zero exit is added."""
+    expected = EXPECTED_EXIT.get(result)
+    if code is None or code == expected or (expected is None and code == 0):
         return []
     if code < 0:
         try:
             name = f' ({signal.Signals(-code).name})'
         except ValueError:
             name = ''
-        return [f'{label}: stopped by signal {-code}{name} after writing its records']
-    return [f'{label}: exited with code {code}, not {EXPECTED_EXIT.get(result, 0)}']
+        return [f'{label}: stopped by signal {-code}{name}, so its records ({result}) do not count']
+    return [f'{label}: exited with code {code}' + (f', not {expected}' if expected is not None else '')]
 
 
 def judge_one(label, records, code=0):
