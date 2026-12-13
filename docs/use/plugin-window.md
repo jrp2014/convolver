@@ -166,7 +166,9 @@ From the top, the window has:
     `~/Library/Application Support/Convolver/` and on Windows in
     `%LOCALAPPDATA%\Convolver\`, or beside the
     [Convolver log](plugin-status.md#the-convolver-log) when `CONVOLVER_LOG`
-    names one. Convolver 1.2 and earlier kept it with the log on macOS too;
+    names one. Convolver skips damaged names. If it needs to read more
+    than 1 MiB to find ten names, it leaves the list alone and records
+    the problem in the log. Convolver 1.2 and earlier kept it with the log on macOS too;
     the first window to read the list moves it. A sandboxed macOS host gives
     Convolver its own home folder inside `~/Library/Containers/`, so that
     host keeps a list of its own. A sandboxed host may refuse to read a file from the list that

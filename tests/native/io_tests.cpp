@@ -1620,6 +1620,35 @@ void linked_configurations(const fs::path& base) {
                 !watched(fs::canonical(beside / "room.wav")),
             "the sources hold the real files and the link, not the IR beside the link");
 
+    // Repeated names share a decode, but each path keeps its own samples.
+    text_file(real / "many.cfg", cfg("room.wav") + "room.wav\n0\n0\n0\n");
+    fs::create_symlink(real / "many.cfg", beside / "many.cfg");
+    auto many = load_configuration(beside / "many.cfg", {}, &sources);
+    require(many.paths.size() == 2 && first(many) == .5f &&
+                many.paths[1].impulse == many.paths[0].impulse &&
+                watched(fs::absolute(beside / "many.cfg").lexically_normal()),
+            "repeated IRs in a linked configuration");
+    many.paths[0].impulse[0] = 0;
+    require(many.paths[1].impulse[0] == .5f, "a repeated IR lost its own samples");
+
+    // Name resolution looks ahead to group a file's channels. A bad name
+    // later in the file must not hide an earlier decoding error.
+    for (const bool missing : {true, false}) {
+        const auto doc = detail::parse_configuration_text(cfg(missing ? "absent.wav" : "room.wav") +
+                                                              "C:\\later.wav\n0\n0\n0\n",
+                                                          beside / "many.cfg");
+        auto graph = detail::configuration_graph(doc.configuration);
+        std::size_t budget = 0;
+        try {
+            detail::decode_impulses(doc, graph, budget, detail::libsndfile_files());
+            require(false, "a nonportable name was accepted");
+        } catch (const detail::ConfigurationError& e) {
+            require(e.code() == (missing ? "missing-asset" : "nonportable-path") &&
+                        e.location().line == (missing ? 4u : 8u),
+                    "wrong first IR error: " + std::string(e.what()));
+        }
+    }
+
     // Every level of a list: a linked list names a linked .cfg beside the real list.
     text_file(lists / "list.txt", "room.cfg\n");
     fs::create_symlink(real / "room.cfg", lists / "room.cfg");
