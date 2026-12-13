@@ -135,6 +135,8 @@ struct Scenario {
     const char* question = nullptr; // nullptr: one filter.
     Side playing = {};
     Side other = {};
+    // Each slot keeps its side: true once the right-hand slot plays.
+    bool playing_right = false;
     bool change_menu = true;
     const Problem* candidate = nullptr; // A warning about the candidate.
     bool keep = false;                  // Before and Now: Keep under each version.

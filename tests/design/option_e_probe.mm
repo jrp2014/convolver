@@ -778,7 +778,10 @@ NSView* comparison(Built& b, const e::Scenario& s, CGFloat wide) {
     // playing it: 192 + 8 + 192 + 8 + 120 at 560.
     NSView* playing = playing_side(s.playing);
     NSButton* play = play_side(s.other);
-    NSMutableArray<NSView*>* sides = [NSMutableArray arrayWithObjects:playing, play, nil];
+    // Each slot keeps its side when the other plays.
+    NSMutableArray<NSView*>* sides = s.playing_right
+                                         ? [NSMutableArray arrayWithObjects:play, playing, nil]
+                                         : [NSMutableArray arrayWithObjects:playing, play, nil];
     CGFloat slot = (wide - 8) / 2;
     if (s.change_menu) {
         const std::string other(s.other.name);
@@ -1370,7 +1373,7 @@ std::string figure(double db) {
 @property(nonatomic, strong) NSWindow* window;
 @property(nonatomic) Stage stage;
 @property(nonatomic) int playing, other; // Indexes into the slots in use.
-@property(nonatomic) BOOL clipSafe, findingOpen, adjustOpen, keptBefore;
+@property(nonatomic) BOOL clipSafe, findingOpen, adjustOpen, keptBefore, playingRight;
 @property(nonatomic) std::size_t selected;
 @property(nonatomic) int width, height;
 @end
@@ -1418,6 +1421,7 @@ std::string figure(double db) {
         const TrySlot& o = slots[self.other];
         _scenario.playing = {p.name, p.detail};
         _scenario.other = {o.name, o.detail};
+        _scenario.playing_right = self.playingRight;
         // The pair's difference: the playing slot less the compared one.
         e::Change d = p.off;
         d.speaker2 = o.off.speaker;
@@ -1426,32 +1430,46 @@ std::string figure(double db) {
         d.q2 = o.off.q;
         d.shelf2_db = -o.off.shelf_db;
         _scenario.change = d;
-        // The finding names the larger difference.
-        const bool first = std::fabs(p.off.db) >= std::fabs(o.off.db);
-        const e::Change& big = first ? p.off : o.off;
-        const double db = first ? big.db : -big.db;
-        const double shelf = first ? big.shelf_db : -big.shelf_db;
+        // The finding follows the selected speaker (a right-hand speaker
+        // shares its left-hand twin's curve): the larger difference on it,
+        // or where the pair does differ.
+        const std::size_t here = self.selected / 2;
+        const bool p_here = p.off.speaker == here && (p.off.db != 0 || p.off.shelf_db != 0);
+        const bool o_here = o.off.speaker == here && (o.off.db != 0 || o.off.shelf_db != 0);
+        const bool first = p_here && (!o_here || std::fabs(p.off.db) >= std::fabs(o.off.db));
+        const bool any = p_here || o_here;
+        const bool elsewhere_first = std::fabs(p.off.db) >= std::fabs(o.off.db);
+        const e::Change& big = any ? (first ? p.off : o.off) : (elsewhere_first ? p.off : o.off);
+        const double db = (any ? first : elsewhere_first) ? big.db : -big.db;
+        const double shelf = (any ? first : elsewhere_first) ? big.shelf_db : -big.shelf_db;
         const std::string pl = letter(p.name), ol = letter(o.name);
         const std::string band = big.hz < 250 ? "bass" : big.hz < 4000 ? "level" : "treble";
-        const e::Speaker& sp = e::speakers[e::legend_speakers[big.speaker]];
+        const char* who = e::speakers[self.selected].name;
+        const char* there = e::speakers[e::legend_speakers[big.speaker]].name;
         char hz[24];
         std::snprintf(hz, sizeof hz, big.hz >= 1000 ? "%.0f kHz" : "%.0f Hz",
                       big.hz >= 1000 ? big.hz / 1000 : big.hz);
-        _headline = std::string(sp.name) + ": " + (db < 0 ? pl : ol) + " has " + figure(db) +
-                    " dB less " + band + " than " + (db < 0 ? ol : pl) + " around " + hz;
-        if (shelf != 0)
-            _headline += std::string(", and ") + figure(shelf) + " dB " +
-                         (shelf < 0 ? "less" : "more") + " level above 200 Hz";
-        _headline += ".";
-        if (db == 0 && shelf == 0)
+        if (any) {
+            _headline = std::string(who) + ": " + (db < 0 ? pl : ol) + " has " + figure(db) +
+                        " dB less " + band + " than " + (db < 0 ? ol : pl) + " around " + hz;
+            if (shelf != 0)
+                _headline += std::string(", and ") + figure(shelf) + " dB " +
+                             (shelf < 0 ? "less" : "more") + " level above 200 Hz";
+            _headline += ".";
+        } else if (big.db != 0 || big.shelf_db != 0) {
+            _headline = std::string(who) + ": " + pl + " and " + ol +
+                        " differ by under 0.3 dB. They differ most on " + there + ".";
+        } else {
             _headline = "The two differ by under 0.3 dB everywhere.";
+        }
         const bool c_unsafe = !self.clipSafe && (pl == "C" || ol == "C");
         _try = c_unsafe && ol == "C"
                    ? "Use Clip-safe above first, then press Play C on a track with deep bass."
-                   : "Try switching between " + pl + " and " + ol + " on " +
-                         (band == "bass"     ? "a steady bass line."
-                          : band == "treble" ? "cymbals or a bright vocal."
-                                             : "a voice.");
+               : !any ? "Select " + std::string(there) + " to see it."
+                      : "Try switching between " + pl + " and " + ol + " on " +
+                            (band == "bass"     ? "a steady bass line."
+                             : band == "treble" ? "cymbals or a bright vocal."
+                                                : "a voice.");
         _scenario.finding.headline = _headline.c_str();
         _scenario.finding.try_this = _try.c_str();
         _scenario.finding.might_mean =
@@ -1557,7 +1575,12 @@ std::string figure(double db) {
         ]];
     }
     self.window.contentView = content;
-    [self.window setContentSize:NSMakeSize(self.width, self.height)];
+    // At 960 the window grows to what it needs (grow first); at 560 and 760
+    // it stays at its height and the middle scrolls.
+    CGFloat height = self.height;
+    if (_scenario.table)
+        height = std::max<CGFloat>(height, content.fittingSize.height);
+    [self.window setContentSize:NSMakeSize(self.width, height)];
     [self hook:content];
     [content layoutSubtreeIfNeeded];
     if (shown)
@@ -1569,6 +1592,18 @@ std::string figure(double db) {
     for (NSView* child in view.subviews) {
         if ([child isKindOfClass:[NSPopUpButton class]]) {
             NSPopUpButton* menu = (NSPopUpButton*)child;
+            if ([menu.accessibilityLabel hasPrefix:@"Change "] && self.stage == Stage::bank) {
+                // Every filled slot but the one playing; the compared one
+                // is ticked.
+                while (menu.numberOfItems > 1)
+                    [menu removeItemAtIndex:1];
+                for (int i = 0; i < 4; ++i)
+                    if (i != self.playing) {
+                        [menu addItemWithTitle:ns(try_bank[i].name)];
+                        menu.lastItem.state =
+                            i == self.other ? NSControlStateValueOn : NSControlStateValueOff;
+                    }
+            }
             menu.target = self;
             menu.action = @selector(menuChose:);
         } else if ([child isKindOfClass:[NSButton class]]) {
@@ -1588,7 +1623,9 @@ std::string figure(double db) {
     NSString* name = button.accessibilityLabel.length ? button.accessibilityLabel : button.title;
     [self note:[@"Pressed: " stringByAppendingString:name]];
     if ([name hasPrefix:@"Play "]) {
+        // The slots keep their sides; which one plays changes.
         std::swap(_playing, _other);
+        self.playingRight = !self.playingRight;
         [self rebuild:nullptr];
     } else if ([name isEqualToString:@"Use Clip-safe"]) {
         self.clipSafe = YES;
@@ -1633,6 +1670,8 @@ std::string figure(double db) {
         for (int i = 0; i < 4; ++i)
             if ([item isEqualToString:ns(try_bank[i].name)] && i != self.playing)
                 self.other = i;
+        if ([item isEqualToString:ns(try_bank[self.playing].name)])
+            [self note:@"(That slot is playing: it stays the playing side.)"];
         [self rebuild:nullptr];
     } else if ([name isEqualToString:@"Gain mode"]) {
         self.clipSafe = [item hasPrefix:@"Clip-safe"];
@@ -1649,6 +1688,7 @@ std::string figure(double db) {
     self.stage = Stage::bank;
     self.playing = 1;
     self.other = 3;
+    self.playingRight = NO;
     self.clipSafe = NO;
     [self rebuild:nullptr];
 }
@@ -1671,6 +1711,7 @@ std::string figure(double db) {
     self.stage = Stage::versions;
     self.playing = 1;
     self.other = 0;
+    self.playingRight = NO;
     self.findingOpen = self.adjustOpen = NO;
     [self rebuild:nullptr];
 }
@@ -1698,6 +1739,9 @@ void check_try(OptionETry* walk) {
     walk.adjustOpen = walk.findingOpen = YES;
     [walk rebuild:"selected speaker"];
     std::swap(walk->_playing, walk->_other); // Play C, before Clip-safe.
+    walk.playingRight = YES;
+    [walk rebuild:nullptr];
+    walk.selected = 2; // Left mid, where C and B differ little.
     [walk rebuild:nullptr];
     walk.clipSafe = YES;
     [walk rebuild:nullptr];
