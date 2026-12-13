@@ -457,8 +457,8 @@ void settings_text() {
              {std::tuple{&both, "gain -12.3 dB (Estimated)", "-12.3", ""},
               std::tuple{
                   &none,
-                  "gain by Estimated: silence, as the filter's peak is beyond the range of a "
-                  "no-clipping figure",
+                  "gain by Estimated: no filtered sound, as this mode cannot work out a gain "
+                  "from this filter's IR values",
                   "",
                   "No filtered sound: this mode cannot work out a gain from this filter's IR "
                   "values."}}) {

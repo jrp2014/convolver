@@ -2157,7 +2157,8 @@ void status_parameter() {
                                au::status_parameter, &info, &size),
           "Status parameter info");
     require(info.unit == kAudioUnitParameterUnit_Indexed && info.minValue == 0 &&
-                info.maxValue == 6 && (info.flags & kAudioUnitParameterFlag_IsReadable) &&
+                info.maxValue == 7 &&
+                (info.flags & kAudioUnitParameterFlag_IsReadable) && // DIAG-40
                 !(info.flags & kAudioUnitParameterFlag_IsWritable) &&
                 (info.flags & kAudioUnitParameterFlag_ValuesHaveStrings),
             "Status parameter not a read-only indexed parameter");
@@ -2168,7 +2169,7 @@ void status_parameter() {
     check(AudioUnitGetProperty(au, kAudioUnitProperty_ParameterValueStrings, kAudioUnitScope_Global,
                                au::status_parameter, &names, &size),
           "Status value strings");
-    require(names && CFArrayGetCount(names) == 7, "Status value strings");
+    require(names && CFArrayGetCount(names) == 8, "Status value strings");
     CFRelease(names);
     const auto value = [&] {
         AudioUnitParameterValue v = -1;
@@ -2234,6 +2235,27 @@ void status_parameter() {
     require(latency_settled(unit), "the Latency work did not finish after bypass off");
     require(value() == HostStatus::active && shown() == "Filter loaded: 48000 Hz, 2 in, 2 out.",
             "bypass off not shown: " + shown());
+    // DIAG-40: a filter whose taps are all zero is Silent at Mix 100%, and
+    // Active while Mix lets the dry signal through. A Mix that crosses 100%
+    // wakes the Latency work, which updates the Status value.
+    auto zero = stereo(48000);
+    for (auto& path : zero.paths)
+        std::fill(path.impulse.begin(), path.impulse.end(), 0.f);
+    check(unit.load(state_of(zero)), "status zero preset");
+    require(latency_settled(unit), "the Latency work did not finish after the zero preset");
+    require(value() == HostStatus::silent && contains(shown(), "The filter plays as silence"),
+            "a silent filter at Mix 100% is not Silent: " + shown());
+    set_parameter(unit, au::mix_parameter, 50);
+    require(latency_settled(unit), "the Latency work did not finish after Mix 50%");
+    require(value() == HostStatus::active &&
+                contains(shown(), "The filter plays as silence: only the dry signal plays"),
+            "a silent filter at Mix 50% is not Active: " + shown());
+    set_parameter(unit, au::mix_parameter, 100);
+    require(latency_settled(unit), "the Latency work did not finish after Mix 100%");
+    require(value() == HostStatus::silent, "Mix back to 100% is not Silent: " + shown());
+    check(unit.load(state_of(stereo(48000))), "status good preset again");
+    require(latency_settled(unit), "the Latency work did not finish after the good preset");
+    require(value() == HostStatus::active, "the good preset again is not Active: " + shown());
     // A preset refused while a filter plays (PLUG-84: for itself, here more
     // inputs than the unit takes): it keeps playing, and both say so.
     require(unit.load(state_of(too_wide(48000))) != noErr, "a 9-input replacement accepted");

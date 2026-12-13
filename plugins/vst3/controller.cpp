@@ -369,6 +369,20 @@ void Controller::finish_pairing(Announce announce) {
         if (mode && mode->made.counts(view.restored_at, on))
             p.chosen_gain_mode(mode->value);
     });
+    // DIAG-40 (outside review of #656): Mix and Bypass the host set while
+    // unpaired, after the processor's last restore, are kept below; the
+    // processor shows them now, as an edit while paired does
+    // (show_mix(), show_bypass()), so that the Status does not read Silent
+    // while Mix lets the dry signal through, nor miss a bypass, until the
+    // processor's next block.
+    if (mix_edit_.at != 0 || bypass_edit_.at != 0)
+        with_processor([&](ProcessorLink& p) {
+            const auto restored_at = p.view().restored_at;
+            if (mix_edit_.counts(restored_at, on))
+                p.show_mix(EditController::getParamNormalized(mix_id));
+            if (bypass_edit_.counts(restored_at, on))
+                p.show_bypass(EditController::getParamNormalized(bypass_id) >= .5);
+        });
     // From now on the parameters show the processor's, Gain, Mix and
     // Bypass included, except automation the host set while unpaired
     // after the processor's last restore.
@@ -551,6 +565,20 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID id, ParamValue value) 
         const bool after = EditController::getParamNormalized(bypass_id) >= .5;
         if (result == kResultOk &&
             with_processor([&](ProcessorLink& p) { p.show_bypass(after); }) && on_ui_thread())
+            refresh(false);
+        return result;
+    }
+    if (id == mix_id) {
+        // DIAG-40: Silent, and the line's words, depend on whether Mix is 0,
+        // in between or 100%; the processor shows the new value at once, and
+        // the Status parameter, which hosts show without the window,
+        // follows when it moves between those.
+        const auto before = EditController::getParamNormalized(mix_id);
+        const auto result = EditController::setParamNormalized(id, value);
+        const auto after = EditController::getParamNormalized(mix_id);
+        const auto band = [](ParamValue mix) { return mix <= 0 ? 0 : mix >= 1 ? 2 : 1; };
+        if (result == kResultOk && with_processor([&](ProcessorLink& p) { p.show_mix(after); }) &&
+            band(before) != band(after) && on_ui_thread())
             refresh(false);
         return result;
     }

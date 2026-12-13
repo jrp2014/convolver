@@ -261,7 +261,7 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
     };
     // Which state the report explains, in the order Status gives it
     // (host_status_value()).
-    const auto status = host_status_value(filter, host.has_value(), facts.bypassed);
+    const auto status = host_status_value(filter, host, facts.settings, facts.bypassed);
     // PLUG-44: a filter that waits for settings that suit it shows Mismatch,
     // and is explained as a filter that does not suit the host.
     if ((status == HostStatus::load_failed || filter.waits_for_settings()) && explained) {
@@ -326,8 +326,8 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
                       ", the filter has no unfiltered signal to play. Turn bypass off to hear the "
                       "filter.";
         }
-    } else if (status == HostStatus::active || status == HostStatus::unchecked ||
-               status == HostStatus::mismatch) {
+    } else if (status == HostStatus::active || status == HostStatus::silent ||
+               status == HostStatus::unchecked || status == HostStatus::mismatch) {
         // PLUG-22: while it plays, the window's heading names the filter and
         // the Audio section describes it, so nothing is said here.
         if (!host && filter.awaiting()) // PLUG-27, jrp's words (20 November 2026).
@@ -347,6 +347,12 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
             take(silent);
         else if (host && !filter.notice().empty())
             take(filter.notice());
+        // DIAG-40: a filter that plays no sound, with Mix letting the dry
+        // signal through, is Active, not Silent: the message says so.
+        if (status == HostStatus::active && host && filter.filter() &&
+            (filter.filter_plays_silence() || !applied_gain_db(facts.settings, filter.gains())) &&
+            dry_signal(filter, *host) && detail::clamp_mix(facts.settings.mix) < 1)
+            m.plays = "Only the dry signal plays, as Mix lets it through.";
     } else if (status == HostStatus::load_failed) {
         m.plays = host ? playing_words(filter, *host, facts.settings, facts.bypassed)
                        : std::string("Silent after a failed load.");
@@ -916,7 +922,8 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         r.filter_note = attempted.empty() ? "Could not load the requested filter."
                                           : "Could not load “" + attempted + "”" +
                                                 same_names(request, accepted).refused + ".";
-        r.playback_status = detail::playback_status(filter, facts.host.has_value(), facts.bypassed);
+        r.playback_status =
+            detail::playback_status(filter, facts.host, facts.settings, facts.bypassed);
         auto remedy = first_remedy(*refusal, facts.host, r.fix);
         r.refusal_advice = std::move(remedy.fix);
         // DIAG-39: the window shows the refusal's cause beside that remedy

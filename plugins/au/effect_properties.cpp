@@ -245,7 +245,9 @@ void Effect::update_status() noexcept {
         auto next = std::make_shared<const Diagnostics>(Diagnostics{
             core_.filter, known_layout(), host_log_written(),
             host() ? static_cast<std::size_t>(GetMaxFramesPerSlice()) : 0, host() != nullptr});
-        const auto status = host_status_value(next->filter, next->host.has_value(), bypass_.load());
+        // DIAG-40: Silent follows the Gain mode and Mix too (SetParameter
+        // wakes this for a Mix that crosses 100%).
+        const auto status = host_status_value(next->filter, next->host, settings(), bypass_.load());
         {
             std::lock_guard published(diagnostics_lock_);
             diagnostics_.swap(next);
@@ -519,6 +521,10 @@ OSStatus Effect::SetParameter(AudioUnitParameterID id, AudioUnitScope scope,
     if (id != gain_parameter && id != mix_parameter && id != latency_parameter &&
         id != gain_mode_parameter)
         return kAudioUnitErr_InvalidParameter;
+    // DIAG-40: whether Mix lets a dry signal through decides between Active
+    // and Silent for a filter whose outputs are silent, so a Mix that
+    // crosses 100% wakes the queue to update the Status value.
+    const bool was_wet = id == mix_parameter && Globals()->GetParameterRT(mix_parameter) >= 100;
     AUSDK_RT_UNSAFE_BEGIN("Clamping, then a store into the existing parameter map")
     store(id, value);
     AUSDK_RT_UNSAFE_END
@@ -528,6 +534,8 @@ OSStatus Effect::SetParameter(AudioUnitParameterID id, AudioUnitScope scope,
         request_latency();
     else if (id == gain_mode_parameter)
         request_gain_mode();
+    else if (id == mix_parameter && was_wet != (Globals()->GetParameterRT(mix_parameter) >= 100))
+        request_status();
     return noErr;
 }
 AUSDK_END_NO_RT_NOEXCEPT_WARNINGS

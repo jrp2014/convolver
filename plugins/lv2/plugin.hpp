@@ -91,6 +91,9 @@ constexpr Status port_status(convolver::HostStatus s) noexcept {
     case convolver::HostStatus::fault:
         return Status::fault;
     case convolver::HostStatus::active:
+    // DIAG-40: the port has no value for it either; the log and the
+    // status text say why the outputs are silent.
+    case convolver::HostStatus::silent:
     case convolver::HostStatus::unchecked:
     case convolver::HostStatus::bypassed:
         return Status::running;
@@ -102,6 +105,7 @@ static_assert(port_status(convolver::HostStatus::no_filter) == Status::no_filter
               port_status(convolver::HostStatus::fault) == Status::fault &&
               port_status(convolver::HostStatus::mismatch) == Status::load_failed &&
               port_status(convolver::HostStatus::active) == Status::running &&
+              port_status(convolver::HostStatus::silent) == Status::running &&
               port_status(convolver::HostStatus::unchecked) == Status::running &&
               port_status(convolver::HostStatus::bypassed) == Status::running);
 

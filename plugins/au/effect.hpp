@@ -358,7 +358,8 @@ class Effect final : public ausdk::AUBase {
     // switched while another call held the control lock wakes the work too, with
     // its own bit of the source's data (request_status()), and such a run
     // only shows the bypass in the Status: it does not touch the Latency
-    // (AU-16).
+    // (AU-16). DIAG-40: so does a Mix that crosses 100%, as Silent depends
+    // on whether Mix lets the dry signal through.
     // PLUG-10: a new Gain mode wakes the queue with its own bit
     // (gain_mode_wake): the run logs the mode and updates the Status.
     static constexpr std::uintptr_t latency_wake = 1, status_wake = 2, gain_mode_wake = 4;

@@ -2946,7 +2946,8 @@ void status_lines() {
     auto tiny = surround;
     tiny.paths[0].impulse = {1e-39f, -2e-40f};
     labelled.load(HostState{tiny}, HostLayout{48000, 2, 6, 0x3, 0x633});
-    check(host_status(labelled, HostLayout{48000, 2, 6, 0x3, 0x633}), Status::active,
+    // DIAG-40: with no dry signal (2 in, 6 out), its Status is Silent.
+    check(host_status(labelled, HostLayout{48000, 2, 6, 0x3, 0x633}), Status::silent,
           "The filter plays as silence", "silent filter notice");
     require(labelled.filter_plays_silence() &&
                 labelled.notice().problem.find("plays as silence") != std::string::npos,
