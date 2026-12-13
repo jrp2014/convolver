@@ -752,7 +752,7 @@ void diagnostics_follow_settings() {
     HostFilter unstarted;
     unstarted.load(HostState{Configuration{48000, 1, 1, 0, {}, {}, {{{1}, {{0, 1}}, {{0, 1}}}}}},
                    mono);
-    unstarted.fail_activation("no memory");
+    unstarted.fail_activation(nullptr);
     const auto failed_start = host_status(unstarted, mono, true, HostSettings{0, .5});
     require(contains(failed_start.text, "Silent: the plug-in could not start the filter."),
             "activation failure at Mix 50%: " + failed_start.text);

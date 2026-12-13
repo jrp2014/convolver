@@ -350,7 +350,7 @@ void list_after_rate_change(const fs::path& dir) {
     plays(l.filter, at48, fast_routes, "the list back at 48 kHz");
     // Reopened as a project restores it, with the original files gone:
     // every entry still plays at its own rate.
-    const auto saved = encode_host_state(l.filter.saved_view());
+    const auto saved = encode_host_state(l.filter.snapshot().view());
     for (const auto* name : {"slow.wav", "fast.wav", "rates.txt"})
         fs::remove(dir / name);
     HostFilter reopened;
@@ -413,7 +413,7 @@ void list_reload(const fs::path& dir) {
     }
     fs::rename(dir / "away.wav", dir / "slow.wav");
     // Saved, reopened without the files: the edit plays at 44.1 kHz.
-    const auto saved = encode_host_state(l.filter.saved_view());
+    const auto saved = encode_host_state(l.filter.snapshot().view());
     HostFilter reopened;
     reopened.load(decode_host_state(saved), std::nullopt, {}, {}, nullptr,
                   HostLoadCheck::keep_until_suited);
@@ -667,7 +667,7 @@ void moved_library(const fs::path& dir) {
     choose(l, library / "room.cfg", host);
     const auto first = play(*l.playback, host, impulses(2), 1000, 64);
     check_routes(first, 2, {{&left[0], 0, 0}, {&right[0], 1, 1}}, "the room as chosen");
-    const auto saved = encode_host_state(l.filter.saved_view());
+    const auto saved = encode_host_state(l.filter.snapshot().view());
     fs::rename(library, moved);
     FilterFileFailure why;
     require(!read_filter_file(detail::utf8_string(library / "room.cfg"), host,

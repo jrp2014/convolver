@@ -275,12 +275,12 @@ class Effect final : public ausdk::AUBase {
                                     notice_load = 32;
     void tell_listeners(std::uintptr_t notices) noexcept;
     void deliver_notices(std::uintptr_t notices) noexcept;
-    // ROBUST-19: writes a line to the Convolver log (HostInstance::log(),
+    // ROBUST-19: writes a line to the Convolver log (HostLines::add(),
     // a string or a callable that builds one, skipping a repeat of the line
     // this instance logged last, as hosts restart plug-ins often), with the
     // lines queued before it. Outside the control lock.
     template <class Text> void log(Text&& line, bool problem = true) noexcept {
-        core_.log(std::forward<Text>(line), problem);
+        core_.lines.add(std::forward<Text>(line), problem);
         core_.write_log();
     }
     // Under the control lock, after the control side changes anything: publishes

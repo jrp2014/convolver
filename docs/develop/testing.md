@@ -544,7 +544,7 @@ cases.
   opens never refused. Audio Unit: an unrendered 44.1 kHz probe binds
   nothing; formats that rendered stay known while they match, and every
   request is then refused if it does not suit them.
-- `native.host_instance`: the instance core every plug-in format uses
+- `native.host_instance`: the instance core shared by VST3 and the Audio Unit
   (`HostInstance`, PLUG-90) and its log lines (`HostLines`, ROBUST-19).
   Which lines are queued (a repeat left out, a problem also under another
   request number, news each time and line by line, anything after an

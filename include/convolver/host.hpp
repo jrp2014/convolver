@@ -765,9 +765,6 @@ class HostFilter {
     // PERF-26: what a host saves now: filter(), the accepted preset name
     // with it, and failed(), without copying the filter.
     HostSnapshot snapshot() const;
-    // VST3-31: the same, borrowed (valid while this HostFilter is unchanged)
-    // without the adapter's bypass and settings, for comparing in place.
-    HostStateView saved_view() const noexcept;
     // worst_case_peak() of filter(), found when it was accepted; 0 without one.
     double filter_peak() const noexcept {
         return current_.peak;
@@ -948,10 +945,6 @@ class HostFilter {
     // and counts for the short status text. Its paths are not used.
     void reject(HostFailureKind, Advice why, HostRequest request = {},
                 const Configuration* carried = nullptr) noexcept;
-    // The same, as unreadable state.
-    void reject(Advice why) noexcept {
-        reject(HostFailureKind::state_unreadable, std::move(why));
-    }
     // ROBUST-7: a request failed, recorded or not. Without an accepted filter
     // the instance now fails (failed()): it plays silence, and saved state
     // records the failure. Allocates nothing, so it cannot fail. reject() and
@@ -995,15 +988,10 @@ class HostFilter {
     // The adapter could not build a processor for what activation() returned
     // when the host started it, so it plays silence; recorded until the next
     // activate(). The fault count starts again, as for a new processor.
-    // `why` is the reason as a phrase, shown after "could not be started
-    // ...: ". ROBUST-9: never throws; out of memory, the failure is still
-    // recorded (silent, with its request's source and number), without its
-    // message, as ROBUST-7 records a load failure. `playing`: a processor
-    // still playing from an earlier start, if any, whose fault signal is held
-    // to match (failure_shown()).
-    void fail_activation(std::string why, HostProcessor* playing = nullptr) noexcept;
-    // An exception's problem goes in the headline. Its cause, fix and note
-    // keep their own fields. A null pointer means no reason was available.
+    // ROBUST-9: record silence and the request even if the explanation
+    // runs out of memory. Hold any earlier processor's fault signal to match.
+    // The exception's problem goes in the headline, with its cause, fix
+    // and note in their own fields. Null means no reason was available.
     void fail_activation(const std::exception* error, HostProcessor* playing = nullptr) noexcept;
     // DIAG-1: processing faults since the filter that plays was accepted or
     // the instance last started (activate()), whichever is later. host_status()
@@ -1043,7 +1031,6 @@ class HostFilter {
     // EDGE-1: makes entry `entry` of list(), as true stereo or as read,
     // filter(), with its figures; nothing without a list or such an entry.
     void take_entry(std::size_t entry, bool true_stereo) noexcept;
-    void explain_activation(std::string why);
     HostFailure& record_unexplained(HostFailureKind, const HostRequest&,
                                     const Configuration*) noexcept;
     // PLUG-63: the accepted filter with the figures found for it when it

@@ -90,7 +90,7 @@ HostFaultReport HostInstance::observe_faults() noexcept {
         return {};
     const auto fresh = filter.observe(host()->faults());
     if (fresh.any())
-        log_each([&] { return fault_message(fresh); });
+        lines.add_each([&] { return fault_message(fresh); });
     return fresh;
 }
 
@@ -119,8 +119,8 @@ bool HostInstance::start(const HostLayout& now, std::size_t max_frames,
     // What plays and why: a filter restored before the host's configuration
     // was known may not suit it.
     const auto& f = filter.failure();
-    log([&] { return started_line(filter, now, max_frames, &settings, bypassed); },
-        (f && f->silent) || !filter.notice().empty());
+    lines.add([&] { return started_line(filter, now, max_frames, &settings, bypassed); },
+              (f && f->silent) || !filter.notice().empty());
     return true;
 }
 
@@ -135,7 +135,7 @@ void HostInstance::stop(bool wait) noexcept {
 void HostInstance::fail_activation(const std::exception* error) noexcept {
     filter.fail_activation(error, host());
     if (const auto& f = filter.failure())
-        log([&] { return detail::advice_line(failure_message(*f)); });
+        lines.add([&] { return detail::advice_line(failure_message(*f)); });
 }
 
 HostInstance::Installed HostInstance::install(HostState next, const HostRequest& request,
@@ -160,7 +160,7 @@ void HostInstance::log_accepted(const Installed& installed, const HostLayout& no
                                 HostRequestKind kind, const HostSettings& settings,
                                 bool bypassed) noexcept {
     // A restored failed load says why it plays silence (PLUG-62).
-    log(
+    lines.add(
         [&] {
             return accepted_line(filter, installed.known, now, kind, installed.check,
                                  installed.change.settings.has_value(), settings, bypassed);
@@ -170,12 +170,12 @@ void HostInstance::log_accepted(const Installed& installed, const HostLayout& no
 
 void HostInstance::refuse(bool bypassed) noexcept {
     filter.fail_request(host()); // Holds the fault signal to match, too.
-    log([&] { return rejected_line(filter, host() != nullptr, bypassed); });
+    lines.add([&] { return rejected_line(filter, host() != nullptr, bypassed); });
 }
 
 void HostInstance::change_gain_mode(const HostSettings& chosen) noexcept {
     auto change = convolver::change_gain_mode(filter, chosen);
-    log(std::move(change.line), change.problem); // Empty (out of memory): nothing.
+    lines.add(std::move(change.line), change.problem); // Empty (out of memory): nothing.
 }
 
 } // namespace convolver
