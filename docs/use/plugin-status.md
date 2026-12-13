@@ -37,7 +37,7 @@ example (some hosts show only the status name in the first column):
 | Status | Example text |
 | --- | --- |
 | Active | `Filter loaded: 48000 Hz, 2 in, 2 out.` |
-| Silent (a filter that suits the host but plays no sound) | `Filter loaded: 48000 Hz, 2 in, 6 out. The filter plays as silence; see the Convolver log.` (or `… Silent: no gain figure for this filter.` when the Gain mode cannot work out a gain for it) |
+| Silent (a filter that suits the host but plays no sound) | `Filter loaded: 48000 Hz, 2 in, 6 out. The filter plays as silence; see the Convolver log.` (or `… Silent: the Gain mode has no gain for this filter.` when the Gain mode cannot work out a gain for it) |
 | No filter | `No filter: audio passes unchanged. Choose a filter or load a Convolver preset.` (without a window, on Linux: `… Load a Convolver preset.`) |
 | Load failed (silence) | `Silent: the plug-in could not start the filter. Details in the Convolver log.` (or, for a damaged first preset or file, what is wrong with it) |
 | Load failed (previous filter kept) | `Load failed, previous filter kept: the filter has 2 in, 6 out, the host 2 in, 2 out. Details in the Convolver log.` |
@@ -55,8 +55,8 @@ files is zero or too small to play, or the Gain mode cannot work out a
 gain for it, and Mix lets no dry signal through (Mix at 100%, or a filter
 whose inputs and outputs differ). Where Mix still lets the dry signal
 through, the status stays Active and the text says `The filter plays as
-silence: only the dry signal plays` (or `No gain figure for this filter:
-only the dry signal plays.`); the window's message says the same. Silent clears when a filter that sounds loads, or when the
+silence: only the dry signal plays` (or `The Gain mode has no gain for this
+filter: only the dry signal plays.`); the window's message says the same. Silent clears when a filter that sounds loads, or when the
 Gain mode or Mix lets sound through. LV2 hosts show it as running, as
 they do Active. **Bypassed** shows while the host's
 bypass (or, in VST3, the window's Bypass checkbox) is on and a filter is
@@ -125,10 +125,10 @@ the rate the host plays at.
 **Settings that do not play as chosen.** Status also says, after its own
 words, when a setting you chose does not play as chosen: `Latency 1024
 frames not in use yet.` when the Latency you chose has not been applied (the
-log says why, if it could not be), and `Silent: no gain figure for
-this filter.` when the filter has no figure for the Gain mode at all (`No
-gain figure for this filter: only the dry signal plays.` when Mix lets the
-dry signal through). A load failure, a fault or a kept filter's wait
+log says why, if it could not be), and `Silent: the Gain mode has no gain
+for this filter.` when the Gain mode cannot work out a gain for the filter
+at all (`The Gain mode has no gain for this filter: only the dry signal
+plays.` when Mix lets the dry signal through). A load failure, a fault or a kept filter's wait
 comes first, and the window's report gives the details. With Gain mode at
 Estimated or Clip-safe, Status also gives the gain that mode plays
 (`Filter loaded: 48000 Hz, 2 in, 2 out. Estimated gain -7.3 dB.`), for

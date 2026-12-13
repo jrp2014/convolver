@@ -1753,13 +1753,15 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
         // DIAG-10: what the window's Gain mode note says, in short, before
         // the notes below; a line too long for the 127-character limit drops
         // it before it cuts a notice (DIAG-34).
-        // Without a figure the filter is silent, but Mix's dry share still
+        // Without a gain the filter is silent, but Mix's dry share still
         // plays where there is one (PLUG-36's rule for "Silent: ").
+        // DIAG-42: "gain", not "figure", as the window says (DIAG-39).
         if (!applied_gain_db(settings, filter.gains())) {
             if (!mix_dry_only)
-                line.text += dry_known && clamp_mix(settings.mix) < 1
-                                 ? " No gain figure for this filter: only the dry signal plays."
-                                 : " Silent: no gain figure for this filter.";
+                line.text +=
+                    dry_known && clamp_mix(settings.mix) < 1
+                        ? " The Gain mode has no gain for this filter: only the dry signal plays."
+                        : " Silent: the Gain mode has no gain for this filter.";
         } else if (settings.gain_mode != GainMode::set && !mix_dry_only) {
             // PLUG-44: the figure the Gain mode plays, which hosts without
             // Convolver's window cannot show beside the Gain setting.
