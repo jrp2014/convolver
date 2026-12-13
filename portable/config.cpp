@@ -596,6 +596,8 @@ NamedSettings no_match_names(bool list, const std::vector<SelectionCandidate>& c
                              const ConfigurationSelection& w) {
     const bool rate_asked = w.sample_rate != 0;
     const bool channels_asked = w.input_channels != 0 || w.output_channels != 0;
+    if (candidates.empty()) // "names no IR file or configuration": neither.
+        return {};
     if (list || candidates.size() != 1) // wanted_text() names all that is asked.
         return {rate_asked, channels_asked};
     // explain_one(): its differences, and a cause that names the channels
@@ -1404,9 +1406,7 @@ Configuration load_configuration(const std::filesystem::path& path,
                                                                   : "the audio to be filtered",
                                         who);
     const auto named = detail::no_match_names(list, candidates, selection);
-    detail::NoMatch refused(explanation, list, std::move(candidates));
-    refused.named = named;
-    throw refused;
+    throw detail::NoMatch(std::move(explanation), list, std::move(candidates), named);
 }
 
 std::vector<ImportedEntry> import_configuration_list(const std::filesystem::path& path,

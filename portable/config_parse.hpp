@@ -218,10 +218,12 @@ Advice explain_no_match(const std::filesystem::path& filter, bool list,
 // selection: the explanation, and what it was worked out from, so a plug-in
 // can say which rate or channels the file was made for.
 struct NoMatch : std::runtime_error, Advised {
-    NoMatch(Advice explanation, bool in_list, std::vector<SelectionCandidate> checked)
+    NoMatch(Advice explanation, bool in_list, std::vector<SelectionCandidate> checked,
+            NamedSettings names = {})
         : std::runtime_error(advice_text(explanation)), Advised(std::move(explanation)),
           list(in_list),
-          candidates(std::make_shared<const std::vector<SelectionCandidate>>(std::move(checked))) {}
+          candidates(std::make_shared<const std::vector<SelectionCandidate>>(std::move(checked))),
+          named(names) {}
     bool list = false; // The file is a configuration list.
     std::shared_ptr<const std::vector<SelectionCandidate>> candidates; // In entry order.
     // DIAG-41: the selection's settings the explanation names
