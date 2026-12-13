@@ -1,13 +1,20 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The release's qualification of loading responsiveness (REL-44): a run
-qualifies only when all 24 cold and warm cases passed, so a skipped, failed or
-unqualified timing entry, a missing record or a build that did not enforce the
-limits is never a pass; and its sentence for the release notes states the
+qualifies only when all 24 cold and warm cases passed and every timing run
+exited cleanly, so a skipped, failed or unqualified timing entry, a missing
+record, a run that crashed after writing passing records or a build that did
+not enforce the limits is never a pass; and its sentence for the release notes states the
 evidence."""
 
+import contextlib
+import json
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
@@ -54,11 +61,21 @@ def records(runs=None, *, enforced=True, entries=None, result=None):
     return {'limits_enforced': enforced, 'build': 'optimised', 'result': result, 'entries': entries, 'runs': runs}
 
 
+def exit_code(run_records):
+    """The harness's exit code for these records: 0 passed, 1 failed, 77 not
+    qualified; None (timed out) when there are none."""
+    if run_records is None:
+        return None
+    return {'FAILED': 1, 'NOT QUALIFIED': 77}.get(run_records.get('result'), 0)
+
+
 def four(**changed):
-    """The four runs, all passed unless `changed` replaces one by label."""
+    """The four runs, all passed unless `changed` replaces one by label, each
+    with the exit code its records imply."""
     out = []
     for name, kind, _, _ in responsiveness.RUNS:
-        out.append((name, kind, changed.get(f'{name}_{kind}', records())))
+        run_records = changed.get(f'{name}_{kind}', records())
+        out.append((name, kind, run_records, exit_code(run_records)))
     return out
 
 
@@ -192,6 +209,63 @@ class NotesTests(unittest.TestCase):
         self.assertIn('**Not qualified.** AU warm: no records', markdown)
         self.assertIn('| AU warm | no records | - |', markdown)
         self.assertIn('| VST3 cold | PASSED | 6 | 0 | 0 | 0 |', markdown)
+
+
+class QualifyTests(unittest.TestCase):
+    """qualify() end to end, with the build and the timing runs replaced: each
+    run writes its records and exits with the code given."""
+
+    def qualify(self, codes):
+        def fake_run(command, **_):
+            if '--load-timing' not in command:
+                return subprocess.CompletedProcess(command, 0)
+            name = 'VST3' if 'vst3' in command[0] else 'AU'
+            folder = Path(command[command.index('--load-timing') + 1])
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / f'{name}-load-timing.json').write_text(json.dumps(records()), encoding='utf-8')
+            kind = 'warm' if '--warm' in command else 'cold'
+            return subprocess.CompletedProcess(command, codes.get(f'{name}_{kind}', 0))
+
+        with tempfile.TemporaryDirectory() as scratch:
+            work, output = Path(scratch, 'work'), Path(scratch, 'output')
+            environment = {k: v for k, v in os.environ.items() if k != 'GITHUB_STEP_SUMMARY'}
+            with contextlib.ExitStack() as patches:
+                patches.enter_context(
+                    mock.patch.object(responsiveness, 'configured', return_value=(work, {'source_commit': 'abc'}, None))
+                )
+                patches.enter_context(mock.patch.object(responsiveness, 'machine', return_value='a Mac'))
+                patches.enter_context(mock.patch.object(responsiveness.subprocess, 'run', side_effect=fake_run))
+                patches.enter_context(mock.patch.dict(os.environ, environment, clear=True))
+                patches.enter_context(mock.patch('sys.stdout'))
+                qualified = responsiveness.qualify(
+                    Path('source.tar.gz'), 'macos-arm64', work, 'cmake', output, 'https://example.invalid/run/1'
+                )
+            self.markdown = (output / 'qualification.md').read_text(encoding='utf-8')
+            return qualified, json.loads((output / 'qualification.json').read_text(encoding='utf-8'))
+
+    def test_passing_runs_that_exit_cleanly_qualify(self):
+        qualified, verdict = self.qualify({})
+        self.assertTrue(qualified)
+        self.assertEqual(verdict['problems'], [])
+
+    def test_a_run_that_aborts_after_passing_records_is_not_a_pass(self):
+        # The process wrote passing records, then was stopped by SIGABRT.
+        qualified, verdict = self.qualify({'AU_warm': -6})
+        self.assertFalse(qualified)
+        self.assertIn('AU warm: stopped by signal 6 (SIGABRT) after writing its records', verdict['problems'])
+        self.assertEqual(verdict['text'], '')
+        self.assertIn('| AU warm | PASSED, exit -6 | 6 |', self.markdown)
+
+    def test_a_failed_run_is_explained_by_its_records_not_again_by_its_exit(self):
+        results = four(VST3_cold=records(entries={'passed': 5, 'failed': 1, 'not_qualified': 0, 'reported_only': 0}))
+        verdict = responsiveness.judge(results)
+        self.assertFalse(any('exited' in p for p in verdict['problems']), verdict['problems'])
+        self.assertIn('| VST3 cold | FAILED | 5 | 1 |', responsiveness.summary_markdown(verdict, results, ''))
+
+    def test_a_run_that_exits_with_an_error_after_passing_records_is_not_a_pass(self):
+        qualified, verdict = self.qualify({'VST3_cold': 3})
+        self.assertFalse(qualified)
+        self.assertIn('VST3 cold: exited with code 3, not 0', verdict['problems'])
 
 
 if __name__ == '__main__':
