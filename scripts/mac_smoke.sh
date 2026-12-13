@@ -103,7 +103,7 @@ SHOTS="$DIR/screenshots"
 shot() {
   local file="$SHOTS/$1.png"
   pause "Screenshot for the guides ($1): $2 Then press Return here, and click that window (Esc skips). If macOS asks to let Terminal record the screen, allow it and take this one again by hand with Command-Shift-4, Space and a click, and send it with the log."
-  mkdir -p "$SHOTS" && screencapture -i -W -o "$file" 2>>"$LOG"
+  mkdir -p "$SHOTS" && rm -f "$file" && screencapture -i -W -o "$file" 2>>"$LOG"
   if [ -s "$file" ]; then say "SCREENSHOT: $file"; else say "SCREENSHOT skipped: $1"; fi
 }
 check() {
