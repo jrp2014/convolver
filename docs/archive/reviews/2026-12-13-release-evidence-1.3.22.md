@@ -9,7 +9,8 @@ checks on the tag.
 
 > **Dated record.** jrp's run of the guided smoke test,
 > [`scripts/mac_smoke.sh`](../../../scripts/mac_smoke.sh) (HOST-15) at
-> commit `4d87d91c` (#659's script with F6's mute), on the signed 1.3.22
+> commit `4d87d91c` on this evidence pull request (#659's script with
+> F6's mute and a fix for a skipped screenshot), on the signed 1.3.22
 > Mac candidates from the tag's release run
 > ([run 49138559141](https://github.com/jrp2014/convolver/actions/runs/49138559141),
 > commit `4ee19df0`), on an Apple M5 Max running macOS 27.2.1 (26B131),
@@ -29,7 +30,10 @@ All 40 automatic checks passed, and no host reported Audio fault.
 - **REAPER, VST3, Apple silicon.** Three runs of REAPER from one command
   rendered, saved and reopened the first-use example in agreement with the
   command-line tool; the project saved with 1.2.19 reopened with its echo
-  at −3 dB, and Auto (Estimated) and bypass acted at once (E); a
+  at −3 dB; Auto (Estimated) set +0.8 dB and the peak rose with it
+  (a first read of the window through accessibility, while the menu was
+  changing, still gave −3), and bypass removed the echo and brought it back
+  (E); a
   configuration list played the echo at 48 kHz and the repeat at 96 kHz
   with the window closed, again after its files were moved away, the
   shipped `formats.txt` at both rates and as a 2 in, 6 out crossover with
@@ -40,8 +44,8 @@ All 40 automatic checks passed, and no host reported Audio fault.
   REAPER, a project holding it (95,490,607 bytes) saved in 0.07 s and
   reopened from a cold start in about 1.6 s; in GarageBand, it saved in
   about 0.8 s and reopened from a cold start in about 2.5 s. Both restored
-  `reservoir.txt`, Active, with its 30-second decay in the recordings
-  (F6, G4).
+  `reservoir.txt`, Active, the window showing its 30-second filter and
+  the 10-second recordings a long, dark decay (F6, G4).
 - **GarageBand, Audio Unit, Apple silicon.** The installed echo example at
   44.1 kHz played three fading repeats, none when bypassed (G2), the first
   smoke run with HOST-19's per-user install opening examples from
@@ -127,7 +131,7 @@ Windows image and Windows Server 2022.
 
 ## Automated checks on the tag
 
-All passed at the first attempt on `v1.3.22` (commit `4ee19df0`),
+Every run passed at its first attempt on `v1.3.22` (commit `4ee19df0`),
 13 December 2026:
 
 - [Plug-in distribution candidates, run 49138559141](https://github.com/jrp2014/convolver/actions/runs/49138559141):
