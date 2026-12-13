@@ -18,6 +18,7 @@
 #import "view_layout.h"
 #include "window_model.hpp"
 #import <AppKit/AppKit.h>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -424,6 +425,28 @@ void window() {
                 [shown.filterNameField.stringValue isEqualToString:@"other.wav"],
             "a change to the old file replaced the newer filter: " +
                 text(shown.filterNameField.stringValue));
+    // PLUG-96: a fresh view reads the playing filter for sizing before the
+    // host attaches it. The first scan must still see an edit in that gap.
+    IPlugView* second = c.createView(ViewType::kEditor);
+    require(second && second->getSize(&size) == kResultTrue, "size the second view");
+    std::filesystem::last_write_time(other, std::filesystem::last_write_time(other) +
+                                                std::chrono::minutes(1));
+    NSWindow* another = [[NSWindow alloc] initWithContentRect:host.frame
+                                                    styleMask:NSWindowStyleMaskTitled
+                                                      backing:NSBackingStoreBuffered
+                                                        defer:NO];
+    another.releasedWhenClosed = NO;
+    require(second->attached((__bridge void*)another.contentView, kPlatformTypeNSView) == kResultOk,
+            "attach the second view");
+    auto* opened = find_view(another.contentView);
+    require(opened && ![opened checkForChanges], "reloaded before the edit settled");
+    for (int i = 0; i < 2000 && ![opened checkForChanges]; ++i)
+        [NSThread sleepForTimeInterval:0.001];
+    require(handler.dirty == replaced + 1 && ![opened checkForChanges],
+            "lost or repeated an edit between sizing and first attachment");
+    require(second->removed() == kResultOk, "remove the second view");
+    second->release();
+    [another close];
     std::filesystem::remove(other);
     std::filesystem::remove(file);
     std::filesystem::remove(folder / "list.txt");
