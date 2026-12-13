@@ -337,8 +337,8 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
     // the main thread, as a restore may run on another (AU-17).
     tell_listeners(latency ? notice_tail | notice_latency : notice_tail);
     if (accepted && settings_unreadable)
-        core_.log("The preset's parameter values (its \"data\" entry) could not be read, so "
-                  "Gain, Gain mode, Mix and Latency keep their values.");
+        core_.lines.add("The preset's parameter values (its \"data\" entry) could not be read, so "
+                        "Gain, Gain mode, Mix and Latency keep their values.");
     core_.write_log();
     notify_status();
     return accepted;

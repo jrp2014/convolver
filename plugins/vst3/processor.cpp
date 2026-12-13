@@ -235,7 +235,7 @@ tresult PLUGIN_API Processor::setBusArrangements(SpeakerArrangement* in, int32 n
     const auto result = arrange(in, ni, out, no);
     if (result == kResultOk)
         signal_change(); // Whether the filter has been checked may have changed.
-    write_log();
+    core_.write_log();
     return result;
 } catch (...) {
     return kInternalError;
@@ -244,18 +244,18 @@ tresult Processor::arrange(SpeakerArrangement* in, int32 ni, SpeakerArrangement*
     const Locked lock(*this);
     // DIAG-1: say why. A layout Convolver cannot take is logged once per
     // instance: hosts offer layouts one after another until one is accepted,
-    // and only the first declined offer is news. log() skips a repeated line.
+    // and only the first declined offer is news. core_.lines.add() skips a repeated line.
     // DIAG-11: an offer Convolver declines is ordinary (REAPER offers every
     // instance 64 channels each way first), so its line says what was offered
     // and that another may follow, not that something failed.
     const auto refuse = [&](auto&& why) noexcept {
-        log([&] { return "Refused the host's channel layout: " + why(); });
+        core_.lines.add([&] { return "Refused the host's channel layout: " + why(); });
         return kResultFalse;
     };
     const auto decline = [&](auto&& offer) noexcept {
         // An offer, not a problem (false), so macOS's log keeps it out of its errors.
         if (!std::exchange(layout_refusal_logged_, true))
-            log(
+            core_.lines.add(
                 [&] {
                     return offer() +
                            " Hosts often offer several layouts before one is taken; the next "
@@ -328,7 +328,7 @@ tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) try {
     tresult result = kInvalidArgument;
     {
         const Locked lock(*this);
-        // DIAG-1: say why the host's settings were refused (log() skips a
+        // DIAG-1: say why the host's settings were refused (core_.lines.add() skips a
         // repeat of the same line, as hosts retry).
         std::string why;
         if (core_.settling.active())
@@ -345,7 +345,7 @@ tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) try {
         else if (canProcessSampleSize(setup.symbolicSampleSize) != kResultOk)
             why = "samples must be 32-bit or 64-bit floating point.";
         if (!why.empty()) {
-            log([&] {
+            core_.lines.add([&] {
                 // Every digit the rate needs (VST3-9): 768000.4 Hz is not 768000 Hz.
                 std::array<char, 32> rate{};
                 const auto [end, error] =
@@ -362,7 +362,7 @@ tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) try {
                 host_rate_.store(setup.sampleRate);
         }
     }
-    write_log();
+    core_.write_log();
     if (result == kResultOk)
         signal_change(); // Whether the filter has been checked may have changed.
     return result;
@@ -387,7 +387,7 @@ std::optional<HostLayout> Processor::known_layout() const {
 }
 tresult PLUGIN_API Processor::setActive(TBool state) try {
     const auto result = activate(state);
-    write_log();
+    core_.write_log();
     signal_change();
     return result;
 } catch (...) {
@@ -421,7 +421,7 @@ bool Processor::observe_faults() noexcept {
     // explanation cannot know.
     const auto why = refusal_.load(std::memory_order_acquire);
     if (fresh.faults.invalid_call && why)
-        core_.log_each([&] {
+        core_.lines.add_each([&] {
             constexpr auto relaxed = std::memory_order_relaxed;
             return why == refused_channels
                        ? "The last call it refused had " +
@@ -446,7 +446,7 @@ void Processor::observe_skipped(bool now) noexcept {
             continue;
         // A note, not a problem, where the host may have meant it. A repeat
         // is logged too: the log counts them.
-        core_.log_each(
+        core_.lines.add_each(
             [&]() -> std::string {
                 if (kind == skipped_inactive)
                     return detail::not_running_line(n, false);
@@ -582,19 +582,19 @@ void Processor::chosen_latency(std::size_t frames) {
         const Locked lock(*this);
         choose_latency(frames);
     }
-    write_log();
+    core_.write_log();
 }
 void Processor::chosen_gain_mode(GainMode mode) {
     {
         const Locked lock(*this);
         choose_gain_mode(mode);
     }
-    write_log();
+    core_.write_log();
 }
 LoadAnswer Processor::load_chosen(const std::string& path) {
     LoadAnswer answer;
     answer.accepted = load_file(path, answer.settings);
-    write_log();
+    core_.write_log();
     return answer;
 }
 std::optional<PairView> Processor::poll_window(std::uint64_t report_shown) {
@@ -602,11 +602,11 @@ std::optional<PairView> Processor::poll_window(std::uint64_t report_shown) {
         const Locked lock(*this);
         // On an ordinary timer tick this is the single control-lock acquisition.
         // ROBUST-16: lines about skipped blocks are written too.
-        if (!observe_faults_if_due(true) && !core_.log_queued())
+        if (!observe_faults_if_due(true) && core_.lines.empty())
             return view_locked(report_shown);
     }
-    write_log(); // A processing fault or skipped blocks. The report says whether the log was
-                 // written.
+    core_.write_log(); // A processing fault or skipped blocks. The report says whether the log was
+                       // written.
     return std::nullopt;
 }
 std::optional<HostMeters> Processor::meters() {
@@ -643,10 +643,10 @@ void Processor::explain_faults(bool only_if_due) {
     {
         const Locked lock(*this);
         const bool faulted = observe_faults_if_due(only_if_due);
-        queued = faulted || core_.log_queued(); // Skipped blocks too (ROBUST-16).
+        queued = faulted || !core_.lines.empty(); // Skipped blocks too (ROBUST-16).
     }
     if (queued)
-        write_log();
+        core_.write_log();
 }
 // VST3-16: while active, the new Latency plays at once, before the
 // controller asks the host to restart (kLatencyChanged): REAPER 7.85 reads
@@ -664,7 +664,8 @@ void Processor::choose_latency(std::size_t frames) noexcept {
         (!host() || host()->latency_frames() == frames || !core_.settling.last_start()))
         return;
     if (!host() || !core_.settling.last_start() || host()->latency_frames() == frames) {
-        log([&] { return "Latency set to " + std::to_string(frames) + " frames."; }, false);
+        core_.lines.add([&] { return "Latency set to " + std::to_string(frames) + " frames."; },
+                        false);
         return;
     }
     observe_faults(); // Before the processor that counted them goes.
@@ -694,7 +695,7 @@ tresult PLUGIN_API Processor::setProcessing(TBool state) {
 }
 tresult PLUGIN_API Processor::setState(IBStream* stream) try {
     const auto result = load_state(stream);
-    write_log();
+    core_.write_log();
     signal_change();
     return result;
 } catch (...) {
@@ -771,7 +772,7 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
         gain_db_.store(saved->gain_db);
         mix_.store(saved->mix);
         if (gain_mode_.exchange(saved->gain_mode) != saved->gain_mode)
-            log(
+            core_.lines.add(
                 [&] {
                     return gain_mode_line(settings(), core_.filter.gains(),
                                           core_.filter.filter() != nullptr);
@@ -867,15 +868,16 @@ tresult PLUGIN_API Processor::getState(IBStream* stream) try {
         const Locked lock(*this);
         // Hosts save often (autosave too): faults are explained here as well.
         faulted = observe_faults();
-        queued = faulted || core_.log_queued(); // Skipped blocks too (ROBUST-16).
+        queued = faulted || !core_.lines.empty(); // Skipped blocks too (ROBUST-16).
         try {
             state = saved_state();
             if (host())
                 host()->collect();
         } catch (const std::exception& e) {
-            log([&] { return std::string("Cannot prepare the project data. ") + e.what(); });
+            core_.lines.add(
+                [&] { return std::string("Cannot prepare the project data. ") + e.what(); });
         } catch (...) {
-            log("Cannot prepare the project data.");
+            core_.lines.add("Cannot prepare the project data.");
         }
     }
     // PERF-26 (jrp's review of 7bd024f): encoded and written outside the
@@ -887,17 +889,17 @@ tresult PLUGIN_API Processor::getState(IBStream* stream) try {
         if (state) {
             result = write_state(stream, state->view()) ? kResultOk : kResultFalse;
             if (result != kResultOk)
-                log("The host did not accept the complete VST3 data stream.");
+                core_.lines.add("The host did not accept the complete VST3 data stream.");
         }
     } catch (const std::exception& e) {
-        log([&] { return std::string("Cannot encode the VST3 state. ") + e.what(); });
+        core_.lines.add([&] { return std::string("Cannot encode the VST3 state. ") + e.what(); });
     } catch (...) {
-        log("Cannot encode the VST3 state.");
+        core_.lines.add("Cannot encode the VST3 state.");
     }
     if (result != kResultOk) // DIAG-1: the host may not say that saving failed.
-        log(save_failure_message);
+        core_.lines.add(save_failure_message);
     if (queued || result != kResultOk)
-        write_log();
+        core_.write_log();
     if (faulted)
         signal_change();
     return result;

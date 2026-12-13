@@ -360,7 +360,7 @@ void cases() {
          [] {
              HostFilter f(8);
              f.load(HostState{filter(44100, 2)}, HostLayout{44100, 2, 2});
-             f.fail_activation("no memory");
+             f.fail_activation(nullptr);
              auto bypassed = facts(HostLayout{44100, 2, 2});
              bypassed.bypassed = true;
              return host_report(f, bypassed);
@@ -491,7 +491,7 @@ void cases() {
              f.load(
                  HostState{filter(44100, 1)}, mono, [](const HostPlayback&) {},
                  HostRequest{HostFilterSource::file, "room.wav"});
-             f.fail_activation("no memory");
+             f.fail_activation(nullptr);
              f.reject(HostFailureKind::state_unreadable, {"Unreadable preset."});
              auto bypassed = facts(mono);
              bypassed.running = false;
@@ -1055,7 +1055,7 @@ void cases() {
         const auto rb = host_report(unreadable, bypassed);
         require(view::window_content(&rb, true, true).status_name == "Bypassed",
                 "refused while bypassed");
-        unreadable.fail_activation("no memory");
+        unreadable.fail_activation(nullptr);
         const auto silent = host_report(unreadable, bypassed);
         require(view::window_content(&silent, true, true).status_name == "Load failed" &&
                     contains(silent.plays, "plays silence"),
@@ -1625,7 +1625,7 @@ void wider_inputs() {
     // An empty instance the adapter could not start, its host no longer
     // known: the report agrees with Status that nothing plays.
     HostFilter unstarted(8);
-    unstarted.fail_activation("no memory");
+    unstarted.fail_activation(nullptr);
     const auto ru = host_report(unstarted, facts(std::nullopt, {0, .5}));
     require(!ru.mix_note.empty() && contains(ru.settings, "mix 100% wet") &&
                 contains(host_status(unstarted, std::nullopt, true, {0, .5}).text, "Silent: "),
@@ -1714,7 +1714,7 @@ void awaiting_validation() {
     unstarted.load(HostState{filter(48000, 2)}, std::nullopt, {}, chosen, nullptr,
                    HostLoadCheck::keep_until_suited);
     static_cast<void>(test::started(unstarted, HostLayout{48000, 2, 2}));
-    unstarted.fail_activation("out of memory");
+    unstarted.fail_activation(nullptr);
     s = host_status(unstarted, HostLayout{48000, 2, 2}, true, {});
     require(unstarted.awaiting() && !unstarted.waiting() && s.status == HostStatus::load_failed &&
                 s.text.find("Silent: ") == 0,
@@ -2127,7 +2127,7 @@ void output_routes() {
     // what would play on an unfed output. The host could not start it:
     HostFilter failed(8);
     failed.load(HostState{matrix}, three, [](const HostPlayback&) {});
-    failed.fail_activation("out of memory");
+    failed.fail_activation(nullptr);
     const std::vector<std::pair<std::string, std::string>> not_playing{
         {"Out 1", "In 1; In 2 ×0.3 (not playing)"},
         {"Out 2", "In 2; In 1 ×0.3 (not playing)"},
@@ -2274,7 +2274,7 @@ void bypass_follows_status() {
         // A filter the plug-in could not start has no processor.
         HostFilter f(8);
         f.load(HostState{filter(44100, 2)}, stereo);
-        f.fail_activation("no memory");
+        f.fail_activation(nullptr);
         all.push_back({"activation failure", host_report(f, bypassed(stereo)), true});
         // A first start that fails never records the host's layout.
         auto unknown = facts(std::nullopt);
@@ -2407,7 +2407,7 @@ void revision_moves() {
     };
     moves("activate()", [&] { static_cast<void>(test::started(f, stereo)); });
     moves("start()", [&] { static_cast<void>(f.start(stereo, 512, {}, false)); });
-    moves("fail_activation(why)", [&] { f.fail_activation(std::string("no memory")); });
+    moves("fail_activation(nullptr)", [&] { f.fail_activation(nullptr); });
     moves("fail_activation(error)", [&] {
         const std::runtime_error error("no memory");
         f.fail_activation(&error);

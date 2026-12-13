@@ -157,7 +157,7 @@ void add_line(std::string& lines, const std::string& line) {
 bool Effect::observe_faults(bool now) noexcept {
     bool queued = false;
     if (const auto n = skipped_.take(now)[0]) { // ROBUST-17: renders while not running.
-        core_.log_each([&] { return detail::not_running_line(n, false); });
+        core_.lines.add_each([&] { return detail::not_running_line(n, false); });
         queued = true;
     }
     if (!host())
@@ -231,7 +231,7 @@ bool Effect::observe_faults(bool now) noexcept {
     }
     if (lines.empty())
         return queued;
-    core_.log_each(std::move(lines));
+    core_.lines.add_each(std::move(lines));
     return true;
 }
 

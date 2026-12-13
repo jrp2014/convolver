@@ -651,27 +651,18 @@ void HostFilter::offer_name(std::string name, std::uint64_t identity) {
         accepted_.name = std::move(shown);
 }
 
-HostStateView HostFilter::saved_view() const noexcept {
-    // PLUG-53: the preset name only with a filter (version 5 when named).
-    // A failed load reopens silent (state version 2). EDGE-1: a list kept
-    // whole is saved in place of the entry that plays (version 6).
-    return {list_ ? nullptr : current_.filter.get(),
-            false,
-            failed(),
-            std::nullopt,
-            current_.filter ? std::string_view(accepted_.preset) : std::string_view(),
-            list_.get()};
-}
 HostSnapshot HostFilter::snapshot() const {
-    const auto saved = saved_view();
-    HostSnapshot snapshot;
+    // Save the whole list in place of its playing entry. Only a filter
+    // carries a preset name. A failed first load reopens silent.
+    HostSnapshot saved;
+    saved.failed = failed();
+    if (current_.filter)
+        saved.preset_name = accepted_.preset;
     if (list_)
-        snapshot.list = list_;
+        saved.list = list_;
     else
-        snapshot.configuration = current_.filter;
-    snapshot.preset_name = saved.preset_name;
-    snapshot.failed = saved.failed;
-    return snapshot;
+        saved.configuration = current_.filter;
+    return saved;
 }
 
 HostFilter::AcceptedFilter
@@ -1230,24 +1221,17 @@ void HostFilter::fail_activation(const std::exception* error, HostProcessor* pla
     try {
         auto reason =
             error ? detail::advice_of(*error) : Advice{"the processor could not be built."};
-        explain_activation(std::move(reason.problem));
-        auto& message = start_failure_->message;
-        if (!reason.cause.empty())
-            message.cause = std::move(reason.cause);
-        if (!reason.fix.empty())
-            message.fix = std::move(reason.fix);
-        message.note = std::move(reason.note);
-    } catch (...) { // Out of memory for the reason: the record stands.
-    }
-}
-
-void HostFilter::fail_activation(std::string why, HostProcessor* playing) noexcept {
-    touch();
-    fail_activation_unexplained();
-    if (playing)
-        playing->hold_fault_signal(failure_shown());
-    try {
-        explain_activation(std::move(why));
+        auto request = accepted_;
+        reason.problem = "the filter could not be started when the host started the plug-in" +
+                         (reason.problem.empty() ? std::string() : ": " + reason.problem);
+        if (reason.cause.empty())
+            reason.cause = "Memory may have run out.";
+        if (reason.fix.empty())
+            reason.fix =
+                "Close other projects or programs, then restart playback or load the filter "
+                "again. If it keeps failing, copy the diagnostics and report it.";
+        start_failure_->message = std::move(reason);
+        start_failure_->request = std::move(request);
     } catch (...) { // Out of memory for the reason: the record stands.
     }
 }
@@ -1277,19 +1261,6 @@ void HostFilter::fail_activation_unexplained() noexcept {
         f.outputs = filter->output_channels;
     }
     f.silent = true;
-}
-
-void HostFilter::explain_activation(std::string why) {
-    auto& f = *start_failure_;
-    Advice message{"the filter could not be started when the host started the plug-in" +
-                       (why.empty() ? std::string() : ": " + why),
-                   "Memory may have run out.",
-                   "Close other projects or programs, then restart playback or load the filter "
-                   "again. If it keeps failing, copy the diagnostics and report it.",
-                   {}};
-    auto request = accepted_; // The file's path and the files read with it.
-    f.message = std::move(message);
-    f.request = std::move(request);
 }
 
 namespace {

@@ -270,7 +270,19 @@ int main() {
                 "older states hold no settings");
         for (const HostSettings bad :
              {HostSettings{max_gain_db + 1, 1, 256}, HostSettings{0, 1.5, 256},
-              HostSettings{0, 1, 300}, HostSettings{NAN, 1, 256}}) {
+              HostSettings{0, 1, 300}, HostSettings{NAN, 1, 256}, HostSettings{0, INFINITY, 256},
+              HostSettings{0, 1, 256, static_cast<GainMode>(gain_mode_count)}}) {
+            // The writer must not start a project the reader would refuse.
+            auto invalid = identity;
+            invalid.settings = bad;
+            bool wrote = false;
+            rejects([&] {
+                encode_host_state(view_of(invalid),
+                                  [&](std::span<const std::byte>) { wrote = true; });
+            });
+            require(!wrote, "invalid settings reached the host stream");
+            if (bad.gain_mode != GainMode::set)
+                continue; // Invalid mode words are covered separately above.
             // Written with the settings in range, then damaged on the wire.
             auto bytes_bad = set_bytes;
             const auto patch = [&](std::size_t at, std::uint64_t bits, int words) {
