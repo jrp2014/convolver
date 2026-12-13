@@ -48,8 +48,9 @@
   [the window](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-window).
 - **13 December 2026.** jrp adopted Option E for the plug-in window: one
   window that gains detail as it grows, with the listening decision always
-  at its centre. 560 × 600 points is the complete everyday window, the
-  selected speaker's strip included; 760 × 640 adds a larger plot and
+  at its centre. The smallest size is the complete everyday window, the
+  selected speaker's strip included (560 × 600 points in the mock-ups, a
+  target that step 0 confirms or changes with native controls); 760 × 640 adds a larger plot and
   precision controls and keeps the strip, since widening a window should
   never cost the user a capability; 960 × 680 replaces the strip with the
   full speaker table. The selected speaker, comparison pair, view and
