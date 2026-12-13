@@ -1190,9 +1190,11 @@ void estimate_at_any_level(const Configuration& c) {
                     1e-13,
                 "large saddle exponent");
     // Where every term of the closed form matters, against references
-    // computed to 40 digits (mpmath). 1e-12 relative: Apple's libm misses
-    // 1e-13 at t = 0.1 with a correct implementation.
-    for (const auto& [t, want] : {std::pair{0.1, 0.0016650017618185005032},
+    // computed with mpmath at 50 digits for each double t. At t = 0.1 the
+    // terms are about 3,000 times the result, so each libm function's
+    // rounding is magnified that much: hence 1e-12 relative (1e-13 fails
+    // on macOS with a correct implementation).
+    for (const auto& [t, want] : {std::pair{0.1, 0.0016650017618185006878},
                                   {1.0, 0.15159592392813567003},
                                   {5.0, 1.3030845138645130509},
                                   {30.0, 3.0943445622221006848}})
@@ -1202,7 +1204,7 @@ void estimate_at_any_level(const Configuration& c) {
     // for one tap. 1e-13 relative fails without the t^6 term (1e-10 off).
     {
         const double t = 0.0099, t2 = t * t;
-        require(std::abs(t2 * detail::saddle_series(t2) / 1.6334839902325441730e-5 - 1) < 1e-13,
+        require(std::abs(t2 * detail::saddle_series(t2) / 1.6334839902325444413e-5 - 1) < 1e-13,
                 "saddle exponent series");
     }
     const auto base = estimate_attenuation(c);
