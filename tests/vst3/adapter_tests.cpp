@@ -99,9 +99,12 @@ using namespace Steinberg::Vst;
 using namespace convolver::vst3;
 using ::convolver::test::require;
 using convolver::vst3::test::Handler;
-bool initialize_connected(HostApplication& context, Handler& handler, Processor& p, Controller& c) {
+bool initialize_pair(HostApplication& context, Handler& handler, Processor& p, Controller& c) {
     return p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-           c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
+           c.setComponentHandler(&handler) == kResultOk;
+}
+bool initialize_connected(HostApplication& context, Handler& handler, Processor& p, Controller& c) {
+    return initialize_pair(context, handler, p, c) && p.connect(&c) == kResultOk &&
            c.connect(&p) == kResultOk;
 }
 void activate_audio_buses(Processor& p) {
@@ -116,10 +119,33 @@ ProcessData process_data(AudioBusBuffers& input, AudioBusBuffers& output) {
     data.outputs = &output;
     return data;
 }
+// Own the pointer arrays for the duration of the call sequence. The
+// caller owns the samples and can pass the same buffers for in-place audio.
+template <std::size_t Channels> struct FloatBlock {
+    using Buffers = std::array<float*, Channels>;
+    Buffers inputs, outputs;
+    AudioBusBuffers input{}, output{};
+    ProcessData data = process_data(input, output);
+
+    FloatBlock(Buffers in, Buffers out, int32 frames) : inputs(in), outputs(out) {
+        input.numChannels = output.numChannels = static_cast<int32>(Channels);
+        input.channelBuffers32 = inputs.data();
+        output.channelBuffers32 = outputs.data();
+        data.numSamples = frames;
+    }
+    FloatBlock(const FloatBlock&) = delete;
+    FloatBlock& operator=(const FloatBlock&) = delete;
+};
+convolver::HostState saved_state(Processor& p, const char* message) {
+    MemoryStream stream;
+    require(p.getState(&stream) == kResultOk, message);
+    require(stream.seek(0, IBStream::kIBSeekSet, nullptr) == kResultOk, message);
+    return read_state(&stream);
+}
 void write_rewound_state(MemoryStream& stream, const convolver::HostState& state,
                          const char* message) {
     require(write_state(&stream, state), message);
-    stream.seek(0, IBStream::kIBSeekSet, nullptr);
+    require(stream.seek(0, IBStream::kIBSeekSet, nullptr) == kResultOk, message);
 }
 std::unique_ptr<MemoryStream> state_stream(const convolver::HostState& state, const char* message) {
     auto stream = std::make_unique<MemoryStream>();
@@ -260,19 +286,13 @@ void edge_cases() {
     p.setProcessing(true);
     std::array<float, 512> left{}, right{}, out_left{}, out_right{};
     left[0] = 1;
-    float* ins[] = {left.data(), right.data()};
-    float* outs[] = {out_left.data(), out_right.data()};
-    AudioBusBuffers input{}, output{};
-    input.numChannels = output.numChannels = 2;
-    input.channelBuffers32 = ins;
-    output.channelBuffers32 = outs;
-    auto d = process_data(input, output);
-    d.numSamples = 100;
+    FloatBlock<2> buffers({left.data(), right.data()}, {out_left.data(), out_right.data()}, 100);
+    auto& d = buffers.data;
     require(p.process(d) == kResultOk, "routed first block");
     // Flagged silent, but the left buffer still holds its impulse: input flags
     // are not trusted, so it is read and filtered too (VST3-8), and the first
     // block's tail still arrives.
-    input.silenceFlags = 3;
+    buffers.input.silenceFlags = 3;
     d.numSamples = 512;
     require(p.process(d) == kResultOk, "silent input with wet tail");
     // The filter echoes each impulse one frame late, plus the latency: the
@@ -284,14 +304,14 @@ void edge_cases() {
                     out_left[i] == 0,
                 "silence flags cut the tail or dropped flagged audio");
     // Only the left output, all zero, is flagged (VST3-10); the right holds the tail.
-    require(output.silenceFlags == 1, "tail marked silent, or silent output not marked");
+    require(buffers.output.silenceFlags == 1, "tail marked silent, or silent output not marked");
     // ROBUST-18: setProcessing(true), which hosts may call on any thread,
     // asks for a reset that the next block performs: an impulse at a
     // block's end leaves its echo for the next block, and a reset asked for
     // from another thread in between drops it. Then asked for over and over
     // while blocks play, it resets between blocks, never inside one.
     {
-        input.silenceFlags = 0;
+        buffers.input.silenceFlags = 0;
         left.fill(0);
         left[511] = 1;
         require(p.process(d) == kResultOk, "impulse before a reset");
@@ -330,10 +350,7 @@ void edge_cases() {
     // state brings it back.
     require(p.setState(&wrong) == kResultOk, "active sample rate mismatch refused");
     {
-        MemoryStream kept;
-        require(p.getState(&kept) == kResultOk, "kept state snapshot");
-        kept.seek(0, IBStream::kIBSeekSet, nullptr);
-        require(read_state(&kept).configuration->sample_rate == 44100,
+        require(saved_state(p, "kept state snapshot").configuration->sample_rate == 44100,
                 "the kept 44.1 kHz state is not what is saved");
         MemoryStream back;
         write_state(&back, saved);
@@ -345,14 +362,11 @@ void edge_cases() {
     damaged.write(&zero, 4, nullptr);
     damaged.seek(0, IBStream::kIBSeekSet, nullptr);
     require(p.setState(&damaged) != kResultOk, "malformed state accepted");
-    MemoryStream restored;
-    require(p.getState(&restored) == kResultOk, "state snapshot");
-    restored.seek(0, IBStream::kIBSeekSet, nullptr);
-    require(read_state(&restored).configuration->sample_rate == 48000,
+    require(saved_state(p, "state snapshot").configuration->sample_rate == 48000,
             "failed restore mutated current state");
     p.setProcessing(false);
     p.setProcessing(true);
-    input.silenceFlags = 0;
+    buffers.input.silenceFlags = 0;
     left.fill(1);
     right.fill(1);
     d.numSamples = 512;
@@ -415,10 +429,7 @@ void edge_cases() {
     }
     for (int i = 0; i < 512; ++i)
         require(out_left[i] == 0 && out_right[i] == 0, "mismatched rate not silent");
-    MemoryStream kept;
-    require(p.getState(&kept) == kResultOk, "state snapshot at the wrong rate");
-    kept.seek(0, IBStream::kIBSeekSet, nullptr);
-    require(read_state(&kept).configuration->sample_rate == 48000,
+    require(saved_state(p, "state snapshot at the wrong rate").configuration->sample_rate == 48000,
             "mismatched filter not kept as the saved state");
     p.setProcessing(false);
     p.setActive(false);
@@ -527,10 +538,8 @@ void multichannel() {
     // The 2x6 preset does not suit 8x8 buses: silence, and the preset is kept.
     require(p.setActive(true) == kResultOk && p.getTailSamples() == latency_samples,
             "2x6 preset on 8x8 buses must activate, silent");
-    MemoryStream kept;
-    require(p.getState(&kept) == kResultOk, "state snapshot on 8x8 buses");
-    kept.seek(0, IBStream::kIBSeekSet, nullptr);
-    require(read_state(&kept).configuration->output_channels == 6, "2x6 preset not kept");
+    require(saved_state(p, "state snapshot on 8x8 buses").configuration->output_channels == 6,
+            "2x6 preset not kept");
     p.setActive(false);
     // PLUG-23: REAPER gives the effect on a six-channel track 6 inputs and 6
     // outputs. The 2x6 preset plays, reading inputs 1-2 and ignoring 3-6.
@@ -974,10 +983,7 @@ void speaker_arrangements() {
     require(p.setState(&wrong_rate) == kResultOk && p.failure() && p.failure()->silent &&
                 p.failure()->kind == convolver::HostFailureKind::sample_rate,
             "wrong-rate preset not judged at once after an arrangement change");
-    MemoryStream kept;
-    require(p.getState(&kept) == kResultOk, "save after the kept preset");
-    kept.seek(0, IBStream::kIBSeekSet, nullptr);
-    require(read_state(&kept).configuration->sample_rate == 44100,
+    require(saved_state(p, "save after the kept preset").configuration->sample_rate == 44100,
             "the kept preset is not what is saved");
     p.terminate();
 }
@@ -1005,14 +1011,8 @@ void placeholder_setup() {
     p.setProcessing(true);
     std::array<float, 512> left{}, right{}, out_left{}, out_right{};
     left[0] = 1;
-    float* ins[] = {left.data(), right.data()};
-    float* outs[] = {out_left.data(), out_right.data()};
-    AudioBusBuffers input{}, output{};
-    input.numChannels = output.numChannels = 2;
-    input.channelBuffers32 = ins;
-    output.channelBuffers32 = outs;
-    auto d = process_data(input, output);
-    d.numSamples = 512;
+    FloatBlock<2> buffers({left.data(), right.data()}, {out_left.data(), out_right.data()}, 512);
+    auto& d = buffers.data;
     require(p.process(d) == kResultOk, "placeholder process");
     for (int i = 0; i < 512; ++i)
         require(out_left[i] == 0 && std::abs(out_right[i] - (i == L ? .5f : 0.f)) < 1e-6,
@@ -1053,13 +1053,8 @@ void restart_mid_transition() {
     p.setProcessing(true);
     std::array<float, 512> left{}, right{}, out_left{}, out_right{};
     left.fill(1);
-    float* ins[] = {left.data(), right.data()};
-    float* outs[] = {out_left.data(), out_right.data()};
-    AudioBusBuffers input{}, output{};
-    input.numChannels = output.numChannels = 2;
-    input.channelBuffers32 = ins;
-    output.channelBuffers32 = outs;
-    auto d = process_data(input, output);
+    FloatBlock<2> buffers({left.data(), right.data()}, {out_left.data(), out_right.data()}, 512);
+    auto& d = buffers.data;
     for (const int into : {64, 400}) { // Stop during the warm-up, then the crossfade.
         d.numSamples = 512;
         require(p.process(d) == kResultOk, "restart process");
@@ -1095,14 +1090,9 @@ void failed_first_loads() {
         ProcessSetup setup{kRealtime, kSample32, 512, 48000};
         require(p.setupProcessing(setup) == kResultOk, "failed-load setup");
         std::array<float, 512> left{}, right{}, out_left{}, out_right{};
-        float* ins[] = {left.data(), right.data()};
-        float* outs[] = {out_left.data(), out_right.data()};
-        AudioBusBuffers input{}, output{};
-        input.numChannels = output.numChannels = 2;
-        input.channelBuffers32 = ins;
-        output.channelBuffers32 = outs;
-        auto d = process_data(input, output);
-        d.numSamples = 512;
+        FloatBlock<2> buffers({left.data(), right.data()}, {out_left.data(), out_right.data()},
+                              512);
+        auto& d = buffers.data;
         left.fill(1);
         right.fill(1);
         if (while_active) {
@@ -1305,14 +1295,8 @@ void fractional_rates() {
     std::array<float, 512> left{}, right{}, out_left{}, out_right{};
     left.fill(1);
     right.fill(-1);
-    float* ins[] = {left.data(), right.data()};
-    float* outs[] = {out_left.data(), out_right.data()};
-    AudioBusBuffers input{}, output{};
-    input.numChannels = output.numChannels = 2;
-    input.channelBuffers32 = ins;
-    output.channelBuffers32 = outs;
-    auto d = process_data(input, output);
-    d.numSamples = 512;
+    FloatBlock<2> buffers({left.data(), right.data()}, {out_left.data(), out_right.data()}, 512);
+    auto& d = buffers.data;
     const auto play = [&](int calls, std::optional<bool> bypass = {}) {
         ParameterChanges changes;
         int32 index = 0;
@@ -1339,10 +1323,7 @@ void fractional_rates() {
     play(1, false);
     play(2);
     require(all(0, 0), "not silent again after bypass");
-    MemoryStream kept;
-    require(p.getState(&kept) == kResultOk, "save at a fractional rate");
-    kept.seek(0, IBStream::kIBSeekSet, nullptr);
-    require(read_state(&kept).configuration->sample_rate == 48000,
+    require(saved_state(p, "save at a fractional rate").configuration->sample_rate == 48000,
             "the filter was not kept at a fractional rate");
     // A replacement at the fractional rate: no filter plays there, so it is
     // kept rather than refused (PLUG-42), silent with the reason.
@@ -1413,10 +1394,7 @@ void kept_until_channels_fit() {
         return state_stream(s, "encode state");
     };
     const auto saved_outputs = [](Processor& p) {
-        MemoryStream saved;
-        require(p.getState(&saved) == kResultOk, "save");
-        saved.seek(0, IBStream::kIBSeekSet, nullptr);
-        const auto state = read_state(&saved);
+        const auto state = saved_state(p, "save");
         return state.configuration && !state.failed ? state.configuration->output_channels : 0;
     };
     // One block of ones in, the outputs' last samples out.
@@ -1729,16 +1707,10 @@ void status_and_log() {
     {
         std::array<float, 64> left{}, right{};
         left[0] = std::numeric_limits<float>::max() / 4;
-        float* ins[] = {left.data(), right.data()};
-        float* outs[] = {left.data(), right.data()};
-        AudioBusBuffers input{}, output{};
-        input.numChannels = output.numChannels = 2;
-        input.channelBuffers32 = ins;
-        output.channelBuffers32 = outs;
+        FloatBlock<2> buffers({left.data(), right.data()}, {left.data(), right.data()}, 64);
         ParameterChanges changes(4);
-        auto d = process_data(input, output);
+        auto& d = buffers.data;
         d.outputParameterChanges = &changes;
-        d.numSamples = 64;
         p.setProcessing(true);
         // The overflow reaches the output after the latency.
         for (int block = 0; block < 6; ++block) {
@@ -1785,16 +1757,10 @@ void status_and_log() {
     // shows Fault, so no new point): saving explains it.
     {
         std::array<float, 64> left{}, right{};
-        float* ins[] = {left.data(), right.data()};
-        float* outs[] = {left.data(), right.data()};
-        AudioBusBuffers input{}, output{};
-        input.numChannels = output.numChannels = 2;
-        input.channelBuffers32 = ins;
-        output.channelBuffers32 = outs;
+        FloatBlock<2> buffers({left.data(), right.data()}, {left.data(), right.data()}, 64);
         ParameterChanges changes(4);
-        auto d = process_data(input, output);
+        auto& d = buffers.data;
         d.outputParameterChanges = &changes;
-        d.numSamples = 64;
         p.setProcessing(true);
         for (int block = 0; block < 6; ++block) {
             left.fill(0);
@@ -1816,14 +1782,8 @@ void status_and_log() {
                     status() == convolver::HostStatus::load_failed,
                 "refused replacement before invalid input");
         std::array<float, 64> left{}, right{};
-        float* ins[] = {left.data(), right.data()};
-        float* outs[] = {left.data(), right.data()};
-        AudioBusBuffers input{}, output{};
-        input.numChannels = output.numChannels = 2;
-        input.channelBuffers32 = ins;
-        output.channelBuffers32 = outs;
-        auto d = process_data(input, output);
-        d.numSamples = 64;
+        FloatBlock<2> buffers({left.data(), right.data()}, {left.data(), right.data()}, 64);
+        auto& d = buffers.data;
         const auto play_invalid = [&](ParameterChanges& changes) {
             d.outputParameterChanges = &changes;
             left.fill(0);
@@ -1929,14 +1889,8 @@ void tail_measured_at_output() {
     require(tail == 299 + latency_samples, "tail is not the filter's tail plus the latency");
     p.setProcessing(true);
     std::array<float, 64> left{}, right{}, out_left{}, out_right{};
-    float* ins[] = {left.data(), right.data()};
-    float* outs[] = {out_left.data(), out_right.data()};
-    AudioBusBuffers input{}, output{};
-    input.numChannels = output.numChannels = 2;
-    input.channelBuffers32 = ins;
-    output.channelBuffers32 = outs;
-    auto d = process_data(input, output);
-    d.numSamples = 64;
+    FloatBlock<2> buffers({left.data(), right.data()}, {out_left.data(), out_right.data()}, 64);
+    auto& d = buffers.data;
     const int stop = 11 * 64; // The input stops here; the last input sample is 1.
     float last = 0, after = 0;
     for (int b = 0; b < 40; ++b) {
@@ -1985,14 +1939,8 @@ void output_silence_flags() {
     const auto tail = static_cast<int>(p.getTailSamples());
     p.setProcessing(true);
     std::array<float, frames> left{}, right{}, out_left{}, out_right{};
-    float* ins[] = {left.data(), right.data()};
-    float* outs[] = {out_left.data(), out_right.data()};
-    AudioBusBuffers input{}, output{};
-    input.numChannels = output.numChannels = 2;
-    input.channelBuffers32 = ins;
-    output.channelBuffers32 = outs;
-    auto d = process_data(input, output);
-    d.numSamples = frames;
+    FloatBlock<2> buffers({left.data(), right.data()}, {out_left.data(), out_right.data()}, frames);
+    auto& d = buffers.data;
     int frame = 0;
     // One call with input from `signal` (frame number to value); the bypass
     // switches at `offset` when set. Returns the output flags after checking
@@ -2001,8 +1949,8 @@ void output_silence_flags() {
         for (int i = 0; i < frames; ++i)
             left[i] = right[i] = signal(frame + i);
         const bool zero_in = std::all_of(left.begin(), left.end(), [](float v) { return v == 0; });
-        input.silenceFlags = zero_in ? 3 : 0;
-        output.silenceFlags = 0;
+        buffers.input.silenceFlags = zero_in ? 3 : 0;
+        buffers.output.silenceFlags = 0;
         ParameterChanges changes;
         d.inputParameterChanges = nullptr;
         if (bypass) {
@@ -2015,11 +1963,11 @@ void output_silence_flags() {
         for (int c = 0; c < 2; ++c) {
             const auto* out = c ? out_right.data() : out_left.data();
             const bool zero = std::all_of(out, out + frames, [](float v) { return v == 0; });
-            require(zero == ((output.silenceFlags >> c) & 1),
+            require(zero == ((buffers.output.silenceFlags >> c) & 1),
                     "an output flag does not match whether the channel is all zero");
         }
         frame += frames;
-        return output.silenceFlags;
+        return buffers.output.silenceFlags;
     };
     const int stop = 7 * frames + 13; // The input stops here; its last sample is 1.
     auto music = [&](int n) {
@@ -2303,14 +2251,8 @@ void settings_parameters() {
                 p.setProcessing(true) == kResultOk,
             "settings activate");
     std::array<float, 512> in{}, out{};
-    float* ins[] = {in.data()};
-    float* outs[] = {out.data()};
-    AudioBusBuffers input{}, output{};
-    input.numChannels = output.numChannels = 1;
-    input.channelBuffers32 = ins;
-    output.channelBuffers32 = outs;
-    auto d = process_data(input, output);
-    d.numSamples = 512;
+    FloatBlock<1> buffers({in.data()}, {out.data()}, 512);
+    auto& d = buffers.data;
     in.fill(1);
     const auto run = [&](ParameterChanges* changes) {
         d.inputParameterChanges = changes;
@@ -2514,10 +2456,7 @@ void settings_parameters() {
     // A state with another Latency plays it at once too, and the
     // controller's host is asked to restart once (VST3-26: as soon as the
     // processor has restored it).
-    MemoryStream with_latency;
-    require(p.getState(&with_latency) == kResultOk, "save latency");
-    with_latency.seek(0, IBStream::kIBSeekSet, nullptr);
-    require(read_state(&with_latency).settings->latency == 1024, "latency not saved");
+    require(saved_state(p, "save latency").settings->latency == 1024, "latency not saved");
     handler.restarts.clear();
     read_at_restart.clear();
     state.seek(0, IBStream::kIBSeekSet, nullptr);
@@ -2617,9 +2556,7 @@ void silent_mix_set_before_pairing() {
     Handler handler;
     Processor p;
     Controller c;
-    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                c.setComponentHandler(&handler) == kResultOk,
-            "unpaired Mix initialize");
+    require(initialize_pair(context, handler, p, c), "unpaired Mix initialize");
     SpeakerArrangement mono = SpeakerArr::kMono;
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "unpaired Mix buses");
     activate_audio_buses(p);
@@ -2647,14 +2584,8 @@ void silent_mix_set_before_pairing() {
     // The host passes the same Mix to the processor; the dry half plays.
     std::array<float, 512> in{}, out{};
     in.fill(1);
-    float* ins[] = {in.data()};
-    float* outs[] = {out.data()};
-    AudioBusBuffers input{}, output{};
-    input.numChannels = output.numChannels = 1;
-    input.channelBuffers32 = ins;
-    output.channelBuffers32 = outs;
-    auto d = process_data(input, output);
-    d.numSamples = 512;
+    FloatBlock<1> buffers({in.data()}, {out.data()}, 512);
+    auto& d = buffers.data;
     ParameterChanges mix;
     int32 index = 0;
     mix.addParameterData(mix_id, index)->addPoint(0, .5, index);
@@ -2708,14 +2639,8 @@ void gain_modes() {
                 p.setProcessing(true) == kResultOk,
             "gain modes activate");
     std::array<float, 512> in{}, out{};
-    float* ins[] = {in.data()};
-    float* outs[] = {out.data()};
-    AudioBusBuffers input{}, output{};
-    input.numChannels = output.numChannels = 1;
-    input.channelBuffers32 = ins;
-    output.channelBuffers32 = outs;
-    auto d = process_data(input, output);
-    d.numSamples = 512;
+    FloatBlock<1> buffers({in.data()}, {out.data()}, 512);
+    auto& d = buffers.data;
     in.fill(1);
     // Past a replacement's warm-up block and crossfade, and the gain ramp.
     const auto settle = [&] {
@@ -2911,14 +2836,8 @@ void estimate_waits() {
     require(write_state(&before, plain), "estimate waits first state");
     std::array<float, 512> in{}, out{};
     in.fill(1);
-    float* ins[] = {in.data()};
-    float* outs[] = {out.data()};
-    AudioBusBuffers input{}, output{};
-    input.numChannels = output.numChannels = 1;
-    input.channelBuffers32 = ins;
-    output.channelBuffers32 = outs;
-    auto d = process_data(input, output);
-    d.numSamples = 512;
+    FloatBlock<1> buffers({in.data()}, {out.data()}, 512);
+    auto& d = buffers.data;
     HostApplication context;
     SpeakerArrangement mono = SpeakerArr::kMono;
     std::string activation_log;
@@ -3303,10 +3222,8 @@ void save_overlapping_replacement() {
     require(kept.preset_name == "First" && kept.settings == first.settings &&
                 convolver::encode_host_state(kept) == convolver::encode_host_state(first),
             "overlapping save: taps, preset name and settings not from one snapshot");
-    MemoryStream next;
-    require(p.getState(&next) == kResultOk, "overlapping save: next save");
-    next.seek(0, IBStream::kIBSeekSet, nullptr);
-    require(convolver::encode_host_state(read_state(&next)) == convolver::encode_host_state(second),
+    require(convolver::encode_host_state(saved_state(p, "overlapping save: next save")) ==
+                convolver::encode_host_state(second),
             "overlapping save: the next save is not the restored state");
     p.terminate();
 }
@@ -3347,14 +3264,8 @@ void latency_while_playing() {
             read_at_restart.push_back(p.getLatencySamples());
     };
     std::array<float, 512> in{}, out{};
-    float* ins[] = {in.data()};
-    float* outs[] = {out.data()};
-    AudioBusBuffers input{}, output{};
-    input.numChannels = output.numChannels = 1;
-    input.channelBuffers32 = ins;
-    output.channelBuffers32 = outs;
-    auto d = process_data(input, output);
-    d.numSamples = 512;
+    FloatBlock<1> buffers({in.data()}, {out.data()}, 512);
+    auto& d = buffers.data;
     in.fill(1);
     std::atomic<bool> stop{false}, failed{false};
     std::atomic<int> blocks{0};
@@ -3451,14 +3362,8 @@ void latency_handover_does_not_wait() {
                 p.setProcessing(true) == kResultOk,
             "handover activate");
     std::array<float, 512> in{}, out{};
-    float* ins[] = {in.data()};
-    float* outs[] = {out.data()};
-    AudioBusBuffers input{}, output{};
-    input.numChannels = output.numChannels = 1;
-    input.channelBuffers32 = ins;
-    output.channelBuffers32 = outs;
-    auto d = process_data(input, output);
-    d.numSamples = 512;
+    FloatBlock<1> buffers({in.data()}, {out.data()}, 512);
+    auto& d = buffers.data;
     struct Unhook { // A failed check below must not leave the hooks set.
         ~Unhook() {
             holding_for_tests = nullptr;
@@ -3545,12 +3450,7 @@ void chosen_file_kept_until_it_fits() {
     std::ofstream(folder / "crossover.cfg")
         << "48000 2 6 0\n0 0\n0 0 0 0 0 0\nband.wav\n0\n0\n0\nband.wav\n0\n1\n5\n";
     std::ofstream(folder / "slow.txt") << "slow.wav\n";
-    const auto saved = [&] {
-        MemoryStream state;
-        require(p.getState(&state) == kResultOk, "chosen kept: save");
-        state.seek(0, IBStream::kIBSeekSet, nullptr);
-        return read_state(&state);
-    };
+    const auto saved = [&] { return saved_state(p, "chosen kept: save"); };
     // A list with no 48 kHz entry: kept, silent with the reason.
     require(c.load_file((folder / "slow.txt").string()) &&
                 p.status().text.find("Silent, waiting for 44100 Hz") == 0,
@@ -3604,9 +3504,7 @@ void report_and_files() {
     Handler handler;
     Processor p;
     Controller c;
-    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                c.setComponentHandler(&handler) == kResultOk,
-            "report initialize");
+    require(initialize_pair(context, handler, p, c), "report initialize");
     require(!c.report() && c.diagnostics().empty() && !c.meters(), "a report before connecting");
     require(p.connect(&c) == kResultOk && c.connect(&p) == kResultOk, "report connect");
     auto report = c.report();
@@ -3677,10 +3575,7 @@ void report_and_files() {
             "report after loading a file");
     auto f = p.failure();
     require(!f, "a loaded file left a failure");
-    MemoryStream saved;
-    require(p.getState(&saved) == kResultOk, "save after loading a file");
-    saved.seek(0, IBStream::kIBSeekSet, nullptr);
-    const auto state = read_state(&saved);
+    const auto state = saved_state(p, "save after loading a file");
     require(state.configuration && state.configuration->sample_rate == 48000 &&
                 std::abs(state.configuration->paths.at(0).impulse.at(0) - .5f) < 1e-4,
             "saved state does not hold the file's filter");
@@ -3744,10 +3639,7 @@ void chosen_file_on_wider_bus() {
                 status.text == "Filter loaded: 48000 Hz, 2 in, 6 out; plug-in inputs 3-6 ignored.",
             ("status: " + status.text).c_str());
     // Saved with its own counts, as the preset of the same filter is.
-    MemoryStream saved;
-    require(p.getState(&saved) == kResultOk, "wider bus: save");
-    saved.seek(0, IBStream::kIBSeekSet, nullptr);
-    const auto state = read_state(&saved);
+    const auto state = saved_state(p, "wider bus: save");
     require(state.configuration && state.configuration->input_channels == 2 &&
                 state.configuration->output_channels == 6,
             "the chosen crossover saved with other channel counts");
@@ -3858,10 +3750,8 @@ void chosen_preset(bool offers_dirty) {
     require(handler.latency_restarts() == 1, "chosen preset: no latency restart");
     require(handler.dirty == (offers_dirty ? 1 : 0), "chosen preset: setDirty");
     // The state saved now is the preset's, so reopening plays the same.
-    MemoryStream saved;
-    require(p.getState(&saved) == kResultOk, "chosen preset: save");
-    saved.seek(0, IBStream::kIBSeekSet, nullptr);
-    require(convolver::encode_host_state(read_state(&saved)) == convolver::encode_host_state(hall),
+    require(convolver::encode_host_state(saved_state(p, "chosen preset: save")) ==
+                convolver::encode_host_state(hall),
             "chosen preset: the saved state is not the preset's");
     // What a host does with the edits: Gain and Mix come back in process(),
     // Latency to setParamNormalized; neither is a new request.
@@ -3982,10 +3872,7 @@ void chosen_preset(bool offers_dirty) {
         require(handler.edits.empty() && handler.latency_restarts() == 0 &&
                     std::abs(p.settings().gain_db + 6) < 1e-9 && p.settings().latency == 512,
                 (std::string(what) + ": the settings changed").c_str());
-        MemoryStream state;
-        require(p.getState(&state) == kResultOk, "refused preset: save");
-        state.seek(0, IBStream::kIBSeekSet, nullptr);
-        auto now = read_state(&state);
+        auto now = saved_state(p, "refused preset: save");
         now.settings.reset();
         now.failed = false;
         require(convolver::encode_host_state(now) == kept,
@@ -4182,12 +4069,7 @@ void list_follows_host() {
     std::ofstream(folder / "rates.txt") << "slow.cfg\nroom.cfg\n";
     require(c.load_file((folder / "rates.txt").string()) && !p.failure(),
             "list follows: a list chosen before the host played refused");
-    const auto saved = [&] {
-        MemoryStream state;
-        require(p.getState(&state) == kResultOk, "list follows: save");
-        state.seek(0, IBStream::kIBSeekSet, nullptr);
-        return read_state(&state);
-    };
+    const auto saved = [&] { return saved_state(p, "list follows: save"); };
     auto state = saved();
     require(state.list && state.list->size() == 2 && !state.configuration &&
                 (*state.list)[1].label == "room.cfg",
@@ -4533,9 +4415,7 @@ void load_without_set_dirty(bool offers_dirty) {
     handler.dirty_result = kResultFalse; // Used only when offered.
     Processor p;
     Controller c;
-    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                c.setComponentHandler(&handler) == kResultOk,
-            "no-dirty initialize");
+    require(initialize_pair(context, handler, p, c), "no-dirty initialize");
     require(p.connect(&c) == kResultOk && c.connect(&p) == kResultOk, "no-dirty connect");
     SpeakerArrangement mono = SpeakerArr::kMono;
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "no-dirty buses");
@@ -4575,10 +4455,7 @@ void load_without_set_dirty(bool offers_dirty) {
             "loading a file changed Gain, Mix or Bypass");
     require(handler.latency_restarts() == 0, "the reported edit asked for a latency restart");
     // The state a host stores after that edit holds the file's filter.
-    MemoryStream saved;
-    require(p.getState(&saved) == kResultOk, "no-dirty save");
-    saved.seek(0, IBStream::kIBSeekSet, nullptr);
-    const auto state = read_state(&saved);
+    const auto state = saved_state(p, "no-dirty save");
     require(state.configuration && state.configuration->sample_rate == 48000,
             "the state after the reported edit does not hold the file's filter");
     // What a host does with the edit: it hands the value back, in
@@ -4927,10 +4804,7 @@ void preset_filter_name(const std::filesystem::path& preset_path, const std::str
             report.reference, [](const auto& line) { return line.first == "Filter source"; });
         require(file != report.reference.end() && file->second.starts_with(expected + ", from "),
                 "a generated preset's filter file is not in the file details");
-        MemoryStream component;
-        require(p.getState(&component) == kResultOk, "component save after a generated preset");
-        component.seek(0, IBStream::kIBSeekSet, nullptr);
-        require(read_state(&component).preset_name == heading,
+        require(saved_state(p, "component save after a generated preset").preset_name == heading,
                 "the preset's name lost when saved again");
     }
     // Saved again by the host: the name stays with the filter.
@@ -5189,9 +5063,7 @@ void messages_through_proxies() {
         Handler handler;
         Processor p;
         Controller c;
-        check(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                  c.setComponentHandler(&handler) == kResultOk,
-              "proxy initialize");
+        check(initialize_pair(context, handler, p, c), "proxy initialize");
         Proxy to_controller(c, defer), to_processor(p, defer);
         check(p.connect(&to_controller) == kResultOk && c.connect(&to_processor) == kResultOk,
               "proxy connect");
@@ -5651,9 +5523,7 @@ void pairing_off_ui_thread() {
     Handler handler;
     Processor p;
     Controller c;
-    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                c.setComponentHandler(&handler) == kResultOk,
-            "off-thread pairing: initialize");
+    require(initialize_pair(context, handler, p, c), "off-thread pairing: initialize");
     Proxy to_controller(c, true), to_processor(p, true);
     require(p.connect(&to_controller) == kResultOk && c.connect(&to_processor) == kResultOk,
             "off-thread pairing: connect");
@@ -5700,9 +5570,7 @@ void unpaired_edit_survives_off_thread_pairing() {
     Handler handler;
     Processor p;
     Controller c;
-    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                c.setComponentHandler(&handler) == kResultOk,
-            "unpaired edit: initialize");
+    require(initialize_pair(context, handler, p, c), "unpaired edit: initialize");
     const convolver::HostSettings restored{.gain_db = -3, .mix = 1};
     require(p.setState(settings_state(restored).get()) == kResultOk &&
                 c.setParamNormalized(gain_id, normalized_gain(-10)) == kResultOk,
@@ -5803,8 +5671,7 @@ void component_state_off_ui_thread() {
         Handler handler;
         Processor p;
         Controller c;
-        require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                    c.setComponentHandler(&handler) == kResultOk,
+        require(initialize_pair(context, handler, p, c),
                 ("off-thread restore: initialize" + how).c_str());
         SpeakerArrangement mono = SpeakerArr::kMono;
         require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk,
@@ -6001,9 +5868,7 @@ void restore_elsewhere_before_pairing() {
         Handler handler;
         Processor p;
         Controller c;
-        check(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                  c.setComponentHandler(&handler) == kResultOk,
-              "restore elsewhere: initialize");
+        check(initialize_pair(context, handler, p, c), "restore elsewhere: initialize");
         SpeakerArrangement mono = SpeakerArr::kMono;
         check(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "restore elsewhere: buses");
         const convolver::HostSettings restored{.gain_db = -6, .mix = 1, .latency = 1024};
@@ -6048,9 +5913,7 @@ void edits_survive_late_answer() {
     Handler handler;
     Processor p;
     Controller c;
-    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                c.setComponentHandler(&handler) == kResultOk,
-            "late answer: initialize");
+    require(initialize_pair(context, handler, p, c), "late answer: initialize");
     Proxy to_controller(c, true), to_processor(p, true);
     require(p.connect(&to_controller) == kResultOk && c.connect(&to_processor) == kResultOk,
             "late answer: connect");
@@ -6094,14 +5957,8 @@ void edits_survive_late_answer() {
         int32 index = 0;
         changes.addParameterData(id, index)->addPoint(0, value, index);
         std::vector<float> in(64), out(64);
-        float* ins[] = {in.data()};
-        float* outs[] = {out.data()};
-        AudioBusBuffers input{}, output{};
-        input.numChannels = output.numChannels = 1;
-        input.channelBuffers32 = ins;
-        output.channelBuffers32 = outs;
-        auto d = process_data(input, output);
-        d.numSamples = 64;
+        FloatBlock<1> buffers({in.data()}, {out.data()}, 64);
+        auto& d = buffers.data;
         d.inputParameterChanges = &changes;
         require(p.process(d) == kResultOk, "late answer: a block with the host's edit");
     };
@@ -6195,6 +6052,15 @@ void edits_survive_late_answer() {
     c.terminate();
     p.terminate();
 }
+std::unique_ptr<MemoryStream> latency_state(int rate, float tap, std::size_t latency,
+                                            std::size_t inputs = 1) {
+    convolver::HostState state;
+    state.configuration =
+        convolver::Configuration{rate, inputs, 1, 0, {}, {}, {{{tap}, {{0, 1}}, {{0, 1}}}}};
+    state.settings.emplace();
+    state.settings->latency = latency;
+    return state_stream(state, "encode state with latency");
+}
 // VST3-18 (its independent review): a host that gives the controller the
 // state first, with the user's Latency and Gain mode chosen between the two
 // calls, which the processor hears before it installs the state, which
@@ -6213,9 +6079,7 @@ void edits_before_controller_first_restore() {
         Handler handler;
         Processor p;
         Controller c;
-        check(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                  c.setComponentHandler(&handler) == kResultOk,
-              "initialize");
+        check(initialize_pair(context, handler, p, c), "initialize");
         // A host that sets Latency before connecting the halves: the
         // message reaches nobody.
         c.setParamNormalized(latency_id, normalized_latency(2048));
@@ -6229,16 +6093,7 @@ void edits_before_controller_first_restore() {
         SpeakerArrangement mono = SpeakerArr::kMono;
         check(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "buses");
         activate_audio_buses(p);
-        const auto state_with = [&](std::size_t latency) {
-            convolver::HostState state;
-            state.configuration =
-                convolver::Configuration{48000, 1, 1, 0, {}, {}, {{{.5f}, {{0, 1}}, {{0, 1}}}}};
-            state.settings.emplace();
-            state.settings->latency = latency;
-            auto stream = std::make_unique<MemoryStream>();
-            check(write_state(stream.get(), state), "encode");
-            return stream;
-        };
+
         const auto controller_first = [&](IBStream& stream, const std::function<void()>& between) {
             stream.seek(0, IBStream::kIBSeekSet, nullptr);
             check(c.setComponentState(&stream) == kResultOk, "the controller's restore");
@@ -6246,7 +6101,7 @@ void edits_before_controller_first_restore() {
             stream.seek(0, IBStream::kIBSeekSet, nullptr);
             return p.setState(&stream);
         };
-        auto first = state_with(1024);
+        auto first = latency_state(48000, .5f, 1024);
         check(controller_first(*first, [] {}) == kResultOk, "the first filter");
         deliver();
         ProcessSetup setup{kRealtime, kSample32, 512, 48000};
@@ -6256,25 +6111,17 @@ void edits_before_controller_first_restore() {
         // A preset with 9 inputs, the processor first: refused (PLUG-84:
         // restored state is refused only for itself), and the lost Latency
         // must not keep the refused preset's 0 on show.
-        auto other_rate = state_with(0);
-        {
-            other_rate->seek(0, IBStream::kIBSeekSet, nullptr);
-            auto state = read_state(other_rate.get());
-            state.configuration->input_channels = 9;
-            other_rate = std::make_unique<MemoryStream>();
-            check(write_state(other_rate.get(), state), "encode 9 inputs");
-        }
-        other_rate->seek(0, IBStream::kIBSeekSet, nullptr);
-        check(p.setState(other_rate.get()) != kResultOk, "the 9-input preset was accepted");
-        other_rate->seek(0, IBStream::kIBSeekSet, nullptr);
-        check(c.setComponentState(other_rate.get()) == kResultOk, "the controller's 9-input");
+        auto too_wide = latency_state(48000, .5f, 0, 9);
+        check(p.setState(too_wide.get()) != kResultOk, "the 9-input preset was accepted");
+        too_wide->seek(0, IBStream::kIBSeekSet, nullptr);
+        check(c.setComponentState(too_wide.get()) == kResultOk, "the controller's 9-input");
         deliver();
         check(latency_frames(c.getParamNormalized(latency_id)) == 1024 &&
                   p.getLatencySamples() == 1024,
               "after a lost Latency message, a refused preset shows Latency " +
                   std::to_string(latency_frames(c.getParamNormalized(latency_id))) +
                   " while the processor plays " + std::to_string(p.getLatencySamples()));
-        auto next = state_with(512);
+        auto next = latency_state(48000, .5f, 512);
         check(controller_first(*next,
                                [&] {
                                    c.setParamNormalized(latency_id, normalized_latency(256));
@@ -6301,6 +6148,20 @@ void edits_before_controller_first_restore() {
         p.terminate();
     }
 }
+tresult restore_pair(Processor& p, Controller& c, IBStream& stream, bool controller_first,
+                     const auto& check) {
+    const auto rewind = [&] {
+        check(stream.seek(0, IBStream::kIBSeekSet, nullptr) == kResultOk, "rewind state");
+        return &stream;
+    };
+    if (controller_first) {
+        check(c.setComponentState(rewind()) == kResultOk, "the controller's restore");
+        return p.setState(rewind());
+    }
+    const auto result = p.setState(rewind());
+    check(c.setComponentState(rewind()) == kResultOk, "the controller's restore");
+    return result;
+}
 // VST3-19 (jrp's review of 0.18.14, 24 November 2026): the user chose
 // Latency 256 and Clip-safe, then the host restored a preset with 512 and
 // Set, which the processor accepted. A host that delivered the choices
@@ -6322,9 +6183,7 @@ void accepted_restore_beats_queued_edit() {
             Handler handler;
             Processor p;
             Controller c;
-            check(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                      c.setComponentHandler(&handler) == kResultOk,
-                  "initialize");
+            check(initialize_pair(context, handler, p, c), "initialize");
             Proxy to_controller(c, defer), to_processor(p, defer);
             check(p.connect(&to_controller) == kResultOk && c.connect(&to_processor) == kResultOk,
                   "connect");
@@ -6335,30 +6194,11 @@ void accepted_restore_beats_queued_edit() {
             SpeakerArrangement mono = SpeakerArr::kMono;
             check(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "buses");
             activate_audio_buses(p);
-            const auto state_with = [&](std::size_t latency) {
-                convolver::HostState state;
-                state.configuration =
-                    convolver::Configuration{48000, 1, 1, 0, {}, {}, {{{.5f}, {{0, 1}}, {{0, 1}}}}};
-                state.settings.emplace();
-                state.settings->latency = latency;
-                auto stream = std::make_unique<MemoryStream>();
-                check(write_state(stream.get(), state), "encode");
-                return stream;
-            };
+
             const auto restore = [&](IBStream& stream) {
-                tresult result = kResultFalse;
-                stream.seek(0, IBStream::kIBSeekSet, nullptr);
-                if (!controller_first)
-                    result = p.setState(&stream);
-                stream.seek(0, IBStream::kIBSeekSet, nullptr);
-                check(c.setComponentState(&stream) == kResultOk, "the controller's restore");
-                if (controller_first) {
-                    stream.seek(0, IBStream::kIBSeekSet, nullptr);
-                    result = p.setState(&stream);
-                }
-                return result;
+                return restore_pair(p, c, stream, controller_first, check);
             };
-            auto first = state_with(1024);
+            auto first = latency_state(48000, .5f, 1024);
             check(restore(*first) == kResultOk, "the first filter");
             deliver();
             ProcessSetup setup{kRealtime, kSample32, 512, 48000};
@@ -6376,7 +6216,7 @@ void accepted_restore_beats_queued_edit() {
                 if (flags & kLatencyChanged)
                     latency_at_restart.push_back(p.getLatencySamples());
             };
-            auto preset = state_with(512);
+            auto preset = latency_state(48000, .5f, 512);
             check(restore(*preset) == kResultOk, "the preset was refused");
             deliver();
             c.report();
@@ -6414,7 +6254,7 @@ void accepted_restore_beats_queued_edit() {
             // Another preset with no choice before it: in every order the
             // host last reads the latency that plays.
             latency_at_restart.clear();
-            auto longer = state_with(1024);
+            auto longer = latency_state(48000, .5f, 1024);
             check(restore(*longer) == kResultOk, "the 1024 preset");
             deliver();
             c.report();
@@ -6478,9 +6318,7 @@ void accepted_restore_follows_its_own_request() {
             Handler handler;
             Processor p;
             Controller c;
-            check(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                      c.setComponentHandler(&handler) == kResultOk,
-                  "initialize");
+            check(initialize_pair(context, handler, p, c), "initialize");
             Proxy to_controller(c, defer), to_processor(p, defer);
             check(p.connect(&to_controller) == kResultOk && c.connect(&to_processor) == kResultOk,
                   "connect");
@@ -6491,29 +6329,9 @@ void accepted_restore_follows_its_own_request() {
             SpeakerArrangement mono = SpeakerArr::kMono;
             check(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "buses");
             activate_audio_buses(p);
-            const auto state_with = [&](int rate, float tap, std::size_t latency,
-                                        std::size_t inputs = 1) {
-                convolver::HostState state;
-                state.configuration = convolver::Configuration{
-                    rate, inputs, 1, 0, {}, {}, {{{tap}, {{0, 1}}, {{0, 1}}}}};
-                state.settings.emplace();
-                state.settings->latency = latency;
-                auto stream = std::make_unique<MemoryStream>();
-                check(write_state(stream.get(), state), "encode");
-                return stream;
-            };
+
             const auto restore = [&](IBStream& stream) {
-                tresult result = kResultFalse;
-                stream.seek(0, IBStream::kIBSeekSet, nullptr);
-                if (!controller_first)
-                    result = p.setState(&stream);
-                stream.seek(0, IBStream::kIBSeekSet, nullptr);
-                check(c.setComponentState(&stream) == kResultOk, "the controller's restore");
-                if (controller_first) {
-                    stream.seek(0, IBStream::kIBSeekSet, nullptr);
-                    result = p.setState(&stream);
-                }
-                return result;
+                return restore_pair(p, c, stream, controller_first, check);
             };
             const auto activate = [&] {
                 ProcessSetup setup{kRealtime, kSample32, 512, 48000};
@@ -6525,21 +6343,21 @@ void accepted_restore_follows_its_own_request() {
             std::size_t expected = 0;
             float expected_tap = .75f; // P, or preset 2; sequence 2 plays room.wav.
             if (sequence == 1) {
-                auto first = state_with(48000, .5f, 1024);
+                auto first = latency_state(48000, .5f, 1024);
                 check(restore(*first) == kResultOk, "the first filter");
                 deliver();
                 activate();
-                auto one = state_with(48000, .25f, 1024), two = state_with(48000, .75f, 512);
+                auto one = latency_state(48000, .25f, 1024), two = latency_state(48000, .75f, 512);
                 check(restore(*one) == kResultOk, "preset 1");
                 c.setParamNormalized(latency_id, normalized_latency(256));
                 check(restore(*two) == kResultOk, "preset 2");
                 expected = 512;
             } else if (sequence == 3 || sequence == 4) {
-                auto first = state_with(48000, .5f, 1024);
+                auto first = latency_state(48000, .5f, 1024);
                 check(restore(*first) == kResultOk, "the first filter");
                 deliver();
                 activate();
-                auto preset = state_with(48000, .75f, 512);
+                auto preset = latency_state(48000, .75f, 512);
                 check(restore(*preset) == kResultOk, "preset P");
                 if (sequence == 4) {
                     check(restore(*preset) == kResultOk, "preset P again");
@@ -6549,17 +6367,18 @@ void accepted_restore_follows_its_own_request() {
                 check(restore(*preset) == kResultOk, "preset P once more");
                 expected = 512;
             } else if (sequence == 5) {
-                auto first = state_with(48000, .5f, 1024);
+                auto first = latency_state(48000, .5f, 1024);
                 check(restore(*first) == kResultOk, "the first filter");
                 deliver();
                 activate();
                 c.setParamNormalized(latency_id, normalized_latency(256));
-                auto preset = state_with(48000, .75f, 512), other = state_with(48000, .25f, 0, 9);
+                auto preset = latency_state(48000, .75f, 512),
+                     other = latency_state(48000, .25f, 0, 9);
                 check(restore(*preset) == kResultOk, "preset P");
                 check(restore(*other) != kResultOk, "the 9-input preset was accepted");
                 expected = 512;
             } else {
-                auto a = state_with(44100, .5f, 512);
+                auto a = latency_state(44100, .5f, 512);
                 check(restore(*a) == kResultOk, "preset A was refused before the host played");
                 deliver();
                 activate();
