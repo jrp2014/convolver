@@ -14,6 +14,7 @@
 #include "dither_advice.hpp"
 #include "file.hpp"
 #include "inspection_cli.hpp"
+#include "partitions.hpp"
 #include "sound_files.hpp"
 #include "utf8.hpp"
 #include <algorithm>
@@ -55,8 +56,13 @@ Usage: convolver --filter FILTER --input FILE --output FILE [options]
        convolver --compare OUTPUT EXPECTED  (see --compare --help)
 FILTER is an IR file (an impulse response in a WAV or other sound file), a .cfg
 or a configuration list.
-  --block-size N       Engine latency in frames, 0 for none (default 0, as the plug-ins); the
-                      output is aligned with the input unless --keep-latency
+  --block-size N       Engine latency in frames; the output is aligned with the
+                      input unless --keep-latency. 0 gives the plug-ins' output
+                      at Latency 0 sample for sample. Without it, a file
+                      render planned by estimate without wisdom uses 16384
+                      for a filter of more than 64 taps (trailing zeros not
+                      counted) when it fits in memory: faster, and different
+                      from 0 only by float rounding
   --fft-plan MODE      estimate (render default), measure, patient (tune default)
                       or exhaustive
   --fft-time-limit S   Limit each FFTW plan search to S seconds (best plan so
@@ -71,7 +77,7 @@ or a configuration list.
                       dither and shaping need, so input within full scale
                       never clips; the chosen gain is reported on stderr
                       exactly, to give again as a number
-  --keep-latency       Keep the leading block of algorithmic latency
+  --keep-latency       Keep the --block-size latency at the start of the output
   --output-format F   CONTAINER-TYPE. Without it the output's extension picks
                       the container (.wav, .rf64, .w64, .aiff, .caf, .flac,
                       .raw and others), as float, or pcm24 for .flac; other
@@ -682,9 +688,11 @@ int run(int argc, char** argv) {
         std::optional<std::uint64_t> dither_seed;
         std::optional<convolver::NoiseShaping> shaping;
         unsigned valid_bits = 0;
-        // The plug-ins' default Latency, so a default render matches their
-        // output sample for sample (PLUG-2).
+        // --block-size, the latency: 0, the plug-ins' default Latency, gives
+        // their output sample for sample (PLUG-2). Without it a file render
+        // may use detail::offline_latency instead (PERF-76).
         std::size_t block = 0, output_channels = 0;
+        bool block_chosen = false;
         float gain = 1;
         std::optional<std::string> automatic_gain;
         bool keep = false, speaker_map = false, raw_format = false, raw_filter_format = false,
@@ -756,6 +764,7 @@ int run(int argc, char** argv) {
                                    " channels.");
             } else if (option == "--block-size") {
                 block = count(value(), option, "--block-size 256", 0); // 0: zero latency.
+                block_chosen = true;
                 // DIAG-35: out of range is a usage mistake, as in --inspect.
                 if (block > convolver::max_block_frames)
                     bad_option("--block-size " + std::to_string(block) + " is too large",
@@ -1138,7 +1147,20 @@ int run(int argc, char** argv) {
             }
             std::cerr << ")\n";
         }
-        convolver::Engine engine(config, block, fft_options);
+        // PERF-76: a file render without --block-size runs at the faster
+        // offline latency, trimmed, when it plans by estimate without wisdom:
+        // measured plans of its larger transforms cost more than they save,
+        // tuned wisdom may lack them, and a pipe would wait 16384 frames for
+        // its first output: '-', or a path that names one (/dev/stdin, a
+        // named pipe, a shell's process substitution).
+        const auto piped = [](const std::filesystem::path& path) {
+            return path == "-" || convolver::cli::is_stream(path);
+        };
+        const bool offline = !block_chosen &&
+                             fft_options.planning == convolver::FftPlanning::estimate &&
+                             wisdom.empty() && !piped(input) && !piped(output);
+        convolver::Engine engine(
+            config, offline ? convolver::detail::offline_latency(config) : block, fft_options);
         convolver::OutputMetadata metadata;
         if (speaker_map) {
             metadata.channel_mask = config.channel_mask;
@@ -1176,7 +1198,8 @@ int run(int argc, char** argv) {
             constexpr std::size_t chunk = 4096;
             const auto channels = engine.output_channels();
             std::vector<float> in(chunk * engine.input_channels()), out(chunk * channels);
-            std::size_t skip = keep ? 0 : engine.latency_frames();
+            // --keep-latency keeps only the latency asked for.
+            std::size_t skip = engine.latency_frames() - (keep ? block : 0);
             std::uint64_t written = 0; // Output frames so far, for messages.
             // DIAG-5: each channel's peak, and for float output the samples
             // above full scale, for clip_report().

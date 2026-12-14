@@ -88,7 +88,8 @@ speakers.
 The `examples.first_use` test runs the commands above exactly as written, with
 the CLI that was just built, and compares every output with the
 `expected.wav` beside its input (at most 1e-5 apart). The plug-in tests then load the three filters through each
-plug-in format and require output identical to those CLI renders, once the
+plug-in format and require output identical to the same renders with
+`--block-size 0` (the plug-ins' default Latency), once the
 plug-in's latency is allowed for (none at the default Latency of 0 frames), and within 1e-5 of the reference;
 see [plug-in comparisons](../../docs/develop/plugin-testing.md#plug-in-comparisons).
 `examples.fixtures` checks that the files here are exactly what the generator

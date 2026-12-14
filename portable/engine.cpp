@@ -880,6 +880,20 @@ namespace detail {
 void force_storage_limit(std::size_t floats) noexcept {
     forced_storage_limit = floats;
 }
+std::size_t offline_latency(const Configuration& c) {
+    constexpr std::size_t faster = 16384;
+    std::size_t longest = 0;
+    for (const auto& path : c.paths)
+        longest = std::max(longest, active_taps(path.impulse));
+    if (longest <= partition_layout().first)
+        return 0;
+    try {
+        validate_configuration(c, faster);
+        return faster;
+    } catch (const std::length_error&) {
+        return 0;
+    }
+}
 } // namespace detail
 Engine::Engine(const Configuration& c, std::size_t b, FftOptions options)
     : impl_([&] {

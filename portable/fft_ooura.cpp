@@ -29,30 +29,16 @@ struct RealFft::Impl {
     std::optional<OouraTransform> transform;
     explicit Impl(std::size_t length, FftOptions options, FftScratch* scratch) {
         check_fft_options(options);
-        FftScratch* active = scratch;
-        if (!active) {
-            owned = FftScratch(length);
-            active = &owned;
-        }
-        if (active->capacity() < length)
-            throw std::invalid_argument("FFT scratch is smaller than transform length");
-        time = active->time();
-        spectrum = active->spectrum();
-        transform.emplace(length, active->work());
+        auto& active = scratch_for(length, scratch, owned);
+        time = active.time();
+        spectrum = active.spectrum();
+        transform.emplace(length, active.work());
     }
 };
 RealFft::RealFft(std::size_t n, FftOptions options, FftScratch* scratch)
-    : impl_(std::make_unique<Impl>(n, options, scratch)) {}
+    : impl_(std::make_unique<Impl>(n, options, scratch)), time_(impl_->time),
+      spectrum_(impl_->spectrum) {}
 RealFft::~RealFft() = default;
-float* RealFft::time() noexcept {
-    return impl_->time;
-}
-float* RealFft::frequency() noexcept {
-    return impl_->spectrum;
-}
-float* RealFft::sum() noexcept {
-    return impl_->spectrum;
-}
 void RealFft::forward() noexcept {
     impl_->transform->forward(impl_->time, impl_->spectrum);
 }

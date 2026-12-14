@@ -1319,6 +1319,59 @@ to ten digits. What remains of the estimate's time is the per-frame work
 (mixing the input and reading the output rings, 28% of instructions), the
 noise itself (14%) and the transforms and multiply-adds.
 
+## Command-line renders
+
+PERF-76 (13 December 2026): a file render without `--block-size`, planned
+by estimate without wisdom, uses a latency of 16,384 frames, trimmed from the
+output, unless every path's taps, without trailing zeros, fall within
+Latency 0's direct sum (64 taps), which is exact, or 16,384 would pass the
+storage limit. Measured planning stays at 0: planning the larger transforms
+cost more than it saved (a 20,000-tap filter with 1 s of input took 11.3 s
+with `--fft-plan patient` against 3.3 s at 0, in a sanitizer build), and
+wisdom tuned before 2 December 2026 may lack them. Pipes stay at 0 so that
+output starts without waiting for 16,384 input frames.
+At Latency 0, the plug-ins' default, every tap before the first block's
+result is due is summed directly and the small stages run on every 64-frame
+step; offline nothing needs either. `--block-size 0` still gives the
+plug-ins' output sample for sample.
+
+Machine: the 4-vCPU Intel Xeon cloud VM at 2.10 GHz, clang++ 23.1, Release,
+FFTW 3.3.10, AVX2+FMA kernels. Each render filtered 60 s of stereo noise at
+48 kHz into a float WAV through a stereo filter of decaying noise; the time
+is the whole command, reading and writing included, best of two runs (best of
+three for the candidate).
+
+| Filter | Latency 0 | 4,096 | 8,192 | 16,384 | 32,768 | 16,384 against 0 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 512 taps | 0.124 s | 0.079 s | 0.081 s | 0.084 s | 0.083 s | 1.5× |
+| 4,096 taps | 0.183 s | 0.092 s | 0.092 s | 0.095 s | 0.094 s | 1.9× |
+| 65,536 taps | 0.344 s | 0.170 s | 0.176 s | 0.145 s | 0.150 s | 2.4× |
+| 1 s | 0.338 s | 0.159 s | 0.159 s | 0.148 s | 0.148 s | 2.3× |
+| 30 s | 1.074 s | 0.784 s | 0.775 s | 0.652 s | 0.677 s | 1.6× |
+
+A larger read and write chunk (16,384 frames rather than 4,096) gave
+nothing further. Against `--block-size 0`, the largest difference in these
+renders was 4.8e-7 to 7.6e-6, 127 to 130 dB below the output's peak
+(`convolver --compare`).
+
+jrp measured the PR's head (9728092) on macOS with Accelerate on 14 December
+2026, Release builds, 60 s of stereo, seven alternating runs a case:
+
+| Filter | Latency 0 | Default (16,384) | Speed-up |
+| --- | ---: | ---: | ---: |
+| 65 taps | 62.6 ms | 37.0 ms | 1.69× |
+| 512 taps | 63.8 ms | 53.7 ms | 1.19× |
+| 4,096 taps | 127.9 ms | 42.6 ms | 3.01× |
+| 65,536 taps | 228.2 ms | 73.1 ms | 3.12× |
+
+The rounding difference is about the size of the input's own float
+rounding, so it is far below the output's peak only when the output is about
+as loud as the input. A filter that cancels most of its input leaves it
+closer: a 4,096-tap moving average (taps of 1/512) fed a 0.5-amplitude
+12 kHz tone for 1 s has an output peak of 0.00122, 52 dB below the input's,
+and the two renders differed by 5.2e-8, 87 dB below that peak (Linux, FFTW,
+sanitizer build; jrp found 86.5 dB on macOS with 5.3e-9 absolute).
+
 ## Many estimates at once
 
 PLUG-87 (8 December 2026) removed the searches this section measured:

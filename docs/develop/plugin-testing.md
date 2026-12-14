@@ -54,8 +54,11 @@ generator also use.
   built, and compares every render with the `expected.wav` (the oracle)
   beside its input within 1e-5. Every fixture must have a documented render;
   the `formats` list (EDGE-1) one with the stereo, crossover and its own
-  96 kHz input, each giving that fixture's output. The renders of the three
-  filters stay in `BUILD/first-use/` as the CLI reference for the adapters.
+  96 kHz input, each giving that fixture's output. It then renders the three
+  filters again with `--block-size 0`, the plug-ins' default Latency 0, and
+  leaves those in `BUILD/first-use/` as the CLI reference for the adapters: a
+  render without `--block-size` uses a larger internal block, which rounds
+  differently (PERF-76).
 
 **Two references.** The independent double-precision oracle
 ([`tests/native/oracle.hpp`](../../tests/native/oracle.hpp), shared with

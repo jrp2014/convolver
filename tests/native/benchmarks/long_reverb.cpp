@@ -285,7 +285,7 @@ class NonUniform final : public Mono {
     }
     // Inverse transform of the accumulated spectrum into `time` (2n samples).
     void inverse(RealFft& fft, const Stage& st, const float* re, const float* im) const {
-        k_.interleave(re, im, fft.sum(), st.bins);
+        k_.interleave(re, im, fft.frequency(), st.bins);
         fft.inverse();
     }
     void commit(const Stage& st, std::size_t job, const float* samples) {

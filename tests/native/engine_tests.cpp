@@ -216,12 +216,20 @@ void cases() {
         for (auto& x : in)
             x = sample(random);
         scenario(c, b, in);
+        // Measured planning under every layout. Unlimited exhaustive planning
+        // takes seconds a transform above 32 points (10 s at 128 in a Release
+        // build), so it runs only under the smallest layout (to 32 points);
+        // elsewhere it is time-limited, and a time-limited plan is no
+        // exhaustive wisdom, so the wisdom-only exhaustive case runs there
+        // alone. native.fft_planning tunes every size the default layout uses.
         if (trial < 4 && fft_supports_wisdom()) {
+            const bool small = detail::partition_layout().largest <= 16;
             scenario(c, b, in, {FftPlanning::measure, false});
             scenario(c, b, in, {FftPlanning::patient, false});
             scenario(c, b, in, {FftPlanning::patient, true});
-            scenario(c, b, in, {FftPlanning::exhaustive, false});
-            scenario(c, b, in, {FftPlanning::exhaustive, true});
+            scenario(c, b, in, {FftPlanning::exhaustive, false, small ? 0.0 : 0.02});
+            if (small)
+                scenario(c, b, in, {FftPlanning::exhaustive, true});
             scenario(c, b, in, {FftPlanning::patient, false, 0.5});
         }
     }
@@ -454,6 +462,28 @@ void fitting_layout() {
     rejects([&] { validate_configuration(c); });
     rejects([&] { Engine refused(c); });
     detail::force_storage_limit(0);
+}
+// PERF-76: the command line's latency for a render that asks for none.
+void offline_latency() {
+    const auto latency_for = [](std::vector<float> taps) {
+        return detail::offline_latency(
+            Configuration{48000, 1, 1, 0, {}, {}, {{std::move(taps), {{0, 1}}, {{0, 1}}}}});
+    };
+    std::vector<float> taps(70000, 0.f);
+    taps[63] = 1;
+    require(latency_for(taps) == 0, "a tap within the direct sum, then zeros, left Latency 0");
+    taps[64] = .5f;
+    require(latency_for(taps) == 16384, "a 65-tap filter did not render at 16384");
+    const Configuration c{
+        48000, 1, 1, 0, {}, {}, {{std::vector<float>(2000, .1f), {{0, 1}}, {{0, 1}}}}};
+    const auto at_zero = analyze_configuration(c, 0).accounted_buffer_bytes;
+    require(analyze_configuration(c, 16384).accounted_buffer_bytes > at_zero,
+            "16384 needs no more storage than 0 for this filter");
+    detail::force_storage_limit(at_zero / sizeof(float));
+    const auto limited = detail::offline_latency(c);
+    detail::force_storage_limit(0);
+    require(limited == 0, "a filter that fits only at Latency 0 was given 16384");
+    require(detail::offline_latency(c) == 16384, "the storage limit's restore left Latency 0");
 }
 // EDGE-11: an engine skips silent input once silence has outlasted
 // everything that reaches its output. Its output must stay bit-identical to
@@ -1883,6 +1913,7 @@ int main(int argc, char** argv) {
                         invalid();
                     }});
     list.push_back({"no_processing_allocation", with_defaults(no_processing_allocation)});
+    list.push_back({"offline_latency", with_defaults(offline_latency)});
     std::vector<convolver::test::Case> chosen;
     try {
         chosen = convolver::test::select_cases(list, argc, argv);

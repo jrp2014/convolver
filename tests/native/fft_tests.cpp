@@ -27,8 +27,6 @@ void near(float actual, double expected) {
 }
 void check_round_trip(convolver::detail::RealFft& fft, const std::vector<float>& input) {
     const auto n = input.size();
-    if (fft.frequency() != fft.sum())
-        std::copy_n(fft.frequency(), n + 2, fft.sum());
     fft.inverse();
     for (std::size_t i = 0; i < n; ++i)
         if (!(std::abs(fft.time()[i] / float(n) - input[i]) <= 1e-5))
@@ -46,7 +44,11 @@ int main() {
             for (std::size_t b : {1, 2, 3, 7, 8, 15, 16, 17, 64, 127}) {
                 const auto n = transform_length(b);
                 // A time limit (FFTW only) must still yield a correct plan.
-                const bool limit = convolver::fft_supports_wisdom() && b % 2;
+                // Exhaustive plans are always limited: unlimited, they take
+                // seconds from 32 points up (native.engine plans its smallest
+                // layout unlimited).
+                const bool limit = convolver::fft_supports_wisdom() &&
+                                   (b % 2 || mode == convolver::FftPlanning::exhaustive);
                 convolver::detail::RealFft fft(n, {mode, false, limit ? 0.05 : 0.0});
                 for (int kind = 0; kind < 4; ++kind) {
                     std::vector<float> input(n);
@@ -68,8 +70,6 @@ int main() {
                         near(fft.frequency()[2 * k], re);
                         near(fft.frequency()[2 * k + 1], im);
                     }
-                    if (fft.frequency() != fft.sum())
-                        std::copy_n(fft.frequency(), n + 2, fft.sum());
                     fft.inverse();
                     for (std::size_t i = 0; i < n; ++i)
                         near(fft.time()[i] / float(n), input[i]);
@@ -101,8 +101,7 @@ int main() {
             check_round_trip(fft, input);
         }
         // PERF-51: multiple RealFft sizes sharing one FftScratch produce the
-        // same round-trip result as standalone transforms, and frequency()/sum()
-        // alias the same spectrum buffer.
+        // same round-trip result as standalone transforms.
         {
             const std::vector<std::size_t> lengths{4, 8, 16, 32, 128, 512, 2048, 8192, 16384};
             convolver::detail::FftScratch scratch(lengths.back());
@@ -110,8 +109,6 @@ int main() {
             for (const auto n : lengths) {
                 ffts.push_back(std::make_unique<convolver::detail::RealFft>(
                     n, convolver::FftOptions{}, &scratch));
-                if (ffts.back()->frequency() != ffts.back()->sum())
-                    throw std::runtime_error("frequency() and sum() do not share spectrum buffer");
                 if (ffts.back()->time() != scratch.time() ||
                     ffts.back()->frequency() != scratch.spectrum())
                     throw std::runtime_error("RealFft did not borrow shared FftScratch");
@@ -182,7 +179,7 @@ int main() {
                         throw std::runtime_error("forward_split differs from forward()");
                     std::vector<float> re(expected.begin(), expected.begin() + bins),
                         im(expected.begin() + bins, expected.end());
-                    k.interleave(re.data(), im.data(), fft.sum(), bins);
+                    k.interleave(re.data(), im.data(), fft.frequency(), bins);
                     fft.inverse();
                     const std::vector<float> back(fft.time(), fft.time() + n);
                     fft.inverse_split(re.data(), im.data());

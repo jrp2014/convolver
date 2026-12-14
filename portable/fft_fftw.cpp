@@ -108,15 +108,9 @@ struct RealFft::Impl {
     Plan forward, inverse;
     explicit Impl(std::size_t length, FftOptions options, FftScratch* scratch) : n(length) {
         const auto flags = planning_flags(options);
-        FftScratch* active = scratch;
-        if (!active) {
-            owned = FftScratch(n);
-            active = &owned;
-        }
-        if (active->capacity() < n)
-            throw std::invalid_argument("FFT scratch is smaller than transform length");
-        time = active->time();
-        spectrum = active->spectrum();
+        auto& active = scratch_for(n, scratch, owned);
+        time = active.time();
+        spectrum = active.spectrum();
         std::lock_guard lock(planner_mutex());
         const TimeLimit limit(options.time_limit_seconds);
         forward.value = fftwf_plan_dft_r2c_1d(static_cast<int>(n), time,
@@ -131,17 +125,9 @@ struct RealFft::Impl {
     }
 };
 RealFft::RealFft(std::size_t n, FftOptions options, FftScratch* scratch)
-    : impl_(std::make_unique<Impl>(n, options, scratch)) {}
+    : impl_(std::make_unique<Impl>(n, options, scratch)), time_(impl_->time),
+      spectrum_(impl_->spectrum) {}
 RealFft::~RealFft() = default;
-float* RealFft::time() noexcept {
-    return impl_->time;
-}
-float* RealFft::frequency() noexcept {
-    return impl_->spectrum;
-}
-float* RealFft::sum() noexcept {
-    return impl_->spectrum;
-}
 void RealFft::forward() noexcept {
     fftwf_execute(impl_->forward.value);
 }

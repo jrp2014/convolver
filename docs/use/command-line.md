@@ -85,8 +85,25 @@ requirement of N output channels; a single configuration or IR file that has a
 different count is rejected (an IR file has as many outputs as inputs). There is no resampling or
 nearest-rate substitution.
 
-`--block-size` is the engine's latency in frames, from 0 (the default, as the
-plug-ins) to 1048576. It is not the historical partition count, and it does
+`--block-size` is the engine's latency in frames, from 0 to 1048576.
+`--block-size 0` gives the plug-ins' output at their default Latency, 0,
+sample for sample. Without `--block-size`, a file render uses 16384 frames,
+which was 1.2 to 3.1 times faster in the measured renders (filters of 65
+taps to 30 s; the gain depends on the filter and the computer) and differs
+from Latency 0 only by float rounding
+([measurements](../develop/fft-measurements.md#command-line-renders)). That
+rounding is about as small as the input's own float rounding: 127 to 130 dB
+below the output's peak for the measured reverbs, but closer to the peak of
+an output that the filter makes much quieter than its input (87 dB below it
+for a 4,096-tap moving average fed a 12 kHz tone, whose output peak is 52 dB
+below the input's). It
+stays at 0 for a filter of at most 64 taps (not counting trailing zeros),
+such as a gain, delay or routing alone, where 0 is exact; for a filter set
+that fits in memory only at 0; with `--fft-plan` other than estimate or with
+`--fft-wisdom`, where 16384 would be slower or the wisdom may lack its
+plans; and for a pipe, so that output starts at once (`-`, or a path
+naming one, such as `/dev/stdin` or a named pipe; Windows recognises only
+`-`). It is not the historical partition count, and it does
 not set the transform size: the engine sums a filter's first
 taps directly and divides the rest into blocks of 64 to 16384 frames whatever
 the latency (at most 8192 for a filter so large that the larger blocks would
@@ -94,8 +111,9 @@ pass the storage limit), so any value works with every FFT backend. A larger lat
 use somewhat less processor time; above 32768 frames (16384 with the smaller
 blocks) it only adds delay. The
 CLI trims the leading latency by default and always drains the complete
-FIR/routing tail. `--keep-latency` retains
-it for callers that need the untrimmed stream. No input frames means no
+FIR/routing tail. `--keep-latency` keeps the latency `--block-size` asked
+for, for callers that need the untrimmed stream; without `--block-size` it
+keeps none. No input frames means no
 output audio frames. Gain is a finite decibel value; finite float output can
 exceed unity. Integer output clips to its representable range.
 
@@ -414,8 +432,8 @@ reason, and nothing is written.
 | `--filter FILTER` | An IR file, a `.cfg` or a configuration list | Required | The filter ([configuration files](configuration.md)) |
 | `--input FILE` | A sound file, or `-` for [RAW samples](#raw-streams) on standard input | Required | The audio to filter ([input files](#input-files)) |
 | `--output FILE` | A path, or `-` for RAW samples on standard output, which needs a `raw-` `--output-format` | Required | Where the result goes; an existing file is replaced ([output safety](#output-safety)) |
-| `--block-size N` | 0 to 1048576 frames | 0 | The engine's latency, which a larger value trades for less processor time ([file rendering](#file-rendering)) |
-| `--keep-latency` | None | Off | Keep the leading latency instead of trimming it |
+| `--block-size N` | 0 to 1048576 frames | 16384, or 0 for a filter of at most 64 taps | The engine's latency, which a larger value trades for less processor time; 0 matches the plug-ins sample for sample ([file rendering](#file-rendering)) |
+| `--keep-latency` | None | Off | Keep the `--block-size` latency instead of trimming it |
 | `--gain-db DB` | Decibels, `auto` or `no-clip` | 0 | Output gain, or one Convolver works out ([gain](#gain-and-attenuation)) |
 | `--output-format F` | `CONTAINER-TYPE`, such as `wav-pcm24` | From the output's name: `.flac` is `flac-pcm24`, any other known extension float, an unknown one `wav-float` | Container and sample type ([output formats](command-line-formats.md#output-formats)) |
 | `--dither D` | `triangular`, `triangular-highpass` or `none` | `triangular` below 20 significant bits, `none` from 20 | Integer output only ([dither](command-line-formats.md#integer-formats-dither-and-noise-shaping)) |

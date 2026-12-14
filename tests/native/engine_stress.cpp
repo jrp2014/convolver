@@ -115,15 +115,16 @@ double reference(const Configuration& c, const Taps& taps, std::size_t latency,
                 if (t < shift)
                     continue;
                 const auto at = t - shift;
+                // Only taps from index at - frames + 1 to at meet input; raw
+                // pointers keep the sanitizer build's reference fast.
+                const auto* end = taps[p].data() + taps[p].size();
+                const auto* tap = std::ranges::lower_bound(
+                    taps[p].data(), end, at >= frames ? at - frames + 1 : 0, {}, &Tap::index);
+                const float* input = x.data() + in.channel;
                 double route = 0;
-                for (const auto& tap : taps[p]) {
-                    if (tap.index > at)
-                        break;
-                    const auto f = at - tap.index;
-                    if (f < frames)
-                        route +=
-                            static_cast<double>(x[f * c.input_channels + in.channel]) * tap.value;
-                }
+                for (; tap != end && tap->index <= at; ++tap)
+                    route += static_cast<double>(input[(at - tap->index) * c.input_channels]) *
+                             tap->value;
                 sum += route * in.gain * out.gain;
             }
         }
