@@ -1591,6 +1591,17 @@ void wider_inputs() {
 
 using ::convolver::test::write_impulse_wav;
 
+bool choose(Unit& unit, const std::string& path) {
+    const auto value =
+        CFStringCreateWithBytes(nullptr, reinterpret_cast<const UInt8*>(path.data()),
+                                static_cast<CFIndex>(path.size()), kCFStringEncodingUTF8, false);
+    check(value ? noErr : -1, "file path string");
+    const auto status = AudioUnitSetProperty(unit.get(), au::load_property, kAudioUnitScope_Global,
+                                             0, &value, sizeof value);
+    CFRelease(value);
+    return status == noErr;
+}
+
 // PLUG-42, jrp's review of #258: an IR file chosen in the window while the
 // host renders, with no filter that suits it playing, is kept as a preset
 // is (it was refused and saved as a failed load); one chosen while a
@@ -1599,16 +1610,6 @@ void chosen_file_kept() {
     const auto folder = ::convolver::test::create_temp_folder("convolver-au-chosen-kept");
     const auto wav = (folder / "slow.wav").string();
     write_impulse_wav(wav, 44100, 2, 8);
-    const auto choose = [](Unit& unit, const std::string& path) {
-        const auto value = CFStringCreateWithBytes(
-            nullptr, reinterpret_cast<const UInt8*>(path.data()), static_cast<CFIndex>(path.size()),
-            kCFStringEncodingUTF8, false);
-        check(value ? noErr : -1, "file path string");
-        const auto status = AudioUnitSetProperty(unit.get(), au::load_property,
-                                                 kAudioUnitScope_Global, 0, &value, sizeof value);
-        CFRelease(value);
-        return status == noErr;
-    };
     Unit unit;
     check(unit.configure(48000, 2, 2, 512), "formats");
     check(unit.initialize(), "initialization");
@@ -1642,16 +1643,6 @@ void chosen_file_notices() {
     const auto folder = ::convolver::test::create_temp_folder("convolver-au-chosen-notices");
     const auto wav = (folder / "room.wav").string();
     write_impulse_wav(wav, 48000, 2, 8);
-    const auto choose = [](Unit& unit, const std::string& path) {
-        const auto value = CFStringCreateWithBytes(
-            nullptr, reinterpret_cast<const UInt8*>(path.data()), static_cast<CFIndex>(path.size()),
-            kCFStringEncodingUTF8, false);
-        check(value ? noErr : -1, "file path string");
-        const auto status = AudioUnitSetProperty(unit.get(), au::load_property,
-                                                 kAudioUnitScope_Global, 0, &value, sizeof value);
-        CFRelease(value);
-        return status == noErr;
-    };
     Unit unit;
     Notifications seen;
     // AUBase's own notice that the property was set (au::load_property) too.
@@ -1722,16 +1713,6 @@ void chosen_preset() {
                   static_cast<std::streamsize>(bytes.size()));
         require(static_cast<bool>(out), "chosen preset: could not write a preset");
         return path.string();
-    };
-    const auto choose = [](Unit& unit, const std::string& path) {
-        const auto value = CFStringCreateWithBytes(
-            nullptr, reinterpret_cast<const UInt8*>(path.data()), static_cast<CFIndex>(path.size()),
-            kCFStringEncodingUTF8, false);
-        check(value ? noErr : -1, "file path string");
-        const auto status = AudioUnitSetProperty(unit.get(), au::load_property,
-                                                 kAudioUnitScope_Global, 0, &value, sizeof value);
-        CFRelease(value);
-        return status == noErr;
     };
     Unit unit;
     check(unit.configure(48000, 2, 2, 512), "formats");
@@ -1929,16 +1910,6 @@ void preset_name_heading() {
         const auto status = unit.restore(plist);
         CFRelease(plist);
         return status;
-    };
-    const auto choose = [](Unit& unit, const std::string& path) {
-        const auto value = CFStringCreateWithBytes(
-            nullptr, reinterpret_cast<const UInt8*>(path.data()), static_cast<CFIndex>(path.size()),
-            kCFStringEncodingUTF8, false);
-        check(value ? noErr : -1, "file path string");
-        const auto status = AudioUnitSetProperty(unit.get(), au::load_property,
-                                                 kAudioUnitScope_Global, 0, &value, sizeof value);
-        CFRelease(value);
-        return status == noErr;
     };
     auto echo = state_of(stereo(48000));
     echo.preset_name = "Stereo echo";
