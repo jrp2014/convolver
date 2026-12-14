@@ -343,7 +343,7 @@ class Probe {
         const int plot_h = least_plot + std::max(0, height - least);
         int y = top;
         sections_.clear();
-        widths_.clear();
+        widths_ = fixed_; // Controls given a set width, then the rows.
         region_[0] = top;
         region_[1] = 0;
         region_[2] = px(e::margin_vertical);
@@ -429,6 +429,7 @@ class Probe {
     }
     std::vector<Width> cut_;
     std::vector<Width> widths_;
+    std::vector<Width> fixed_;
     std::vector<std::pair<std::string, int>> sections_;
     int region_[4] = {0, 0, 0, 0}; // Top, middle, playback, the column at 960.
 
@@ -888,7 +889,7 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
             Probe::name(change.hwnd, L"Compare with: choose another filter to compare with the "
                                      L"one playing; does not play it");
             // The menu's own width, measured against the 120 it has.
-            p.widths_.push_back({"Compare with… menu", change.w, px(120)});
+            p.fixed_.push_back({"Compare with… menu", change.w, px(120)});
             change.w = px(120);
             pair.push_back(change);
         }

@@ -2451,7 +2451,10 @@ int main(int argc, const char* argv[]) {
                         c.firstItem == view && c.relation == NSLayoutRelationEqual)
                         [widths addObject:c];
                 [NSLayoutConstraint deactivateConstraints:widths];
-                CGFloat natural = view.fittingSize.width;
+                // A lone control (a menu given a set width) has no
+                // subviews to fit: its own content gives its width.
+                CGFloat natural =
+                    view.subviews.count ? view.fittingSize.width : view.intrinsicContentSize.width;
                 for (const auto& [squeezed, least] : squeezable)
                     if ([squeezed isDescendantOf:view])
                         natural -= std::max<CGFloat>(0, squeezed.fittingSize.width - least);
