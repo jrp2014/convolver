@@ -611,6 +611,17 @@ void shared_filters() {
         detail::disable_filter_sharing(false);
         return e;
     };
+    // Insert shorter filters before earlier keys, then revisit the originals
+    // with different zero padding. Each output must still get its own filter.
+    Configuration matrix{48000, 1, 8, 0, {}, {}, {}};
+    for (std::size_t length : {129U, 65U, 0U, 97U, 129U, 0U, 65U, 97U}) {
+        const auto channel = matrix.paths.size();
+        std::vector<float> taps(129 + channel, -0.f);
+        if (length)
+            taps[length - 1] = .5f;
+        matrix.paths.push_back({std::move(taps), {{0, 1}}, {{channel, 1}}});
+    }
+    scenario(matrix, 0, {1, -.25f});
     const std::size_t trials = long_blocks ? 4 : 18;
     for (std::size_t trial = 0; trial < trials; ++trial) {
         const std::size_t latencies[] = {0, 1, layout.first, layout.first + 3};
