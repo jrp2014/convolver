@@ -216,18 +216,20 @@ void cases() {
         for (auto& x : in)
             x = sample(random);
         scenario(c, b, in);
-        // Measured planning under the smallest layout only: exhaustive
-        // planning takes seconds a transform above 32 points (10 s at 128 in
-        // a Release build), and FFTW plans each size the engine asks for.
-        // native.fft_planning measures and patiently plans every size the
-        // default layout uses (exhaustively only under a time limit), so no
-        // test plans unlimited exhaustive transforms above 32 points.
-        if (trial < 4 && fft_supports_wisdom() && detail::partition_layout().largest <= 16) {
+        // Measured planning under every layout. Unlimited exhaustive planning
+        // takes seconds a transform above 32 points (10 s at 128 in a Release
+        // build), so it runs only under the smallest layout (to 32 points);
+        // elsewhere it is time-limited, and a time-limited plan is no
+        // exhaustive wisdom, so the wisdom-only exhaustive case runs there
+        // alone. native.fft_planning tunes every size the default layout uses.
+        if (trial < 4 && fft_supports_wisdom()) {
+            const bool small = detail::partition_layout().largest <= 16;
             scenario(c, b, in, {FftPlanning::measure, false});
             scenario(c, b, in, {FftPlanning::patient, false});
             scenario(c, b, in, {FftPlanning::patient, true});
-            scenario(c, b, in, {FftPlanning::exhaustive, false});
-            scenario(c, b, in, {FftPlanning::exhaustive, true});
+            scenario(c, b, in, {FftPlanning::exhaustive, false, small ? 0.0 : 0.02});
+            if (small)
+                scenario(c, b, in, {FftPlanning::exhaustive, true});
             scenario(c, b, in, {FftPlanning::patient, false, 0.5});
         }
     }
