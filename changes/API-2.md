@@ -10,6 +10,6 @@
 
 ## Done
 
-- [x] **API-2 — A simpler portable core.** From jrp's codebase review of
-  13 December 2026: duplicated and redundant code in `portable/` removed,
-  with output, saved state and messages unchanged. 13 December 2026.
+- [x] **API-2 — One scratch and accessor path for the FFT backends.** From jrp's codebase review of
+  13 December 2026: the backends' four copies of the scratch check became
+  one, with output, saved state and messages unchanged. 13 December 2026.
