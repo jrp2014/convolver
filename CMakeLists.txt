@@ -904,7 +904,8 @@ if(CONVOLVER_BUILD_TESTS)
         # The source-tree build is the longest consumer (18 s in a Linux
         # sanitizer build): as a two-CPU test it started only at the end of
         # the run, which then waited for it alone. Counted as one CPU, with a
-        # COST (below), it starts first.
+        # COST (below), it starts first, and builds with one job to match
+        # (tests/consumer/verify.cmake.in).
         set_tests_properties(packaging.consumer.source-core PROPERTIES PROCESSORS 1)
     endif()
     # CI-9: ctest --parallel starts the costliest ready tests first, so the
