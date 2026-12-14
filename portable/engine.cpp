@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <compare>
 #include <cstring>
 #include <limits>
 #include <stdexcept>
@@ -433,8 +434,8 @@ struct Engine::Impl {
             stage.fft = std::make_unique<detail::RealFft>(2 * s.block, options, &fft_scratch);
         }
         paths.reserve(c.paths.size());
-        bool finite = true;                  // Every filter spectrum (EDGE-11).
-        std::vector<std::size_t> first_path; // Per filter, the path it was prepared from.
+        bool finite = true; // Every filter spectrum (EDGE-11).
+        std::vector<FilterKey> prepared;
         for (std::size_t i = 0; i < c.paths.size(); ++i) {
             const auto& source = c.paths[i];
             std::size_t m = 0;
@@ -446,12 +447,10 @@ struct Engine::Impl {
             }
             auto& mix = mixes[m];
             const auto taps = plan.taps[i];
-            std::size_t f = 0;
-            while (f < filters.size() &&
-                   (sharing_disabled || !same_taps(c, plan, first_path[f], i)))
-                ++f;
+            const auto f = sharing_disabled
+                               ? filters.size()
+                               : filter_index(prepared, std::span(source.impulse).first(taps));
             if (f == filters.size()) {
-                first_path.push_back(i);
                 finite =
                     prepare_filter(filters.emplace_back(), source.impulse, taps, layout) && finite;
             }
@@ -472,16 +471,29 @@ struct Engine::Impl {
         idle_after = finite && !idle_disabled ? quiet_frames(c, layout)
                                               : std::numeric_limits<std::uint64_t>::max();
     }
-    // PERF-35: whether paths a and b hold the same bits up to their last
-    // nonzero tap (the padding after it is never prepared). Each path is
-    // compared with every distinct filter before it, and memcmp stops at the
-    // first difference, so this is cheap unless many long filters share a
-    // long identical start; it runs only while preparing.
-    static bool same_taps(const Configuration& c, const ActivePlan& plan, std::size_t a,
-                          std::size_t b) noexcept {
-        return plan.taps[a] == plan.taps[b] &&
-               std::memcmp(c.paths[a].impulse.data(), c.paths[b].impulse.data(),
-                           plan.taps[a] * sizeof(float)) == 0;
+    // PERF-78: sort only the keys. Each borrows the active taps from the
+    // configuration during preparation and remembers the first-use index.
+    // Stop at equality so a shared impulse needs no second full comparison.
+    struct FilterKey {
+        std::span<const float> taps;
+        std::size_t index;
+    };
+    static std::size_t filter_index(std::vector<FilterKey>& keys, std::span<const float> taps) {
+        auto first = keys.begin(), last = keys.end();
+        while (first != last) {
+            const auto mid = first + (last - first) / 2;
+            const auto other = mid->taps;
+            auto order = other.size() <=> taps.size();
+            if (order == 0 && !taps.empty())
+                order = std::memcmp(other.data(), taps.data(), taps.size_bytes()) <=> 0;
+            if (order == 0)
+                return mid->index;
+            if (order < 0)
+                first = mid + 1;
+            else
+                last = mid;
+        }
+        return keys.insert(first, {taps, keys.size()})->index;
     }
     // The taps summed directly and each stage's partition spectra; false if
     // any spectrum is not finite.

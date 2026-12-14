@@ -205,7 +205,11 @@ Test programs link what they test; `convolver_native_test()` in
    paths, plus the mixed input and the direct sum's history. Paths whose
    impulses hold the same bits up to their last nonzero tap, such as a mono
    filter on each channel (`on_each_channel`), share one prepared `Filter`:
-   its partition spectra and direct taps (PERF-35). Each path keeps its own
+   its partition spectra and direct taps (PERF-35). During preparation,
+   binary search finds matches in a temporary list sorted by active tap
+   count and then by sample bytes. The filters stay in first-use order
+   ([PERF-78 measurements](fft-measurements.md#finding-shared-filters)).
+   Each path keeps its own
    routes, accumulator work and inverse transforms, so sharing changes no
    output bit; `detail::disable_filter_sharing` builds the unshared engine
    the tests compare it with. The storage limit still counts every path's
