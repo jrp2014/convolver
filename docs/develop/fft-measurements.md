@@ -116,6 +116,7 @@ Contents: [comparing Accelerate and FFTW](#comparing-accelerate-and-fftw) ·
 [idle after the tail](#idle-after-the-tail) ·
 [offline blocks](#offline-blocks) ·
 [many estimates at once](#many-estimates-at-once) ·
+[finding shared filters](#finding-shared-filters) ·
 [supported workloads](#supported-workloads) ·
 [performance then and now](#performance-then-and-now) ·
 [extreme levels and the FFTW plan](#extreme-levels-and-the-fftw-plan) ·
@@ -1519,6 +1520,54 @@ without that skip (filter sharing in both), with a 4,096-tap mono filter on
 eight channels (Latency 0, 64-frame callbacks, `warm`, six alternating
 rounds of 2 s), warm callbacks cost 202 → 198 ns per frame (medians), lower
 in every round ([raw data](../benchmarks/2026-12-07-perf35-zero-delay.csv)).
+
+## Finding shared filters
+
+PERF-78 (14 December 2026). With 1,024 distinct filters, finding a match by
+binary search saved 0.92 ms of engine preparation on a published Eigenmike
+matrix. All 16 pairs favoured the change. The whole command took 1.7% less
+time. The small binaural case cost an extra 71 ns to prepare. This change
+does no work during playback.
+
+| Filter | Inputs × outputs | Taps per path | Preparation, ms | Whole command, ms |
+| --- | --- | ---: | ---: | ---: |
+| KEMAR | 5 × 2 | 128 | 0.00255 → 0.00262 | 5.96 → 6.03 |
+| Eigenmike first order | 32 × 4 | 1,024 | 0.272 → 0.270 | 15.89 → 15.80 |
+| Eigenmike surround | 32 × 6 | 2,048 | 1.288 → 1.277 | 27.07 → 27.02 |
+| Eigenmike third order | 32 × 16 | 2,048 | 3.593 → 3.409 | 58.85 → 58.57 |
+| Eigenmike cardioid | 32 × 32 | 2,048 | 7.792 → 6.873 | 111.59 → 109.69 |
+| Synthetic mono on eight channels | 8 × 8 diagonal | 48,000 | 0.255 → 0.255 | 17.64 → 17.63 |
+| Synthetic noise | 32 × 32 | 2,048 | 7.764 → 6.894 | 110.55 → 109.40 |
+| Synthetic noise after 480 zeros | 32 × 32 | 2,048 | 38.131 → 7.418 | 142.18 → 109.76 |
+
+Every Eigenmike path starts with a nonzero sample. If many impulses start
+with the same long stretch of silence, each comparison reads more samples
+and avoiding comparisons matters more, as the last two rows show.
+
+**Sources.** Angelo Farina's X-volver Filter-Matrices/Eigenmike archive,
+retrieved 14 December 2026. In table order, `1Order-Ambisonics-encoding.wav`,
+`Surround-51-Type1-OSX.wav`, `Ambisonic-3rdOrder-OSX.wav` and
+`Matrix-32x32-4thOrderCard-2048-OSX.wav`. Each WAV channel holds one
+output. Split the 48 kHz float data into 32 equal consecutive blocks,
+one multichannel WAV per input. In the `.cfg`, route each input through
+each of its WAV channels to the corresponding output at unity gain,
+in input order. Rejoining the sample bytes reproduced the original data.
+
+The five-input layout uses Bill Gardner and Keith Martin's MIT Media Lab
+*HRTF Measurements of a KEMAR Dummy-Head Microphone* (1994), `compact.zip`,
+at 44.1 kHz. Use the two ear channels at zero elevation and azimuths
+30°, 0° and 110°, swapping ears for the two mirrored positions. The
+routing is ours. The three synthetic controls use 48 kHz PCM16 noise.
+
+**Method.** Apple M5 Max, macOS arm64, AppleClang 21, Release, Accelerate,
+`0c81d257` → PR #671. Medians of 16 alternating pairs after two warm-up
+pairs ([raw times](../benchmarks/2026-12-14-perf78-filter-lookup.csv)).
+Time construction of `Engine(config, 0)` from a decoded configuration,
+excluding destruction. After one untimed construction, average 200, 10,
+6, 3, 2, 20, 2 and 2 constructions per observation in table order.
+Separately time a fresh CLI process rendering 100 ms of low-level PCM16
+noise to raw float at the same latency, including file I/O. The complete
+outputs matched byte for byte in every pair.
 
 ## Staggered instances
 
