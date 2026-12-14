@@ -105,7 +105,6 @@ struct ParsedDelay {
 };
 struct ParsedPath {
     ParsedReference ir;
-    std::string channel_token;
     SourceLocation channel_location;
     std::size_t ir_channel = 0;
     std::vector<ParsedRoute> inputs, outputs;

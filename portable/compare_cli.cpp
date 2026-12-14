@@ -12,6 +12,7 @@
 #include <functional>
 #include <iostream>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -44,6 +45,19 @@ struct TooLong : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
+// The largest difference that still matches: 0.0001 of the expected file's
+// peak (-80 dB), and never less than two 16-bit steps (2^-14), so rounding
+// and 16-bit dither pass even for a quiet expected file. A wrong filter,
+// route, gain or alignment differs by far more.
+double compare_limit(double expected_peak) {
+    return std::max(1e-4 * expected_peak, 1.0 / 16384);
+}
+
+struct Difference {
+    double largest = 0;      // Largest absolute sample difference.
+    std::size_t channel = 0; // Where it is, counted from 0.
+    std::size_t frame = 0;
+};
 struct Sound {
     AudioInfo info{};
     std::vector<float> samples;
@@ -91,8 +105,8 @@ Sound read(AudioReader& reader, const std::filesystem::path& path) {
 }
 
 // PERF-39: what one pass over both files finds, a block of each at a time:
-// their lengths and peaks, and the largest difference as difference() finds
-// it with no shift or gain, frames one file lacks counting as silence.
+// their lengths and peaks, and the largest difference. Missing frames count
+// as silence and ties keep the first location in file order.
 struct Pass {
     std::size_t output_frames = 0, expected_frames = 0;
     double output_peak = 0, expected_peak = 0;
@@ -149,31 +163,6 @@ Source from(const Sound& sound) {
 std::string decibels(double ratio) {
     return number("%.2f", 20 * std::log10(ratio)) + " dB";
 }
-} // namespace
-
-Difference difference(std::span<const float> output, std::span<const float> expected,
-                      std::size_t channels, std::ptrdiff_t shift, double gain) {
-    const auto out_frames = static_cast<std::ptrdiff_t>(output.size() / channels);
-    const auto expected_frames = static_cast<std::ptrdiff_t>(expected.size() / channels);
-    Difference result;
-    // Expected frame i lines up with output frame i + shift.
-    const auto first = std::min<std::ptrdiff_t>(0, -shift);
-    const auto last = std::max(expected_frames, out_frames - shift);
-    for (auto i = first; i < last; ++i) {
-        const auto j = i + shift;
-        for (std::size_t c = 0; c < channels; ++c) {
-            const double e = i >= 0 && i < expected_frames
-                                 ? gain * expected[static_cast<std::size_t>(i) * channels + c]
-                                 : 0.0;
-            const double o =
-                j >= 0 && j < out_frames ? output[static_cast<std::size_t>(j) * channels + c] : 0.0;
-            if (const auto d = std::fabs(o - e); d > result.largest)
-                result = {d, c, static_cast<std::size_t>(std::max<std::ptrdiff_t>(i, 0))};
-        }
-    }
-    return result;
-}
-
 std::optional<std::size_t> onset(std::span<const float> samples, std::size_t channels,
                                  double level) {
     for (std::size_t i = 0; i < samples.size(); ++i)
@@ -181,6 +170,8 @@ std::optional<std::size_t> onset(std::span<const float> samples, std::size_t cha
             return i / channels;
     return std::nullopt;
 }
+
+} // namespace
 
 bool is_comparison(int argc, char** argv) {
     return argc > 1 && std::string_view(argv[1]) == "--compare";
@@ -309,14 +300,25 @@ int run_comparison(int argc, char** argv) {
         // The diagnosis below looks at both files whole: read them again,
         // unless the first pass has shown one is too long to hold.
         if (!streams) {
-            const auto too_long = [&](std::size_t frames) {
-                return frames > max_samples / channels;
-            };
             try {
-                if (too_long(pass.output_frames) || too_long(pass.expected_frames))
+                if (std::max(pass.output_frames, pass.expected_frames) > max_samples / channels)
                     throw TooLong("");
-                output_held = read(*open(output_path), output_path);
-                expected_held = read(*open(expected_path), expected_path);
+                // A replacement between passes can give the samples a different
+                // stride. Never index the new data with the old channel count.
+                const auto reread = [&](const auto& path, std::size_t frames) {
+                    auto reader = open(path);
+                    const auto changed = [&] {
+                        throw std::runtime_error(utf8_string(path) + " changed during comparison");
+                    };
+                    if (reader->info().channels != channels || reader->info().sample_rate != rate)
+                        changed();
+                    auto sound = read(*reader, path);
+                    if (sound.frames() != frames)
+                        changed();
+                    return sound;
+                };
+                output_held = reread(output_path, pass.output_frames);
+                expected_held = reread(expected_path, pass.expected_frames);
             } catch (const TooLong&) {
                 std::cout << "Convolver cannot say why: it holds at most " << max_samples
                           << " samples of each file to look for a cause. Compare a shorter "
@@ -334,9 +336,21 @@ int run_comparison(int argc, char** argv) {
                 frames, 0, static_cast<std::ptrdiff_t>(expected.frames())));
         };
         const auto matches = [&](std::ptrdiff_t shift, double gain) {
-            const std::span<const float> head(expected.samples.data(), covered(shift) * channels);
-            return difference(output.samples, head, channels, shift, gain).largest <=
-                   limit * std::fabs(gain);
+            // Expected sample j lines up with output sample j + offset.
+            // Check leading silence but leave any missing tail to short_words().
+            const auto offset = shift * static_cast<std::ptrdiff_t>(channels);
+            const auto end = static_cast<std::ptrdiff_t>(expected.samples.size());
+            const auto tolerance = limit * std::fabs(gain);
+            for (auto i = std::min<std::ptrdiff_t>(0, offset);
+                 i < static_cast<std::ptrdiff_t>(output.samples.size()); ++i) {
+                const auto j = i - offset;
+                const double o = i < 0 ? 0 : output.samples[static_cast<std::size_t>(i)];
+                const double e =
+                    j >= 0 && j < end ? gain * expected.samples[static_cast<std::size_t>(j)] : 0;
+                if (std::fabs(o - e) > tolerance)
+                    return false;
+            }
+            return true;
         };
         const auto short_words = [&](std::ptrdiff_t shift) {
             const auto missing = expected.frames() - covered(shift);

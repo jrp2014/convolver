@@ -107,6 +107,10 @@ struct Parser {
         return result;
     }
     float number(const Line& line, const Token& t) const {
+        // The common unsigned single-digit channels and delays are exact.
+        // Keep signed tokens (especially -0) on the historical path.
+        if (t.text.size() == 1 && t.text[0] >= '0' && t.text[0] <= '9')
+            return static_cast<float>(t.text[0] - '0');
         // Match the historical parser's single-precision route and delay values.
         std::istringstream stream(t.text);
         stream.imbue(std::locale::classic());
@@ -179,6 +183,7 @@ struct Parser {
                        "Write the channel numbers this filter path uses on that line.",
                        {}});
         std::vector<ParsedRoute> result;
+        result.reserve(line.tokens.size());
         for (const auto& field : line.tokens) {
             float integral = 0;
             float gain = std::modf(number(line, field), &integral);
@@ -414,10 +419,8 @@ ParsedDocument parse_configuration_text(std::string_view text,
                               second.text + "'",
                           "This looks like a configuration from before Convolver 3.0, which had "
                           "no delay lines.",
-                          "Insert a line of " +
-                              std::string(header.size() > 1 ? header[1].text : "input-count") +
-                              " zeros (input delays) and a line of " +
-                              std::string(header.size() > 2 ? header[2].text : "output-count") +
+                          "Insert a line of " + header[1].text +
+                              " zeros (input delays) and a line of " + header[2].text +
                               " zeros (output delays) after the header.",
                           {}});
     }
@@ -472,6 +475,7 @@ ParsedDocument parse_configuration_text(std::string_view text,
                       "Combine paths that share an IR channel by listing several channels on "
                       "their route lines.",
                       {}});
+    cfg.paths.reserve((content.size() - 3) / 4);
     for (std::size_t i = 3; i < content.size(); i += 4) {
         ParsedPath path;
         path.ir = {content[i].text, p.at(content[i].number, content[i].column)};
@@ -485,7 +489,6 @@ ParsedDocument parse_configuration_text(std::string_view text,
                           "Write a single channel number on line " +
                               std::to_string(channel.number) + ".",
                           {}});
-        path.channel_token = channel.tokens.front().text;
         path.channel_location = p.at(channel.number, channel.tokens.front().column);
         path.ir_channel = p.integer(channel, channel.tokens.front(), 255, "the IR channel",
                                     "a whole number from 0 to 255");

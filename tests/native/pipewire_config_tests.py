@@ -134,6 +134,9 @@ def made_here():
         # Quotes and backslashes in names are escaped.
         out = config(['mono.cfg', '--name', 'My "room" \\ PC'], cwd=d)
         assert value(out, 'node.description') == '"My \\"room\\" \\\\ PC"', out
+        # SPA uses short escapes for backspace and form feed and passes DEL through.
+        out = config(['mono.cfg', '--target', 'A\b\f\x1f\x7fB'], cwd=d)
+        assert value(out, 'target.object') == '"A\\b\\f\\u001f\x7fB"', out
         # A newline in a name cannot end a comment line and start configuration.
         out = config(['mono.cfg', '--name', 'Room\ncontext.modules = [ ]'], cwd=d)
         assert not any(line.lstrip().startswith('context.modules = [ ]') for line in out.splitlines()), out
