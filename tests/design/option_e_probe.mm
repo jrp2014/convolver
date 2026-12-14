@@ -1435,6 +1435,7 @@ void all_words(NSView* view, NSMutableString* out) {
     std::array<std::string, 6> _trims, _delays, _delays_ms;
     std::string _waiting; // A version on disk, not loaded ("19:51"), or empty.
     NSScrollView* _scroll;
+    int _shown_stage; // The stage last shown: its scroll position is kept.
 }
 @property(nonatomic, strong) NSWindow* window;
 @property(nonatomic) Stage stage;
@@ -1465,6 +1466,7 @@ void all_words(NSView* view, NSMutableString* out) {
     self.selected = 4;
     self.width = 560;
     self.height = 640;
+    _shown_stage = -1;
     _waiting = "19:51";
     [self setVersionsBefore:"19:42" now:"19:47"];
     return self;
@@ -1724,7 +1726,10 @@ void all_words(NSView* view, NSMutableString* out) {
 // the scroll position stay, unless `reveal` names a section to scroll to.
 - (void)rebuild:(const char*)reveal {
     NSString* focus = [self focusName];
-    const NSPoint scrolled = _scroll ? _scroll.contentView.bounds.origin : NSZeroPoint;
+    // A new stage (Keep, Reload, another start) opens at the top.
+    const bool same = _shown_stage == static_cast<int>(self.stage);
+    _shown_stage = static_cast<int>(self.stage);
+    const NSPoint scrolled = _scroll && same ? _scroll.contentView.bounds.origin : NSZeroPoint;
     [self compose];
     squeezable.clear();
     _built = build(_scenario);
@@ -2306,6 +2311,10 @@ int check_try(OptionETry* w, NSString* folder) {
         [w rebuild:nullptr];
         [w picture:folder name:[NSString stringWithFormat:@"size-%d", width]];
     }
+    NSTableView* table =
+        (NSTableView*)find_control(w.window.contentView, @"Speakers", [NSTableView class], true);
+    [w expect:table.selectedRow == static_cast<NSInteger>(w.selected)
+         what:@"at 960 the table selects the speaker Adjust changes"];
     std::printf("%d failed.\n", w->_failures);
     return w->_failures ? 1 : 0;
 }
