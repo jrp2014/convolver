@@ -87,12 +87,15 @@ nearest-rate substitution.
 
 `--block-size` is the engine's latency in frames, from 0 to 1048576.
 `--block-size 0` gives the plug-ins' output at their default Latency, 0,
-sample for sample. Without `--block-size`, a render uses 16384 frames, which
-is 1.5 to 2.4 times faster and differs from that only by float rounding,
-over 120 dB below the output's peak
-([measurements](../develop/fft-measurements.md#command-line-renders)); a filter of at most 64 taps (after any
-trailing zeros), such as a gain, delay or routing alone, renders at 0, where
-it is exact. It is not the historical partition count, and it does
+sample for sample. Without `--block-size`, a file render uses 16384 frames,
+which is 1.5 to 2.4 times faster and differs from that only by float
+rounding, over 120 dB below the output's peak
+([measurements](../develop/fft-measurements.md#command-line-renders)). It
+stays at 0 for a filter of at most 64 taps (not counting trailing zeros),
+such as a gain, delay or routing alone, where 0 is exact; for a filter set
+that fits in memory only at 0; with `--fft-plan` other than estimate or with
+`--fft-wisdom`, where 16384 would be slower or the wisdom may lack its
+plans; and for a pipe (`-`), so that output starts at once. It is not the historical partition count, and it does
 not set the transform size: the engine sums a filter's first
 taps directly and divides the rest into blocks of 64 to 16384 frames whatever
 the latency (at most 8192 for a filter so large that the larger blocks would
@@ -100,8 +103,9 @@ pass the storage limit), so any value works with every FFT backend. A larger lat
 use somewhat less processor time; above 32768 frames (16384 with the smaller
 blocks) it only adds delay. The
 CLI trims the leading latency by default and always drains the complete
-FIR/routing tail. `--keep-latency` retains
-it for callers that need the untrimmed stream. No input frames means no
+FIR/routing tail. `--keep-latency` keeps the latency `--block-size` asked
+for, for callers that need the untrimmed stream; without `--block-size` it
+keeps none. No input frames means no
 output audio frames. Gain is a finite decibel value; finite float output can
 exceed unity. Integer output clips to its representable range.
 

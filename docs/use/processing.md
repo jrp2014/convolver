@@ -79,8 +79,9 @@ trade-off, such as when a delay is heard, is in
 
 On the command line the latency is trimmed from the output unless you give
 `--keep-latency`, so a larger `--block-size` changes only the speed of a
-render; above 32768 frames it no longer saves anything. Without
-`--block-size` a render already uses 16384 frames
+render and its float rounding; above 32768 frames it no longer saves
+anything. Without `--block-size` a file render usually uses 16384 frames
+already
 ([file rendering](command-line.md#file-rendering)).
 
 ## Precision

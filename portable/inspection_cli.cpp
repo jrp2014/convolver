@@ -31,7 +31,7 @@ FILTER is an IR file, a .cfg or a configuration list.
   --input-channels N       Select as rendering would for this input channel count
   --output-channels N      Select as rendering would for this output channel count
   --block-size N           Engine latency in frames for latency/tail/storage, 0
-                           for none (default 0, as rendering)
+                           for none (default 0, the plug-ins' default)
   --all-configurations     Validate every list entry (no rate/channel selectors)
   --syntax-only            Check one configuration's text; do not open IR files
   --profile P              convolver (default) or portable-paths

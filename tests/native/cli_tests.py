@@ -1180,7 +1180,7 @@ def offline_latency_tests(d):
     """PERF-76: without --block-size a filter longer than the direct sum renders
     at a large latency, trimmed: the same convolution within float rounding as
     --block-size 0, the plug-ins' Latency 0, with the same length, and
-    --keep-latency keeps no latency it was not asked for."""
+    --keep-latency keeps no latency it was not asked for. Pipes stay at 0."""
     ir, src, out = d / 'offline-ir.wav', d / 'offline-in.wav', d / 'offline-out.wav'
     h = [(i * 7919) % 20001 - 10000 for i in range(300)]
     x = [(i * 104729) % 30001 - 15000 for i in range(3000)]
@@ -1198,6 +1198,10 @@ def offline_latency_tests(d):
         near(y, expected)
     assert renders[''] == renders['--keep-latency'], 'the default render kept a latency'
     assert renders['--block-size 0'] == renders['--block-size 0 --keep-latency']
+    # A pipe gets its first output without waiting for the large latency, so
+    # it renders at Latency 0, sample for sample.
+    piped = call(['--filter', ir, '--input', src, '--output', '-', '--output-format', 'raw-float']).stdout
+    assert list(struct.unpack(f'<{len(piped) // 4}f', piped)) == renders['--block-size 0'], 'a pipe left Latency 0'
 
 
 def speaker_map_tests(d):

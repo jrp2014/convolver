@@ -1320,9 +1320,15 @@ noise itself (14%) and the transforms and multiply-adds.
 
 ## Command-line renders
 
-PERF-76 (13 December 2026): a render without `--block-size` uses a latency
-of 16,384 frames, trimmed from the output, unless every path's taps, without
-trailing zeros, fall within Latency 0's direct sum (64 taps), which is exact.
+PERF-76 (13 December 2026): a file render without `--block-size`, planned
+by estimate without wisdom, uses a latency of 16,384 frames, trimmed from the
+output, unless every path's taps, without trailing zeros, fall within
+Latency 0's direct sum (64 taps), which is exact, or 16,384 would pass the
+storage limit. Measured planning stays at 0: planning the larger transforms
+cost more than it saved (a 20,000-tap filter with 1 s of input took 11.3 s
+with `--fft-plan patient` against 3.3 s at 0, in a sanitizer build), and
+wisdom tuned before 2 December 2026 may lack them. Pipes stay at 0 so that
+output starts without waiting for 16,384 input frames.
 At Latency 0, the plug-ins' default, every tap before the first block's
 result is due is summed directly and the small stages run on every 64-frame
 step; offline nothing needs either. `--block-size 0` still gives the
@@ -1336,7 +1342,7 @@ three for the candidate).
 
 | Filter | Latency 0 | 4,096 | 8,192 | 16,384 | 32,768 | 16,384 against 0 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 512 taps | 0.124 s | 0.079 s | 0.081 s | 0.084 s | 0.083 s | 1.6× |
+| 512 taps | 0.124 s | 0.079 s | 0.081 s | 0.084 s | 0.083 s | 1.5× |
 | 4,096 taps | 0.183 s | 0.092 s | 0.092 s | 0.095 s | 0.094 s | 1.9× |
 | 65,536 taps | 0.344 s | 0.170 s | 0.176 s | 0.145 s | 0.150 s | 2.4× |
 | 1 s | 0.338 s | 0.159 s | 0.159 s | 0.148 s | 0.148 s | 2.3× |

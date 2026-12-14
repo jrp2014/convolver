@@ -49,13 +49,6 @@
 namespace {
 using convolver::detail::utf8_path;
 using convolver::detail::utf8_string;
-// PERF-76 (jrp, 13 December 2026): the latency of a render without
-// --block-size, for a filter longer than Latency 0's direct sum. It is
-// trimmed, so it changes only the speed and the float rounding: renders were
-// 1.5 to 2.4 times faster than at Latency 0 for filters of 512 taps to 30 s,
-// and fastest at this of 4,096 to 32,768 frames
-// (docs/develop/fft-measurements.md#command-line-renders).
-constexpr std::size_t offline_latency = 16384;
 constexpr auto help = R"(Convolver portable CLI
 Usage: convolver --filter FILTER --input FILE --output FILE [options]
        convolver --tune-fft NEW_WISDOM_FILE --block-size N [--fft-plan MODE]
@@ -65,9 +58,11 @@ FILTER is an IR file (an impulse response in a WAV or other sound file), a .cfg
 or a configuration list.
   --block-size N       Engine latency in frames; the output is aligned with the
                       input unless --keep-latency. 0 gives the plug-ins' output
-                      at Latency 0 sample for sample. Without it, a filter of
-                      more than 64 taps renders at 16384, which is faster and
-                      differs from that only by float rounding
+                      at Latency 0 sample for sample. Without it, a file
+                      render planned by estimate without wisdom uses 16384
+                      for a filter of more than 64 taps (trailing zeros not
+                      counted) when it fits in memory: faster, and different
+                      from 0 only by float rounding
   --fft-plan MODE      estimate (render default), measure, patient (tune default)
                       or exhaustive
   --fft-time-limit S   Limit each FFTW plan search to S seconds (best plan so
@@ -694,8 +689,8 @@ int run(int argc, char** argv) {
         std::optional<convolver::NoiseShaping> shaping;
         unsigned valid_bits = 0;
         // --block-size, the latency: 0, the plug-ins' default Latency, gives
-        // their output sample for sample (PLUG-2). Without it a render uses
-        // offline_latency instead (PERF-76).
+        // their output sample for sample (PLUG-2). Without it a file render
+        // may use detail::offline_latency instead (PERF-76).
         std::size_t block = 0, output_channels = 0;
         bool block_chosen = false;
         float gain = 1;
@@ -1152,19 +1147,16 @@ int run(int argc, char** argv) {
             }
             std::cerr << ")\n";
         }
-        // A filter whose taps, without trailing zeros, all fall in the
-        // direct sum at Latency 0 (a gain, delay or routing alone, or a unit
-        // impulse padded with silence) is exact there, and stays so.
-        std::size_t longest = 0;
-        for (const auto& path : config.paths) {
-            const auto& taps = path.impulse;
-            const auto last =
-                std::find_if(taps.rbegin(), taps.rend(), [](float t) { return t != 0; });
-            longest = std::max(longest, static_cast<std::size_t>(taps.rend() - last));
-        }
-        const bool direct = longest <= convolver::detail::partition_layout().first;
-        convolver::Engine engine(config, block_chosen || direct ? block : offline_latency,
-                                 fft_options);
+        // PERF-76: a file render without --block-size runs at the faster
+        // offline latency, trimmed, when it plans by estimate without wisdom:
+        // measured plans of its larger transforms cost more than they save,
+        // tuned wisdom may lack them, and a pipe would wait 16384 frames for
+        // its first output.
+        const bool offline = !block_chosen &&
+                             fft_options.planning == convolver::FftPlanning::estimate &&
+                             wisdom.empty() && input != "-" && output != "-";
+        convolver::Engine engine(
+            config, offline ? convolver::detail::offline_latency(config) : block, fft_options);
         convolver::OutputMetadata metadata;
         if (speaker_map) {
             metadata.channel_mask = config.channel_mask;

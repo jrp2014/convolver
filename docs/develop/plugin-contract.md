@@ -1005,7 +1005,8 @@ after the reported latency (the Latency setting, none by default,
 independent of the callback length). Instances playing at the same time
 spread their costliest callbacks apart (PERF-55), so two of them playing one
 filter agree only to float rounding. An instance started while no other is
-playing plays as the command line renders, sample for sample, and keeps
+playing plays as the command line renders with `--block-size 0`, sample
+for sample, and keeps
 doing so when its filter is replaced; after a Latency change, whose new
 processor is built while the old one still plays, it agrees only to float
 rounding
