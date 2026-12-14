@@ -126,6 +126,7 @@ class Inspector {
         for (const auto& d : p.output_delays)
             result.output_delays.push_back({d.token, d.milliseconds, d.frames});
         const auto owner = detail::real_owner(doc.source);
+        result.paths.reserve(p.paths.size());
         for (const auto& path : p.paths) {
             InspectedFilterPath f;
             f.reference = path.ir.spelling;
@@ -171,10 +172,10 @@ class Inspector {
     // Open and decode the IRs and run the engine's validation and accounting.
     void verify(InspectedConfiguration& leaf, Configuration cfg) {
         try {
-            const auto analysis = analyze_configuration(cfg, options_.latency_frames);
+            auto analysis = analyze_configuration(cfg, options_.latency_frames);
             for (std::size_t i = 0; i < leaf.paths.size(); ++i)
                 leaf.paths[i].partitions = analysis.partitions_per_path[i];
-            leaf.analysis = analysis;
+            leaf.analysis = std::move(analysis);
             leaf.coefficients_verified = true;
             if (decoded_)
                 verified_ = std::move(cfg);

@@ -130,6 +130,7 @@ def invalid_utf8_warnings():
         assert [x['code'] for x in r['diagnostics']] == ['invalid-utf8']
         p = call([*args, '--warnings-as-errors'], 1, d)
         assert b'[invalid-utf8]' in p.stderr and b'Invalid' in p.stdout
+        assert r['configurations'][0]['paths'][0]['ir']['reference'] == 'bad\ufffd.wav'
         # Invalid bytes only in an error message must also be noticed.
         (d / 'error.cfg').write_bytes(b'48000 1 1 0\n0\n0\nir.wav\n0\nwrong\xff\n0\n')
         r = report(['--inspect', 'error.cfg', '--syntax-only'], 1, d)
