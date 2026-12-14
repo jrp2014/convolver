@@ -3,8 +3,10 @@
 
 ## For contributors
 
-- Tests (TEST-2): the sanitizer CTest run takes 82 s rather than 92 s on a
-  4-core Linux machine, with the same cases. `native.engine` plans FFTW's
+- Tests (TEST-2): the sanitizer CTest run takes 75 s rather than 92 s on a
+  4-core Linux machine, with the same cases. `native.engine_stress` takes
+  18 s rather than 36 s: its direct reference skips the taps that meet no
+  input and reads through pointers, giving the same sums in the same order. `native.engine` plans FFTW's
   measured, patient and exhaustive modes under the smallest partition
   layout only, and `native.fft` limits its exhaustive plans in time:
   unlimited exhaustive planning took 11 s and 12 s of them for transforms

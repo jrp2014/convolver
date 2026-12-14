@@ -495,8 +495,9 @@ if(CONVOLVER_BUILD_NATIVE)
         convolver_native_test(native.engine_stress convolver_engine_stress
             SOURCES tests/native/engine_stress.cpp LIBRARIES convolver_core)
         # CI-55: 63 to over 120 seconds in Linux CI's Debug sanitizer build
-        # with Ooura (45 to 90 with FFTW), slow runners about twice as slow.
-        # It measures no time, so a longer limit leaves it as strict.
+        # with Ooura (45 to 90 with FFTW), slow runners about twice as slow,
+        # before TEST-2 halved the reference's cost. It measures no time, so
+        # a longer limit leaves it as strict.
         set_tests_properties(native.engine_stress PROPERTIES TIMEOUT 300)
         convolver_native_test(native.kernel_divergence convolver_kernel_divergence_tests
             SOURCES tests/native/kernel_divergence_tests.cpp LIBRARIES convolver_core)
@@ -916,7 +917,7 @@ if(CONVOLVER_BUILD_TESTS)
     # until two CPUs are free at once. Fixture setups still run before the
     # tests that need them. A name not defined in this build is skipped, so
     # rename tests here too.
-    set(test_costs native.engine_stress 120 upgrade.cli 20 native.journeys.long_reverb_64 79
+    set(test_costs native.engine_stress 60 upgrade.cli 20 native.journeys.long_reverb_64 79
         native.journeys.long_reverb_128 73 native.engine 76 native.engine.idle_baseline 36
         native.engine.idle_selected 30 native.cli 55 native.torture 50
         compatibility.corpus 45 native.fft_planning 36 versioning 36 native.host 35
