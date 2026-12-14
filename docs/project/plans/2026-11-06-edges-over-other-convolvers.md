@@ -221,7 +221,7 @@ ease of use.
 | X-MCFX 1.0.4 (fork of mcfx_convolver 0.6) | Multichannel matrix convolver for ambisonics and arrays | Windows, macOS; VST2, VST3; Linux untested | Up to 128 × 128 | | Whole matrix from one multichannel WAV | Free (GPL-3.0, per its repository) |
 | Roon (Roon Labs) | Music player with built-in convolution | Its server on Linux, macOS, Windows | Any the zone plays; users report stutter beyond two channels on slower servers | | A WAV, or a ZIP of WAVs and `.cfg` files with relative paths, but no `.cfg` that lists others; picks the closest rate and layout and resamples the filter when no rate matches; one user reported a level jump with resampled playback | With a Roon subscription or lifetime licence |
 | JRiver Media Center | Music and video player with built-in convolution | Windows, macOS, Linux | Up to its output's channels; a single IR file holds one channel per output | A linear-phase filter's own delay; a video offset compensates it | Part of the `.cfg` format: input weights and summing, but not input delays, several outputs in one path, output weights or multi-pass convolution; picks a `.cfg` by a rate in its name (such as `_441`) since MC18 | Commercial |
-| HQPlayer (Signalyst) | Upsampling player with a convolution engine | Windows, macOS, Linux | Multichannel through its pipeline matrix: a source channel, a filter and an output per path | | Mono WAV filters, scaled to any rate; the matrix saves several configurations to switch between; filters cannot be chained | Commercial |
+| HQPlayer (Signalyst) | Upsampling player with a convolution engine | Windows, macOS, Linux | Multichannel through its pipeline matrix: a source channel, its filters and an output per path | | Mono WAV filters, scaled to any rate; the matrix saves several configurations to switch between | Commercial |
 | Equalizer APO | System-wide equaliser for Windows, not a plug-in | Windows | Any | Low; a linear-phase filter's own delay plays (libHybridConv) | `Convolution:` names a WAV; reloads a changed file in its folder | Free, GPL-2.0 |
 | Fog Convolver 2.4 (AudioThing) | Creative convolution reverb | Windows, macOS, Linux since 2.1; VST2, VST3, AU, AAX, CLAP | Stereo; true stereo from one quad IR or two IRs; mid/side since 2.4 | | Two IR slots in series or parallel, LFOs, filters, effects and an IR generator; 660 or more IRs included | US$69 |
 | LSP Impulse Responses (Linux Studio Plugins) | Open-source convolver for cabinets, equalisation and reverb | Linux; VST, VST3, LV2 and standalone | Mono and stereo | Zero | One IR file per channel | Free, open source |
@@ -273,9 +273,6 @@ From the check of 14 December 2026:
   several to switch between, as Hang Loose Convolver switches filter sets:
   more evidence for rank 1
   ([section 9](#9-compare-two-filters-level-matched)).
-- **Chaining filters is missing elsewhere too.** HQPlayer users combine a
-  room correction and a crossover outside the player, which is what
-  [combining filters offline](#17-combine-filters-offline) offers.
 - **Linux is less empty than it was.** Fog Convolver 2 is a commercial
   plug-in there, and LSP and x42 free ones, all for stereo or true-stereo
   reverb; none plays a multichannel `.cfg` in a plug-in, which Convolver
