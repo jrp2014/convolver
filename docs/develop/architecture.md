@@ -321,7 +321,7 @@ CLI's thread never does, so Convolver does not rely on the caller.
   subnormal sample, flushing or not (PERF-59,
   [32-bit Windows](load-timing.md#32-bit-windows)).
 
-The FFT interface's `frequency()` and `sum()` buffers hold interleaved
+The FFT interface's `frequency()` buffer holds interleaved
 real/imaginary bins. The engine stores its partition spectra in separate real
 and imaginary arrays for multiply-accumulate loops, and transforms through
 `forward_split` and `inverse_split`, which read and write that split form

@@ -72,16 +72,10 @@ struct RealFft::Impl {
     std::optional<OouraTransform> ooura; // Lengths PFFFT does not take.
     explicit Impl(std::size_t length, FftOptions options, FftScratch* scratch) : n(length) {
         check_fft_options(options);
-        FftScratch* active = scratch;
-        if (!active) {
-            owned = FftScratch(length);
-            active = &owned;
-        }
-        if (active->capacity() < length)
-            throw std::invalid_argument("FFT scratch is smaller than transform length");
-        time = active->time();
-        spectrum = active->spectrum();
-        work = active->work();
+        auto& active = scratch_for(length, scratch, owned);
+        time = active.time();
+        spectrum = active.spectrum();
+        work = active.work();
         if (pffft_takes(length))
             setup = shared_fft_setup<make_setup>(length);
         else
@@ -89,17 +83,9 @@ struct RealFft::Impl {
     }
 };
 RealFft::RealFft(std::size_t n, FftOptions options, FftScratch* scratch)
-    : impl_(std::make_unique<Impl>(n, options, scratch)) {}
+    : impl_(std::make_unique<Impl>(n, options, scratch)), time_(impl_->time),
+      spectrum_(impl_->spectrum) {}
 RealFft::~RealFft() = default;
-float* RealFft::time() noexcept {
-    return impl_->time;
-}
-float* RealFft::frequency() noexcept {
-    return impl_->spectrum;
-}
-float* RealFft::sum() noexcept {
-    return impl_->spectrum;
-}
 void RealFft::forward() noexcept {
     auto& s = *impl_;
     float* f = s.spectrum;
@@ -123,7 +109,7 @@ void RealFft::inverse() noexcept {
         return;
     }
     // The ordered layout again: Nyquist's real part goes in slot 1, DC's
-    // imaginary part, which is zero. sum() is the caller's scratch,
+    // imaginary part, which is zero. frequency() is the caller's scratch,
     // rewritten before every inverse. PFFFT's inverse returns n times the
     // signal, as RealFft's does.
     in[1] = in[s.n];

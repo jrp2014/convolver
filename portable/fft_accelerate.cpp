@@ -64,32 +64,18 @@ struct RealFft::Impl {
     explicit Impl(std::size_t length, FftOptions options, FftScratch* scratch)
         : n(length), half(n / 2), imag_at(imag_offset(half)), log2(std::bit_width(n) - 1) {
         check_fft_options(options);
-        FftScratch* active = scratch;
-        if (!active) {
-            owned = FftScratch(length);
-            active = &owned;
-        }
-        if (active->capacity() < length)
-            throw std::invalid_argument("FFT scratch is smaller than transform length");
-        time = active->time();
-        spectrum = active->spectrum();
-        real = active->work();
-        imag = active->work() + imag_at;
+        auto& active = scratch_for(length, scratch, owned);
+        time = active.time();
+        spectrum = active.spectrum();
+        real = active.work();
+        imag = active.work() + imag_at;
         setup = shared_fft_setup<make_setup>(length);
     }
 };
 RealFft::RealFft(std::size_t n, FftOptions options, FftScratch* scratch)
-    : impl_(std::make_unique<Impl>(n, options, scratch)) {}
+    : impl_(std::make_unique<Impl>(n, options, scratch)), time_(impl_->time),
+      spectrum_(impl_->spectrum) {}
 RealFft::~RealFft() = default;
-float* RealFft::time() noexcept {
-    return impl_->time;
-}
-float* RealFft::frequency() noexcept {
-    return impl_->spectrum;
-}
-float* RealFft::sum() noexcept {
-    return impl_->spectrum;
-}
 void RealFft::forward() noexcept {
     auto& s = *impl_;
     DSPSplitComplex z{s.real, s.imag};
@@ -121,7 +107,7 @@ void RealFft::inverse() noexcept {
 // PERF-8: vDSP transforms in split form, so the engine's split spectrum is
 // read and written straight from the aligned work halves, with the same
 // arithmetic as forward() then kernels' deinterleave (each value halved,
-// then scaled), and as interleaving into sum() then inverse().
+// then scaled), and as interleaving into frequency() then inverse().
 void RealFft::forward_split(float* to, float scale) noexcept {
     auto& s = *impl_;
     DSPSplitComplex z{s.real, s.imag};
