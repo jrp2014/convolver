@@ -3,15 +3,18 @@
 
 ## Changed
 
-- Command line (PERF-76): a file render without `--block-size` is 1.5 to
-  2.4 times faster. It uses a latency of 16384 frames, which it trims as
-  before, so the output has the same length and alignment and differs from
-  the plug-ins' Latency 0 only by float rounding, over 120 dB below the
-  output's peak in the measured renders. `--block-size 0` still gives the
+- Command line (PERF-76): a file render without `--block-size` was 1.2 to
+  3.1 times faster in the measured renders (Linux with FFTW and macOS with
+  Accelerate, filters of 65 taps to 30 s). It uses a latency of 16384
+  frames, which it trims as before, so the output has the same length and
+  alignment and differs from the plug-ins' Latency 0 only by float
+  rounding: 127 to 130 dB below the output's peak for the measured reverbs,
+  less for a filter that makes its output much quieter than its input
+  (87 dB for a 4,096-tap moving average fed a 12 kHz tone). `--block-size 0` still gives the
   plug-ins' output sample for sample. A render stays at 0, as before, for a
   filter of at most 64 taps (a gain, delay or routing alone, which is exact
   there), a filter set that fits in memory only at 0, measured planning or
-  `--fft-wisdom`, and pipes. `--keep-latency` keeps only the latency
+  `--fft-wisdom`, and pipes, whether `-` or a path such as `/dev/stdin`. `--keep-latency` keeps only the latency
   `--block-size` asks for. See
   [file rendering](../docs/use/command-line.md#file-rendering).
 

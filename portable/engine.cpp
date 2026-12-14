@@ -871,11 +871,8 @@ void force_storage_limit(std::size_t floats) noexcept {
 std::size_t offline_latency(const Configuration& c) {
     constexpr std::size_t faster = 16384;
     std::size_t longest = 0;
-    for (const auto& path : c.paths) {
-        const auto last = std::find_if(path.impulse.rbegin(), path.impulse.rend(),
-                                       [](float t) { return t != 0; });
-        longest = std::max(longest, static_cast<std::size_t>(path.impulse.rend() - last));
-    }
+    for (const auto& path : c.paths)
+        longest = std::max(longest, active_taps(path.impulse));
     if (longest <= partition_layout().first)
         return 0;
     try {

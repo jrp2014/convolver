@@ -90,8 +90,8 @@ void disable_filter_sharing(bool disabled) noexcept;
 // restores the limit. Not thread-safe: call before constructing engines.
 void force_storage_limit(std::size_t floats) noexcept;
 // PERF-76 (jrp, 13 December 2026): the latency for an offline render that
-// asks for none. Latency 16384 renders 1.5 to 2.4 times faster than 0 and,
-// trimmed, differs from it only by float rounding
+// asks for none. Latency 16384 rendered 1.2 to 3.1 times faster than 0 in
+// the measured renders and, trimmed, differs from it only by float rounding
 // (docs/develop/fft-measurements.md#command-line-renders). It stays 0 where
 // every path's taps, without trailing zeros, fall in Latency 0's direct sum,
 // which is exact (a gain, delay or routing alone), and where 16384 would

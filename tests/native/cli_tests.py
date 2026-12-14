@@ -1180,7 +1180,8 @@ def offline_latency_tests(d):
     """PERF-76: without --block-size a filter longer than the direct sum renders
     at a large latency, trimmed: the same convolution within float rounding as
     --block-size 0, the plug-ins' Latency 0, with the same length, and
-    --keep-latency keeps no latency it was not asked for. Pipes stay at 0."""
+    --keep-latency keeps no latency it was not asked for. Pipes, by any name,
+    stay at 0."""
     ir, src, out = d / 'offline-ir.wav', d / 'offline-in.wav', d / 'offline-out.wav'
     h = [(i * 7919) % 20001 - 10000 for i in range(300)]
     x = [(i * 104729) % 30001 - 15000 for i in range(3000)]
@@ -1199,9 +1200,19 @@ def offline_latency_tests(d):
     assert renders[''] == renders['--keep-latency'], 'the default render kept a latency'
     assert renders['--block-size 0'] == renders['--block-size 0 --keep-latency']
     # A pipe gets its first output without waiting for the large latency, so
-    # it renders at Latency 0, sample for sample.
+    # it renders at Latency 0, sample for sample: '-' either way, and on POSIX
+    # a pipe named by path (jrp's review found /dev/stdin at 16384).
     piped = call(['--filter', ir, '--input', src, '--output', '-', '--output-format', 'raw-float']).stdout
     assert list(struct.unpack(f'<{len(piped) // 4}f', piped)) == renders['--block-size 0'], 'a pipe left Latency 0'
+    if os.name == 'posix':
+        call(['--filter', ir, '--input', '/dev/stdin', '--output', out], data=src.read_bytes())
+        assert floats(out)[2] == renders['--block-size 0'], 'a WAV piped to /dev/stdin left Latency 0'
+        fifo = d / 'offline-fifo'
+        os.mkfifo(fifo)
+        writer = subprocess.Popen(['sh', '-c', 'cat "$1" > "$2"', 'sh', str(src), str(fifo)])
+        call(['--filter', ir, '--input', fifo, '--output', out], timeout=60)
+        writer.wait(timeout=60)
+        assert floats(out)[2] == renders['--block-size 0'], 'a WAV from a named pipe left Latency 0'
 
 
 def speaker_map_tests(d):

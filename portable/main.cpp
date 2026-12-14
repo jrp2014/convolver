@@ -1151,10 +1151,14 @@ int run(int argc, char** argv) {
         // offline latency, trimmed, when it plans by estimate without wisdom:
         // measured plans of its larger transforms cost more than they save,
         // tuned wisdom may lack them, and a pipe would wait 16384 frames for
-        // its first output.
+        // its first output: '-', or a path that names one (/dev/stdin, a
+        // named pipe, a shell's process substitution).
+        const auto piped = [](const std::filesystem::path& path) {
+            return path == "-" || convolver::cli::is_stream(path);
+        };
         const bool offline = !block_chosen &&
                              fft_options.planning == convolver::FftPlanning::estimate &&
-                             wisdom.empty() && input != "-" && output != "-";
+                             wisdom.empty() && !piped(input) && !piped(output);
         convolver::Engine engine(
             config, offline ? convolver::detail::offline_latency(config) : block, fft_options);
         convolver::OutputMetadata metadata;

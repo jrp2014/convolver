@@ -1353,6 +1353,24 @@ nothing further. Against `--block-size 0`, the largest difference in these
 renders was 4.8e-7 to 7.6e-6, 127 to 130 dB below the output's peak
 (`convolver --compare`).
 
+jrp measured the PR's head (9728092) on macOS with Accelerate on 14 December
+2026, Release builds, 60 s of stereo, seven alternating runs a case:
+
+| Filter | Latency 0 | Default (16,384) | Speed-up |
+| --- | ---: | ---: | ---: |
+| 65 taps | 62.6 ms | 37.0 ms | 1.69× |
+| 512 taps | 63.8 ms | 53.7 ms | 1.19× |
+| 4,096 taps | 127.9 ms | 42.6 ms | 3.01× |
+| 65,536 taps | 228.2 ms | 73.1 ms | 3.12× |
+
+The rounding difference is about the size of the input's own float
+rounding, so it is far below the output's peak only when the output is about
+as loud as the input. A filter that cancels most of its input leaves it
+closer: a 4,096-tap moving average (taps of 1/512) fed a 0.5-amplitude
+12 kHz tone for 1 s has an output peak of 0.00122, 52 dB below the input's,
+and the two renders differed by 5.2e-8, 87 dB below that peak (Linux, FFTW,
+sanitizer build; jrp found 86.5 dB on macOS with 5.3e-9 absolute).
+
 ## Many estimates at once
 
 PLUG-87 (8 December 2026) removed the searches this section measured:

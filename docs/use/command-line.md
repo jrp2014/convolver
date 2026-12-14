@@ -88,14 +88,22 @@ nearest-rate substitution.
 `--block-size` is the engine's latency in frames, from 0 to 1048576.
 `--block-size 0` gives the plug-ins' output at their default Latency, 0,
 sample for sample. Without `--block-size`, a file render uses 16384 frames,
-which is 1.5 to 2.4 times faster and differs from that only by float
-rounding, over 120 dB below the output's peak
-([measurements](../develop/fft-measurements.md#command-line-renders)). It
+which was 1.2 to 3.1 times faster in the measured renders (filters of 65
+taps to 30 s; the gain depends on the filter and the computer) and differs
+from Latency 0 only by float rounding
+([measurements](../develop/fft-measurements.md#command-line-renders)). That
+rounding is about as small as the input's own float rounding: 127 to 130 dB
+below the output's peak for the measured reverbs, but closer to the peak of
+an output that the filter makes much quieter than its input (87 dB below it
+for a 4,096-tap moving average fed a 12 kHz tone, whose output peak is 52 dB
+below the input's). It
 stays at 0 for a filter of at most 64 taps (not counting trailing zeros),
 such as a gain, delay or routing alone, where 0 is exact; for a filter set
 that fits in memory only at 0; with `--fft-plan` other than estimate or with
 `--fft-wisdom`, where 16384 would be slower or the wisdom may lack its
-plans; and for a pipe (`-`), so that output starts at once. It is not the historical partition count, and it does
+plans; and for a pipe, so that output starts at once (`-`, or a path
+naming one, such as `/dev/stdin` or a named pipe; Windows recognises only
+`-`). It is not the historical partition count, and it does
 not set the transform size: the engine sums a filter's first
 taps directly and divides the rest into blocks of 64 to 16384 frames whatever
 the latency (at most 8192 for a filter so large that the larger blocks would
