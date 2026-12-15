@@ -83,10 +83,9 @@ set in a terminal.
    `SL SR` instead of `RL RR`); the file's first lines list which output gets
    which label. PipeWire connects them to the device's channels of the same
    name, so check that order against your wiring for a crossover. Counts
-   with no usual order, such as 9, 12 or 16, are labelled `AUX0` onwards;
-   PipeWire has no labels for Ambisonics channels, so a four-channel
-   filter, which runs the Ambisonics 4→4 plug-in, still gets the
-   four-speaker labels.
+   with no usual order, such as 9, 12 or 16, are labelled `AUX0` onwards.
+   The device always runs a discrete plug-in: PipeWire has no labels for
+   Ambisonics channels.
 
 2. If you prefer to write the file yourself, this is what the command
    writes for a stereo filter (the path must be absolute):

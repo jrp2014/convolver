@@ -616,7 +616,7 @@ std::string layouts_text() {
     for (const auto& layout : identity::fixed_layouts)
         text += (text.empty() ? "" : ", ") + std::to_string(layout.inputs) + "->" +
                 std::to_string(layout.outputs) +
-                (layout.input == identity::Meaning::ambisonic ? " Ambisonics" : "");
+                (layout.input == identity::Meaning::ambisonic ? " Ambisonic" : "");
     return text;
 }
 struct PipeWireRequest {

@@ -11,8 +11,8 @@ shares with the other formats is in
 **In short:**
 
 - Each channel layout is its own plug-in: 1→1, 2→2, 1→2, 2→4, 2→6, 2→8,
-  6→6, 8→8, 12→12 and 16→16, and Ambisonics 4→4, 9→9 and 16→16. Choose
-  the one whose counts match the filter.
+  4→4, 6→6, 8→8, 9→9, 12→12 and 16→16, and Ambisonic 4→4, 9→9 and
+  16→16. Choose the one whose counts match the filter.
 - Its **Filter** parameter takes an IR file, a `.cfg` or a configuration
   list, in hosts that show LV2 file parameters, such as Ardour and Jalv.
 - It has no window or Status text: its `status` port and the host's log say
@@ -28,14 +28,15 @@ Contents: [LV2 channel layouts](#lv2-channel-layouts) ·
 ## LV2 channel layouts
 
 An LV2 plug-in's inputs and outputs are fixed, so each layout is its own
-plug-in: 1→1, 2→2, 1→2, 2→4, 2→6, 2→8, 6→6, 8→8, 12→12 and 16→16. Choose
-the one whose counts match your filter; [`convolver-preset`](presets.md)
+plug-in: 1→1, 2→2, 1→2, 2→4, 2→6, 2→8, 4→4, 6→6, 8→8, 9→9, 12→12 and
+16→16. Choose the one whose counts match your filter; [`convolver-preset`](presets.md)
 says which. One with the filter's outputs and more inputs also plays it,
 reading the first inputs ([channels](plugins.md#channels)). Their URIs are
 `https://github.com/jrp2014/convolver/lv2#discrete-N-M`.
 
 Three more carry an Ambisonics stream of order 1, 2 or 3, in ACN channel
-order: 4→4, 9→9 and 16→16, named "Ambisonics" in the host, with URIs
+order: 4→4, 9→9 and 16→16, which hosts list with the LV2 names of their
+groups, Ambisonic BH1P1, BH2P2 and BH3P3, with URIs
 `https://github.com/jrp2014/convolver/lv2#ambisonic-N-N`. They play a
 filter exactly as a discrete plug-in with the same counts would; only what
 they tell the host differs. Use them for a filter that processes each
@@ -43,11 +44,9 @@ Ambisonics channel, such as an equaliser on a B-format recording;
 Convolver does not decode Ambisonics for speakers, and a B-format reverb
 IR is not for them
 ([play its W channel as a mono reverb](free-impulse-responses.md#play-a-b-format-file-as-a-mono-reverb)).
-Where a discrete plug-in has the same counts, `convolver-preset` and
-[`--pipewire-config`](pipewire.md) choose that one; for 4→4 and 9→9,
-which have no discrete plug-in, they choose the Ambisonics one, even for
-a filter that is not Ambisonics, such as quad room correction. It plays
-the same; only the host's description of its channels is wrong.
+`convolver-preset` and [`--pipewire-config`](pipewire.md) choose the
+discrete plug-in with the filter's counts; for an Ambisonic one, choose
+it in the host.
 
 Each plug-in groups its inputs and its outputs as the LV2
 [port-groups](https://lv2plug.in/ns/ext/port-groups) extension describes,
@@ -55,7 +54,7 @@ so that a host can tell a stereo pair from separate channels. One channel
 is a mono group and two channels a stereo group, left then right. Any other
 count is a discrete group that names no speakers: four, six or eight
 outputs can be crossover bands as well as speakers, and only your filter
-knows which. An Ambisonics plug-in's groups name each channel's ACN
+knows which. An Ambisonic plug-in's groups name each channel's ACN
 number.
 
 ## LV2 ports

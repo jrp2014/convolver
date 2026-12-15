@@ -177,12 +177,12 @@ def made_here():
         out, _ = call(['--pipewire-config', 'mixed.txt'], 0, cwd=d)
         assert value(out, 'plugin') == f'"{BASE}discrete-6-6"', out
         # LV2-16: a discrete layout comes before an Ambisonic one with the
-        # same counts; 4->4 and 9->9 have only an Ambisonic one, and a filter
-        # with fewer inputs plays on the layout with its outputs.
+        # same counts, and a filter with fewer inputs plays on the layout with
+        # its outputs.
         for inputs, outputs, layout in (
             (16, 16, 'discrete-16-16'),
-            (4, 4, 'ambisonic-4-4'),
-            (2, 9, 'ambisonic-9-9'),
+            (4, 4, 'discrete-4-4'),
+            (2, 9, 'discrete-9-9'),
             (12, 16, 'discrete-16-16'),
             (12, 12, 'discrete-12-12'),
         ):

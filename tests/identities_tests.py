@@ -73,6 +73,8 @@ FROZEN_LAYOUTS = {
     # LV2-16, jrp 15 December 2026.
     'discrete-12-12': (12, 12),
     'discrete-16-16': (16, 16),
+    'discrete-4-4': (4, 4),
+    'discrete-9-9': (9, 9),
     'ambisonic-4-4': (4, 4),
     'ambisonic-9-9': (9, 9),
     'ambisonic-16-16': (16, 16),
@@ -445,7 +447,7 @@ def self_test():
     check_frozen(mutated, errors)
     assert errors, 'changed fixed layout was not caught'
     mutated = json.loads(json.dumps(registry))
-    mutated['fixed_layouts'].append(dict(mutated['fixed_layouts'][0], id='discrete-4-4', inputs=4, outputs=4))
+    mutated['fixed_layouts'].append(dict(mutated['fixed_layouts'][0], id='discrete-3-3', inputs=3, outputs=3))
     errors = []
     check_frozen(mutated, errors)
     assert errors, 'unfrozen new layout was not caught'

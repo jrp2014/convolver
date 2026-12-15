@@ -95,6 +95,8 @@ DISCRETE_GROUPS = {
 }
 AMBISONIC_GROUPS = {4: 'pg:AmbisonicBH1P1Group', 9: 'pg:AmbisonicBH2P2Group', 16: 'pg:AmbisonicBH3P3Group'}
 AMBISONIC_ORDERS = {4: 1, 9: 2, 16: 3}
+# The port-groups extension's labels for those groups (jrp, 15 December 2026).
+AMBISONIC_LABELS = {4: 'Ambisonic BH1P1', 9: 'Ambisonic BH2P2', 16: 'Ambisonic BH3P3'}
 GROUP_SIDES = {'in': ('pg:InputGroup', 'Input'), 'out': ('pg:OutputGroup', 'Output')}
 
 
@@ -318,7 +320,7 @@ def plugin(base, layout, vendor, version):
     ]
     ports = ' ,\n'.join(control + audio_ports(base, layout, 3) + atoms + settings)
     ambisonic = layout['input'] == 'ambisonic'
-    kind = ', Ambisonics' if ambisonic else ''
+    kind = f', {AMBISONIC_LABELS[inputs]}' if ambisonic else ''
     name = turtle_string(f'{vendor["name"]} ({inputs} in, {outputs} out{kind})')
     stream = f' of an Ambisonics stream in ACN order (order {AMBISONIC_ORDERS[inputs]})' if ambisonic else ''
     comment = turtle_string(

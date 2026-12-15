@@ -365,7 +365,7 @@ int main() {
         const auto no_layout =
             rejects([&] { presets::check_writable(Format::lv2, routed(16, 12), "x"); }, "16x12");
         require(no_layout.find("no LV2 plug-in takes") != std::string::npos &&
-                    no_layout.find("4->4 Ambisonics") != std::string::npos,
+                    no_layout.find("4->4 Ambisonic") != std::string::npos,
                 "counts with no fixed LV2 layout are refused, naming the layouts");
         for (auto format : {Format::vst3, Format::au, Format::lv2}) {
             require(rejects([&] { presets::check_writable(format, routed(17, 17), "x"); }, "17x17")

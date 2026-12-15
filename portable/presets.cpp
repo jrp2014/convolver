@@ -96,7 +96,7 @@ std::string lv2_layout_list() {
             list += ", ";
         list += std::to_string(layout.inputs) + "->" + std::to_string(layout.outputs);
         if (layout.input == identity::Meaning::ambisonic)
-            list += " Ambisonics";
+            list += " Ambisonic";
     }
     return list;
 }
