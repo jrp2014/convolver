@@ -508,7 +508,9 @@ relevant to a convolver unless the product changes.
   offline CPU, peak memory and throughput against Zita.
   **Done when** the costliest 64-frame callbacks improve across supported
   workloads without losing throughput, changing samples or adding latency,
-  and the oracle tests pass.
+  and the oracle tests pass. See the
+  [verification plan](docs/project/plans/2026-12-15-convolver-follow-ups.md#1-verify-responsiveness).
+  Effort S for verification, M for a fix if a regression repeats.
 
 ### Kernel rounding
 

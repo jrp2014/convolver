@@ -162,6 +162,9 @@ first-preview acceptance plan, the load and restore consolidation
 and the host-test automation, whose open work is now in the maintained
 guides and TODO.
 
+- [Convolver follow-ups after the Zita comparison](project/plans/2026-12-15-convolver-follow-ups.md)
+  covers live callback verification, the routing density study and the
+  related feature drafts, with effort estimates and decisions still needed.
 - [Plug-in windows on Windows and Linux](project/plans/2026-11-10-windows-linux-plugin-windows.md):
   what any route needs first (a sound-file reader and the window's
   behaviour in shared code), the routes compared, and the chosen order
