@@ -42,10 +42,10 @@ void check_product_order(std::size_t n, const convolver::detail::Kernels& kernel
     std::vector<float> x(2 * bins), h(2 * bins), re(bins), im(bins);
     const auto render = [&] {
         for (std::size_t i = 0; i < n; ++i)
-            fft.time()[i] = float(std::sin(i * .19)) + (i % 2 ? .25f : -.125f);
+            fft.time()[i] = float(std::sin(double(i) * .19)) + (i % 2 ? .25f : -.125f);
         fft.forward_split(x.data(), 1.f);
         for (std::size_t i = 0; i < n; ++i)
-            fft.time()[i] = float(std::cos(i * .07)) + (i % 2 ? -.125f : .5f);
+            fft.time()[i] = float(std::cos(double(i) * .07)) + (i % 2 ? -.125f : .5f);
         fft.forward_split(h.data(), 1.f / float(n));
         kernels.multiply(re.data(), im.data(), x.data(), h.data(), bins);
         kernels.multiply_accumulate(re.data(), im.data(), x.data(), x.data(), bins);
