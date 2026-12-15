@@ -589,7 +589,10 @@ and the owner's decision its row names, and keeps its
   Windows plug-in windows show the same information graphically, including
   the impulse waveform and frequency response with labelled time,
   frequency and level axes. The displays are accessible and allow
-  comparisons between filters. Individual contributing paths remain
+  comparisons between filters. Check silence and spectral nulls against
+  the text and JSON results as described in
+  [PR #682](https://github.com/jrp2014/convolver/pull/682).
+  Individual contributing paths remain
   identifiable where the source information is available (jrp, 12 December
   2026). The installed library API is considered separately after API-1. Effort M.
 - [ ] **EDGE-4 — Selectable filter banks, level-matched.** Rank 1 since
