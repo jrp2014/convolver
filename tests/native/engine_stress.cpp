@@ -34,6 +34,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <map>
 #include <random>
@@ -348,6 +349,60 @@ void observe(const detail::StageWork& w) noexcept {
     }
 }
 
+// PERF-68. Measure worst work at the full 64-frame callback, including
+// all stages. A shifted inverse must still reach the rings in the same
+// order, including when paths sum into one output.
+double callback_work = 0;
+void count_work(const detail::StageWork& w) noexcept {
+    callback_work += w.cost;
+}
+
+void callback_peaks() {
+    std::mt19937 random(1701);
+    std::uniform_real_distribution<float> sample(-.25f, .25f);
+    for (const auto length : {65536u, 480000u}) {
+        Configuration config{48000, 2, 1, 0, {}, {}, {}};
+        for (std::size_t i = 0; i < 2; ++i) {
+            auto& p = config.paths.emplace_back();
+            p.inputs = {{i, 1}};
+            p.outputs = {{0, 1}};
+            p.impulse.resize(length);
+            for (auto& t : p.impulse)
+                t = sample(random);
+        }
+        detail::probe_stage_work(&count_work);
+        detail::disable_look_ahead(true);
+        Engine reference(config);
+        detail::disable_look_ahead(false);
+        Engine candidate(config);
+        detail::probe_stage_work(nullptr);
+        double old_peak = 0, new_peak = 0;
+        std::vector<float> in(128), a(64), b(64);
+        // Fill the complete history, then compare a full cycle of the
+        // largest stage. Count each call separately, without a clock.
+        const auto warm = length / 64 + 512;
+        for (unsigned i = 0; i < warm + 256; ++i) {
+            for (auto& x : in)
+                x = sample(random);
+            callback_work = 0;
+            // Split the reference call to exercise the generic direct
+            // kernel against the full-width one on AVX2.
+            reference.process(in, a, 31);
+            reference.process(std::span(in).subspan(62), std::span(a).subspan(31), 33);
+            if (i >= warm)
+                old_peak = std::max(old_peak, callback_work);
+            callback_work = 0;
+            candidate.process(in, b, 64);
+            if (i >= warm)
+                new_peak = std::max(new_peak, callback_work);
+            if (std::memcmp(a.data(), b.data(), 64 * sizeof(float)))
+                throw std::runtime_error("early transform changed samples");
+        }
+        if (!(new_peak < old_peak))
+            throw std::runtime_error("early transform did not lower peak work");
+    }
+}
+
 void spreading(std::uint32_t seed) {
     std::mt19937 random(seed);
     std::uniform_real_distribution<float> sample(-.5f, .5f);
@@ -581,6 +636,7 @@ int main(int argc, char** argv) {
         if (soak_seconds > 0)
             soak(soak_seconds, seed);
         else {
+            callback_peaks();
             spreading(seed);
             stress(seed, trials, std::max<std::size_t>(longest, 2));
         }

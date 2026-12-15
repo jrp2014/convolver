@@ -72,6 +72,10 @@ Priorities and items last checked against `main` at `74c0e61` (1.2.24) on
 
 Check the open pull requests for an ID before starting anything.
 
+| Item | What remains |
+| --- | --- |
+| **PERF-68** | Check the new single-instance schedule on Apple silicon and in a live host |
+
 ### Ready
 
 | Item | What to do | Note |
@@ -89,7 +93,7 @@ request unless it says otherwise, with one commit and fragment for each
 item ([full CI runs](docs/develop/workflow.md#full-ci-runs), rule 3).
 Step 1, EDGE-1's part 2 with HOST-17's list checks and IO-2's documented
 route, is done: merged in #581, and jrp's REAPER check of a list passed in
-the 1.2.7 smoke test. Step 2, PERF-68, is parked (see [parked](#parked)).
+the 1.2.7 smoke test. Step 2, PERF-68, has resumed (see [in progress](#in-progress)).
 Step 3 goes one item at a time, and step 4
 fits into free CI slots beside any step. A correctness regression still
 goes first whenever one is found.
@@ -148,7 +152,6 @@ Media Foundation items are parked by owner decision instead.
 | Items | Note |
 | --- | --- |
 | **PERF-17** | Profiling and measurement-only work |
-| **PERF-68** | A lone instance's costliest callbacks: neither measured design helps every supported workload, and both change output by float rounding (jrp, 13 December 2026) |
 | **PERF-72** | One preparation for a restore that changes Latency, found by the external review of 1.2.24: optimisation, so parked until jrp places it |
 | **PERF-75** | Why loads broke the hold limit in REL-44's macOS qualification runs before passing on a retry, cold and warm, first loads and a replacement: for later investigation (jrp, 13 December 2026) |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
@@ -493,23 +496,13 @@ relevant to a convolver unless the product changes.
   whose L1 data cache is larger, or another CPU shows a gain. **Done
   when** a measured gain, bit-identical output and the kernel divergence
   tests.
-- [ ] **PERF-68 — Smoother callbacks for a lone instance.** One instance's
-  costliest callback is still the one before each largest-block boundary,
-  with its inverse transforms
-  ([staggered instances](docs/develop/fft-measurements.md#staggered-instances)).
-  Two designs are measured: finishing each block size's work early (7
-  December 2026), and doing each spread unit once half its cost is due
-  (13 December 2026), which lowered long reverbs' costliest callback by
-  12–18% but left a stereo room correction's unchanged or up to 17% worse
-  ([measurements](docs/develop/fft-measurements.md#staggered-instances)).
-  A lone instance's p99 is set by the largest transforms, which no
-  placement splits. Either changes output by float rounding, the command
-  line's too. Parked. **Worth doing when** dropouts at small buffers are
-  reported for a lone instance, or a design that keeps different stages'
-  transforms off the same callback lowers the costliest callback for
-  every supported workload. **Done when** that design does so at
-  64-frame callbacks, measured with PFFFT and Accelerate, with the oracle
-  tests passing and jrp's choice on rounding recorded.
+- [ ] **PERF-68 — Smoother callbacks for a lone instance.** The
+  [Linux comparison](docs/develop/fft-measurements.md#avoiding-simultaneous-transforms)
+  covers computing a transform early while keeping additions in order.
+  **Remains** to repeat with Accelerate and check live host deadlines.
+  **Done when** the costliest 64-frame callbacks improve across supported
+  workloads without losing throughput, changing samples or adding latency,
+  and the oracle tests pass.
 
 ### Kernel rounding
 

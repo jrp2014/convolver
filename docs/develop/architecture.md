@@ -196,10 +196,16 @@ Test programs link what they test; `convolver_native_test()` in
    each path's partitions in increasing order and its inverse transform. A
    whole block takes them all at its boundary (a spread block with one
    boundary); a spread block takes those its share allows, summing each run
-   of partitions with one `accumulate` call. So the output does not depend on
-   how a block is split. The
-   layout leaves each spread stage a block period of slack (an offset of at
-   least 2n).
+   of partitions with one `accumulate` call. The layout leaves each spread
+   stage a block period of slack (an offset of at least 2n).
+   When a large transform would coincide with other work on the next
+   boundary, the largest stage may use an idle share to compute it one
+   boundary early (PERF-68). An early forward transform goes straight to
+   history. An early inverse replaces its spent real and imaginary sums
+   with the two halves of the time signal. Only the original boundary adds
+   them to the output, keeping the order of additions and the same samples
+   for every split of a host block. A new job clears the pending flag, so
+   a reset or a skip cannot replay a discarded inverse.
 4. `same_mix` groups identical **ordered** input routes, including gain bits.
    Each `Mix` owns, per stage, one forward-transform history shared by its
    paths, plus the mixed input and the direct sum's history. Paths whose

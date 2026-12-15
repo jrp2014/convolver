@@ -54,6 +54,10 @@
   and by 37% in 128-frame callbacks; a lone instance is unchanged, and
   instances playing together differ from the command line only by float
   rounding ([staggered instances](#staggered-instances)).
+- A single instance (PERF-68, 15 December 2026) used 4–25% less CPU
+  time at the [busiest recurring position](#avoiding-simultaneous-transforms)
+  in 64-frame callbacks on Linux. Output hashes matched on both FFT
+  backends. The 99th percentile rose in some workloads.
 - Then and now (22 November 2026, jrp's M5 Max): with a 65,536-tap stereo
   filter in large blocks, the historical 4.3 and current engines both ran
   at about 1,540 times real time, against 40 times for 2.19 on a 2006
@@ -102,6 +106,7 @@ choices are in the FFT guide; read this page when you need the evidence or
 are about to measure again.
 
 Contents: [comparison with Zita](#comparison-with-zita-convolver) ·
+[callback peaks](#avoiding-simultaneous-transforms) ·
 [comparing Accelerate and FFTW](#comparing-accelerate-and-fftw) ·
 [backend and wisdom comparison](#backend-and-wisdom-comparison) ·
 [Ooura with the new engine](#ooura-with-the-nonuniform-engine) ·
@@ -244,6 +249,33 @@ Each cell gives Convolver FFTW / Convolver PFFFT / Zita.
 | reverb60 | 256 | 2.70 / 2.37 / 9.83 | 36.4 / 42.3 / 11.1 | 747.3 / 2686.6 / 303.5 |
 | true30 | 64 | 2.41 / 2.96 / 9.88 | 41.5 / 33.8 / 12.2 | 807.8 / 2287.0 / 179.4 |
 | true30 | 256 | 2.85 / 2.50 / 9.20 | 34.0 / 39.9 / 12.6 | 662.2 / 2589.3 / 367.5 |
+
+### Zita comparison after the scheduling change
+
+We [reran all 144 trials](../benchmarks/2026-12-15-perf68-zita.csv)
+after the [callback changes](#avoiding-simultaneous-transforms) using
+the same runner and machine. All impulse checks passed with the same
+maximum relative errors. The table counts wins over Zita using each
+workload's median of three runs. The last two columns count callbacks
+across all trials, 23,040 per engine.
+
+| Engine | Less offline CPU | Faster offline | Lower peak RSS | Lower paced p99 | Overruns | Late |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| FFTW | 15/16 | 13/16 | 6/16 | 3/16 | 140 | 567 |
+| PFFFT | 16/16 | 14/16 | 16/16 | 4/16 | 212 | 847 |
+| Zita | — | — | — | — | 38 | 210 |
+
+Convolver retained its offline CPU advantage on the same number of
+workloads. Zita still had the lower wall-clock p99 in most cases.
+For example, the 64-frame PFFFT 60 s reverb ran at 40.8× real time
+against Zita's 12.4×, but its paced p99 was 534 µs against 384 µs.
+Both engines missed fewer deadlines in this second run, including
+unchanged Zita. The two runs were separate. Across workloads the median
+ratio of new to old offline CPU was 1.06 for FFTW and 1.05 for PFFFT.
+Wall-clock p99 increased in ten cases for each Convolver build. The
+[paired CPU measurements](#callback-results-on-linux) help separate
+recurring work from these differences. Live-host latency and throughput
+still need checking on dedicated hardware.
 
 ## Comparing Accelerate and FFTW
 
@@ -1773,8 +1805,148 @@ of twelve noisy rounds
 ([raw data](../benchmarks/2026-12-13-perf68-half-cost.csv)). A lone
 instance's p99 cannot fall much under any placement, since it is set by
 the largest stage's transforms, each one indivisible unit. Neither design
-is in the engine: PERF-68 in [TODO](../../TODO.md#fft-libraries-and-performance)
-is parked.
+was adopted. A [later comparison](#avoiding-simultaneous-transforms)
+keeps the order of additions unchanged.
+
+## Avoiding simultaneous transforms
+
+On 15 December 2026 we checked whether a large transform and work from
+smaller stages were falling on the same call (PERF-68). The [Zita
+comparison](#comparison-with-zita-convolver) measures elapsed time
+including interruptions. To isolate the recurring cost, this comparison
+uses three independent measurements on the same fixtures.
+
+1. Count the work scheduled at each 64-frame boundary using the engine's
+   existing test probe. The weights cover transforms and spectral products.
+   They exclude the direct FIR, copies, routing and cache misses.
+2. Time each call with the Linux thread CPU clock, without the probe.
+   For each of the 256 positions in the largest possible block take the
+   median of 32 observations. The highest of these medians estimates the
+   cost of the busiest recurring position. The p99 and p99.9 columns use
+   all 8,192 calls, so they also include sporadic slow calls.
+3. Time another 8,192 calls as one batch for CPU per frame. The driver
+   runs flat out with the complete history warm. There are no sleeps or
+   worker threads. These timings cannot establish the dropout rate of
+   an audio device.
+
+At the end of a 30 s stereo filter's largest block, the original engine
+could schedule the 1,024-, 4,096- and 16,384-frame stages' inverse
+transforms together. The new scheduler can compute one large transform
+one boundary early when that stage would otherwise do nothing. It keeps
+an early inverse in the stage's spent sums until the original addition
+time. That keeps the output order unchanged. The AVX2 direct FIR also
+gives the compiler a fixed 64-frame loop for full chunks, with the same
+sequence of multiplications and additions.
+
+### Reproduce the callback measurements
+
+Use the dependencies in [the Linux comparison](#reproduce-the-comparison).
+From the root of a checkout including the change, keep the original
+source in a separate directory. The parent directories below should be
+new. Use an available CPU number in place of 4.
+
+```sh
+git worktree add --detach ../before-68 68a8697b6058
+for version in before after; do
+    src=.
+    if [ "$version" = before ]; then src=../before-68; fi
+    for fft in FFTW PFFFT; do
+        dir="build-$version/$fft"
+        cmake -S "$src" -B "$dir" -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=OFF -DCONVOLVER_BUILD_IO=OFF \
+            -DCONVOLVER_FFT_BACKEND="$fft"
+        cmake --build "$dir" --target convolver_core --parallel
+    done
+done
+taskset -c 4 sh tests/native/benchmarks/run_callback_peaks.sh \
+    build-before build-after > peaks.csv
+python3 tests/native/benchmarks/summarize_callback_peaks.py peaks.csv
+```
+
+Use the same PFFFT source for both trees. To pin it, pass
+`-DCONVOLVER_PFFFT_SOURCE_DIR=/path/to/pffft` to CMake for that backend
+with the stamped PFFFT 1.3.2 tree. The [driver](../../tests/native/benchmarks/callback_peaks.cpp)
+generates the same seeded filters and repeated input block in both
+executables. The [runner](../../tests/native/benchmarks/run_callback_peaks.sh)
+links the driver against each build. Trial 0 records modeled work in the
+percentile and position columns and a rolling hash of output float bits.
+Trials 1 to 4 alternate order and record times in nanoseconds, with
+hashing disabled. Use only these four trials for time comparisons.
+
+### Callback results on Linux
+
+[Raw measurements](../benchmarks/2026-12-15-perf68-peaks.csv) on the
+[same VM and library versions](#linux-results-on-15-december-2026),
+pinned to CPU 4. Each timing is the median of four trials before and
+after the change. The modeled peak is the highest scheduled work in
+one call, measured separately. The output hashes matched in all 22
+comparisons.
+
+| FFT | Routing and length | Latency (frames) | Modeled peak change | Busiest position (µs) | p99 (µs) | CPU (ns/frame) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| PFFFT | 2×2, 2 paths, 2,048 taps | 0 | +0.0% | 2.3 → 2.2 | 10.4 → 5.5 | 43.6 → 40.3 |
+| PFFFT | 2×2, 2 paths, 65,536 taps | 0 | -14.1% | 14.5 → 12.7 | 51.5 → 32.0 | 95.5 → 76.5 |
+| PFFFT | 2×2, 2 paths, 65,536 taps | 256 | -5.4% | 13.5 → 12.5 | 36.3 → 15.8 | 69.8 → 59.8 |
+| PFFFT | 8×8, 8 paths, 65,536 taps | 0 | -12.8% | 29.2 → 22.4 | 172.8 → 155.2 | 431.0 → 354.3 |
+| PFFFT | 2×6, 6 paths, 65,536 taps | 0 | -3.2% | 18.9 → 17.9 | 104.0 → 93.1 | 219.6 → 182.1 |
+| PFFFT | 8×8, 64 paths, 65,536 taps | 0 | +0.0% | 213.7 → 182.5 | 973.7 → 1000.0 | 3316.9 → 3027.2 |
+| PFFFT | Stereo, 10 s | 0 | -20.0% | 71.2 → 58.4 | 79.7 → 78.4 | 164.4 → 164.0 |
+| PFFFT | Stereo, 30 s | 0 | -16.8% | 80.2 → 65.4 | 137.0 → 143.5 | 318.2 → 305.8 |
+| PFFFT | Stereo, 30 s | 256 | -17.2% | 80.3 → 59.9 | 195.9 → 123.0 | 336.5 → 290.9 |
+| PFFFT | True stereo, 30 s | 0 | -19.5% | 86.9 → 69.3 | 243.7 → 251.0 | 684.3 → 698.1 |
+| PFFFT | Stereo, 60 s | 0 | -15.9% | 92.0 → 69.4 | 217.3 → 192.9 | 545.9 → 574.7 |
+| FFTW | 2×2, 2 paths, 2,048 taps | 0 | +0.0% | 2.7 → 2.5 | 7.0 → 5.7 | 44.9 → 45.4 |
+| FFTW | 2×2, 2 paths, 65,536 taps | 0 | -14.1% | 17.9 → 15.2 | 49.9 → 62.5 | 126.1 → 101.1 |
+| FFTW | 2×2, 2 paths, 65,536 taps | 256 | -5.4% | 16.2 → 15.6 | 36.6 → 47.0 | 61.6 → 64.5 |
+| FFTW | 8×8, 8 paths, 65,536 taps | 0 | -12.8% | 34.2 → 27.3 | 166.9 → 173.1 | 404.8 → 422.4 |
+| FFTW | 2×6, 6 paths, 65,536 taps | 0 | -3.2% | 22.4 → 21.3 | 83.3 → 97.1 | 210.1 → 253.2 |
+| FFTW | 8×8, 64 paths, 65,536 taps | 0 | +0.0% | 224.1 → 214.0 | 1380.0 → 1291.4 | 3665.0 → 3276.1 |
+| FFTW | Stereo, 10 s | 0 | -20.0% | 100.8 → 96.0 | 128.9 → 109.3 | 220.0 → 180.1 |
+| FFTW | Stereo, 30 s | 0 | -16.8% | 129.4 → 101.2 | 249.2 → 146.4 | 405.7 → 348.1 |
+| FFTW | Stereo, 30 s | 256 | -17.2% | 113.7 → 96.9 | 169.6 → 160.5 | 330.7 → 316.0 |
+| FFTW | True stereo, 30 s | 0 | -19.5% | 110.4 → 104.0 | 288.4 → 290.9 | 705.6 → 675.6 |
+| FFTW | Stereo, 60 s | 0 | -15.9% | 119.9 → 105.0 | 264.2 → 257.1 | 679.4 → 585.4 |
+
+The busiest recurring position took 4–25% less time across these
+comparisons (median reduction 13.6%). The model predicts less peak work
+in nine of the eleven workloads. It predicts no change for the short
+filter and dense matrix. The measurements include the AVX2 change too,
+and the shared VM introduces variation even in thread CPU time.
+
+The p99 fell in 14 of 22 comparisons and CPU per frame in 16. Across
+the 22 pairs the median changes were −5.9% and −8.2% respectively.
+For example, with PFFFT and a 30 s stereo reverb at Latency 0 the
+busiest position fell from 80 to 65 µs but p99 rose from 137 to 144 µs.
+Moving a transform cannot make that transform itself cheaper.
+
+The largest apparent CPU increase was 20.5% for the FFTW crossover.
+We [repeated this case](../benchmarks/2026-12-15-perf68-crossover.csv)
+with the Zita benchmark driver, running Convolver on both revisions.
+Using the two builds above, link the same driver against each core.
+Run ten pairs alternating which revision goes first.
+
+```sh
+for version in before after; do
+    dir="build-$version/FFTW"
+    c++ -std=c++20 -O3 -DNDEBUG -Iinclude tests/native/benchmarks/zita.cpp \
+        "$dir/libconvolver_core.a" -lzita-convolver -lfftw3f -pthread -o "$dir/paired"
+done
+for pair in $(seq 1 10); do
+    order="before after"
+    if [ $((pair % 2)) = 0 ]; then order="after before"; fi
+    for version in $order; do
+        printf '%s,%s,' "$pair" "$version"
+        taskset -c 4 "build-$version/FFTW/paired" core crossover 64
+    done
+done
+```
+
+Offline CPU fell in eight pairs. The median fell from 1.07% to 0.92%
+of one core, and median speed rose from 93.4× to 109.2× real time.
+The original increase did not repeat. The paced results were mixed.
+Median wall-clock p99 rose from 265 to 1,276 µs, while total late
+completions fell from 1,165 to 1,021 in 7,680 callbacks per revision.
+These variations warrant a test on a dedicated audio machine.
 
 ## Supported workloads
 

@@ -216,12 +216,16 @@ Fitted fit(const Configuration& c, std::size_t latency, std::size_t nonfinite_pa
     }
 }
 detail::StageWorkProbe stage_work_probe = nullptr;
+bool look_ahead_disabled = false;
 bool idle_disabled = false;
 bool sharing_disabled = false;
 } // namespace
 
 void detail::probe_stage_work(StageWorkProbe p) noexcept {
     stage_work_probe = p;
+}
+void detail::disable_look_ahead(bool disabled) noexcept {
+    look_ahead_disabled = disabled;
 }
 void detail::disable_idle(bool disabled) noexcept {
     idle_disabled = disabled;
@@ -365,7 +369,19 @@ struct Engine::Impl {
     struct Stage {
         std::size_t block = 0, bins = 0, offset = 0;
         std::unique_ptr<detail::RealFft> fft;
+        // The split sum (bins real, then bins imaginary). After its last
+        // use, the same storage holds an early inverse until the original
+        // boundary for adding it to the output rings.
         std::vector<float> re, im;
+        bool inverse_ready = false;
+
+        const float* transform_sum() noexcept {
+            fft->inverse_split(re.data(), im.data());
+            return fft->time();
+        }
+        double due(std::size_t step) const noexcept {
+            return total * static_cast<double>(step) / static_cast<double>(boundaries);
+        }
         // Cost weights in floating-point operations: a real transform of 2n
         // points is about 5 n log2(2n); a partition's complex multiply-add is
         // 8 per bin. They spread a block's work evenly over its slack.
@@ -397,6 +413,7 @@ struct Engine::Impl {
     detail::FftScratch fft_scratch;
     std::vector<Stage> stages;
     const detail::Kernels& k = detail::kernels();
+    const bool look_ahead = !look_ahead_disabled;
     const detail::StageWorkProbe probe = stage_work_probe; // Tests only.
     Impl(const Configuration& c, std::size_t l, const DeclaredResources& v, FftOptions options,
          const detail::PartitionLayout& sizes)
@@ -571,17 +588,14 @@ struct Engine::Impl {
     std::size_t used(std::size_t s, const Path& path) const noexcept {
         return std::min(filters[path.filter].stages[s].partitions, mixes[path.mix].stages[s].valid);
     }
-    void inverse(Stage& stage, const Path& path, std::size_t job) noexcept {
-        stage.fft->inverse_split(stage.re.data(), stage.im.data()); // PERF-8.
-        const float* data = stage.fft->time();
+    void add_output(const Path& path, std::size_t at, std::span<const float> data) noexcept {
         const std::size_t ring = ring_mask + 1;
-        const auto at = static_cast<std::size_t>(job * stage.block + stage.offset);
         for (const auto& route : path.outputs) {
             float* out = output_rings.data() + route.channel * ring;
             std::size_t i = 0;
-            while (i < 2 * stage.block) {
+            while (i < data.size()) {
                 const auto position = (at + i) & ring_mask;
-                const auto count = std::min(2 * stage.block - i, ring - position);
+                const auto count = std::min(data.size() - i, ring - position);
                 for (std::size_t j = 0; j < count; ++j)
                     out[position + j] += data[i + j] * route.gain;
                 i += count;
@@ -594,6 +608,7 @@ struct Engine::Impl {
     // completes at its first advance().
     void begin(Stage& stage, std::size_t s, std::size_t job, std::size_t boundaries) noexcept {
         stage.active = true;
+        stage.inverse_ready = false;
         stage.job = job;
         stage.boundaries = boundaries;
         stage.boundary = 0;
@@ -612,18 +627,36 @@ struct Engine::Impl {
                     static_cast<double>(count) * stage.partition_cost + stage.transform_cost;
         }
     }
-    // Do the units whose cumulative cost fits the share of the block due by
-    // this boundary; the last boundary before the next block finishes it.
+    // PERF-68: use an otherwise idle share of the largest stage to do
+    // one transform due on the next boundary. Only do this if it would
+    // compete with a partition, a large share of the preceding stage, or
+    // a whole block. Smaller spread stages have already advanced here.
+    bool early_transform(const Stage& stage, std::size_t s, double before) const noexcept {
+        if (s + 1 != stages.size() || s == 0 || stage.done != before || !look_ahead)
+            return false;
+        const auto due = stage.due(stage.boundary + 1);
+        const auto finish = stage.done + stage.transform_cost;
+        if (finish > due)
+            return false;
+        const auto& smaller = stages[s - 1];
+        return finish + stage.partition_cost <= due ||
+               (smaller.active &&
+                smaller.done + smaller.transform_cost <= smaller.due(smaller.boundary + 1)) ||
+               (stages.front().whole && stages.front().block > first &&
+                (time + first) % stages.front().block == 0);
+    }
+    // One boundary's share. An early transform puts done ahead of the
+    // target so no other unit can run on this stage until the next call.
     void advance(Stage& stage, std::size_t s) noexcept {
+        const auto before = stage.done;
         ++stage.boundary;
         const bool last = stage.boundary == stage.boundaries;
-        const double target = stage.total * static_cast<double>(stage.boundary) /
-                              static_cast<double>(stage.boundaries);
+        const double target = stage.due(stage.boundary);
         const auto fits = [&](double cost) { return last || stage.done + cost <= target; };
         while (stage.next_mix < mixes.size()) {
             auto& mix = mixes[stage.next_mix];
             if (mix.stages[s].partitions) {
-                if (!fits(stage.transform_cost))
+                if (!fits(stage.transform_cost) && !early_transform(stage, s, before))
                     return;
                 forward(stage, s, mix, stage.job);
                 stage.done += stage.transform_cost;
@@ -652,10 +685,26 @@ struct Engine::Impl {
                 continue;
             }
             if (count) {
-                if (!fits(stage.transform_cost))
+                const auto at = stage.job * stage.block + stage.offset;
+                if (stage.inverse_ready) {
+                    add_output(path, at, {stage.re.data(), stage.block});
+                    add_output(path, at + stage.block, {stage.im.data(), stage.block});
+                    stage.inverse_ready = false;
+                } else if (fits(stage.transform_cost)) {
+                    add_output(path, at, {stage.transform_sum(), 2 * stage.block});
+                    stage.done += stage.transform_cost;
+                } else {
+                    if (early_transform(stage, s, before)) {
+                        // The FFT scratch is shared. Save the result but
+                        // keep the ring additions in their exact old order.
+                        const float* data = stage.transform_sum();
+                        std::copy_n(data, stage.block, stage.re.data());
+                        std::copy_n(data + stage.block, stage.block, stage.im.data());
+                        stage.inverse_ready = true;
+                        stage.done += stage.transform_cost;
+                    }
                     return;
-                inverse(stage, path, stage.job);
-                stage.done += stage.transform_cost;
+                }
             }
             ++stage.next_path;
             stage.next_partition = 0;
