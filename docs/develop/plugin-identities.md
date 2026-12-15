@@ -177,17 +177,18 @@ against the SDK headers.
   not change them. Named layouts (LV2-3) would use a speaker group and
   `lv2:designation` (for example `pg:FivePointOneGroup`).
 
-**Channel counts.** VST3 and the Audio Unit accept any input and output
-count from 1 to 16, and the counts may differ (2 in, 6 out for a crossover).
-LV2 plug-ins have fixed ports, so LV2 publishes one plug-in for each **fixed
-layout** in the registry: 1→1, 2→2, 1→2, 2→4, 2→6, 2→8,
-6→6, 8→8, 12→12 and 16→16, all discrete, with ids such as `discrete-2-6`, so
-the 2→6 plug-in is `https://github.com/jrp2014/convolver/lv2#discrete-2-6`, and
-the Ambisonic `ambisonic-4-4`, `ambisonic-9-9` and `ambisonic-16-16` (12 and
-16 channels and Ambisonics added by jrp, 15 December 2026, LV2-16). Where an
-Ambisonic and a discrete layout have the same counts, `convolver-preset` and
-`--pipewire-config` choose the discrete one. More are added only on request. Layout names give counts and meaning ("2→6 discrete"), never a
-speaker format such as "5.1", because six crossover outputs are not 5.1 speakers.
+**Channel counts.** VST3 and the Audio Unit accept any input and output count
+from 1 to 16, and the counts may differ (2 in, 6 out for a crossover). LV2
+plug-ins have fixed ports, so LV2 publishes one plug-in for each **fixed
+layout** in the registry: 1→1, 2→2, 1→2, 2→4, 2→6, 2→8, 6→6, 8→8, 12→12 and
+16→16, all discrete, with ids such as `discrete-2-6`, so the 2→6 plug-in is
+`https://github.com/jrp2014/convolver/lv2#discrete-2-6`, and the Ambisonic
+`ambisonic-4-4`, `ambisonic-9-9` and `ambisonic-16-16` (12 and 16 channels and
+Ambisonics added by jrp, 15 December 2026, LV2-16). Where an Ambisonic and a
+discrete layout have the same counts, `convolver-preset` and
+`--pipewire-config` choose the discrete one. More are added only on request.
+Layout names give counts and meaning ("2→6 discrete"), never a speaker format
+such as "5.1", because six crossover outputs are not 5.1 speakers.
 
 ## Presets without a layout
 

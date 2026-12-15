@@ -132,19 +132,18 @@ file at once.
 layout you use, and the plug-in plays the right one whenever the host
 changes them, without choosing the list again.
 
-When you choose a list from disk, Convolver checks each sample rate it
-names and each input and output count from 1 to 16 for VST3 and the
-Audio Unit, or 1 to 8 for LV2 and PipeWire. For each combination it keeps
-the entry the [command-line tool](command-line.md) would choose, with the
-plug-in's own [channels](plugins.md#channels) rule (fewer inputs than the host gives)
-and the default routings (a mono IR file on each channel, a four-channel
-IR file as true stereo). An entry after another for the same rate and
-channels is never used. Every file the list names must be there, but the IR
-files named inside a `.cfg` that is never used need not be. Each time the host
-starts the plug-in, it plays the entry for the host's rate and channels.
-The Convolver log (for LV2, the host's log) and the window's **Technical
-details** (List entry) say which entry plays. It does not matter whether the host has played yet when
-you choose the list: the entry is chosen when it starts.
+When you choose a list from disk, Convolver checks each sample rate it names
+and each input and output count from 1 to 16. For each combination it keeps the
+entry the [command-line tool](command-line.md) would choose, with the plug-in's
+own [channels](plugins.md#channels) rule (fewer inputs than the host gives) and
+the default routings (a mono IR file on each channel, a four-channel IR file as
+true stereo). An entry after another for the same rate and channels is never
+used. Every file the list names must be there, but the IR files named inside a
+`.cfg` that is never used need not be. Each time the host starts the plug-in,
+it plays the entry for the host's rate and channels. The Convolver log (for
+LV2, the host's log) and the window's **Technical details** (List entry) say
+which entry plays. It does not matter whether the host has played yet when you
+choose the list: the entry is chosen when it starts.
 
 **Reopening a project and reloading a list.** A saved project keeps the entries
 it already holds. In VST3 and the Audio Unit, choosing the source list

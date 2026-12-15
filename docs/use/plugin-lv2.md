@@ -40,9 +40,14 @@ order: 4→4, 9→9 and 16→16, named "Ambisonics" in the host, with URIs
 filter exactly as a discrete plug-in with the same counts would; only what
 they tell the host differs. Use them for a filter that processes each
 Ambisonics channel, such as an equaliser on a B-format recording;
-Convolver does not decode Ambisonics for speakers. Where a discrete
-plug-in has the same counts, `convolver-preset` and
-[`--pipewire-config`](pipewire.md) choose that one.
+Convolver does not decode Ambisonics for speakers, and a B-format reverb
+IR is not for them
+([play its W channel as a mono reverb](free-impulse-responses.md#play-a-b-format-file-as-a-mono-reverb)).
+Where a discrete plug-in has the same counts, `convolver-preset` and
+[`--pipewire-config`](pipewire.md) choose that one; for 4→4 and 9→9,
+which have no discrete plug-in, they choose the Ambisonics one, even for
+a filter that is not Ambisonics, such as quad room correction. It plays
+the same; only the host's description of its channels is wrong.
 
 Each plug-in groups its inputs and its outputs as the LV2
 [port-groups](https://lv2plug.in/ns/ext/port-groups) extension describes,
