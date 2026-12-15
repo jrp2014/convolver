@@ -97,11 +97,12 @@ IAccPropServices* annotations = nullptr;
 
 // What the window procedure draws: secondary text, the plot and the
 // difference strip, the playing side, the legend's swatches.
-enum class Drawn { plot, difference, playing, swatch };
+enum class Drawn { plot, difference, playing, swatch, bounded };
 struct Drawing {
     Drawn kind;
     std::size_t index = 0; // A swatch's legend entry.
     std::wstring first, second;
+    HFONT font = nullptr; // Bounded words' font.
 };
 std::set<HWND> grey;
 // The legend's swatches, which the window draws inside each radio button:
@@ -217,15 +218,15 @@ class Probe {
     // Words wrapped to `wide_px` in at most `lines` lines, the last ending
     // in an ellipsis when they need more; read whole by name.
     Item bounded(const char* words, HFONT font, int wide_px, int lines) {
+        // A Win32 label cannot both wrap and end in an ellipsis, so the
+        // window draws these words itself, whole lines then an ellipsis.
         const std::wstring t = wide(words);
-        HWND h = make(L"STATIC", t, SS_LEFT | SS_NOPREFIX | SS_EDITCONTROL | SS_ENDELLIPSIS, font);
-        name(h, t);
-        // The height of `lines` lines as the control draws them.
         std::wstring most = L"X";
         for (int i = 1; i < lines; ++i)
             most += L"\nX";
-        return {h, wide_px,
-                std::min(wrapped_height(font, t, wide_px), wrapped_height(font, most, wide_px))};
+        const int h =
+            std::min(wrapped_height(font, t, wide_px), wrapped_height(font, most, wide_px));
+        return owner_drawn({Drawn::bounded, 0, t, {}, font}, wide_px, h, t);
     }
     Item button(const std::wstring& t, DWORD style = BS_PUSHBUTTON) {
         HWND h = make(L"BUTTON", t, WS_TABSTOP | style, body);
@@ -669,6 +670,17 @@ LRESULT CALLBACK window_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         case Drawn::playing:
             draw_playing(*d, found->second);
             break;
+        case Drawn::bounded: {
+            RECT r = d->rcItem;
+            FillRect(d->hDC, &r, GetSysColorBrush(COLOR_WINDOW));
+            SetBkMode(d->hDC, TRANSPARENT);
+            SetTextColor(d->hDC, GetSysColor(COLOR_WINDOWTEXT));
+            const HGDIOBJ old = SelectObject(d->hDC, found->second.font);
+            DrawTextW(d->hDC, found->second.first.c_str(), -1, &r,
+                      DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS | DT_NOPREFIX);
+            SelectObject(d->hDC, old);
+            break;
+        }
         case Drawn::swatch: {
             RECT r = d->rcItem;
             FillRect(d->hDC, &r, GetSysColorBrush(COLOR_WINDOW));
