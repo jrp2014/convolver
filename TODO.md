@@ -500,9 +500,12 @@ relevant to a convolver unless the product changes.
   [Linux comparison](docs/develop/fft-measurements.md#avoiding-simultaneous-transforms)
   covers computing a transform early while keeping additions in order.
   The [PFFFT comparison](docs/develop/fft-measurements.md#pffft-bin-order-and-callback-times)
-  also covers skipping the frequency reorder pass. **Remains** to repeat
+  covers skipping the frequency reorder pass. **Remains** to repeat
   the scheduling check with Accelerate and measure live host deadlines
-  and p99 at 64 and 256 frames on dedicated hardware.
+  and p99 at 64 and 256 frames on dedicated hardware. Recheck the mixed
+  60 s stereo and 30 s true-stereo results from
+  [PR #686](https://github.com/jrp2014/convolver/pull/686), including
+  offline CPU, peak memory and throughput against Zita.
   **Done when** the costliest 64-frame callbacks improve across supported
   workloads without losing throughput, changing samples or adding latency,
   and the oracle tests pass.
