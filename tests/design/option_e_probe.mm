@@ -1315,7 +1315,8 @@ void analysis(Built& b, const e::Scenario& s, CGFloat wide) {
 
 // The Speakers workspace: Reset All, the table of every speaker (which
 // scrolls past three rows) and the selected speaker's Adjust box.
-NSView* speakers(Built& b, const e::Scenario& s, CGFloat wide, NSView** flex, CGFloat* least) {
+// `beside`: in the right-hand column, whose flexible part is its own.
+NSView* speakers(Built& b, const e::Scenario& s, CGFloat wide, bool beside) {
     NSButton* reset_all = push("Reset All Alignment…");
     reset_all.accessibilityLabel = @"Reset alignment of every speaker: trim, delay and polarity";
     NSStackView* top =
@@ -1344,9 +1345,16 @@ NSView* speakers(Built& b, const e::Scenario& s, CGFloat wide, NSView** flex, CG
     scroll.hasVerticalScroller = YES;
     scroll.borderType = NSBezelBorder;
     const CGFloat each = table.rowHeight + table.intercellSpacing.height;
-    *least = std::min<CGFloat>(s.speaker_list.size(), e::table_least_rows) * each + 12;
-    *flex = scroll;
-    flexes(scroll, *least);
+    const CGFloat least = std::min<CGFloat>(s.speaker_list.size(), e::table_least_rows) * each + 12;
+    if (beside) {
+        b.right_flex = scroll;
+        b.right_flex_least = least;
+    } else {
+        b.flex = scroll;
+        b.flex_least = least;
+        b.flex_name = "table";
+    }
+    flexes(scroll, least);
     fixed_width(scroll, wide);
     NSStackView* all = column(@[ top, scroll, adjust(b, s, s.speaker_list[s.selected], wide) ], 8);
     all.distribution = NSStackViewDistributionFill;
@@ -1454,8 +1462,7 @@ Built build(const e::Scenario& s) {
     if (s.workspace == e::Workspace::details)
         details(b, s, wide);
     else if (s.workspace == e::Workspace::speakers && !beside) {
-        add(b, "Speakers", 1, speakers(b, s, wide, &b.flex, &b.flex_least));
-        b.flex_name = "table";
+        add(b, "Speakers", 1, speakers(b, s, wide, false));
     } else
         analysis(b, s, wide);
     // 6. Playback, always at the bottom.
@@ -1470,7 +1477,7 @@ Built build(const e::Scenario& s) {
     ]];
     if (beside) {
         const CGFloat right_wide = s.width - column_width - 2 * 16;
-        NSView* right = speakers(b, s, right_wide, &b.right_flex, &b.right_flex_least);
+        NSView* right = speakers(b, s, right_wide, true);
         [b.root addSubview:right];
         NSBox* divider = separator_line();
         [b.root addSubview:divider];
