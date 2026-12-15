@@ -142,9 +142,9 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // examplesFolder (view::try_entries()), hidden when it has none.
 @property(readonly, nonatomic) NSPopUpButton* chooseButton;
 @property(readonly, nonatomic) NSMenuItem* tryItem;
-// The folder Try an Example lists: Examples in the resources of the bundle
-// that holds this view's class (the VST3 plug-in or the Audio Unit). Set by
-// tests; the menu reads it each time it opens (updateFilterMenu).
+// The folder Try an Example lists, resolved from this view's bundle
+// (example_paths.hpp). Tests can override it. The menu reads it each time
+// it opens (updateFilterMenu).
 @property(copy, nonatomic, nullable) NSString* examplesFolder;
 @property(readonly, nonatomic) NSMenuItem* reloadItem;
 @property(readonly, nonatomic) NSMenuItem* watchItem;

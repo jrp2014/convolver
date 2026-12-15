@@ -10,6 +10,7 @@
 // when it or the chosen list entry's filter changes (not when the filter was
 // replaced meanwhile), and that a taller view asks the host to resize.
 #import "diagnostic_view.h"
+#include "example_paths.hpp"
 #include "processor.hpp"
 #include "public.sdk/source/common/memorystream.h"
 #include "public.sdk/source/vst/hosting/hostclasses.h"
@@ -461,6 +462,20 @@ void window() {
     // choosing one loads its list, which plays its mono 48 kHz entry here,
     // and leaves Recent Filters as it was.
     require(shown.tryItem.hidden, "Try an Example shown without examples");
+    // REL-46: one copy serves both installed formats and the extracted ZIP.
+    const auto library = folder / "Library";
+    const auto shared = library / "Application Support/Convolver/examples/try";
+    for (const auto* bundle : {"VST3/Convolver.vst3", "Components/Convolver.component"}) {
+        require(convolver::view::mac_examples_folder(library / "Audio/Plug-Ins" / bundle) == shared,
+                "the plug-in uses another Library for examples");
+        require(convolver::view::mac_examples_folder(folder / bundle) == folder / "examples/try",
+                "the plug-in misses the ZIP's examples");
+    }
+    const auto bundled = folder / "Convolver.vst3/Contents/Resources/Examples";
+    std::filesystem::create_directories(bundled);
+    require(convolver::view::mac_examples_folder(folder / "Convolver.vst3") == bundled,
+            "standalone bundle lost its examples");
+    std::filesystem::remove_all(folder / "Convolver.vst3");
     shown.examplesFolder = [NSString stringWithUTF8String:CONVOLVER_TRY_EXAMPLES_DIR];
     [shown updateFilterMenu];
     NSMenu* examples = shown.tryItem.submenu;

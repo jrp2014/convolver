@@ -110,7 +110,7 @@ Linux the LV2 plug-in too, three tools in `bin/`, example filters and their pres
 `examples/`, with the [first-use examples](first-filter.md#2-filter-the-examples)
 and presets made from them in `examples/first-use/` and the plug-in
 window's [Try an Example](first-sound-in-a-host.md#try-an-example) filters
-in `examples/try/`, these pages in
+[with the tools or inside the Windows plug-in](first-sound-in-a-host.md#where-the-examples-are), these pages in
 `docs/use/` and licence notices in `licenses/`.
 Check the package's SHA-256 checksum against the one published with it before
 installing ([install](install.md)).

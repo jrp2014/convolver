@@ -146,8 +146,7 @@ From the top, the window has:
 
   The rest of the menu:
 
-  - **Try an Example**, a submenu of nine examples held inside the
-    plug-in: Echo, Ping-pong, Small room, Concert hall, Cathedral,
+  - **Try an Example**, a submenu of nine examples: Echo, Ping-pong, Small room, Concert hall, Cathedral,
     Reservoir (stereo only), Reverse swell, Telephone and Identity, each with what it does to the sound
     ([try an example](first-sound-in-a-host.md#try-an-example)). Each is a
     [configuration list](plugin-filters.md#configuration-lists) for 44100
@@ -156,7 +155,7 @@ From the top, the window has:
     the project saves it as any chosen filter, but it is not added to
     Recent Filters, and the file dialog keeps the folder it last showed.
     The examples never change, so Reload and Auto-Reload are dimmed while
-    one plays. The same lists are in the package's `examples/try/`.
+    one plays. See [where the files are](first-sound-in-a-host.md#where-the-examples-are).
   - **Reload** reads the file again, for example after changing it in DRC,
     REW or a text editor; the item names the file (`Reload room.cfg`). It
     works for a file loaded in the window since the host opened the

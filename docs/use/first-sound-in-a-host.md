@@ -58,8 +58,8 @@ When you save the project, each instance using Reservoir stores about
 may compress this data.
 
 Each example is a [configuration list](plugin-filters.md#configuration-lists)
-of filters made for 44100, 48000, 88200 and 96000 Hz, mono and stereo, held
-inside the plug-in, so Convolver plays the one for your track and plays
+of filters made for 44100, 48000, 88200 and 96000 Hz, mono and stereo.
+Convolver plays the one for your track and plays
 another if you change the host's rate. On a track with more than two
 channels each channel gets the mono version, and a mono track with stereo
 outputs gets a stereo one. Reservoir is stereo only, and no example plays
@@ -75,9 +75,9 @@ Choosing an example leaves **Recent Filters** as it was. The
 
 ### Example files
 
-The package's `examples/` folder holds the files of every example: the
-Try an Example lists in `examples/try/`, and 18 more examples, `identity`,
-`echo` and `repeat`, in mono and stereo, at 44100, 48000 and 96000 Hz. Each
+Alongside the [Try an Example lists](#where-the-examples-are), the package
+has 18 more examples in `examples/`. They cover `identity`, `echo` and
+`repeat`, in mono and stereo, at 44100, 48000 and 96000 Hz. Each
 of those folders is named `KIND-RATE-LAYOUT` (such as `echo-48000-stereo`)
 and holds the filter as `filter.cfg` and `impulse.wav`, and the same filter
 as a preset. Choose one with **Choose Filter** > **Choose File…**, or use
@@ -92,6 +92,14 @@ has no window ([on Linux](#on-linux)).
 | With the Mac installer, for you only | `~/Library/Application Support/Convolver/` (in your home folder) |
 | With the Windows installer | The tools folder you chose, or the [default for your Windows host](install.md#where-the-windows-installer-puts-the-files) |
 | From a ZIP archive | The folder you extracted it to |
+
+On macOS and Linux the **Try an Example** lists are in `examples/try/`.
+For a [manual Mac installation](install.md#copy-a-plug-in-by-hand), copy
+that folder too. On Windows the lists are inside
+`Convolver.vst3/Contents/Resources/Examples/` under the
+[shared VST3 folder](install.md#where-the-windows-installer-puts-the-files)
+or the ZIP's `VST3/` folder. Copy the whole Examples folder elsewhere
+before editing a filter.
 
 A Mac file dialog hides the Library folders: press **Command-Shift-G**,
 paste the folder's path and press Return.

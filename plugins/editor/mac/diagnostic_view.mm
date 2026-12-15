@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #import "diagnostic_view.h"
+#include "example_paths.hpp"
 #include "recent_files.hpp"
 #import "view_layout.h"
 #include "window_model.hpp"
@@ -480,8 +481,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                              action:nil
                                       keyEquivalent:@""];
     _tryItem.submenu = [[NSMenu alloc] initWithTitle:@(words::try_an_example)];
-    _examplesFolder = [[NSBundle bundleForClass:[self class]].resourcePath
-        stringByAppendingPathComponent:@(try_examples_folder)];
+    NSString* bundle = [NSBundle bundleForClass:[self class]].bundlePath;
+    if (bundle.length > 0) {
+        const auto examples = mac_examples_folder(bundle.fileSystemRepresentation);
+        if (!examples.empty())
+            _examplesFolder = @(examples.c_str());
+    }
     _reloadItem = [_chooseButton.menu addItemWithTitle:@"Reload"
                                                 action:@selector(reloadFilter:)
                                          keyEquivalent:@""];

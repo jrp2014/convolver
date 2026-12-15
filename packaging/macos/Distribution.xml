@@ -22,7 +22,7 @@
   <choice id="au" start_selected="true" title="Convolver Audio Unit @VERSION@" description="Install or update Convolver.component in Library/Audio/Plug-Ins/Components in the selected destination.">
     <pkg-ref id="io.github.jrp2014.convolver.pkg.au"/>
   </choice>
-  <choice id="tools" start_selected="true" title="Command-line tools, examples and guides @VERSION@" description="Install or update the tools in Library/Application Support/Convolver in the selected destination.">
+  <choice id="tools" start_selected="true" title="Command-line tools, examples and guides @VERSION@" description="Install or update the tools and shared examples in Library/Application Support/Convolver. Keep this selected for Try an Example in either plug-in.">
     <pkg-ref id="io.github.jrp2014.convolver.pkg.tools"/>
   </choice>
   <!-- REL-30: a script without files, run after the items above. -->
