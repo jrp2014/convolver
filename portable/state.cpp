@@ -151,7 +151,7 @@ struct Writer {
     }
     // One filter record, as every version stores it.
     void filter(const Configuration& c) {
-        word(c.sample_rate);
+        word(static_cast<std::size_t>(c.sample_rate));
         word(c.input_channels);
         word(c.output_channels);
         word(c.channel_mask);

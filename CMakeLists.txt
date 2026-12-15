@@ -43,14 +43,51 @@ option(CONVOLVER_BUILD_LV2 "Build the optional LV2 adapter (requires the lv2 hea
 option(CONVOLVER_BUILD_AU "Build the optional Audio Unit adapter (macOS; requires AudioUnitSDK)" OFF)
 option(CONVOLVER_BUILD_NATIVE "Build the portable FFT/libsndfile core and CLI" ON)
 option(CONVOLVER_SANITIZERS "Instrument native targets with ASan and UBSan" OFF)
+# CI sets CONVOLVER_WARNINGS_AS_ERRORS=ON in the environment of every workflow
+# that compiles (CI-107), so a new warning fails the run; a user's own build,
+# perhaps with a newer compiler, only warns.
+set(convolver_warnings_as_errors_default OFF)
+if("$ENV{CONVOLVER_WARNINGS_AS_ERRORS}")
+    set(convolver_warnings_as_errors_default ON)
+endif()
+option(CONVOLVER_WARNINGS_AS_ERRORS "Treat compiler warnings in Convolver's own sources as errors"
+    ${convolver_warnings_as_errors_default})
+# CI-107: the warnings Convolver's own targets build with, and which are
+# fixed rather than silenced (docs/develop/build.md#compilers-and-ci-machines).
+# Third-party code keeps its own: the SDK headers are included as system
+# headers and PFFFT and Ooura compile with -w.
 function(convolver_warnings target)
     if(MSVC)
         # /permissive- is a C++ option; the language test works with Ninja
         # and Makefiles, while Visual Studio projects give a mixed target's
-        # C files (PFFFT) the C++ options anyway, which is harmless.
-        target_compile_options(${target} PRIVATE /W4 $<$<COMPILE_LANGUAGE:CXX>:/permissive-> /utf-8)
+        # C files (PFFFT) the C++ options anyway, which is harmless. Beyond
+        # /W4, the off-by-default warnings for narrowing (C4242, C4254),
+        # a function that hides a virtual one or a class with virtual
+        # functions and a non-virtual destructor (C4263, C4265), a test that
+        # is always true or false (C4287, C4296), sign extension (C4826)
+        # and casts of string literals (C4905, C4906).
+        target_compile_options(${target} PRIVATE /W4 $<$<COMPILE_LANGUAGE:CXX>:/permissive-> /utf-8
+            /w14242 /w14254 /w14263 /w14265 /w14287 /w14826 /w14905 /w14906)
+        if(CONVOLVER_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE /WX)
+        endif()
     else()
-        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion
+            -Wsign-conversion -Wcast-qual -Wformat=2 -Wimplicit-fallthrough -Wundef
+            $<$<COMPILE_LANGUAGE:CXX>:-Woverloaded-virtual -Wold-style-cast -Wextra-semi
+                -Wzero-as-null-pointer-constant>)
+        if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+            # GCC's -Wnon-virtual-dtor also blames the VST3 SDK's interfaces,
+            # which are released through their reference count and never
+            # deleted through a base pointer; Clang's checks our own classes.
+            target_compile_options(${target} PRIVATE -Wcomma -Wunreachable-code
+                $<$<COMPILE_LANGUAGE:CXX>:-Wnon-virtual-dtor>)
+        else()
+            target_compile_options(${target} PRIVATE -Wduplicated-cond -Wduplicated-branches -Wlogical-op)
+        endif()
+        if(CONVOLVER_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE -Werror)
+        endif()
     endif()
 endfunction()
 # CONVOLVER_SANITIZERS for the targets each plug-in folder adds: the adapter,

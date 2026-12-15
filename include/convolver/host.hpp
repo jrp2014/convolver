@@ -1333,7 +1333,7 @@ class HostProcessor {
     // than a bare count, so that HostProcessor(playback, 64, {}) means the
     // default settings, not a latency of 0 (found by PLUG-60's review).
     struct AnyLatency {
-        AnyLatency(std::size_t frames) noexcept : frames(frames) {} // Implicit by design.
+        AnyLatency(std::size_t count) noexcept : frames(count) {} // Implicit by design.
         std::size_t frames;
     };
     // The default settings at that latency.

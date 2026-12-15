@@ -502,11 +502,11 @@ struct Engine::Impl {
             const auto mid = first + (last - first) / 2;
             const auto other = mid->taps;
             auto order = other.size() <=> taps.size();
-            if (order == 0 && !taps.empty())
+            if (std::is_eq(order) && !taps.empty())
                 order = std::memcmp(other.data(), taps.data(), taps.size_bytes()) <=> 0;
-            if (order == 0)
+            if (std::is_eq(order))
                 return mid->index;
-            if (order < 0)
+            if (std::is_lt(order))
                 first = mid + 1;
             else
                 last = mid;
@@ -1025,7 +1025,7 @@ void Engine::process(std::span<const float> input, std::span<float> output, std:
                                                    : in_start - out_start < out_bytes;
         if (overlap)
             throw std::invalid_argument("processing input and output overlap");
-        if (!std::all_of(input.begin(), input.begin() + in_samples, detail::finite_sample))
+        if (!std::ranges::all_of(input.first(in_samples), detail::finite_sample))
             throw std::invalid_argument("input contains nonfinite samples");
     }
     s.run(Impl::Interleaved{input, output, s.inputs, s.outputs}, frames);

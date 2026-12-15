@@ -505,14 +505,15 @@ void soak(double seconds, std::uint32_t seed) {
         // longer than the filter.
         while (position < total) {
             const auto passage = (position / (rate * 4)) % 8;
+            // Passage 3 has clicks only, and the rest are silent.
             const float level = passage == 0   ? 1.f
                                 : passage == 1 ? 1e-3f
                                 : passage == 2 ? 1e-30f
-                                : passage == 3 ? 0.f // Clicks only.
                                                : 0.f;
             const bool silent = passage >= 4;
             const std::size_t n = std::min<std::size_t>(
-                random() % 4 == 0 ? 1 + random() % 1024 : 64 << (random() % 4), total - position);
+                random() % 4 == 0 ? 1 + random() % 1024 : std::size_t{64} << (random() % 4),
+                total - position);
             in.assign(n * 2, 0.f);
             if (!silent)
                 for (std::size_t i = 0; i < n; ++i) {
@@ -598,7 +599,8 @@ void soak(double seconds, std::uint32_t seed) {
         }
         std::sort(times.begin(), times.end());
         const auto at = [&](double q) {
-            return times[std::min(times.size() - 1, static_cast<std::size_t>(q * times.size()))];
+            return times[std::min(times.size() - 1,
+                                  static_cast<std::size_t>(q * static_cast<double>(times.size())))];
         };
         std::cout << "engine soak, latency " << latency << ": " << seconds
                   << " s of audio, 4 paths of " << length << " taps; " << checked

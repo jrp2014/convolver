@@ -79,7 +79,8 @@ const char* UridMap::unmap(LV2_URID id) const {
 }
 
 namespace {
-int log_vprintf(LV2_Log_Handle handle, LV2_URID type, const char* format, va_list args) {
+[[gnu::format(printf, 3, 0)]] int log_vprintf(LV2_Log_Handle handle, LV2_URID type,
+                                              const char* format, va_list args) {
     auto& log = *static_cast<Log*>(handle);
     // Convolver's messages are a few hundred bytes; longer ones are cut.
     std::array<char, 8192> text{};
@@ -89,7 +90,8 @@ int log_vprintf(LV2_Log_Handle handle, LV2_URID type, const char* format, va_lis
     log.messages.push_back({name ? name : "", text.data()});
     return length;
 }
-int log_printf(LV2_Log_Handle handle, LV2_URID type, const char* format, ...) {
+[[gnu::format(printf, 3, 4)]] int log_printf(LV2_Log_Handle handle, LV2_URID type,
+                                             const char* format, ...) {
     va_list args;
     va_start(args, format);
     const int result = log_vprintf(handle, type, format, args);
@@ -679,20 +681,20 @@ Plugin::Saved Plugin::save() {
     const auto store = [](LV2_State_Handle h, std::uint32_t key, const void* value,
                           std::size_t size, std::uint32_t type,
                           std::uint32_t flags) -> LV2_State_Status {
-        auto& s = *static_cast<Store*>(h);
-        if (s.fails)
+        auto& into = *static_cast<Store*>(h);
+        if (into.fails)
             return LV2_STATE_ERR_NO_SPACE;
-        ++s.saved.properties;
+        ++into.saved.properties;
         const auto* p = static_cast<const std::byte*>(value);
         Property property{key, type, std::vector<std::byte>(p, p + size), flags};
-        if (key == s.key) {
-            s.saved.bytes = property.value;
-            s.saved.type = type;
-            s.saved.flags = flags;
-        } else if (key == s.filter) {
-            s.saved.filter = property;
+        if (key == into.key) {
+            into.saved.bytes = property.value;
+            into.saved.type = type;
+            into.saved.flags = flags;
+        } else if (key == into.filter) {
+            into.saved.filter = property;
         }
-        s.saved.all.push_back(std::move(property));
+        into.saved.all.push_back(std::move(property));
         return LV2_STATE_SUCCESS;
     };
     PathMapping mapping{state_folder_, &paths_freed_};

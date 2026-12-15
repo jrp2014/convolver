@@ -268,9 +268,9 @@ struct HostProcessor::Impl {
         // Control thread; the audio thread reads them (relaxed: each figure
         // stands alone, and the ramp hides when it is seen).
         void set_gains(const FilterGains& gains) noexcept {
-            const auto place = [&](GainMode mode, const std::optional<double>& db) {
-                const auto i = static_cast<std::size_t>(mode);
-                figure[i].store(db ? gain_from_db(*db) : 0.f, std::memory_order_relaxed);
+            const auto place = [&](GainMode which, const std::optional<double>& gain_db) {
+                const auto i = static_cast<std::size_t>(which);
+                figure[i].store(gain_db ? gain_from_db(*gain_db) : 0.f, std::memory_order_relaxed);
             };
             place(GainMode::estimate, gains.estimate_db);
             place(GainMode::no_clipping, gains.no_clipping_db);
@@ -333,7 +333,11 @@ struct HostProcessor::Impl {
     // (`meter_resets`); the audio thread starts the peaks, counts and frames
     // afresh at its next chunk and records that in `meter_resets_done`, and
     // until then a reader shows them as reset. A magnitude is held as its
-    // float's bits.
+    // float's bits. The writer stores each figure with release order and
+    // the reader loads it with acquire order, so a reader that sees one new
+    // figure then sees the sequence odd or moved. No fences: ThreadSanitizer
+    // cannot follow them (GCC's -Wtsan, CI-107). It costs nothing on x86 and
+    // a few ordered stores per chunk on Arm.
     struct OutputMeter {
         std::atomic<std::uint32_t> peak{0}, level{0};
         std::atomic<std::uint64_t> overs{0};
@@ -359,7 +363,6 @@ struct HostProcessor::Impl {
     void publish_meters(std::size_t n, float fall) noexcept {
         const auto sequence = meter_writes.load(std::memory_order_relaxed);
         meter_writes.store(sequence + 1, std::memory_order_relaxed);
-        std::atomic_thread_fence(std::memory_order_release);
         const auto asked = meter_resets.load(std::memory_order_acquire);
         const bool reset = asked != meter_resets_done.load(std::memory_order_relaxed);
         for (std::size_t c = 0; c < outputs; ++c) {
@@ -367,16 +370,16 @@ struct HostProcessor::Impl {
             const auto held =
                 reset ? 0.f : std::bit_cast<float>(m.peak.load(std::memory_order_relaxed));
             m.peak.store(std::bit_cast<std::uint32_t>(std::max(held, chunk_peak[c])),
-                         std::memory_order_relaxed);
+                         std::memory_order_release);
             const auto overs = reset ? 0 : m.overs.load(std::memory_order_relaxed);
-            m.overs.store(overs + chunk_overs[c], std::memory_order_relaxed);
+            m.overs.store(overs + chunk_overs[c], std::memory_order_release);
             const auto fallen =
                 std::bit_cast<float>(m.level.load(std::memory_order_relaxed)) * fall;
             m.level.store(std::bit_cast<std::uint32_t>(std::max(fallen, chunk_peak[c])),
-                          std::memory_order_relaxed);
+                          std::memory_order_release);
         }
         const auto frames = reset ? 0 : metered.load(std::memory_order_relaxed);
-        metered.store(frames + n, std::memory_order_relaxed);
+        metered.store(frames + n, std::memory_order_release);
         if (reset)
             meter_resets_done.store(asked, std::memory_order_release);
         meter_writes.store(sequence + 2, std::memory_order_release);
@@ -475,9 +478,9 @@ struct HostProcessor::Impl {
         wet.resize(outputs * chunk);
         old_wet.resize(wet.size());
         input_at.resize(inputs);
-        for (std::size_t c = 0; c < outputs; ++c) {
-            wet_at.push_back(wet.data() + c * chunk);
-            old_at.push_back(old_wet.data() + c * chunk);
+        for (std::size_t channel = 0; channel < outputs; ++channel) {
+            wet_at.push_back(wet.data() + channel * chunk);
+            old_at.push_back(old_wet.data() + channel * chunk);
         }
         wet_share.resize(chunk);
         old_share.resize(chunk);
@@ -505,19 +508,20 @@ struct HostProcessor::Impl {
     void retarget() noexcept {
         if (const auto t = target_gain(*current); t != gain_target) {
             gain_target = t;
-            gain_step = (gain_target - gain) / setting_ramp;
+            gain_step = (gain_target - gain) / static_cast<float>(setting_ramp);
             gain_ramp = setting_ramp;
         }
         if (previous) {
             if (const auto t = target_gain(*previous); t != previous_gain_target) {
                 previous_gain_target = t;
-                previous_gain_step = (previous_gain_target - previous_gain) / setting_ramp;
+                previous_gain_step =
+                    (previous_gain_target - previous_gain) / static_cast<float>(setting_ramp);
                 previous_gain_ramp = setting_ramp;
             }
         }
         if (const auto t = target_mix(); t != mix_target) {
             mix_target = t;
-            mix_step = (t - mix) / setting_ramp;
+            mix_step = (t - mix) / static_cast<float>(setting_ramp);
             mix_ramp = setting_ramp;
         }
     }
@@ -608,9 +612,8 @@ struct HostProcessor::Impl {
         // PLUG-10: nothing plays until the host starts again.
         const auto sequence = meter_writes.load(std::memory_order_relaxed);
         meter_writes.store(sequence + 1, std::memory_order_relaxed);
-        std::atomic_thread_fence(std::memory_order_release);
         for (std::size_t c = 0; c < outputs; ++c)
-            meters[c].level.store(0, std::memory_order_relaxed);
+            meters[c].level.store(0, std::memory_order_release);
         meter_writes.store(sequence + 2, std::memory_order_release);
     }
     // Audio thread. Before any audio since construction or reset there is
@@ -770,7 +773,7 @@ struct HostProcessor::Impl {
                         blend = 0;
                     } else {
                         fade = std::min(crossfade, fade + 1);
-                        blend = static_cast<float>(fade) / crossfade;
+                        blend = static_cast<float>(fade) / static_cast<float>(crossfade);
                     }
                 }
                 if (bypass && dry_frames < setting_ramp)
@@ -1122,21 +1125,22 @@ HostMeters HostProcessor::meters() const {
         for (std::size_t c = 0; c < impl_->outputs; ++c) {
             const auto& from = impl_->meters[c];
             auto& to = m.outputs[c];
-            to.peak = std::bit_cast<float>(from.peak.load(std::memory_order_relaxed));
-            to.level = std::bit_cast<float>(from.level.load(std::memory_order_relaxed));
-            to.overs = from.overs.load(std::memory_order_relaxed);
+            to.peak = std::bit_cast<float>(from.peak.load(std::memory_order_acquire));
+            to.level = std::bit_cast<float>(from.level.load(std::memory_order_acquire));
+            to.overs = from.overs.load(std::memory_order_acquire);
         }
-        m.frames = impl_->metered.load(std::memory_order_relaxed);
+        m.frames = impl_->metered.load(std::memory_order_acquire);
         pending = impl_->meters_reset_pending();
-        std::atomic_thread_fence(std::memory_order_acquire);
         if (impl_->meter_writes.load(std::memory_order_relaxed) == before)
             break;
     }
     // Reset Peaks was pressed and no audio has come since: as the audio
     // thread will start them, keeping only the level now.
     if (pending) {
-        for (auto& o : m.outputs)
-            o.peak = 0, o.overs = 0;
+        for (auto& o : m.outputs) {
+            o.peak = 0;
+            o.overs = 0;
+        }
         m.frames = 0;
     }
     return m;

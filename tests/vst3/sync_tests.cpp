@@ -473,11 +473,10 @@ struct Pair {
         if (p.initialize(&context) != kResultOk || c.initialize(&context) != kResultOk ||
             c.setComponentHandler(&host) != kResultOk)
             throw std::runtime_error("initialize");
-        const bool direct = connection == Connection::direct;
+        direct = connection == Connection::direct;
         if (p.connect(direct ? static_cast<IConnectionPoint*>(&c) : &to_controller) != kResultOk ||
             c.connect(direct ? static_cast<IConnectionPoint*>(&p) : &to_processor) != kResultOk)
             throw std::runtime_error("connect");
-        this->direct = direct;
         prepare(p, mode);
     }
     ~Pair() {

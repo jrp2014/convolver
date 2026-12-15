@@ -68,7 +68,7 @@ int main() {
                               convolver::FftPlanning::patient, convolver::FftPlanning::exhaustive}
                 : std::vector{convolver::FftPlanning::estimate};
         for (auto mode : modes)
-            for (std::size_t b : {1, 2, 3, 7, 8, 15, 16, 17, 64, 127}) {
+            for (std::size_t b : {1U, 2U, 3U, 7U, 8U, 15U, 16U, 17U, 64U, 127U}) {
                 const auto n = transform_length(b);
                 // A time limit (FFTW only) must still yield a correct plan.
                 // Exhaustive plans are always limited: unlimited, they take
@@ -83,7 +83,8 @@ int main() {
                         input[i] = kind == 0   ? 1.f
                                    : kind == 1 ? (i % 2 ? -1.f : 1.f)
                                    : kind == 2 ? (i == 0 ? 1.f : 0.f)
-                                               : float(std::sin(i * .37) + .25 * std::cos(i * .21));
+                                               : float(std::sin(double(i) * .37) +
+                                                       .25 * std::cos(double(i) * .21));
                     std::copy(input.begin(), input.end(), fft.time());
                     fft.forward();
                     for (std::size_t k = 0; k <= n / 2; ++k) {
@@ -105,7 +106,7 @@ int main() {
         // Larger transforms take other code paths (Ooura recurses above 512 points).
         // Check a spread of bins against the direct DFT and the full round trip,
         // up to the offline engine's 131,072-point transforms.
-        for (std::size_t b : {300, 1024, 4096, 16384, 65536}) {
+        for (std::size_t b : {300U, 1024U, 4096U, 16384U, 65536U}) {
             const auto n = transform_length(b);
             convolver::detail::RealFft fft(n);
             std::vector<float> input(n);
@@ -164,7 +165,8 @@ int main() {
                             convolver::detail::RealFft fft(n);
                             std::vector<float> input(n);
                             for (std::size_t i = 0; i < n; ++i)
-                                input[i] = float(std::cos(double(i + t) * .09));
+                                input[i] =
+                                    float(std::cos(double(i + static_cast<std::size_t>(t)) * .09));
                             std::copy(input.begin(), input.end(), fft.time());
                             fft.forward();
                             check_round_trip(fft, input);
@@ -204,8 +206,8 @@ int main() {
                     fft.forward_split(got.data(), scale);
                     if (!same(got, expected))
                         throw std::runtime_error("forward_split differs from forward()");
-                    std::vector<float> re(expected.begin(), expected.begin() + bins),
-                        im(expected.begin() + bins, expected.end());
+                    const auto split = expected.begin() + static_cast<std::ptrdiff_t>(bins);
+                    std::vector<float> re(expected.begin(), split), im(split, expected.end());
                     k.interleave(re.data(), im.data(), fft.frequency(), bins);
                     fft.inverse();
                     const std::vector<float> back(fft.time(), fft.time() + n);

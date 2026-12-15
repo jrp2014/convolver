@@ -280,7 +280,7 @@ void keep_picture(HWND host, const fs::path& file) {
     std::ofstream out(file, std::ios::binary);
     out.write(reinterpret_cast<const char*>(&header), sizeof header);
     out.write(reinterpret_cast<const char*>(&info.bmiHeader), sizeof info.bmiHeader);
-    out.write(static_cast<const char*>(pixels), size);
+    out.write(static_cast<const char*>(pixels), static_cast<std::streamsize>(size));
     SelectObject(dc, old);
     DeleteObject(bitmap);
     DeleteDC(dc);

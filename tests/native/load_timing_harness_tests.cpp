@@ -232,7 +232,7 @@ void summaries() {
     check(near(c.worst_late, 0.025) && near(c.worst_wake, 0.012) && near(c.longest, 0.035) &&
               near(c.longest_call, 0.035),
           "summary: worst late, wake, longest");
-    check(c.longest_at == 1 && c.longest_cpu == -1 && c.task_at == 5,
+    check(c.longest_at == 1 && c.longest_cpu == -1 && c.task_at == 5U,
           "summary: where the longest call and the task were");
     check(timing::summarise({}, period).count == 0 && !timing::summarise({}, period).task_at,
           "summary: no callbacks");
@@ -505,9 +505,9 @@ class Mock final : public lc::Driver {
 // judged here (a busy runner wakes threads late); only what the probe
 // records and what each way of waiting says it got.
 void scheduler() {
-    const at::Seconds period(512.0 / 48000);
+    const at::Seconds callback_period(512.0 / 48000);
     for (const auto s : at::available()) {
-        const auto p = at::probe(s, period, at::Seconds(0.2));
+        const auto p = at::probe(s, callback_period, at::Seconds(0.2));
         const bool ordered = p.median <= p.p99 && p.p99 <= p.worst;
         const bool on_or_after =
             std::all_of(p.wakes.begin(), p.wakes.end(), [](double w) { return w >= 0; });
@@ -546,7 +546,7 @@ void scheduler() {
               at::available().back() == at::Scheduling::spin,
           "the probe's ways of waiting");
     std::thread([&] {
-        const at::Pacer pacer(at::Scheduling::realtime, period);
+        const at::Pacer pacer(at::Scheduling::realtime, callback_period);
 #if defined(__APPLE__)
         const bool expected = true;
 #else
@@ -707,9 +707,10 @@ void load_stages() {
     check(heard && std::abs(*heard - (callbacks[3].returned - 0.001)) < 1e-12,
           "heard in full at 512 frames");
     std::vector<timing::CallbackRecord> small;
-    for (std::size_t k = 0; k < 40; ++k)
-        small.push_back({k * 64 / 48000.0, k * 64 / 48000.0, k * 64 / 48000.0,
-                         k * 64 / 48000.0 + 0.0001, -1, true});
+    for (std::size_t k = 0; k < 40; ++k) {
+        const double t = static_cast<double>(k * 64) / 48000.0;
+        small.push_back({t, t, t, t + 0.0001, -1, true});
+    }
     const auto heard_small = timing::heard_after(small, 0, 0.0101, 64, 256);
     // Callback 8 (at 10.67 ms) is the first after the call; 8 to 11 cover 256 frames.
     check(heard_small && std::abs(*heard_small - small[11].returned) < 1e-12,

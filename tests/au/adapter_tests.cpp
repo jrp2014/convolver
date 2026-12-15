@@ -98,7 +98,9 @@ Configuration crossover(int rate) {
     for (std::size_t o = 0; o < 6; ++o) {
         std::vector<float> taps(300 + 40 * o);
         for (std::size_t t = 0; t < taps.size(); ++t)
-            taps[t] = static_cast<float>(std::sin(0.01 * (t + 1) * (o + 1)) / (t + 1));
+            taps[t] = static_cast<float>(
+                std::sin(0.01 * static_cast<double>(t + 1) * static_cast<double>(o + 1)) /
+                static_cast<double>(t + 1));
         c.paths.push_back({taps, {{o % 2, 1}}, {{o, 1}}});
     }
     return c;
@@ -108,7 +110,8 @@ Configuration stereo(int rate, std::size_t length = 1000) {
     for (std::size_t ch = 0; ch < 2; ++ch) {
         std::vector<float> taps(length);
         for (std::size_t t = 0; t < taps.size(); ++t)
-            taps[t] = static_cast<float>(std::exp(-0.01 * t) * (ch ? -0.5 : 0.5));
+            taps[t] =
+                static_cast<float>(std::exp(-0.01 * static_cast<double>(t)) * (ch ? -0.5 : 0.5));
         c.paths.push_back({taps, {{ch, 1}}, {{ch, 1}}});
     }
     return c;

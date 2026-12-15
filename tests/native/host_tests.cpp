@@ -58,7 +58,7 @@ void* operator new(std::size_t n) {
 }
 // GCC warns that free() here mismatches the operator new above once this
 // delete is inlined; both use malloc's heap, so the pair matches.
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmismatched-new-delete"
 #endif
@@ -67,7 +67,7 @@ void operator delete(void* p) noexcept {
         std::abort();
     std::free(p);
 }
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
 #pragma GCC diagnostic pop
 #endif
 #include "replaced_allocation.hpp"
@@ -88,8 +88,8 @@ template <class T> void numeric() {
     std::array<T, 67> data{};
     std::vector<T> result;
     std::size_t position = 0;
-    for (auto count : {3, 0, 17, 1, 67, 29}) {
-        for (int j = 0; j < count; ++j)
+    for (const std::size_t count : {3U, 0U, 17U, 1U, 67U, 29U}) {
+        for (std::size_t j = 0; j < count; ++j)
             data[j] = position + j == 0 ? T(1) : T(0);
         const T* in[] = {data.data()};
         T* out[] = {data.data()};
@@ -97,7 +97,8 @@ template <class T> void numeric() {
         bool ok = host.process(in, out, count);
         audio_thread = false;
         require(ok, "host rejected valid block");
-        result.insert(result.end(), data.begin(), data.begin() + count);
+        result.insert(result.end(), data.begin(),
+                      data.begin() + static_cast<std::ptrdiff_t>(count));
         position += count;
     }
     for (std::size_t i = 0; i < result.size(); ++i)
@@ -346,7 +347,7 @@ void unequal_channels() {
     bool ok = host.process(in, out, 32);
     audio_thread = false;
     require(ok, "unequal layout rejected");
-    for (int i = 0; i < 32; ++i) {
+    for (std::size_t i = 0; i < 32; ++i) {
         require(std::abs(a[i] - (i == 9 ? 2.f : 0.f)) < 1e-6, "unequal route 1->0");
         require(std::abs(b[i] - (i == 9 ? -2.f : 0.f)) < 1e-6, "unequal route 1->1");
         require(std::abs(d[i] - (i == 8 ? .5f : 0.f)) < 1e-6, "unequal route 0->2");
@@ -381,7 +382,7 @@ void unequal_channels() {
     right.fill(3);
     for (int k = 0; k < 4; ++k)
         host.process(in, out, 32);
-    for (int i = 0; i < 32; ++i)
+    for (std::size_t i = 0; i < 32; ++i)
         require(a[i] == 0 && b[i] == 0 && d[i] == 0, "unequal bypass must play silence");
     auto mismatch = c;
     mismatch.output_channels = 2;
@@ -2053,7 +2054,8 @@ void kept_unless_one_plays() {
         HostFilter f(8);
         auto wrong_rate = Configuration{44100, 2, 6, 0, {}, {}, {{{1}, {{0, 1}}, {{5, 1}}}}};
         f.load(
-            HostState{wrong_rate}, wide, [&](const HostPlayback& c) { p.play(c); }, {}, &p, check);
+            HostState{wrong_rate}, wide, [&](const HostPlayback& playback) { p.play(playback); },
+            {}, &p, check);
         require(f.failure() && f.failure()->silent, "the crossover not kept silent");
         block();
         for (std::size_t i = 64; i < 512; ++i)
@@ -2143,7 +2145,9 @@ void kept_unless_one_plays() {
         HostFilter f(8);
         const auto load = [&](float gain) {
             auto slow = Configuration{44100, 2, 2, 0, {}, {}, {{{gain}, {{0, 1}}, {{0, 1}}}}};
-            f.load(HostState{slow}, pair, [&](const HostPlayback& c) { p.play(c); }, {}, &p, check);
+            f.load(
+                HostState{slow}, pair, [&](const HostPlayback& playback) { p.play(playback); }, {},
+                &p, check);
             require(f.failure() && f.failure()->silent, what + ": the 44.1 kHz filter not kept");
         };
         load(1);
@@ -2191,7 +2195,9 @@ void kept_unless_one_plays() {
         };
         HostFilter f(8);
         const auto load = [&](const Configuration& c) {
-            f.load(HostState{c}, wide, [&](const HostPlayback& c) { p.play(c); }, {}, &p, check);
+            f.load(
+                HostState{c}, wide, [&](const HostPlayback& playback) { p.play(playback); }, {}, &p,
+                check);
             require(f.failure() && f.failure()->silent, "the 44.1 kHz filter not kept");
         };
         std::vector<FilterPath> six_paths;
@@ -3330,11 +3336,12 @@ void figures_cached() {
         f.load(HostState{known}, at);
         require(f.filter() && f.filter_tail() == configuration_tail_frames(known),
                 "a finite filter's tail, validated from the hash's pass");
-        for (const auto [path, tap] : {std::pair{1, std::numeric_limits<float>::infinity()},
-                                       std::pair{0, -std::numeric_limits<float>::quiet_NaN()}}) {
+        for (const auto& [path, tap] :
+             {std::pair{std::size_t{1}, std::numeric_limits<float>::infinity()},
+              std::pair{std::size_t{0}, -std::numeric_limits<float>::quiet_NaN()}}) {
             known.paths[path].impulse[1] = tap;
             static_cast<void>(detail::filter_key(known, &first));
-            require(first == static_cast<std::size_t>(path), "the first nonfinite path");
+            require(first == path, "the first nonfinite path");
             bool refused = false;
             try {
                 f.load(HostState{known}, at);

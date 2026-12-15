@@ -705,24 +705,24 @@ void list_import(const fs::path& dir) {
         {"an entry without a filter", {{1, false, false, "a.cfg", nullptr}, second}},
         {"one entry", {second}},
         {"no entries", {}}};
-    for (const auto& [what, list] : damaged) {
-        HostFilter kept;
+    for (const auto& [what, entries] : damaged) {
+        HostFilter holding;
         HostState before;
         before.configuration = *mono_filter;
-        kept.load(std::move(before), std::nullopt, {}, {}, nullptr,
-                  HostLoadCheck::keep_until_suited);
-        HostState state;
-        state.list = std::make_shared<const HostList>(list);
+        holding.load(std::move(before), std::nullopt, {}, {}, nullptr,
+                     HostLoadCheck::keep_until_suited);
+        HostState damaged_state;
+        damaged_state.list = std::make_shared<const HostList>(entries);
         bool refused = false;
         try {
-            kept.load(std::move(state), HostLayout{44100, 2, 2}, {}, {}, nullptr,
-                      HostLoadCheck::keep_until_suited);
+            holding.load(std::move(damaged_state), HostLayout{44100, 2, 2}, {}, {}, nullptr,
+                         HostLoadCheck::keep_until_suited);
         } catch (const std::invalid_argument&) {
             refused = true;
         }
-        require(refused && kept.rejection() &&
-                    kept.rejection()->kind == HostFailureKind::state_unreadable && !kept.list() &&
-                    kept.filter() && kept.filter()->sample_rate == 48000,
+        require(refused && holding.rejection() &&
+                    holding.rejection()->kind == HostFailureKind::state_unreadable &&
+                    !holding.list() && holding.filter() && holding.filter()->sample_rate == 48000,
                 "a list with " + what + " was not refused, or the filter before did not stay");
     }
 }

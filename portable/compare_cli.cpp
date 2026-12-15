@@ -68,11 +68,20 @@ struct Sound {
 
 using detail::utf8_path;
 using detail::utf8_string;
+// Every caller passes a literal format for one double, which GCC and Clang
+// cannot see from here (-Wformat-nonliteral, part of -Wformat=2; CI-107).
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+#endif
 std::string number(const char* format, double value) {
     std::array<char, 64> buffer{};
     std::snprintf(buffer.data(), buffer.size(), format, value);
     return buffer.data();
 }
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 std::string milliseconds(std::size_t frames, int rate) {
     return number("%.2f", 1000.0 * static_cast<double>(frames) / rate) + " ms";
 }

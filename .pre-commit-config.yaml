@@ -196,6 +196,12 @@ repos:
             scripts/helpers\.py|
             tests/release/prepare_release_tests\.py
           )$
+      - id: false-warnings-tests
+        name: Known false compiler warnings check (CI-107)
+        entry: python tests/false_warnings_tests.py
+        language: python
+        pass_filenames: false
+        files: ^(scripts/check_false_warnings\.py|tests/false_warnings_tests\.py)$
       - id: ci-evidence-tests
         name: CI evidence collection (logs and rotated logs)
         entry: python tests/ci_evidence_tests.py
