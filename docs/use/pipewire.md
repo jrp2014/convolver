@@ -120,7 +120,9 @@ set in a terminal.
    ```
 
 4. Choose **Room correction** as the output in your desktop's sound settings,
-   or with `wpctl set-default <id>` (the id from `wpctl status`).
+   or with `wpctl set-default <id>` (the id from `wpctl status`). To filter
+   one program only, link it to Room correction in a PipeWire patchbay such
+   as ZestBay ([notes on ZestBay](plugin-hosts.md#zestbay)).
 
 **How to tell it worked:** play something. With a filter that changes the
 sound clearly (a test configuration that silences one side, for example), the
