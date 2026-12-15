@@ -232,7 +232,7 @@ void summaries() {
     check(near(c.worst_late, 0.025) && near(c.worst_wake, 0.012) && near(c.longest, 0.035) &&
               near(c.longest_call, 0.035),
           "summary: worst late, wake, longest");
-    check(c.longest_at == 1 && c.longest_cpu == -1 && c.task_at == 5,
+    check(c.longest_at == 1 && c.longest_cpu == -1 && c.task_at == 5U,
           "summary: where the longest call and the task were");
     check(timing::summarise({}, period).count == 0 && !timing::summarise({}, period).task_at,
           "summary: no callbacks");

@@ -115,7 +115,7 @@ void run(const fs::path& dir) {
     {
         const auto report = inspect_configuration(dir / "room.cfg");
         const auto& leaf = report.configurations[0];
-        require(leaf.channel_mask == 3 && leaf.output_channels == 3 &&
+        require(leaf.channel_mask == 3 && leaf.output_channels == 3U &&
                     leaf.input_delays[0].frames == 24 && leaf.input_delays[0].token == "0.5" &&
                     leaf.output_delays[2].milliseconds == 1.25f &&
                     leaf.output_delays[2].frames == 60,
@@ -264,7 +264,7 @@ void run(const fs::path& dir) {
                                  inspected.paths[i].inputs.at(0).channel == from[i] &&
                                  inspected.paths[i].outputs.at(0).channel == to[i];
                 } else if (inspected.layout == "each-channel") {
-                    routes = inspected.input_channels == 1 && inspected.output_channels == 1 &&
+                    routes = inspected.input_channels == 1U && inspected.output_channels == 1U &&
                              loaded->input_channels == w.input_channels &&
                              loaded->paths.size() == inspected.paths.size() * w.input_channels;
                 } else {
@@ -486,8 +486,8 @@ void run(const fs::path& dir) {
         text_file(dir / "rawch.cfg", "44100 1 1 0\n0\n0\ndrc.pcm\n1\n0\n0\n");
         const auto raw = inspect_configuration(dir / "raw.cfg");
         const auto& f = raw.configurations.at(0).paths.at(0);
-        require(raw.valid && raw.diagnostics.empty() && f.ir_frames == 2 &&
-                    f.ir_sample_rate == 44100 && f.ir_file_channels == 1,
+        require(raw.valid && raw.diagnostics.empty() && f.ir_frames == 2U &&
+                    f.ir_sample_rate == 44100 && f.ir_file_channels == 1U,
                 "a raw filter takes the configuration's rate");
         const auto loaded = load_configuration(dir / "raw.cfg");
         require(loaded.paths.at(0).impulse == std::vector<float>{.5f, .25f},
@@ -521,7 +521,7 @@ void run(const fs::path& dir) {
         InspectionOptions s24_inspect;
         s24_inspect.raw_filter_encoding = s24.raw_filter_encoding;
         const auto s24_report = inspect_configuration(dir / "s24.cfg", s24_inspect);
-        require(s24_report.valid && s24_report.configurations.at(0).paths.at(0).ir_frames == 2 &&
+        require(s24_report.valid && s24_report.configurations.at(0).paths.at(0).ir_frames == 2U &&
                     s24_report.configurations.at(0).paths.at(0).raw_encoding ==
                         s24.raw_filter_encoding,
                 "inspection reads a raw filter with the chosen sample type");
@@ -560,8 +560,8 @@ void run(const fs::path& dir) {
         text_file(dir / "wavpcm.cfg", "44100 1 1 0\n0\n0\nwav.pcm\n0\n0\n0\n");
         const auto named = inspect_configuration(dir / "wavpcm.cfg", portable);
         require(named.valid && !has_code(named, "raw-filter") &&
-                    named.configurations.at(0).paths.at(0).ir_frames == 2 &&
-                    named.configurations.at(0).paths.at(0).ir_file_channels == 2 &&
+                    named.configurations.at(0).paths.at(0).ir_frames == 2U &&
+                    named.configurations.at(0).paths.at(0).ir_file_channels == 2U &&
                     !named.configurations.at(0).paths.at(0).raw_encoding,
                 "a WAV named .pcm is read as WAV");
     }
@@ -588,7 +588,7 @@ void run(const fs::path& dir) {
             text_file(box / "sun.cfg", std::string("44100 1 1 0\n0\n0\n") + name + "\n0\n0\n0\n");
             const auto report = inspect_configuration(box / "sun.cfg", portable);
             const auto& f = report.configurations.at(0).paths.at(0);
-            require(report.valid && !has_code(report, "raw-filter") && f.ir_frames == 4 &&
+            require(report.valid && !has_code(report, "raw-filter") && f.ir_frames == 4U &&
                         !f.raw_encoding,
                     std::string("an AU file named ") + name + " is read through its header");
             std::vector<std::filesystem::path> raws;
