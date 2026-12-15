@@ -60,6 +60,12 @@ using au_test::check;
 using au_test::Unit;
 
 namespace {
+// The factory's view as Convolver's own class (the protocol returns NSView*),
+// without a C-style cast: `id` converts to any object type.
+CONVOLVER_DIAGNOSTIC_VIEW* diagnostic_view(NSView* made) {
+    id any = made;
+    return any;
+}
 using ::convolver::test::require;
 std::string text(NSString* s) {
     return s ? std::string(s.UTF8String) : std::string();
@@ -322,7 +328,7 @@ void window() {
     id<AUCocoaUIBase> factory = [[factory_class alloc] init];
     NSView* made = [factory uiViewForAudioUnit:unit.get() withSize:NSMakeSize(0, 0)];
     require([made isKindOfClass:[CONVOLVER_DIAGNOSTIC_VIEW class]], "no Convolver view");
-    CONVOLVER_DIAGNOSTIC_VIEW* view = (CONVOLVER_DIAGNOSTIC_VIEW*)made;
+    CONVOLVER_DIAGNOSTIC_VIEW* view = diagnostic_view(made);
     // Fitted to its content, whatever size the host offers (jrp's GarageBand
     // run: the first version filled a large window and left it mostly blank).
     // The bounds allow the form (Filter, Gain, Mix, Latency) and the Audio
@@ -931,8 +937,7 @@ void files() {
     Class factory_class = NSClassFromString(@CONVOLVER_TEXT(CONVOLVER_AU_VIEW_FACTORY));
     id<AUCocoaUIBase> factory = [[factory_class alloc] init];
     CONVOLVER_DIAGNOSTIC_VIEW* view =
-        (CONVOLVER_DIAGNOSTIC_VIEW*)[factory uiViewForAudioUnit:unit.get()
-                                                       withSize:NSMakeSize(0, 0)];
+        diagnostic_view([factory uiViewForAudioUnit:unit.get() withSize:NSMakeSize(0, 0)]);
     // PLUG-50: one Choose Filter pull-down holds every file action.
     require(!view.chooseButton.hidden && view.chooseButton.pullsDown &&
                 [view.chooseButton.itemArray.firstObject.title isEqualToString:@"Choose Filter"] &&
@@ -1169,8 +1174,7 @@ void files() {
     Unit other;
     check(other.configure(44100, 2, 2, 512), "second stereo instance");
     check(other.initialize(), "second initialization");
-    auto* second = (CONVOLVER_DIAGNOSTIC_VIEW*)[factory uiViewForAudioUnit:other.get()
-                                                                  withSize:NSZeroSize];
+    auto* second = diagnostic_view([factory uiViewForAudioUnit:other.get() withSize:NSZeroSize]);
     NSWindow* other_host = [[NSWindow alloc] initWithContentRect:second.frame
                                                        styleMask:NSWindowStyleMaskTitled
                                                          backing:NSBackingStoreBuffered
@@ -1278,8 +1282,7 @@ void files() {
     // silence message in the window.
     {
         CONVOLVER_DIAGNOSTIC_VIEW* wide_view =
-            (CONVOLVER_DIAGNOSTIC_VIEW*)[factory uiViewForAudioUnit:wide.get()
-                                                           withSize:NSMakeSize(0, 0)];
+            diagnostic_view([factory uiViewForAudioUnit:wide.get() withSize:NSMakeSize(0, 0)]);
         wide.set_bypass(true);
         [wide_view refresh];
         require(report(wide).status_name == "Bypassed" &&
