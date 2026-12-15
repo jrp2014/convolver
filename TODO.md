@@ -730,12 +730,14 @@ and the owner's decision its row names, and keeps its
   the playback volume, which a plug-in cannot infer from its input.
   Effort M.
 - [ ] **EDGE-26 — Optional stereo width for reverb.** Adjust the wet stereo
-  image independently of the dry signal. **Done when** the neutral setting
+  image independently of the dry signal. Agree on the true-stereo
+  mapping, range and saved settings with jrp. Test the wet channel mix
+  before exposing the control and its automation to hosts.
+  **Done when** the neutral setting
   preserves existing renders, mono and hard-panned inputs verify the
   channel mapping, and changing width during playback causes no clicks.
   Include a four-path true-stereo test as proposed in
-  [PR #685](https://github.com/jrp2014/convolver/pull/685). Agree how
-  true stereo and saved settings work before implementation.
+  [PR #685](https://github.com/jrp2014/convolver/pull/685). Effort M.
 
 ## Developer tooling
 
