@@ -7,7 +7,8 @@
   The Windows plug-in carries the files. On macOS both plug-ins share
   the tools' copy. Keep the examples selected in the Mac installer or
   [copy the folder once](../docs/use/install.md#copy-a-plug-in-by-hand)
-  when installing by hand.
+  when installing by hand. If a plug-in finds no examples, the Mac
+  menu dims Try an Example and shows the folder it checked when known.
 
 ## Done
 

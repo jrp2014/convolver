@@ -231,8 +231,10 @@ copy the archive's `examples/try` folder once to
 `~/Library/Application Support/Convolver/examples/try` for your account,
 or `/Library/Application Support/Convolver/examples/try` for all accounts.
 Use the same Library as the plug-in. Create the parent folders if needed.
-Without the files, the menu is hidden and you can still choose your own
-filters. On Windows the complete VST3 folder includes the examples.
+If the plug-in finds no lists, **Try an Example** is dimmed and shows
+the folder it checked. After copying the files, reopen **Choose Filter**.
+You can still choose your own filters. On Windows the complete VST3 folder
+includes the examples.
 
 Then reopen the host, turn on scanning for that format if needed, and use its
 rescan command. Exact menu names depend on the host. Steinberg lists every

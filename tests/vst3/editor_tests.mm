@@ -457,14 +457,25 @@ void window() {
                 !menu.itemArray[6].enabled && menu.numberOfItems == 7,
             "a missing file in the Choose Filter menu");
 
-    // PLUG-45: Try an Example lists the generated examples (this test is not
-    // in a bundle, so its own folder has none and the item is hidden);
-    // choosing one loads its list, which plays its mono 48 kHz entry here,
-    // and leaves Recent Filters as it was.
-    require(shown.tryItem.hidden, "Try an Example shown without examples");
+    // This test runs outside a bundle, so the view has no folder to name.
+    shown.examplesFolder = nil;
+    [shown updateFilterMenu];
+    require(!shown.tryItem.hidden && !shown.tryItem.enabled &&
+                [shown.tryItem.title containsString:@"Try an Example"] &&
+                [shown.tryItem.title containsString:@"Folder unavailable"] &&
+                !shown.tryItem.submenu,
+            "no examples folder: " + text(shown.tryItem.title));
     // REL-46: one copy serves both installed formats and the extracted ZIP.
     const auto library = folder / "Library";
     const auto shared = library / "Application Support/Convolver/examples/try";
+    // A manual installation without the shared examples must show the
+    // exact folder in the menu. Reopening it after installation recovers.
+    shown.examplesFolder = @(shared.c_str());
+    [shown updateFilterMenu];
+    require(!shown.tryItem.hidden && !shown.tryItem.enabled && !shown.tryItem.submenu &&
+                [shown.tryItem.title containsString:@"Try an Example"] &&
+                [shown.tryItem.title containsString:@(shared.c_str())],
+            "missing shared examples: " + text(shown.tryItem.title));
     for (const auto* bundle : {"VST3/Convolver.vst3", "Components/Convolver.component"}) {
         require(convolver::view::mac_examples_folder(library / "Audio/Plug-Ins" / bundle) == shared,
                 "the plug-in uses another Library for examples");
@@ -476,11 +487,17 @@ void window() {
     require(convolver::view::mac_examples_folder(folder / "Convolver.vst3") == bundled,
             "standalone bundle lost its examples");
     std::filesystem::remove_all(folder / "Convolver.vst3");
-    shown.examplesFolder = [NSString stringWithUTF8String:CONVOLVER_TRY_EXAMPLES_DIR];
+    // PLUG-45: the chosen list plays its mono 48 kHz entry and stays out
+    // of Recent Filters.
+    std::filesystem::create_directories(shared.parent_path());
+    std::filesystem::copy(CONVOLVER_TRY_EXAMPLES_DIR, shared,
+                          std::filesystem::copy_options::recursive);
     [shown updateFilterMenu];
     NSMenu* examples = shown.tryItem.submenu;
     require(
-        !shown.tryItem.hidden && examples.numberOfItems == 9 &&
+        !shown.tryItem.hidden && shown.tryItem.enabled &&
+            [shown.tryItem.title isEqualToString:@"Try an Example"] &&
+            examples.numberOfItems == 9 &&
             [examples.itemArray.firstObject.title isEqualToString:@"Echo — three fading repeats"] &&
             [examples.itemArray.lastObject.title hasPrefix:@"Identity — "],
         "Try an Example: " + text(examples.itemArray.firstObject.title));
@@ -496,6 +513,11 @@ void window() {
                 [shown.reloadItem.title isEqualToString:@"Reload"] &&
                 shown.watchNoteField.stringValue.length == 0,
             "an example is watched: " + text(shown.watchNoteField.stringValue));
+    std::filesystem::remove_all(shared);
+    [shown updateFilterMenu];
+    require(!shown.tryItem.enabled && !shown.tryItem.submenu &&
+                [shown.tryItem.title containsString:@(shared.c_str())],
+            "stale examples after the folder disappeared");
     std::filesystem::remove_all(folder);
 
     // Copy Diagnostics puts the report and the log lines on the pasteboard.
