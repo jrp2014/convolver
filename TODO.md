@@ -147,6 +147,7 @@ Media Foundation items are parked by owner decision instead.
 
 | Items | Note |
 | --- | --- |
+| **PERF-80** | Compare partition choices at different routing densities |
 | **PERF-17** | Profiling and measurement-only work |
 | **PERF-68** | A lone instance's costliest callbacks: neither measured design helps every supported workload, and both change output by float rounding (jrp, 13 December 2026) |
 | **PERF-72** | One preparation for a restore that changes Latency, found by the external review of 1.2.24: optimisation, so parked until jrp places it |
@@ -450,6 +451,13 @@ relevant to a convolver unless the product changes.
   ([windows plan](docs/project/plans/2026-11-10-windows-linux-plugin-windows.md)).
 
 ## FFT libraries and performance
+
+- [ ] **PERF-80 — Choose partitions by matrix density.** Compare the current
+  layout with one costed by active routes, shared input transforms and
+  outputs. Start with an 8×8 matrix at 48 kHz
+  and vary density at fixed channel counts and lengths. **Done when** CPU,
+  p99 callback time, memory and oracle error show where the choice helps
+  or hurts. Keep the current layout unless the measurements justify a change.
 
 - [ ] **PERF-2 — Inverse-transform sharing or nonuniform partitions.** The
   non-uniform engine shipped in 0.13.2. **Remains:** of check 9's session,
