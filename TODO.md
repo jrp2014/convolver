@@ -122,6 +122,7 @@ goes first whenever one is found.
 | **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
 | **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
 | **CI-101** | Candidates after a merge only when the pull request rules would build them | A week of overnight full CI beside the full post-merge runs, and jrp's review of it |
+| **CI-112** | Speed budgets and Mac loading responsiveness in the overnight full CI | Measurements repeatable enough on shared runners that a slow night is not mistaken for a regression (jrp, 15 December 2026) |
 
 ### Needs a decision
 
@@ -730,6 +731,20 @@ and the owner's decision its row names, and keeps its
   Effort M.
 
 ## Developer tooling
+
+- [ ] **CI-112 — Watch speed and loading responsiveness overnight.** The
+  workloads' everyday budget (PERF-21), loading responsiveness on macOS
+  (REL-44) and the small-block timings (HOST-17) run only on release tags
+  or by hand, so a regression shows first on release day. jrp chose on
+  15 December 2026 to leave them out of the
+  [overnight full CI](docs/develop/ci.md#overnight-full-ci) until their
+  measurements are repeatable: recent benchmarking showed how easily a
+  shared runner's timing noise, up to twice as slow, could raise a false
+  failure. **Worth doing when** repeated runs of one commit on GitHub's
+  runners agree closely enough to set a threshold that a slow runner does
+  not cross. **Done when** the night runs them, reports a regression past
+  that threshold as an incident and records each night's figures for
+  comparison, within the night's hour.
 
 - [ ] **CI-85 — Check what the portable pull request scope saves.** Since
   CI-84 (6 December 2026) a ready pull request that changes only portable

@@ -27,7 +27,8 @@ Contents: [native tests](#native-production-tests),
 [configuration corpus](#configuration-corpus-cases),
 [historical tests](#historical-tests-run-with-cmakectest) and
 [their coverage](#historical-coverage), [limits](#validation-limits-and-release-work),
-[documentation checks](#documentation-checks), [fuzzing](#fuzz-smoke-tests-and-longer-campaigns),
+[documentation checks](#documentation-checks), [fuzzing](#fuzz-smoke-tests-and-longer-campaigns)
+and [overnight](#overnight-fuzzing), [overnight soaks](#overnight-soaks),
 [plug-in candidate checks](#plug-in-candidate-checks).
 The plug-in comparisons, lifecycle sequences and each format's tests are in
 [plug-in tests](plugin-testing.md); failed and intermittent CI runs and
@@ -140,7 +141,8 @@ cases.
   from 1 to 16384 frames; each trial also requires two callback patterns to
   give identical samples after a reset part-way through, and a reset engine
   to be silent. CTest runs 12 trials up to 40,000 taps;
-  `convolver_engine_stress --trials N --seed S --longest TAPS` runs more.
+  `convolver_engine_stress --trials N --seed S --longest TAPS` runs more,
+  as the [overnight soaks](#overnight-soaks) do.
   In Linux CI's Debug sanitizer build the CTest run took 63 to 120 seconds
   with Ooura and 45 to 90 with FFTW in the last six runs on `main` on 26
   November 2026; some runners are about twice as slow as others, and the
@@ -176,8 +178,9 @@ cases.
   largest bound times the input's peak, plus the dry share. Each block
   size's callback times (median, 99.9th percentile, worst) are printed,
   not judged. CTest runs it for 4 seconds with seed 1;
-  `convolver_transition_stress --seconds 600 --seed 7` runs longer, and a
-  failure prints the seed and block size that reproduce it.
+  `convolver_transition_stress --seconds 600 --seed 7` runs longer, as the
+  [overnight soaks](#overnight-soaks) do, and a failure prints the seed and
+  block size that reproduce it.
 - `native.kernel_divergence`: the AVX2+FMA kernels against the baseline set and
   against a direct double-precision convolution on room-correction workloads
   at B = 256 (64k stereo with white noise, a full-scale sine, noise at
@@ -1021,6 +1024,49 @@ campaign, a missing status file, a missing fuzzer and seed folder, the
 default limit's sources, and that no more campaigns than the limit run at
 once (CI-15); pre-commit runs it
 when either file changes, so Lint runs it on every pull request.
+
+## Overnight fuzzing
+
+The [overnight full CI](ci.md#overnight-full-ci) adds longer campaigns to
+the 60-second smoke run (CI-109, jrp 15 December 2026): each target runs
+for 900 seconds, two to a runner on three runners, so the step takes about
+as long as one campaign. Each campaign starts from the corpus the last night
+kept, as well as the seeds and the regression inputs, so coverage builds up
+from night to night instead of starting again. After a pass,
+[`fuzz_keep_corpus.sh`](../../scripts/fuzz_keep_corpus.sh) merges each
+target's corpus with its own fuzzer (libFuzzer's `-merge=1`, the
+campaigns' limits) into the smallest set that reaches the same coverage,
+and bounds it at 8 MiB: when the set is larger, the largest inputs are
+dropped until it fits, and the job warns. The kept corpus is a cache
+saved only by runs on `main`, one for each pair of targets; a run elsewhere
+starts from `main`'s and keeps nothing. A night whose campaign fails keeps
+the corpus it started from, its findings and logs as the
+`overnight-fuzz-findings-GROUP` artifact for 30 days, and lists in the job
+summary the command that replays each finding from its input, which needs
+nothing else. Keep each finding as a committed regression input once it is
+investigated. [`scheduler_tests.py`](../../tests/fuzz/scheduler_tests.py)
+runs the merge and the bound with stand-in fuzzers.
+
+## Overnight soaks
+
+The [overnight full CI](ci.md#overnight-full-ci) runs the stress programs
+for far longer than CTest does (CI-108, jrp 15 December 2026), each in a
+Linux Debug build with Clang and the shipped backend (PFFFT), with a new
+seed each night: the run's ID, modulo 2^32. The job summary gives the seed
+and the commands that replay it, and the step runs every command even
+after one fails.
+
+| Job | Commands | About |
+| --- | --- | --- |
+| Engine (ASan and UBSan) | `convolver_engine_stress --trials 60 --longest 400000`, then `--soak 180` | 10 minutes of trials and 10 of soak |
+| Filter changes while playing (ASan and UBSan) | `convolver_transition_stress --seconds 900` | 15 minutes |
+| Filter changes while playing (ThreadSanitizer) | `convolver_playing_processor_tests`, `convolver_host_settling_tests`, then `convolver_transition_stress --seconds 900` | 15 minutes |
+
+No other native job uses ThreadSanitizer, which sees races between the
+control and audio threads that the other sanitizers cannot. Its runtime
+defines `operator new` itself, so under it
+[`audio_thread_allocation.hpp`](../../tests/native/audio_thread_allocation.hpp)
+leaves the allocation check to the other builds.
 
 ## Plug-in candidate checks
 

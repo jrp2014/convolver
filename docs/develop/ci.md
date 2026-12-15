@@ -556,7 +556,7 @@ unlisted header.
 | Later push to a pull request, when nothing it needs changed since the last full run that passed | Skipped; the `scope` job names that run ([CI-53](#drafts-and-later-pushes)) | — |
 | Push to `main` that changes anything but documentation since the last full run | Run | 60 |
 | Each Monday at 06:23 UTC | Run | 600 |
-| [Overnight full CI](#overnight-full-ci), after code changed on `main` | Run | 60 |
+| [Overnight full CI](#overnight-full-ci), after code changed on `main` | Run, and the [overnight campaigns](testing.md#overnight-fuzzing) | 60; 900 overnight |
 | Started by hand ("Run workflow" on any branch) | Run | the `seconds` input, 600 by default |
 
 The committed seeds and regression inputs still replay through each harness,
@@ -621,6 +621,23 @@ change, run only when their workflow is started by hand (overnight, on
 release tags or for a branch) and on its Monday run. The Monday runs from 06:23 UTC ([supporting libraries](build.md#supporting-libraries))
 stay as they are, so a Monday after a code change runs the full set twice,
 the second with the longer fuzz campaigns.
+
+The night also asks, with the `overnight` input that the native, fuzz and
+candidate workflows take when started by hand, for jobs that run only then
+(jrp, 15 December 2026), so that the hours after a merge's checks go on
+depth rather than repeating them. Pull requests, pushes to `main`, release
+tags and the Monday runs never set it, so their coverage is unchanged:
+
+| Job | Workflow | What it adds |
+| --- | --- | --- |
+| [Overnight soaks](testing.md#overnight-soaks) (CI-108) | Native | The engine stress program's long trials and a three-minute soak, and 15 minutes of filter changes while playing, under ASan and UBSan and under ThreadSanitizer, with a new seed each night |
+| [Overnight fuzzing](testing.md#overnight-fuzzing) (CI-109) | Fuzz | 15 minutes per target on three runners, starting from the corpus earlier nights kept, beside the 60-second smoke run |
+| Clean machines (CI-110) | Candidates | The night's own unsigned packages on the nine clean machines a release's draft uses (`tests/release/clean_machines.json`): Ubuntu 22.04 and 24.04, Debian 12 and Fedora containers, Windows Server 2025 (64- and 32-bit packages), Windows 11 on Arm and macOS 15 on both architectures |
+| [Newest GCC release and next Clang](build.md#compilers-and-ci-machines) (CI-111) | Native | The newest GCC release from its official container image, as a gate, and the next Clang from apt.llvm.org, as advice that warns but never fails |
+
+The night stays within an hour, measured on the trial run in its pull
+request (#688). A failure in these jobs is reported like any other, as an
+incident from the night, and the watchdog watches them with the rest.
 
 The arrangements are jrp's (11 December 2026):
 
