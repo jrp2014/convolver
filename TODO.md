@@ -733,7 +733,9 @@ and the owner's decision its row names, and keeps its
   image independently of the dry signal. **Done when** the neutral setting
   preserves existing renders, mono and hard-panned inputs verify the
   channel mapping, and changing width during playback causes no clicks.
-  Agree how true stereo and saved settings work before implementation.
+  Include a four-path true-stereo test as proposed in
+  [PR #685](https://github.com/jrp2014/convolver/pull/685). Agree how
+  true stereo and saved settings work before implementation.
 
 ## Developer tooling
 
