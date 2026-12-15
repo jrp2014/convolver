@@ -214,6 +214,12 @@ repos:
         language: python
         pass_filenames: false
         files: ^tests/plugins/ardour_(tests|harness_tests)\.py$
+      - id: host-checks-tests
+        name: Headless Jalv and Carla checks without a host (HOST-23)
+        entry: python tests/plugins/host_checks_tests.py
+        language: python
+        pass_filenames: false
+        files: ^tests/(lv2/jalv_tests|plugins/(carla_tests|jack_host|host_checks_tests|fixtures))\.py$
       - id: upgrade-harness-tests
         name: Upgrade check's comparisons that need no build (COMPAT-1)
         entry: python tests/upgrade/harness_tests.py

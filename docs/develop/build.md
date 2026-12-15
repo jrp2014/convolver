@@ -539,7 +539,9 @@ releases, and where its archive is downloaded.
 | NSIS | `kichik/nsis` tags (`v313` is 3.13); the archive from SourceForge | The Windows installer | Job summary, candidate record |
 | pluginval | `Tracktion/pluginval` tags (1.0.4 in October 2026); the newest 2.0 beta in an advisory run | VST3, Audio Unit and LV2 validation | Job summary |
 | `lv2lint` | Its own Git host; when that does not answer, the newest version FreeBSD's ports list | LV2 validation | Job summary |
-| `lilv` (test host) and its libraries | The newest Ubuntu runner image's packages, with updates; the newest upstream releases in an advisory job | LV2 tests | Job summary |
+| `lilv` (test host) and its libraries | The newest Ubuntu runner image's packages, with updates; the newest upstream releases in an advisory job, and in the Jalv job | LV2 tests | Job summary |
+| Jalv (test host) | `drobilla/jalv` tags on GitLab, built from source, and the newest Ubuntu runner image's package | The [headless Jalv job](plugin-testing.md#jalv-headless) | Job summary |
+| Carla (test host) | The newest Ubuntu runner image's package (2.5.10, Carla's newest release, on Ubuntu 26.04) | The [headless Carla jobs](plugin-testing.md#carla-headless) | Job summary |
 | `auval` | Ships with macOS on the `macos-26` image | AU validation | Each run logs the macOS and Xcode versions |
 
 The other CI jobs (native, VST3, LV2 and regression) take FFTW and libsndfile
@@ -666,6 +668,11 @@ exception below).
   including a failed download or build, as a warning. Like the advisory
   pluginval runs, it runs on pushes to `main`, the weekly and manual runs,
   not for pull requests (CI-49).
+- Jalv: the [headless Jalv job](plugin-testing.md#jalv-headless) builds the
+  newest releases of Jalv, lilv, zix, serd, sord and sratom
+  (`resolve.py checkout --releases`, which never takes a pre-release), as
+  Ubuntu's Jalv lags and its lilv is too old for the newest Jalv, and also
+  runs Ubuntu's `jalv` package, the one Ubuntu users have.
 
 When an advisory run's tests report a problem, the job keeps their evidence,
 as a failed job does, in an artifact named `advisory-evidence-…` (CI-8;

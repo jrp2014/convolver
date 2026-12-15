@@ -150,7 +150,11 @@ jalv.gtk3 -g 'https://github.com/jrp2014/convolver/lv2#discrete-2-2'
 ```
 
 Connect its ports with a JACK patchbay, then choose the filter. Keep
-Latency at 0 in Jalv: Jalv 1.6 tells JACK the plug-in's latency on the
-wrong ports, so other programs do not allow for it. Jalv 1.10 plays
-correctly but shows no status or meters, and Jalv 1.8 crashes as it starts
-Convolver; Jalv 1.6 (Ubuntu 24.04's package) works best.
+Latency at 0 in Jalv: Jalv 1.6 and 1.8 tell JACK the plug-in's latency on
+the wrong ports, so other programs do not allow for it. Jalv 1.8.0
+(Ubuntu 26.04's package) and 1.10 play correctly but show no status, and
+Jalv 1.8.2 crashes as it starts Convolver; Jalv 1.6 (Ubuntu 24.04's
+package) works best. Jalv 1.8 and 1.10 also crash when given a filter file
+for Convolver (1 in, 2 out), a fault in Jalv: for that layout, make a
+[preset](presets.md) and start Jalv with it, such as
+`jalv.gtk3 ~/.lv2/room.preset.lv2`.
