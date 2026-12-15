@@ -7,8 +7,8 @@ One plug-in per fixed layout in plugins/identities.json (PLUG-4), all from the
 same template. Port numbers match plugins/lv2/plugin.hpp: three control ports,
 then the audio inputs, then the audio outputs, then the control and notify
 atom ports, then the Gain, Mix and Latency settings (LV2-7), then the Gain
-mode and the two meter outputs (PLUG-10). The lv2.adapter
-test reads the
+mode and the two meter outputs (PLUG-10). Each side's audio ports are a
+port group (LV2-16). The lv2.adapter test reads the
 result through lilv and checks it against the adapter. The bundle contains
 libsndfile, whose Apple ALAC code is Apache-2.0, so it is distributed as
 GPL-3.0-or-later (licenses/Convolver-libsndfile.txt in the packages).
@@ -28,6 +28,7 @@ PREFIXES = """\
 @prefix lv2: <http://lv2plug.in/ns/lv2core#> .
 @prefix opts: <http://lv2plug.in/ns/ext/options#> .
 @prefix patch: <http://lv2plug.in/ns/ext/patch#> .
+@prefix pg: <http://lv2plug.in/ns/ext/port-groups#> .
 @prefix pprops: <http://lv2plug.in/ns/ext/port-props#> .
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
@@ -80,17 +81,77 @@ def channels(count, side):
     return f'{count} {noun}' + ('' if count == 1 else 's')
 
 
-def audio_ports(layout, first):
+# LV2-16: each side's port group, as the LV2 port-groups extension defines
+# them: a group class and each channel's designation within it. On a discrete
+# side one channel is mono and two are stereo, as the VST3 adapter's default
+# buses are. Any other discrete count is a discrete group with no
+# designations: its channels feed speakers or drivers (crossover bands, or
+# speakers in the .cfg's own order) whose positions only the filter knows, so
+# the plug-in names none (docs/develop/plugin-identities.md#channel-layouts).
+# An Ambisonic side is the full-sphere group of its order, in ACN order.
+DISCRETE_GROUPS = {
+    1: ('pg:MonoGroup', ['pg:center']),
+    2: ('pg:StereoGroup', ['pg:left', 'pg:right']),
+}
+AMBISONIC_GROUPS = {4: 'pg:AmbisonicBH1P1Group', 9: 'pg:AmbisonicBH2P2Group', 16: 'pg:AmbisonicBH3P3Group'}
+AMBISONIC_ORDERS = {4: 1, 9: 2, 16: 3}
+# The port-groups extension's labels for those groups (jrp, 15 December 2026).
+AMBISONIC_LABELS = {4: 'Ambisonic BH1P1', 9: 'Ambisonic BH2P2', 16: 'Ambisonic BH3P3'}
+GROUP_SIDES = {'in': ('pg:InputGroup', 'Input'), 'out': ('pg:OutputGroup', 'Output')}
+
+
+def group_uri(base, layout, side):
+    """The URI of a plug-in's input or output group, such as ...#discrete-2-6_in."""
+    return f'<{base}{layout["id"]}_{side}>'
+
+
+def group_class(meaning, count):
+    """A side's group class and its channels' designations (None for no designation)."""
+    if meaning == 'ambisonic':
+        if count not in AMBISONIC_GROUPS:
+            raise SystemExit(f'no LV2 Ambisonic group has {count} channels')
+        return AMBISONIC_GROUPS[count], [f'pg:ACN{channel}' for channel in range(count)]
+    if meaning != 'discrete':
+        raise SystemExit(f'{meaning} layouts need speaker designations (LV2-3, not yet written)')
+    return DISCRETE_GROUPS.get(count, ('pg:DiscreteGroup', [None] * count))
+
+
+def groups(base, layout):
+    """The plug-in's two port groups; the output's source is the input."""
+    text = []
+    for side, meaning, count in (
+        ('in', layout['input'], layout['inputs']),
+        ('out', layout['output'], layout['outputs']),
+    ):
+        kind, name = GROUP_SIDES[side]
+        source = f' ;\n\tpg:source {group_uri(base, layout, "in")}' if side == 'out' else ''
+        text.append(
+            f'{group_uri(base, layout, side)}\n'
+            f'\ta {kind} , {group_class(meaning, count)[0]} ;\n'
+            f'\tlv2:symbol "{side}" ;\n'
+            f'\tlv2:name "{name}"{source} .\n'
+        )
+    return '\n'.join(text)
+
+
+def audio_ports(base, layout, first):
     ports = []
     index = first
-    for side, count, kind in (('in', layout['inputs'], 'lv2:InputPort'), ('out', layout['outputs'], 'lv2:OutputPort')):
+    for side, meaning, count, kind in (
+        ('in', layout['input'], layout['inputs'], 'lv2:InputPort'),
+        ('out', layout['output'], layout['outputs'], 'lv2:OutputPort'),
+    ):
+        designations = group_class(meaning, count)[1]
         for channel in range(1, count + 1):
             label = 'Input' if side == 'in' else 'Output'
+            designation = designations[channel - 1]
+            role = f' ;\n\t\tlv2:designation {designation}' if designation else ''
             ports.append(f"""\t[
 \t\ta lv2:AudioPort , {kind} ;
 \t\tlv2:index {index} ;
 \t\tlv2:symbol "{side}_{channel}" ;
-\t\tlv2:name "{label} {channel}"
+\t\tlv2:name "{label} {channel}" ;
+\t\tpg:group {group_uri(base, layout, side)}{role}
 \t]""")
             index += 1
     return ports
@@ -98,8 +159,6 @@ def audio_ports(layout, first):
 
 def plugin(base, layout, vendor, version):
     inputs, outputs = layout['inputs'], layout['outputs']
-    if layout['input'] != 'discrete' or layout['output'] != 'discrete':
-        raise SystemExit(f'{layout["id"]}: named layouts need port groups (not yet written)')
     minor, micro = lv2_version(*version)
     status_points = ' ,\n'.join(f'\t\t\t[ rdfs:label "{label}" ; rdf:value {value} ]' for value, label in STATUS)
     control = [
@@ -259,11 +318,14 @@ def plugin(base, layout, vendor, version):
 \t\tlv2:maximum {MOST_OVERS}
 \t]""",
     ]
-    ports = ' ,\n'.join(control + audio_ports(layout, 3) + atoms + settings)
-    name = turtle_string(f'{vendor["name"]} ({inputs} in, {outputs} out)')
+    ports = ' ,\n'.join(control + audio_ports(base, layout, 3) + atoms + settings)
+    ambisonic = layout['input'] == 'ambisonic'
+    kind = f', {AMBISONIC_LABELS[inputs]}' if ambisonic else ''
+    name = turtle_string(f'{vendor["name"]} ({inputs} in, {outputs} out{kind})')
+    stream = f' of an Ambisonics stream in ACN order (order {AMBISONIC_ORDERS[inputs]})' if ambisonic else ''
     comment = turtle_string(
         'Applies the FIR filters of a Convolver configuration (.cfg) or impulse response '
-        f'to {channels(inputs, "in")}, giving {channels(outputs, "out")}.'
+        f'to {channels(inputs, "in")}{stream}, giving {channels(outputs, "out")}.'
     )
     return f"""<{base}{layout['id']}>
 \ta lv2:Plugin , lv2:FilterPlugin ;
@@ -281,10 +343,13 @@ def plugin(base, layout, vendor, version):
 \t\twork:schedule ;
 \topts:supportedOption bufsz:maxBlockLength ;
 \tlv2:extensionData state:interface , work:interface ;
+\tpg:mainInput {group_uri(base, layout, 'in')} ;
+\tpg:mainOutput {group_uri(base, layout, 'out')} ;
 \tpatch:writable <{base}{FILTER}> ;
 \tlv2:port
 {ports} .
-"""
+
+{groups(base, layout)}"""
 
 
 def parameter(base):

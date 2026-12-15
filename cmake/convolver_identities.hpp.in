@@ -59,7 +59,8 @@ inline constexpr bool unequal_counts = @convolver_unequal_counts@;
 
 // Discrete: channels numbered in host bus order, meaning set by the filter.
 // Named: speaker positions in WAV channel-mask order (see speakers below).
-enum class Meaning { discrete, named };
+// Ambisonic: an Ambisonics stream, channels in ACN order (LV2-16).
+enum class Meaning { discrete, named, ambisonic };
 struct Layout {
     std::string_view id;
     int inputs, outputs;

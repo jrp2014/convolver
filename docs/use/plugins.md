@@ -77,7 +77,7 @@ Contents: [formats](#formats) · [channels](#channels) · [audio](#audio) ·
 
 VST3 and the Audio Unit have one input bus and one output bus, each with
 1 to 16 channels. LV2 has [fixed layouts](plugin-lv2.md#lv2-channel-layouts)
-up to 8 in and 8 out. For wider filters use the [command-line tool](command-line.md).
+up to 16 in and 16 out. For wider filters use the [command-line tool](command-line.md).
 
 For 7.1.4 or 9.1.6, check that the host gives the plug-in all 12 or 16
 outputs on one bus. Route the filter in the host's channel order. Convolver
