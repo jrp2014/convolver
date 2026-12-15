@@ -55,6 +55,7 @@ name: Draft preview release
       - scripts/release/contract.py
       - scripts/helpers.py
       - tests/release/clean_machine.py
+      - tests/release/clean_machines.json
       - tests/release/signed_artifact.py
       - scripts/release/macos_signatures.py
       - tests/release/macos_installer.py
@@ -172,7 +173,10 @@ jobs:
       # Windows 11 Arm computer, with x86-64 Python so that it can load the
       # x86-64 plug-in. REL-28: the 32-bit package, with 32-bit Python, on
       # 64-bit Windows, where 32-bit hosts run. Each macOS package runs on
-      # its minimum macOS version and architecture.
+      # its minimum macOS version and architecture. The list is
+      # tests/release/clean_machines.json, from this checkout (main, or the
+      # pull request), which the overnight full CI also runs on the night's
+      # own candidates (CI-110).
       # CI-97: a draft pull request's dry run keeps the Linux containers
       # alone, so that it holds no macOS or Windows runner; marking it ready
       # runs them all, as a release does.
@@ -180,23 +184,6 @@ jobs:
         id: machines
         env:
           DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
-          MACHINES: |
-            [
-              {"name": "Ubuntu 22.04", "os": "ubuntu-latest", "container": "ubuntu:22.04", "platform": "linux-x86_64"},
-              {"name": "Ubuntu 24.04", "os": "ubuntu-latest", "container": "ubuntu:24.04", "platform": "linux-x86_64"},
-              {"name": "Debian 12", "os": "ubuntu-latest", "container": "debian:12", "platform": "linux-x86_64"},
-              {"name": "Fedora", "os": "ubuntu-latest", "container": "fedora:latest", "platform": "linux-x86_64"},
-              {"name": "Windows Server 2025", "os": "windows-2025", "container": "", "platform": "windows-x86_64",
-               "install": "--install", "python": "python"},
-              {"name": "Windows 11 on Arm (x64 emulation)", "os": "windows-11-arm", "container": "",
-               "platform": "windows-x86_64", "install": "--install", "python": "python", "python_architecture": "x64"},
-              {"name": "Windows Server 2025 (32-bit package)", "os": "windows-2025", "container": "",
-               "platform": "windows-x86", "install": "--install", "python": "python", "python_architecture": "x86"},
-              {"name": "macOS 15 (Apple silicon)", "os": "macos-15", "container": "", "platform": "macos-arm64",
-               "install": "--install"},
-              {"name": "macOS 15 (Intel)", "os": "macos-15-intel", "container": "", "platform": "macos-x86_64",
-               "install": "--install"}
-            ]
         run: |
           filter='.'
           if [ "$DRAFT" = true ]; then
@@ -204,7 +191,7 @@ jobs:
             echo "A draft pull request runs the Linux clean machines alone (CI-97);" \
               "marking it ready runs every clean machine." >> "$GITHUB_STEP_SUMMARY"
           fi
-          echo "machines=$(jq -c "$filter" <<<"$MACHINES")" >> "$GITHUB_OUTPUT"
+          echo "machines=$(jq -c "$filter" tests/release/clean_machines.json)" >> "$GITHUB_OUTPUT"
       - name: Download the run's complete candidate
         env:
           GH_TOKEN: ${{ github.token }}
