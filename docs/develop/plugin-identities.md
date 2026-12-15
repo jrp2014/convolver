@@ -41,7 +41,7 @@ Contents: [the identities](#the-identities) · [forks](#if-you-distribute-a-modi
 | macOS installer | Package identifiers | `io.github.jrp2014.convolver.pkg.vst3`, `….pkg.au`, `….pkg.tools` | Installer receipts (`pkgutil --pkgs`) |
 | macOS installer | Script package identifier | `….pkg.tidy` (`macos_installer_scripts`) | The choice that moves older copies in the account's own Library (REL-30). It installs no files, so hosts and projects never see it; not frozen |
 | Windows installer | Registry keys | `HKLM\Software\Convolver`, uninstall key `Convolver` | Used to find and remove a previous installation |
-| All | Host state | magic `CNVS`, versions 1 to 5 | The encoded filter inside presets and saved projects. Version 2 only marks a failed first load, version 3 (VST3 only) adds the settings, which the VST3 plug-in's own state always records (PLUG-35), version 4 (VST3 only) adds a Gain mode other than Manual, and version 5 (every format, PLUG-53) adds a preset's own name, with the settings behind it when there are any; everything else is still written as its older version |
+| All | Host state | magic `CNVS`, versions 1 to 6 | The encoded filter inside presets and saved projects. Version 2 only marks a failed first load, version 3 (VST3 only) adds the settings, which the VST3 plug-in's own state always records (PLUG-35), version 4 (VST3 only) adds a Gain mode other than Manual, version 5 (every format, PLUG-53) adds a preset's own name, with the settings behind it when there are any, and version 6 (every format, EDGE-1) holds a configuration list of two or more entries ([state format](plugin-state-format.md)); everything else is still written as its older version |
 | AU | Preset state key | `convolver-state` | Holds the host state in `.aupreset` files and `ClassInfo`, beside Apple's standard keys; defined in `portable/presets.hpp` ([presets](plugin-state-format.md#preset-files)). |
 | LV2 | State property | URI base + `state` | The host state as an `atom:Chunk` in saved state and preset bundles; defined in `portable/presets.hpp`. |
 | LV2 | Filter parameter and path state | URI base + `filter` | One URI for the **Filter** `lv2:Parameter` (`atom:Path`, set with `patch:Set`), the saved file path beside the state chunk (an `atom:Path` mapped with `state:mapPath`; a plain string or PipeWire's bare value is accepted on restore) and PipeWire `filter-chain` `config` keys; defined as `filter_suffix` in `plugins/lv2/plugin.hpp` (LV2-2). |
@@ -84,7 +84,7 @@ the code rely on their meaning.
 | `au.type` (`aufx`) | Apple's code for an effect, not a product identity |
 | `schema` | The registry's own format version |
 | `channels`, `fixed_layouts`, `speakers` | Supported channel counts and layout meanings; layout ids only follow your LV2 URI base |
-| `host_state` (`CNVS`, versions 1 to 5) | The state format; keep it as long as your state stays identical, so presets remain readable |
+| `host_state` (`CNVS`, versions 1 to 6) | The state format; keep it as long as your state stays identical, so presets remain readable |
 | `historical.vst2_unique_id` | A record of the 2005–2006 plug-in. If your build declares VST2 compatibility (VST3-6), declare your own ID or none instead of reusing it |
 
 `packaging/macos/Distribution.xml` and `packaging/windows/installer.nsi` repeat

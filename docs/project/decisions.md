@@ -525,6 +525,11 @@ Contents: [direction](#direction) · [releases](#releases) ·
 
 ## Releases
 
+- **13 December 2026.** The REL-4 announcements are not tied to a specific
+  release: they announce Convolver, and their links land on the README,
+  whose Download line names the latest release ("I don't want to tie the
+  announcement to a specific release. We should land on the README"). See
+  [releasing](../develop/releasing.md#after-publishing-make-it-findable).
 - **13 December 2026.** The release after 1.2.19 is published with the
   checks still outstanding listed in its notes as not verified, rather than
   held for them. Testers are recruited separately, in this order: an
@@ -1433,6 +1438,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   preparation time, memory and the worst-case switching cost, and larger
   banks keep switching from the window. See the
   [filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#jrps-decisions).
+- **15 December 2026.** jrp requested a 16-channel trial for VST3 and AU
+  (EDGE-8), keeping the existing routing and saved-state size limit.
 
 ## Identities and file formats
 
@@ -1773,6 +1780,11 @@ were recorded in the repository; this log is their first written record.
   linked one configuration into several folders, each with its own IRs
   beside the link, now gets the real folder's IRs. See
   [paths and configuration lists](../use/configuration.md#paths-and-configuration-lists).
+- **13 December 2026.** A command-line render without `--block-size` may
+  differ from the plug-ins' output by float rounding, for speed: jrp chose
+  "Yes, faster renders" over keeping default renders sample-identical to
+  the plug-ins. `--block-size 0` keeps that identity. See
+  [file rendering](../use/command-line.md#file-rendering).
 
 ## Diagnostics
 
