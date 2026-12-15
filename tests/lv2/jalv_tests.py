@@ -55,10 +55,7 @@ libjack is called through ctypes.
 """
 
 import argparse
-import array
 import contextlib
-import ctypes
-import ctypes.util
 import json
 import os
 import pathlib
@@ -87,12 +84,12 @@ from fixtures import (  # noqa: E402
     tail,
     worst_error,
 )
+from jack_host import BLOCK, JackServer, play  # noqa: E402
 
 EXAMPLES = REPOSITORY / 'examples' / 'first-use'
 REGISTRY = json.loads((REPOSITORY / 'plugins' / 'identities.json').read_text(encoding='utf-8'))
 BASE_URI = REGISTRY['lv2']['base_uri']
 LAYOUTS = {layout['id']: layout for layout in REGISTRY['fixed_layouts']}
-BLOCK = 1024
 LEAD = 2 * BLOCK  # Silence played first.
 MARGIN = 2 * BLOCK  # Frames recorded after the filter's tail, which must be silent.
 GENERATED_FRAMES = 4096  # The input played for a generated filter.
@@ -244,198 +241,21 @@ class Jalv:
             raise AssertionError(f'Jalv did not quit within {WAIT} s') from None
 
 
-class Jack:
-    """The few calls of libjack this test needs, through ctypes: no module to install."""
+def classify_latency(ranges, sources, sinks, latency):
+    """'correct', 'reversed' (the known callback bug), 'none' (Jalv never learnt it) or a description.
+    ranges: port name -> ((capture min, max), (playback min, max))."""
 
-    NO_START_SERVER, SERVER_NAME = 0x01, 0x04  # jack_options_t
-    PORT_IS_INPUT, PORT_IS_OUTPUT = 0x1, 0x2  # JackPortFlags
-    CAPTURE, PLAYBACK = 0, 1  # jack_latency_callback_mode_t
-    AUDIO = b'32 bit float mono audio'
+    def every(ports, mode, value):
+        return all(ranges[port][mode] == (value, value) for port in ports)
 
-    class Range(ctypes.Structure):
-        _fields_ = (('min', ctypes.c_uint32), ('max', ctypes.c_uint32))
-
-    PROCESS = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_uint32, ctypes.c_void_p)
-
-    def __init__(self):
-        name = ctypes.util.find_library('jack') or 'libjack.so.0'
-        lib = ctypes.CDLL(name)
-        pointer, text, number = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int
-        signatures = {
-            'jack_client_open': (pointer, [text, number, ctypes.POINTER(number)]),
-            'jack_client_close': (number, [pointer]),
-            'jack_port_register': (pointer, [pointer, text, text, ctypes.c_ulong, ctypes.c_ulong]),
-            'jack_port_by_name': (pointer, [pointer, text]),
-            'jack_port_get_buffer': (pointer, [pointer, ctypes.c_uint32]),
-            'jack_port_get_latency_range': (None, [pointer, number, ctypes.POINTER(Jack.Range)]),
-            'jack_recompute_total_latencies': (number, [pointer]),
-            'jack_set_process_callback': (number, [pointer, Jack.PROCESS, pointer]),
-            'jack_set_freewheel': (number, [pointer, number]),
-            'jack_activate': (number, [pointer]),
-            'jack_deactivate': (number, [pointer]),
-            'jack_connect': (number, [pointer, text, text]),
-        }
-        for function, (result, arguments) in signatures.items():
-            getattr(lib, function).restype = result
-            getattr(lib, function).argtypes = arguments
-        self.lib = lib
-
-    def open(self, name, server):
-        """A client of the named server, or None while it is not there. jack_client_open is
-        variadic: the server's name follows the status pointer."""
-        status = ctypes.c_int()
-        client = self.lib.jack_client_open(
-            name.encode(),
-            Jack.NO_START_SERVER | Jack.SERVER_NAME,
-            ctypes.byref(status),
-            ctypes.c_char_p(server.encode()),
-        )
-        return client or None
-
-    def latency(self, client, port_name, mode):
-        port = self.lib.jack_port_by_name(client, port_name.encode())
-        assert port, f'JACK has no port {port_name}'
-        found = Jack.Range()
-        self.lib.jack_port_get_latency_range(port, mode, ctypes.byref(found))
-        return (found.min, found.max)
-
-
-class JackServer:
-    """A private jackd on the dummy driver: no sound card, and no other user's server."""
-
-    def __init__(self, name, environment, api):
-        self.name = name
-        self.api = api
-        command = ['jackd', '--no-realtime', '--name', name, '-d', 'dummy', '-r', str(RATE), '-p', str(BLOCK)]
-        command += ['-C', '0', '-P', '0']
-        print('+', ' '.join(command), flush=True)
-        self.log = tempfile.TemporaryFile(mode='w+')  # noqa: SIM115 - read when jackd fails, closed by stop()
-        self.process = subprocess.Popen(command, env=environment, stdout=self.log, stderr=subprocess.STDOUT)
-        deadline = time.monotonic() + WAIT
-        while True:
-            client = api.open('convolver-probe', name)
-            if client:
-                api.lib.jack_client_close(client)
-                return
-            if self.process.poll() is not None or time.monotonic() > deadline:
-                self.stop()
-                self.log.seek(0)
-                raise AssertionError(f'jackd did not start:\n{self.log.read()}')
-            time.sleep(0.2)
-
-    def stop(self):
-        if self.process.poll() is None:
-            self.process.terminate()
-            try:
-                self.process.wait(timeout=WAIT)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait()
-        self.log.close()
-
-
-def play(server, jalv_name, inputs, outputs, sound, frames):
-    """Plays sound (planar) into Jalv's inputs and records `frames` of its outputs.
-
-    The player and the recorder are two JACK clients, so JACK runs the player,
-    then Jalv, then the recorder in every cycle: the recording of cycle n is
-    Jalv's answer to the player's block n, with no other offset."""
-    api, lib = server.api, server.api.lib
-    blocks = -(-frames // BLOCK)
-    blocks_out = [
-        [
-            array.array('f', (channel + [0.0] * (blocks * BLOCK))[b * BLOCK : (b + 1) * BLOCK]).tobytes()
-            for b in range(blocks)
-        ]
-        for channel in sound
-    ]
-    silence = bytes(4 * BLOCK)
-    state = {'cycle': -1, 'armed': False}
-    recorded = [array.array('f') for _ in range(outputs)]
-    done = threading.Event()
-    player = api.open('convolver-player', server.name)
-    recorder = api.open('convolver-recorder', server.name)
-    assert player and recorder, 'cannot open the JACK clients that play and record'
-    sources = [
-        lib.jack_port_register(player, f'out_{n + 1}'.encode(), Jack.AUDIO, Jack.PORT_IS_OUTPUT, 0)
-        for n in range(inputs)
-    ]
-    sinks = [
-        lib.jack_port_register(recorder, f'in_{n + 1}'.encode(), Jack.AUDIO, Jack.PORT_IS_INPUT, 0)
-        for n in range(outputs)
-    ]
-    assert all(sources) and all(sinks), 'cannot register the JACK ports that play and record'
-
-    def _play(count, _argument):
-        if state['armed']:
-            state['cycle'] += 1
-        cycle = state['cycle']
-        for port, channel in zip(sources, blocks_out):
-            data = channel[cycle] if 0 <= cycle < blocks and count == BLOCK else silence[: 4 * count]
-            ctypes.memmove(lib.jack_port_get_buffer(port, count), data, len(data))
-        return 0
-
-    def _record(count, _argument):
-        cycle = state['cycle']
-        if 0 <= cycle < blocks and not done.is_set():
-            for port, channel in zip(sinks, recorded):
-                channel.frombytes(ctypes.string_at(lib.jack_port_get_buffer(port, count), 4 * count))
-            if cycle == blocks - 1:
-                done.set()
-        return 0
-
-    # ctypes must keep the callbacks alive while JACK may call them.
-    callbacks = (Jack.PROCESS(_play), Jack.PROCESS(_record))
-    lib.jack_set_process_callback(player, callbacks[0], None)
-    lib.jack_set_process_callback(recorder, callbacks[1], None)
-    try:
-        assert lib.jack_activate(player) == 0 and lib.jack_activate(recorder) == 0, 'cannot activate the clients'
-        for n in range(inputs):
-            assert (
-                lib.jack_connect(player, f'convolver-player:out_{n + 1}'.encode(), f'{jalv_name}:in_{n + 1}'.encode())
-                == 0
-            )
-        for n in range(outputs):
-            assert (
-                lib.jack_connect(
-                    recorder, f'{jalv_name}:out_{n + 1}'.encode(), f'convolver-recorder:in_{n + 1}'.encode()
-                )
-                == 0
-            )
-        lib.jack_recompute_total_latencies(recorder)
-        time.sleep(0.2)
-        ranges = {}
-        for kind, count in (('in', inputs), ('out', outputs)):
-            for n in range(count):
-                for mode, label in ((Jack.CAPTURE, 'capture'), (Jack.PLAYBACK, 'playback')):
-                    ranges[(kind, n, label)] = api.latency(recorder, f'{jalv_name}:{kind}_{n + 1}', mode)
-        # Freewheeling, JACK runs the next cycle as soon as every client has
-        # finished the last one: no deadline to miss, and no cycle dropped.
-        lib.jack_set_freewheel(player, 1)
-        state['armed'] = True
-        finished = done.wait(timeout=WAIT * 4)
-        lib.jack_set_freewheel(player, 0)
-    finally:
-        for client in (player, recorder):
-            lib.jack_deactivate(client)
-            lib.jack_client_close(client)
-    assert finished, f'recorded {len(recorded[0])} of {blocks * BLOCK} frames before timing out'
-    return [channel.tolist()[:frames] for channel in recorded], ranges
-
-
-def classify_latency(ranges, latency):
-    """'correct', 'reversed' (the known callback bug), 'none' (Jalv never learnt it) or a description."""
-
-    def every(kind, mode, value):
-        return all(r == (value, value) for (k, _, m), r in ranges.items() if k == kind and m == mode)
-
-    if every('out', 'capture', latency) and every('in', 'playback', latency):
+    capture, playback = 0, 1
+    if every(sinks, capture, latency) and every(sources, playback, latency):
         return 'correct'
-    if latency and every('in', 'capture', latency) and every('out', 'playback', latency):
+    if latency and every(sources, capture, latency) and every(sinks, playback, latency):
         return 'reversed'
-    if latency and all(r == (0, 0) for r in ranges.values()):
+    if latency and all(r == ((0, 0), (0, 0)) for r in ranges.values()):
         return 'none'
-    return 'unexpected: ' + ', '.join(f'{k}_{n + 1} {m} {r}' for (k, n, m), r in sorted(ranges.items()))
+    return 'unexpected: ' + ', '.join(f'{port} capture {r[0]} playback {r[1]}' for port, r in sorted(ranges.items()))
 
 
 def check(case, plugin_tool, server, environment, directory, seen):
@@ -505,7 +325,9 @@ def check(case, plugin_tool, server, environment, directory, seen):
         filter_tail = tail(fixture['paths'], fixture['input_delays'], fixture['output_delays'])
         frames = LEAD + latency + len(played_input[0]) + filter_tail + MARGIN
         played = [[0.0] * LEAD + channel for channel in played_input]
-        recorded, ranges = play(server, client, inputs, outputs, played, frames)
+        sources = [f'{client}:in_{n + 1}' for n in range(inputs)]
+        sinks = [f'{client}:out_{n + 1}' for n in range(outputs)]
+        recorded, ranges = play(server, sources, sinks, played, frames)
         monitors = jalv.query('monitors', ['latency', 'status', 'output_peak', 'overs'])
     finally:
         code = jalv.quit()
@@ -539,7 +361,7 @@ def check(case, plugin_tool, server, environment, directory, seen):
         assert float(monitors['status']) == 0, f'{name}: Status {monitors["status"]}, not Active (0)'
         outputs_state = f'Reported latency {monitors["latency"]}, Status {monitors["status"]} (Active)'
     # The latency JACK holds for Jalv's ports.
-    reported = classify_latency(ranges, latency)
+    reported = classify_latency(ranges, sources, sinks, latency)
     if reported == 'reversed':
         seen.add('reversed')
     elif reported == 'none':
@@ -591,7 +413,7 @@ def main():
             'CONVOLVER_JALV': str(pathlib.Path(args.jalv).resolve()),
             'HOME': str(directory),
         }
-        server = JackServer(server_name, environment, Jack())
+        server = JackServer(server_name, environment)
         try:
             for case in CASES:
                 worst = max(worst, check(case, args.preset_tool.resolve(), server, environment, directory, seen))

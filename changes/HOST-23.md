@@ -7,6 +7,10 @@
   for Convolver (1 in, 2 out), a fault in Jalv; the guide says to start Jalv
   with a preset for that layout, and that Jalv 1.8.0, Ubuntu 26.04's
   package, plays. See [Jalv](../docs/use/plugin-lv2.md).
+- Plug-in hosts (HOST-23): a Carla section. Carla 2.5.10 runs the VST3
+  plug-in with 2 inputs and 2 outputs, so a crossover needs the LV2
+  plug-in there, and it tells JACK no latency. See
+  [Carla](../docs/use/plugin-hosts.md#carla).
 
 ## For contributors
 
@@ -19,16 +23,23 @@
   or pushes to `main`. `resolve.py checkout --releases` takes releases only,
   for a formal test. See
   [Jalv, headless](../docs/develop/plugin-testing.md#jalv-headless).
+- Tests (HOST-23): the LV2 job and a new job of the VST3 workflow load the
+  first-use examples in headless Carla, Ubuntu's 2.5.10, check Status and
+  Latency, play them against the oracle, save the project with Carla,
+  reopen it and play again; on the same runs as the Jalv test. See
+  [Carla, headless](../docs/develop/plugin-testing.md#carla-headless).
 
 ## Done
 
-- [x] **HOST-23 — Play every LV2 layout in headless Jalv in CI.** 15
-  December 2026, PR #NNN ([Jalv, headless](../docs/develop/plugin-testing.md#jalv-headless)).
+- [x] **HOST-23 — Play every LV2 layout in headless Jalv, and the LV2 and
+  VST3 plug-ins in headless Carla, in the overnight CI.** 15 December 2026,
+  PR #677 ([Jalv, headless](../docs/develop/plugin-testing.md#jalv-headless),
+  [Carla, headless](../docs/develop/plugin-testing.md#carla-headless)).
 
 ## Decisions: Direction
 
 - **15 December 2026.** jrp agreed to add Jalv, the LV2 reference host, as
-  a standing headless CI check, and chose to run such host checks in the
+  a standing headless CI check, then Carla, and chose to run such host checks in the
   overnight CI rather than for every pull request ("This sounds like the
   sort of thing to run on the overnight tests"). See
   [Jalv, headless](../docs/develop/plugin-testing.md#jalv-headless).

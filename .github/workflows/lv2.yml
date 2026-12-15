@@ -11,7 +11,8 @@
 # of lilv, validates every plug-in in the Release bundle too (LV2-3). Each
 # job records the versions it used in its summary. Another job plays the
 # plug-in in a headless Ardour session (HOST-5), and one, on the overnight,
-# weekly and manual runs only, in Jalv, the LV2 reference host (HOST-23).
+# weekly and manual runs only, in Jalv, the LV2 reference host, and Carla
+# (HOST-23).
 # (lv2apply cannot host Convolver: it offers no features, and Convolver needs
 # urid:map for its state.)
 name: LV2
@@ -280,7 +281,11 @@ jobs:
   # only in the form seen (tests/lv2/jalv_tests.py). It runs twice: on
   # Jalv's newest release, built here with the newest releases of lilv and
   # the libraries under it (Ubuntu's lilv is too old for it), and on Ubuntu's
-  # Jalv package, which Ubuntu users run (1.8.0 on Ubuntu 26.04). jrp
+  # Jalv package, which Ubuntu users run (1.8.0 on Ubuntu 26.04). Carla
+  # then loads the plug-in from Carla projects, plays it, saves the project
+  # and reopens it (tests/plugins/carla_tests.py, which the VST3 workflow
+  # runs on the VST3 plug-in); Carla is the image's Ubuntu package (2.5.10,
+  # its newest release, on Ubuntu 26.04). jrp
   # chose (15 December 2026) to run it overnight, not for every change: it
   # runs when the workflow is started by hand (the overnight full CI and the
   # release tag runs start it so) and on the Monday run, never for pull
@@ -291,7 +296,7 @@ jobs:
     if: >-
       needs.scope.outputs.build == 'true' &&
       (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-    name: Jalv (headless)
+    name: Jalv and Carla (headless)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -299,11 +304,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
-      - name: JACK, lv2 and build tools
+      - name: JACK, Jalv, Carla, lv2 and build tools
         run: |
-          scripts/apt_install.sh --no-install-recommends jackd2 libjack-jackd2-dev lv2-dev jalv \
+          scripts/apt_install.sh --no-install-recommends jackd2 libjack-jackd2-dev lv2-dev jalv carla \
             meson ninja-build pkg-config libsndfile1-dev
-          python scripts/release/resolve.py packages jackd2 libjack-jackd2-dev lv2-dev jalv
+          python scripts/release/resolve.py packages jackd2 libjack-jackd2-dev lv2-dev jalv carla
       # The newest compiler on this image (docs/develop/build.md#compilers-and-ci-machines).
       - uses: ./.github/actions/newest-compiler
         with:
@@ -347,9 +352,12 @@ jobs:
         run: >-
           python tests/lv2/jalv_tests.py build-lv2/lv2/convolver.lv2 build-lv2/convolver-preset
           --jalv /usr/bin/jalv
+      - name: Carla loads, plays, saves and reopens the first-use examples
+        if: always() && steps.bundle.outcome == 'success'
+        run: python tests/plugins/carla_tests.py build-lv2/lv2/convolver.lv2 build-lv2/convolver-preset
       - name: Explain a failure that may come from a new upstream release
         if: failure()
-        run: python scripts/release/resolve.py explain-failure --suspect jalv
+        run: python scripts/release/resolve.py explain-failure
       # CI-22: a pass on re-run says so, so the earlier failure stays visible.
       - name: Note a pass on re-run
         if: success() && github.run_attempt != '1'

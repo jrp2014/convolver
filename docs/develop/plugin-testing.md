@@ -23,7 +23,8 @@ Contents: [plug-in comparisons](#plug-in-comparisons) ·
 [plug-in format tests](#plug-in-format-tests): [VST3](#vst3-tests),
 [pluginval](#pluginval), [Audio Unit](#audio-unit-tests),
 [AVAudioEngine render](#avaudioengine-render), [LV2](#lv2-tests),
-[Ardour, headless](#ardour-headless), [Jalv, headless](#jalv-headless)
+[Ardour, headless](#ardour-headless), [Jalv, headless](#jalv-headless),
+[Carla, headless](#carla-headless)
 
 <a id="plug-in-comparisons-plug-2"></a>
 
@@ -1192,8 +1193,10 @@ one passes and says so, and anything else fails:
 The job runs only when the LV2 workflow is started by hand, which the
 [overnight full CI](ci.md#overnight-full-ci) and the release tag runs do,
 and on its Monday run; never for pull requests or pushes to `main` (jrp,
-15 December 2026). The ten cases take about 7 seconds. To check a change to
-the test before merging, start the LV2 workflow by hand on the branch. To
+15 December 2026). The ten cases take about 7 seconds. A pull request that
+changes the test builds nothing for it (`HOST_CHECKS` in
+`scripts/ci_scope.py`); to check such a change before merging, start the
+LV2 workflow by hand on the branch. To
 run it locally on Ubuntu's Jalv, after a build with the LV2 plug-in:
 
 ```sh
@@ -1203,3 +1206,43 @@ python3 tests/lv2/jalv_tests.py build/lv2/convolver.lv2 build/convolver-preset
 
 `--jalv PATH` names another Jalv, such as one built from source; it needs
 the JACK backend.
+
+### Carla, headless
+
+The same LV2 job, and a job of the VST3 workflow, then play the plug-in in
+Carla, whose LV2 and VST3 hosts are its own code (HOST-23). Unlike Jalv, it
+reads the plug-in's control outputs, and it keeps a project's file paths as
+links in a folder of its own, which once broke a linked `.cfg` (CFG-5).
+[`tests/plugins/carla_tests.py`](../../tests/plugins/carla_tests.py) loads
+Carla's standalone library in-process through Carla's own Python module,
+from Ubuntu's `carla` package (2.5.10 on Ubuntu 26.04, its newest release),
+with one JACK client per plug-in on the same kind of private JACK server
+([`jack_host.py`](../../tests/plugins/jack_host.py)). For each case it loads
+a Carla project holding the filter, for LV2 the file's path and the
+Latency, for VST3 the state of a preset from `convolver-preset` in the form
+Carla saves a VST3 plug-in's state (JUCE's `VC2!` XML, base 64); checks
+that Carla shows Status Active and the Latency; plays against the oracle
+as the Jalv test does; then saves the project with Carla, empties the
+engine, reopens the saved project and plays again.
+
+| Format | Cases |
+| --- | --- |
+| LV2 | The mono, stereo and crossover first-use examples in their own layouts at Latency 0; the stereo example at Latency 256 |
+| VST3 | The stereo and mono examples (Carla runs the plug-in at 2 in, 2 out, so mono plays on each channel, EDGE-3); the crossover, which plays silence there (below) |
+
+Carla's limits are accepted only in the form seen, and each run lists them:
+Carla tells JACK no latency for the plug-in, and Carla 2.5.10 runs a VST3
+plug-in with 2 inputs and 2 outputs whatever JACK ports it shows (16 of
+each for Convolver; it first offers a 63-channel input arrangement, which
+the plug-in declines), so the crossover's VST3 preset plays silence and its
+Status says why. The jobs run when the workflows are started by hand
+(overnight and on release tags) and on their Monday runs, as the Jalv job
+does. [`host_checks_tests.py`](../../tests/plugins/host_checks_tests.py)
+checks the parts of both tests that need no host in pre-commit. To run it
+locally, after builds with the LV2 and VST3 plug-ins:
+
+```sh
+sudo apt-get install --no-install-recommends jackd2 carla
+python3 tests/plugins/carla_tests.py build/lv2/convolver.lv2 build/convolver-preset
+python3 tests/plugins/carla_tests.py build-vst3/VST3/Release/Convolver.vst3 build-vst3/convolver-preset
+```
