@@ -143,8 +143,8 @@ window, in CI.
   mono filter plays on each of the two channels, and a crossover plays
   silence, with the reason in the plug-in's Status. Use the LV2 plug-in
   ("Convolver (2 in, 6 out)") for a crossover.
-- **LV2 plug-in.** Every layout plays, Carla shows Status and the meters,
-  and a saved project reopens with its filter. Carla keeps the filter
+- **LV2 plug-in.** The mono, stereo and crossover examples play, Carla
+  shows Status, and a saved project reopens with its filter. Carla keeps the filter
   file's path as a link in its own project folder; a `.cfg` reached that way
   still finds its IR files beside the real file.
 - **Latency.** Carla tells JACK no latency for the plug-in, so programs

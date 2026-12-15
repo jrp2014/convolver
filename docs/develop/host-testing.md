@@ -260,7 +260,7 @@ outputs from the same cycle, and the recording was compared with
   examples matched. Setting the path with Carla's `set_custom_data` alone
   did not reach the plug-in; loading a project did.
 - **Carla in CI** (HOST-23, 15 December 2026, Carla 2.5.10): Carla reads
-  Status and the meters, and reopens its own saved projects through its
+  Status, and reopens its own saved projects through its
   links. It tells JACK no latency for the plug-in, and it runs a VST3
   plug-in with 2 inputs and 2 outputs whatever JACK ports it shows (16 for
   Convolver), after first offering a 63-channel input arrangement, so a

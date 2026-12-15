@@ -64,6 +64,19 @@ class GeneratedFilters(unittest.TestCase):
             ],
         )
 
+    def test_only_a_crash_in_jalvs_console_thread_is_the_known_bug(self):
+        signalled = 'Thread 1 "jalv" received signal SIGSEGV, Segmentation fault.'
+        in_libc = '#0  0x00007ffff7c9d3a0 in realloc () from /lib/x86_64-linux-gnu/libc.so.6'
+        with_symbols = '#0  __GI___libc_realloc (oldmem=0x42c80000, bytes=49) at ./malloc/malloc.c:3440'
+        self.assertTrue(jalv_tests.crashed_in_console([signalled, in_libc]))
+        self.assertTrue(jalv_tests.crashed_in_console([signalled, with_symbols]))
+        # The plug-in's audio or worker thread, or another function, is not the bug.
+        other_thread = 'Thread 7 "jalv" received signal SIGSEGV, Segmentation fault.'
+        self.assertFalse(jalv_tests.crashed_in_console([other_thread, in_libc]))
+        in_plugin = '#0  0x00007ffff0012345 in convolver::Engine::process () from convolver.so'
+        self.assertFalse(jalv_tests.crashed_in_console([signalled, in_plugin]))
+        self.assertFalse(jalv_tests.crashed_in_console([in_libc]))
+
 
 class JackLatency(unittest.TestCase):
     sources, sinks = ['j:in_1', 'j:in_2'], ['j:out_1']

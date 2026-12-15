@@ -307,12 +307,21 @@ jobs:
       - name: JACK, Jalv, Carla, lv2 and build tools
         run: |
           scripts/apt_install.sh --no-install-recommends jackd2 libjack-jackd2-dev lv2-dev jalv carla \
-            meson ninja-build pkg-config libsndfile1-dev
-          python scripts/release/resolve.py packages jackd2 libjack-jackd2-dev lv2-dev jalv carla
+            gdb meson ninja-build pkg-config libsndfile1-dev
+          python scripts/release/resolve.py packages jackd2 libjack-jackd2-dev lv2-dev jalv carla gdb
       # The newest compiler on this image (docs/develop/build.md#compilers-and-ci-machines).
       - uses: ./.github/actions/newest-compiler
         with:
           compiler: gcc
+      # Release, as a host would load it; the preset tool makes the presets.
+      # Built first, so that an upstream outage stops only the newest Jalv's
+      # test, not Ubuntu's Jalv or Carla.
+      - name: Convolver's LV2 bundle and preset tool (Release)
+        id: bundle
+        run: |
+          cmake -S . -B build-lv2 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCONVOLVER_BUILD_LV2=ON -DCONVOLVER_BUILD_TESTS=OFF
+          cmake --build build-lv2 --parallel --target convolver_lv2 convolver_preset_tool
       - name: Newest releases of Jalv, lilv and the libraries under it
         run: >-
           python scripts/release/resolve.py checkout --releases --destination "$RUNNER_TEMP/upstream"
@@ -338,13 +347,6 @@ jobs:
           status=0
           LD_LIBRARY_PATH="$prefix/lib" "$prefix/bin/jalv" -V || status=$?
           if [ "$status" -ne 0 ] && [ "$status" -ne 81 ]; then exit "$status"; fi
-      # Release, as a host would load it; the preset tool makes the presets.
-      - name: Convolver's LV2 bundle and preset tool (Release)
-        id: bundle
-        run: |
-          cmake -S . -B build-lv2 -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCONVOLVER_BUILD_LV2=ON -DCONVOLVER_BUILD_TESTS=OFF
-          cmake --build build-lv2 --parallel --target convolver_lv2 convolver_preset_tool
       # Only this Jalv finds the libraries built with it; Ubuntu's uses Ubuntu's.
       - name: Jalv's newest release plays every layout, by path and by preset, against the oracle
         run: >-

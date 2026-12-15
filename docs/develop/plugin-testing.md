@@ -1154,8 +1154,9 @@ play one plug-in on JACK or PipeWire without a DAW (HOST-23).
 JACK server on its dummy driver (48 kHz, 1024 frames, no sound card) and,
 for each case, Jalv's console on one layout. It gives Jalv the filter as a
 user does, by typing `set filter "PATH"` at Jalv's prompt or as a preset
-that `convolver-preset` made, waits until the plug-in names that file on its
-notify port (which it does only once the filter plays), and plays the input
+that `convolver-preset` made; given a path, it waits until the plug-in names
+that file on its notify port (which it does only once the filter plays;
+Jalv restores a preset before the plug-in starts); then it plays the input
 from one JACK client while another records Jalv's outputs in the same
 cycles, freewheeling so that a busy runner cannot drop a cycle. The
 recording must match the oracle within 1e-5, with no offset other than the
@@ -1184,7 +1185,9 @@ one passes and says so, and anything else fails:
   scale in 1 in, 1 out). In 1 in, 2 out it stores Mix's 100 as the Filter
   path, so the next path it is given makes it free a pointer that was
   never allocated: `set filter` crashes Jalv (1.8.0 and 1.10.0). The test
-  checks that crash, then plays that layout from a preset.
+  runs that case under gdb and accepts only a crash in Jalv's own console
+  thread, in `realloc`, so a crash in the plug-in still fails; then it
+  plays that layout from a preset.
 - **Latency in JACK:** Jalv sets the plug-in's latency on its inputs'
   capture range and outputs' playback range, the reverse of what JACK
   expects (1.6.8 and 1.8.0; 1.10.0 has the same callback but, never
@@ -1200,7 +1203,7 @@ LV2 workflow by hand on the branch. To
 run it locally on Ubuntu's Jalv, after a build with the LV2 plug-in:
 
 ```sh
-sudo apt-get install --no-install-recommends jackd2 jalv
+sudo apt-get install --no-install-recommends jackd2 jalv gdb
 python3 tests/lv2/jalv_tests.py build/lv2/convolver.lv2 build/convolver-preset
 ```
 

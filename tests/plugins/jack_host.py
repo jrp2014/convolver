@@ -131,22 +131,35 @@ def play(server, sources, sinks, sound, frames):
         ]
         for channel in sound
     ]
+    player = api.open('convolver-player', server.name)
+    recorder = api.open('convolver-recorder', server.name)
+    try:
+        assert player and recorder, 'cannot open the JACK clients that play and record'
+        outs = [
+            lib.jack_port_register(player, f'out_{n + 1}'.encode(), Jack.AUDIO, Jack.PORT_IS_OUTPUT, 0)
+            for n in range(len(sources))
+        ]
+        ins = [
+            lib.jack_port_register(recorder, f'in_{n + 1}'.encode(), Jack.AUDIO, Jack.PORT_IS_INPUT, 0)
+            for n in range(len(sinks))
+        ]
+        assert all(outs) and all(ins), 'cannot register the JACK ports that play and record'
+        recorded, ranges, finished = _run(lib, api, player, recorder, sources, sinks, outs, ins, blocks_out, blocks)
+    finally:
+        for client in (player, recorder):
+            if client:
+                lib.jack_deactivate(client)
+                lib.jack_client_close(client)
+    assert finished, f'recorded {len(recorded[0])} of {blocks * BLOCK} frames before timing out'
+    return [channel.tolist()[:frames] for channel in recorded], ranges
+
+
+def _run(lib, api, player, recorder, sources, sinks, outs, ins, blocks_out, blocks):
+    """Plays and records through registered ports; returns (recorded, ranges, finished)."""
     silence = bytes(4 * BLOCK)
     state = {'cycle': -1, 'armed': False}
     recorded = [array.array('f') for _ in sinks]
     done = threading.Event()
-    player = api.open('convolver-player', server.name)
-    recorder = api.open('convolver-recorder', server.name)
-    assert player and recorder, 'cannot open the JACK clients that play and record'
-    outs = [
-        lib.jack_port_register(player, f'out_{n + 1}'.encode(), Jack.AUDIO, Jack.PORT_IS_OUTPUT, 0)
-        for n in range(len(sources))
-    ]
-    ins = [
-        lib.jack_port_register(recorder, f'in_{n + 1}'.encode(), Jack.AUDIO, Jack.PORT_IS_INPUT, 0)
-        for n in range(len(sinks))
-    ]
-    assert all(outs) and all(ins), 'cannot register the JACK ports that play and record'
 
     def _play(count, _argument):
         if state['armed']:
@@ -189,8 +202,7 @@ def play(server, sources, sinks, sound, frames):
         finished = done.wait(timeout=WAIT * 4)
         lib.jack_set_freewheel(player, 0)
     finally:
+        # Before the callbacks go out of scope.
         for client in (player, recorder):
             lib.jack_deactivate(client)
-            lib.jack_client_close(client)
-    assert finished, f'recorded {len(recorded[0])} of {blocks * BLOCK} frames before timing out'
-    return [channel.tolist()[:frames] for channel in recorded], ranges
+    return recorded, ranges, finished

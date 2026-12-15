@@ -226,9 +226,10 @@ def check(carla, server, format_name, bundle, plugin_tool, directory, fixture_na
         carla.load(path)
         values = carla.parameters()
         state = values[status]
-        if format_name == 'VST3' and fixture_name == 'crossover':
-            expected_text = 'Silent, waiting for 2 in, 6 out: the host has 2 in, 2 out.'
-            assert state[1].startswith(expected_text), f'{name}: Status {state[1]!r}'
+        known_text = 'Silent, waiting for 2 in, 6 out: the host has 2 in, 2 out.'
+        if format_name == 'VST3' and fixture_name == 'crossover' and state[1].startswith(known_text):
+            # Carla's known limit; if Carla gives the plug-in its 2 in, 6 out,
+            # the case plays below like any other and the summary says so.
             seen.add('vst3-stereo')
             print(f'Carla {name} {attempt}: silent as Carla gives the VST3 2 in, 2 out (known); Status {state[1]!r}')
             if attempt == 'loaded':
@@ -302,8 +303,9 @@ def main():
             shutil.copytree(bundle, directory / 'lv2' / bundle.name)
             os.environ['LV2_PATH'] = str(directory / 'lv2')
         server = JackServer(server_name, dict(os.environ))
-        carla = Carla(args.carla)
+        carla = None
         try:
+            carla = Carla(args.carla)
             for fixture_name, latency in CASES[format_name]:
                 worst = max(
                     worst,
@@ -320,7 +322,8 @@ def main():
                     ),
                 )
         finally:
-            carla.close()
+            if carla:
+                carla.close()
             server.stop()
     lines = [
         f'- Known Carla limit ({"seen, accepted" if key in seen else "not seen: if Carla changed, update the docs"}): '
