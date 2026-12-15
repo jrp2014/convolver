@@ -55,6 +55,11 @@
 }
 @end
 
+// The view factory returns an NSView*; these tests cast it to Convolver's
+// view class the usual Objective-C way
+// (-Wold-style-cast, CI-107).
+#pragma clang diagnostic ignored "-Wold-style-cast"
+
 using namespace convolver;
 using au_test::check;
 using au_test::Unit;

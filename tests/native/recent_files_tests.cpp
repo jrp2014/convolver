@@ -135,7 +135,8 @@ void run(const fs::path& dir) {
     // Nothing left beside the list from its replacement.
     std::size_t entries = 0;
     for (const auto& entry : fs::directory_iterator(dir / "logs"))
-        entries += entry.path().filename() != "convolver.log" ? 1 : 0;
+        if (entry.path().filename() != "convolver.log")
+            ++entries;
     require(entries == 1, "files beside the list: " + std::to_string(entries));
 
     // A list edited by hand on Windows still reads.

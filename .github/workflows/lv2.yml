@@ -37,6 +37,8 @@ permissions:
 # generally available Ubuntu image (ubuntu-latest) and its updates offer; each
 # job lists the versions it installed.
 env:
+  # CI-107: a compiler warning in Convolver's own sources fails the build.
+  CONVOLVER_WARNINGS_AS_ERRORS: 'ON'
   LV2_PACKAGES: >-
     lv2-dev liblilv-dev liblilv-0-0 lilv-utils libserd-dev libserd-0-0 libsord-dev libsord-0-0
     libsratom-dev libsratom-0-0 libzix-dev libzix-0-0

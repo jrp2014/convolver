@@ -27,7 +27,8 @@ struct SetupDestroy {
 using SharedSetup = std::shared_ptr<std::remove_pointer_t<FFTSetup>>;
 
 SharedSetup make_setup(std::size_t length) {
-    FFTSetup raw = vDSP_create_fftsetup(std::bit_width(length) - 1, kFFTRadix2);
+    FFTSetup raw =
+        vDSP_create_fftsetup(static_cast<vDSP_Length>(std::bit_width(length) - 1), kFFTRadix2);
     if (!raw)
         throw std::runtime_error("Accelerate FFT setup creation failed");
     return SharedSetup(raw, SetupDestroy{});
@@ -62,7 +63,8 @@ struct RealFft::Impl {
     float* imag = nullptr;
     SharedSetup setup;
     explicit Impl(std::size_t length, FftOptions options, FftScratch* scratch)
-        : n(length), half(n / 2), imag_at(imag_offset(half)), log2(std::bit_width(n) - 1) {
+        : n(length), half(n / 2), imag_at(imag_offset(half)),
+          log2(static_cast<vDSP_Length>(std::bit_width(n) - 1)) {
         check_fft_options(options);
         auto& active = scratch_for(length, scratch, owned);
         time = active.time();

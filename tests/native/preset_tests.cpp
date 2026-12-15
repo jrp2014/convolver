@@ -297,7 +297,10 @@ int main() {
         // (LV2-16), which plays the filter alike.
         const auto state_uri = presets::lv2_state_uri();
         for (const auto& layout : identity::fixed_layouts) {
-            const auto preset = presets::lv2_preset(routed(layout.inputs, layout.outputs), "Room");
+            const auto preset =
+                presets::lv2_preset(routed(static_cast<std::size_t>(layout.inputs),
+                                           static_cast<std::size_t>(layout.outputs)),
+                                    "Room");
             const bool shadowed =
                 layout.input == identity::Meaning::ambisonic &&
                 std::any_of(identity::fixed_layouts.begin(), identity::fixed_layouts.end(),

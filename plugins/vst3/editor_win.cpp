@@ -430,7 +430,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     const std::filesystem::path examples_ = examples_folder(); // PLUG-45: Try an Example's.
 };
 
-Editor::Editor(Controller& controller) : EditorView(&controller) {
+Editor::Editor(Controller& owner) : EditorView(&owner) {
     auto& s = shared();
     if (s.windows++ == 0) {
         const HMODULE module = own_module();
