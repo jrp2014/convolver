@@ -92,7 +92,8 @@ Configuration wrong_rate(Configuration c) {
 // More inputs than the plug-in takes: refused whatever the instance's rate
 // and ports, where a filter that only does not suit them is kept (PLUG-84).
 Configuration too_wide(Configuration c) {
-    c.input_channels = 9; // One beyond the largest fixed LV2 layout.
+    // One beyond the largest fixed LV2 layout.
+    c.input_channels = static_cast<std::size_t>(identity::max_fixed_channels) + 1;
     if (!c.input_delays.empty())
         c.input_delays.resize(c.input_channels, 0);
     return c;
