@@ -517,10 +517,11 @@ output file ([output safety](#output-safety)).
 
 Every limit but the output file's size is checked before rendering starts,
 and a filter or option past one is refused with a message that names the
-limit. What Convolver does not
-do at all is in [limits](limits.md); the plug-ins' own limits, such as 8
-channels and the size a project can hold, are in
-[when a filter does not fit](plugin-filters.md#when-a-filter-does-not-fit).
+limit. See [limits](limits.md) for what Convolver cannot do.
+VST® 3 and the Audio Unit take up to 16 inputs and 16 outputs. LV2 has
+[fixed layouts](plugin-lv2.md#lv2-channel-layouts) up to 8 in and 8 out.
+See [when a filter does not fit](plugin-filters.md#when-a-filter-does-not-fit)
+for the size a project can hold.
 
 | What | Limit |
 | --- | --- |
@@ -544,3 +545,11 @@ channels and the size a project can hold, are in
 
 Programs that use Convolver as a library meet the same limits
 ([library guide](../develop/library.md#resource-limits)).
+
+<!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
+
+<img src="images/VST_Compatible_Logo_Steinberg.png" alt="VST Compatible logo" width="120">
+
+Convolver supports VST® 3. VST is a registered trademark of Steinberg Media Technologies GmbH.
+
+<!-- End of the VST trademark notice -->

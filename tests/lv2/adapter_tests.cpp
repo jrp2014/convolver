@@ -92,7 +92,7 @@ Configuration wrong_rate(Configuration c) {
 // More inputs than the plug-in takes: refused whatever the instance's rate
 // and ports, where a filter that only does not suit them is kept (PLUG-84).
 Configuration too_wide(Configuration c) {
-    c.input_channels = static_cast<std::size_t>(identity::max_channels) + 1;
+    c.input_channels = 9; // One beyond the largest fixed LV2 layout.
     if (!c.input_delays.empty())
         c.input_delays.resize(c.input_channels, 0);
     return c;
@@ -422,7 +422,8 @@ void status_and_log(host::World& world, const Fixture& f) {
     p->run_empty();
     check(p->status == static_cast<float>(lv2::Status::load_failed),
           label + "failed first load: status load failed");
-    check(p->log.contains(LV2_LOG__Error, "which this plug-in cannot take"),
+    check(p->log.contains(LV2_LOG__Error, "which this plug-in cannot take") &&
+              p->log.contains(LV2_LOG__Error, "1 to 8 channels on each side"),
           label + "failed first load: the explanation reaches log:log");
     // DIAG-30: the line names the instance, so two instances' lines differ.
     check(p->log.contains(LV2_LOG__Error, "Convolver LV2 #"),
@@ -2274,6 +2275,27 @@ void path_state(host::World& world, const fs::path& work) {
                   q->failure()->silent && saved_path(*q) == files.wrong_rate.string() &&
                   silent(play_constant(*q, 1024)),
               "a saved path to a filter for another rate is kept, silent, and recorded as such");
+    }
+    // EDGE-8: a list shared with VST3 or AU can reference an uninstalled
+    // IR in an entry wider than every LV2 layout. Neither LV2 load path needs it.
+    {
+        const auto list = folder / "mixed-widths.txt";
+        write_text(folder / "wide.cfg",
+                   "48000 2 16 0\n0 0\n0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\nabsent.wav\n0\n1\n15\n");
+        write_text(list, "a.cfg\nwide.cfg\n");
+        auto restored = worker_instance(world, host::Worker::none);
+        check(restored->restore({path_property(list.string(), atom_path)}) == LV2_STATE_SUCCESS,
+              "restore a list with an unreachable 16-channel entry");
+        restored->activate();
+        auto chosen = worker_instance(world, host::Worker::threaded);
+        chosen->activate();
+        chosen->set_filter(list.string());
+        settle(*chosen);
+        for (auto* plugin : {restored.get(), chosen.get()})
+            check(near(play_constant(*plugin, 2048).back(), .25f) &&
+                      same(decode_host_state(plugin->save().bytes).configuration,
+                           load_configuration(files.a)),
+                  "LV2 must play and save only the stereo entry");
     }
     // PLUG-84: an embedded copy for another rate gives way to the saved
     // file when the file (a list) has an entry that suits; otherwise the copy

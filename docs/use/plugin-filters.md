@@ -132,10 +132,10 @@ file at once.
 layout you use, and the plug-in plays the right one whenever the host
 changes them, without choosing the list again.
 
-When you choose a list from disk, the plug-in keeps every entry that
-some host settings would play. For each
-sample rate the list names and each count of 1 to 16 inputs and outputs,
-it keeps the entry the [command-line tool](command-line.md) would choose, with the
+When you choose a list from disk, Convolver checks each sample rate it
+names and each input and output count from 1 to 16 for VST3 and the
+Audio Unit, or 1 to 8 for LV2 and PipeWire. For each combination it keeps
+the entry the [command-line tool](command-line.md) would choose, with the
 plug-in's own [channels](plugins.md#channels) rule (fewer inputs than the host gives)
 and the default routings (a mono IR file on each channel, a four-channel
 IR file as true stereo). An entry after another for the same rate and
@@ -147,9 +147,10 @@ details** (List entry) say which entry plays. It does not matter whether the hos
 you choose the list: the entry is chosen when it starts.
 
 **Reopening a project and reloading a list.** A saved project keeps the entries
-it already holds. Choosing the source list again or using Auto-Reload can
-now include entries with 9 to 16 channels, even on a stereo track. Supply
-the IR files those entries need. If the whole list exceeds the 64 MiB
+it already holds. In VST3 and the Audio Unit, choosing the source list
+again or using Auto-Reload can now include entries with 9 to 16 channels,
+even on a stereo track. Supply the IR files those entries need.
+If the whole list exceeds the 64 MiB
 [limit](#when-a-filter-does-not-fit), make a shorter list or choose just
 the filter you need.
 
@@ -176,8 +177,8 @@ Mismatch; the message lists the entries and says which host setting would
 play one ([when a filter does not fit](#when-a-filter-does-not-fit)). A list
 is refused when it is chosen if a file it names is missing or unreadable, if
 an entry that could play has a missing or unreadable IR file, if no entry
-has 1 to 16 inputs and outputs, or if it
-keeps more than 256 entries. A list that keeps a single entry is saved as
+fits the plug-in's channel limits, or if the list keeps more than 256
+entries. A list that keeps a single entry is saved as
 that filter. Convolver 1.0 and earlier refuse a project or preset holding a
 whole list, as saved by a newer version.
 

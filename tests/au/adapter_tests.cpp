@@ -8,6 +8,7 @@
 #include "../native/require.hpp"
 #include "../native/riff_wave.hpp"
 #include "../native/temp_path.hpp"
+#include "../plugins/wide_filter.hpp"
 #include "au/au_host.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
@@ -201,10 +202,16 @@ void channel_capabilities() {
     require(AudioUnitSetProperty(unit.get(), kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input,
                                  0, &interleaved, sizeof interleaved) != noErr,
             "interleaved stereo accepted");
-    // Preserve the host's channel order right through the last output.
+    // Restore the saved ClassInfo in a fresh instance before rendering all outputs.
     for (UInt32 channels : {12U, 16U}) {
-        Unit wide;
+        Unit source, wide;
+        check(source.configure(48000, channels, channels, 512), "wide source formats");
+        check(source.load(convolver::test::wide_filter(channels)), "load wide filter");
         check(wide.configure(48000, channels, channels, 512), "wide formats");
+        const auto saved = source.class_info_now();
+        const auto status = wide.restore(saved);
+        CFRelease(saved);
+        check(status, "restore wide filter");
         check(wide.initialize(), "wide initialization");
         Buffers audio(channels, channels, 512);
         for (UInt32 c = 0; c < channels; ++c)
@@ -212,7 +219,7 @@ void channel_capabilities() {
         bool silent = false;
         check(render(wide, audio, 512, false, silent), "wide render");
         for (UInt32 c = 0; c < channels; ++c)
-            require(std::abs(audio.out[c][0] - audio.in[c][0]) < 1e-5, "wide identity");
+            convolver::test::check_wide_output(audio.out[c], c, channels);
     }
     // Different input and output rates: Convolver does not resample.
     auto in = au_test::format(44100, 2), out = au_test::format(48000, 2);

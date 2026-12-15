@@ -291,7 +291,7 @@ numbers describe the builds on which they were measured.
 | **Fails safe.** A failed first load plays silence rather than unfiltered audio (at Mix below 100% the dry share still plays); a filter with different input and output counts, such as a crossover, has no dry signal, and bypass fades it to silence. | [Adapter contract](../../develop/plugin-contract.md), lifecycle tests (PLUG-7) | Crossovers: full-range audio never reaches a tweeter |
 | **Explains itself.** A read-only Status parameter and the Convolver log say why audio is silent and what to do. | [Status and log](../../use/plugin-status.md), DIAG-1 to DIAG-4 | Anyone whose host shows no error |
 | **Open and everywhere, in source.** Free, GPL; VST3, Audio Unit and LV2; macOS, Windows and Linux; command line, library and an Equalizer APO export; no copy protection. The [preview status](../status.md) lists downloads and host checks by platform. CamillaDSP and X-MCFX are free too; neither is a plug-in in all three formats. REEV-R is, as a stereo reverb without a matrix or `.cfg`; LSP and x42 offer free convolution plug-ins on Linux, up to true stereo. Convolver's edge is a multichannel `.cfg` player in all three formats. | [README](../../../README.md) | Linux users (of the commercial products above, Fog Convolver 2 runs there as a plug-in and Hang Loose Convolver as a standalone application), anyone without iLok |
-| **Reads the files people have.** The `.cfg` format of Roon, JRiver and Audiolense (Hang Loose Convolver reads a `.cfg` too), with matrix routing, delays and fractional gains (JRiver's wiki says it reads no input delays, output weights or paths with several outputs), up to 256 channels in the command line and 8 × 8 in the plug-ins. | [Configuration](../../use/configuration.md), [other programs](../../use/other-programs.md) | Room-correction users moving between players |
+| **Reads the files people have.** The `.cfg` format of Roon, JRiver and Audiolense (Hang Loose Convolver reads a `.cfg` too), with matrix routing, delays and fractional gains (JRiver's wiki says it reads no input delays, output weights or paths with several outputs), up to 256 channels in the command line, 16 × 16 in VST3 and AU, and fixed layouts up to 8 × 8 in LV2. | [Configuration](../../use/configuration.md), [other programs](../../use/other-programs.md) | Room-correction users moving between players |
 
 Two things are parity, not edges, and are kept: subnormal numbers are
 flushed while processing, as is common practice (JUCE's
@@ -779,8 +779,8 @@ contour) have it.
 **Adapter checks.** VST3 and AU accept up to 16 channels on each bus
 ([channel layouts](../../develop/plugin-identities.md#channel-layouts)).
 The host supplies the order. The plug-in identities, state format and
-64 MiB limit stay the same. Importing a list again can bring in more
-entries, as [the list guide](../../use/plugin-filters.md) explains.
+64 MiB limit stay the same. In VST3 and AU, importing a list again can
+bring in more entries, as [the list guide](../../use/plugin-filters.md) explains.
 
 **Still to check.** In a host, verify the negotiated buses, routing and
 project recall at 12 and 16 channels. Reopen stereo and eight-channel

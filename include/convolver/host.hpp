@@ -126,8 +126,8 @@ struct HostListEntry {
 using HostList = std::vector<HostListEntry>;
 inline constexpr std::size_t max_list_entries = 256;     // jrp, 7 December 2026.
 inline constexpr std::size_t max_list_label_bytes = 255; // jrp, 7 December 2026.
-// The channels on each side a list's import keeps entries for, the plug-ins'
-// bound (identity::max_channels, which host.cpp checks against it).
+// List import defaults to the VST3 and AU bus limit (checked in host.cpp).
+// LV2 and PipeWire use the largest fixed layout instead.
 inline constexpr std::size_t host_list_channels = 16;
 // `name` cut to at most max_list_label_bytes at a UTF-8 character boundary,
 // or "entry" when nothing of it is left, so a label is never a reason to

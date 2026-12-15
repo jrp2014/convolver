@@ -101,12 +101,12 @@ names the channels Ardour gave it
   count through its plug-ins, so Convolver gets as many outputs as the
   track has inputs. A mono filter on a mono track and a stereo filter on a
   stereo track play, in the VST3 and the LV2 plug-in, and so does a mono
-  filter on a stereo track, on each channel. With the VST3 on a
-  mono track, Ardour 9's log first says `The host offered 0 input and
-  0 output channels; Convolver takes 1 to 8 of each, so it declined.`;
-  the `Started at` line after it, ending `1 out`, is what plays. A filter with more
-  outputs than inputs, such as a 2→6 crossover, cannot play on such a
-  track: use a Flexible-I/O track and the LV2 plug-in.
+  filter on a stereo track, on each channel. On a mono track, Ardour 9's
+  first request reaches the VST3 plug-in as an empty layout. Convolver
+  logs `The host offered 0 input and 0 output channels; Convolver takes
+  1 to 16 of each, so it declined.` The next `Started at` line ends with
+  `1 out`, the layout that plays. For a filter with more outputs than
+  inputs, such as a 2→6 crossover, use a Flexible-I/O track and LV2.
 - **Flexible-I/O track, LV2 plug-in.** Add the
   [layout](plugin-lv2.md#lv2-channel-layouts) that matches the filter, such as 1→1 for
   mono or 2→6 for a crossover, and choose the filter with its
@@ -117,11 +117,10 @@ names the channels Ardour gave it
   channel to both inputs. A mono filter plays on each of the two channels,
   so it filters a mono track's audio too. On a mono track,
   Ardour 9 first asks for one channel, but the request reaches Convolver as
-  a layout with no channels and the log says `The host offered 0 input
-  and 0 output channels; Convolver takes 1 to 8 of each, so it declined.`;
-  the `Started at` line after it names the channels that play. A filter with other outputs, such
-  as a 2→6 crossover, plays silence, because Convolver still gets only 2
-  outputs: use the LV2 plug-in for it.
+  a layout with no channels. Look for the same declined offer as on a
+  Strict-I/O track. The next `Started at` line names the channels that play.
+  A 2→6 crossover plays silence because Convolver still gets only 2
+  outputs. Use the LV2 plug-in for it.
 - **Settings.** Ardour leaves Gain mode and Latency out of its own controls
   for the VST3 plug-in, because they cannot be automated; Gain and Mix are
   there. On macOS and Windows, Convolver's window has all four. On Linux the VST3 plug-in has no window, so Ardour's

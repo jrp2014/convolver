@@ -115,8 +115,9 @@ before they set the sample rate and channel layout (VST3 `setState` before
 `Initialize`). Two kinds of check are therefore kept apart:
 
 - **Checks on the state itself** run immediately: decoding, the version, the
-  resource limits and the 1–16 channel bound. Malformed state is rejected at
-  once, and the previously accepted state is unchanged.
+  resource limits and the channel bound for the format (1–16 in VST3 and
+  AU, 1–8 in LV2). Malformed state is rejected at once, leaving the
+  previously accepted state unchanged.
 - **Checks against the host's configuration** (sample rate, channel counts,
   layout) run as soon as that configuration is known.
 - **Every format keeps well-formed restored state whatever the host's
@@ -309,9 +310,11 @@ format changes without being chosen again.
 
 - **Import** (`read_filter_file()`, `detail::import_configuration_list()`).
   A first walk reads every entry's rate and channel counts from the lists,
-  the `.cfg` text and the IR files' headers. The entries kept are those
-  some host would play: for each rate the list names and every count from
-  1 to 16 inputs and outputs, the winner of the rule below. A second walk
+  the `.cfg` text and the IR files' headers. For each rate the list names,
+  import keeps the winner of the rule below for each input and output count
+  from 1 to the format's limit. VST3 and AU use 16. LV2 and
+  `--pipewire-config` use the largest count on either side of any fixed
+  layout (8), independent of the current instance. A second walk
   decodes only those, as a chosen entry is decoded; a file that changed in
   between refuses the list. So every entry file must be there and
   readable (the first walk reads each `.cfg` and each IR file used
@@ -320,9 +323,9 @@ format changes without being chosen again.
   counts need not be there, while a missing or unreadable one in an entry
   some host would play refuses the list. Before EDGE-1 a plug-in, like the
   command line, stopped at the chosen entry, so a missing entry file after
-  it stopped nothing. A
-  list with no entry for 1 to 16 channels is refused naming its entries,
-  and one that keeps more than 256 is refused (the state's cap). A list
+  it stopped nothing. If no entry fits the format's channel limits, the
+  refusal names the entries. The saved state can hold at most 256 entries.
+  The plug-in refuses lists that would keep more. A list
   that keeps one entry is that filter, saved as a single filter; a
   four-channel IR file kept alone is laid out as true stereo when the
   host is known to give two inputs and two outputs, as a file chosen alone.

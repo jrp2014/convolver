@@ -5,6 +5,7 @@
 #include "../native/riff_wave.hpp"
 #include "../native/temp_path.hpp"
 #include "../plugins/test_log.hpp"
+#include "../plugins/wide_filter.hpp"
 #include "advice.hpp"
 #include "bytes.hpp"
 #include "component_handler.hpp"
@@ -633,27 +634,48 @@ void multichannel() {
                     p.getBusArrangement(kOutput, 0, current) == kResultOk && current == layout,
                 "wide speaker arrangement changed");
         const auto channels = SpeakerArr::getChannelCount(layout);
-        convolver::HostState identity;
-        MemoryStream empty;
-        write_rewound_state(empty, identity, "encode identity state");
+        // Keep the 8-channel identity check. For immersive layouts, play
+        // the state saved by a separate processor with a real filter loaded.
+        MemoryStream project;
+        if (layout == octo) {
+            write_rewound_state(project, {}, "encode identity state");
+        } else {
+            Processor source;
+            require(source.initialize(&context) == kResultOk &&
+                        source.setBusArrangements(&layout, 1, &layout, 1) == kResultOk,
+                    "wide source layout");
+            auto filter =
+                state_stream(convolver::test::wide_filter(channels), "encode wide filter");
+            require(source.setState(filter.get()) == kResultOk &&
+                        source.getState(&project) == kResultOk &&
+                        project.seek(0, IBStream::kIBSeekSet, nullptr) == kResultOk,
+                    "load and save wide filter");
+            source.terminate();
+        }
         setup.symbolicSampleSize = kSample64;
-        require(p.setState(&empty) == kResultOk && p.setupProcessing(setup) == kResultOk &&
+        require(p.setState(&project) == kResultOk && p.setupProcessing(setup) == kResultOk &&
                     p.setActive(true) == kResultOk,
-                "wide identity activate");
+                "restore wide project and activate");
         p.setProcessing(true);
         std::array<std::array<double, 300>, max_bus_channels> wide{};
         std::array<double*, max_bus_channels> wide_ptr{};
         for (int c = 0; c < channels; ++c) {
-            wide[c][0] = c + 1;
+            wide[c][0] = (c + 1.) / 16;
             wide_ptr[c] = wide[c].data();
         }
         input.numChannels = output.numChannels = channels;
         input.channelBuffers64 = output.channelBuffers64 = wide_ptr.data();
         d.symbolicSampleSize = kSample64;
         require(p.process(d) == kResultOk, "wide in-place double process");
-        for (int c = 0; c < channels; ++c)
-            for (int i = 0; i < 300; ++i)
-                require(std::abs(wide[c][i] - (i == L ? c + 1. : 0.)) < 1e-5, "wide identity");
+        for (int c = 0; c < channels; ++c) {
+            if (layout == octo) {
+                for (int i = 0; i < 300; ++i)
+                    require(std::abs(wide[c][i] - (i == L ? (c + 1.) / 16 : 0.)) < 1e-5,
+                            "8-channel identity");
+            } else {
+                convolver::test::check_wide_output(wide[c], c, channels);
+            }
+        }
         p.setProcessing(false);
         p.setActive(false);
     }
