@@ -137,16 +137,22 @@ class NonUniform final : public Mono {
     std::size_t latency() const override {
         return o_.latency;
     }
+    // GCC 12.3 warns -Wrestrict, wrongly, inside libstdc++ where an optimised
+    // build puts text in front of a temporary string (CI-48).
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wrestrict"
+#endif
     std::string describe() const override {
         std::string s = "head " + std::to_string(head_.size()) + ";";
-        // Appended piece by piece: GCC 12 warns falsely at ' ' + string (CI-48).
-        for (const auto& st : stages_) {
-            s += ' ';
-            s += std::to_string(st.n) + 'x' + std::to_string(st.partitions) + '@' +
+        for (const auto& st : stages_)
+            s += " " + std::to_string(st.n) + "x" + std::to_string(st.partitions) + "@" +
                  std::to_string(st.offset);
-        }
         return s;
     }
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
+#pragma GCC diagnostic pop
+#endif
     std::string counters() const override {
         return "worker jobs " + std::to_string(by_worker_) + ", inline fallbacks " +
                std::to_string(by_fallback_);

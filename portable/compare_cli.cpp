@@ -68,15 +68,22 @@ struct Sound {
 
 using detail::utf8_path;
 using detail::utf8_string;
-// `value` with `digits` decimal places ("%.*f"), or with `digits`
-// significant digits ("%.*g").
-std::string number(double value, int digits, bool significant = false) {
+// Every caller passes a literal format for one double, which GCC and Clang
+// cannot see from here (-Wformat-nonliteral, part of -Wformat=2; CI-107).
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+#endif
+std::string number(const char* format, double value) {
     std::array<char, 64> buffer{};
-    std::snprintf(buffer.data(), buffer.size(), significant ? "%.*g" : "%.*f", digits, value);
+    std::snprintf(buffer.data(), buffer.size(), format, value);
     return buffer.data();
 }
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 std::string milliseconds(std::size_t frames, int rate) {
-    return number(1000.0 * static_cast<double>(frames) / rate, 2) + " ms";
+    return number("%.2f", 1000.0 * static_cast<double>(frames) / rate) + " ms";
 }
 
 std::unique_ptr<AudioReader> open(const std::filesystem::path& path) {
@@ -163,7 +170,7 @@ Source from(const Sound& sound) {
 }
 
 std::string decibels(double ratio) {
-    return number(20 * std::log10(ratio), 2) + " dB";
+    return number("%.2f", 20 * std::log10(ratio)) + " dB";
 }
 std::optional<std::size_t> onset(std::span<const float> samples, std::size_t channels,
                                  double level) {
@@ -266,10 +273,10 @@ int run_comparison(int argc, char** argv) {
         const double limit = compare_limit(expected_peak);
         const auto& found = pass.found;
         const bool within_tolerance = found.largest <= limit;
-        std::cout << "Largest difference: " << number(found.largest, 3, true);
+        std::cout << "Largest difference: " << number("%.3g", found.largest);
         if (found.largest > 0 && expected_peak > 0)
             std::cout << " (" << decibels(found.largest / expected_peak)
-                      << " relative to the expected peak of " << number(expected_peak, 3, true)
+                      << " relative to the expected peak of " << number("%.3g", expected_peak)
                       << ")";
         if (found.largest > 0)
             std::cout << ", channel " << found.channel + 1 << ", frame " << found.frame << " ("

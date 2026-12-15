@@ -143,6 +143,12 @@ void add_response(Taps& into, const Taps& input, const Taps& taps, float gain = 
 // NaN or infinite sample fails too: each test asks whether the difference
 // is within the bound, which is false for NaN, rather than whether it is
 // beyond it, which is also false for NaN and would pass it (CI-74).
+// GCC 12.3 warns -Wrestrict, wrongly, inside libstdc++ where an optimised
+// build puts text in front of a temporary string (CI-48).
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wrestrict"
+#endif
 void compare(const std::vector<float>& output, const Taps& expected, std::size_t from,
              std::size_t to, const std::string& what) {
     if (!expected.empty() && expected.rbegin()->first >= from &&
@@ -158,12 +164,7 @@ void compare(const std::vector<float>& output, const Taps& expected, std::size_t
             int shown = 0;
             for (std::size_t u = from; u < std::min(to, output.size()) && shown < 8; ++u)
                 if (!(std::abs(output[u]) <= 1e-5f)) {
-                    // Front to back: GCC 12.3 warns -Wrestrict, wrongly, about
-                    // text put in front of a temporary string (CI-48).
-                    heard += ' ';
-                    heard += std::to_string(u);
-                    heard += ':';
-                    heard += std::to_string(output[u]);
+                    heard += " " + std::to_string(u) + ":" + std::to_string(output[u]);
                     ++shown;
                 }
             throw std::runtime_error(what + ": frame " + std::to_string(t) + " is " +
@@ -172,6 +173,9 @@ void compare(const std::vector<float>& output, const Taps& expected, std::size_t
         }
     }
 }
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
+#pragma GCC diagnostic pop
+#endif
 
 // The larger of a largest difference so far and a new one, where a NaN,
 // once seen, stays the largest whatever follows, so that a check that the

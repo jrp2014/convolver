@@ -1592,15 +1592,23 @@ std::string stream_text(double value, int precision, bool fixed, bool plus) {
     out << value;
     return out.str();
 }
+// The format is one of four literals, which GCC and Clang cannot follow
+// through the variable (-Wformat-nonliteral, part of -Wformat=2; CI-107).
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+#endif
 std::string printf_reference(double value, int precision, bool fixed, bool plus) {
+    const char* format = fixed ? (plus ? "%+.*f" : "%.*f") : (plus ? "%+.*g" : "%.*g");
     // On the stack: a std::vector here cost about 13 microseconds a call
     // under libc++ with sanitizers, the library macOS uses (CI-75).
     std::array<char, 512> text{};
-    const int length =
-        fixed ? std::snprintf(text.data(), text.size(), plus ? "%+.*f" : "%.*f", precision, value)
-              : std::snprintf(text.data(), text.size(), plus ? "%+.*g" : "%.*g", precision, value);
+    const int length = std::snprintf(text.data(), text.size(), format, precision, value);
     return {text.data(), static_cast<std::size_t>(length)};
 }
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 void decimal_text(bool c_locale) {
     std::vector<double> values{0.0,
                                -0.0,

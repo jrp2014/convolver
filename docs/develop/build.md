@@ -705,8 +705,11 @@ run only as advice, as for the libraries
 with a newer compiler, within the stated tolerance
 ([decisions](../project/decisions.md#licences-and-dependencies)). A newer
 compiler's warnings in Convolver's own sources are fixed, not silenced
-(CI-107); where the compiler is wrong, the warning is silenced at that line
-with the reason, as for a clang-tidy false positive. The core, the CLI and
+(CI-107), where the fix is simple and plain to read. Where the compiler is
+wrong, or the only fix would bend the code out of shape, the code stays as
+it was and the warning is silenced at that function or line with a pragma
+and the reason, as for a clang-tidy false positive (jrp, 15 December 2026).
+The core, the CLI and
 tools, each plug-in, the programs built from plug-in sources and every test
 build with the warnings `convolver_warnings()` in `CMakeLists.txt` lists:
 
@@ -741,7 +744,10 @@ warnings in the SDKs, those libraries and libsndfile are theirs.
 
 A false warning is silenced with a `#pragma GCC diagnostic ignored` (or
 `clang`) inside `#if ... !defined(CONVOLVER_CHECK_FALSE_WARNINGS)`, with a
-comment that says why. The overnight full CI's Linux GCC job runs
+comment that says why. A correct warning that the code is right to ignore,
+such as `-Wformat-nonliteral` where a format is one of several literals, or
+`-Wold-style-cast` on an Objective-C object cast, has its pragma and reason
+without that guard, since no compiler will stop giving it. The overnight full CI's Linux GCC job runs
 `scripts/check_false_warnings.py`, which builds the native targets with
 that macro defined, in Debug and Release, with the newest GCC, and lists in
 its summary whether each silenced warning is still given; one that no longer
@@ -802,18 +808,16 @@ clean-machine jobs a third:
 | Windows | `windows-2022`, Visual Studio 2022 | The packages use the Microsoft C++ runtime installed on the user's machine (`MultiThreadedDLL`); a Visual Studio 2026 build would need that runtime's 2026 version there. jrp kept Visual Studio 2022 for the packages when he chose the CI-43 changes (19 November 2026) |
 | Clean machines (macOS) | `macos-15` and `macos-15-intel` | Both run the minimum system for their package ([candidates](releasing.md#candidates)). Revisit the minimum and its evidence when GitHub retires either image |
 
-The Linux job's GCC 12.3 sometimes warns `-Wrestrict` inside libstdc++'s
-string copy, where an optimised build puts text in front of a temporary
-`std::string` (`"<" + name()`) or replaces part of a string in place. The
-warning is wrong (GCC 12.4 does not give it) and points into libstdc++, not
-at a line that could carry the reason, so where it appears the string is
-built front to back instead: `+=` and `append` in order, or a named string
-before the `+` (CI-48). It depends on what GCC inlines, so other joins of
-that shape that it does not warn about are left as they are; its warnings
-in `portable/main.cpp`, `tests/native/journey_tests.cpp` and the long-reverb
-benchmark were fixed this way. This
-workaround is code, not a pragma, so the false-warning check does not
-cover it: it can go once the Linux candidate builds with GCC 12.4 or later.
+The Linux candidate's GCC 12.3 sometimes warns `-Wrestrict` inside
+libstdc++'s string copy, where an optimised build puts text in front of a
+temporary `std::string` (`" " + std::to_string(u)`). The warning is wrong
+(GCC 12.4 and later do not give it). It points into libstdc++, but GCC 12.3
+honours a pragma around the function the string code is inlined into, so
+that function carries the pragma and the reason, as any false warning does
+(CI-48). The newest GCC does not give it, so the overnight check lists
+these as no longer given; they go once the Linux candidate builds with GCC
+12.4 or later. It depends on what GCC inlines, so other joins of that shape
+carry no pragma until GCC warns about them.
 
 Contributors' own machines are not held to this; the
 [dependencies](#dependencies) above say what a source build needs.
