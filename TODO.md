@@ -582,6 +582,9 @@ and the owner's decision its row names, and keeps its
 
 - [ ] **EDGE-2 — Show what a filter does.** Steps 5 to 7 of the
   [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-filter-display).
+  Verify the command-line analysis against a direct DFT, then
+  use one display model on macOS and Windows, in that order. Check
+  keyboard and screen reader access on both.
   **Done when** `--inspect --response` reports each
   input-to-output pair's impulse response, magnitude, phase, group delay,
   decay, decay times and routing, with text and JSON output checked
