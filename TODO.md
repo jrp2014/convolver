@@ -671,11 +671,14 @@ and the owner's decision its row names, and keeps its
   on the action, per output or global, and saving. Waits for REL-3.
   Effort S to M.
 - [ ] **EDGE-25 — Optional SOFA import.** Let a listener choose a measured
-  direction and distance from a SOFA file. Use a redistributable fixture
+  direction and distance from a SOFA file. Agree on the supported
+  conventions and reader with jrp, map one position to two ear responses,
+  then check import and refusal cases. Use a redistributable fixture
   with unequal ear delays ([PR #683](https://github.com/jrp2014/convolver/pull/683)).
   **Done when** the left and right head-related impulse responses match
   the source, including relative delay, and unsupported conventions or
-  rates give a clear error. Decide the supported subset and dependency first.
+  rates give a clear error. Effort M to L, depending on the reader and
+  packaging work.
 - [ ] **EDGE-19 — Import IR collections without writing a configuration.**
   jrp's list of 12 December 2026
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#14-import-ir-collections)):
