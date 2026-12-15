@@ -601,7 +601,6 @@ void check_listed_name(Format format, std::string_view name) {
 }
 
 void check_writable(Format format, const HostState& state, std::string_view name) {
-    const auto label = std::string(format_name(format));
     check_listed_name(format, name);
     if (state.failed)
         throw detail::AdvisedError<std::invalid_argument>(
@@ -646,10 +645,10 @@ void check_writable(Format format, const HostState& state, std::string_view name
     const auto high = static_cast<std::size_t>(identity::max_channels);
     if (c.input_channels < low || c.input_channels > high || c.output_channels < low ||
         c.output_channels > high)
-        throw ChannelLimit(label + " presets support " + std::to_string(low) + " to " +
+        throw ChannelLimit("Convolver presets support " + std::to_string(low) + " to " +
                            std::to_string(high) + " input and output channels; this filter has " +
                            channels_text(c.input_channels, c.output_channels));
-    // The tool adds the cause and fix to ChannelLimit (preset_main.cpp).
+    // The tool adds the fix to ChannelLimit (preset_main.cpp).
     if (format == Format::lv2 && !lv2_layout(c.input_channels, c.output_channels))
         throw detail::AdvisedError<std::invalid_argument>(
             {"no LV2 plug-in takes this filter's " +

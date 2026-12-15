@@ -536,11 +536,11 @@ def message_tests(root):
     cfg = CROSSOVER / 'filter.cfg'
     junk = root / 'junk.vstpreset'
     junk.write_bytes(b'not a preset at all')
-    nine = root / 'nine.wav'
-    write_pcm16(nine, 48000, [[16384, 0]] * 9)
+    wide = root / 'wide.wav'
+    write_pcm16(wide, 48000, [[16384, 0]] * 17)
     cases = (
         ((junk, root / 'g.aupreset'), [str(junk), 'it is not a VST3 preset', 'make the preset from the filter']),
-        ((nine, root / 'g.aupreset'), ['9 inputs and 9 outputs', 'command-line tool, convolver']),
+        ((wide, root / 'g.aupreset'), ['17 inputs and 17 outputs', 'command-line tool, convolver']),
         (
             ('--sample-rate', 44100, cfg, root / 'g.vstpreset'),
             [
@@ -592,7 +592,7 @@ def message_tests(root):
     message = run('--sample-rate', 44100, cfg, root / 'g.vstpreset', ok=False).stderr
     assert 'exports at' not in message, message
     # The CLI hint belongs to the channel limit only.
-    message = run('--name', 'a\tb', nine, root / 'g.aupreset', ok=False).stderr
+    message = run('--name', 'a\tb', wide, root / 'g.aupreset', ok=False).stderr
     assert 'control characters' in message and 'command-line tool' not in message, message
     # Help is shown wherever --help is written.
     assert run(cfg, root / 'g.vstpreset', '--help').stdout.startswith('Usage: convolver-preset')
@@ -601,7 +601,7 @@ def message_tests(root):
     run(cfg, root / 'g.vstpreset', '--sample-rate', 48000, '--input-channels', 2)
     same = decode_state(read_vstpreset(root / 'Crossover.vstpreset'))
     assert decode_state(read_vstpreset(root / 'g.vstpreset')) == {**same, 'preset_name': 'g'}
-    for path in (junk, nine, root / 'g.vstpreset'):
+    for path in (junk, wide, root / 'g.vstpreset'):
         path.unlink()
     print('Messages: program name, file, value and next step; options after the file names')
 

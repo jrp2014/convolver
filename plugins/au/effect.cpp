@@ -31,7 +31,7 @@ std::string next_tag() {
     return "Audio Unit #" + std::to_string(++instances);
 }
 
-// Every pairing of 1 to 8 input and output channels (equal counts first), or
+// Every pairing of 1 to 16 input and output channels (equal counts first), or
 // equal counts only if the registry forbids unequal ones.
 const std::vector<AUChannelInfo>& channel_infos() {
     static const auto infos = [] {
@@ -298,7 +298,7 @@ bool Effect::StreamFormatWritable(AudioUnitScope, AudioUnitElement) {
     return !IsInitialized();
 }
 
-// Planar 32-bit float (AUBase's check), 1 to 8 channels, and a whole-number
+// Planar 32-bit float (AUBase's check), 1 to 16 channels, and a whole-number
 // sample rate the engine accepts.
 bool Effect::ValidFormat(AudioUnitScope scope, AudioUnitElement element,
                          const AudioStreamBasicDescription& format) {

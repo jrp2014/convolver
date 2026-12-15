@@ -128,7 +128,7 @@ inline void (*latency_locked_for_tests)(AudioComponentInstance unit) noexcept = 
 // Latency work is running.
 inline void (*latency_preparation_for_tests)() = nullptr;
 
-// One input bus and one output bus, 1 to 8 channels each (counts may differ),
+// One input bus and one output bus, 1 to 16 channels each (counts may differ),
 // following the shared adapter contract
 // (docs/develop/plugin-contract.md).
 //

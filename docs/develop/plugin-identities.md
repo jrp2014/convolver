@@ -165,7 +165,7 @@ against the SDK headers.
   designation.
 
 **Channel counts.** VST3 and the Audio Unit accept any input and output
-count from 1 to 8, and the counts may differ (2 in, 6 out for a crossover).
+count from 1 to 16, and the counts may differ (2 in, 6 out for a crossover).
 LV2 plug-ins have fixed ports, so LV2 publishes one plug-in for each **fixed
 layout** in the registry: 1→1, 2→2, 1→2, 2→4, 2→6, 2→8,
 6→6 and 8→8, all discrete, with ids such as `discrete-2-6`, so the 2→6 plug-in
@@ -202,10 +202,10 @@ channel mask, and no input layout. Hence:
   the VST3 settings of VST3-4, 4 by the Gain mode of PLUG-10 and 5 by the
   preset's own name of PLUG-53). jrp
   decided against both for now: layouts
-  are checked with a notice only, and VST3 buses stay at 1 to 8 channels;
-  either can be revisited on request. Decoders will keep reading versions 1 to 5, and
-  encoders keep writing version 1 whenever nothing new is recorded, so older
-  builds still read those presets.
+  are checked with a notice only. EDGE-8 raises the channel limit without
+  changing the speaker check or saving a layout. Encoders still write version
+  1 whenever nothing new is recorded. Older builds keep their own channel
+  limits, even for a state version they understand.
 
 The VST3 adapter test `version1_presets` loads a 2→6 version-1 preset with
 output masks 0, `0x3F` (5.1) and `0x60F` (5.1 with side speakers) on four

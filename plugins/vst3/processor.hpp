@@ -106,7 +106,7 @@ std::size_t latency_frames(Steinberg::Vst::ParamValue) noexcept;
 Steinberg::Vst::ParamValue normalized_latency(std::size_t frames) noexcept;
 GainMode gain_mode(Steinberg::Vst::ParamValue) noexcept;
 Steinberg::Vst::ParamValue normalized_gain_mode(GainMode) noexcept;
-// One input and one output bus, each with 1 to 8 channels (counts may differ).
+// One input and one output bus, each with 1 to 16 channels (counts may differ).
 inline constexpr int min_bus_channels = identity::min_channels;
 inline constexpr int max_bus_channels = identity::max_channels;
 // The WAV channel-mask bits of a VST3 arrangement: bits 0 to 17 have the same

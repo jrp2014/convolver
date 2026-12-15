@@ -184,7 +184,7 @@ The VST3 plug-in
 also logs host settings it cannot use, with the reason: a sample rate outside
 1 to 768000 Hz, a block size or sample type it does not take, or a change of
 channel layout while it plays. A channel layout it cannot take (no channels,
-more than 8, or more than one bus) is logged once for each instance as an
+more than 16, or more than one bus) is logged once for each instance as an
 offer it declined, not as a problem: hosts often offer several, and REAPER
 offers every instance 64 channels each way first. The `Started at` line
 after it gives the layout in use. Every format logs, with how often, audio

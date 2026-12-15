@@ -348,9 +348,14 @@ int main() {
         oversized.configuration->paths.front().impulse.pop_back();
         for (auto format : {Format::vst3, Format::au, Format::lv2})
             presets::check_writable(format, oversized, "x");
+        for (auto format : {Format::vst3, Format::au})
+            presets::check_writable(format, routed(16, 16), "x");
+        require(rejects([&] { presets::check_writable(Format::lv2, routed(16, 16), "x"); }, "16x16")
+                        .find("no LV2 plug-in takes") != std::string::npos,
+                "the wider bus limit must not imply a new fixed LV2 layout");
         for (auto format : {Format::vst3, Format::au, Format::lv2}) {
-            require(rejects([&] { presets::check_writable(format, routed(9, 9), "x"); }, "9x9")
-                            .find("1 to 8") != std::string::npos,
+            require(rejects([&] { presets::check_writable(format, routed(17, 17), "x"); }, "17x17")
+                            .find("1 to 16") != std::string::npos,
                     "channel limit explained");
             // Empty, a tab, invalid UTF-8, an overlong '/', U+FFFE, U+FDD0 and
             // U+10FFFF: none can be stored in XML and Turtle. A .vstpreset stores

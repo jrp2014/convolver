@@ -25,7 +25,8 @@ as:
 - a **command-line tool** that filters sound files (WAV, RF64, W64, AIFF and
   CAF, and FLAC with a libsndfile built with it) or raw audio streams;
 - **plug-ins** for audio programs: VST3 (Windows, macOS, Linux), Audio Unit
-  (macOS) and LV2 (Linux), each with up to 8 input and 8 output channels;
+  (macOS), both with up to 16 inputs and 16 outputs, and LV2 (Linux) with
+  [fixed layouts](docs/use/plugin-lv2.md#lv2-channel-layouts) up to 8 in and 8 out;
 - an **Equalizer APO export**, for filtering everything Windows plays;
 - a **C++20 library** you can build into your own program.
 
@@ -350,9 +351,9 @@ playing for hours with the window closed. Convolver is built for that:
 
 - **Room correction and crossovers.** Load the IR file or `.cfg` that DRC,
   REW or Audiolense wrote, with its routing, gains and per-driver delays, up
-  to 8 inputs and 8 outputs in a plug-in. On the measured machines, a
-  correction or crossover with a 1.4-second filter per output took at most
-  2% of one core at 48 kHz (under 6% at 96 kHz), with no added delay
+  to 16 inputs and 16 outputs in VST3 and the Audio Unit. In tests up to
+  8 channels, a correction or crossover with a 1.4-second filter per output
+  took at most 2% of one core at 48 kHz (under 6% at 96 kHz), with no added delay
   ([processor load](docs/use/limits.md#filter-length-channels-and-processor-load)).
   The window (in the Audio Unit, and in VST3 on macOS and Windows) shows
   the filter that plays, its rate and channels, and which

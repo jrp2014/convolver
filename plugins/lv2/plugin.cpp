@@ -95,7 +95,7 @@
 
 namespace convolver::lv2 {
 namespace {
-constexpr std::size_t max_channels = identity::max_channels;
+constexpr std::size_t max_channels = identity::max_fixed_channels;
 constexpr std::size_t layout_count = identity::fixed_layouts.size();
 static_assert(std::atomic<int>::is_always_lock_free && std::atomic<bool>::is_always_lock_free &&
               std::atomic<std::uint64_t>::is_always_lock_free &&
@@ -689,6 +689,13 @@ void pause_at(const Instance& p, WorkerPoint point) noexcept {
         p.pause(p.pause_context, point);
 }
 
+// Both worker loads and saved paths import only entries within LV2's port limit.
+std::optional<HostState> read_lv2_filter(const std::string& path, const HostLayout& layout,
+                                         FilterFileFailure& failure, bool keep_unsuited = false) {
+    return read_filter_file(path, layout, detail::libsndfile_files(), failure, nullptr, true,
+                            keep_unsuited, max_channels);
+}
+
 // work()'s part under the lock: the three steps of the plan's "stale requests".
 // `damaged`: the host passed a request whose length does not match.
 Outcome load_request(Instance& p, const Request& r, const std::string& path, bool damaged) {
@@ -733,7 +740,7 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
     // The step convolver-preset uses, for this instance's rate and channels
     // (a list chooses its entry as in the CLI; PLUG-9).
     FilterFileFailure why;
-    auto next = read_filter_file(path, p.layout, detail::libsndfile_files(), why);
+    auto next = read_lv2_filter(path, p.layout, why);
     pause_at(p, WorkerPoint::read);
     // 1. Already overtaken: stop before recording a failure or FFT planning.
     if (r.generation < newest())
@@ -1590,8 +1597,7 @@ LV2_State_Status restore_locked(Instance& p, LV2_State_Retrieve_Function retriev
         FilterFileFailure why;
         // With no copy to fall back on, a single filter that does not suit is
         // read as it is and kept, as a list with no entry that suits is.
-        if (auto read = read_filter_file(*path, p.layout, detail::libsndfile_files(), why, nullptr,
-                                         true, !held_back)) {
+        if (auto read = read_lv2_filter(*path, p.layout, why, !held_back)) {
             try {
                 p.filter.load(std::move(*read), p.layout, install, from_file, p.host(),
                               held_back ? HostLoadCheck::refuse_mismatch

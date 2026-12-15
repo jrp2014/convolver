@@ -719,7 +719,7 @@ int print_pipewire_config(const std::filesystem::path& named, InspectionOptions 
             // chose for the filter's own counts. Check the list as the
             // plug-in reads it, and label the entry it plays.
             const auto entries = detail::import_configuration_list(path, detail::libsndfile_files(),
-                                                                   host_list_channels);
+                                                                   identity::max_fixed_channels);
             std::vector<detail::ListCandidate> candidates;
             for (const auto& e : entries) {
                 const bool as_file = e.sound_file && detail::read_as_is(e.filter);

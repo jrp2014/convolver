@@ -262,7 +262,7 @@ The problems, with what lies behind them:
 | `NAME already exists` | The tool never replaces a preset: choose a new name, or remove the old one |
 | `no LV2 plug-in takes this filter's …` | LV2 has only the [listed layouts](plugin-lv2.md#lv2-channel-layouts). Use the VST3 or AU plug-in, or ask for the layout to be added |
 | `the filter is too large to save …` | Projects and presets hold at most 64 MiB of Convolver's data, just under 16,776,192 samples counting every impulse response together ([size limit](plugin-filters.md#when-a-filter-does-not-fit)); a preset or project an earlier version (up to 0.19) saved within 960 samples of its own limit is refused too, and only then does the message say so. Shorten the impulse responses, or render with the CLI |
-| `… presets support 1 to 8 input and output channels` | The plug-ins have at most 8 channels on each side; use the CLI for wider filters |
+| `… presets support 1 to 16 input and output channels` | VST3 and AU take up to 16 channels per side. LV2 has [fixed layouts](plugin-lv2.md#lv2-channel-layouts). Use the CLI for wider filters |
 | `this VST3 preset belongs to another plug-in` | Only Convolver's own presets can be converted |
 | `NAME: … saved by a newer version of Convolver` | The `.vstpreset` came from a later Convolver than this tool. Update Convolver, then convert it again |
 | `NAME: it is not a VST3 preset`, `… is damaged` | Only a `.vstpreset` that holds a Convolver filter can be converted: one saved from Convolver's VST3 plug-in, or made by this tool |

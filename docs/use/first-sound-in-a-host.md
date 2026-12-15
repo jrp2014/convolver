@@ -255,7 +255,8 @@ Active once the filter plays.
 - A host's own switch that turns an effect off or offline can route audio
   around Convolver unfiltered, unlike Convolver's bypass. With a crossover
   that can send full-range audio to a tweeter ([bypass](plugin-settings.md#bypass)).
-- Each side of a filter can have 1 to 8 channels.
+- VST3 and the Audio Unit take 1 to 16 channels per side. For LV2,
+  choose a [fixed layout](plugin-lv2.md#lv2-channel-layouts).
 - Processing is single precision, including in hosts that use 64-bit buffers.
 - After the input stops, the filter's tail still plays out.
 - A new filter chosen while audio plays fades over from the old one, and

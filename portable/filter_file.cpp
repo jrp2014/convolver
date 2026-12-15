@@ -104,17 +104,17 @@ void report_sources(std::vector<std::string>* files,
 // channels.
 std::optional<HostState> read_list(const std::string& path, const std::optional<HostLayout>& known,
                                    const detail::SoundFiles& reader, FilterFileFailure& failure,
-                                   std::vector<std::string>* files) {
+                                   std::vector<std::string>* files, std::size_t list_channels) {
     try {
         std::vector<std::filesystem::path> sources;
         auto entries = detail::import_configuration_list(detail::utf8_path(path), reader,
-                                                         host_list_channels, &sources);
+                                                         list_channels, &sources);
         if (entries.size() > max_list_entries)
             throw detail::AdvisedError<std::invalid_argument>(
                 {path + ": the list keeps " + std::to_string(entries.size()) +
                      " entries, more than a plug-in saves",
                  "A plug-in keeps every entry that some sample rate the list names and 1 to " +
-                     std::to_string(host_list_channels) +
+                     std::to_string(list_channels) +
                      " inputs and outputs would play, and saves at most " +
                      std::to_string(max_list_entries) + " of them with the project.",
                  "Split the list into smaller lists, for fewer sample rates or channel counts.",
@@ -173,14 +173,15 @@ std::optional<HostLayout> named_settings(const HostLayout& host, detail::NamedSe
 
 std::optional<HostState> read_for(const std::string& path, const std::optional<HostLayout>& known,
                                   const detail::SoundFiles& reader, FilterFileFailure& failure,
-                                  std::vector<std::string>* files, bool settled) {
+                                  std::vector<std::string>* files, bool settled,
+                                  std::size_t list_channels) {
     failure.kind = HostFailureKind::filter_file;
     failure.carried.reset();
     failure.host.reset();
     if (files)
         files->clear();
     if (configuration_list(path))
-        return read_list(path, known, reader, failure, files);
+        return read_list(path, known, reader, failure, files, list_channels);
     // PLUG-27: while the host is not playing, a single filter is read as it
     // is, to be kept and checked when the host starts.
     if (!known || !settled) {
@@ -281,16 +282,18 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
 }
 } // namespace
 
-std::optional<HostState>
-read_filter_file(const std::string& path, const std::optional<HostLayout>& known,
-                 const detail::SoundFiles& reader, FilterFileFailure& failure,
-                 std::vector<std::string>* files, bool settled, bool keep_unsuited) {
-    auto state = read_for(path, known, reader, failure, files, settled);
+std::optional<HostState> read_filter_file(const std::string& path,
+                                          const std::optional<HostLayout>& known,
+                                          const detail::SoundFiles& reader,
+                                          FilterFileFailure& failure,
+                                          std::vector<std::string>* files, bool settled,
+                                          bool keep_unsuited, std::size_t list_channels) {
+    auto state = read_for(path, known, reader, failure, files, settled, list_channels);
     // PLUG-42: a single filter refused only for the host's rate or channels
     // (`carried` holds its own) is read as it is, for HostFilter::load() to
     // keep until a start suits it.
     if (state || !keep_unsuited || !settled || !failure.carried)
         return state;
-    return read_for(path, known, reader, failure, files, false);
+    return read_for(path, known, reader, failure, files, false, list_channels);
 }
 } // namespace convolver

@@ -52,8 +52,9 @@ struct FilterFileFailure {
 // For a plug-in: the filter in `path` (UTF-8) for `host`'s rate and channels, or none
 // with `failure` filled in. EDGE-1: a configuration list is kept whole
 // (detail::import_configuration_list()), in HostState::list, or as its one
-// entry kept, whatever `host` says: HostFilter chooses its entry at each
-// start. PLUG-27: `settled` false (the host is not playing audio through the
+// entry kept. `list_channels` is the format's limit on each side, independent
+// of the current host layout. HostFilter chooses an entry at each start.
+// PLUG-27: `settled` false (the host is not playing audio through the
 // plug-in, so a file that does not suit it is kept and checked when it
 // starts: HostFilter::load() with HostLoadCheck::keep_until_suited) reads a
 // single filter (an IR file or a .cfg) as it is, whatever `host` says. As for a preset (PLUG-23), a
@@ -72,10 +73,9 @@ struct FilterFileFailure {
 // two outputs is read as true stereo. Where `host` is not binding (unsettled
 // or kept), the file is first read for its counts, then as it is, so a
 // four-channel file chosen on a stereo host is still true stereo.
-std::optional<HostState> read_filter_file(const std::string& path,
-                                          const std::optional<HostLayout>& host,
-                                          const detail::SoundFiles& reader,
-                                          FilterFileFailure& failure,
-                                          std::vector<std::string>* files = nullptr,
-                                          bool settled = true, bool keep_unsuited = false);
+std::optional<HostState>
+read_filter_file(const std::string& path, const std::optional<HostLayout>& host,
+                 const detail::SoundFiles& reader, FilterFileFailure& failure,
+                 std::vector<std::string>* files = nullptr, bool settled = true,
+                 bool keep_unsuited = false, std::size_t list_channels = host_list_channels);
 } // namespace convolver
