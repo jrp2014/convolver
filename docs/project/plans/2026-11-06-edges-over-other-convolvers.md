@@ -112,13 +112,13 @@ and [what sets it apart](../../../README.md#what-sets-it-apart).
 | Task | Now | Next |
 | --- | --- | --- |
 | Room correction | Plays the IR file or `.cfg` a design program wrote, with no added latency by default, and a [configuration list](../../use/plugin-filters.md#configuration-lists) with a filter for each sample rate; Gain mode Clip-safe for a filter that boosts | Filter banks switched from the listening chair, level-matched (EDGE-4, VST3-2), with loudness filters for quiet listening (EDGE-24); see the response (EDGE-2); report the filter's own delay (EDGE-13) |
-| Loudspeaker crossovers | One `.cfg` of up to 8 inputs and outputs, with routes, gains and per-driver delays, in one instance; no full-range audio reaches a tweeter when it fails or Convolver's own bypass is on ([check a crossover in a host](../../use/check-a-crossover-in-a-host.md)) | Each output's mute, solo, trim, delay and polarity while it plays (EDGE-20); delays finer than a sample (EDGE-9); the filter's own delay (EDGE-13); stages combined offline (EDGE-22) |
+| Loudspeaker crossovers | One `.cfg` of up to 16 inputs and outputs in VST3 and AU, with routes, gains and per-driver delays, in one instance; no full-range audio reaches a tweeter when it fails or Convolver's own bypass is on ([check a crossover in a host](../../use/check-a-crossover-in-a-host.md)) | Each output's mute, solo, trim, delay and polarity while it plays (EDGE-20); delays finer than a sample (EDGE-9); the filter's own delay (EDGE-13); stages combined offline (EDGE-22) |
 | Convolution reverb | Mono, stereo and four-channel true-stereo IR files without a `.cfg`; a 30 s stereo reverb took 0.9% of a core on the maintainer's M5 Max at Latency 0, measured with 0.22.17 ([measured load](../../../README.md#measured-load)); VST3 and the Audio Unit report the tail, so an export keeps it | Import IR collections without writing a configuration (EDGE-19); pre-delay, start, length and fades (EDGE-6); decay shaping deferred (EDGE-7) |
 | Designing filters | Auto-Reload While Window Is Open plays a design program's saved change within a second or two; the project saves the version that played; `--compare` checks a host's render ([Convolver's window](../../use/plugin-window.md#what-the-window-shows)) | Keep the previous version when a file is reloaded and compare the two (EDGE-4); see the difference (EDGE-2) |
 | Moving projects | A project keeps the whole filter, and a whole list, and plays without the original files; 64 MiB at most ([size limit](../../use/plugin-filters.md#when-a-filter-does-not-fit)) | Filters larger than the limit (EDGE-12) |
 | Publishing IRs | A collection packaged as a list, checked with `--validate --profile portable-paths`, with presets and a `--compare` check for users ([publish filters](../../use/publish-filters.md)) | Building the list from a folder, and exporting a portable preset, in the window (EDGE-19) |
 | Checking the result | Output tested against an independent double-precision convolution; renders of released presets kept and reproduced ([upgrade tests](../../../tests/upgrade/README.md)) | Publish reproducible comparisons and host evidence (EDGE-5, HOST-17); show whether the computer keeps up (EDGE-23) |
-| Building larger systems | The C++ library and the command-line tool; a host's automation of the plug-in's settings | Control from other applications (EDGE-21); layouts beyond 8 channels (EDGE-8) |
+| Building larger systems | The C++ library and the command-line tool; a host's automation of the plug-in's settings | Control from other applications (EDGE-21); host checks for immersive layouts (EDGE-8) |
 
 jrp's review of 12 December 2026 compared ten products from their own
 pages that day: Altiverb 8, Reverberate 3, Pro-R 2, VintageVerb, Ableton's
@@ -176,7 +176,7 @@ verifiable results. The sources, named here without links as
 | Filters in series | Good: a 2025 question on a 65,536-tap filter followed by a short one | Parallel paths in one matrix, or several instances | Medium (EDGE-22, combined offline) |
 | Delays finer than a sample | Some: hundredths of a sample, changeable while playing | Whole samples, truncated | Medium (EDGE-9) |
 | A real-time load figure | Some: the "real-time index", above 1.0 when processing cannot keep up | Developer benchmarks only | Medium (EDGE-23) |
-| More than 8 channels in a plug-in | Strong in specialist systems | 8 × 8 in the plug-ins, 256 channels in the command line | Specialist (EDGE-8) |
+| More than 8 channels in a plug-in | Strong in specialist systems | 16 × 16 in VST3 and AU, fixed LV2 layouts up to 8 × 8, 256 channels in the command line | Specialist (EDGE-8) |
 | A built-in graphic equaliser | Little evidence of demand | Filters designed elsewhere | Low: [not pursued](#not-pursued) |
 
 Two research systems show convolution as a controlled component: Parma's
@@ -776,14 +776,17 @@ contour) have it.
 
 **Approach.** Immersive layouts such as 7.1.4, 9.1.6 and 16 × 16.
 
-**Gap.** Plug-ins stop at 8 × 8 ([channel
-layouts](../../develop/plugin-identities.md#channel-layouts): VST3 buses up
-to 8 channels, revisit on request, and LV2's eight fixed layouts); Altiverb
-XL reaches 9.1.6 and X-MCFX 128 × 128.
+**Adapter checks.** VST3 and AU accept up to 16 channels on each bus
+([channel layouts](../../develop/plugin-identities.md#channel-layouts)).
+The host supplies the order. The plug-in identities, state format and
+64 MiB limit stay the same. Importing a list again can bring in more
+entries, as [the list guide](../../use/plugin-filters.md) explains.
 
-**jrp decides first.** Which layouts; existing identities and saved
-sessions are preserved, with additional identities only where a separate
-variant requires them (such as further fixed-layout LV2 variants).
+**Still to check.** In a host, verify the negotiated buses, routing and
+project recall at 12 and 16 channels. Reopen stereo and eight-channel
+projects saved with the old limit and compare their sound and channel
+counts. LV2 keeps its existing fixed layouts. Each extra layout needs a
+permanent identity and a decision from jrp.
 
 ### 14. Import IR collections
 

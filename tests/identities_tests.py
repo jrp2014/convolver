@@ -228,8 +228,8 @@ def check_rules(registry, errors):
         errors.append('lv2.base_uri: an https URI ending in # or /')
     channels = registry['channels']
     low, high = channels['minimum'], channels['maximum']
-    if not 1 <= low <= high <= 8:
-        errors.append('channels: 1 <= minimum <= maximum <= 8 (the engine and VST3 limit)')
+    if not 1 <= low <= high <= 16:
+        errors.append('channels: 1 <= minimum <= maximum <= 16 (the plug-in limit)')
     seen = set()
     for layout in registry['fixed_layouts']:
         lid = layout['id']

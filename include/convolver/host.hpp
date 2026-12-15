@@ -101,7 +101,7 @@ const char* gain_mode_label(GainMode) noexcept;
 // EDGE-1: one entry of a configuration list a plug-in keeps whole, so that
 // each host start chooses the entry that suits the host's rate and channel
 // counts again, with the original files gone (the list's import keeps each
-// entry that wins for some rate it lists and 1 to 8 inputs and outputs).
+// entry that wins for some rate it lists and a supported plug-in layout).
 struct HostListEntry {
     // Its place among the filters the list names, counted from 1 into nested
     // lists in reading order, so the window and log can tell apart entries
@@ -128,7 +128,7 @@ inline constexpr std::size_t max_list_entries = 256;     // jrp, 7 December 2026
 inline constexpr std::size_t max_list_label_bytes = 255; // jrp, 7 December 2026.
 // The channels on each side a list's import keeps entries for, the plug-ins'
 // bound (identity::max_channels, which host.cpp checks against it).
-inline constexpr std::size_t host_list_channels = 8;
+inline constexpr std::size_t host_list_channels = 16;
 // `name` cut to at most max_list_label_bytes at a UTF-8 character boundary,
 // or "entry" when nothing of it is left, so a label is never a reason to
 // refuse a list.

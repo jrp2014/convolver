@@ -567,7 +567,7 @@ void wider_bus(const fs::path& dir) {
 
 // EDGE-1 (jrp, 6 December 2026): a list's import keeps, in list order and
 // counting into nested lists, each entry that some host at a rate it names
-// with 1 to 8 inputs and outputs would play, and no other: not one after
+// with 1 to 16 inputs and outputs would play, and no other: not one after
 // another with the same rate and channels (whose IR need not be there), nor
 // one with more channels than a plug-in takes. A four-channel IR file that
 // plays only as true stereo is kept for that. The control side then chooses
@@ -585,10 +585,16 @@ void list_import(const fs::path& dir) {
     write("imp-x48.cfg", "48000 2 6 0\n0 0\n0 0 0 0 0 0\nimp48.wav\n0\n0\n0\nimp48.wav\n0\n1\n5\n");
     write("imp-q44.cfg", "44100 4 4 0\n0 0 0 0\n0 0 0 0\nimp44.wav\n0\n0\n0\nimp44.wav\n0\n1\n1\n"
                          "imp44.wav\n0\n2\n2\nimp44.wav\n0\n3\n3\n");
-    write("imp-wide.cfg", "48000 1 9 0\n0\n0 0 0 0 0 0 0 0 0\nimp48.wav\n0\n0\n0\n");
+    const auto write_16 = [&](const std::string& ir) {
+        write("imp-16.cfg",
+              "48000 2 16 0\n0 0\n0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n" + ir + "\n0\n1\n15\n");
+    };
+    write_16("imp48.wav");
+    write("imp-wide.cfg",
+          "48000 1 17 0\n0\n0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\nimp48.wav\n0\n0\n0\n");
     write("imp-inner.txt", "imp-x48.cfg\nimp-s48b.cfg\n");
     write("imp-list.txt",
-          "imp-s48.cfg\nimp-inner.txt\nimp-q44.cfg\nimp-hall44.wav\nimp-wide.cfg\n");
+          "imp-s48.cfg\nimp-inner.txt\nimp-q44.cfg\nimp-hall44.wav\nimp-wide.cfg\nimp-16.cfg\n");
     FilterFileFailure why;
     std::vector<std::string> files;
     auto state = read_filter_file((dir / "imp-list.txt").string(), std::nullopt,
@@ -598,7 +604,8 @@ void list_import(const fs::path& dir) {
     std::string kept;
     for (const auto& e : list)
         kept += std::to_string(e.position) + ":" + e.label + (e.sound_file ? "(file)" : "") + " ";
-    require(kept == "1:imp-s48.cfg 2:imp-x48.cfg 4:imp-q44.cfg 5:imp-hall44.wav(file) ",
+    require(kept ==
+                "1:imp-s48.cfg 2:imp-x48.cfg 4:imp-q44.cfg 5:imp-hall44.wav(file) 7:imp-16.cfg ",
             "the entries kept: " + kept);
     // What plays for each host: the entry, and how.
     HostFilter filter;
@@ -618,6 +625,7 @@ void list_import(const fs::path& dir) {
                 label + ": not playing with its own figures");
     };
     plays(HostLayout{48000, 2, 2}, "imp-s48.cfg", false);
+    plays(HostLayout{48000, 2, 16}, "imp-16.cfg", false);
     plays(HostLayout{48000, 2, 6}, "imp-x48.cfg", false);
     plays(HostLayout{48000, 6, 6}, "imp-x48.cfg", false); // PLUG-33's fewer inputs.
     plays(HostLayout{44100, 4, 4}, "imp-q44.cfg", false);
@@ -637,12 +645,18 @@ void list_import(const fs::path& dir) {
                 [&](const HostPlayback& p) { installed = p; },
                 {HostFilterSource::file, (dir / "imp-list.txt").string(), 0});
     require(installed && installed->playing, "the same list imported again restarts its entry");
+    // A stereo host still needs the IR of a newly reachable 16-output entry.
+    write_16("missing-16.wav");
+    require(!read_filter_file((dir / "imp-list.txt").string(), HostLayout{48000, 2, 2},
+                              detail::libsndfile_files(), why) &&
+                has(detail::advice_text(why.message), "missing-16.wav"),
+            "an incomplete wide entry was silently lost: " + detail::advice_text(why.message));
     // A list with nothing a plug-in takes is refused, saying why.
     write("imp-none.txt", "imp-wide.cfg\n");
     require(!read_filter_file((dir / "imp-none.txt").string(), std::nullopt,
                               detail::libsndfile_files(), why) &&
-                has(why.message.problem, "no entry plays with 1 to 8 inputs and outputs") &&
-                has(why.message.cause, "imp-wide.cfg (configuration, 48000 Hz, 1 in, 9 out)"),
+                has(why.message.problem, "no entry plays with 1 to 16 inputs and outputs") &&
+                has(why.message.cause, "imp-wide.cfg (configuration, 48000 Hz, 1 in, 17 out)"),
             "a list with no entry a plug-in takes: " + detail::advice_text(why.message));
     // DIAG-41: refused for the plug-in's limit, whatever the host: no host
     // settings, so a report never says the host's settings refused it.
@@ -657,9 +671,9 @@ void list_import(const fs::path& dir) {
     write("imp-wide-many.txt", wide);
     require(!read_filter_file((dir / "imp-wide-many.txt").string(), std::nullopt,
                               detail::libsndfile_files(), why) &&
-                has(why.message.cause, "imp-wide.cfg (configuration, 48000 Hz, 1 in, 9 out); "
+                has(why.message.cause, "imp-wide.cfg (configuration, 48000 Hz, 1 in, 17 out); "
                                        "and 2 more.") &&
-                why.message.cause.find("9 out); imp-wide.cfg") != std::string::npos &&
+                why.message.cause.find("17 out); imp-wide.cfg") != std::string::npos &&
                 why.message.cause.size() < 1000,
             "twelve entries no plug-in takes: " + detail::advice_text(why.message));
     // More than 256 entries kept: refused, saying how many.

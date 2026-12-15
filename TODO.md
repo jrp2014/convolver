@@ -619,8 +619,11 @@ and the owner's decision its row names, and keeps its
 - [ ] **EDGE-7 — Decay and damping.** Per-band decay reshaping, only after
   EDGE-6 is in use and jrp decides. Effort L.
 - [ ] **EDGE-8 — Immersive layouts beyond 8 channels.** **Done when**
-  7.1.4, 9.1.6 or up to 16 × 16 load in the plug-ins with existing
-  identities and sessions kept. Effort M to L.
+  a host opens 7.1.4 and 9.1.6 on a single bus with the intended channels
+  in order, and existing stereo and eight-channel projects reopen and
+  play unchanged. VST3 and AU now take up to 16 × 16 in adapter tests.
+  [Host checks and LV2 scope](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#13-layouts-beyond-8-channels)
+  remain open.
 - [ ] **EDGE-9 — Delays finer than a sample.** **Done when** an opt-in
   fractional delay is baked into the filter, its cost, bandwidth and error
   stated and tested independently, and the applied delay is shown in
@@ -803,7 +806,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
 | An input from a pipe must be WAV or AIFF and is not checked for a cut-short end; `--inspect` reads a filter from a pipe only when it is a WAV or AIFF IR file needing no default routing; a configuration from a pipe must name its files by full path | None | [Input files](docs/use/command-line.md#input-files) |
 | No IR resampling or automatic channel adaptation | IO-2 | [Configuration](docs/use/configuration.md) |
-| One VST3 input and output bus of 1–8 channels; no window on Linux | VST3-13, VST3-2 | [Loading a filter](docs/use/plugin-filters.md#loading-a-filter) |
+| One VST3 input and output bus of 1–16 channels; no window on Linux | VST3-13, VST3-2 | [Loading a filter](docs/use/plugin-filters.md#loading-a-filter) |
 | No migration of old VST2 project state | VST3-6 | [Identities](docs/use/plugins.md#identities) |
 | No device playback or clock management | None | [Concepts](docs/use/concepts.md#files-and-continuous-streams) |
 | One FFT backend per binary; only FFTW has measured plans and wisdom | None | [FFT guide](docs/develop/fft-backends.md#selection-and-contract) |

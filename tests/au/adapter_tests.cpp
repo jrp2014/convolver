@@ -186,11 +186,11 @@ void channel_capabilities() {
     }
     require(crossover_listed, "2 to 6 channels is not offered");
 
-    // Formats the engine cannot take are refused when the host proposes them.
-    auto nine = au_test::format(48000, 9);
+    // Formats the plug-in cannot take are refused when the host proposes them.
+    auto oversized = au_test::format(48000, 17);
     require(AudioUnitSetProperty(unit.get(), kAudioUnitProperty_StreamFormat,
-                                 kAudioUnitScope_Output, 0, &nine, sizeof nine) != noErr,
-            "9 channels accepted");
+                                 kAudioUnitScope_Output, 0, &oversized, sizeof oversized) != noErr,
+            "17 channels accepted");
     auto fractional = au_test::format(44100.5, 2);
     require(AudioUnitSetProperty(unit.get(), kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input,
                                  0, &fractional, sizeof fractional) != noErr,
@@ -201,6 +201,19 @@ void channel_capabilities() {
     require(AudioUnitSetProperty(unit.get(), kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input,
                                  0, &interleaved, sizeof interleaved) != noErr,
             "interleaved stereo accepted");
+    // Preserve the host's channel order right through the last output.
+    for (UInt32 channels : {12U, 16U}) {
+        Unit wide;
+        check(wide.configure(48000, channels, channels, 512), "wide formats");
+        check(wide.initialize(), "wide initialization");
+        Buffers audio(channels, channels, 512);
+        for (UInt32 c = 0; c < channels; ++c)
+            audio.in[c][0] = static_cast<float>(c + 1) / 16;
+        bool silent = false;
+        check(render(wide, audio, 512, false, silent), "wide render");
+        for (UInt32 c = 0; c < channels; ++c)
+            require(std::abs(audio.out[c][0] - audio.in[c][0]) < 1e-5, "wide identity");
+    }
     // Different input and output rates: Convolver does not resample.
     auto in = au_test::format(44100, 2), out = au_test::format(48000, 2);
     check(AudioUnitSetProperty(unit.get(), kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input,
@@ -778,7 +791,7 @@ void layout_probe_before_restore() {
                 unit.failure().kind == static_cast<UInt32>(HostFailureKind::sample_rate),
             "the kept 44.1 kHz restore was not judged against the 48 kHz formats");
     check(unit.load(state_of(filter)), "restoring the 48 kHz project again");
-    require(unit.load(state_of(too_wide(48000))) != noErr, "a 9-input filter accepted");
+    require(unit.load(state_of(too_wide(48000))) != noErr, "a 17-input filter accepted");
     require(encode_host_state(unit.saved()) == encode_host_state(state_of(filter)),
             "a rejected restore replaced the filter");
 }
@@ -822,7 +835,7 @@ void bypassed_log_lines() {
     const au_test::LogSince log(process_log);
     // PLUG-84: refused for itself (more inputs than the unit takes), since a
     // wrong-rate one would be kept.
-    require(unit.load(state_of(too_wide(48000))) != noErr, "a 9-input filter accepted");
+    require(unit.load(state_of(too_wide(48000))) != noErr, "a 17-input filter accepted");
     require(log.text().find("the previous filter is kept (bypass is on)") != std::string::npos &&
                 log.text().find("keeps playing") == std::string::npos,
             "a refused replacement while bypassed is logged as playing: " + log.text());
@@ -1001,7 +1014,7 @@ void settings_parameters() {
     const auto good_data =
         CFDictionaryGetValue(static_cast<CFDictionaryRef>(saved), CFSTR(kAUPresetDataKey));
     CFDictionarySetValue(wrong_copy, CFSTR(kAUPresetDataKey), good_data);
-    require(copy.restore(wrong_copy) != noErr, "a 9-input preset accepted");
+    require(copy.restore(wrong_copy) != noErr, "a 17-input preset accepted");
     require(parameter(copy, au::gain_parameter) == 3, "a rejected preset changed a setting");
     CFRelease(wrong_copy);
     CFRelease(wrong);
@@ -2229,10 +2242,10 @@ void status_parameter() {
     require(value() == HostStatus::active, "the good preset again is not Active: " + shown());
     // A preset refused while a filter plays (PLUG-84: for itself, here more
     // inputs than the unit takes): it keeps playing, and both say so.
-    require(unit.load(state_of(too_wide(48000))) != noErr, "a 9-input replacement accepted");
-    require(contains(shown(), "Load failed, previous filter kept: the filter has 9 in") &&
+    require(unit.load(state_of(too_wide(48000))) != noErr, "a 17-input replacement accepted");
+    require(contains(shown(), "Load failed, previous filter kept: the filter has 17 in") &&
                 contains(log_text(),
-                         "Not loaded; the previous filter keeps playing: the filter has 9 inputs"),
+                         "Not loaded; the previous filter keeps playing: the filter has 17 inputs"),
             "refused replacement not shown or logged: " + shown());
     // A state refused before it reaches the filter is logged too, with why.
     require(unit.restore(CFSTR("not a preset")) != noErr, "a string accepted as ClassInfo");

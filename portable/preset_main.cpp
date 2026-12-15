@@ -222,7 +222,7 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
         } catch (const convolver::presets::ChannelLimit& e) {
             throw convolver::detail::AdvisedError<std::invalid_argument>(
                 {advice_of(e).problem,
-                 "The plug-ins take 1 to 8 channels on each side, so their presets do too.",
+                 {},
                  "Use the command-line tool, convolver, for filters with more channels.",
                  {}});
         }

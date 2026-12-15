@@ -482,11 +482,12 @@ void multichannel() {
     HostApplication context;
     Processor p;
     require(p.initialize(&context) == kResultOk, "multichannel initialize");
-    SpeakerArrangement nine = (SpeakerArrangement(1) << 9) - 1, stereo = SpeakerArr::kStereo,
-                       surround = SpeakerArr::k51, octo = SpeakerArr::k71Music;
-    require(p.setBusArrangements(&nine, 1, &stereo, 1) != kResultOk &&
-                p.setBusArrangements(&stereo, 1, &nine, 1) != kResultOk,
-            "nine channels accepted");
+    SpeakerArrangement oversized_layout = (SpeakerArrangement(1) << 17) - 1,
+                       stereo = SpeakerArr::kStereo, surround = SpeakerArr::k51,
+                       octo = SpeakerArr::k71Music;
+    require(p.setBusArrangements(&oversized_layout, 1, &stereo, 1) != kResultOk &&
+                p.setBusArrangements(&stereo, 1, &oversized_layout, 1) != kResultOk,
+            "17 channels accepted");
     require(p.setBusArrangements(&octo, 1, &octo, 1) == kResultOk, "8x8 arrangement");
     require(p.setBusArrangements(&stereo, 1, &surround, 1) == kResultOk, "2x6 arrangement");
     SpeakerArrangement current = 0;
@@ -626,37 +627,43 @@ void multichannel() {
     d.inputParameterChanges = nullptr;
     p.setProcessing(false);
     p.setActive(false);
-    require(p.setBusArrangements(&octo, 1, &octo, 1) == kResultOk, "8x8 after 6x6");
-    convolver::HostState identity;
-    MemoryStream empty;
-    write_rewound_state(empty, identity, "encode identity state");
-    setup.symbolicSampleSize = kSample64;
-    require(p.setState(&empty) == kResultOk && p.setupProcessing(setup) == kResultOk &&
-                p.setActive(true) == kResultOk,
-            "8x8 identity activate");
-    p.setProcessing(true);
-    std::array<std::array<double, 300>, 8> wide{};
-    std::array<double*, 8> wide_ptr{};
-    for (int c = 0; c < 8; ++c) {
-        wide[c][0] = c + 1;
-        wide_ptr[c] = wide[c].data();
+    for (auto layout : {octo, SpeakerArr::k71_4, SpeakerArr::k91_6}) {
+        require(p.setBusArrangements(&layout, 1, &layout, 1) == kResultOk &&
+                    p.getBusArrangement(kInput, 0, current) == kResultOk && current == layout &&
+                    p.getBusArrangement(kOutput, 0, current) == kResultOk && current == layout,
+                "wide speaker arrangement changed");
+        const auto channels = SpeakerArr::getChannelCount(layout);
+        convolver::HostState identity;
+        MemoryStream empty;
+        write_rewound_state(empty, identity, "encode identity state");
+        setup.symbolicSampleSize = kSample64;
+        require(p.setState(&empty) == kResultOk && p.setupProcessing(setup) == kResultOk &&
+                    p.setActive(true) == kResultOk,
+                "wide identity activate");
+        p.setProcessing(true);
+        std::array<std::array<double, 300>, max_bus_channels> wide{};
+        std::array<double*, max_bus_channels> wide_ptr{};
+        for (int c = 0; c < channels; ++c) {
+            wide[c][0] = c + 1;
+            wide_ptr[c] = wide[c].data();
+        }
+        input.numChannels = output.numChannels = channels;
+        input.channelBuffers64 = output.channelBuffers64 = wide_ptr.data();
+        d.symbolicSampleSize = kSample64;
+        require(p.process(d) == kResultOk, "wide in-place double process");
+        for (int c = 0; c < channels; ++c)
+            for (int i = 0; i < 300; ++i)
+                require(std::abs(wide[c][i] - (i == L ? c + 1. : 0.)) < 1e-5, "wide identity");
+        p.setProcessing(false);
+        p.setActive(false);
     }
-    input.numChannels = output.numChannels = 8;
-    input.channelBuffers64 = output.channelBuffers64 = wide_ptr.data();
-    d.symbolicSampleSize = kSample64;
-    require(p.process(d) == kResultOk, "8x8 in-place double process");
-    for (int c = 0; c < 8; ++c)
-        for (int i = 0; i < 300; ++i)
-            require(std::abs(wide[c][i] - (i == L ? c + 1. : 0.)) < 1e-5, "8x8 identity");
-    p.setProcessing(false);
-    p.setActive(false);
     convolver::HostState too_wide;
-    too_wide.configuration = convolver::Configuration{48000, 9, 9, 0, {}, {}, {}};
-    for (std::size_t c = 0; c < 9; ++c)
+    too_wide.configuration = convolver::Configuration{48000, 17, 17, 0, {}, {}, {}};
+    for (std::size_t c = 0; c < 17; ++c)
         too_wide.configuration->paths.push_back({{1}, {{c, 1}}, {{c, 1}}});
     MemoryStream wide_state;
-    write_rewound_state(wide_state, too_wide, "encode 9x9 state");
-    require(p.setState(&wide_state) != kResultOk, "9x9 preset accepted");
+    write_rewound_state(wide_state, too_wide, "encode 17x17 state");
+    require(p.setState(&wide_state) != kResultOk, "17x17 preset accepted");
     p.terminate();
 }
 // State a host marks as a project being restored (VST 3.6 IStreamAttributes,
@@ -1216,8 +1223,8 @@ void failure_records() {
     // restored state is refused only for itself, here for more inputs than
     // this plug-in takes).
     auto crossover = good;
-    crossover.configuration->input_channels = 9;
-    require(p.setState(stream(crossover).get()) == kResultFalse, "9-input state accepted");
+    crossover.configuration->input_channels = 17;
+    require(p.setState(stream(crossover).get()) == kResultFalse, "17-input state accepted");
     f = p.failure();
     require(f && f->kind == HostFailureKind::channels && f->request.number == 6 && !f->silent,
             "failed replacement not recorded");
@@ -1511,10 +1518,10 @@ void bypassed_log_lines() {
     // channels than this plug-in takes; PLUG-84 keeps restored state that
     // only does not suit the host).
     auto too_wide = good;
-    too_wide.configuration->input_channels = 9;
+    too_wide.configuration->input_channels = 17;
     require(p.setState(stream(too_wide).get()) == kResultFalse &&
                 logged("Not loaded; the previous filter is kept (bypass is on): the filter has "
-                       "9 inputs"),
+                       "17 inputs"),
             "a refused replacement while bypassed is logged as playing");
     require(p.setActive(false) == kResultOk && p.setActive(true) == kResultOk &&
                 logged("blocks of up to 64 frames. Bypass is on: the input plays unfiltered. "
@@ -1604,10 +1611,10 @@ void status_and_log() {
     SpeakerArrangement stereo = SpeakerArr::kStereo;
     // DIAG-1: refused host settings are logged with the reason; a refused
     // layout only once per instance, as hosts try one after another.
-    SpeakerArrangement nine = (SpeakerArrangement(1) << 9) - 1;
-    require(p.setBusArrangements(&nine, 1, &stereo, 1) == kResultFalse &&
-                p.setBusArrangements(&stereo, 1, &nine, 1) == kResultFalse,
-            "status nine channels accepted");
+    SpeakerArrangement oversized_layout = (SpeakerArrangement(1) << 17) - 1;
+    require(p.setBusArrangements(&oversized_layout, 1, &stereo, 1) == kResultFalse &&
+                p.setBusArrangements(&stereo, 1, &oversized_layout, 1) == kResultFalse,
+            "status 17 channels accepted");
     const auto count = [](const std::string& text, const char* part) {
         std::size_t n = 0;
         for (auto at = text.find(part); at != std::string::npos; at = text.find(part, at + 1))
@@ -1616,9 +1623,9 @@ void status_and_log() {
     };
     // DIAG-11: a declined offer reads as an offer, not a failure, and says
     // where the layout in use is given.
-    require(contains(log_text(), "The host offered 9 input and 2 output channels; Convolver "
-                                 "takes 1 to 8 of each, so it declined. For a filter with more "
-                                 "than 8 channels, use the command-line tool. Hosts often offer "
+    require(contains(log_text(), "The host offered 17 input and 2 output channels; Convolver "
+                                 "takes 1 to 16 of each, so it declined. For a filter with more "
+                                 "than 16 channels, use the command-line tool. Hosts often offer "
                                  "several layouts before one is taken; the next \"Started at\" "
                                  "line gives the one in use.") &&
                 count(log_text(), "so it declined.") == 1 &&
@@ -1681,11 +1688,11 @@ void status_and_log() {
     // inputs than this plug-in takes): the filter keeps playing, and both
     // say so.
     auto wide = good;
-    wide.configuration->input_channels = 9;
+    wide.configuration->input_channels = 17;
     require(p.setState(stream(wide).get()) == kResultFalse &&
-                contains(shown(), "Load failed, previous filter kept: the filter has 9 in") &&
+                contains(shown(), "Load failed, previous filter kept: the filter has 17 in") &&
                 contains(log_text(), "Not loaded; the previous filter keeps playing: the filter "
-                                     "has 9 inputs"),
+                                     "has 17 inputs"),
             "refused replacement not shown or logged");
     MemoryStream damaged;
     const std::array<unsigned char, 16> junk{12, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
@@ -3995,8 +4002,8 @@ void refused_state_keeps_parameters() {
     require(p.getLatencySamples() == 1024 && shown_latency() == 1024,
             "refused state: Latency 1024 before");
     const auto edits = handler.edits.size();
-    auto other_rate = state_at(48000, 0, 0, 9);
-    require(restore(*other_rate) != kResultOk, "refused state: the 9-input preset was accepted");
+    auto other_rate = state_at(48000, 0, 0, 17);
+    require(restore(*other_rate) != kResultOk, "refused state: the 17-input preset was accepted");
     require(p.getLatencySamples() == 1024 && shown_latency() == 1024,
             ("refused state: the parameter shows Latency " + std::to_string(shown_latency()) +
              " while the processor plays " + std::to_string(p.getLatencySamples()))
@@ -4036,7 +4043,7 @@ void refused_state_keeps_parameters() {
     // 44.1 kHz. PLUG-84 retired that case: restored state is now refused
     // only for itself, so the same bytes always meet the same answer.
     require(restore(*other_rate) != kResultOk && shown_latency() == 512,
-            "refused state: the 9-input preset again");
+            "refused state: the 17-input preset again");
     require(handler.edits.size() == edits, "refused state: following what plays is an edit");
     p.setActive(false);
     c.terminate();
@@ -4666,8 +4673,8 @@ void saved_filter_name() {
         // takes; the controller state still names slow.wav.
         slow_component.seek(0, IBStream::kIBSeekSet, nullptr);
         auto refused = read_state(&slow_component);
-        refused.configuration->input_channels = 9;
-        refused.configuration->input_delays.assign(9, 0);
+        refused.configuration->input_channels = 17;
+        refused.configuration->input_delays.assign(17, 0);
         slow_component.setSize(0);
         slow_component.seek(0, IBStream::kIBSeekSet, nullptr);
         require(write_state(&slow_component, refused), "encode the refused preset");
@@ -5970,12 +5977,12 @@ void edits_survive_late_answer() {
     };
     require(p.getLatencySamples() == 1024 && shown_latency() == 1024, apart("before").c_str());
     const auto edits = handler.edits.size();
-    // A preset with 9 inputs from the host's menu: refused, but the
+    // A preset with 17 inputs from the host's menu: refused, but the
     // controller mirrors it until the processor's answer arrives.
     auto other_rate = state_at(
         48000, {.gain_db = 0, .mix = .25, .latency = 0, .gain_mode = convolver::GainMode::estimate},
-        9);
-    require(restore(*other_rate) != kResultOk, "late answer: the 9-input preset was accepted");
+        17);
+    require(restore(*other_rate) != kResultOk, "late answer: the 17-input preset was accepted");
     // Before that answer, the user chooses Latency 256, Gain -12 dB and No
     // clipping, but leaves Mix.
     require(c.setParamNormalized(latency_id, normalized_latency(256)) == kResultOk &&
@@ -6108,13 +6115,13 @@ void edits_before_controller_first_restore() {
         check(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk, "activate");
         play_block(p, 1, 1, 64);
         deliver();
-        // A preset with 9 inputs, the processor first: refused (PLUG-84:
+        // A preset with 17 inputs, the processor first: refused (PLUG-84:
         // restored state is refused only for itself), and the lost Latency
         // must not keep the refused preset's 0 on show.
-        auto too_wide = latency_state(48000, .5f, 0, 9);
-        check(p.setState(too_wide.get()) != kResultOk, "the 9-input preset was accepted");
+        auto too_wide = latency_state(48000, .5f, 0, 17);
+        check(p.setState(too_wide.get()) != kResultOk, "the 17-input preset was accepted");
         too_wide->seek(0, IBStream::kIBSeekSet, nullptr);
-        check(c.setComponentState(too_wide.get()) == kResultOk, "the controller's 9-input");
+        check(c.setComponentState(too_wide.get()) == kResultOk, "the controller's 17-input");
         deliver();
         check(latency_frames(c.getParamNormalized(latency_id)) == 1024 &&
                   p.getLatencySamples() == 1024,
@@ -6294,7 +6301,7 @@ void accepted_restore_beats_queued_edit() {
 // 4. A deferring host restores P twice, then the user chooses 256 and the
 //    host restores P a third time.
 // 5. A deferring host: the user chooses 256, the host restores P (512),
-//    then a preset with 9 inputs, which the processor refuses. The refusal
+//    then a preset with 17 inputs, which the processor refuses. The refusal
 //    leaves P playing, so P's 512 wins over the earlier choice (jrp's
 //    review of PR #279 at 13a6e1a: everything ended at 256).
 // Each checks the action that should win: the filter the processor saves,
@@ -6373,9 +6380,9 @@ void accepted_restore_follows_its_own_request() {
                 activate();
                 c.setParamNormalized(latency_id, normalized_latency(256));
                 auto preset = latency_state(48000, .75f, 512),
-                     other = latency_state(48000, .25f, 0, 9);
+                     other = latency_state(48000, .25f, 0, 17);
                 check(restore(*preset) == kResultOk, "preset P");
-                check(restore(*other) != kResultOk, "the 9-input preset was accepted");
+                check(restore(*other) != kResultOk, "the 17-input preset was accepted");
                 expected = 512;
             } else {
                 auto a = latency_state(44100, .5f, 512);

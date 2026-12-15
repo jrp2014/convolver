@@ -209,7 +209,7 @@ Build and parse these through `MFInitMediaTypeFromWaveFormatEx` and
   an arrangement from a channel count. If a host needs labelled output where the
   configuration has none, require explicit metadata rather than inventing it.
   Input routes remain index-based until a separate input-layout contract is
-  defined under VST3-1. Channel limits follow the core, not the VST3 1–8 bus limit.
+  defined under VST3-1. Channel limits follow the core, not the VST3 1–16 bus limit.
 - **Format change mid-stream:** a new `SetInputType` while streaming loads the matching
   configuration on the calling thread (control path) and resets. The Legacy player
   sets types before streaming. Other hosts drain or flush first.

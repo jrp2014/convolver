@@ -14,8 +14,8 @@ Installing is in [install](install.md); making presets is in
 - Convolver comes as a VST® 3 plug-in (Windows, macOS, Linux), an Audio Unit
   (macOS) and an LV2 plug-in (Linux). They behave the same way; the table
   below lists the differences.
-- One input and one output of 1 to 8 channels each; the counts may differ,
-  for example 2 in and 6 out for a crossover.
+- VST3 and the Audio Unit take 1 to 16 channels on each side. The counts
+  may differ, for example 2 in and 6 out for a crossover. LV2 has fixed layouts.
 - You choose the filter file itself (an IR file, a `.cfg` or a
   configuration list) with **Choose Filter** in Convolver's window (the Audio
   Unit, and the VST3 plug-in on macOS and Windows), which also opens a
@@ -64,7 +64,7 @@ Contents: [formats](#formats) · [channels](#channels) · [audio](#audio) ·
 | --- | --- | --- | --- |
 | Systems | Windows, macOS, Linux | macOS | Linux |
 | How to get it | Package, or build | Package (macOS), or build | Package (Linux), or build |
-| Channel counts | Any pairing of 1 to 8 in and out | Any pairing of 1 to 8 in and out | [Fixed layouts](plugin-lv2.md#lv2-channel-layouts) |
+| Channel counts | Any pairing of 1 to 16 in and out | Any pairing of 1 to 16 in and out | [Fixed layouts](plugin-lv2.md#lv2-channel-layouts) |
 | Preset file | `.vstpreset` | `.aupreset` | A `NAME.preset.lv2` folder |
 | Libraries it needs on macOS | None beyond macOS: Accelerate for the FFT, AudioToolbox to read the files chosen in its window | None beyond macOS: Accelerate for the FFT, AudioToolbox to read the files chosen in its window | Not on macOS |
 | Choose a `.cfg` or IR file directly | [On macOS and Windows](plugin-window.md), in its window | [Yes](plugin-window.md), in its window | [Yes](plugin-lv2.md#lv2-filter-files) |
@@ -75,9 +75,14 @@ Contents: [formats](#formats) · [channels](#channels) · [audio](#audio) ·
 
 ## Channels
 
-The plug-in has one input and one output. Each has 1 to 8 channels, and the
-counts may differ. More channels, or more inputs and outputs, are refused; use
-the [command-line tool](command-line.md) for wider filters.
+VST3 and the Audio Unit have one input bus and one output bus, each with
+1 to 16 channels. LV2 has [fixed layouts](plugin-lv2.md#lv2-channel-layouts)
+up to 8 in and 8 out. For wider filters use the [command-line tool](command-line.md).
+
+For 7.1.4 or 9.1.6, check that the host gives the plug-in all 12 or 16
+outputs on one bus. Route the filter in the host's channel order. Convolver
+does not move a channel to match a speaker name. Check each output at low
+level before playing the mix.
 
 **More inputs than the filter needs.** A filter plays on its own number of
 outputs, exactly, and on at least its number of inputs: it reads the first

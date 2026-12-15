@@ -389,7 +389,7 @@ Advice host_state_size_error(const HostState& whole) {
                      : ""),
             state.list
                 ? "Choose a smaller list, or one of its filters on its own: a list keeps every "
-                  "entry that suits some sample rate it names and 1 to 8 inputs and outputs, "
+                  "entry that suits a rate it names and a supported channel count, "
                   "and saves them all with the project."
                 : "Shorten the impulse responses (most of a long one's end is usually "
                   "silence) or use fewer of them.",
