@@ -134,6 +134,7 @@ goes first whenever one is found.
 | **IO-2**'s conversion | Offline resampling of an IR for a rate it was not made for, beyond the [documented route](docs/use/configuration.md#a-filter-for-another-sample-rate) | Whether Convolver resamples |
 | **REL-42** | Windows code signing and Linux packaging after 1.0, which ships unsigned Windows installers and a Linux ZIP copied by hand | Whether to sign the Windows files, and how; whether to offer a Linux package, and which |
 | **LV2-12** | Mismatch shown on the LV2 status port, which shows Load failed for it today | Whether to add a sixth value to the port |
+| **EDGE-26** | Optional stereo width for reverb | Which channel layouts, control and saved settings to support |
 | **PLUG-88** | Whether VST3 could be a single component ([plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#8-vst3s-processor-and-controller)) | Whether to change the VST3 plug-in's classes and saved state, once the report shows what hosts and 1.0 projects do |
 
 ### Parked
@@ -711,6 +712,11 @@ and the owner's decision its row names, and keeps its
   series computed independently in double precision within the engine
   oracle tests' bound; needs jrp's decision
   on the tool and its output. Effort M.
+- [ ] **EDGE-26 — Optional stereo width for reverb.** Adjust the wet stereo
+  image independently of the dry signal. **Done when** the neutral setting
+  preserves existing renders, mono and hard-panned inputs verify the
+  channel mapping, and changing width during playback causes no clicks.
+  Agree how true stereo and saved settings work before implementation.
 - [ ] **EDGE-23 — Show whether the computer keeps up.** Rank 8
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#18-show-whether-the-computer-keeps-up)):
   the buffer's time, average and longest processing time, peak share and
