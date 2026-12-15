@@ -585,12 +585,13 @@ and the owner's decision its row names, and keeps its
   **Done when** `--inspect --response` reports each
   input-to-output pair's impulse response, magnitude, phase, group delay,
   decay, decay times and routing, with text and JSON output checked
-  against independent double-precision calculations; the macOS and
-  Windows plug-in windows present the same information graphically and
-  accessibly, including comparisons between filters; individual
-  contributing paths remain identifiable where the source information is
-  available (jrp, 12 December 2026). The installed library API is
-  considered separately after API-1. Effort M.
+  against independent double-precision calculations. The macOS and
+  Windows plug-in windows show the same information graphically, including
+  the impulse waveform and frequency response with labelled time,
+  frequency and level axes. The displays are accessible and allow
+  comparisons between filters. Individual contributing paths remain
+  identifiable where the source information is available (jrp, 12 December
+  2026). The installed library API is considered separately after API-1. Effort M.
 - [ ] **EDGE-4 — Selectable filter banks, level-matched.** Rank 1 since
   12 December 2026, with VST3-2
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#9-compare-two-filters-level-matched)):
