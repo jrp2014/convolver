@@ -11,7 +11,7 @@ from pathlib import Path
 from statistics import median
 
 
-def read_results(path):
+def read_results(path, backends=('PFFFT', 'FFTW')):
     groups = defaultdict(dict)
     with path.open(encoding='utf-8', newline='') as stream:
         for row in csv.DictReader(stream):
@@ -28,8 +28,8 @@ def read_results(path):
             group[key] = row
 
     fixtures = {fixture for backend, fixture in groups}
-    if len(fixtures) != 11 or set(groups) != set(product(('PFFFT', 'FFTW'), fixtures)):
-        raise ValueError('Expected 11 matching workloads for PFFFT and FFTW')
+    if len(fixtures) != 11 or set(groups) != set(product(backends, fixtures)):
+        raise ValueError(f'Expected 11 matching workloads for {backends}')
     for case, group in groups.items():
         if set(group) != set(product(('before', 'after'), range(5))):
             raise ValueError(f'Expected one model and four timed trials per revision for {case}')
@@ -51,7 +51,9 @@ def summary(group):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('csv', type=Path)
-    results = read_results(parser.parse_args().csv)
+    parser.add_argument('--pffft', action='store_true', help='check a PFFFT-only comparison')
+    args = parser.parse_args()
+    results = read_results(args.csv, ('PFFFT',)) if args.pffft else read_results(args.csv)
     print(
         '| FFT | Routing and length | Latency (frames) | Modeled peak change | '
         'Busiest position (µs) | p99 (µs) | CPU (ns/frame) |'

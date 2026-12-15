@@ -206,6 +206,9 @@ Test programs link what they test; `convolver_native_test()` in
    them to the output, keeping the order of additions and the same samples
    for every split of a host block. A new job clears the pending flag, so
    a reset or a skip cannot replay a discarded inverse.
+   Every spectrum within a stage uses one bin order. For pointwise
+   products the [PFFFT adapter](fft-backends.md#pffft-on-linux-and-windows)
+   can skip the conversion to frequency order.
 4. `same_mix` groups identical **ordered** input routes, including gain bits.
    Each `Mix` owns, per stage, one forward-transform history shared by its
    paths, plus the mixed input and the direct sum's history. Paths whose

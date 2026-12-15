@@ -449,6 +449,7 @@ struct Engine::Impl {
             stage.re.assign(stage.bins, 0.f);
             stage.im.assign(stage.bins, 0.f);
             stage.fft = std::make_unique<detail::RealFft>(2 * s.block, options, &fft_scratch);
+            stage.fft->allow_permuted_bins();
         }
         paths.reserve(c.paths.size());
         bool finite = true; // Every filter spectrum (EDGE-11).

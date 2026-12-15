@@ -54,7 +54,7 @@
   and by 37% in 128-frame callbacks; a lone instance is unchanged, and
   instances playing together differ from the command line only by float
   rounding ([staggered instances](#staggered-instances)).
-- A single instance (PERF-68, 15 December 2026) used 4–25% less CPU
+- The scheduling change alone (PERF-68, 15 December 2026) used 4–25% less CPU
   time at the [busiest recurring position](#avoiding-simultaneous-transforms)
   in 64-frame callbacks on Linux. Output hashes matched on both FFT
   backends. The 99th percentile rose in some workloads.
@@ -276,6 +276,125 @@ Wall-clock p99 increased in ten cases for each Convolver build. The
 [paired CPU measurements](#callback-results-on-linux) help separate
 recurring work from these differences. Live-host latency and throughput
 still need checking on dedicated hardware.
+
+### PFFFT bin order and callback times
+
+We compared the previous schedule at `b9a860a` with the same schedule
+using [PFFFT's own bin order](fft-backends.md#pffft-on-linux-and-windows)
+for pointwise products. Each transform used to reorder the bins and
+then split or join the real and imaginary components. Keeping the bins
+in matching order removes one pass over the spectrum per transform.
+The change affects the Linux and Windows plug-ins' four-wide PFFFT
+backend. It leaves FFTW, Ooura and Accelerate processing unchanged.
+
+Use the [same Linux dependencies](#reproduce-the-comparison) as above.
+The previous checkout must include the Zita benchmark. The three
+processes take turns running first, using the same inputs and impulse
+checks. The second runner links the previous and new libraries from
+those builds and checks the [recurring cost and output hashes](#avoiding-simultaneous-transforms).
+
+```sh
+git worktree add --detach ../before-order b9a860a
+export BUILD_DIR="$PWD/build-order"
+BEFORE_SOURCE=../before-order sh tests/native/benchmarks/run_zita.sh > order.csv
+python3 tests/native/benchmarks/summarize_zita.py --before order.csv
+taskset -c 4 sh tests/native/benchmarks/run_callback_peaks.sh --pffft \
+    "$BUILD_DIR/Before" "$BUILD_DIR/PFFFT" > order-peaks.csv
+python3 tests/native/benchmarks/summarize_callback_peaks.py --pffft order-peaks.csv
+```
+
+#### Linux results for PFFFT bin order
+
+[All 144 trials](../benchmarks/2026-12-15-perf68-order.csv) on 15 December
+2026 used the [same machine and dependencies](#linux-results-on-15-december-2026).
+The previous PFFFT build is **Before** and the new one is **PFFFT**.
+The values in each cell are Before / PFFFT / Zita. The win counts use
+unrounded medians of three trials. Overruns and late completions include
+all trials.
+
+| Filter | Frames | Offline CPU (% of one core) | Offline speed (× real time) | Paced p99 (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| short | 64 | 0.16 / 0.17 / 1.05 | 611.7 / 601.3 / 96.5 | 63.9 / 50.7 / 61.0 |
+| short | 256 | 0.19 / 0.16 / 0.22 | 521.4 / 609.7 / 446.6 | 624.3 / 135.1 / 1052.7 |
+| room | 64 | 0.40 / 0.38 / 1.62 | 252.7 / 266.3 / 104.2 | 612.0 / 336.9 / 115.4 |
+| room | 256 | 0.41 / 0.36 / 0.99 | 242.0 / 278.9 / 172.6 | 600.4 / 254.6 / 169.9 |
+| crossover | 64 | 0.97 / 0.84 / 3.37 | 103.0 / 118.6 / 58.1 | 194.4 / 182.7 / 343.9 |
+| crossover | 256 | 0.83 / 0.82 / 2.65 | 120.0 / 121.4 / 88.0 | 2990.2 / 541.3 / 738.1 |
+| matrix | 64 | 12.43 / 11.78 / 20.93 | 8.0 / 8.5 / 13.7 | 1069.6 / 510.9 / 257.8 |
+| matrix | 256 | 11.83 / 11.65 / 17.77 | 8.5 / 8.5 / 16.1 | 6643.1 / 4082.6 / 955.7 |
+| reverb10 | 64 | 0.65 / 0.63 / 2.73 | 155.0 / 159.2 / 72.1 | 382.2 / 147.0 / 129.6 |
+| reverb10 | 256 | 0.67 / 0.70 / 2.38 | 148.5 / 143.4 / 63.6 | 2447.5 / 392.0 / 500.8 |
+| reverb30 | 64 | 1.36 / 1.34 / 5.23 | 73.7 / 74.8 / 24.3 | 516.9 / 263.6 / 158.0 |
+| reverb30 | 256 | 1.41 / 1.41 / 4.62 | 71.0 / 70.9 / 25.7 | 5369.3 / 1158.0 / 226.0 |
+| reverb60 | 64 | 2.25 / 2.31 / 8.52 | 44.5 / 43.2 / 14.0 | 267.7 / 367.4 / 283.7 |
+| reverb60 | 256 | 2.11 / 2.07 / 7.56 | 47.3 / 48.3 / 14.7 | 578.9 / 353.4 / 143.0 |
+| true30 | 64 | 2.58 / 2.46 / 8.71 | 38.8 / 40.7 / 14.8 | 184.6 / 974.8 / 81.6 |
+| true30 | 256 | 2.59 / 2.65 / 8.53 | 38.7 / 37.0 / 13.6 | 595.0 / 453.0 / 184.5 |
+
+| Compared with | Lower paced p99 | Less offline CPU | Lower peak RSS | Faster offline |
+| --- | ---: | ---: | ---: | ---: |
+| PFFFT vs Before | 14/16 | 11/16 | 8/16 | 11/16 |
+| Before vs Zita | 3/16 | 16/16 | 16/16 | 14/16 |
+| PFFFT vs Zita | 5/16 | 16/16 | 16/16 | 14/16 |
+
+| Engine | Callbacks | Overruns | Late completions |
+| --- | ---: | ---: | ---: |
+| Before | 23040 | 96 | 421 |
+| PFFFT | 23040 | 43 | 177 |
+| Zita | 23040 | 29 | 166 |
+
+The new build retained the lead over Zita in offline CPU and process
+memory on all 16 cases and in throughput on 14. The dense matrix
+remained faster with Zita at both buffer sizes. Relative to Before,
+the median change across cases was −1.75% in offline CPU and +1.75% in
+speed. The median relative change in peak RSS was below 0.1% in
+magnitude. Some individual cases went the other way. All impulse checks passed. The maximum relative
+error was 5.24e-7 for both PFFFT versions and 5.82e-7 for Zita.
+
+Paced p99 fell in six of eight 64-frame cases and all eight 256-frame
+cases. Across all 16, the median ratio of Convolver's p99 to Zita's
+went from 3.40 to 1.58. Zita still had the lower p99 in 11 cases.
+These wall times include interruptions. At 256 frames there are only
+192 callbacks per trial, so p99 is the second slowest. The shared VM
+cannot establish how much of the difference is due to the change.
+
+The separate [64-frame thread CPU comparison](../benchmarks/2026-12-15-perf68-order-peaks.csv)
+used CPU 4. All 11 output hashes and modeled work peaks matched. The
+busiest recurring position took less time in every case (median change
+−7.8%). Thread CPU p99 fell in eight cases and CPU per frame in nine.
+The p99 increases were 3.2% for eight independent paths, 1.0% for the
+crossover and 0.8% for the matrix. CPU per frame increased by 1.2% for
+the matrix and 2.9% for the 10 s reverb. Even a cheaper transform cannot
+remove the cost of running a complete FFT on the audio thread. Zita
+can do much of that work on its worker threads.
+
+#### Checking the two higher paced p99s
+
+We [repeated both 64-frame cases](../benchmarks/2026-12-15-perf68-order-repeat.csv)
+that got worse in the three-way run. Using the same binaries, we ran six
+pairs per filter. For each round run `true30` and then `reverb60`. Within
+each pair alternate which version runs first, starting with Before.
+The following command runs one measurement, with `version` set to
+`Before` or `PFFFT` and `filter` to the case name.
+
+```sh
+"$BUILD_DIR/$version/convolver_zita_benchmark" core "$filter" 64
+```
+
+Each cell gives the previous and new medians. The last column counts
+pairs in which the new version had a lower wall-clock p99.
+
+| Filter | Paced p99 (µs) | Offline CPU (% of one core) | Speed (× real time) | Lower p99 |
+| --- | ---: | ---: | ---: | ---: |
+| Stereo 60 s | 269 → 570 | 2.22 → 2.24 | 45.0 → 44.5 | 3/6 |
+| True stereo 30 s | 1,742 → 416 | 2.45 → 2.74 | 40.9 → 36.5 | 5/6 |
+
+Both versions showed wide variation. For example the 60 s filter's p99
+ranged from 171 to 2,988 µs before and from 146 to 2,742 µs after.
+The true-stereo p99 increase reversed but its offline CPU cost went up.
+The separate warm thread CPU measurements showed lower p99 and CPU per
+frame for both filters. Keep both cases in dedicated live-host checks
+before relying on the timing gains.
 
 ## Comparing Accelerate and FFTW
 

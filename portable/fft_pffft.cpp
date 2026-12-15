@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// FFT backend using PFFFT's ordered real transforms (FFT-2): SSE on x86,
+// FFT backend using PFFFT's real transforms (FFT-2): SSE on x86,
 // NEON on 64-bit ARM, portable scalar code elsewhere. PFFFT's SIMD real
 // transform takes lengths of at least 32 points; shorter ones, which only
 // the tests' tiny partition layouts ask for, use the built-in Ooura transform.
@@ -69,6 +69,7 @@ struct RealFft::Impl {
     float* spectrum = nullptr;
     float* work = nullptr;
     SharedSetup setup;
+    bool four_wide = false;
     std::optional<OouraTransform> ooura; // Lengths PFFFT does not take.
     explicit Impl(std::size_t length, FftOptions options, FftScratch* scratch) : n(length) {
         check_fft_options(options);
@@ -76,9 +77,10 @@ struct RealFft::Impl {
         time = active.time();
         spectrum = active.spectrum();
         work = active.work();
-        if (pffft_takes(length))
+        if (pffft_takes(length)) {
             setup = shared_fft_setup<make_setup>(length);
-        else
+            four_wide = pffft_simd_size() == 4;
+        } else
             ooura.emplace(length, work);
     }
 };
@@ -115,13 +117,40 @@ void RealFft::inverse() noexcept {
     in[1] = in[s.n];
     pffft_transform_ordered(s.setup.get(), in, s.time, s.work, PFFFT_BACKWARD);
 }
-// PERF-8: PFFFT's ordered transform writes an interleaved spectrum, so these
-// split it as the engine did.
+// PFFFT's four-wide unordered real transform returns alternating vectors
+// of four real and four imaginary components. The first imaginary lane
+// holds Nyquist. Keep the vector order for products, separating DC and
+// Nyquist so both are real bins in the normal multiply-add kernel.
 void RealFft::forward_split(float* to, float scale) noexcept {
+    auto& s = *impl_;
+    if (permuted_bins_ && s.four_wide) {
+        pffft_transform(s.setup.get(), s.time, s.spectrum, s.work, PFFFT_FORWARD);
+        const auto half = s.n / 2;
+        float* im = to + half + 1;
+        for (std::size_t i = 0; i < half; i += 4)
+            for (std::size_t k = 0; k < 4; ++k) {
+                to[i + k] = s.spectrum[2 * i + k] * scale;
+                im[i + k] = s.spectrum[2 * i + 4 + k] * scale;
+            }
+        to[half] = im[0];
+        im[0] = im[half] = 0;
+        return;
+    }
     forward();
     split_spectrum(impl_->spectrum, to, impl_->n / 2 + 1, scale);
 }
 void RealFft::inverse_split(float* re, float* im) noexcept {
+    auto& s = *impl_;
+    if (permuted_bins_ && s.four_wide) {
+        const auto half = s.n / 2;
+        for (std::size_t i = 0; i < half; i += 4) {
+            std::copy_n(re + i, 4, s.spectrum + 2 * i);
+            std::copy_n(im + i, 4, s.spectrum + 2 * i + 4);
+        }
+        s.spectrum[4] = re[half];
+        pffft_transform(s.setup.get(), s.spectrum, s.time, s.work, PFFFT_BACKWARD);
+        return;
+    }
     join_spectrum(re, im, impl_->spectrum, impl_->n / 2 + 1);
     inverse();
 }

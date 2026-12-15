@@ -499,7 +499,10 @@ relevant to a convolver unless the product changes.
 - [ ] **PERF-68 — Smoother callbacks for a lone instance.** The
   [Linux comparison](docs/develop/fft-measurements.md#avoiding-simultaneous-transforms)
   covers computing a transform early while keeping additions in order.
-  **Remains** to repeat with Accelerate and check live host deadlines.
+  The [PFFFT comparison](docs/develop/fft-measurements.md#pffft-bin-order-and-callback-times)
+  also covers skipping the frequency reorder pass. **Remains** to repeat
+  the scheduling check with Accelerate and measure live host deadlines
+  and p99 at 64 and 256 frames on dedicated hardware.
   **Done when** the costliest 64-frame callbacks improve across supported
   workloads without losing throughput, changing samples or adding latency,
   and the oracle tests pass.
