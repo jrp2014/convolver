@@ -812,7 +812,7 @@ OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
     if (id == reset_meters_property) {
         if (!data || size < sizeof(UInt32))
             return kAudioUnitErr_InvalidPropertyValue;
-        return reset_meters() ? noErr : kAudioUnitErr_CannotDoInCurrentContext;
+        return reset_meters() ? noErr : OSStatus{kAudioUnitErr_CannotDoInCurrentContext};
     }
     if (id == load_property) {
         CFStringRef path = nullptr;

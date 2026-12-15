@@ -181,6 +181,9 @@ if(CONVOLVER_BUILD_TESTS)
     list(FILTER vst3_window_resources INCLUDE REGEX "\\.(manifest|rc)$")
     add_library(convolver_vst3_test_adapter STATIC ${vst3_adapter_sources}
         "${SDK_ROOT}/public.sdk/source/common/memorystream.cpp" ${vst3_window_code})
+    # CI-107: the SDK's memory stream compiles as published, without our warnings.
+    set_source_files_properties("${SDK_ROOT}/public.sdk/source/common/memorystream.cpp"
+        PROPERTIES COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>")
     target_include_directories(convolver_vst3_test_adapter PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
         "${PROJECT_SOURCE_DIR}/portable" "${Convolver_BINARY_DIR}/generated")
     target_link_libraries(convolver_vst3_test_adapter PUBLIC Convolver::host sdk
@@ -259,18 +262,21 @@ if(CONVOLVER_BUILD_TESTS)
         # as a host loads it, must reproduce the audio those releases rendered.
         # Like the validator, the program loads the bundle from its file, so it
         # is not instrumented and needs runtime validation.
-        set(vst3_render_sources "${PROJECT_SOURCE_DIR}/tests/upgrade/vst3_render.cpp"
-            "${SDK_ROOT}/public.sdk/source/common/memorystream.cpp")
+        set(vst3_render_sdk_sources "${SDK_ROOT}/public.sdk/source/common/memorystream.cpp")
         if(APPLE)
-            list(APPEND vst3_render_sources "${SDK_ROOT}/public.sdk/source/vst/hosting/module_mac.mm")
+            list(APPEND vst3_render_sdk_sources "${SDK_ROOT}/public.sdk/source/vst/hosting/module_mac.mm")
             set_source_files_properties("${SDK_ROOT}/public.sdk/source/vst/hosting/module_mac.mm"
                 PROPERTIES COMPILE_FLAGS "-fobjc-arc")
         elseif(WIN32)
-            list(APPEND vst3_render_sources "${SDK_ROOT}/public.sdk/source/vst/hosting/module_win32.cpp")
+            list(APPEND vst3_render_sdk_sources "${SDK_ROOT}/public.sdk/source/vst/hosting/module_win32.cpp")
         else()
-            list(APPEND vst3_render_sources "${SDK_ROOT}/public.sdk/source/vst/hosting/module_linux.cpp")
+            list(APPEND vst3_render_sdk_sources "${SDK_ROOT}/public.sdk/source/vst/hosting/module_linux.cpp")
         endif()
-        add_executable(convolver_vst3_render ${vst3_render_sources})
+        # CI-107: the SDK's sources compile as published, without our warnings.
+        set_source_files_properties(${vst3_render_sdk_sources} PROPERTIES COMPILE_OPTIONS
+            "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>")
+        add_executable(convolver_vst3_render "${PROJECT_SOURCE_DIR}/tests/upgrade/vst3_render.cpp"
+            ${vst3_render_sdk_sources})
         target_link_libraries(convolver_vst3_render PRIVATE sdk sdk_hosting ${CMAKE_DL_LIBS})
         if(APPLE)
             target_link_libraries(convolver_vst3_render PRIVATE "-framework Cocoa")

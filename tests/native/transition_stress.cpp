@@ -156,7 +156,7 @@ bool run(const Run& run) {
                 break;
             case 2:
                 processor.set_gain_db(-static_cast<double>(a.below(240)) / 10.0);
-                processor.set_mix(a.below(101) / 100.0);
+                processor.set_mix(static_cast<double>(a.below(101)) / 100.0);
                 break;
             case 3:
                 processor.set_gain_mode(a.below(2) ? GainMode::set : GainMode::no_clipping);
@@ -228,7 +228,9 @@ bool run(const Run& run) {
                             times.begin() + static_cast<std::ptrdiff_t>(std::min(callbacks, kept)));
     std::sort(seen.begin(), seen.end());
     const auto at = [&](double q) {
-        return seen.empty() ? 0.f : seen[std::min(seen.size() - 1, std::size_t(q * seen.size()))];
+        return seen.empty() ? 0.f
+                            : seen[std::min(seen.size() - 1,
+                                            std::size_t(q * static_cast<double>(seen.size())))];
     };
     const double period_us = 1e6 * double(run.block) / rate;
     char line[256];

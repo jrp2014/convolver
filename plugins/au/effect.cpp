@@ -642,7 +642,7 @@ OSStatus Effect::render_entry(void* self, AudioUnitRenderActionFlags* flags,
     // As AudioUnitSDK 1.4.0's AUMethodRender (AUPlugInDispatch.cpp) does,
     // which a newer SDK may change: compare when updating it. The instance
     // as its AUInstance() finds it (ComponentBase.h).
-    auto& e = *reinterpret_cast<Effect*>( // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+    auto& e = *reinterpret_cast<Effect*>(
         &static_cast<ausdk::AudioComponentPlugInInstance*>(self)->mInstanceStorage);
     if (!time || !data) { // The SDK's answer, counted as a refusal too.
         e.refuse_render(e.core_.playing.hold<0>().get(), refused_incomplete, frames, 0, 0);
@@ -669,7 +669,7 @@ OSStatus Effect::render_entry(void* self, AudioUnitRenderActionFlags* flags,
 
 AudioComponentMethod EffectLookup::Lookup(SInt16 selector) {
     if (selector == kAudioUnitRenderSelect)
-        return reinterpret_cast<AudioComponentMethod>( // NOLINT: the SDK's own cast
+        return reinterpret_cast<AudioComponentMethod>( // The SDK's own cast.
             &Effect::render_entry);
     return ausdk::AUBaseLookup::Lookup(selector);
 }

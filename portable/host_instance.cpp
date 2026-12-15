@@ -83,7 +83,7 @@ void HostLines::write(const char* tag) noexcept {
 }
 
 HostInstance::HostInstance(int max_channels, std::string tag)
-    : filter(max_channels), tag_(std::move(tag)) {}
+    : filter(static_cast<std::size_t>(max_channels)), tag_(std::move(tag)) {}
 
 HostFaultReport HostInstance::observe_faults() noexcept {
     if (!host())

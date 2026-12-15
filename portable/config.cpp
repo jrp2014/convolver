@@ -1183,9 +1183,9 @@ bool Resolver::visit(const std::filesystem::path& path) {
         // are made canonical only when the visitor chooses this entry, before
         // it decodes them (Leaf::choose), with the errors resolving them
         // always gave; sources() resolves the others as far as it can.
-        bool resolved = false;
+        bool made_canonical = false;
         const std::function<void()> choose = [&] {
-            if (resolved)
+            if (made_canonical)
                 return;
             // CFG-5: an IR named through a link is watched as the link too.
             std::vector<std::filesystem::path> links;
@@ -1201,19 +1201,21 @@ bool Resolver::visit(const std::filesystem::path& path) {
                     files_.before_read(source);
             }
             sources_.insert(sources_.end(), links.begin(), links.end());
-            resolved = true;
+            made_canonical = true;
         };
         if (!visitor_({path, chain_, &doc, nullptr, &choose})) {
-            if (!resolved)
+            if (!made_canonical)
                 for (auto k = irs; k < sources_.size(); ++k)
                     unresolved_.push_back(k);
             else // EDGE-1: the import decodes entries and walks on.
-                chosen_sources_.insert(chosen_sources_.end(), sources_.begin() + irs,
+                chosen_sources_.insert(chosen_sources_.end(),
+                                       sources_.begin() + static_cast<std::ptrdiff_t>(irs),
                                        sources_.end());
             return false;
         }
         choose();
-        chosen_sources_.insert(chosen_sources_.end(), sources_.begin() + irs, sources_.end());
+        chosen_sources_.insert(chosen_sources_.end(),
+                               sources_.begin() + static_cast<std::ptrdiff_t>(irs), sources_.end());
         return true;
     }
     if (on_list_)

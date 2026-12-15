@@ -295,7 +295,10 @@ int main() {
         // LV2: one preset per fixed layout, chosen by the filter's counts.
         const auto state_uri = presets::lv2_state_uri();
         for (const auto& layout : identity::fixed_layouts) {
-            const auto preset = presets::lv2_preset(routed(layout.inputs, layout.outputs), "Room");
+            const auto preset =
+                presets::lv2_preset(routed(static_cast<std::size_t>(layout.inputs),
+                                           static_cast<std::size_t>(layout.outputs)),
+                                    "Room");
             require(preset.plugin_uri ==
                         std::string(identity::lv2_base_uri) + std::string(layout.id),
                     "LV2 plug-in URI");

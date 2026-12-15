@@ -143,6 +143,12 @@ void add_response(Taps& into, const Taps& input, const Taps& taps, float gain = 
 // NaN or infinite sample fails too: each test asks whether the difference
 // is within the bound, which is false for NaN, rather than whether it is
 // beyond it, which is also false for NaN and would pass it (CI-74).
+// GCC 12.3 warns -Wrestrict, wrongly, inside libstdc++ where an optimised
+// build puts text in front of a temporary string (CI-48).
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wrestrict"
+#endif
 void compare(const std::vector<float>& output, const Taps& expected, std::size_t from,
              std::size_t to, const std::string& what) {
     if (!expected.empty() && expected.rbegin()->first >= from &&
@@ -167,6 +173,9 @@ void compare(const std::vector<float>& output, const Taps& expected, std::size_t
         }
     }
 }
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
+#pragma GCC diagnostic pop
+#endif
 
 // The larger of a largest difference so far and a new one, where a NaN,
 // once seen, stays the largest whatever follows, so that a check that the
@@ -541,7 +550,10 @@ std::vector<float> peaking(double hertz, double db, double q, std::size_t length
     double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
     for (std::size_t t = 0; t < length; ++t) {
         const double x = t == 0 ? 1 : 0, y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-        x2 = x1, x1 = x, y2 = y1, y1 = y;
+        x2 = x1;
+        x1 = x;
+        y2 = y1;
+        y1 = y;
         h[t] = static_cast<float>(y);
     }
     return h;

@@ -983,9 +983,9 @@ void cases() {
                     contains(cw.reference.front().second, "Cause: "),
                 "a channel refusal after the host changed: " + cw.fix + " / " + cw.cause);
     }
-    const auto shown = [](const HostFilter& f, const HostLayout& now) {
-        const auto r = host_report(f, facts(now));
-        return view::window_content(&r, true, true);
+    const auto shown = [](const HostFilter& filter, const HostLayout& now) {
+        const auto report = host_report(filter, facts(now));
+        return view::window_content(&report, true, true);
     };
     // DIAG-41: also when the new settings still refuse the filter. A
     // four-channel filter refused on a stereo track, which then becomes
@@ -1592,6 +1592,12 @@ std::string stream_text(double value, int precision, bool fixed, bool plus) {
     out << value;
     return out.str();
 }
+// The format is one of four literals, which GCC and Clang cannot follow
+// through the variable (-Wformat-nonliteral, part of -Wformat=2; CI-107).
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+#endif
 std::string printf_reference(double value, int precision, bool fixed, bool plus) {
     const char* format = fixed ? (plus ? "%+.*f" : "%.*f") : (plus ? "%+.*g" : "%.*g");
     // On the stack: a std::vector here cost about 13 microseconds a call
@@ -1600,6 +1606,9 @@ std::string printf_reference(double value, int precision, bool fixed, bool plus)
     const int length = std::snprintf(text.data(), text.size(), format, precision, value);
     return {text.data(), static_cast<std::size_t>(length)};
 }
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 void decimal_text(bool c_locale) {
     std::vector<double> values{0.0,
                                -0.0,

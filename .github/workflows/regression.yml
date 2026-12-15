@@ -21,6 +21,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
+env:
+  # CI-107: a compiler warning in Convolver's own sources fails the build.
+  CONVOLVER_WARNINGS_AS_ERRORS: 'ON'
+
 jobs:
   # Pull requests that change only documentation, or only another plug-in
   # format's or workflow's own files (CI-13), skip the builds and tests
@@ -241,6 +245,14 @@ jobs:
           fi
           run-clang-tidy.py -quiet -p build-pffft "^$PWD/portable/fft_pffft\.cpp$"
           run-clang-tidy.py -quiet -p build-ooura "^$PWD/portable/fft_ooura\.cpp$"
+      # CI-107 (jrp, 15 December 2026): in the overnight full run (and any
+      # run started by hand), whether the newest GCC still gives each false
+      # warning that a pragma silences; one it no longer gives is a warning
+      # here, and its workaround can go once no compiler CI uses gives it.
+      - name: Known false warnings (advisory)
+        if: runner.os == 'Linux' && matrix.cxx == 'g++' && github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: python3 scripts/check_false_warnings.py --build build-false-warnings -DCMAKE_CXX_COMPILER=g++
       # DIAG-1: a failed run keeps CTest's full output (sanitizer reports and
       # lifecycle reproductions included), JUnit results and build identity.
       - name: Keep test evidence
