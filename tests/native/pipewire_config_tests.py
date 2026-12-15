@@ -170,8 +170,9 @@ def made_here():
         assert 'four.cfg (4->6)' in err, err
         out, err = call(['--pipewire-config', 'six.txt', '--input-channels', '3'], 1, cwd=d)
         assert not out and 'four.cfg (4->6)' in err and 'three.cfg (3->6)' in err, err
-        # The 16-output entry can play in VST3 and AU only. LV2 never opens its IR.
-        (d / 'wide.cfg').write_text(cfg(2, 16, 0).replace('ir.wav', 'absent.wav'), encoding='utf-8')
+        # A 17-output entry, wider than every plug-in (the command line plays
+        # it): LV2 never opens its IR.
+        (d / 'wide.cfg').write_text(cfg(2, 17, 0).replace('ir.wav', 'absent.wav'), encoding='utf-8')
         (d / 'mixed.txt').write_text('four.cfg\nwide.cfg\n', encoding='utf-8')
         out, _ = call(['--pipewire-config', 'mixed.txt'], 0, cwd=d)
         assert value(out, 'plugin') == f'"{BASE}discrete-6-6"', out

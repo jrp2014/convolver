@@ -595,15 +595,19 @@ std::string node_name(std::string_view stem) {
 // The LV2 layout that plays a filter with these counts: the same outputs and
 // the fewest inputs at or above the filter's, as the plug-in reads the first
 // ones (docs/use/plugins.md#channels). A mono filter plays on each channel of
-// the stereo layout, which suits system-wide playback.
+// the stereo layout, which suits system-wide playback. A discrete layout comes
+// before an Ambisonic one (LV2-16), which plays the filter alike.
 const identity::Layout* pipewire_layout(std::size_t inputs, std::size_t outputs) {
     if (inputs == 1 && outputs == 1)
         inputs = outputs = 2;
+    const auto rank = [](const identity::Layout& layout) {
+        return std::pair{layout.input != identity::Meaning::discrete, layout.inputs};
+    };
     const identity::Layout* best = nullptr;
     for (const auto& layout : identity::fixed_layouts)
         if (static_cast<std::size_t>(layout.outputs) == outputs &&
             static_cast<std::size_t>(layout.inputs) >= inputs &&
-            (!best || layout.inputs < best->inputs))
+            (!best || rank(layout) < rank(*best)))
             best = &layout;
     return best;
 }
@@ -611,7 +615,8 @@ std::string layouts_text() {
     std::string text;
     for (const auto& layout : identity::fixed_layouts)
         text += (text.empty() ? "" : ", ") + std::to_string(layout.inputs) + "->" +
-                std::to_string(layout.outputs);
+                std::to_string(layout.outputs) +
+                (layout.input == identity::Meaning::ambisonic ? " Ambisonics" : "");
     return text;
 }
 struct PipeWireRequest {

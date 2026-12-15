@@ -49,7 +49,7 @@ Contents: [the identities](#the-identities) · [forks](#if-you-distribute-a-modi
 
 **Status:** published previews have shipped these identities since the
 first, 0.12.12 (8 November 2026), so presets and projects saved with them
-exist, and changing one breaks them. The AU codes, the LV2 URI scheme, the eight fixed layouts and the move of the macOS
+exist, and changing one breaks them. The AU codes, the LV2 URI scheme, the fixed layouts and the move of the macOS
 identifiers from `org.convolver.*` (a domain the project does not control) to
 `io.github.jrp2014.convolver.*` are jrp's decisions, listed in the
 [decisions log](../project/decisions.md#identities-and-file-formats). The VST3 class IDs are the ones the
@@ -116,7 +116,7 @@ wrong one for a project, or lets one installer remove the other.
 
 ## Channel layouts
 
-Each side of a filter, input and output independently, has one of two
+Each side of a filter, input and output independently, has one of three
 meanings:
 
 - **Discrete:** channels are numbered 1 to N in the host's bus order. What they
@@ -128,6 +128,11 @@ meanings:
   bit order: for example front left, front right, centre, LFE, back left, back
   right for mask `0x3F`. An adapter checks the host's arrangement against it, or
   maps it where the format defines a mapping.
+- **Ambisonic:** an Ambisonics stream of order 1, 2 or 3 (4, 9 or 16
+  channels) in ACN order, the same on both sides. Only LV2's fixed layouts
+  use it (LV2-16): it tells the host what the ports carry, and the plug-in
+  processes the channels exactly as discrete ones. Normalisation (SN3D,
+  N3D) is the filter's business; LV2 does not name it.
 
 The registry's `speakers` list names each mask bit for every format. Bits 0 to 17
 of a WAV mask, a VST3 `SpeakerArrangement` and an AU `AudioChannelBitmap` have
@@ -165,7 +170,9 @@ against the SDK headers.
   being the input (LV2-16). A side with one channel is a `pg:MonoGroup`
   (`pg:center`), with two a `pg:StereoGroup` (`pg:left`, `pg:right`), as the
   VST3 adapter's default buses are; any other count is a `pg:DiscreteGroup`
-  whose ports have no designation. The groups' URIs are the plug-in's with
+  whose ports have no designation. An Ambisonic side is the full-sphere
+  group of its order (`pg:AmbisonicBH1P1Group`, `BH2P2`, `BH3P3`), its
+  ports designated `pg:ACN0` onwards. The groups' URIs are the plug-in's with
   `_in` or `_out` added (`…#discrete-2-6_in`); no host saves them, but do
   not change them. Named layouts (LV2-3) would use a speaker group and
   `lv2:designation` (for example `pg:FivePointOneGroup`).
@@ -174,9 +181,12 @@ against the SDK headers.
 count from 1 to 16, and the counts may differ (2 in, 6 out for a crossover).
 LV2 plug-ins have fixed ports, so LV2 publishes one plug-in for each **fixed
 layout** in the registry: 1→1, 2→2, 1→2, 2→4, 2→6, 2→8,
-6→6 and 8→8, all discrete, with ids such as `discrete-2-6`, so the 2→6 plug-in
-is `https://github.com/jrp2014/convolver/lv2#discrete-2-6`. More are added only
-on request. Layout names give counts and meaning ("2→6 discrete"), never a
+6→6, 8→8, 12→12 and 16→16, all discrete, with ids such as `discrete-2-6`, so
+the 2→6 plug-in is `https://github.com/jrp2014/convolver/lv2#discrete-2-6`, and
+the Ambisonic `ambisonic-4-4`, `ambisonic-9-9` and `ambisonic-16-16` (12 and
+16 channels and Ambisonics added by jrp, 15 December 2026, LV2-16). Where an
+Ambisonic and a discrete layout have the same counts, `convolver-preset` and
+`--pipewire-config` choose the discrete one. More are added only on request. Layout names give counts and meaning ("2→6 discrete"), never a
 speaker format such as "5.1", because six crossover outputs are not 5.1 speakers.
 
 ## Presets without a layout
@@ -236,8 +246,8 @@ buses.
 - The Audio Unit adapter takes its channel bounds from the same header, and
   its build writes the AU codes and bundle identifier from the registry into
   the bundle. The LV2 build generates its `.ttl` files from the registry
-  (`plugins/lv2/generate_ttl.py`): the URI base and the fixed layouts, all
-  discrete, with their port groups; named layouts need speaker designations,
+  (`plugins/lv2/generate_ttl.py`): the URI base and the fixed layouts,
+  discrete or Ambisonic, with their port groups; named layouts need speaker designations,
   which it does not write yet.
 
 ## Changing the registry

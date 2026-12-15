@@ -11,7 +11,8 @@ shares with the other formats is in
 **In short:**
 
 - Each channel layout is its own plug-in: 1→1, 2→2, 1→2, 2→4, 2→6, 2→8,
-  6→6 and 8→8. Choose the one whose counts match the filter.
+  6→6, 8→8, 12→12 and 16→16, and Ambisonics 4→4, 9→9 and 16→16. Choose
+  the one whose counts match the filter.
 - Its **Filter** parameter takes an IR file, a `.cfg` or a configuration
   list, in hosts that show LV2 file parameters, such as Ardour and Jalv.
 - It has no window or Status text: its `status` port and the host's log say
@@ -27,18 +28,30 @@ Contents: [LV2 channel layouts](#lv2-channel-layouts) ·
 ## LV2 channel layouts
 
 An LV2 plug-in's inputs and outputs are fixed, so each layout is its own
-plug-in: 1→1, 2→2, 1→2, 2→4, 2→6, 2→8, 6→6 and 8→8. Choose the one whose
-counts match your filter; [`convolver-preset`](presets.md) says which. One with
-the filter's outputs and more inputs also plays it, reading the first inputs
-([channels](plugins.md#channels)). Their
-URIs are `https://github.com/jrp2014/convolver/lv2#discrete-N-M`.
+plug-in: 1→1, 2→2, 1→2, 2→4, 2→6, 2→8, 6→6, 8→8, 12→12 and 16→16. Choose
+the one whose counts match your filter; [`convolver-preset`](presets.md)
+says which. One with the filter's outputs and more inputs also plays it,
+reading the first inputs ([channels](plugins.md#channels)). Their URIs are
+`https://github.com/jrp2014/convolver/lv2#discrete-N-M`.
+
+Three more carry an Ambisonics stream of order 1, 2 or 3, in ACN channel
+order: 4→4, 9→9 and 16→16, named "Ambisonics" in the host, with URIs
+`https://github.com/jrp2014/convolver/lv2#ambisonic-N-N`. They play a
+filter exactly as a discrete plug-in with the same counts would; only what
+they tell the host differs. Use them for a filter that processes each
+Ambisonics channel, such as an equaliser on a B-format recording;
+Convolver does not decode Ambisonics for speakers. Where a discrete
+plug-in has the same counts, `convolver-preset` and
+[`--pipewire-config`](pipewire.md) choose that one.
 
 Each plug-in groups its inputs and its outputs as the LV2
-[port-groups](https://lv2plug.in/ns/ext/port-groups) extension describes, so
-that a host can tell a stereo pair from separate channels. One channel is a
-mono group and two channels a stereo group, left then right. Any other count
-is a discrete group that names no speakers: four, six or eight outputs can
-be crossover bands as well as speakers, and only your filter knows which.
+[port-groups](https://lv2plug.in/ns/ext/port-groups) extension describes,
+so that a host can tell a stereo pair from separate channels. One channel
+is a mono group and two channels a stereo group, left then right. Any other
+count is a discrete group that names no speakers: four, six or eight
+outputs can be crossover bands as well as speakers, and only your filter
+knows which. An Ambisonics plug-in's groups name each channel's ACN
+number.
 
 ## LV2 ports
 

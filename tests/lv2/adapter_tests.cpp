@@ -208,12 +208,6 @@ void bundle(host::World& world) {
     LilvNode* source = node(LV2_PORT_GROUPS__source);
     LilvNode* input_group = node(LV2_PORT_GROUPS__InputGroup);
     LilvNode* output_group = node(LV2_PORT_GROUPS__OutputGroup);
-    LilvNode* mono = node(LV2_PORT_GROUPS__MonoGroup);
-    LilvNode* stereo = node(LV2_PORT_GROUPS__StereoGroup);
-    LilvNode* discrete = node(LV2_PORT_GROUPS__DiscreteGroup);
-    LilvNode* center = node(LV2_PORT_GROUPS__center);
-    LilvNode* left = node(LV2_PORT_GROUPS__left);
-    LilvNode* right = node(LV2_PORT_GROUPS__right);
     for (const auto& layout : identity::fixed_layouts) {
         const auto uri = std::string(identity::lv2_base_uri) + std::string(layout.id);
         const auto* p = world.plugin(uri);
@@ -278,9 +272,10 @@ void bundle(host::World& world) {
         }
         // LV2-16: the inputs and the outputs are each a port group, as the
         // port-groups extension defines them: the plug-in's main input and
-        // main output, the output's source the input. One channel is mono
-        // (centre), two stereo (left, right), any other count a discrete
-        // group whose channels have no designation.
+        // main output, the output's source the input. One discrete channel
+        // is mono (centre), two stereo (left, right), any other count a
+        // discrete group whose channels have no designation; an Ambisonic
+        // side is its order's full-sphere group, in ACN order.
         {
             LilvNodes* main_in = lilv_plugin_get_value(p, main_input);
             LilvNodes* main_out = lilv_plugin_get_value(p, main_output);
@@ -299,26 +294,48 @@ void bundle(host::World& world) {
                 for (const auto& [group, count, first, side, symbol_text] :
                      {std::tuple{in_group, ni, lv2::first_audio_port, input_group, "in"},
                       std::tuple{out_group, no, lv2::first_audio_port + ni, output_group, "out"}}) {
-                    const auto* kind = count == 1 ? mono : count == 2 ? stereo : discrete;
-                    check(lilv_world_ask(w, group, type, side) &&
+                    const bool ambisonic = layout.input == identity::Meaning::ambisonic;
+                    const std::string ambisonic_group = std::string(LV2_PORT_GROUPS_PREFIX) +
+                                                        "AmbisonicBH" +
+                                                        std::to_string(count == 4   ? 1
+                                                                       : count == 9 ? 2
+                                                                                    : 3) +
+                                                        "P" +
+                                                        std::to_string(count == 4   ? 1
+                                                                       : count == 9 ? 2
+                                                                                    : 3) +
+                                                        "Group";
+                    LilvNode* kind = node(ambisonic    ? ambisonic_group.c_str()
+                                          : count == 1 ? LV2_PORT_GROUPS__MonoGroup
+                                          : count == 2 ? LV2_PORT_GROUPS__StereoGroup
+                                                       : LV2_PORT_GROUPS__DiscreteGroup);
+                    check((!ambisonic || count == 4 || count == 9 || count == 16) &&
+                              lilv_world_ask(w, group, type, side) &&
                               lilv_world_ask(w, group, type, kind),
                           uri + ": the " + symbol_text + " group's classes");
+                    lilv_node_free(kind);
                     LilvNode* group_symbol = lilv_world_get(w, group, symbol_node, nullptr);
                     check(group_symbol &&
                               std::string(lilv_node_as_string(group_symbol)) == symbol_text,
                           uri + ": the " + symbol_text + " group's symbol");
                     lilv_node_free(group_symbol);
-                    const std::array<const LilvNode*, 2> roles =
-                        count == 1   ? std::array<const LilvNode*, 2>{center, nullptr}
-                        : count == 2 ? std::array<const LilvNode*, 2>{left, right}
-                                     : std::array<const LilvNode*, 2>{nullptr, nullptr};
                     for (std::uint32_t c = 0; c < count; ++c) {
+                        // Ambisonics: ACN 0 to N-1; mono: centre; stereo: left,
+                        // right; any other discrete count: none.
+                        const std::string expected_role =
+                            ambisonic
+                                ? std::string(LV2_PORT_GROUPS_PREFIX) + "ACN" + std::to_string(c)
+                            : count == 1 ? std::string(LV2_PORT_GROUPS__center)
+                            : count == 2 ? std::string(c == 0 ? LV2_PORT_GROUPS__left
+                                                              : LV2_PORT_GROUPS__right)
+                                         : std::string();
                         LilvNode* in = lilv_port_get(p, port(first + c), group_node);
                         LilvNode* role = lilv_port_get(p, port(first + c), designation);
-                        const auto* expected_role = c < roles.size() ? roles.at(c) : nullptr;
                         check(in && lilv_node_equals(in, group) &&
-                                  (expected_role ? role && lilv_node_equals(role, expected_role)
-                                                 : role == nullptr),
+                                  (expected_role.empty()
+                                       ? role == nullptr
+                                       : role && lilv_node_is_uri(role) &&
+                                             lilv_node_as_uri(role) == expected_role),
                               uri + ": " + symbol(first + c) + "'s group and designation");
                         lilv_node_free(in);
                         lilv_node_free(role);
@@ -432,36 +449,18 @@ void bundle(host::World& world) {
         for (auto* n : {range, parameter, path})
             lilv_node_free(n);
     }
-    for (auto* n : {enabled,
-                    latency_designation,
-                    reports,
-                    audio,
-                    control,
-                    input,
-                    output,
-                    optional,
-                    state_interface,
-                    worker_interface,
-                    atom_port,
-                    patch_message,
-                    patch_writable,
-                    minimum_size,
-                    filter,
-                    type,
-                    symbol_node,
-                    designation,
-                    group_node,
-                    main_input,
-                    main_output,
-                    source,
-                    input_group,
-                    output_group,
-                    mono,
-                    stereo,
-                    discrete,
-                    center,
-                    left,
-                    right})
+    for (auto* n : {enabled,         latency_designation,
+                    reports,         audio,
+                    control,         input,
+                    output,          optional,
+                    state_interface, worker_interface,
+                    atom_port,       patch_message,
+                    patch_writable,  minimum_size,
+                    filter,          type,
+                    symbol_node,     designation,
+                    group_node,      main_input,
+                    main_output,     source,
+                    input_group,     output_group})
         lilv_node_free(n);
 }
 
@@ -518,7 +517,9 @@ void status_and_log(host::World& world, const Fixture& f) {
     check(p->status == static_cast<float>(lv2::Status::load_failed),
           label + "failed first load: status load failed");
     check(p->log.contains(LV2_LOG__Error, "which this plug-in cannot take") &&
-              p->log.contains(LV2_LOG__Error, "1 to 8 channels on each side"),
+              p->log.contains(LV2_LOG__Error, "1 to " +
+                                                  std::to_string(identity::max_fixed_channels) +
+                                                  " channels on each side"),
           label + "failed first load: the explanation reaches log:log");
     // DIAG-30: the line names the instance, so two instances' lines differ.
     check(p->log.contains(LV2_LOG__Error, "Convolver LV2 #"),
@@ -2371,16 +2372,22 @@ void path_state(host::World& world, const fs::path& work) {
                   silent(play_constant(*q, 1024)),
               "a saved path to a filter for another rate is kept, silent, and recorded as such");
     }
-    // EDGE-8: a list shared with VST3 or AU can reference an uninstalled
-    // IR in an entry wider than every LV2 layout. Neither LV2 load path needs it.
+    // EDGE-8: a list shared with the command line can reference an
+    // uninstalled IR in an entry wider than every LV2 layout (since LV2-16,
+    // wider than every plug-in). Neither LV2 load path needs it.
     {
         const auto list = folder / "mixed-widths.txt";
-        write_text(folder / "wide.cfg",
-                   "48000 2 16 0\n0 0\n0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\nabsent.wav\n0\n1\n15\n");
+        const auto wide = static_cast<std::size_t>(identity::max_fixed_channels) + 1;
+        std::string delays;
+        for (std::size_t i = 0; i < wide; ++i)
+            delays += i ? " 0" : "0";
+        write_text(folder / "wide.cfg", "48000 2 " + std::to_string(wide) + " 0\n0 0\n" + delays +
+                                            "\nabsent.wav\n0\n1\n" + std::to_string(wide - 1) +
+                                            "\n");
         write_text(list, "a.cfg\nwide.cfg\n");
         auto restored = worker_instance(world, host::Worker::none);
         check(restored->restore({path_property(list.string(), atom_path)}) == LV2_STATE_SUCCESS,
-              "restore a list with an unreachable 16-channel entry");
+              "restore a list with an unreachable entry wider than every layout");
         restored->activate();
         auto chosen = worker_instance(world, host::Worker::threaded);
         chosen->activate();

@@ -176,7 +176,7 @@ verifiable results. The sources, named here without links as
 | Filters in series | Good: a 2025 question on a 65,536-tap filter followed by a short one | Parallel paths in one matrix, or several instances | Medium (EDGE-22, combined offline) |
 | Delays finer than a sample | Some: hundredths of a sample, changeable while playing | Whole samples, truncated | Medium (EDGE-9) |
 | A real-time load figure | Some: the "real-time index", above 1.0 when processing cannot keep up | Developer benchmarks only | Medium (EDGE-23) |
-| More than 8 channels in a plug-in | Strong in specialist systems | 16 × 16 in VST3 and AU, fixed LV2 layouts up to 8 × 8, 256 channels in the command line | Specialist (EDGE-8) |
+| More than 8 channels in a plug-in | Strong in specialist systems | 16 × 16 in VST3 and AU, fixed LV2 layouts up to 16 × 16, 256 channels in the command line | Specialist (EDGE-8) |
 | A built-in graphic equaliser | Little evidence of demand | Filters designed elsewhere | Low: [not pursued](#not-pursued) |
 
 Two research systems show convolution as a controlled component: Parma's
@@ -785,7 +785,8 @@ bring in more entries, as [the list guide](../../use/plugin-filters.md) explains
 **Still to check.** In a host, verify the negotiated buses, routing and
 project recall at 12 and 16 channels. Reopen stereo and eight-channel
 projects saved with the old limit and compare their sound and channel
-counts. LV2 keeps its existing fixed layouts. Each extra layout needs a
+counts. LV2 gained fixed 12→12 and 16→16 layouts and Ambisonics 4→4,
+9→9 and 16→16 on 15 December 2026 (LV2-16); each further layout needs a
 permanent identity and a decision from jrp.
 
 ### 14. Import IR collections

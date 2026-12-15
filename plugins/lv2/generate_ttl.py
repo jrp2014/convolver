@@ -82,16 +82,19 @@ def channels(count, side):
 
 
 # LV2-16: each side's port group, as the LV2 port-groups extension defines
-# them: a group class and each channel's designation within it, by channel
-# count. One channel is mono and two are stereo, as the VST3 adapter's default
-# buses are. Any other count is a discrete group with no designations: its
-# channels feed speakers or drivers (crossover bands, or speakers in the
-# .cfg's own order) whose positions only the filter knows, so the plug-in
-# names none (docs/develop/plugin-identities.md#channel-layouts).
-GROUPS = {
+# them: a group class and each channel's designation within it. On a discrete
+# side one channel is mono and two are stereo, as the VST3 adapter's default
+# buses are. Any other discrete count is a discrete group with no
+# designations: its channels feed speakers or drivers (crossover bands, or
+# speakers in the .cfg's own order) whose positions only the filter knows, so
+# the plug-in names none (docs/develop/plugin-identities.md#channel-layouts).
+# An Ambisonic side is the full-sphere group of its order, in ACN order.
+DISCRETE_GROUPS = {
     1: ('pg:MonoGroup', ['pg:center']),
     2: ('pg:StereoGroup', ['pg:left', 'pg:right']),
 }
+AMBISONIC_GROUPS = {4: 'pg:AmbisonicBH1P1Group', 9: 'pg:AmbisonicBH2P2Group', 16: 'pg:AmbisonicBH3P3Group'}
+AMBISONIC_ORDERS = {4: 1, 9: 2, 16: 3}
 GROUP_SIDES = {'in': ('pg:InputGroup', 'Input'), 'out': ('pg:OutputGroup', 'Output')}
 
 
@@ -100,19 +103,29 @@ def group_uri(base, layout, side):
     return f'<{base}{layout["id"]}_{side}>'
 
 
-def group_class(count):
-    return GROUPS.get(count, ('pg:DiscreteGroup', [None] * count))
+def group_class(meaning, count):
+    """A side's group class and its channels' designations (None for no designation)."""
+    if meaning == 'ambisonic':
+        if count not in AMBISONIC_GROUPS:
+            raise SystemExit(f'no LV2 Ambisonic group has {count} channels')
+        return AMBISONIC_GROUPS[count], [f'pg:ACN{channel}' for channel in range(count)]
+    if meaning != 'discrete':
+        raise SystemExit(f'{meaning} layouts need speaker designations (LV2-3, not yet written)')
+    return DISCRETE_GROUPS.get(count, ('pg:DiscreteGroup', [None] * count))
 
 
 def groups(base, layout):
     """The plug-in's two port groups; the output's source is the input."""
     text = []
-    for side, count in (('in', layout['inputs']), ('out', layout['outputs'])):
+    for side, meaning, count in (
+        ('in', layout['input'], layout['inputs']),
+        ('out', layout['output'], layout['outputs']),
+    ):
         kind, name = GROUP_SIDES[side]
         source = f' ;\n\tpg:source {group_uri(base, layout, "in")}' if side == 'out' else ''
         text.append(
             f'{group_uri(base, layout, side)}\n'
-            f'\ta {kind} , {group_class(count)[0]} ;\n'
+            f'\ta {kind} , {group_class(meaning, count)[0]} ;\n'
             f'\tlv2:symbol "{side}" ;\n'
             f'\tlv2:name "{name}"{source} .\n'
         )
@@ -122,8 +135,11 @@ def groups(base, layout):
 def audio_ports(base, layout, first):
     ports = []
     index = first
-    for side, count, kind in (('in', layout['inputs'], 'lv2:InputPort'), ('out', layout['outputs'], 'lv2:OutputPort')):
-        designations = group_class(count)[1]
+    for side, meaning, count, kind in (
+        ('in', layout['input'], layout['inputs'], 'lv2:InputPort'),
+        ('out', layout['output'], layout['outputs'], 'lv2:OutputPort'),
+    ):
+        designations = group_class(meaning, count)[1]
         for channel in range(1, count + 1):
             label = 'Input' if side == 'in' else 'Output'
             designation = designations[channel - 1]
@@ -141,8 +157,6 @@ def audio_ports(base, layout, first):
 
 def plugin(base, layout, vendor, version):
     inputs, outputs = layout['inputs'], layout['outputs']
-    if layout['input'] != 'discrete' or layout['output'] != 'discrete':
-        raise SystemExit(f'{layout["id"]}: named layouts need speaker designations (LV2-3, not yet written)')
     minor, micro = lv2_version(*version)
     status_points = ' ,\n'.join(f'\t\t\t[ rdfs:label "{label}" ; rdf:value {value} ]' for value, label in STATUS)
     control = [
@@ -303,10 +317,13 @@ def plugin(base, layout, vendor, version):
 \t]""",
     ]
     ports = ' ,\n'.join(control + audio_ports(base, layout, 3) + atoms + settings)
-    name = turtle_string(f'{vendor["name"]} ({inputs} in, {outputs} out)')
+    ambisonic = layout['input'] == 'ambisonic'
+    kind = ', Ambisonics' if ambisonic else ''
+    name = turtle_string(f'{vendor["name"]} ({inputs} in, {outputs} out{kind})')
+    stream = f' of an Ambisonics stream in ACN order (order {AMBISONIC_ORDERS[inputs]})' if ambisonic else ''
     comment = turtle_string(
         'Applies the FIR filters of a Convolver configuration (.cfg) or impulse response '
-        f'to {channels(inputs, "in")}, giving {channels(outputs, "out")}.'
+        f'to {channels(inputs, "in")}{stream}, giving {channels(outputs, "out")}.'
     )
     return f"""<{base}{layout['id']}>
 \ta lv2:Plugin , lv2:FilterPlugin ;

@@ -519,7 +519,7 @@ Every limit but the output file's size is checked before rendering starts,
 and a filter or option past one is refused with a message that names the
 limit. See [limits](limits.md) for what Convolver cannot do.
 VST® 3 and the Audio Unit take up to 16 inputs and 16 outputs. LV2 has
-[fixed layouts](plugin-lv2.md#lv2-channel-layouts) up to 8 in and 8 out.
+[fixed layouts](plugin-lv2.md#lv2-channel-layouts) up to 16 in and 16 out.
 See [when a filter does not fit](plugin-filters.md#when-a-filter-does-not-fit)
 for the size a project can hold.
 
