@@ -131,6 +131,7 @@ goes first whenever one is found.
 | **CFG-4** | A structured configuration format such as YAML, to think about (jrp, 6 December 2026) | Whether to add one, and which |
 | **CI-91** | A merge of documentation alone carrying the previous merge's run on `main` while it is still going ([CI throughput](docs/archive/reviews/2026-12-06-ci-throughput.md)) | Whether a commit on `main` may show as passed before the run it relies on has finished |
 | The rest of **PLUG-25** | Marking a host rate as not yet confirmed | Whether to mark it |
+| **EDGE-25** | Optional SOFA import for binaural listening | Which data sets, positions and reader to support |
 | **IO-2**'s conversion | Offline resampling of an IR for a rate it was not made for, beyond the [documented route](docs/use/configuration.md#a-filter-for-another-sample-rate) | Whether Convolver resamples |
 | **REL-42** | Windows code signing and Linux packaging after 1.0, which ships unsigned Windows installers and a Linux ZIP copied by hand | Whether to sign the Windows files, and how; whether to offer a Linux package, and which |
 | **LV2-12** | Mismatch shown on the LV2 status port, which shows Load failed for it today | Whether to add a sixth value to the port |
@@ -669,6 +670,11 @@ and the owner's decision its row names, and keeps its
   bit-identical and nothing new allocates or locks; needs jrp's decisions
   on the action, per output or global, and saving. Waits for REL-3.
   Effort S to M.
+- [ ] **EDGE-25 — Optional SOFA import.** Let a listener choose a measured
+  direction and distance from a SOFA file. **Done when** a known fixture
+  reproduces the left and right head-related impulse responses, including
+  their relative delay, and unsupported conventions or rates give a clear
+  error. Decide the supported subset and dependency first.
 - [ ] **EDGE-19 — Import IR collections without writing a configuration.**
   jrp's list of 12 December 2026
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#14-import-ir-collections)):
