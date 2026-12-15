@@ -89,6 +89,33 @@ inline constexpr std::array<Speaker, 6> long_speakers{{
      "0.46", "Inverted"},
 }};
 
+// More outputs: a three-way pair with two subwoofers, and a 7.1.4 room.
+// Pairs stay side by side, so the legend's left and right sides still hold.
+inline constexpr std::array<Speaker, 8> eight_speakers{{
+    {"Left bass", "Out 1", -31.0, 12, "0.0", "0", "0.00", "Normal"},
+    {"Right bass", "Out 2", -30.5, 11, "0.0", "0", "0.00", "Normal"},
+    {"Left mid", "Out 3", -27.9, 18, "−1.0", "10", "0.21", "Normal"},
+    {"Right mid", "Out 4", -28.1, 18, "−1.0", "10", "0.21", "Normal"},
+    {"Left treble", "Out 5", -28.7, 20, "−2.0", "22", "0.46", "Inverted"},
+    {"Right treble", "Out 6", -28.9, 20, "−2.0", "22", "0.46", "Inverted"},
+    {"Left subwoofer", "Out 7", -33.2, 9, "+2.0", "0", "0.00", "Normal"},
+    {"Right subwoofer", "Out 8", -33.0, 9, "+2.0", "0", "0.00", "Normal"},
+}};
+inline constexpr std::array<Speaker, 12> twelve_speakers{{
+    {"Left front", "Out 1", -27.0, 16, "0.0", "0", "0.00", "Normal"},
+    {"Right front", "Out 2", -27.2, 16, "0.0", "0", "0.00", "Normal"},
+    {"Left surround", "Out 3", -29.9, 18, "−1.5", "96", "2.00", "Normal"},
+    {"Right surround", "Out 4", -30.1, 18, "−1.5", "96", "2.00", "Normal"},
+    {"Left back", "Out 5", -31.4, 19, "−2.0", "144", "3.00", "Normal"},
+    {"Right back", "Out 6", -31.2, 19, "−2.0", "144", "3.00", "Normal"},
+    {"Left top front", "Out 7", -32.8, 21, "−3.0", "48", "1.00", "Normal"},
+    {"Right top front", "Out 8", -32.6, 21, "−3.0", "48", "1.00", "Normal"},
+    {"Left top back", "Out 9", -33.0, 21, "−3.0", "72", "1.50", "Normal"},
+    {"Right top back", "Out 10", -33.1, 21, "−3.0", "72", "1.50", "Normal"},
+    {"Centre", "Out 11", -26.5, 15, "0.0", "24", "0.50", "Normal"},
+    {"LFE", "Out 12", -35.0, 8, "+4.0", "0", "0.00", "Normal"},
+}};
+
 // The legend shows three speakers: Left bass, Left mid and Left treble, or
 // the right-hand three while a right-hand speaker is selected.
 inline constexpr std::array<std::size_t, 3> legend_speakers{0, 2, 4};
@@ -270,7 +297,7 @@ inline constexpr Finding long_treble{
     "Might mean: a slightly softer top from B; a difference this small can be hard to hear.",
     "Elsewhere they differ by under 0.3 dB."};
 
-inline constexpr std::array<Scenario, 13> scenarios{{
+inline constexpr std::array<Scenario, 18> scenarios{{
     {.id = "E-560-room-correction",
      .what = "Comparing B and D; Left treble selected, with adjustments",
      .width = 560,
@@ -450,6 +477,75 @@ inline constexpr std::array<Scenario, 13> scenarios{{
      .selected = 4,
      .strip = false,
      .table = true},
+    // Either side of each width where the layout changes (760 and 960):
+    // the widest window of each layout, and the next point up.
+    {.id = "E-759-room-correction",
+     .what = "The 560 layout at its widest, a point below 760",
+     .width = 759,
+     .height = 640,
+     .question = "Which correction do you prefer?",
+     .playing = b_revised,
+     .other = d_reference,
+     .quiet = quiet_room,
+     .change = treble_change,
+     .finding = treble,
+     .selected = 4},
+    {.id = "E-959-precision",
+     .what = "The 760 layout at its widest, a point below 960",
+     .width = 959,
+     .height = 680,
+     .question = "Which correction do you prefer?",
+     .playing = b_revised,
+     .other = d_reference,
+     .quiet = quiet_room,
+     .change = bass_change,
+     .cursor = true,
+     .cursor_line = "63 Hz · Left bass, dB relative to the input: B −4.8, D −3.0, B − D −1.8",
+     .finding = bass},
+    {.id = "E-560-twelve-speakers",
+     .what = "Twelve outputs (7.1.4) in the 560 layout",
+     .width = 560,
+     .height = 640,
+     .question = "Which correction do you prefer?",
+     .playing = b_revised,
+     .other = d_reference,
+     .quiet = quiet_room,
+     .change = treble_change,
+     .finding = treble,
+     .selected = 4,
+     .speaker_list = twelve_speakers},
+    {.id = "E-960-eight-speakers",
+     .what = "Eight outputs in the speaker table",
+     .width = 960,
+     .height = 680,
+     .question = "Which correction do you prefer?",
+     .playing = b_revised,
+     .other = d_reference,
+     .quiet = quiet_room,
+     .change = treble_change,
+     .cursor = true,
+     .cursor_line = "9.0 kHz · Left treble, dB relative to the input: B −6.1, D −5.1, B − D −1.0",
+     .finding = treble,
+     .selected = 4,
+     .strip = false,
+     .table = true,
+     .speaker_list = eight_speakers},
+    {.id = "E-960-twelve-speakers",
+     .what = "Twelve outputs (7.1.4) in the speaker table",
+     .width = 960,
+     .height = 680,
+     .question = "Which correction do you prefer?",
+     .playing = b_revised,
+     .other = d_reference,
+     .quiet = quiet_room,
+     .change = treble_change,
+     .cursor = true,
+     .cursor_line = "9.0 kHz · Left treble, dB relative to the input: B −6.1, D −5.1, B − D −1.0",
+     .finding = treble,
+     .selected = 4,
+     .strip = false,
+     .table = true,
+     .speaker_list = twelve_speakers},
 }};
 
 // The synthetic responses, in dB relative to the input, that both probes

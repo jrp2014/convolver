@@ -1290,6 +1290,52 @@ struct Spoken {
     std::string role, name;
     bool nameless;
 };
+// Every word the window shows, checked where it is drawn rather than from
+// the rows listed: a control or label past the window's edge, or words
+// cut off without an ellipsis, fail; words cut short with an ellipsis
+// (names, by design) are reported, so that none is cut unseen.
+std::string short_words(NSString* words) {
+    NSString* one = [[words componentsSeparatedByString:@"\n"] firstObject];
+    return one.length > 36 ? std::string([one substringToIndex:35].UTF8String) + "…"
+                           : std::string(one.UTF8String);
+}
+void find_cuts(NSView* root, NSView* view, std::string& fails, std::string& cut) {
+    for (NSView* child in view.subviews) {
+        if (child.hidden)
+            continue;
+        NSString* words = [child isKindOfClass:[NSTextField class]]
+                              ? ((NSTextField*)child).stringValue
+                          : [child isKindOfClass:[NSButton class]] ? ((NSButton*)child).title
+                                                                   : nil;
+        const NSRect at = [child convertRect:child.bounds toView:root];
+        const auto add = [](std::string& to, const std::string& what) {
+            if (to.find(what) == std::string::npos)
+                to += (to.empty() ? "" : ", ") + what;
+        };
+        if ((NSMaxX(at) > NSWidth(root.bounds) + 0.5 || NSMinX(at) < -0.5) && NSWidth(at) > 0.5)
+            add(fails,
+                "past the window's edge: " +
+                    (words.length ? short_words(words) : std::string(child.className.UTF8String)));
+        else if (words.length && [child isKindOfClass:[NSControl class]]) {
+            NSCell* cell = ((NSControl*)child).cell;
+            const CGFloat wide = NSWidth(child.bounds), high = NSHeight(child.bounds);
+            const bool over =
+                cell.wraps
+                    ? [cell cellSizeForBounds:NSMakeRect(0, 0, wide, CGFLOAT_MAX)].height > high + 1
+                    : cell.cellSize.width > wide + 0.5;
+            const NSLineBreakMode mode = cell.lineBreakMode;
+            const bool ellipsis = mode == NSLineBreakByTruncatingTail ||
+                                  mode == NSLineBreakByTruncatingMiddle ||
+                                  mode == NSLineBreakByTruncatingHead;
+            if (over && ellipsis && !cell.wraps)
+                add(cut, short_words(words));
+            else if (over)
+                add(fails, "cut off: " + short_words(words));
+        }
+        find_cuts(root, child, fails, cut);
+    }
+}
+
 void audit(NSView* view, std::vector<Spoken>& out) {
     for (NSView* child in view.subviews) {
         const bool label_only =
@@ -2452,9 +2498,10 @@ int main(int argc, const char* argv[]) {
                         [widths addObject:c];
                 [NSLayoutConstraint deactivateConstraints:widths];
                 // A lone control (a menu given a set width) has no
-                // subviews to fit: its own content gives its width.
-                CGFloat natural =
-                    view.subviews.count ? view.fittingSize.width : view.intrinsicContentSize.width;
+                // subviews to fit: its cell gives its width.
+                CGFloat natural = [view isKindOfClass:[NSControl class]]
+                                      ? ((NSControl*)view).cell.cellSize.width
+                                      : view.fittingSize.width;
                 for (const auto& [squeezed, least] : squeezable)
                     if ([squeezed isDescendantOf:view])
                         natural -= std::max<CGFloat>(0, squeezed.fittingSize.width - least);
@@ -2468,6 +2515,7 @@ int main(int argc, const char* argv[]) {
                                 std::to_string(static_cast<int>(std::lround(natural))) + ")";
             }
             [b.root layoutSubtreeIfNeeded];
+            find_cuts(b.root, b.root, too_wide, cut);
             const bool fits = needs <= s.height + 0.5 && too_wide.empty();
             [report appendFormat:@"| %@%@ | %d × %d | %.0f%@ | %.0f | %.0f | %.0f | %.0f | %@ |\n",
                                  ns(s.id), s.expect_fit ? @"" : @" (made to overflow)", s.width,

@@ -127,6 +127,19 @@ int wrapped_height(HFONT font, const std::wstring& text, int wide_px) {
               DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
     return r.bottom;
 }
+// `text` cut short in the middle, with an ellipsis, to fit `most` pixels.
+std::wstring fit_middle(HFONT font, const std::wstring& text, int most) {
+    if (extent(font, text).cx <= most)
+        return text;
+    std::size_t keep = text.size();
+    std::wstring out;
+    do {
+        --keep;
+        const std::size_t head = (keep + 1) / 2, tail = keep / 2;
+        out = text.substr(0, head) + L"…" + text.substr(text.size() - tail);
+    } while (keep > 0 && extent(font, out).cx > most);
+    return out;
+}
 int line_height(HFONT font) {
     return extent(font, L"Xg").cy;
 }
@@ -942,6 +955,16 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
                 SetWindowLongW(radio.hwnd, GWL_STYLE,
                                GetWindowLongW(radio.hwnd, GWL_STYLE) | WS_GROUP);
             radio.w = std::min(radio.w, each - px(20));
+            // Win32 buttons cut without an ellipsis: the name is cut short
+            // in the middle to fit, and read whole.
+            const std::wstring whole = wide(sp.name);
+            const std::wstring shown = fit_middle(body, whole, radio.w - px(24));
+            if (shown != whole) {
+                SetWindowTextW(radio.hwnd, shown.c_str());
+                Probe::name(radio.hwnd, whole);
+                p.cut_short("legend entry", static_cast<int>(extent(body, whole).cx) + px(24),
+                            radio.w);
+            }
             legend.push_back(radio);
         }
         // Each entry is held to its share, so the row cannot overflow; a
@@ -1228,6 +1251,78 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
             out.cut += (out.cut.empty() ? "" : ", ") + wdt.name + " (" +
                        std::to_string(units(wdt.natural)) + ")";
     }
+    // Every word the window shows, checked where it is drawn rather than
+    // from the rows listed: a control past the window's edge, or words cut
+    // off without an ellipsis, fail; words cut short with an ellipsis are
+    // reported, so that none is cut unseen.
+    struct Walk {
+        HWND window;
+        RECT client;
+        std::string fails, cut;
+    } walk{window, {}, {}, {}};
+    GetClientRect(window, &walk.client);
+    EnumChildWindows(
+        window,
+        [](HWND h, LPARAM param) -> BOOL {
+            Walk& w = *reinterpret_cast<Walk*>(param);
+            if (!IsWindowVisible(h))
+                return TRUE;
+            RECT r;
+            GetWindowRect(h, &r);
+            MapWindowPoints(nullptr, w.window, reinterpret_cast<POINT*>(&r), 2);
+            wchar_t kind[32] = {};
+            GetClassNameW(h, kind, 32);
+            wchar_t words[512] = {};
+            GetWindowTextW(h, words, 512);
+            const std::wstring text(words);
+            std::string shown = narrow(text.substr(0, 35)) + (text.size() > 35 ? "…" : "");
+            const auto add = [](std::string& to, const std::string& what) {
+                if (to.find(what) == std::string::npos)
+                    to += (to.empty() ? "" : ", ") + what;
+            };
+            if ((r.right > w.client.right + 1 || r.left < w.client.left - 1) && r.right > r.left) {
+                add(w.fails, "past the window's edge: " + (text.empty() ? narrow(kind) : shown));
+                return TRUE;
+            }
+            if (text.empty())
+                return TRUE;
+            const auto font = reinterpret_cast<HFONT>(SendMessageW(h, WM_GETFONT, 0, 0));
+            const int wide_px = r.right - r.left, high = r.bottom - r.top;
+            const int need = static_cast<int>(extent(font, text).cx);
+            const LONG style = GetWindowLongW(h, GWL_STYLE);
+            const std::wstring cls(kind);
+            if (cls == L"Button") {
+                const LONG type = style & BS_TYPEMASK;
+                if (type == BS_OWNERDRAW || type == BS_GROUPBOX)
+                    return TRUE;
+                const bool glyph =
+                    type != BS_PUSHBUTTON && type != BS_DEFPUSHBUTTON && !(style & BS_PUSHLIKE);
+                if (need + (glyph ? px(20) : px(8)) > wide_px + 1)
+                    add(w.fails, "cut off: " + shown);
+            } else if (cls == L"Static") {
+                const LONG type = style & SS_TYPEMASK;
+                if (type == SS_OWNERDRAW || type == SS_ICON || type == SS_BITMAP)
+                    return TRUE;
+                if (style & SS_ELLIPSISMASK) {
+                    if (need > wide_px + 1)
+                        add(w.cut, shown);
+                } else if (type == SS_LEFTNOWORDWRAP || type == SS_SIMPLE) {
+                    if (need > wide_px + 1)
+                        add(w.fails, "cut off: " + shown);
+                } else if (wrapped_height(font, text, wide_px) > high + 1) {
+                    add(w.fails, "cut off: " + shown);
+                }
+            } else if (cls == L"ComboBox") {
+                if (need + px(30) > wide_px + 1)
+                    add(w.fails, "cut off: " + shown);
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&walk));
+    if (!walk.fails.empty())
+        out.too_wide += (out.too_wide.empty() ? "" : ", ") + walk.fails;
+    if (!walk.cut.empty())
+        out.cut += (out.cut.empty() ? "" : ", ") + walk.cut;
     out.detail = detail.str();
     out.names = read_names(window);
     DestroyWindow(window);

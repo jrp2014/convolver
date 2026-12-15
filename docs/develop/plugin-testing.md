@@ -275,7 +275,8 @@ before the window is built. `tests/design/` holds two probes, one for
 AppKit (`option_e_probe.mm`) and one for Win32 (`option_e_probe_win.cpp`),
 which lay out the mock-ups' content (`option_e_content.hpp`: today's
 controls, the comparison, the exceptional states, the longest speaker
-names and a window with every disclosure open) at the target sizes and
+names, eight and twelve outputs, widths either side of 760 and 960, and a
+window with every disclosure open) at the target sizes and
 report:
 
 - the height each window needs with the plot's curves at their least
@@ -285,6 +286,9 @@ report:
 - each row's natural width against the width it has, naming any row that
   would be cut off or squeezed, and the words designed to be cut short in
   the middle (the comparison's sides) when they do not fit;
+- every control and label as drawn, whatever row it is in: one past the
+  window's edge, or whose words are cut off without an ellipsis, fails;
+  words cut short with an ellipsis are listed;
 - every control's role and accessible name, as VoiceOver (AppKit's
   accessibility) or Microsoft Active Accessibility reads it, marking any
   whose name is empty or only its value, and on macOS which controls Tab
