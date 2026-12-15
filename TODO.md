@@ -398,8 +398,9 @@ upstream, or state support in FFmpeg's `lv2` filter
   7 December 2026). **Remains:** whether Convolver resamples, jrp's
   decision ([edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#1-a-filter-for-every-sample-rate)).
   **Done when** he has decided and any conversion is an explicit operation
-  tested for gain, delay, length and metadata, with a mismatch still
-  refused by default.
+  that writes a separate IR at a chosen rate. Test gain, delay, alias
+  rejection, length and metadata. Playback still refuses a rate mismatch
+  by default.
 
 ## VST3 SDK features not yet used
 
