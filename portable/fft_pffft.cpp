@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <new>
 #include <optional>
@@ -127,11 +128,14 @@ void RealFft::forward_split(float* to, float scale) noexcept {
         pffft_transform(s.setup.get(), s.time, s.spectrum, s.work, PFFFT_FORWARD);
         const auto half = s.n / 2;
         float* im = to + half + 1;
-        for (std::size_t i = 0; i < half; i += 4)
-            for (std::size_t k = 0; k < 4; ++k) {
-                to[i + k] = s.spectrum[2 * i + k] * scale;
-                im[i + k] = s.spectrum[2 * i + 4 + k] * scale;
-            }
+        for (std::size_t i = 0; i < half; i += 4) {
+            float group[8];
+            std::memcpy(group, s.spectrum + 2 * i, sizeof group);
+            for (auto& v : group)
+                v *= scale;
+            std::memcpy(to + i, group, 4 * sizeof(float));
+            std::memcpy(im + i, group + 4, 4 * sizeof(float));
+        }
         to[half] = im[0];
         im[0] = im[half] = 0;
         return;
@@ -144,8 +148,10 @@ void RealFft::inverse_split(float* re, float* im) noexcept {
     if (permuted_bins_ && s.four_wide) {
         const auto half = s.n / 2;
         for (std::size_t i = 0; i < half; i += 4) {
-            std::copy_n(re + i, 4, s.spectrum + 2 * i);
-            std::copy_n(im + i, 4, s.spectrum + 2 * i + 4);
+            float group[8];
+            std::memcpy(group, re + i, 4 * sizeof(float));
+            std::memcpy(group + 4, im + i, 4 * sizeof(float));
+            std::memcpy(s.spectrum + 2 * i, group, sizeof group);
         }
         s.spectrum[4] = re[half];
         pffft_transform(s.setup.get(), s.spectrum, s.time, s.work, PFFFT_BACKWARD);

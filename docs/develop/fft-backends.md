@@ -117,11 +117,13 @@ implementations expose interleaved complex bins 0..N/2 with separate DC/Nyquist,
 an unscaled forward DFT, and an inverse scaled by N. The engine uses their
 split entry points (PERF-8): `forward_split` writes the spectrum as all real
 parts, then all imaginary parts, scaled, and `inverse_split` reads it back,
-each bit-identical to the interleaved transform followed by the engine's
-own split (`native.fft` checks every backend bit for bit). Accelerate serves
-them from vDSP's split form and Ooura transforms the time block in place;
-PFFFT and FFTW (whose plans stay as they were, so saved wisdom still
-matches) split their interleaved output. The convolution engine
+in frequency order by default. For pointwise products the engine allows
+an internal permutation, shared by the input, filter and inverse. The
+`native.fft` test checks both the default split and the time-domain
+product against frequency order bit for bit. Accelerate uses vDSP's
+split form and Ooura transforms the time block in place. FFTW splits its
+interleaved output without changing plans or saved wisdom. Four-wide
+PFFFT [keeps its own bin order](#pffft-on-linux-and-windows). The convolution engine
 normalizes filter spectra once by 1/N. Accelerate's adapter handles the packed
 DC/Nyquist and factor-of-two forward scaling described in
 [Apple's real FFT guide](https://developer.apple.com/library/archive/documentation/Performance/Conceptual/vDSP_Programming_Guide/UsingFourierTransforms/UsingFourierTransforms.html).
@@ -171,8 +173,8 @@ from 18% less to 6% more, within the runner's noise), and the plug-in audio
 path's changes together (PERF-7 and PERF-8) 7.4% less. Two separate
 workload runs on different macOS runners disagreed by far more than that
 (on the slower runner many workloads took 15–70% longer), so only a
-comparison on one machine counts. PFFFT's ordered transform still
-reorders its spectrum once, inside the library, before the engine splits it.
+comparison on one machine counts. At the time PFFFT reordered its
+spectrum inside the library before the engine split it.
 
 FFTW remains the fallback: configure with `-DCONVOLVER_FFT_BACKEND=FFTW` after
 `brew install fftw`. Choose it for the command-line tools when you want what
@@ -240,13 +242,20 @@ library. jrp chose it on 28 November 2026 from the
   ships a PFFFT build for ARM yet.
   `convolver --version` names the instructions, for example
   `FFT backend: PFFFT / 1.3.2, SSE1`.
-- **Adapter:** `portable/fft_pffft.cpp` uses PFFFT's ordered real
-  transforms behind `RealFft`, with aligned buffers and a work buffer of its
-  own for each transform, all made when the engine is prepared. The ordered
-  spectrum carries Nyquist in DC's imaginary slot, which the adapter moves
-  to and from bin N/2. The engine's own multiply-add stays as it is: PFFFT's
-  convolution routine (`pffft_zconvolve_accumulate`) is 4-wide SSE, and
-  made long reverbs 11% slower than the engine's AVX2 multiply-add.
+- **Adapter:** `portable/fft_pffft.cpp` uses PFFFT's unordered real
+  transform for the engine's pointwise products on four-wide SIMD
+  builds (FFT-10). Consecutive groups of four real and four imaginary
+  components go straight into split storage in the library's bin order.
+  The first imaginary lane holds the real Nyquist coefficient. The
+  adapter moves it to the last real bin, zeros both imaginary endpoints
+  and reverses the packing before the inverse. Each bin keeps the same
+  sequence of products and additions, so the output is the same bit for
+  bit, and a transform pair takes 2–9% less time
+  ([measurement](fft-measurements.md#pffft-bin-order)). Calls requiring
+  frequency order and other SIMD widths retain the ordered transform. All work buffers are prepared in
+  advance. The engine keeps its own multiply-add kernel. PFFFT's
+  `pffft_zconvolve_accumulate` made long reverbs 11% slower than the
+  engine's AVX2 multiply-add.
 - **Lengths:** PFFFT's SIMD real transform takes multiples of 32 with no
   prime factors but 2, 3 and 5. The engine's transforms are powers of two
   from 128 points (Latency 0's 64-frame first block) to 32,768 in real time
@@ -389,7 +398,7 @@ backends.
 
 | Library | Integration fit | Recommendation |
 | --- | --- | --- |
-| [Maintained PFFFT fork](https://github.com/marton78/pffft/tree/237ffa283b17e5ef88ef8198b465f41b0268011d) | Small C API, CMake, single-precision SSE on x86 and NEON on ARM, explicit workspace, read-only prepared setup. BSD-like FFTPACK licence; retain its notices. | Adopted (v1.3.1 then; builds now take its newest release, 1.3.2 or later) with ordered transforms behind `RealFft` and no new spectrum layout. |
+| [Maintained PFFFT fork](https://github.com/marton78/pffft/tree/237ffa283b17e5ef88ef8198b465f41b0268011d) | Small C API, CMake, single-precision SSE on x86 and NEON on ARM, explicit workspace, read-only prepared setup. BSD-like FFTPACK licence; retain its notices. | Adopted (v1.3.1 then; builds now take its newest release, 1.3.2 or later) with ordered transforms behind `RealFft`. FFT-10 later removed the reorder pass for four-wide products. |
 | [PocketFFT C++](https://github.com/mreineck/pocketfft/tree/4d865cba24359b05b37da4e75aee24498c3b78e7) | Header-only C++11, BSD-3-Clause, broad sizes and multidimensional support. Its normal execution interface allocates temporary storage; optional plan caching takes a mutex. | Not a drop-in real-time backend. Prefer it only for a separate offline need, or after an upstream workspace API makes it a small integration. |
 | [KissFFT](https://github.com/mborgerding/kissfft) | Small C library with CMake/MSVC support and a real-transform half-spectrum close to ours. Choose float, static linkage, no OpenMP, separate input/output and prepared real-transform state. | A simplicity fallback if Ooura becomes unsuitable, not an evidenced speed upgrade. Audit generic-radix and in-place temporary allocation before adopting. |
 
@@ -416,12 +425,10 @@ layouts need an existing Ooura fallback or a deliberately supported policy.
 
 The [isolated Mac trial](fft-measurements.md#pffft-ordered-transform-experiment)
 used 12–36% less processing time than Ooura across the measured cases, with
-ordered transforms, so reordering is included in the measured cost. PFFFT's unordered `pffft_zconvolve_accumulate` could
-avoid that cost, but using it would change the engine's spectrum-storage and
-multiply-accumulate contract. Its separate PFFASTCONV implementation is not
-a replacement for Convolver's routing and nonuniform scheduler. Only pursue
-that broader integration if ordered transforms show a worthwhile target
-platform gain and profiling identifies conversion as significant.
+ordered transforms, so reordering is included in the measured cost. FFT-10
+later avoided that step without adopting PFFFT's multiply-add kernel.
+PFFFT's separate PFFASTCONV implementation lacks Convolver's routing and
+nonuniform scheduler.
 
 This review asked for these checks before shipping PFFFT; FFT-2 answered
 them. GCC and Clang on Linux and MSVC on Windows build and test it in CI.
