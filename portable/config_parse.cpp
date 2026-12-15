@@ -275,8 +275,8 @@ std::vector<Line> logical_lines(std::string_view text, const Parser& p) {
                       "A configuration is a short text file of at most 1 MiB.",
                       "Check that this is the configuration and not another file.",
                       {}});
-    for (unsigned char c : text)
-        if (binary_byte(c))
+    for (const char c : text)
+        if (binary_byte(static_cast<unsigned char>(c)))
             p.fail(0, 0,
                    Advice{"neither a configuration nor a sound file this Convolver can read",
                           "The file holds bytes that a text configuration cannot, and no sound "

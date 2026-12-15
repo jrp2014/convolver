@@ -546,7 +546,7 @@ void status_and_log(host::World& world, const Fixture& f) {
     auto loud = a;
     for (auto& path : loud.paths)
         for (auto& v : path.impulse)
-            v = v ? std::numeric_limits<float>::max() / 4 : 0.f;
+            v = v != 0 ? std::numeric_limits<float>::max() / 4 : 0.f;
     check(p->restore(state_of(loud), chunk(world)) == LV2_STATE_SUCCESS, label + "loud filter");
     p->log.messages.clear();
     std::vector<float> extreme(f.input.size());

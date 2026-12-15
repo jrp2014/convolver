@@ -47,6 +47,15 @@ ADVISORY_GATE = re.compile(
     r"^    if: needs\.scope\.outputs\.build == 'true' && github\.event_name != 'pull_request'$",
     re.MULTILINE,
 )
+# Jobs kept for runs started by hand (the overnight full CI and the release
+# tags start them so) and the weekly schedule: never pull requests or pushes
+# to main (HOST-23, jrp 15 December 2026).
+BY_HAND = {('lv2.yml', 'jalv'), ('vst3.yml', 'carla')}
+BY_HAND_GATE = re.compile(
+    r"^    if: >-\n      needs\.scope\.outputs\.build == 'true' &&\n"
+    r"      \(github\.event_name == 'workflow_dispatch' \|\| github\.event_name == 'schedule'\)$",
+    re.MULTILINE,
+)
 
 
 LOGO = 'images/VST_Compatible_Logo_Steinberg.png'
@@ -661,7 +670,13 @@ class Workflows(unittest.TestCase):
                     needs = re.search(r'^    needs: (\S+|\[[a-z0-9_, -]+\])$', body, re.MULTILINE)
                     self.assertIsNotNone(needs, f'{name} must need scope or another job')
                     if needs.group(1) == 'scope':
-                        gate = ADVISORY_GATE if (workflow.name, name) in ADVISORY else GATE
+                        gate = (
+                            ADVISORY_GATE
+                            if (workflow.name, name) in ADVISORY
+                            else BY_HAND_GATE
+                            if (workflow.name, name) in BY_HAND
+                            else GATE
+                        )
                         self.assertRegex(body, gate, name)
                     # A job that runs despite a skipped dependency would undo the gate,
                     # unless it asks for the success of every job it needs besides
@@ -673,6 +688,22 @@ class Workflows(unittest.TestCase):
                         self.assertTrue(others, name)
                         for job in others:
                             self.assertIn(f"needs.{job}.result == 'success'", body, name)
+
+    def test_host_checks_run_only_by_hand_and_on_schedule(self):
+        """The headless Jalv and Carla jobs (HOST-23) never run for pull
+        requests or pushes to main: only when started by hand, as the
+        overnight full CI and the release tag runs start them, and weekly."""
+        for workflow_name, job in sorted(BY_HAND):
+            with self.subTest(workflow=workflow_name, job=job):
+                body = jobs((WORKFLOWS / workflow_name).read_text(encoding='utf-8'))[job]
+                guard = re.search(r'^    if: (?:>-\n      )?(.*(?:\n      .*)*)$', body, re.MULTILINE)
+                self.assertIsNotNone(guard, job)
+                condition = ' '.join(guard.group(1).split())
+                self.assertTrue(
+                    condition.endswith("(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')")
+                    or condition == "github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'",
+                    condition,
+                )
 
     def test_scope_jobs_carry_and_limit_drafts(self):
         """Every gated workflow's scope job can read earlier runs, marks a full
@@ -863,6 +894,7 @@ FORMAT_REFERENCES = {
         '.github/workflows/publish.yml': 'a dry-run trigger path; runs only on its own paths and by hand from main',
         'tests/repository_checks_tests.py': 'made-up paths in its own test repository',
         'tests/identities_tests.py': 'a comment naming an LV2 specification file',
+        '.pre-commit-config.yaml': "runs the Jalv test's host-free parts, which build nothing (HOST-23)",
     },
 }
 
@@ -1021,7 +1053,7 @@ class UpgradeIsolation(unittest.TestCase):
         # its files pattern.
         config = (ROOT / '.pre-commit-config.yaml').read_text(encoding='utf-8')
         hooks = re.findall(r'^\s+entry: (.+)\n(?:\s+(?!- id:)\S.*\n)*?\s+files: (.+)$', config, re.MULTILINE)
-        for path in ci_scope.MANUAL:
+        for path in (*ci_scope.MANUAL, *ci_scope.HOST_CHECKS):
             with self.subTest(path=path):
                 self.assertEqual(ci_scope.needed([path]), set())
                 running = [entry for entry, files in hooks if re.search(files.strip(), path)]

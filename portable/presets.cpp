@@ -237,9 +237,11 @@ constexpr auto past_the_end = "its saved data runs past the end of the file";
 // checked.
 std::optional<std::span<const std::byte>> vst3_chunk(std::span<const std::byte> bytes,
                                                      std::string_view id) {
-    const auto list = read_le64(bytes.subspan(40));
-    if (list < vst3_header_bytes || list > bytes.size() - 8 ||
-        !equal_text(bytes.subspan(list), "List"))
+    const auto at = read_le64(bytes.subspan(40));
+    // Used only once checked to lie within the file, so it fits
+    // std::size_t on a 32-bit system too.
+    const auto list = static_cast<std::size_t>(at);
+    if (at < vst3_header_bytes || at > bytes.size() - 8 || !equal_text(bytes.subspan(list), "List"))
         throw std::invalid_argument(damaged + "the list of what it holds is missing");
     auto entries = bytes.subspan(list + 4);
     const auto count = detail::read_le32(entries);
@@ -252,7 +254,8 @@ std::optional<std::span<const std::byte>> vst3_chunk(std::span<const std::byte> 
         const auto size = read_le64(entries.subspan(12));
         if (offset > bytes.size() || size > bytes.size() - offset)
             throw std::invalid_argument(damaged + past_the_end);
-        return bytes.subspan(offset, size);
+        // Within the file, so within std::size_t on a 32-bit system too.
+        return bytes.subspan(static_cast<std::size_t>(offset), static_cast<std::size_t>(size));
     }
     return std::nullopt;
 }

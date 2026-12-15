@@ -59,6 +59,7 @@ TAGS = {
     'https://gitlab.com/drobilla/sord.git': {'v0.16.22': '5' * 40},
     'https://gitlab.com/lv2/sratom.git': {'v0.6.22': '6' * 40},
     'https://gitlab.com/lv2/lilv.git': {'v0.26.4': '7' * 40, 'v0.28.0': '8' * 40, 'v0.30.0-rc1': '9' * 40},
+    'https://gitlab.com/drobilla/jalv.git': {'v1.8.2': 'a' * 40, 'v1.10.0': 'b' * 40},
 }
 SUBMODULES = {
     'base': 'b' * 39 + '1',
@@ -402,7 +403,9 @@ class CheckoutTests(unittest.TestCase):
             cloned.append((Path(directory).name, tag))
             return upstream.parse_ls_remote(listing(TAGS[remote]))[tag]
 
-        records = resolve.checkout(self.policy, Path('sources'), lister=lister, cloner=cloner)
+        records = resolve.checkout(
+            self.policy, Path('sources'), ['zix', 'serd', 'sord', 'sratom', 'lilv'], lister=lister, cloner=cloner
+        )
         # The advisory build tries lilv's release candidate, newer than 0.28.0.
         self.assertEqual(
             cloned,
@@ -419,6 +422,23 @@ class CheckoutTests(unittest.TestCase):
         self.assertEqual(records['zix']['chosen'], 'newest release')
         table = resolve.checkout_markdown(records)
         self.assertIn('| [lilv](https://gitlab.com/lv2/lilv.git) | 0.30.0-rc1 | `v0.30.0-rc1` |', table)
+
+    def test_a_formal_test_takes_releases_only(self):
+        cloned = []
+
+        def cloner(remote, tag, directory):
+            cloned.append((Path(directory).name, tag))
+            return upstream.parse_ls_remote(listing(TAGS[remote]))[tag]
+
+        records = resolve.checkout(self.policy, Path('sources'), lister=lister, cloner=cloner, releases=True)
+        self.assertEqual(cloned[-2:], [('lilv', 'v0.28.0'), ('jalv', 'v1.10.0')])
+        self.assertEqual(records['lilv']['chosen'], 'newest release')
+        self.assertEqual(records['lilv']['newer_prerelease'], 'v0.30.0-rc1')
+        self.assertNotIn('newer_prerelease', records['jalv'])
+        self.assertIn(
+            '### Newest upstream releases (formal test)',
+            resolve.checkout_markdown(records, 'Newest upstream releases (formal test)'),
+        )
 
     def test_a_moved_tag_is_refused(self):
         with self.assertRaisesRegex(resolve.ResolveError, 'lilv: the clone of v0.30.0-rc1 is at ' + '0' * 40):
