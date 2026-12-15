@@ -333,7 +333,11 @@ jobs:
               --buildtype=release --wrap-mode=nodownload "${options[@]}"
             ninja -C "$RUNNER_TEMP/upstream-build/$name" install
           done
-          LD_LIBRARY_PATH="$prefix/lib" "$prefix/bin/jalv" -V
+          # Jalv 1.10.0 exits with its "early exit" status, -431 (81), after
+          # printing its version; any other status is a failure.
+          status=0
+          LD_LIBRARY_PATH="$prefix/lib" "$prefix/bin/jalv" -V || status=$?
+          if [ "$status" -ne 0 ] && [ "$status" -ne 81 ]; then exit "$status"; fi
       # Release, as a host would load it; the preset tool makes the presets.
       - name: Convolver's LV2 bundle and preset tool (Release)
         id: bundle
