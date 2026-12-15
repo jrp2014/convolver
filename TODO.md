@@ -454,8 +454,9 @@ relevant to a convolver unless the product changes.
 
 - [ ] **PERF-80 — Choose partitions by matrix density.** Compare the current
   layout with one costed by active routes, shared input transforms and
-  outputs. Start with an 8×8 matrix at 48 kHz
-  and vary density at fixed channel counts and lengths. **Done when** CPU,
+  outputs. As proposed in [PR #680](https://github.com/jrp2014/convolver/pull/680),
+  vary the active pairs (8, 16, 32, 64) in an 8×8 matrix at
+  48 kHz with 65,536 taps and 64- and 256-frame callbacks. **Done when** CPU,
   p99 callback time, memory and oracle error show where the choice helps
   or hurts. Keep the current layout unless the measurements justify a change.
 
