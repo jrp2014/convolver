@@ -20,7 +20,7 @@ namespace option_e {
 // The plan's spacing ("the same 20-point margins and 10-point gaps"),
 // with less above and below, as the mock-ups have.
 inline constexpr double margin = 20;
-inline constexpr double margin_vertical = 14;
+inline constexpr double margin_vertical = 12;
 inline constexpr double gap = 8;
 // The plot never gets less than this height for its curves, at any size;
 // the frequency axis's figures are drawn below it.

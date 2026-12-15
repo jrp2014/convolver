@@ -1097,7 +1097,7 @@ NSView* speaker_row(Built& b, const e::Scenario& s, CGFloat wide) {
 }
 
 // Playback, with today's controls: the Gain and Mix sliders with their
-// typed values, Gain mode, Latency and Bypass.
+// typed values, Gain mode and Latency (Bypass is beside the status).
 NSView* playback(Built& b, const e::Scenario& s, CGFloat wide) {
     const CGFloat slider_wide = std::clamp(wide - 380, 110.0, 280.0);
     NSSlider* gain = [NSSlider sliderWithValue:0.6 minValue:0 maxValue:1 target:nil action:nil];
@@ -1142,7 +1142,6 @@ NSView* playback(Built& b, const e::Scenario& s, CGFloat wide) {
     NSMutableArray<NSView*>* lines = [NSMutableArray arrayWithArray:@[ rule, grid ]];
     if (s.mix_note)
         [lines addObject:wrapped(s.mix_note, small_font(), secondary_text(), wide)];
-    [lines addObject:check("Bypass", false)];
     return column(lines, 8);
 }
 
@@ -1440,9 +1439,11 @@ Built build(const e::Scenario& s) {
             choose, name,
             symbol(active ? @"checkmark.circle.fill" : tone_symbol(s.status_tone),
                    active ? [NSColor systemGreenColor] : tone_colour(s.status_tone), nil),
-            text(s.status, body_font(), [NSColor labelColor])
+            text(s.status, body_font(), [NSColor labelColor]), check("Bypass", false)
         ],
         8);
+    // Bypass beside the status: both say whether the filter is processing.
+    [top setCustomSpacing:16 afterView:top.arrangedSubviews[3]];
     fixed_width(top, wide);
     width_matters(b, "Choose Filter, name, status", top, wide);
     add(b, "Choose Filter, name, status", 0, top);

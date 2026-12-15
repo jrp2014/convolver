@@ -220,7 +220,12 @@ class Probe {
         const std::wstring t = wide(words);
         HWND h = make(L"STATIC", t, SS_LEFT | SS_NOPREFIX | SS_EDITCONTROL | SS_ENDELLIPSIS, font);
         name(h, t);
-        return {h, wide_px, std::min(wrapped_height(font, t, wide_px), lines * line_height(font))};
+        // The height of `lines` lines as the control draws them.
+        std::wstring most = L"X";
+        for (int i = 1; i < lines; ++i)
+            most += L"\nX";
+        return {h, wide_px,
+                std::min(wrapped_height(font, t, wide_px), wrapped_height(font, most, wide_px))};
     }
     Item button(const std::wstring& t, DWORD style = BS_PUSHBUTTON) {
         HWND h = make(L"BUTTON", t, WS_TABSTOP | style, body);
@@ -948,10 +953,12 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         Item choose = p.button("Choose Filter", BS_SPLITBUTTON);
         Item status = p.text(s.status, body);
         status.right = true;
-        const int name_most = wide_px - choose.w - status.w - px(16);
+        // Bypass beside the status: both say whether the filter is processing.
+        Item bypass = p.check("Bypass", false);
+        const int name_most = wide_px - choose.w - status.w - bypass.w - px(32);
         Item name = p.clipped(wide(s.filter_name), strong, name_most);
-        p.row("Choose Filter, name, status", 0, "Choose Filter, name, status",
-              {choose, name, status}, 0, px(8));
+        p.row("Choose Filter, name, status", 0, "Choose Filter, name, status, Bypass",
+              {choose, name, status, bypass}, 0, px(8));
     }
     // 2. The problems area.
     problems_area();
@@ -1305,7 +1312,7 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
             p.row("finding", 1, "finding's headline", {p.wrapped(f.headline, strong, wide_px)},
                   gap);
             p.row("finding", 1, "Try", {p.wrapped(f.try_this, body, wide_px)}, px(2));
-            p.row("finding", 1, "more", {p.check(L"Show " + wide(f.more), s.finding_open)}, px(2));
+            p.row("finding", 1, "more", {p.check(wide(f.more), s.finding_open)}, px(2));
             if (s.finding_open) {
                 p.row("finding", 1, "Might mean", {p.wrapped(f.might_mean, body, wide_px, true)},
                       px(2));
@@ -1379,7 +1386,6 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         if (s.mix_note)
             p.row("playback", 2, "Mix's note", {p.wrapped(s.mix_note, small_font, wide_px, true)},
                   px(4));
-        p.row("playback", 2, "Bypass", {p.check("Bypass", false)}, px(8), px(16));
     }
 
     const int top = px(e::margin_vertical);
