@@ -39,3 +39,23 @@
   Before and Now comparison never loads in place of the one kept; only
   Reload or the next save brings it, and the confirmation says so. See the
   [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-window).
+- **15 December 2026.** After an outside review of the measurements at
+  4eb92c1, which found that the layout fitted its examples with almost
+  no tolerance, that problems never shortened, fixed top and bottom
+  regions and a host that will not resize cannot all be guaranteed, and
+  that the probes missed words cut short, jrp chose bounded problems and
+  three workspaces, a refinement of Option E rather than a redesign. No
+  problem may be silently hidden or dismissed: a persistent summary with
+  severity and count, the most serious problem with its remedy, the full
+  list one click away and a fallback for one problem too long for its
+  area (replacing the 13 December rule that none is ever shortened).
+  **Analysis** (the default: plot, difference strip, findings, the
+  selected-speaker row, Plot options contextual to the plot),
+  **Speakers** (complete monitoring and calibration, beside Analysis where
+  space permits) and **Details** (technical information and diagnostics);
+  switching keeps selections, adjustments, the cursor and scroll
+  positions. A shared, content-driven layout policy sets minimum
+  dimensions, overflow priorities and responsive behaviour, permanent
+  tests keep its checks, and the design is measured again at the three
+  working sizes before any grows. See the
+  [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-policy).

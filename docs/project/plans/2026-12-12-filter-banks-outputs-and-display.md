@@ -92,12 +92,14 @@ merged and #637 had closed unmerged.
   playing slot shown as playing, the other with its own Play button and a
   separate Change D… menu to choose another slot without switching. The
   plot takes most of the space and follows the selected speaker; one
-  finding and one suggestion sit under it; problems appear as exceptions,
-  never collapsed, not a permanent checklist; the selected speaker is one
-  row with its adjustments behind ▸ Adjust; playback controls stay at the
-  bottom. 560 × 640 points is the complete everyday window; 760 × 680
-  adds a larger plot and precision controls; 960 × 680 replaces the
-  speaker row with the full table ([the window](#the-window)).
+  finding and one suggestion sit under it; problems appear as exceptions
+  in a bounded area that never hides one, not a permanent checklist; the
+  plot, the speakers' calibration and the technical details each have a
+  workspace (Analysis, Speakers, Details), and the selected speaker keeps
+  one row in Analysis; playback controls stay at the bottom. 560 × 640
+  points is the complete window; 760 × 680 adds a larger plot and
+  precision controls; 960 × 680 a wider plot, with Speakers beside it
+  only where the plot keeps its width ([the window](#the-window)).
 - **Look.** A measurement instrument, not a product skin: native controls,
   system colours, a plain plot with a hairline grid and engineering scales
   ([visual style](#visual-style)), adopted throughout the window.
@@ -640,11 +642,11 @@ filter's channel mask, or from neither. A channel mask names positions
 the panel offers **Rename Speaker…** for each row ("Left treble"), saved
 with the output settings in CNVS 7; without a name a row is "Out 5" and
 the panel is titled **Outputs**. (jrp, 13 December 2026: user names are
-saved in CNVS 7, up to 64 bytes of UTF-8 each.) Below 960 points of width the window shows the
-**selected speaker's strip** instead (its name in a menu, live level, peak
-so far, Trim, Delay, Polarity, Mute and Solo), with the whole table one
-disclosure away (**▸ All speakers**); at 960 points and wider the table
-and its editing line sit beside the plot ([sizes](#layout-and-sizes)).
+saved in CNVS 7, up to 64 bytes of UTF-8 each.) The table and the
+selected speaker's adjustments are the **Speakers** workspace (decision
+19), beside Analysis where the plot keeps its width; Analysis keeps the
+**selected speaker's row** (its name in a menu, live level, Mute, Solo and
+**Adjust…**) ([sizes](#layout-and-sizes)).
 Selecting a row, or a speaker in the strip's menu, selects that speaker's
 curve on the plot.
 
@@ -1134,9 +1136,11 @@ after two outside reviews of the step 0 measurements):
 > overlook.**
 
 So the playing state and the next listening action are always in view;
-the plot's options, the other findings and the speakers' alignment are
-one disclosure away; and a problem is never collapsed, shortened or
-scrolled out of view to make room for anything else.
+analysis, the speakers' monitoring and calibration, and technical
+details each have a **workspace** of their own (decision 19); and no
+problem is ever silently hidden or dismissed: a persistent summary gives
+its severity and the count, the most serious problem shows with its
+remedy, and the complete list is one click away.
 
 ### What the window says
 
@@ -1289,16 +1293,16 @@ gives the Latency alone and calls it that.
 
 Anything that deserves attention appears as an **exception**: a
 headline that says what happened and what still plays, a line of detail,
-and at most one fix that says what it will change. A refusal sits
-directly under Choose Filter, as today; an exception about the candidate
-sits beside the candidate in the comparison; the others sit between the
-comparison and the plot.
+and at most one fix that says what it will change. Every exception,
+a refusal or one about the candidate included, belongs to the
+**problems area** directly under Choose Filter (decision 19), described
+below.
 
 | Exception | Example | Fix offered |
 | --- | --- | --- |
 | A refused filter | "**Couldn't load Living room 96k.cfg.** left_bass_96k.wav is missing. B is still playing." | None |
 | Clipping | "**Left bass reached clipping at 21:04.** Clip-safe would lower the level 3.0 dB so that full-scale input cannot clip." | **Use Clip-safe** |
-| A candidate that could clip | "**C could clip Left bass by up to 2.5 dB at full input.** Use Clip-safe sets Gain mode to Clip-safe: C plays 2.5 dB lower, B 0.3 dB lower. Nothing has switched." (beside C) | **Use Clip-safe** |
+| A candidate that could clip | "**C could clip Left bass by up to 2.5 dB at full input.** Use Clip-safe sets Gain mode to Clip-safe: C plays 2.5 dB lower, B 0.3 dB lower. Nothing has switched." | **Use Clip-safe** |
 | The dry share could clip | "At Mix 70%, Left treble could still clip by up to 1.0 dB because its trim also raises the dry signal. Lower its trim." | None; it suggests a lower trim or input level |
 | An unusually expensive setting | "Latency 1.3 ms uses up to 70% of each buffer's time; dropouts are likely." (needs PERF-2's estimate) | "Use 2.7 ms" |
 | Late buffers | "3 buffers were late since 21:00. The computer could not keep up." | A larger Latency |
@@ -1330,30 +1334,31 @@ among the findings, not an exception: "C boosts 9.5 dB at 28 Hz, which
 asks much more of the woofers and amplifier there". An exception about a
 slot that is not playing (a candidate or any other loaded slot) says so
 ("Nothing has switched"), so a risk is known before the first switch, not
-after it clips. Exceptions are listed most severe first, and **none is
-ever collapsed or shortened to make room** (jrp, 13 December 2026, which
-replaces the earlier rule that a window too short for all of them showed
-the first and "▸ 2 more"): the finding is already in its short form, the
-plot gives up height down to its least (110 points of curves), and only
-then does the window make room, in the way step 0 settles by measuring
-both candidates:
+after it clips. Exceptions are ordered most serious first: a refusal or a fault, then
+what has happened (clipping, late buffers), then what could happen (a
+candidate that could clip), then notes. **No problem is silently hidden
+or dismissed** (jrp, 15 December 2026, decision 19, which replaces the
+13 December rule that none was ever shortened): the problems area is
+bounded, so that the window stays usable with any number of them.
 
-| Region | Proposed behaviour |
-| --- | --- |
-| Choose Filter, the status, the comparison and the problems | Always in view |
-| The plot, the finding and the selected speaker | Scrolls when necessary |
-| Gain, Mix, Latency and Bypass | Always in view |
+- **With one problem**, the area is that problem: its symbol, headline,
+  detail and fix, as above.
+- **With more than one**, a summary line comes first, with the most
+  serious one's symbol and the count ("2 problems · the most serious
+  first"), and **Review All…** at its end; under it, the most serious
+  problem with its fix. **Review All…** opens the **Details** workspace
+  at its **Problems** section, where every problem shows whole with its
+  fix.
+- **A problem too long for the area** (the fallback): its headline
+  takes at most two lines and its detail at most three, ending with an
+  ellipsis; the summary line then appears even for one problem ("1
+  problem · shortened here"), so **Review All…** shows it whole. The fix
+  button is always in view, and an accessible name reads the whole text.
+- **The count changes only with the problems**: a problem leaves when
+  its cause does or when its fix is used, never because something else
+  needed the room.
 
-- **Grow first**: where the host lets a plug-in resize its window, the
-  window grows to fit, up to the screen's available height, as today's
-  window grows for a refusal; the middle scrolls only past that height or
-  when the user makes the window smaller. Where the host fixes the size,
-  the middle scrolls at once.
-- **When the fixed regions alone exceed the height** (several problems
-  and a long file name on a short screen), step 0 measures it and
-  proposes what gives way, without collapsing a problem.
-- **Opening a disclosure** (Adjust, Technical details) scrolls what it
-  shows into view.
+How the window makes room is the [layout policy](#layout-policy).
 
 **Today's states keep their meaning.** No filter, Load failed, Waiting
 for host, Mismatch, Audio fault, Silent and Bypassed stay the status
@@ -1365,33 +1370,45 @@ appear there once a filter plays.
 
 ### Layout and sizes
 
-Top to bottom, at every size:
+Top to bottom, at every size (decision 19):
 
-1. **Choose Filter**, the filter's name and the Status on one line; the
-   refusal message directly beneath Choose Filter.
-2. **The comparison** (or, with one filter, its description), with any
-   exception about the candidate beside the candidate.
-3. **The quiet line**, or the other exceptions.
-4. **The plot**: view, input, the legend that selects the speaker, the
-   plot, the **difference strip** under a Frequency comparison (about
-   50 points, ±6 dB unless it needs more; on by default, as
-   [the overlay](#the-overlay) says), the caption with **Plot shows:
-   Effective response ▾** (or Filter only) and **▸ Plot options**, then the
-   finding.
-5. **The selected speaker**, in one row (jrp, 13 December 2026): the
-   speaker menu, its live level as a bar and in dBFS, **Mute**, **Solo**
-   and **▸ Adjust**, which says when the speaker has adjustments even while
-   closed. **Adjust** opens Trim, one **Delay** box with a unit menu (ms or
-   samples) and the other unit's value beside it where there is room,
-   **Polarity:** with its menu, the peak so far and **Reset Alignment…**,
-   with a line saying that speaker settings apply to every filter in the
-   bank. Calibration is there when needed and costs the everyday window
-   one row.
+1. **Choose Filter**, the filter's name and the Status on one line.
+2. **The problems area**, when there is a problem ([exceptions](#exceptions)).
+3. **The comparison** (or, with one filter, its description), then **the
+   quiet line** when there is no problem.
+4. **The workspace bar**: **Analysis**, **Speakers** and **Details**, a
+   native segmented control. Analysis is the default.
+5. **The workspace**, which takes the height left:
+   - **Analysis**: view, input, the legend that selects the speaker, the
+     plot, the **difference strip** under a Frequency comparison (about
+     50 points, ±6 dB unless it needs more; on by default, as
+     [the overlay](#the-overlay) says), the caption with **Plot shows:
+     Effective response ▾** (or Filter only) and **▸ Plot options**
+     (contextual to the plot: smoothing, Show Cursor, Show difference,
+     Show Paths, Copy Data), the finding, and **the selected speaker** in
+     one row (jrp, 13 December 2026): the speaker menu, its live level as
+     a bar and in dBFS, **Mute**, **Solo** and **Adjust…**, which says
+     when the speaker has adjustments ("Adjusted…") and opens the Speakers
+     workspace with that speaker selected.
+   - **Speakers**, the complete monitoring and calibration workspace:
+     **Reset All Peaks** and **Reset All Alignment…**, the table of every
+     speaker (its name and output with Mute and Solo; its activity bar,
+     live level and peak so far; its adjustments, or "No adjustments"),
+     which scrolls within its place past three rows, then the selected
+     speaker's **Adjust** box, always open here: Trim, one **Delay** box
+     with a unit menu (ms or samples) and the other unit's value beside it
+     where there is room, **Polarity:** with its menu, the peak so far and
+     **Reset Alignment…**, with a line saying that speaker settings apply
+     to every filter in the bank.
+   - **Details**, for technical and infrequently needed information:
+     **Problems** (every problem whole, when there is one), **Host and
+     signal** (the facts today's window shows), **Processing time**
+     ([step 9](#phased-delivery)), then **Technical details** with **Copy
+     Diagnostics** and **Show Log**.
 6. **Playback**, always at the bottom in the same place, with today's
    controls as they are: the **Gain** and **Mix** sliders, each with its
    typed value and unit (and Mix's Dry and Wet ends), **Gain mode**,
-   **Latency**, **Bypass**; then **▸ All speakers** and **▸ Technical
-   details**.
+   **Latency** and **Bypass**.
 
 Every figure says what it is relative to: live levels in dBFS, the peak
 so far in dBFS or as dB below clipping (saying which), gains, trims and
@@ -1407,9 +1424,10 @@ sees the measured sizes.
 
 | Size (points) | What it shows |
 | --- | --- |
-| **560 × 640** (working target), the smallest | The complete everyday window: the comparison, the plot with the difference strip, one finding, the selected-speaker row and playback. Everything else is one disclosure away: **▸ Plot options** (smoothing, Show Cursor, Show difference, Show Paths, Copy Data), **▸ More about this difference**, **▸ Adjust**, **▸ Decay times by band**, **▸ All speakers** (the full table) and **▸ Technical details** |
-| **760 × 680** (working target) | All of the above, with a larger plot, the cursor readout beside it (frequency, the selected speaker, both slots' levels and their difference) and Copy Data; the speaker row stays |
-| **960 × 680** (working target) | The full speaker table beside the plot, replacing the row: a row for each speaker of two or three lines (its name and output with Mute and Solo; its activity bar, live level and peak so far; its adjustments, or "No adjustments"), using the height under the table, then the selected speaker's adjustments; the cursor readout and Copy Data stay |
+| **560 × 640** (working target), the smallest | The complete window: the comparison, the problems area, the three workspaces and playback. In Analysis, **▸ Plot options**, **▸ More about this difference** and **▸ Decay times by band** are disclosures |
+| **760 × 680** (working target) | All of the above, with a larger plot and the cursor readout under it (frequency, the selected speaker, both slots' levels and their difference) with Show Cursor and Copy Data in the caption |
+| **960 × 680** (working target) | All of the above, with a wider plot. Speakers stays a workspace: beside the plot it would leave the plot narrower than at 959 points ([layout policy](#layout-policy)) |
+| **Speakers beside Analysis**, from about 1,140 points wide | Where the plot keeps at least the width it has at 760 points, the Speakers workspace shows beside Analysis, and the bar offers Analysis and Details |
 
 **Measured so far** (13 December 2026, macOS 26 and Windows at 96 DPI,
 before the decisions above): at 560 × 640 the everyday comparison needed
@@ -1436,6 +1454,60 @@ the macOS figures to 631, 695, 753, 663 and 631 (decision 18).
 - **The size is remembered** with the user's display preferences, never
   in a project.
 
+### Layout policy
+
+One policy, owned by shared C++ and followed by both systems (decision
+19), decides the layout from the content's measured needs and the space
+available; each system measures its own controls and draws. It replaces
+rules tuned to fit a set of examples.
+
+- **Regions.** The top (Choose Filter, the problems area, the comparison
+  or description, the quiet line, the workspace bar) and playback stay in
+  view; the workspace takes the height between them.
+- **Bounded content.** The top's height has a ceiling whatever the
+  content: the filter's name takes one line, cut short in the middle with
+  the whole in its tooltip and accessible name; the problems area at most
+  a summary line, a two-line headline, a three-line detail and its fix
+  ([exceptions](#exceptions)); each comparison side's detail at most
+  three lines; the quiet line at most two. Playback has a fixed height.
+- **Minimum usable dimensions.** 560 points wide. The workspace's least
+  height is the Analysis workspace with the plot at its least (110
+  points of curves), the difference strip, the finding's headline and Try,
+  and the speaker row; Speakers with three table rows and the Adjust
+  box; Details with three lines of its text.
+- **Overflow, in order of priority.** (1) The plot gives up height down
+  to its least, the Speakers table down to three rows, Details' text down
+  to three lines. (2) Where the host lets a plug-in resize its window,
+  the window grows to fit, up to the screen's available height. (3) The
+  workspace scrolls, the top and playback staying in view. (4) Where even
+  the bounded top, the workspace's least and playback exceed the height
+  (a host that refuses to resize a short window), the whole window
+  scrolls as one, opening at the top so the problems area is the first
+  thing seen. Words are never cut off: a name is cut short with an
+  ellipsis and read whole by its tooltip and accessible name, and nothing
+  lies past the window's edge.
+- **Responsive width.** Thresholds follow the content's measured needs,
+  not fixed sizes: the cursor readout appears where the plot is wide
+  enough for it; the Speakers workspace shows beside Analysis only where
+  the plot keeps at least the width it has at the 760-point layout. **A
+  wider window never makes the plot narrower and never loses a
+  capability.** A menu takes its own width ("Compare with…" needs 143
+  points on macOS).
+- **More content goes in a workspace.** A new feature joins the workspace
+  it belongs to (more outputs in Speakers, processing time in Details);
+  it does not add a row to the top or to playback.
+- **Continuity.** Switching workspaces and resizing keep the selected
+  speaker, the comparison pair, adjustments, the view, the input, the
+  cursor position, the keyboard focus where its control remains, and each
+  workspace's scroll position.
+- **Permanent tests.** When the probes are retired, the window's tests
+  keep their checks on each system at the three sizes and the extremes
+  (long names, many outputs, several problems, a long problem, every
+  disclosure open, each workspace): every control inside the window,
+  no words cut off without an ellipsis, the regions within their bounds,
+  every control named, and the policy's decisions tested in shared C++
+  ([step 1](#phased-delivery)).
+
 The first rendered mock-up of the display and the comparison bar, in
 Light and Dark mode with synthetic data, was adopted by jrp as the visual
 baseline on 12 December 2026. The whole-window mock-ups (layouts A, B and
@@ -1455,7 +1527,7 @@ window design is signed off ([step 0](#phased-delivery)).
   ticks and labels come from shared C++ (`portable/window_model`, with the
   analysis library's text), and each system only draws, the
   [PLUG-34 split](2026-11-10-windows-linux-plugin-windows.md#what-comes-first).
-- **Disclosure states** and the window's size are remembered, never
+- **The workspace, disclosure states** and the window's size are remembered, never
   saved in projects: the display's across sessions with the user's other display
   preferences, the others for the plug-in library's session as today.
 
@@ -1599,8 +1671,8 @@ harder to trace.
 
 | Step | What | Audio path | Effort | Verified by |
 | --- | --- | --- | --- | --- |
-| 0. Validate the window's design (PLUG-101) | Layouts A, B and C reviewed by jrp on 12 December 2026; Option E adopted on 13 December 2026. Native mock-ups of the complete window on macOS (Light and Dark) and Windows (100% to 200%), laid out with each system's own controls by probes in `tests/design/`: **today's controls** (the Gain and Mix sliders with typed values, Gain mode, Latency, Bypass, the output levels, Reload and Auto-Reload, Technical details) beside the new ones; **every everyday state** (one reverb, one crossover, a comparison, Before and Now, no filter, a failed first load, a refused replacement, Mismatch, Silent); **legitimate extremes** (long and identical file names, 64-byte speaker names, several exceptions at once, every disclosure open); each control's accessible name as the system reads it, keyboard order and contrast. The probes fail when a layout does not fit. A short **usability walkthrough** with a listener new to Convolver, without coaching, recording hesitations and misreadings as well as successes: load a filter and say whether it is working; choose an alternative without switching playback; explain a clipping warning and what accepting its fix changes; compare a revised filter with its predecessor and keep the preferred one; adjust one speaker and say whether that affects both filters. Once jrp agrees the design, the measured sizes and pictures go to the archive and the probes and their CI steps are removed | None: no plug-in code | M | jrp's agreement of the measured design; the walkthrough's notes |
-| 1. Today's window in the agreed layout (PLUG-102) | Both windows rebuilt to the agreed layout with today's functionality only: Choose Filter, the name and Status on one line, problems in the agreed form, the filter described from what `HostFilter` already knows (rate, channels, length, true stereo, the list's entry: the crossover points wait for the analysis in step 6), the quiet line, today's output levels where the speaker rows will go, playback with today's controls, Technical details; nothing removed, no bank, speaker or display feature yet. The window still fits its content, as today: the larger sizes and resizing arrive with the plot and the table, so no step leaves an empty space to fill | None | M | `vst3.editor`, `au.editor` and the Windows editor tests; accessible names; Light and Dark screenshots; jrp's REAPER and GarageBand checks with VoiceOver; a Windows tester's check |
+| 0. Validate the window's design (PLUG-101) | Layouts A, B and C reviewed by jrp on 12 December 2026; Option E adopted on 13 December 2026. Native mock-ups of the complete window on macOS (Light and Dark) and Windows (100% to 200%), laid out with each system's own controls by probes in `tests/design/`: **today's controls** (the Gain and Mix sliders with typed values, Gain mode, Latency, Bypass, the output levels, Reload and Auto-Reload, Technical details) beside the new ones; **every everyday state** (one reverb, one crossover, a comparison, Before and Now, no filter, a failed first load, a refused replacement, Mismatch, Silent); **legitimate extremes** (long and identical file names, 64-byte speaker names, eight and twelve outputs, several exceptions at once, a problem too long for its area, every disclosure open, widths either side of each threshold); each workspace; each control's accessible name as the system reads it, keyboard order and contrast; every word as drawn (none past the window's edge or cut off without an ellipsis). The probes fail when a layout does not fit. A short **usability walkthrough** with a listener new to Convolver, without coaching, recording hesitations and misreadings as well as successes: load a filter and say whether it is working; choose an alternative without switching playback; explain a clipping warning and what accepting its fix changes; compare a revised filter with its predecessor and keep the preferred one; adjust one speaker and say whether that affects both filters. Once jrp agrees the design, the measured sizes and pictures go to the archive and the probes and their CI steps are removed | None: no plug-in code | M | jrp's agreement of the measured design; the walkthrough's notes |
+| 1. Today's window in the agreed layout (PLUG-102) | Both windows rebuilt to the agreed layout with today's functionality only: Choose Filter, the name and Status on one line, problems in the agreed form, the filter described from what `HostFilter` already knows (rate, channels, length, true stereo, the list's entry: the crossover points wait for the analysis in step 6), the quiet line, the workspace bar with today's output levels in Speakers and today's Host and signal and Technical details in Details, playback with today's controls; nothing removed, no bank, speaker or display feature yet. The [layout policy](#layout-policy) lives in `portable/window_model` with tests of its decisions, and the editor tests take over the probes' checks at the three sizes and the extremes. The window still fits its content, as today: the larger sizes and resizing arrive with the plot and the table, so no step leaves an empty space to fill | None | M | `vst3.editor`, `au.editor` and the Windows editor tests; accessible names; Light and Dark screenshots; jrp's REAPER and GarageBand checks with VoiceOver; a Windows tester's check |
 | 2. Banks in the window (EDGE-4) | Slots with stable letters and names, the uncorrected-reference mark, CNVS 7 (bank and neutral output settings, written whenever bank information remains), re-prepared switching through the new request kind, Before and Now on Auto-Reload with the pause and Keep, the comparison with candidates that never switch, the quiet line and the exceptions that need no analysis, `convolver-preset` banks, all in the layout step 1 built | None: a switch is an ordinary replacement | M | `native.journeys` (add, remove keeping letters, switch, refuse unsuited, Before kept, paused and ended, Keep Before not reloading, same-filter restore), state round trips (saving during a comparison reopens the selected version; a bank reduced to slot C reopens as C; earlier versions written only when nothing bank-specific remains) and the 64 MiB refusal, a render test of a switch (crossfade, no gap), `native.window_model` |
 | 3. Level matching and blind (EDGE-4, the EDGE-14 measure) | `convolver_analysis` with the double-precision transform and loudness; the per-filter offset, attenuation only | A fixed gain per filter, bit-identical while unset | S–M | Oracle tests with the worst error reported; loudness against the oracle; matched slots within 0.1 dB of the quietest and never raised; silent slots left out; Clip-safe peaks still within full scale; blind hides names in the window and Status and restores the settings after |
 | 4. Host switching (EDGE-4, VST3-2) | Prepared slots in `HostProcessor` with their figures, the size rule's constants fixed by measurement, the Filter Slot parameter and its recall, the Filter Bank program list, the `filter_slot` port, the identities registered, the bank's tail, delay lines that reset in constant time; labelled `version:minor` for LV2 | Prepared engines chosen by index and reset on the audio thread | M–L | A switch lands at its format's precision (the sample on VST3) in renders at several callback sizes, real-time and offline sample-identical; rapid switching and a switch during a switch; filters of long delay; the reset's time at the size rule's limit; a bounce switching by automation to the longest-tailed slot renders its whole tail; refused selections keep playing and recall correctly; `engine_tests.cpp`'s allocation check; `vst3.unload` and lifecycle tests; jrp's REAPER program-change check |
@@ -1662,7 +1734,7 @@ other applications (EDGE-21), and combining filters offline (EDGE-22).
 | An interpretation overclaims | A user trusts a correction because the window said it worked | Measured, Might mean and Try kept apart; wording rules tested; nothing claimed about the room or the seat; the next step is a question |
 | Noisy measured IRs | Misleading decay times | Lundeby's truncation; T20 or "not measurable" when the range is short |
 | A drawn plot misses screen readers | Blind users are left out | Summaries, cursor, Audio Graphs, Copy Data, tables |
-| The window grows | Taller than a laptop screen | The smallest size is complete; the rest is behind disclosures; larger sizes only add detail |
+| The window grows | Taller than a laptop screen | The smallest size is complete; the top and playback are bounded and everything else is in a workspace; the [layout policy](#layout-policy) scrolls the workspace, then the whole window |
 | A host cannot resize the window | The larger sizes are out of reach | Nothing is lost: every capability is at the smallest size |
 | The plot and the sound disagree | A user adjusts a speaker and the curve does not move | The effective response is the default and includes every per-speaker setting and the matching; the caption names the mode |
 | Blind mode leaks | A determined user can find out | Stated as a listening aid; the log keeps the truth |
@@ -1851,6 +1923,26 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
     that it reads as choosing without playing. Keep means keep: a
     version that changed on disk during a comparison never loads in place
     of the one kept; only Reload or the next save brings it.
+19. **Bounded problems and three workspaces** (jrp, 15 December 2026,
+    after an outside review of the measurements at 4eb92c1, which found
+    the layout fitted its examples with almost no tolerance and that
+    problems never shortened, fixed top and bottom regions and a host that
+    will not resize cannot all be guaranteed). Option E's listening model
+    and the agreed top and playback stay; the governing principle is
+    unchanged. No problem may be silently hidden or dismissed: a persistent
+    summary with severity and count, the most serious problem with its
+    remedy, the complete list immediately accessible, and a fallback for a
+    single problem too long for its area. The workspaces are **Analysis**
+    (the default: the plot, the difference strip, the findings and the
+    selected-speaker row, with Plot options contextual to the plot),
+    **Speakers** (complete monitoring and calibration, beside Analysis
+    where space permits) and **Details** (technical information and
+    diagnostics). Switching workspaces keeps selections, adjustments, the
+    cursor position and scroll positions. A shared, content-driven
+    [layout policy](#layout-policy) sets minimum usable dimensions,
+    overflow priorities and responsive behaviour, and permanent tests keep
+    its checks. The design is measured again at 560 × 640, 760 × 680 and
+    960 × 680 before any size grows.
 
 Also decided: the load figures are called **Processing time** and shown as
 figures only, with no gauge or traffic-light colours; and the mock-up's
@@ -1859,9 +1951,7 @@ visual language applies throughout Convolver's window.
 **Still open**, for the step that needs it: the native sizing,
 accessibility and Dark-mode checks of Option E and its usability
 walkthrough (step 0); the sizes, which step 0 confirms with native
-controls; how a window too short for several exceptions makes room
-(proposed: it grows where the host allows, then the middle scrolls;
-step 0 measures both); version 7's byte-level
+controls; version 7's byte-level
 specification and compatibility tests (step 2); the most a host-switched
 reset may zero (step 4); and the constants of the size rule, which step 4
 fixes by measurement and reports to jrp. TODO's EDGE-2,
