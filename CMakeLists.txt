@@ -432,6 +432,8 @@ if(CONVOLVER_BUILD_NATIVE)
                               Threads::Threads)
         list(APPEND native_targets convolver_benchmark convolver_kernel_benchmark
              convolver_estimate_benchmark convolver_instances_benchmark)
+        # PERF-79: zita-convolver is GPL-3.0-or-later, so this benchmark binary is
+        # too. It is never installed or packaged.
         option(CONVOLVER_BENCHMARK_ZITA "Compare the core with system zita-convolver 4 on Linux" OFF)
         if(CONVOLVER_BENCHMARK_ZITA)
             find_path(ZITA_INCLUDE_DIR zita-convolver.h REQUIRED)

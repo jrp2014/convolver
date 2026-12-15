@@ -5,7 +5,9 @@
 
 - Added a [Linux comparison with Zita](../docs/develop/fft-measurements.md#comparison-with-zita-convolver)
   for the FFTW and PFFFT builds, with impulse checks, paced callbacks and
-  offline renders. Only the optional benchmark needs zita-convolver.
+  offline renders. Only the optional benchmark needs zita-convolver,
+  which is GPL-3.0-or-later, so that benchmark binary is too; it is never
+  installed or packaged.
 
 ## Done
 

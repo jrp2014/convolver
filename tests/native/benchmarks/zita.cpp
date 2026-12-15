@@ -74,16 +74,19 @@ class Zita {
 
   public:
     Zita(convolver::Configuration& c, unsigned block)
-        : inputs(c.input_channels), outputs(c.output_channels) {
+        : inputs(static_cast<unsigned>(c.input_channels)),
+          outputs(static_cast<unsigned>(c.output_channels)) {
         const auto taps = c.paths.front().impulse.size();
         if (zita_convolver_major_version() != 4)
             throw std::runtime_error("requires zita-convolver 4");
         conv.set_options(0);
-        check(conv.configure(inputs, outputs, taps, block, block, Convproc::MAXPART,
-                             static_cast<float>(c.paths.size()) / (inputs * outputs)));
+        check(conv.configure(
+            inputs, outputs, static_cast<std::uint32_t>(taps), block, block, Convproc::MAXPART,
+            static_cast<float>(c.paths.size()) / static_cast<float>(inputs * outputs)));
         for (auto& p : c.paths)
-            check(conv.impdata_create(p.inputs.front().channel, p.outputs.front().channel, 1,
-                                      p.impulse.data(), 0, taps));
+            check(conv.impdata_create(static_cast<unsigned>(p.inputs.front().channel),
+                                      static_cast<unsigned>(p.outputs.front().channel), 1,
+                                      p.impulse.data(), 0, static_cast<std::int32_t>(taps)));
         check(conv.start_process(0, SCHED_OTHER));
     }
     ~Zita() {
@@ -111,7 +114,7 @@ double cpu_seconds() {
     timespec t{};
     if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t) != 0)
         throw std::runtime_error("cannot read process CPU clock");
-    return t.tv_sec + t.tv_nsec * 1e-9;
+    return static_cast<double>(t.tv_sec) + static_cast<double>(t.tv_nsec) * 1e-9;
 }
 
 // One differently weighted impulse per input, then silence. Check every
@@ -121,13 +124,13 @@ double verify(auto& engine, const convolver::Configuration& c, unsigned block) {
     std::vector<float> in(block * c.input_channels), out(block * c.output_channels);
     std::vector<double> expected(out.size());
     for (unsigned i = 0; i < c.input_channels; ++i)
-        in[i] = (i + 1) * 0.125F;
+        in[i] = static_cast<float>(i + 1) * 0.125F;
     double error = 0, peak = 0;
     for (std::size_t pos = 0; pos < taps + block; pos += block) {
         engine.process(in, out, block);
         std::ranges::fill(expected, 0);
         for (const auto& p : c.paths) {
-            const double gain = (p.inputs.front().channel + 1) * 0.125;
+            const double gain = static_cast<double>(p.inputs.front().channel + 1) * 0.125;
             for (unsigned t = 0; t < block && pos + t < taps; ++t)
                 expected[t * c.output_channels + p.outputs.front().channel] +=
                     gain * p.impulse[pos + t];

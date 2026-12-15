@@ -148,6 +148,10 @@ The script builds Release targets under `build-zita` and fetches PFFFT
 `CONVOLVER_PFFFT_SOURCE_DIR` to an existing stamped source directory.
 Keep the build log with the CSV for the revision, CPU, compiler and
 library details. Zita is optional and only the comparison target links it.
+zita-convolver is licensed GPL-3.0-or-later (Ubuntu's `libzita-convolver4`
+4.0.3 copyright file), so `convolver_zita_benchmark`, which links it, is
+GPL-3.0-or-later as built. It is a measurement tool that is never installed
+or packaged; no Convolver build that ships links zita-convolver.
 For a single run after building, use
 `build-zita/FFTW/convolver_zita_benchmark zita room 64`, replacing
 `zita` with `core` for Convolver. Use `--cases` to list the workloads.
