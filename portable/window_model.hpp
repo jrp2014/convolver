@@ -481,4 +481,87 @@ class OutputMeterReader {
     std::optional<std::uint64_t> frames_;
     Clock::time_point changed_;
 };
+
+// PLUG-102: the Option E window's layout policy (decision 19 of the filter
+// banks plan,
+// docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-policy).
+// Each system measures its own controls and draws; these decide, from the
+// measured needs and the room offered, which workspaces the bar offers,
+// what the problems area shows and how the window makes room. Sizes are
+// in macOS points and Windows units of 1/96 inch, as `layout`'s.
+namespace policy {
+
+enum class Workspace { analysis, speakers, details };
+
+// The narrowest window, and where Speakers shows beside Analysis: only
+// where Analysis keeps the column it has at 760 (a wider window never
+// narrows the plot) and Speakers has its least width beside it.
+inline constexpr double least_width = 560;
+inline constexpr double analysis_column = 760;
+inline constexpr double speakers_least_width = 360;
+inline constexpr double column_gap = 32; // A divider with 16 either side.
+inline constexpr double speakers_beside_from = analysis_column + column_gap + speakers_least_width;
+
+bool speakers_beside(double width);
+// The bar's workspaces, in order: Analysis and Details where Speakers shows
+// beside Analysis, all three otherwise.
+std::vector<Workspace> offered_workspaces(double width);
+// The workspace shown for the one chosen: Speakers beside Analysis leaves
+// Analysis in the column.
+Workspace shown_workspace(Workspace chosen, double width);
+
+// A problem, by how serious it is: a refusal or fault first, then what has
+// happened (clipping, late buffers), then what could happen (a candidate
+// that could clip), then notes.
+enum class Severity { refusal, happened, could, note };
+struct Problem {
+    Severity severity = Severity::note;
+    std::string headline, detail, fix;
+    bool operator==(const Problem&) const = default;
+};
+// The problems most serious first, keeping the order of equals.
+std::vector<Problem> most_serious_first(std::vector<Problem> problems);
+
+// The problems area's bounds: a headline of two lines at most and a
+// detail of three, then an ellipsis.
+inline constexpr int headline_lines = 2;
+inline constexpr int detail_lines = 3;
+struct ProblemsArea {
+    // There is a problem: the area shows the most serious one with its fix
+    // (every one is whole in Details).
+    bool shown = false;
+    bool summary = false; // The summary line and Review All…
+    // "2 problems · the most serious first", "1 problem · shortened here".
+    std::string summary_text;
+    bool operator==(const ProblemsArea&) const = default;
+};
+// `ordered` most serious first; `lines_needed` the lines the first one's
+// headline and detail need at the area's width.
+ProblemsArea problems_area(const std::vector<Problem>& ordered, int headline_needs,
+                           int detail_needs);
+
+// How the window makes room, in the policy's order: the workspace's
+// flexible part gives up height down to its least (the content's
+// heights below are measured with it there); the window grows where the
+// host lets it, up to the screen; the workspace scrolls with the top and
+// playback in view; and where even the workspace's least does not fit, the
+// whole window scrolls as one, from the top.
+struct Heights {
+    double top = 0;             // Bounded: Choose Filter to the workspace bar.
+    double workspace_least = 0; // The workspace's least usable height.
+    double workspace = 0;       // All it holds now, its flexible part at its least.
+    double playback = 0;
+};
+enum class Scrolls { nothing, workspace, window };
+struct Vertical {
+    double window = 0;    // The window's height.
+    double workspace = 0; // The workspace's place, between the top and playback.
+    Scrolls scrolls = Scrolls::nothing;
+    bool operator==(const Vertical&) const = default;
+};
+// `offered`: the height the window has; `can_grow`: whether the host lets
+// the plug-in resize it; `screen`: the most the screen allows.
+Vertical fit_height(const Heights& needs, double offered, bool can_grow, double screen);
+
+} // namespace policy
 } // namespace convolver::view

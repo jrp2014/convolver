@@ -854,6 +854,55 @@ void meter_tests() {
     // The help never claims to be the theoretical figure.
     require(many.help.find("theoretical peak") != std::string::npos, "help: " + many.help);
 }
+// PLUG-102: the Option E layout policy's decisions.
+void policy_tests() {
+    using namespace policy;
+    require(!speakers_beside(1151) && speakers_beside(1152),
+            "Speakers shows beside Analysis from 760 + 32 + 360 points");
+    require(offered_workspaces(960) == std::vector<Workspace>{Workspace::analysis,
+                                                              Workspace::speakers,
+                                                              Workspace::details},
+            "the bar offers all three workspaces below that width");
+    require(offered_workspaces(1200) ==
+                std::vector<Workspace>{Workspace::analysis, Workspace::details},
+            "beside, the bar offers Analysis and Details");
+    require(shown_workspace(Workspace::speakers, 1200) == Workspace::analysis &&
+                shown_workspace(Workspace::speakers, 960) == Workspace::speakers &&
+                shown_workspace(Workspace::details, 1200) == Workspace::details,
+            "Speakers chosen while beside leaves Analysis in the column");
+
+    const Problem note{Severity::note, "A note.", "", ""};
+    const Problem could{Severity::could, "C could clip.", "", "Use Clip-safe"};
+    const Problem happened{Severity::happened, "Left bass reached clipping.", "", ""};
+    const Problem refused{Severity::refusal, "Couldn't load.", "", "Choose File…"};
+    const Problem could_too{Severity::could, "D could clip.", "", "Use Clip-safe"};
+    require(most_serious_first({note, could, happened, could_too, refused}) ==
+                std::vector<Problem>{refused, happened, could, could_too, note},
+            "problems are most serious first, equals in their order");
+
+    require(problems_area({}, 0, 0) == ProblemsArea{}, "no problem, no area");
+    require(problems_area({could}, 2, 3) == ProblemsArea{true, false, ""},
+            "one problem that fits shows alone, without a summary");
+    require(problems_area({could}, 2, 4) == ProblemsArea{true, true, "1 problem · shortened here"},
+            "one problem too long for the area gets the summary and Review All");
+    require(problems_area({could}, 3, 1).summary, "a long headline counts as too long");
+    require(problems_area({refused, could}, 1, 1) ==
+                ProblemsArea{true, true, "2 problems · the most serious first"},
+            "more than one problem: the count and Review All");
+
+    const Heights h{200, 300, 340, 110};
+    require(fit_height(h, 700, false, 900) == Vertical{700, 390, Scrolls::nothing},
+            "room to spare goes to the workspace");
+    require(fit_height(h, 640, true, 900) == Vertical{650, 340, Scrolls::nothing},
+            "where the host allows, the window grows first");
+    require(fit_height(h, 640, true, 620) == Vertical{640, 330, Scrolls::workspace},
+            "it never grows past the screen, and never shrinks");
+    require(fit_height(h, 640, false, 900) == Vertical{640, 330, Scrolls::workspace},
+            "a window that cannot grow scrolls the workspace, the top and playback in view");
+    require(fit_height(h, 600, false, 900) == Vertical{600, 300, Scrolls::window},
+            "below the workspace's least the whole window scrolls");
+}
+
 } // namespace
 
 int main() {
@@ -878,6 +927,7 @@ int main() {
         setting_edit_tests();
         recent_tests(dir);
         watch_tests(dir);
+        policy_tests();
         std::cout << "window model checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

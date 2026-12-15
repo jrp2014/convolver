@@ -846,4 +846,69 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
     }
     return content;
 }
+
+namespace policy {
+
+bool speakers_beside(double width) {
+    return width >= speakers_beside_from;
+}
+
+std::vector<Workspace> offered_workspaces(double width) {
+    if (speakers_beside(width))
+        return {Workspace::analysis, Workspace::details};
+    return {Workspace::analysis, Workspace::speakers, Workspace::details};
+}
+
+Workspace shown_workspace(Workspace chosen, double width) {
+    return chosen == Workspace::speakers && speakers_beside(width) ? Workspace::analysis : chosen;
+}
+
+std::vector<Problem> most_serious_first(std::vector<Problem> problems) {
+    std::stable_sort(problems.begin(), problems.end(), [](const Problem& a, const Problem& b) {
+        return static_cast<int>(a.severity) < static_cast<int>(b.severity);
+    });
+    return problems;
+}
+
+ProblemsArea problems_area(const std::vector<Problem>& ordered, int headline_needs,
+                           int detail_needs) {
+    ProblemsArea area;
+    if (ordered.empty())
+        return area;
+    area.shown = true;
+    const bool shortened = headline_needs > headline_lines || detail_needs > detail_lines;
+    if (ordered.size() > 1) {
+        area.summary = true;
+        area.summary_text = std::to_string(ordered.size()) + " problems · the most serious first";
+    } else if (shortened) {
+        area.summary = true;
+        area.summary_text = "1 problem · shortened here";
+    }
+    return area;
+}
+
+Vertical fit_height(const Heights& needs, double offered, bool can_grow, double screen) {
+    const double content = needs.top + needs.workspace + needs.playback;
+    const double least = needs.top + needs.workspace_least + needs.playback;
+    Vertical v;
+    v.window = offered;
+    if (content > offered && can_grow)
+        v.window = std::max(offered, std::min(content, screen));
+    if (content <= v.window) {
+        v.workspace = v.window - needs.top - needs.playback;
+        return v;
+    }
+    if (least <= v.window) {
+        v.scrolls = Scrolls::workspace;
+        v.workspace = v.window - needs.top - needs.playback;
+        return v;
+    }
+    // The top, the workspace's least and playback scroll as one.
+    v.scrolls = Scrolls::window;
+    v.workspace = needs.workspace_least;
+    return v;
+}
+
+} // namespace policy
+
 } // namespace convolver::view
