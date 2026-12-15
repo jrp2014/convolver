@@ -707,13 +707,14 @@ and the owner's decision its row names, and keeps its
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#17-combine-filters-offline)):
   filters in series (room correction, then a level correction, then a
   crossover's per-driver corrections) written as one equivalent filter or
-  configuration, beside CFG-4. In the command-line example proposed in
+  configuration, beside CFG-4. Agree on the tool and output with
+  jrp, build the offline cascade, then check it against the separate
+  filters. In the command-line example proposed in
   [PR #681](https://github.com/jrp2014/convolver/pull/681), cascade two
   delayed IRs of lengths N and M and check all N + M − 1 taps and their
   channel routing. **Done when** the result
   matches the series computed independently in double precision within
-  the engine oracle tests' bound. The tool and its output still need
-  jrp's decision. Effort M.
+  the engine oracle tests' bound. Effort M.
 - [ ] **EDGE-23 — Show whether the computer keeps up.** Rank 8
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#18-show-whether-the-computer-keeps-up)):
   the buffer's time, average and longest processing time, peak share and
