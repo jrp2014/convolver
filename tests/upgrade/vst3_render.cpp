@@ -127,8 +127,9 @@ int render(const std::vector<std::string>& args) {
     std::copy(input_bytes.begin(), input_bytes.end(), reinterpret_cast<char*>(input.data()));
     const long long input_frames = static_cast<long long>(input.size()) / inputs;
 
-    std::vector<std::vector<float>> in_channels(inputs, std::vector<float>(max_block));
-    std::vector<std::vector<float>> out_channels(outputs, std::vector<float>(max_block));
+    const auto ins = static_cast<std::size_t>(inputs), outs = static_cast<std::size_t>(outputs);
+    std::vector<std::vector<float>> in_channels(ins, std::vector<float>(max_block));
+    std::vector<std::vector<float>> out_channels(outs, std::vector<float>(max_block));
     std::vector<float*> in_pointers, out_pointers;
     for (auto& c : in_channels)
         in_pointers.push_back(c.data());
@@ -152,21 +153,23 @@ int render(const std::vector<std::string>& args) {
     long long position = 0;
     for (std::size_t b = 0; position < total; ++b) {
         const int block = block_sizes[b % block_sizes.size()];
+        const auto block_frames = static_cast<std::size_t>(block);
         bool silent = true;
-        for (int i = 0; i < block; ++i)
-            for (int c = 0; c < inputs; ++c) {
-                const long long frame = position + i;
-                const float v = frame < input_frames ? input[frame * inputs + c] : 0.f;
+        for (std::size_t i = 0; i < block_frames; ++i)
+            for (std::size_t c = 0; c < ins; ++c) {
+                const long long frame = position + static_cast<long long>(i);
+                const float v =
+                    frame < input_frames ? input[static_cast<std::size_t>(frame) * ins + c] : 0.f;
                 in_channels[c][i] = v;
                 silent = silent && v == 0.f;
             }
         in.silenceFlags = silent ? (uint64(1) << inputs) - 1 : 0;
         data.numSamples = block;
         require(processor->process(data) == kResultOk, "process");
-        for (int i = 0; i < block; ++i) {
-            const long long frame = position + i;
+        for (std::size_t i = 0; i < block_frames; ++i) {
+            const long long frame = position + static_cast<long long>(i);
             if (frame >= latency && frame < total)
-                for (int c = 0; c < outputs; ++c)
+                for (std::size_t c = 0; c < outs; ++c)
                     result.push_back(out_channels[c][i]);
         }
         position += block;

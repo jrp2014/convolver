@@ -32,6 +32,10 @@ name: Workload measurements
 permissions:
   contents: read
 
+env:
+  # CI-107: a compiler warning in Convolver's own sources fails the build.
+  CONVOLVER_WARNINGS_AS_ERRORS: 'ON'
+
 jobs:
   measure:
     if: ${{ !inputs.flags }}

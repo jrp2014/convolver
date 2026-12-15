@@ -514,8 +514,9 @@ void add_output_routes(std::vector<std::pair<std::string, std::string>>& lines,
         if (frames == 0)
             return std::string();
         // Under 0.05 ms in frames only, as Tail, not "(0.0 ms)".
-        const auto time =
-            frames * 20000.0 >= c.sample_rate ? duration(frames, c.sample_rate) : std::string();
+        const auto time = static_cast<double>(frames) * 20000.0 >= c.sample_rate
+                              ? duration(frames, c.sample_rate)
+                              : std::string();
         return " delayed " + std::to_string(frames) + (frames == 1 ? " frame" : " frames") +
                (time.empty() ? "" : " (" + time + ")");
     };
@@ -644,8 +645,8 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         if (failure && failure->kind == HostFailureKind::sample_rate && failure->sample_rate > 0) {
             // DIAG-34: a kept list's entries, every rate it has.
             std::vector<std::string> rates;
-            for (const auto rate : list_choices(filter, *failure, host).rates)
-                rates.push_back(std::to_string(rate));
+            for (const auto choice : list_choices(filter, *failure, host).rates)
+                rates.push_back(std::to_string(choice));
             sample_rate.note =
                 refused_words(*failure) +
                 (rates.empty() ? std::to_string(failure->sample_rate) : either(rates)) + " Hz";
@@ -717,11 +718,12 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
     // PLUG-46: a stopped filter's tail counts at its own rate, so it is
     // shown and compared at that rate.
     const int tail_rate = facts.tail_rate > 0 ? facts.tail_rate : rate;
-    const auto ring_out = facts.tail_frames == 0 ? std::string("none")
-                          // Under 0.05 ms reads as frames, not "0.0 ms".
-                          : tail_rate && facts.tail_frames * 20000.0 >= tail_rate
-                              ? duration(facts.tail_frames, tail_rate)
-                              : frames(facts.tail_frames);
+    const auto ring_out =
+        facts.tail_frames == 0 ? std::string("none")
+        // Under 0.05 ms reads as frames, not "0.0 ms".
+        : tail_rate && static_cast<double>(facts.tail_frames) * 20000.0 >= tail_rate
+            ? duration(facts.tail_frames, tail_rate)
+            : frames(facts.tail_frames);
     // EDGE-1: before a list's entry is chosen, no tail is shown: the one
     // published is the first entry's.
     const bool says_more = unchosen ? false
@@ -1174,7 +1176,7 @@ class ReportReader {
         if (rest_.size() < 8)
             return false;
         n = 0;
-        for (int i = 0; i < 8; ++i)
+        for (std::size_t i = 0; i < 8; ++i)
             n |= static_cast<std::uint64_t>(static_cast<unsigned char>(rest_[i])) << (8 * i);
         rest_.remove_prefix(8);
         return true;

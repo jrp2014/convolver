@@ -17,6 +17,7 @@
 #include <iostream>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <tuple>
@@ -42,6 +43,23 @@ namespace {
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 using Seconds = std::chrono::duration<double>;
+
+// The variable's value, or empty if it is unset. MSVC asks for _dupenv_s,
+// which copies the value, instead of getenv.
+std::string environment(const char* name) {
+#ifdef _WIN32
+    char* value = nullptr;
+    std::size_t length = 0;
+    if (_dupenv_s(&value, &length, name) != 0 || !value)
+        return {};
+    std::string copy(value);
+    std::free(value);
+    return copy;
+#else
+    const char* value = std::getenv(name);
+    return value ? value : "";
+#endif
+}
 
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
 constexpr const char* build = "sanitizers";
@@ -499,7 +517,7 @@ std::vector<Workload> workloads(const Options& o) {
     if (o.long_filters)
         list.push_back({"120 s", {48000, 2, 2}, 120, 512, std::nullopt});
     if (o.small_blocks)
-        for (const std::size_t block : {64, 128})
+        for (const std::size_t block : {64U, 128U})
             list.push_back({"30 s, " + std::to_string(block) + " frames",
                             {48000, 2, 2},
                             30,
@@ -716,7 +734,8 @@ namespace {
 // A JSON string: quotes, backslashes and control characters escaped.
 std::string quoted(const std::string& s) {
     std::string out = "\"";
-    for (const unsigned char c : s) {
+    for (const char ch : s) {
+        const auto c = static_cast<unsigned char>(ch);
         if (c == '"' || c == '\\') {
             out += '\\';
             out += static_cast<char>(c);
@@ -802,8 +821,7 @@ void qualification(const std::string& format, const Result& r, const Options& o,
         std::cout << "  WARNING: " << warning
                   << ". The tables above say why each run could not be judged; the bare "
                      "scheduler lines say whether the machine alone woke the audio thread late\n";
-    const char* actions = std::getenv("GITHUB_ACTIONS");
-    if (!o.github || !actions || std::string(actions) != "true")
+    if (!o.github || environment("GITHUB_ACTIONS") != "true")
         return;
     // A workflow command in the output becomes an annotation on the run's
     // page wherever a step prints it: the workflows' "Load timings" step
@@ -812,8 +830,8 @@ void qualification(const std::string& format, const Result& r, const Options& o,
         std::cout << "::warning title=" << format << " timing not qualified::" << format << ": "
                   << warning << " (see the Load timings step)\n";
     // A build that does not enforce the limits has no verdict to show.
-    const char* summary = std::getenv("GITHUB_STEP_SUMMARY");
-    if (!o.enforce || !summary || !*summary)
+    const auto summary = environment("GITHUB_STEP_SUMMARY");
+    if (!o.enforce || summary.empty())
         return;
     std::ofstream out(summary, std::ios::app);
     out << "### " << format << " load timing: " << overall(r) << "\n\n";
@@ -1048,7 +1066,7 @@ Result run(lifecycle::Driver& driver, const std::vector<Entry>& entries,
                         // PERF-16: the plug-in's log lines meanwhile, and
                         // the call's start and end in the callbacks' time.
                         std::optional<test_log::LogSince> logged;
-                        if (const auto* log = std::getenv("CONVOLVER_LOG"); log && *log)
+                        if (const auto log = environment("CONVOLVER_LOG"); !log.empty())
                             logged.emplace(log);
                         double begun_at = 0, ended_at = 0;
                         const auto timed = [&] {
