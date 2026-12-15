@@ -10,7 +10,8 @@
 # under ThreadSanitizer (LV2-2's worker). pluginval, a JUCE host independent
 # of lilv, validates every plug-in in the Release bundle too (LV2-3). Each
 # job records the versions it used in its summary. Another job plays the
-# plug-in in a headless Ardour session (HOST-5).
+# plug-in in a headless Ardour session (HOST-5), and one, on the overnight,
+# weekly and manual runs only, in Jalv, the LV2 reference host (HOST-23).
 # (lv2apply cannot host Convolver: it offers no features, and Convolver needs
 # urid:map for its state.)
 name: LV2
@@ -273,6 +274,87 @@ jobs:
         if: success() && github.run_attempt != '1'
         uses: ./.github/actions/note-retry
 
+  # HOST-23: Jalv, the LV2 reference host, plays every layout headless on
+  # JACK's dummy driver, the filter given by path at its prompt and as a
+  # preset, against the oracle; Jalv's known bugs are named and accepted
+  # only in the form seen (tests/lv2/jalv_tests.py). It runs twice: on
+  # Jalv's newest release, built here with the newest releases of lilv and
+  # the libraries under it (Ubuntu's lilv is too old for it), and on Ubuntu's
+  # Jalv package, which Ubuntu users run (1.8.0 on Ubuntu 26.04). jrp
+  # chose (15 December 2026) to run it overnight, not for every change: it
+  # runs when the workflow is started by hand (the overnight full CI and the
+  # release tag runs start it so) and on the Monday run, never for pull
+  # requests or pushes to main. To check a change to the test, start the
+  # workflow by hand on its branch.
+  jalv:
+    needs: scope
+    if: >-
+      needs.scope.outputs.build == 'true' &&
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+    name: Jalv (headless)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: JACK, lv2 and build tools
+        run: |
+          scripts/apt_install.sh --no-install-recommends jackd2 libjack-jackd2-dev lv2-dev jalv \
+            meson ninja-build pkg-config libsndfile1-dev
+          python scripts/release/resolve.py packages jackd2 libjack-jackd2-dev lv2-dev jalv
+      # The newest compiler on this image (docs/develop/build.md#compilers-and-ci-machines).
+      - uses: ./.github/actions/newest-compiler
+        with:
+          compiler: gcc
+      - name: Newest releases of Jalv, lilv and the libraries under it
+        run: >-
+          python scripts/release/resolve.py checkout --releases --destination "$RUNNER_TEMP/upstream"
+          --github-output "$RUNNER_TEMP/upstream.env" zix serd sord sratom lilv jalv
+      - name: Build them, Jalv with only its console and JACK
+        run: |
+          prefix="$RUNNER_TEMP/jalv-prefix"
+          # Each library is found by the ones built after it.
+          export PKG_CONFIG_PATH="$prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+          for name in zix serd sord sratom lilv jalv; do
+            source=$(sed -n "s/^$name=//p" "$RUNNER_TEMP/upstream.env")
+            options=(-Ddocs=disabled -Dtests=disabled)
+            if [ "$name" = jalv ]; then
+              options=(-Dtests=disabled -Dman=disabled -Djack=enabled -Dportaudio=disabled
+                -Dsuil=disabled -Dgtk3=disabled -Dqt5=disabled -Dqt6=disabled)
+            fi
+            meson setup "$RUNNER_TEMP/upstream-build/$name" "$source" "--prefix=$prefix" --libdir=lib \
+              --buildtype=release --wrap-mode=nodownload "${options[@]}"
+            ninja -C "$RUNNER_TEMP/upstream-build/$name" install
+          done
+          LD_LIBRARY_PATH="$prefix/lib" "$prefix/bin/jalv" -V
+      # Release, as a host would load it; the preset tool makes the presets.
+      - name: Convolver's LV2 bundle and preset tool (Release)
+        id: bundle
+        run: |
+          cmake -S . -B build-lv2 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCONVOLVER_BUILD_LV2=ON -DCONVOLVER_BUILD_TESTS=OFF
+          cmake --build build-lv2 --parallel --target convolver_lv2 convolver_preset_tool
+      # Only this Jalv finds the libraries built with it; Ubuntu's uses Ubuntu's.
+      - name: Jalv's newest release plays every layout, by path and by preset, against the oracle
+        run: >-
+          LD_LIBRARY_PATH="$RUNNER_TEMP/jalv-prefix/lib"
+          python tests/lv2/jalv_tests.py build-lv2/lv2/convolver.lv2 build-lv2/convolver-preset
+          --jalv "$RUNNER_TEMP/jalv-prefix/bin/jalv"
+      - name: Ubuntu's Jalv plays every layout, by path and by preset, against the oracle
+        if: always() && steps.bundle.outcome == 'success'
+        run: >-
+          python tests/lv2/jalv_tests.py build-lv2/lv2/convolver.lv2 build-lv2/convolver-preset
+          --jalv /usr/bin/jalv
+      - name: Explain a failure that may come from a new upstream release
+        if: failure()
+        run: python scripts/release/resolve.py explain-failure --suspect jalv
+      # CI-22: a pass on re-run says so, so the earlier failure stays visible.
+      - name: Note a pass on re-run
+        if: success() && github.run_attempt != '1'
+        uses: ./.github/actions/note-retry
+
   # The sanitizer builds need only the packages, not the tools job's
   # example plug-ins or lv2lint, so they run beside it. Each builds just the
   # targets its tests run.
@@ -401,7 +483,7 @@ jobs:
           python scripts/release/sources.py --latest --fetch --cache "$RUNNER_TEMP/downloads" \
             --destination "$RUNNER_TEMP/sources" --github-output "$RUNNER_TEMP/upstream.env" lv2
           python scripts/release/resolve.py checkout --destination "$RUNNER_TEMP/upstream" \
-            --github-output "$RUNNER_TEMP/upstream.env"
+            --github-output "$RUNNER_TEMP/upstream.env" zix serd sord sratom lilv
       - name: Build lv2, zix, serd, sord, sratom and lilv
         id: libraries
         if: steps.sources.outcome == 'success'

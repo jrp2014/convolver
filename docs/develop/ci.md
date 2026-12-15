@@ -397,7 +397,7 @@ of their own.
 | --- | --- |
 | `plugins/vst3/`, `tests/vst3/` | VST3, and the candidates for the files listed [below](#when-pull-requests-build-the-candidates) |
 | `plugins/au/`, `tests/au/` | Audio Unit, and the candidates for the files listed [below](#when-pull-requests-build-the-candidates) |
-| `plugins/lv2/`, `tests/lv2/` | LV2 |
+| `plugins/lv2/`, `tests/lv2/` | LV2 (not its [Jalv job](plugin-testing.md#jalv-headless), which a pull request never runs: start the workflow by hand on the branch) |
 | `plugins/editor/mac/` (the macOS window, CI-26) | VST3, Audio Unit and the candidates: only those builds compile it, and their `editor_tests.mm` test it |
 | `scripts/release/`, `tests/release/`, `packaging/`, apart from the files other workflows use (CI-34) | the [candidates](testing.md#plug-in-candidate-checks) |
 | `tests/upgrade/`, the [files kept from releases](../../tests/upgrade/README.md) and their checks (CI-42) | native, VST3, LV2 and Audio Unit, whose `upgrade.cli`, `vst3.upgrade`, `lv2.upgrade` and Audio Unit state check read them |
@@ -611,7 +611,12 @@ says so and the night records no "Nightly tested" notice, so the next night
 tests that commit again, with or without a new commit. The workflow still starts on its schedule, as a
 schedule cannot depend on a commit, and stops once it has decided, on one
 Linux runner. After a commit, only documentation since the last full pass skips
-the night, unless an incident is open. The Monday runs from 06:23 UTC ([supporting libraries](build.md#supporting-libraries))
+the night, unless an incident is open. Because the night starts each
+workflow by hand, it also runs the jobs kept for such runs: the LV2
+workflow's [Jalv job](plugin-testing.md#jalv-headless) (HOST-23), which
+jrp chose on 15 December 2026 to run overnight rather than for every
+change, runs only when the workflow is started by hand (overnight, on
+release tags or for a branch) and on its Monday run. The Monday runs from 06:23 UTC ([supporting libraries](build.md#supporting-libraries))
 stay as they are, so a Monday after a code change runs the full set twice,
 the second with the longer fuzz campaigns.
 

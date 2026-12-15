@@ -47,6 +47,15 @@ ADVISORY_GATE = re.compile(
     r"^    if: needs\.scope\.outputs\.build == 'true' && github\.event_name != 'pull_request'$",
     re.MULTILINE,
 )
+# Jobs kept for runs started by hand (the overnight full CI and the release
+# tags start them so) and the weekly schedule: never pull requests or pushes
+# to main (HOST-23, jrp 15 December 2026).
+BY_HAND = {('lv2.yml', 'jalv')}
+BY_HAND_GATE = re.compile(
+    r"^    if: >-\n      needs\.scope\.outputs\.build == 'true' &&\n"
+    r"      \(github\.event_name == 'workflow_dispatch' \|\| github\.event_name == 'schedule'\)$",
+    re.MULTILINE,
+)
 
 
 LOGO = 'images/VST_Compatible_Logo_Steinberg.png'
@@ -661,7 +670,13 @@ class Workflows(unittest.TestCase):
                     needs = re.search(r'^    needs: (\S+|\[[a-z0-9_, -]+\])$', body, re.MULTILINE)
                     self.assertIsNotNone(needs, f'{name} must need scope or another job')
                     if needs.group(1) == 'scope':
-                        gate = ADVISORY_GATE if (workflow.name, name) in ADVISORY else GATE
+                        gate = (
+                            ADVISORY_GATE
+                            if (workflow.name, name) in ADVISORY
+                            else BY_HAND_GATE
+                            if (workflow.name, name) in BY_HAND
+                            else GATE
+                        )
                         self.assertRegex(body, gate, name)
                     # A job that runs despite a skipped dependency would undo the gate,
                     # unless it asks for the success of every job it needs besides

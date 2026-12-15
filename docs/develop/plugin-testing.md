@@ -23,7 +23,7 @@ Contents: [plug-in comparisons](#plug-in-comparisons) ·
 [plug-in format tests](#plug-in-format-tests): [VST3](#vst3-tests),
 [pluginval](#pluginval), [Audio Unit](#audio-unit-tests),
 [AVAudioEngine render](#avaudioengine-render), [LV2](#lv2-tests),
-[Ardour, headless](#ardour-headless)
+[Ardour, headless](#ardour-headless), [Jalv, headless](#jalv-headless)
 
 <a id="plug-in-comparisons-plug-2"></a>
 
@@ -1143,3 +1143,63 @@ sudo apt-get install --no-install-recommends ardour
 python3 tests/plugins/ardour_tests.py build/lv2/convolver.lv2 build/convolver-preset
 python3 tests/plugins/ardour_tests.py build-vst3/VST3/Release/Convolver.vst3 build-vst3/convolver-preset
 ```
+
+### Jalv, headless
+
+A job of the LV2 workflow plays every LV2 plug-in in Jalv, the LV2
+reference host, whose host is its own code on lilv; Linux users run it to
+play one plug-in on JACK or PipeWire without a DAW (HOST-23).
+[`tests/lv2/jalv_tests.py`](../../tests/lv2/jalv_tests.py) starts a private
+JACK server on its dummy driver (48 kHz, 1024 frames, no sound card) and,
+for each case, Jalv's console on one layout. It gives Jalv the filter as a
+user does, by typing `set filter "PATH"` at Jalv's prompt or as a preset
+that `convolver-preset` made, waits until the plug-in names that file on its
+notify port (which it does only once the filter plays), and plays the input
+from one JACK client while another records Jalv's outputs in the same
+cycles, freewheeling so that a busy runner cannot drop a cycle. The
+recording must match the oracle within 1e-5, with no offset other than the
+Latency (Jalv does not compensate it) and silence after the filter's tail.
+
+| Layouts | Cases |
+| --- | --- |
+| 1 in, 1 out; 2 in, 2 out; 2 in, 6 out | The mono, stereo and crossover first-use examples, by path, by path and as a preset; the stereo example as a preset at Latency 256 |
+| 1 in, 2 out; 2 in, 4 out; 2 in, 8 out; 6 in, 6 out; 8 in, 8 out | A filter the test writes, every output its own response from its own input plus another input at half gain, and the last output 1 ms late: 1 in, 2 out as a preset (by path, Jalv crashes, below); 2 in, 8 out as a preset; the others by path, 6 in, 6 out at Gain −6 dB |
+
+The job runs it twice, on Jalv's newest release built from its GitLab
+sources with the newest releases of lilv and the libraries under it
+(`resolve.py checkout --releases`; Ubuntu's lilv is too old for Jalv
+1.10), and on Ubuntu's `jalv` package, which Ubuntu users run (1.8.0 on
+Ubuntu 26.04). Jalv's known bugs are accepted only in the form they were
+seen, and every run lists which it saw in its log and job summary; a fixed
+one passes and says so, and anything else fails:
+
+- **Control outputs:** Jalv's console shows `?` for Status and Reported
+  latency (1.8.0 and 1.10.0); 1.10.0's JACK backend never reads control
+  outputs, so it never learns the plug-in's latency either.
+- **Control index:** Jalv looks a control port's value up by its port index
+  in its list of controls, which holds only the control ports and then the
+  properties (`get_port_control` in its `control.c`), so it shows one
+  control's value as another's (Mix's default, 100, as Samples over full
+  scale in 1 in, 1 out). In 1 in, 2 out it stores Mix's 100 as the Filter
+  path, so the next path it is given makes it free a pointer that was
+  never allocated: `set filter` crashes Jalv (1.8.0 and 1.10.0). The test
+  checks that crash, then plays that layout from a preset.
+- **Latency in JACK:** Jalv sets the plug-in's latency on its inputs'
+  capture range and outputs' playback range, the reverse of what JACK
+  expects (1.6.8 and 1.8.0; 1.10.0 has the same callback but, never
+  learning the latency, reports none).
+
+The job runs only when the LV2 workflow is started by hand, which the
+[overnight full CI](ci.md#overnight-full-ci) and the release tag runs do,
+and on its Monday run; never for pull requests or pushes to `main` (jrp,
+15 December 2026). The ten cases take about 7 seconds. To check a change to
+the test before merging, start the LV2 workflow by hand on the branch. To
+run it locally on Ubuntu's Jalv, after a build with the LV2 plug-in:
+
+```sh
+sudo apt-get install --no-install-recommends jackd2 jalv
+python3 tests/lv2/jalv_tests.py build/lv2/convolver.lv2 build/convolver-preset
+```
+
+`--jalv PATH` names another Jalv, such as one built from source; it needs
+the JACK backend.

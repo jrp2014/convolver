@@ -100,14 +100,14 @@ or later. These host versions were checked on 23 October 2026:
 
 ## Hosts in CI
 
-Three independent hosts play the plug-ins unattended in CI: pluginval
+Four independent hosts play the plug-ins unattended in CI: pluginval
 (JUCE) validates all three formats, AVAudioEngine (Apple's own hosting
-stack) renders the Audio Unit, and a headless Ardour session records,
+stack) renders the Audio Unit, a headless Ardour session records,
 reopens and exports the LV2 and VST3 plug-ins, a session saved at a larger
-Latency included. Each checks its audio against the
-oracle where it renders
+Latency included, and Jalv plays every LV2 layout overnight. Each checks
+its audio against the oracle where it renders
 ([plug-in tests](plugin-testing.md#pluginval), [AVAudioEngine](plugin-testing.md#avaudioengine-render),
-[Ardour](plugin-testing.md#ardour-headless)). They make the named-host tests below
+[Ardour](plugin-testing.md#ardour-headless), [Jalv](plugin-testing.md#jalv-headless)). They make the named-host tests below
 less likely to find a defect, but do not replace them: none of them is a
 host that users run as they would, with windows, devices and saved
 projects of their own.
@@ -162,6 +162,7 @@ LV2-4's host matrix. A result counts only for the host version named.
 | Jalv 1.6.8 (Ubuntu 24.04), console and `jalv.gtk3 -g` | By hand in a cloud session, 12 December 2026, on JACK's dummy driver and under Xvfb ([below](#jalv-and-carla)) | Works: stereo and crossover match `expected.wav`; status, Output peak, Samples over full scale and the Filter chooser work. Jalv tells JACK the plug-in's latency on the wrong ports, so set Latency to 0 |
 | Jalv 1.8.2 | Same session, built from source | Does not work: Jalv crashes in its process callback as the plug-in starts (Jalv's fault, fixed in 1.10.0) |
 | Jalv 1.10.0 | Same session, built from source | Plays correctly, but shows no status or meters and tells JACK no latency: Jalv passes only event outputs back from the audio thread |
+| Jalv 1.10.0 (newest release, built from source) and 1.8.0 (Ubuntu 26.04), console | Headless, in the LV2 workflow's overnight, weekly and manual runs, on JACK's dummy driver ([Jalv](plugin-testing.md#jalv-headless), HOST-23; both run in a cloud session on 15 December 2026) | Every layout plays within 1.3e-7 of the oracle, by path and as a preset, at Latency 0 and 256 and at Gain −6 dB. Both show `?` for Status and Reported latency, and both crash when given a filter by path in 1 in, 2 out (Jalv's control index bug, [below](#jalv-and-carla)); 1.8.0 reports the latency on the wrong JACK ports, 1.10.0 reports none |
 | Carla 2.5.8 (Ubuntu 24.04), headless | Same session, through Carla's Python backend | Works since a linked `.cfg` resolves beside the real file: stereo and crossover match `expected.wav`, and status and Output peak update. Its window was not tried |
 | PipeWire 1.6.11 `filter-chain` | Same session, on virtual devices, with configurations written by `convolver --pipewire-config` | Works: stereo and crossover match `expected.wav` |
 | Jalv 1.6.8 through PipeWire 1.6.11's JACK layer (`pw-jack`) | Same session | Works: stereo matches `expected.wav`, in time |
@@ -239,6 +240,16 @@ outputs from the same cycle, and the recording was compared with
   that plays.
 - **A filter that does not fit** (the crossover in `discrete-2-2`) gave
   status Load failed, silence, and the reason in Jalv's output.
+- **Control index** (found on 15 December 2026 by the headless Jalv job,
+  HOST-23, in 1.8.0 and 1.10.0): Jalv looks a control port's value up by
+  its port index in its list of controls, which holds only the control
+  ports and then the properties, so its console and window show one
+  control's value as another's. In `discrete-1-2` it stores Mix's default
+  (100) as the Filter path, and the next path it is given crashes it
+  (`realloc` of the float's bits as a pointer in `any_value_set`): typing
+  `set filter` at its prompt crashed both versions. Its window's Filter
+  chooser sets the path through the same function, so it presumably
+  crashes too (not tried). A preset plays.
 - **Carla** saves a project's file paths as links in its own project
   folder, so a `.cfg` restored from a project is opened through a link.
   Before a linked `.cfg` resolved its IR names beside the real file, the
