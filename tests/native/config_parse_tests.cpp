@@ -139,9 +139,9 @@ int main() {
                         fix.find('0') == std::string::npos,
                     "no whole rate to suggest");
             // Anything else stays a list entry, as before.
-            for (const auto* text : {"48000.5 2 2 3\nroom.cfg\n", "48000.5 2 2\n0 0\n",
-                                     "48000.5 2 2 G\n0 0\n", "48000.5\n0\n", ".5 1 1 0\n0\n"})
-                require(parse_configuration_text(text, "l").kind == ParsedDocument::Kind::list,
+            for (const auto* entry : {"48000.5 2 2 3\nroom.cfg\n", "48000.5 2 2\n0 0\n",
+                                      "48000.5 2 2 G\n0 0\n", "48000.5\n0\n", ".5 1 1 0\n0\n"})
+                require(parse_configuration_text(entry, "l").kind == ParsedDocument::Kind::list,
                         "a list whose first entry only looks like a header");
         }
         located("48000 1 1 0\n0\n0\nir.wav\n0\n0\n0\nb.wav\n0\n", 8, 1,
@@ -193,9 +193,9 @@ int main() {
                 "include chain is reported innermost first, on the problem line");
         // DIAG-22: a plug-in preset given as a filter is named as one, not
         // read as a list whose first entry is its XML declaration.
-        const auto preset = [](std::string_view text, const char* name) {
+        const auto preset = [](std::string_view content, const char* name) {
             try {
-                parse_configuration_text(text, name);
+                parse_configuration_text(content, name);
             } catch (const ConfigurationError& e) {
                 return advice_of(e);
             }
@@ -232,10 +232,10 @@ int main() {
         // Known by content alone (Codex's review of #538): a list or
         // configuration keeps reading whatever its name, and so does a list
         // whose first entry starts like a preset.
-        for (const auto* list : {"<?xml.wav\n", "bplist00.wav\n", "<plist.wav\n", "VST3.wav\n",
-                                 "<?xml.wav\n<plist.wav\n"})
+        for (const auto* content : {"<?xml.wav\n", "bplist00.wav\n", "<plist.wav\n", "VST3.wav\n",
+                                    "<?xml.wav\n<plist.wav\n"})
             for (const auto* name : {"list.txt", "list.aupreset", "list.vstpreset"})
-                require(parse_configuration_text(list, name).kind == ParsedDocument::Kind::list,
+                require(parse_configuration_text(content, name).kind == ParsedDocument::Kind::list,
                         "a list that starts like a preset is still a list");
         require(parse_configuration_text("48000 1 1 0\n0\n0\nir.wav\n0\n0\n0\n", "room.aupreset")
                         .kind == ParsedDocument::Kind::configuration,

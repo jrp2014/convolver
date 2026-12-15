@@ -45,7 +45,7 @@ bool transfer(IBStream* stream, void* data, std::size_t size, bool writing) {
             (status != kResultOk && (writing || static_cast<std::size_t>(count) != size)))
             return false;
         p += count;
-        size -= count;
+        size -= static_cast<std::size_t>(count);
     }
     return true;
 }
@@ -311,7 +311,8 @@ uint32 PLUGIN_API Processor::getTailSamples() {
             std::min(std::ceil(static_cast<double>(tail) * host_rate / own),
                      static_cast<double>(kInfiniteTail)));
     const auto latency = getLatencySamples();
-    return tail >= kInfiniteTail - latency ? kInfiniteTail - 1 : tail + latency;
+    return tail >= kInfiniteTail - latency ? kInfiniteTail - 1
+                                           : static_cast<uint32>(tail + latency);
 }
 void Processor::publish_timing() noexcept {
     const auto* const p = host();
@@ -936,7 +937,7 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
         // Input silence flags are not trusted: a flagged buffer must hold
         // zeros, so reading it costs nothing, and a host that flags audio by
         // mistake (the SDK validator's tail test does) is not silenced (VST3-8).
-        for (int c = 0; c < inputs_; ++c) {
+        for (std::size_t c = 0; c < static_cast<std::size_t>(inputs_); ++c) {
             if constexpr (std::is_same_v<T, float>) {
                 if (bus.channelBuffers32 && bus.channelBuffers32[c])
                     in[c] = bus.channelBuffers32[c] + start;
@@ -950,7 +951,7 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
         auto& bus = d.outputs[0];
         if (bus.numChannels != outputs_)
             return wrong_channels();
-        for (int c = 0; c < outputs_; ++c) {
+        for (std::size_t c = 0; c < static_cast<std::size_t>(outputs_); ++c) {
             if constexpr (std::is_same_v<T, float>) {
                 if (bus.channelBuffers32 && bus.channelBuffers32[c])
                     out[c] = bus.channelBuffers32[c] + start;
@@ -964,8 +965,9 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
     host.set_gain_db(gain_db_.load());
     host.set_gain_mode(gain_mode_.load());
     host.set_mix(mix_.load());
-    const bool processed =
-        host.process(std::span(in).first(inputs_), std::span(out).first(outputs_), count);
+    const bool processed = host.process(std::span(in).first(static_cast<std::size_t>(inputs_)),
+                                        std::span(out).first(static_cast<std::size_t>(outputs_)),
+                                        static_cast<std::size_t>(count));
     silent_outputs_ &= host.silent_outputs(); // PERF-7: for mark_silence().
     return processed;
 }

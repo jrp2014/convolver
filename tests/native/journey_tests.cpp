@@ -158,7 +158,12 @@ void compare(const std::vector<float>& output, const Taps& expected, std::size_t
             int shown = 0;
             for (std::size_t u = from; u < std::min(to, output.size()) && shown < 8; ++u)
                 if (!(std::abs(output[u]) <= 1e-5f)) {
-                    heard += " " + std::to_string(u) + ":" + std::to_string(output[u]);
+                    // Front to back: GCC 12.3 warns -Wrestrict, wrongly, about
+                    // text put in front of a temporary string (CI-48).
+                    heard += ' ';
+                    heard += std::to_string(u);
+                    heard += ':';
+                    heard += std::to_string(output[u]);
                     ++shown;
                 }
             throw std::runtime_error(what + ": frame " + std::to_string(t) + " is " +
@@ -541,7 +546,10 @@ std::vector<float> peaking(double hertz, double db, double q, std::size_t length
     double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
     for (std::size_t t = 0; t < length; ++t) {
         const double x = t == 0 ? 1 : 0, y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-        x2 = x1, x1 = x, y2 = y1, y1 = y;
+        x2 = x1;
+        x1 = x;
+        y2 = y1;
+        y1 = y;
         h[t] = static_cast<float>(y);
     }
     return h;

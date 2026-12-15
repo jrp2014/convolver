@@ -499,7 +499,7 @@ std::vector<Workload> workloads(const Options& o) {
     if (o.long_filters)
         list.push_back({"120 s", {48000, 2, 2}, 120, 512, std::nullopt});
     if (o.small_blocks)
-        for (const std::size_t block : {64, 128})
+        for (const std::size_t block : {64U, 128U})
             list.push_back({"30 s, " + std::to_string(block) + " frames",
                             {48000, 2, 2},
                             30,
@@ -716,7 +716,8 @@ namespace {
 // A JSON string: quotes, backslashes and control characters escaped.
 std::string quoted(const std::string& s) {
     std::string out = "\"";
-    for (const unsigned char c : s) {
+    for (const char ch : s) {
+        const auto c = static_cast<unsigned char>(ch);
         if (c == '"' || c == '\\') {
             out += '\\';
             out += static_cast<char>(c);

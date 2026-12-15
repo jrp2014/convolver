@@ -604,7 +604,8 @@ void run(const fs::path& dir) {
                                           std::pair{"mpc.raw", std::uint32_t{0x3f800401}}}) {
             std::vector<unsigned char> b;
             for (int i = 0; i < 4096; ++i) {
-                const auto word = i == 0 ? first : std::bit_cast<std::uint32_t>(1e-6f * i);
+                const auto word =
+                    i == 0 ? first : std::bit_cast<std::uint32_t>(1e-6f * static_cast<float>(i));
                 for (int k = 0; k < 4; ++k)
                     b.push_back(static_cast<unsigned char>(word >> (8 * k)));
             }

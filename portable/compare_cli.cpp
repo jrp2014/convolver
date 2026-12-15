@@ -68,13 +68,15 @@ struct Sound {
 
 using detail::utf8_path;
 using detail::utf8_string;
-std::string number(const char* format, double value) {
+// `value` with `digits` decimal places ("%.*f"), or with `digits`
+// significant digits ("%.*g").
+std::string number(double value, int digits, bool significant = false) {
     std::array<char, 64> buffer{};
-    std::snprintf(buffer.data(), buffer.size(), format, value);
+    std::snprintf(buffer.data(), buffer.size(), significant ? "%.*g" : "%.*f", digits, value);
     return buffer.data();
 }
 std::string milliseconds(std::size_t frames, int rate) {
-    return number("%.2f", 1000.0 * static_cast<double>(frames) / rate) + " ms";
+    return number(1000.0 * static_cast<double>(frames) / rate, 2) + " ms";
 }
 
 std::unique_ptr<AudioReader> open(const std::filesystem::path& path) {
@@ -161,7 +163,7 @@ Source from(const Sound& sound) {
 }
 
 std::string decibels(double ratio) {
-    return number("%.2f", 20 * std::log10(ratio)) + " dB";
+    return number(20 * std::log10(ratio), 2) + " dB";
 }
 std::optional<std::size_t> onset(std::span<const float> samples, std::size_t channels,
                                  double level) {
@@ -264,10 +266,10 @@ int run_comparison(int argc, char** argv) {
         const double limit = compare_limit(expected_peak);
         const auto& found = pass.found;
         const bool within_tolerance = found.largest <= limit;
-        std::cout << "Largest difference: " << number("%.3g", found.largest);
+        std::cout << "Largest difference: " << number(found.largest, 3, true);
         if (found.largest > 0 && expected_peak > 0)
             std::cout << " (" << decibels(found.largest / expected_peak)
-                      << " relative to the expected peak of " << number("%.3g", expected_peak)
+                      << " relative to the expected peak of " << number(expected_peak, 3, true)
                       << ")";
         if (found.largest > 0)
             std::cout << ", channel " << found.channel + 1 << ", frame " << found.frame << " ("

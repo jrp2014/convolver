@@ -81,7 +81,7 @@ void* operator new(std::size_t n) {
 }
 // GCC warns that free() here mismatches the operator new above once this
 // delete is inlined; both use malloc's heap, so the pair matches.
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmismatched-new-delete"
 #endif
@@ -90,7 +90,7 @@ void operator delete(void* q) noexcept {
     if (measuring)
         measured_now -= std::min(counted, measured_now);
 }
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
 #pragma GCC diagnostic pop
 #endif
 #include "../native/replaced_allocation.hpp"
@@ -163,8 +163,10 @@ convolver::HostReport shown(const std::optional<convolver::HostReport>& report) 
 // not suit it is refused from then on (until then REAPER may still change
 // the buses it started the plug-in with).
 void play_block(Processor& p, int inputs, int outputs, int frames) {
-    std::vector<std::vector<float>> in(inputs, std::vector<float>(frames)),
-        out(outputs, std::vector<float>(frames));
+    const auto length = static_cast<std::size_t>(frames);
+    std::vector<std::vector<float>> in(static_cast<std::size_t>(inputs),
+                                       std::vector<float>(length)),
+        out(static_cast<std::size_t>(outputs), std::vector<float>(length));
     std::vector<float*> ins, outs;
     for (auto& c : in)
         ins.push_back(c.data());
@@ -300,10 +302,13 @@ void edge_cases() {
     // second impulse (frame 0 of this block) at latency + 1, and the first
     // (100 frames earlier) at latency - 99, if that falls in this block.
     const auto echo = static_cast<int>(latency_samples) + 1, earlier = echo - 100;
-    for (int i = 0; i < 512; ++i)
-        require(std::abs(out_right[i] - (i == earlier || i == echo ? 1.f : 0.f)) < 1e-5 &&
-                    out_left[i] == 0,
-                "silence flags cut the tail or dropped flagged audio");
+    for (std::size_t i = 0; i < 512; ++i)
+        require(
+            std::abs(out_right[i] -
+                     (static_cast<int>(i) == earlier || static_cast<int>(i) == echo ? 1.f : 0.f)) <
+                    1e-5 &&
+                out_left[i] == 0,
+            "silence flags cut the tail or dropped flagged audio");
     // Only the left output, all zero, is flagged (VST3-10); the right holds the tail.
     require(buffers.output.silenceFlags == 1, "tail marked silent, or silent output not marked");
     // ROBUST-18: setProcessing(true), which hosts may call on any thread,
@@ -428,7 +433,7 @@ void edge_cases() {
         require(p.process(d) == kResultOk, "silent process");
         d.inputParameterChanges = nullptr;
     }
-    for (int i = 0; i < 512; ++i)
+    for (std::size_t i = 0; i < 512; ++i)
         require(out_left[i] == 0 && out_right[i] == 0, "mismatched rate not silent");
     require(saved_state(p, "state snapshot at the wrong rate").configuration->sample_rate == 48000,
             "mismatched filter not kept as the saved state");
@@ -515,7 +520,7 @@ void multichannel() {
     ins[1][0] = 2;
     float* in_ptr[] = {ins[0].data(), ins[1].data()};
     std::array<float*, 6> out_ptr{};
-    for (int c = 0; c < 6; ++c)
+    for (std::size_t c = 0; c < 6; ++c)
         out_ptr[c] = outs[c].data();
     AudioBusBuffers input{}, output{};
     input.numChannels = 2;
@@ -527,8 +532,8 @@ void multichannel() {
     require(p.process(d) == kResultOk, "2x6 process");
     const std::array<std::array<float, 2>, 6> expected{
         {{1, 0}, {2, 0}, {0, 0}, {.5f, 0}, {0, 2}, {0, -2}}};
-    for (int c = 0; c < 6; ++c)
-        for (int i = 0; i < 300; ++i) {
+    for (std::size_t c = 0; c < 6; ++c)
+        for (std::size_t i = 0; i < 300; ++i) {
             float want = i == L ? expected[c][0] : i == L + 1 ? expected[c][1] : 0.f;
             require(std::abs(outs[c][i] - want) < 1e-5, "2x6 routing");
         }
@@ -551,7 +556,7 @@ void multichannel() {
     p.setProcessing(true);
     std::array<std::array<float, 300>, 6> six{};
     std::array<float*, 6> six_ptr{};
-    for (int c = 0; c < 6; ++c) {
+    for (std::size_t c = 0; c < 6; ++c) {
         six[c][0] = c == 0 ? 1.f : c == 1 ? 2.f : 7.f;
         six_ptr[c] = six[c].data();
         outs[c].fill(0);
@@ -560,11 +565,11 @@ void multichannel() {
     input.channelBuffers32 = six_ptr.data();
     output.numChannels = 6;
     const auto wide_routing = [&](const std::string& what) {
-        for (int c = 0; c < 6; ++c)
+        for (std::size_t c = 0; c < 6; ++c)
             outs[c].fill(0);
         require(p.process(d) == kResultOk, (what + ": 6x6 process").c_str());
-        for (int c = 0; c < 6; ++c)
-            for (int i = 0; i < 300; ++i) {
+        for (std::size_t c = 0; c < 6; ++c)
+            for (std::size_t i = 0; i < 300; ++i) {
                 float want = i == L ? expected[c][0] : i == L + 1 ? expected[c][1] : 0.f;
                 require(std::abs(outs[c][i] - want) < 1e-5, (what + ": routing").c_str());
             }
@@ -594,11 +599,11 @@ void multichannel() {
     wide_routing("Mix 0% with a 2x6 preset on 6x6 buses");
     bypassed.addParameterData(bypass_id, at = 0)->addPoint(0, 1, at);
     d.inputParameterChanges = &bypassed;
-    for (int c = 0; c < 6; ++c)
+    for (std::size_t c = 0; c < 6; ++c)
         outs[c].fill(1);
     require(p.process(d) == kResultOk, "bypassed 6x6 process");
-    for (int c = 0; c < 6; ++c)
-        for (int i = 64; i < 300; ++i)
+    for (std::size_t c = 0; c < 6; ++c)
+        for (std::size_t i = 64; i < 300; ++i)
             require(outs[c][i] == 0, "bypass with a 2x6 preset on 6x6 buses is not silent");
     restored.addParameterData(mix_id, at = 0)->addPoint(0, 1, at);
     restored.addParameterData(bypass_id, at = 0)->addPoint(0, 0, at);
@@ -615,11 +620,11 @@ void multichannel() {
     p.setProcessing(true);
     for (ParameterChanges* changes : {&bypassed, &dry_mix}) {
         d.inputParameterChanges = changes;
-        for (int c = 0; c < 6; ++c)
+        for (std::size_t c = 0; c < 6; ++c)
             outs[c].fill(1);
         require(p.process(d) == kResultOk, "kept 2x6 preset process");
-        for (int c = 0; c < 6; ++c)
-            for (int i = 0; i < 300; ++i)
+        for (std::size_t c = 0; c < 6; ++c)
+            for (std::size_t i = 0; i < 300; ++i)
                 require(outs[c][i] == 0,
                         "a kept 2x6 preset that does not suit the host passes the input");
     }
@@ -645,7 +650,8 @@ void multichannel() {
                         source.setBusArrangements(&layout, 1, &layout, 1) == kResultOk,
                     "wide source layout");
             auto filter =
-                state_stream(convolver::test::wide_filter(channels), "encode wide filter");
+                state_stream(convolver::test::wide_filter(static_cast<std::size_t>(channels)),
+                             "encode wide filter");
             require(source.setState(filter.get()) == kResultOk &&
                         source.getState(&project) == kResultOk &&
                         project.seek(0, IBStream::kIBSeekSet, nullptr) == kResultOk,
@@ -659,21 +665,23 @@ void multichannel() {
         p.setProcessing(true);
         std::array<std::array<double, 300>, max_bus_channels> wide{};
         std::array<double*, max_bus_channels> wide_ptr{};
-        for (int c = 0; c < channels; ++c) {
-            wide[c][0] = (c + 1.) / 16;
+        const auto wide_channels = static_cast<std::size_t>(channels);
+        for (std::size_t c = 0; c < wide_channels; ++c) {
+            wide[c][0] = (static_cast<double>(c) + 1.) / 16;
             wide_ptr[c] = wide[c].data();
         }
         input.numChannels = output.numChannels = channels;
         input.channelBuffers64 = output.channelBuffers64 = wide_ptr.data();
         d.symbolicSampleSize = kSample64;
         require(p.process(d) == kResultOk, "wide in-place double process");
-        for (int c = 0; c < channels; ++c) {
+        for (std::size_t c = 0; c < wide_channels; ++c) {
             if (layout == octo) {
-                for (int i = 0; i < 300; ++i)
-                    require(std::abs(wide[c][i] - (i == L ? (c + 1.) / 16 : 0.)) < 1e-5,
+                for (std::size_t i = 0; i < 300; ++i)
+                    require(std::abs(wide[c][i] -
+                                     (i == L ? (static_cast<double>(c) + 1.) / 16 : 0.)) < 1e-5,
                             "8-channel identity");
             } else {
-                convolver::test::check_wide_output(wide[c], c, channels);
+                convolver::test::check_wide_output(wide[c], c, wide_channels);
             }
         }
         p.setProcessing(false);
@@ -820,7 +828,7 @@ void restored_while_host_settles() {
         need(!p.failure(), "the restored crossover does not play on six channels");
         std::array<std::array<float, 300>, 6> six{}, outs{};
         std::array<float*, 6> in_ptr{}, out_ptr{};
-        for (int c = 0; c < 6; ++c) {
+        for (std::size_t c = 0; c < 6; ++c) {
             six[c][0] = c == 0 ? 1.f : c == 1 ? 2.f : 7.f;
             in_ptr[c] = six[c].data();
             out_ptr[c] = outs[c].data();
@@ -832,8 +840,8 @@ void restored_while_host_settles() {
         auto d = process_data(input, output);
         d.numSamples = 300;
         need(p.process(d) == kResultOk, "six-channel process");
-        for (int c = 0; c < 6; ++c)
-            for (int i = 0; i < 300; ++i) {
+        for (std::size_t c = 0; c < 6; ++c)
+            for (std::size_t i = 0; i < 300; ++i) {
                 const float want = i == L ? expected[c][0] : i == L + 1 ? expected[c][1] : 0.f;
                 need(std::abs(outs[c][i] - want) < 1e-5, "routing on six channels");
             }
@@ -940,7 +948,7 @@ void version1_presets() {
             ins[1][1] = 1;
             float* in_ptr[] = {ins[0].data(), ins[1].data()};
             std::array<float*, 6> out_ptr{};
-            for (int c = 0; c < 6; ++c)
+            for (std::size_t c = 0; c < 6; ++c)
                 out_ptr[c] = outs[c].data();
             AudioBusBuffers input{}, output{};
             input.numChannels = 2;
@@ -950,8 +958,8 @@ void version1_presets() {
             auto d = process_data(input, output);
             d.numSamples = 300;
             require(p.process(d) == kResultOk, "version-1 process");
-            for (int c = 0; c < 6; ++c)
-                for (int i = 0; i < 300; ++i) {
+            for (std::size_t c = 0; c < 6; ++c)
+                for (std::size_t i = 0; i < 300; ++i) {
                     const float want = i == L + c % 2 ? static_cast<float>(c + 1) : 0.f;
                     require(std::abs(outs[c][i] - want) < 1e-5,
                             "version-1 preset not routed by bus index");
@@ -1043,7 +1051,7 @@ void placeholder_setup() {
     FloatBlock<2> buffers({left.data(), right.data()}, {out_left.data(), out_right.data()}, 512);
     auto& d = buffers.data;
     require(p.process(d) == kResultOk, "placeholder process");
-    for (int i = 0; i < 512; ++i)
+    for (std::size_t i = 0; i < 512; ++i)
         require(out_left[i] == 0 && std::abs(out_right[i] - (i == L ? .5f : 0.f)) < 1e-6,
                 "state restored after a placeholder setup does not play");
     // Now audio has played at that rate: a mismatch while inactive is judged
@@ -1095,7 +1103,7 @@ void restart_mid_transition() {
         p.setProcessing(true);
         d.numSamples = 512;
         require(p.process(d) == kResultOk, "restart resumed");
-        for (int i = 0; i < 512; ++i)
+        for (std::size_t i = 0; i < 512; ++i)
             require(std::abs(out_left[i] - (i < L ? 0.f : 3.f)) < 1e-5 && out_right[i] == 0,
                     "preset loaded while stopped mid-transition does not play at once");
     }
@@ -1152,7 +1160,7 @@ void failed_first_loads() {
         }
         for (int k = 0; k < 3; ++k) // Past any 512-frame transition.
             require(p.process(d) == kResultOk, "process after a failed first load");
-        for (int i = 0; i < 512; ++i)
+        for (std::size_t i = 0; i < 512; ++i)
             require(out_left[i] == 0 && out_right[i] == 0,
                     while_active ? "failed first load while active not silent"
                                  : "malformed first state not silent");
@@ -1182,7 +1190,7 @@ void failed_first_loads() {
         reopened.setProcessing(true);
         for (int k = 0; k < 2; ++k)
             require(reopened.process(d) == kResultOk, "reopen process");
-        for (int i = 0; i < 512; ++i)
+        for (std::size_t i = 0; i < 512; ++i)
             require(out_left[i] == 0 && out_right[i] == 0, "reopened failed load plays its input");
         reopened.setProcessing(false);
         reopened.setActive(false);
@@ -1428,8 +1436,9 @@ void kept_until_channels_fit() {
     };
     // One block of ones in, the outputs' last samples out.
     const auto play_ones = [](Processor& p, int channels) {
-        std::vector<std::vector<float>> in(channels, std::vector<float>(512, 1.f)),
-            out(channels, std::vector<float>(512));
+        const auto count = static_cast<std::size_t>(channels);
+        std::vector<std::vector<float>> in(count, std::vector<float>(512, 1.f)),
+            out(count, std::vector<float>(512));
         std::vector<float*> ins, outs;
         for (auto& c : in)
             ins.push_back(c.data());
@@ -1746,7 +1755,7 @@ void status_and_log() {
             left.fill(0);
             left[0] = std::numeric_limits<float>::max() / 4;
             require(p.process(d) == kResultOk, "overflowing block refused");
-            for (int i = 0; i < 64; ++i)
+            for (std::size_t i = 0; i < 64; ++i)
                 require(std::isfinite(left[i]) && std::isfinite(right[i]), "overflow not silenced");
         }
         // One Fault point, written once however many blocks overflow: Fault
@@ -1923,13 +1932,14 @@ void tail_measured_at_output() {
     const int stop = 11 * 64; // The input stops here; the last input sample is 1.
     float last = 0, after = 0;
     for (int b = 0; b < 40; ++b) {
-        for (int i = 0; i < 64; ++i) {
-            const int n = b * 64 + i;
-            left[i] = right[i] = n < stop ? (n == stop - 1 ? 1.f : std::sin(.37f * n)) : 0.f;
+        for (std::size_t i = 0; i < 64; ++i) {
+            const int n = b * 64 + static_cast<int>(i);
+            left[i] = right[i] =
+                n < stop ? (n == stop - 1 ? 1.f : std::sin(.37f * static_cast<float>(n))) : 0.f;
         }
         require(p.process(d) == kResultOk, "tail process");
-        for (int i = 0; i < 64; ++i) {
-            const auto since = b * 64 + i - stop;
+        for (std::size_t i = 0; i < 64; ++i) {
+            const auto since = b * 64 + static_cast<int>(i) - stop;
             if (since == static_cast<int>(tail) - 1)
                 last = out_left[i];
             if (since >= static_cast<int>(tail))
@@ -1975,8 +1985,8 @@ void output_silence_flags() {
     // switches at `offset` when set. Returns the output flags after checking
     // that each flag means exactly an all-zero channel.
     auto call = [&](auto signal, std::optional<std::pair<int, bool>> bypass = {}) {
-        for (int i = 0; i < frames; ++i)
-            left[i] = right[i] = signal(frame + i);
+        for (std::size_t i = 0; i < frames; ++i)
+            left[i] = right[i] = signal(frame + static_cast<int>(i));
         const bool zero_in = std::all_of(left.begin(), left.end(), [](float v) { return v == 0; });
         buffers.input.silenceFlags = zero_in ? 3 : 0;
         buffers.output.silenceFlags = 0;
@@ -2011,7 +2021,7 @@ void output_silence_flags() {
     // partitions after it; from then on the output is exactly zero.
     require(call(music) == 0, "the end of the tail was flagged silent");
     auto drained = [&](auto signal) {
-        const int limit = frame + 2 * latency_samples + frames;
+        const int limit = frame + 2 * static_cast<int>(latency_samples) + frames;
         while (call(signal) != 3)
             require(frame <= limit, "drained output not flagged silent");
         for (int k = 0; k < 3; ++k)
@@ -2034,9 +2044,9 @@ void output_silence_flags() {
             call(click, std::pair{impulse + 200 - frame, false});
         else
             call(click);
-        const int at = impulse + latency_samples + 299;
+        const int at = impulse + static_cast<int>(latency_samples) + 299;
         if (frame - frames <= at && at < frame)
-            last = out_left[at - (frame - frames)];
+            last = out_left[static_cast<std::size_t>(at - (frame - frames))];
     }
     require(std::abs(last - 1.f) < 1e-5, "bypass did not keep the convolution history");
     drained(click);
@@ -2145,7 +2155,8 @@ void settings_parameters() {
     require(c.getParameterCount() == 6, "settings parameter count");
     for (int32 i = 0; i < 6; ++i) {
         ParameterInfo info{};
-        require(c.getParameterInfo(i, info) == kResultOk && info.id == order[i],
+        require(c.getParameterInfo(i, info) == kResultOk &&
+                    info.id == order[static_cast<std::size_t>(i)],
                 "settings parameter order");
         const bool automatable = (info.flags & ParameterInfo::kCanAutomate) != 0;
         // PLUG-44: a short title for control surfaces and narrow displays.
@@ -2399,7 +2410,7 @@ void settings_parameters() {
     require(impulse_delay() == 1024, "output not delayed by the Latency after the restart");
     // Back down, and quick successive choices: each plays when it is read.
     read_at_restart.clear();
-    for (const std::size_t frames : {256, 0, 2048, 64, 512})
+    for (const std::size_t frames : {256U, 0U, 2048U, 64U, 512U})
         require(c.setParamNormalized(latency_id, normalized_latency(frames)) == kResultOk &&
                     p.getLatencySamples() == frames && read_at_restart.back() == frames,
                 "a successive Latency was not in use when read");
@@ -2504,7 +2515,7 @@ void settings_parameters() {
     // choice restores to the same frames in the processor and the controller.
     // (One saved at the old default, 256, has no settings and now opens at
     // the new default, as the decision accepted.)
-    for (const std::size_t frames : {64, 128, 256, 512, 1024, 2048, 4096}) {
+    for (const std::size_t frames : {64U, 128U, 256U, 512U, 1024U, 2048U, 4096U}) {
         convolver::HostState earlier;
         earlier.configuration = half.configuration;
         earlier.settings = convolver::HostSettings{0, 1, frames};
@@ -4829,9 +4840,10 @@ void preset_filter_name(const std::filesystem::path& preset_path, const std::str
     if (!expected.empty() && name != heading)
         throw std::runtime_error("a generated preset shows '" + name + "', not '" + heading + "'");
     if (!expected.empty()) {
-        const auto file = std::ranges::find_if(
+        const auto source = std::ranges::find_if(
             report.reference, [](const auto& line) { return line.first == "Filter source"; });
-        require(file != report.reference.end() && file->second.starts_with(expected + ", from "),
+        require(source != report.reference.end() &&
+                    source->second.starts_with(expected + ", from "),
                 "a generated preset's filter file is not in the file details");
         require(saved_state(p, "component save after a generated preset").preset_name == heading,
                 "the preset's name lost when saved again");
@@ -6614,8 +6626,9 @@ void processing(const std::filesystem::path& preset_path) {
             samples[0] = 1;
         d.numSamples = 73;
         require(p.process(d) == kResultOk, "process");
-        for (int i = 0; i < 73; ++i)
-            require(std::abs(samples[i] - expected(k * 73 + i)) < 1e-5, "adapter identity latency");
+        for (std::size_t i = 0; i < 73; ++i)
+            require(std::abs(samples[i] - expected(k * 73 + static_cast<int>(i))) < 1e-5,
+                    "adapter identity latency");
     }
     MemoryStream state;
     require(p.getState(&state) == kResultOk, "save state");
@@ -6638,8 +6651,9 @@ void processing(const std::filesystem::path& preset_path) {
         if (k == 0)
             doubles[0] = 1;
         require(p.process(d) == kResultOk, "double process");
-        for (int i = 0; i < 73; ++i)
-            require(std::abs(doubles[i] - expected(k * 73 + i)) < 1e-5, "double identity");
+        for (std::size_t i = 0; i < 73; ++i)
+            require(std::abs(doubles[i] - expected(k * 73 + static_cast<int>(i))) < 1e-5,
+                    "double identity");
     }
     p.setProcessing(false);
     p.setActive(false);

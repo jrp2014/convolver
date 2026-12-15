@@ -30,6 +30,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
+env:
+  # CI-107: a compiler warning in Convolver's own sources fails the build.
+  CONVOLVER_WARNINGS_AS_ERRORS: 'ON'
+
 jobs:
   # Pull requests that change nothing the fuzz targets are built from skip
   # them (CI-34, scripts/ci_scope.py,

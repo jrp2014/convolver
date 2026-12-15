@@ -41,14 +41,14 @@ void* operator new(std::size_t bytes) {
 }
 // GCC warns that free() here mismatches the operator new above once this
 // delete is inlined; both use malloc's heap, so the pair matches.
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmismatched-new-delete"
 #endif
 void operator delete(void* p) noexcept {
     std::free(p);
 }
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
 #pragma GCC diagnostic pop
 #endif
 #include "replaced_allocation.hpp"
@@ -521,7 +521,8 @@ void run_both(Engine& idling, Engine& reference, const Gapped& g, std::size_t re
             n = std::min(n, reset_at - done);
         // An empty span only where every frame of the call is silent.
         const bool empty =
-            random() % 2 && std::all_of(g.silent.begin() + done, g.silent.begin() + done + n,
+            random() % 2 && std::all_of(g.silent.begin() + static_cast<std::ptrdiff_t>(done),
+                                        g.silent.begin() + static_cast<std::ptrdiff_t>(done + n),
                                         [](bool v) { return v; });
         const auto in = empty ? std::span<const float>{}
                               : std::span<const float>(g.input).subspan(done * inputs, n * inputs);
@@ -784,7 +785,7 @@ void staggered_schedule() {
             expected.erase(expected.begin(), expected.begin() + static_cast<std::ptrdiff_t>(
                                                                     shift * c.output_channels));
             const auto got = run(staggered, in, frames, chunks);
-            const auto finite = [](float sample) { return std::isfinite(sample); };
+            const auto finite = [](float v) { return std::isfinite(v); };
             require(std::all_of(got.begin(), got.end(), finite) &&
                         std::all_of(expected.begin(), expected.end(), finite),
                     "non-finite output in staggered comparison");
@@ -929,14 +930,14 @@ void invalid() {
     // FFT options every backend refuses (a negative time limit) are refused
     // whatever the filter length, including filters short enough for the
     // direct sum alone, which make no transform (jrp's review of f5d460e).
-    for (const std::size_t taps : {1, 64, 65, 5000})
-        for (const std::size_t latency : {0, 256})
+    for (const std::size_t taps : {1U, 64U, 65U, 5000U})
+        for (const std::size_t latency : {0U, 256U})
             rejects([&] {
                 Engine e(mono(std::vector<float>(taps, .1f)), latency,
                          FftOptions{FftPlanning::estimate, false, -1});
             });
     if (!fft_supports_wisdom())
-        for (const std::size_t taps : {1, 65})
+        for (const std::size_t taps : {1U, 65U})
             rejects([&] {
                 Engine e(mono(std::vector<float>(taps, .1f)), 0, FftOptions{FftPlanning::measure});
             });
@@ -1446,21 +1447,21 @@ void attenuation() {
         // transform must still show peaks (65,536 equal taps once had only
         // DC, a zero rate and 0 dB), as 65,535 of them do.
         const auto mono = [](std::vector<float> taps) {
-            Configuration c{48000, 1, 1, 0, {}, {}, {}};
-            c.paths.push_back({std::move(taps), {{0, 1}}, {{0, 1}}});
-            return estimate_attenuation(c);
+            Configuration one{48000, 1, 1, 0, {}, {}, {}};
+            one.paths.push_back({std::move(taps), {{0, 1}}, {{0, 1}}});
+            return estimate_attenuation(one);
         };
         std::vector<float> echoes(8, 1e-6f);
         echoes[0] = 1;
         const auto faint = mono(echoes);
         require(faint.noise_peak > 0.999 && faint.noise_peak <= faint.worst_case_peak,
                 "a tap with faint echoes: noise peak " + std::to_string(faint.noise_peak));
-        for (const double tap : {1e-3, 1e-2, 0.1, 0.5}) {
-            std::fill(echoes.begin() + 1, echoes.end(), static_cast<float>(tap));
-            const auto e = mono(echoes);
-            require(e.noise_peak >= 1 && e.noise_peak <= e.worst_case_peak,
-                    "a tap with echoes of " + std::to_string(tap) + ": noise peak " +
-                        std::to_string(e.noise_peak));
+        for (const double echo : {1e-3, 1e-2, 0.1, 0.5}) {
+            std::fill(echoes.begin() + 1, echoes.end(), static_cast<float>(echo));
+            const auto echoed = mono(echoes);
+            require(echoed.noise_peak >= 1 && echoed.noise_peak <= echoed.worst_case_peak,
+                    "a tap with echoes of " + std::to_string(echo) + ": noise peak " +
+                        std::to_string(echoed.noise_peak));
         }
         const double filled = mono(std::vector<float>(65536, 1.f)).noise_attenuation_db,
                      short_of = mono(std::vector<float>(65535, 1.f)).noise_attenuation_db,
@@ -1489,7 +1490,7 @@ void attenuation() {
             return mono(std::move(taps)).noise_attenuation_db;
         };
         double previous = sinc(32767);
-        for (const std::size_t n : {65535, 65537, 131071}) {
+        for (const std::size_t n : {65535U, 65537U, 131071U}) {
             const double now = sinc(n);
             require(now < previous + 0.01 && now > previous - 0.7,
                     "an 80 Hz low-pass of " + std::to_string(n) + " taps: " + std::to_string(now) +
@@ -1692,7 +1693,8 @@ void kernels_agree() {
         }
         within_bound(a, exact, "multiply-accumulate (selected set) outside the error bound");
         within_bound(b, exact, "multiply-accumulate (baseline) outside the error bound");
-        fused_differs += same(a, b) ? 0 : 1;
+        if (!same(a, b))
+            ++fused_differs;
         // A ring of five spectra, starting at each slot, summed over three partitions.
         std::vector<float> ring(5 * 2 * bins), filters(3 * 2 * bins);
         for (auto* v : {&ring, &filters})

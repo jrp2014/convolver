@@ -327,7 +327,8 @@ void decaying_tail() {
                                                              std::to_string(t));
         peak = std::max(peak, std::abs(expected[t]));
         worst = std::max(worst, e);
-        deep += expected[t] != 0 && std::abs(expected[t]) < smallest_normal ? 1 : 0;
+        if (expected[t] != 0 && std::abs(expected[t]) < smallest_normal)
+            ++deep;
     }
     require(deep > 0, "the decaying tail never reaches the subnormal range");
     const auto engine_subnormal = count_subnormal(y);
@@ -354,7 +355,8 @@ void decaying_tail() {
     std::size_t double_subnormal = 0;
     for (double v : dy) {
         require(std::isfinite(v), "nonfinite double output");
-        double_subnormal += std::fpclassify(v) == FP_SUBNORMAL ? 1 : 0;
+        if (std::fpclassify(v) == FP_SUBNORMAL)
+            ++double_subnormal;
     }
     char line[256];
     std::snprintf(line, sizeof line,

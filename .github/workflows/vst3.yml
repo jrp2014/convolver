@@ -31,6 +31,10 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
+env:
+  # CI-107: a compiler warning in Convolver's own sources fails the build.
+  CONVOLVER_WARNINGS_AS_ERRORS: 'ON'
+
 jobs:
   # Pull requests that change only documentation, or only another plug-in
   # format's or workflow's own files (CI-13), skip the builds and tests

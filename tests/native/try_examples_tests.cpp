@@ -68,7 +68,7 @@ void entries(const fs::path& folder) {
         const auto name = stem(example.file);
         for (const int rate : rates) {
             // Equal counts, and Logic's Mono -> Stereo (1 in, 2 out).
-            for (const auto [inputs, outputs] :
+            for (const auto& [inputs, outputs] :
                  {std::pair<std::size_t, std::size_t>{1, 1}, {2, 2}, {6, 6}, {1, 2}}) {
                 HostLayout host;
                 host.sample_rate = rate;

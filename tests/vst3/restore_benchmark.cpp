@@ -94,8 +94,9 @@ void trial(const std::vector<char>& bytes, int block, Times& t) {
     require(p.setActive(true) == kResultOk, "setActive");
     t.activate.push_back(ms_since(start));
 
-    std::vector<std::vector<float>> in(2, std::vector<float>(block)),
-        out(2, std::vector<float>(block));
+    const auto frames = static_cast<std::size_t>(block);
+    std::vector<std::vector<float>> in(2, std::vector<float>(frames)),
+        out(2, std::vector<float>(frames));
     in[0][0] = in[1][0] = 1;
     float* ins[2] = {in[0].data(), in[1].data()};
     float* outs[2] = {out[0].data(), out[1].data()};
@@ -231,9 +232,10 @@ int main(int argc, char** argv) try {
         for (int i = 0; i < trials; ++i)
             trial(bytes, block, t);
         std::printf("%s,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f\n",
-                    f.parent_path().filename().string().c_str(), bytes.size() / 1e6,
-                    median(t.set_state), median(t.component), median(t.setup), median(t.activate),
-                    median(t.block), median(t.get_state), median(t.total));
+                    f.parent_path().filename().string().c_str(),
+                    static_cast<double>(bytes.size()) / 1e6, median(t.set_state),
+                    median(t.component), median(t.setup), median(t.activate), median(t.block),
+                    median(t.get_state), median(t.total));
         parts(bytes, trials);
     }
     return 0;

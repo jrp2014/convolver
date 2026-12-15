@@ -1079,7 +1079,8 @@ int run(int argc, char** argv) {
                        "Choose another output name.");
         // TPDF dither by default below 20 significant bits, and advice on
         // pointless or clearly beaten choices (dither_advice.hpp).
-        const auto plan = convolver::cli::plan_quantization(bits, valid_bits, info.sample_rate,
+        const auto plan = convolver::cli::plan_quantization(bits, valid_bits,
+                                                            static_cast<unsigned>(info.sample_rate),
                                                             dither, shaping, dither_seed);
         for (const auto& note : plan.notes)
             std::cerr << "convolver: " << note << '\n';
@@ -1208,14 +1209,14 @@ int run(int argc, char** argv) {
             auto emit = [&](std::size_t frames) {
                 const auto drop = std::min(skip, frames);
                 skip -= drop;
-                auto samples =
+                auto kept =
                     std::span<float>(out).subspan(drop * channels, (frames - drop) * channels);
                 // PERF-46: frame by frame, each sample's channel counted
                 // rather than divided out.
-                for (std::size_t i = 0, frame = 0; i < samples.size(); ++frame)
+                for (std::size_t i = 0, frame = 0; i < kept.size(); ++frame)
                     for (std::size_t c = 0; c < channels; ++c, ++i) {
-                        samples[i] *= gain;
-                        if (!convolver::detail::finite_sample(samples[i]))
+                        kept[i] *= gain;
+                        if (!convolver::detail::finite_sample(kept[i]))
                             throw convolver::detail::AdvisedError<std::runtime_error>(
                                 {"the output overflowed " +
                                      convolver::detail::sample_position(written + frame, c + 1,
@@ -1226,15 +1227,15 @@ int run(int argc, char** argv) {
                                  "Lower --gain-db, or use '--gain-db no-clip', which keeps "
                                  "full-scale input within full scale.",
                                  {}});
-                        const auto magnitude = std::abs(samples[i]);
+                        const auto magnitude = std::abs(kept[i]);
                         auto& peak = peaks[c];
                         peak = std::max(peak, magnitude);
                         if (magnitude > 1)
                             ++above[c];
                     }
                 written += frames - drop;
-                if (!samples.empty())
-                    writer.write(samples);
+                if (!kept.empty())
+                    writer.write(kept);
             };
             bool any = false;
             while (const auto frames = reader.read(in)) {
@@ -1285,8 +1286,8 @@ int convolver::cli::native_run(int argc, wchar_t** argv) {
     try {
         std::vector<std::string> arguments;
         std::vector<char*> pointers;
-        arguments.reserve(argc);
-        pointers.reserve(argc);
+        arguments.reserve(static_cast<std::size_t>(argc));
+        pointers.reserve(static_cast<std::size_t>(argc));
         for (int i = 0; i < argc; ++i) {
             const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, argv[i], -1,
                                                  nullptr, 0, nullptr, nullptr);

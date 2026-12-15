@@ -31,14 +31,14 @@ void* operator new(std::size_t n) {
 }
 // GCC warns that free() here mismatches the operator new above once this
 // delete is inlined; both use malloc's heap, so the pair matches.
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmismatched-new-delete"
 #endif
 void operator delete(void* q) noexcept {
     allocated_now -= convolver::test::free_counted(q);
 }
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
 #pragma GCC diagnostic pop
 #endif
 #include "replaced_allocation.hpp"
@@ -433,21 +433,23 @@ int main() {
                         states.push_back(s);
                     }
             for (const auto& s : states) {
-                const auto bytes = encode_host_state(s);
+                const auto state_bytes = encode_host_state(s);
                 const auto start =
-                    std::span(bytes).first(std::min(bytes.size(), host_state_header_bytes));
-                require(agrees(decode_host_state_header(bytes, bytes.size()), s) &&
-                            agrees(decode_host_state_header(start, bytes.size()), s),
+                    std::span(state_bytes)
+                        .first(std::min(state_bytes.size(), host_state_header_bytes));
+                require(agrees(decode_host_state_header(state_bytes, state_bytes.size()), s) &&
+                            agrees(decode_host_state_header(start, state_bytes.size()), s),
                         "the header does not say what the state says before its filter");
                 // A start longer than the state, or a size past the limit,
                 // is refused even when a filter follows the header.
-                rejects([&] { (void)decode_host_state_header(bytes, bytes.size() - 1); });
+                rejects(
+                    [&] { (void)decode_host_state_header(state_bytes, state_bytes.size() - 1); });
                 rejects([&] { (void)decode_host_state_header(start, max_host_state_bytes + 1); });
                 if (s.configuration)
                     continue;
-                for (std::size_t i = 0; i < bytes.size(); ++i)
+                for (std::size_t i = 0; i < state_bytes.size(); ++i)
                     for (const auto value : {0x00, 0x01, 0x10, 0x7f, 0xff}) {
-                        auto changed = bytes;
+                        auto changed = state_bytes;
                         changed[i] = static_cast<std::byte>(value);
                         std::optional<HostState> whole;
                         try {
@@ -467,9 +469,11 @@ int main() {
                                     (!whole || agrees(*header, *whole)),
                                 "the header and the whole state differ on a changed byte");
                     }
-                for (std::size_t n = 0; n < bytes.size(); ++n)
-                    rejects([&] { (void)decode_host_state_header(std::span(bytes).first(n), n); });
-                auto longer = bytes;
+                for (std::size_t n = 0; n < state_bytes.size(); ++n)
+                    rejects([&] {
+                        (void)decode_host_state_header(std::span(state_bytes).first(n), n);
+                    });
+                auto longer = state_bytes;
                 longer.push_back(std::byte{0});
                 rejects([&] { (void)decode_host_state_header(longer, longer.size()); });
             }
@@ -500,51 +504,51 @@ int main() {
             auto negative_zero_tap = filter;
             negative_zero_tap.paths[0].impulse[1] = -0.f;
             const auto shared = std::make_shared<const Configuration>(filter);
-            const HostSettings defaults{};
-            auto minus_zero_gain = defaults;
+            const HostSettings fresh_settings{};
+            auto minus_zero_gain = fresh_settings;
             minus_zero_gain.gain_db = -0.0;
-            auto estimated = defaults;
+            auto estimated = fresh_settings;
             estimated.gain_mode = GainMode::estimate;
-            auto clip_safe = defaults;
+            auto clip_safe = fresh_settings;
             clip_safe.gain_mode = GainMode::no_clipping;
-            auto later = defaults;
+            auto later = fresh_settings;
             later.latency = 512;
-            auto half = defaults;
+            auto half = fresh_settings;
             half.mix = .5;
             std::vector<HostState> states;
-            for (const auto* c : std::initializer_list<const Configuration*>{
+            for (const auto* chosen : std::initializer_list<const Configuration*>{
                      nullptr, &filter, &negative_zero, &zero, &delayed, &other_rate, &longer,
                      &zero_tap, &negative_zero_tap})
                 for (const std::optional<HostSettings>& settings :
-                     {std::optional<HostSettings>{}, std::optional{defaults},
+                     {std::optional<HostSettings>{}, std::optional{fresh_settings},
                       std::optional{minus_zero_gain}, std::optional{estimated},
                       std::optional{clip_safe}, std::optional{later}, std::optional{half}})
                     for (const char* name : {"", "Room", "Hall"})
                         for (const bool bypass : {false, true}) {
-                            HostState state;
-                            if (c)
-                                state.configuration = *c;
-                            state.settings = settings;
-                            state.preset_name = name;
-                            state.bypass = bypass;
-                            states.push_back(std::move(state));
+                            HostState entry;
+                            if (chosen)
+                                entry.configuration = *chosen;
+                            entry.settings = settings;
+                            entry.preset_name = name;
+                            entry.bypass = bypass;
+                            states.push_back(std::move(entry));
                         }
-            HostState failed;
-            failed.failed = true;
-            states.push_back(failed);
+            HostState failed_state;
+            failed_state.failed = true;
+            states.push_back(failed_state);
             std::vector<std::vector<std::byte>> encodings;
-            for (const auto& state : states)
-                encodings.push_back(encode_host_state(state));
+            for (const auto& entry : states)
+                encodings.push_back(encode_host_state(entry));
             for (std::size_t i = 0; i < states.size(); ++i)
                 for (std::size_t j = 0; j < states.size(); ++j)
                     require(same_host_state(view_of(states[i]), view_of(states[j])) ==
                                 (encodings[i] == encodings[j]),
                             "same_host_state() and the encodings disagree");
             // The same filter shared (a plug-in's snapshot) and a copy of it.
-            const HostStateView borrowed(shared.get(), false, false, defaults, "Room");
+            const HostStateView borrowed(shared.get(), false, false, fresh_settings, "Room");
             HostState copied;
             copied.configuration = filter;
-            copied.settings = defaults;
+            copied.settings = fresh_settings;
             copied.preset_name = "Room";
             require(same_host_state(borrowed, view_of(copied)) &&
                         same_host_state(view_of(copied), borrowed),
@@ -566,44 +570,45 @@ int main() {
                 v = static_cast<float>(seed >> 8) / 16777216.f - .5f;
             }
             big.paths.push_back(std::move(path));
-            HostState state{big, false};
-            state.settings = HostSettings{-3, 0.5, 256, GainMode::estimate};
-            state.preset_name = "Hall";
-            const auto bytes = encode_host_state(state);
+            HostState big_state{big, false};
+            big_state.settings = HostSettings{-3, 0.5, 256, GainMode::estimate};
+            big_state.preset_name = "Hall";
+            const auto big_bytes = encode_host_state(big_state);
             const std::size_t filter_bytes = taps * sizeof(float);
             std::size_t at = 0;
             bool same = true;
             auto start = peak_from();
-            encode_host_state(view_of(state), [&](std::span<const std::byte> part) {
-                same = same && part.size() <= bytes.size() - at &&
-                       std::equal(part.begin(), part.end(), bytes.begin() + static_cast<long>(at));
+            encode_host_state(view_of(big_state), [&](std::span<const std::byte> part) {
+                same =
+                    same && part.size() <= big_bytes.size() - at &&
+                    std::equal(part.begin(), part.end(), big_bytes.begin() + static_cast<long>(at));
                 at += part.size();
             });
             const auto encode_peak = allocated_peak - start;
-            require(same && at == bytes.size(), "the streamed encoding differs");
+            require(same && at == big_bytes.size(), "the streamed encoding differs");
             require(encode_peak < filter_bytes / 64, "the streamed encoder copied the filter");
-            std::vector<std::byte> into(bytes.size());
-            encode_host_state(view_of(state), into);
-            require(into == bytes, "the encoding into storage differs");
+            std::vector<std::byte> into(big_bytes.size());
+            encode_host_state(view_of(big_state), into);
+            require(into == big_bytes, "the encoding into storage differs");
             into.pop_back();
-            rejects([&] { encode_host_state(view_of(state), into); });
+            rejects([&] { encode_host_state(view_of(big_state), into); });
             at = 0;
             const HostStateRead from_bytes = [&](std::span<std::byte> part) {
-                if (part.size() > bytes.size() - at)
+                if (part.size() > big_bytes.size() - at)
                     throw std::invalid_argument("truncated");
-                std::memcpy(part.data(), bytes.data() + at, part.size());
+                std::memcpy(part.data(), big_bytes.data() + at, part.size());
                 at += part.size();
             };
             start = peak_from();
-            auto restored = decode_host_state(bytes.size(), from_bytes);
+            auto restored_whole = decode_host_state(big_bytes.size(), from_bytes);
             const auto decode_peak = allocated_peak - start;
-            require(at == bytes.size() && encode_host_state(restored) == bytes,
+            require(at == big_bytes.size() && encode_host_state(restored_whole) == big_bytes,
                     "the streamed decoding differs");
             require(decode_peak < filter_bytes + filter_bytes / 64,
                     "the streamed decoder held the filter more than once");
-            std::cout << "PERF-53: a " << filter_bytes << "-byte filter's state (" << bytes.size()
-                      << " bytes): streamed encoding allocated at most " << encode_peak
-                      << " bytes, streamed decoding " << decode_peak << '\n';
+            std::cout << "PERF-53: a " << filter_bytes << "-byte filter's state ("
+                      << big_bytes.size() << " bytes): streamed encoding allocated at most "
+                      << encode_peak << " bytes, streamed decoding " << decode_peak << '\n';
             // A declared size over the limit is refused before anything is read.
             bool asked = false;
             rejects([&] {
@@ -617,26 +622,26 @@ int main() {
         // of a state with a name, settings and a filter, and for a stream
         // that ends before the size it declared.
         {
-            HostState state{Configuration{48000, 2, 2, 0, {1, 0}, {0, 2}, {}}, false};
-            state.configuration->paths = {{{0.5f, -0.25f, 1.f}, {{0, 1.f}}, {{1, -0.f}}},
-                                          {{0.75f}, {{1, 0.5f}}, {{0, 1.f}}}};
-            state.settings = HostSettings{-6, 0.25, 512, GainMode::no_clipping};
-            state.preset_name = "Room";
-            const auto good = encode_host_state(state);
-            const auto agree = [&](std::span<const std::byte> bytes, std::size_t declared) {
+            HostState two_way{Configuration{48000, 2, 2, 0, {1, 0}, {0, 2}, {}}, false};
+            two_way.configuration->paths = {{{0.5f, -0.25f, 1.f}, {{0, 1.f}}, {{1, -0.f}}},
+                                            {{0.75f}, {{1, 0.5f}}, {{0, 1.f}}}};
+            two_way.settings = HostSettings{-6, 0.25, 512, GainMode::no_clipping};
+            two_way.preset_name = "Room";
+            const auto good = encode_host_state(two_way);
+            const auto agree = [&](std::span<const std::byte> candidate, std::size_t declared) {
                 std::optional<std::vector<std::byte>> in_memory, streamed;
                 try {
-                    if (declared == bytes.size())
-                        in_memory = encode_host_state(decode_host_state(bytes));
+                    if (declared == candidate.size())
+                        in_memory = encode_host_state(decode_host_state(candidate));
                 } catch (const std::exception&) {
                 }
                 std::size_t at = 0;
                 try {
                     streamed = encode_host_state(
                         decode_host_state(declared, [&](std::span<std::byte> part) {
-                            if (part.size() > bytes.size() - at)
+                            if (part.size() > candidate.size() - at)
                                 throw std::invalid_argument("truncated");
-                            std::memcpy(part.data(), bytes.data() + at, part.size());
+                            std::memcpy(part.data(), candidate.data() + at, part.size());
                             at += part.size();
                         }));
                 } catch (const std::exception&) {
@@ -668,10 +673,10 @@ int main() {
                 // Position 3, a sound file, label "b.wav".
                 3, 1, 5, 0x61772e62, 0x76, 44100, 1, 1, 0, 0, 0, 1, 1, 0x3f000000, 1, 0, 0x3f800000,
                 1, 0, 0x3f800000};
-            std::vector<std::byte> wire;
+            std::vector<std::byte> wire_bytes;
             for (const auto w : words)
                 for (int i = 0; i < 4; ++i)
-                    wire.push_back(static_cast<std::byte>((w >> (8 * i)) & 0xff));
+                    wire_bytes.push_back(static_cast<std::byte>((w >> (8 * i)) & 0xff));
             const auto one = [](int rate, float tap) {
                 return std::make_shared<const Configuration>(
                     Configuration{rate, 1, 1, 0, {}, {}, {{{tap}, {{0, 1.f}}, {{0, 1.f}}}}});
@@ -680,10 +685,10 @@ int main() {
             listed.list = std::make_shared<const HostList>(
                 HostList{{1, false, false, "a.cfg", one(48000, 1.f)},
                          {3, true, false, "b.wav", one(44100, .5f)}});
-            const auto bytes = encode_host_state(listed);
-            require(bytes == wire, "version-6 wire encoding");
-            require(encoded_host_state_size(listed) == wire.size(), "version-6 size");
-            const auto back = decode_host_state(wire);
+            const auto listed_bytes = encode_host_state(listed);
+            require(listed_bytes == wire_bytes, "version-6 wire encoding");
+            require(encoded_host_state_size(listed) == wire_bytes.size(), "version-6 size");
+            const auto back = decode_host_state(wire_bytes);
             require(back.list && !back.configuration && back.list->size() == 2 &&
                         (*back.list)[0].label == "a.cfg" && (*back.list)[1].position == 3 &&
                         (*back.list)[1].sound_file && !(*back.list)[1].ambisonic &&
@@ -691,27 +696,27 @@ int main() {
                         (*back.list)[1].filter->paths[0].impulse == std::vector<float>{.5f},
                     "version-6 wire decoding");
             require(same_host_state(view_of(back), view_of(listed)), "a decoded list differs");
-            const auto header = decode_host_state_header(wire, wire.size());
+            const auto header = decode_host_state_header(wire_bytes, wire_bytes.size());
             require(header.list && !header.filter && header.preset_name.empty(),
                     "version-6 header");
             // Named, with settings, B-format: read back whole, header too.
-            HostState named = listed;
-            named.preset_name = "Rooms";
-            named.settings = HostSettings{-3, .5, 256, GainMode::estimate};
-            named.list = std::make_shared<const HostList>(
+            HostState renamed = listed;
+            renamed.preset_name = "Rooms";
+            renamed.settings = HostSettings{-3, .5, 256, GainMode::estimate};
+            renamed.list = std::make_shared<const HostList>(
                 HostList{{1, true, true, "\xce\xa9.wav", one(48000, 1.f)},
                          {2, false, false, "b.cfg", one(48000, .25f)}});
-            const auto named_back = decode_host_state(encode_host_state(named));
-            require(same_host_state(view_of(named_back), view_of(named)) &&
-                        (*named_back.list)[0].ambisonic &&
-                        (*named_back.list)[0].label == "\xce\xa9.wav",
+            const auto renamed_back = decode_host_state(encode_host_state(renamed));
+            require(same_host_state(view_of(renamed_back), view_of(renamed)) &&
+                        (*renamed_back.list)[0].ambisonic &&
+                        (*renamed_back.list)[0].label == "\xce\xa9.wav",
                     "a named version-6 state");
-            const auto named_bytes = encode_host_state(named);
+            const auto named_bytes = encode_host_state(renamed);
             const auto named_header = decode_host_state_header(named_bytes, named_bytes.size());
             require(named_header.preset_name == "Rooms" && named_header.settings &&
                         named_header.settings->latency == 256,
                     "a named version-6 header");
-            require(!same_host_state(view_of(named_back), view_of(listed)),
+            require(!same_host_state(view_of(renamed_back), view_of(listed)),
                     "different lists compared equal");
             // Refused when written: a list with a filter, a failed load or
             // fewer than two entries; B-format without a sound file; an empty
@@ -739,8 +744,8 @@ int main() {
                                            {2, false, false, "b.cfg", one(48000, 1.f)}}));
             // Refused when read: each word of the fixture changed as below.
             const auto refuses_to_read = [&](std::size_t word, std::uint32_t value) {
-                auto bad = wire;
-                for (int i = 0; i < 4; ++i)
+                auto bad = wire_bytes;
+                for (std::size_t i = 0; i < 4; ++i)
                     bad[4 * word + i] = static_cast<std::byte>((value >> (8 * i)) & 0xff);
                 rejects([&] { (void)decode_host_state(bad); });
             };
@@ -759,12 +764,12 @@ int main() {
             refuses_to_read(10, 7000000);    // An entry's rate above the limit.
             refuses_to_read(41, 0x3f000000); // A sound file not as read (gain .5).
             {
-                auto trailing = wire;
+                auto trailing = wire_bytes;
                 trailing.insert(trailing.end(), 4, std::byte{0});
                 rejects([&] { (void)decode_host_state(trailing); });
-                auto cut = wire;
-                cut.resize(cut.size() - 4);
-                rejects([&] { (void)decode_host_state(cut); });
+                auto truncated = wire_bytes;
+                truncated.resize(truncated.size() - 4);
+                rejects([&] { (void)decode_host_state(truncated); });
             }
             // In memory and from a stream, every cut and every flipped bit is
             // read the same way.
@@ -787,9 +792,9 @@ int main() {
                 }
                 require(in_memory == streamed, "a list streamed and in memory disagree");
             };
-            for (std::size_t n = 0; n <= wire.size(); ++n)
-                agree(std::span<const std::byte>(wire).first(n));
-            auto flipped = wire;
+            for (std::size_t n = 0; n <= wire_bytes.size(); ++n)
+                agree(std::span<const std::byte>(wire_bytes).first(n));
+            auto flipped = wire_bytes;
             for (std::size_t i = 0; i < flipped.size(); ++i)
                 for (int bit = 0; bit < 8; ++bit) {
                     flipped[i] ^= std::byte{static_cast<unsigned char>(1u << bit)};

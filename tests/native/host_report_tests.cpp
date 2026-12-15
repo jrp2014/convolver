@@ -983,9 +983,9 @@ void cases() {
                     contains(cw.reference.front().second, "Cause: "),
                 "a channel refusal after the host changed: " + cw.fix + " / " + cw.cause);
     }
-    const auto shown = [](const HostFilter& f, const HostLayout& now) {
-        const auto r = host_report(f, facts(now));
-        return view::window_content(&r, true, true);
+    const auto shown = [](const HostFilter& filter, const HostLayout& now) {
+        const auto report = host_report(filter, facts(now));
+        return view::window_content(&report, true, true);
     };
     // DIAG-41: also when the new settings still refuse the filter. A
     // four-channel filter refused on a stereo track, which then becomes
@@ -1593,11 +1593,12 @@ std::string stream_text(double value, int precision, bool fixed, bool plus) {
     return out.str();
 }
 std::string printf_reference(double value, int precision, bool fixed, bool plus) {
-    const char* format = fixed ? (plus ? "%+.*f" : "%.*f") : (plus ? "%+.*g" : "%.*g");
     // On the stack: a std::vector here cost about 13 microseconds a call
     // under libc++ with sanitizers, the library macOS uses (CI-75).
     std::array<char, 512> text{};
-    const int length = std::snprintf(text.data(), text.size(), format, precision, value);
+    const int length =
+        fixed ? std::snprintf(text.data(), text.size(), plus ? "%+.*f" : "%.*f", precision, value)
+              : std::snprintf(text.data(), text.size(), plus ? "%+.*g" : "%.*g", precision, value);
     return {text.data(), static_cast<std::size_t>(length)};
 }
 void decimal_text(bool c_locale) {

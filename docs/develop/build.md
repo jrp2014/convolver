@@ -703,13 +703,48 @@ run only as advice, as for the libraries
 ([pre-releases](#pre-releases-and-newer-upstream-versions)). Output may change
 with a newer compiler, within the stated tolerance
 ([decisions](../project/decisions.md#licences-and-dependencies)). A newer
-compiler's warnings in Convolver's own sources are fixed; where the compiler
-is wrong or its advice does not apply, the warning is silenced at that line
-with the reason, as for a clang-tidy false positive. The core, each
-plug-in, the programs built from plug-in sources and the plug-ins' tests
-build with `-Wall -Wextra -Wpedantic` (GCC
-and Clang) or `/W4 /permissive- /utf-8` (MSVC); the plug-in SDKs' headers
-are included as system headers. Warnings in the SDKs and libsndfile are theirs.
+compiler's warnings in Convolver's own sources are fixed, not silenced
+(CI-107); where the compiler is wrong, the warning is silenced at that line
+with the reason, as for a clang-tidy false positive. The core, the CLI and
+tools, each plug-in, the programs built from plug-in sources and every test
+build with the warnings `convolver_warnings()` in `CMakeLists.txt` lists:
+
+- **GCC and Clang:** `-Wall -Wextra -Wpedantic -Wshadow -Wconversion
+  -Wsign-conversion -Wcast-qual -Wformat=2 -Wimplicit-fallthrough -Wundef`,
+  and for C++ `-Woverloaded-virtual -Wold-style-cast -Wextra-semi
+  -Wzero-as-null-pointer-constant`. Clang adds `-Wcomma -Wunreachable-code
+  -Wnon-virtual-dtor`; GCC adds `-Wduplicated-cond -Wduplicated-branches
+  -Wlogical-op`. GCC's `-Wnon-virtual-dtor` is left out because it also
+  blames the VST3 SDK's interfaces, which are released through their
+  reference count and never deleted through a base pointer.
+- **MSVC:** `/W4 /permissive- /utf-8`, and the off-by-default warnings for
+  narrowing (C4242, C4254), hidden virtual functions and non-virtual
+  destructors (C4263, C4265), tests that are always true or false (C4287,
+  C4296), sign extension (C4826) and casts of string literals (C4905,
+  C4906).
+- **Left off as noise:** `-Wfloat-equal` (the bit-exact tests compare
+  exactly on purpose), `-Wdouble-promotion` (the oracle computes in double)
+  and `-Wmissing-prototypes` or `-Wmissing-declarations` (test helpers).
+  Measured on 15 December 2026 they gave about 500 of 620 warnings with
+  Clang 23 and no defect.
+
+Every workflow that compiles sets `CONVOLVER_WARNINGS_AS_ERRORS=ON` in its
+environment, which turns on the CMake option of that name: a warning in
+Convolver's own sources then fails the build (`-Werror`, `/WX`). Builds
+elsewhere only warn, so a newer compiler never stops a user's build. The
+plug-in SDKs' headers are included as system headers, and the SDK sources,
+PFFFT and Ooura that Convolver's targets compile build with `-w` (`/w`):
+warnings in the SDKs, those libraries and libsndfile are theirs.
+
+A false warning is silenced with a `#pragma GCC diagnostic ignored` (or
+`clang`) inside `#if ... !defined(CONVOLVER_CHECK_FALSE_WARNINGS)`, with a
+comment that says why. The overnight full CI's Linux GCC job runs
+`scripts/check_false_warnings.py`, which builds the native targets with
+that macro defined, in Debug and Release, with the newest GCC, and lists in
+its summary whether each silenced warning is still given; one that no longer
+is becomes a warning on the run, and its workaround goes once no compiler CI
+builds with gives it. Run it by hand with another compiler through `CXX`
+(`CXX=clang++ python3 scripts/check_false_warnings.py`).
 
 - **Runner images:** each job uses the newest generally available image:
   `ubuntu-latest`, `macos-latest` and `windows-latest`, or the label of the
@@ -767,7 +802,9 @@ warning is wrong (GCC 12.4 does not give it) and points into libstdc++, not
 at a line that could carry the reason, so where it appears the string is
 built front to back instead: `+=` and `append` in order, or a named string
 before the `+` (CI-48). It depends on what GCC inlines, so other joins of
-that shape that it does not warn about are left as they are.
+that shape that it does not warn about are left as they are. This
+workaround is code, not a pragma, so the false-warning check does not
+cover it: it can go once the Linux candidate builds with GCC 12.4 or later.
 
 Contributors' own machines are not held to this; the
 [dependencies](#dependencies) above say what a source build needs.
