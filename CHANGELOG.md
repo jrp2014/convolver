@@ -24,8 +24,153 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Added
+
+- Plug-ins (EDGE-8): the VST3 and Audio Unit plug-ins take up to 16 inputs
+  and 16 outputs on a single bus each way. Channels follow the host's order.
+  In these two formats, reloading a list from disk can now bring in entries
+  with 9 to 16 channels, which count towards the same 64 MiB limit.
+  LV2 and PipeWire keep their eight-channel limit.
+  See [channels](docs/use/plugins.md#channels).
+
+### Changed
+
+- Command line (PERF-76): a file render without `--block-size` was 1.2 to
+  3.1 times faster in the measured renders (Linux with FFTW and macOS with
+  Accelerate, filters of 65 taps to 30 s). It uses a latency of 16384
+  frames, which it trims as before, so the output has the same length and
+  alignment and differs from the plug-ins' Latency 0 only by float
+  rounding: 127 to 130 dB below the output's peak for the measured reverbs,
+  less for a filter that makes its output much quieter than its input
+  (87 dB for a 4,096-tap moving average fed a 12 kHz tone). `--block-size 0` still gives the
+  plug-ins' output sample for sample. A render stays at 0, as before, for a
+  filter of at most 64 taps (a gain, delay or routing alone, which is exact
+  there), a filter set that fits in memory only at 0, measured planning or
+  `--fft-wisdom`, and pipes, whether `-` or a path such as `/dev/stdin`. `--keep-latency` keeps only the latency
+  `--block-size` asks for. See
+  [file rendering](docs/use/command-line.md#file-rendering).
+- Documentation (DOC-96): the page on other programs says what JRiver's
+  `.cfg` reading leaves out, from its own wiki. See
+  [other programs](docs/use/other-programs.md#what-other-programs-read).
+- Convolver searches fewer filters when preparing large matrices (PERF-78).
+  A 32-input, 32-output Eigenmike matrix took 12% less time to prepare on
+  an Apple M5 Max. The output stayed bit-identical
+  ([measurements](docs/develop/fft-measurements.md#finding-shared-filters)).
+- Plug-ins (DIAG-42): the Status text for a filter the Gain mode has no
+  gain for says so in the window's words: `Silent: the Gain mode has no
+  gain for this filter.`, or `The Gain mode has no gain for this filter:
+  only the dry signal plays.` when Mix lets the dry signal through. It
+  said "no gain figure", a word DIAG-39 removed from the window. The Gain
+  mode and Mix rows of the settings page speak of gains too. See
+  [status and the Convolver log](docs/use/plugin-status.md).
+
+### Fixed
+
+- When `--compare` rereads files to explain a difference, it stops if a
+  sample rate, channel count or length has changed (PERF-77).
+- Plug-in window (DIAG-41): after a refused filter, the box no longer
+  describes host settings that have gone. A four-channel filter refused on
+  a stereo track that then became mono showed the stereo track's reason
+  ("the host gives the plug-in 2 inputs and 2 outputs") and cause above a
+  fix for the mono track, and a filter refused at 44100 Hz still named
+  44100 Hz after the host moved to 96000 Hz. Once the rate or the channels
+  the refusal named have changed, the reason says what the host had then
+  (`The filter has 4 inputs and 4 outputs, and the host gave the plug-in 2
+  inputs and 2 outputs at the time; the host's settings have changed
+  since.`), the cause is left to Technical details, and the fix answers the
+  settings the host has now. Found by an outside review of 13 December
+  2026. See the [plug-in window](docs/use/plugin-window.md).
+
 ### For contributors
 
+- Tests (TEST-2): the sanitizer CTest run takes about 75 s rather than
+  92 s on a 4-core Linux machine. `native.engine_stress` takes 18 s rather
+  than 36 s: its direct reference skips the taps that meet no input and
+  reads through pointers, giving the same sums in the same order.
+  `native.engine` still plans FFTW's measured, patient and exhaustive modes
+  under every partition layout, but exhaustive plans run unlimited only
+  under the smallest layout (up to 32 points) and with a 0.02 s limit under
+  the others, where the wisdom-only exhaustive case cannot run (a
+  time-limited plan is no exhaustive wisdom); `native.fft` limits all its
+  exhaustive plans. Unlimited exhaustive planning above 32 points, which
+  took 11 s and 12 s of those programs, no longer runs in any test.
+  `packaging.consumer.source-core` counts as one CPU, builds with one job
+  and starts first, rather than waiting for two free CPUs at the end of
+  the run.
+- Tests (PERF-76): `examples.first_use` renders each fixture again with
+  `--block-size 0`, and the plug-in harness compares every format with that
+  render, so a fresh plug-in must still reproduce the CLI sample for sample
+  ([plug-in comparisons](docs/develop/plugin-testing.md#plug-in-comparisons)).
+- FFT backends (API-2): the four backends share one way to borrow or own
+  their scratch (`scratch_for()`), and `RealFft::time()` and `frequency()`
+  are inline. `RealFft::sum()`, which every backend made the same buffer as
+  `frequency()` since PERF-51, is gone. Output is bit-identical.
+- The adapter tests share the setup for VST3 audio buffers, state snapshots
+  and paired restores, and for choosing files in an Audio Unit (TEST-3).
+- Inspection checks UTF-8 while writing JSON. Single-digit unsigned routes
+  and delays no longer need a stream to read a number (PERF-77).
+- Plans (DOC-96): the comparison with other convolvers describes Hang
+  Loose Convolver 2.14 instead of its 2022 review, rechecks every other
+  row, adds the players that read the same filters (Roon, JRiver,
+  HQPlayer, Equalizer APO) and the convolution plug-ins on Linux, and says
+  what they show for the ranked edges. See
+  [the products compared](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#the-products-compared).
+- `workspace.sh` (CI-106) appends to its lists with `printf -v` instead of
+  `eval`, and stops if asked to append to any list but its own three. No
+  argument ever reached `eval` before, but a Skylos scan of 13 December
+  2026 rated it a critical command injection.
+- `workspace.sh update-main` (CI-105) recognises a squash merge when the
+  pull request records the current branch and exact commit and its merge
+  is on `origin/main`. A later local commit still stops the update.
+- Plug-ins (DIAG-41): `HostFailure::host` records the host's settings a
+  refusal's message names: the rate, the channels or both, with any it
+  does not name left at 0. `HostFilter::load()` passes them for its
+  `fit()` refusal (the rate or the channels by the refusal's kind, both
+  for a list) through `refuse()`, `record()` and `record_unexplained()`,
+  and `HostFilter::reject()` takes them from the adapters, which pass
+  `FilterFileFailure::host` from `read_filter_file()` in VST3, LV2 and the
+  Audio Unit: for a file the selection refused, the settings its message
+  names, which the selection reports (`NoMatch::named`,
+  `no_match_names()`: for one filter only those that differ, for a list
+  all it asked for); the rate alone at a fractional rate.
+  Refusals that hold whatever the host (the plug-in's channel limit,
+  damaged state, size, preparation) record none, so they read as before.
+  `host_report()` compares only the settings named. Tests: `cases` in
+  `native.host_report` (a channel refusal after the track became mono, a
+  rate refusal after a rate change, a rate refusal after only a channel
+  change, a refused list, an adapter's refusal, and a refusal for the
+  plug-in's channel limit, which keeps its reason) and `native.filter_file`
+  (which settings `FilterFileFailure::host` holds; a file for another rate
+  and other channels after the track became mono, and one for another rate
+  alone, which keeps its reason, each read and reported as the adapters
+  do). The first two failed on `main`, the channel-limit and
+  `FilterFileFailure::host` checks on 02bfa6e, the rate-and-channels case
+  on fdae668, and the settings held on 41182c7.
+- Releases (REL-4): the steps after publishing make the community posts,
+  the KVR news item and the SourceForge note once, announcing Convolver
+  rather than a release and linking the README; awesome-linuxaudio now
+  takes additions on Codeberg. See
+  [releasing](docs/develop/releasing.md#after-publishing-make-it-findable).
+- Releases (REL-3): 1.3.22 was published on 13 December 2026. The README,
+  the status page, TODO and the signing guide name it; the status page keeps
+  its results, and 1.2.19's moved to the
+  [earlier host results](docs/archive/releases/2026-12-08-earlier-host-results.md)
+  and [candidate runs](docs/archive/releases/2026-11-30-candidate-runs.md).
+  The README's quick start plays Try an Example's Echo instead of a file
+  found in the installed examples, and the status page counts saved state
+  versions up to 6. The guides' three Mac screenshots (the installer's
+  Destination Select, the window in REAPER with its Output section, and a
+  file refused for its sample rate) show 1.3.22, from jrp's smoke test,
+  cropped to the window's content, without the title bar or the pointer
+  of the tool that took them.
+- Tests (COMPAT-1): the upgrade tests keep the files of the published
+  1.3.22, its LV2 and Audio Unit state included, which match 1.2.19's byte
+  for byte, their records and the examples' README apart, and a REAPER
+  project saved with the published 1.2.19 in the 1.3.22 smoke test, which
+  `vst3.upgrade` restores and compares with 1.2.19's own render.
+  `capture.py` leaves out the package's Try an Example filters (about
+  60 MiB), which no upgrade case plays
+  ([files from released builds](tests/upgrade/README.md)).
 - Releases (REL-3): 1.3.22's release evidence, from jrp's run of the guided
   Mac smoke test on the signed candidates (run 49138559141), is in
   `packaging/evidence/1.3.22.json` and its

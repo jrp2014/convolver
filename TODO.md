@@ -843,6 +843,36 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **TEST-2 — A faster sanitizer test run.** From jrp's request of 13
+  December 2026 for a codebase review that removes redundancy and
+  verbosity and sets speed targets. 13 December 2026.
+- [x] **PERF-76 — Faster command-line renders.** From jrp's codebase
+  review of 13 December 2026. 13 December 2026
+  ([measurements](docs/develop/fft-measurements.md#command-line-renders)).
+- [x] **API-2 — One scratch and accessor path for the FFT backends.** From jrp's codebase review of
+  13 December 2026: the backends' four copies of the scratch check became
+  one, with output, saved state and messages unchanged. 13 December 2026.
+- [x] **TEST-3 — Reuse adapter test setup.** 14 December 2026, PR #670
+  ([plug-in format tests](docs/develop/plugin-testing.md#plug-in-format-tests)).
+- [x] **PERF-77 — Simplify inspection and comparison reports.** 14 December
+  2026, PR #669 ([inspecting and comparing files](docs/use/command-line-checks.md)).
+- [x] **DOC-96 — Bring the convolver comparisons up to date.**
+  14 December 2026, PR #672
+  ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#the-products-compared)).
+- [x] **PERF-78 — Find shared filters by binary search.** 14 December 2026,
+  PR #671 ([engine preparation](docs/develop/architecture.md#processing-data-flow)).
+- [x] **CI-106 — No eval in workspace.sh.** From a Skylos scan of 13
+  December 2026, whose other findings were false positives. 13 December
+  2026, PR #667 ([maintenance scripts](scripts/maintenance/README.md#the-local-workspace)).
+- [x] **CI-105 — Recognise squash merges in update-main.** 13 December
+  2026, PR #666 ([maintenance scripts](scripts/maintenance/README.md#the-local-workspace)).
+- [x] **DIAG-42 — Say "gain", not "figure", in the Status text.** Found
+  by an outside review of 13 December 2026. 13 December 2026, PR #662
+  ([status and the Convolver log](docs/use/plugin-status.md)).
+- [x] **DIAG-41 — Leave out a refusal's reason once the host's settings
+  have changed.** Found by an outside review of 13 December 2026, deferred
+  from DIAG-39. 13 December 2026, PR #662
+  ([plug-in window](docs/use/plugin-window.md)).
 - [x] **ROBUST-22 — Let Auto-Reload follow an edited `.cfg` whose old IR
   has gone.** 13 December 2026
   ([plug-in window](docs/use/plugin-window.md)).
