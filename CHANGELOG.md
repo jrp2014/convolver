@@ -35,6 +35,13 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Changed
 
+- Documentation (REL-3, EDGE-8): projects from earlier versions says that
+  1.3.22 and earlier refuse a project whose filter, or any entry of whose
+  list, has more than eight channels, which VST3 and the Audio Unit can
+  now save even on a stereo track, and that choosing the list again there
+  keeps the entries they can play
+  ([plug-ins](docs/use/plugins.md#projects-from-earlier-versions)). The
+  status page's checks left gain the 7.1.4 and 9.1.6 host check.
 - Command line (PERF-76): a file render without `--block-size` was 1.2 to
   3.1 times faster in the measured renders (Linux with FFTW and macOS with
   Accelerate, filters of 65 taps to 30 s). It uses a latency of 16384
@@ -83,6 +90,10 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Releases (REL-3): the notes' Report a problem section names Try an
+  Example among the ways to load a filter, and the plug-in identities page
+  lists the host state's version 6, a configuration list, which 1.2.7
+  introduced ([plug-in identities](docs/develop/plugin-identities.md)).
 - Tests (TEST-2): the sanitizer CTest run takes about 75 s rather than
   92 s on a 4-core Linux machine. `native.engine_stress` takes 18 s rather
   than 36 s: its direct reference skips the taps that meet no input and
