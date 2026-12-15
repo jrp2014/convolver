@@ -11,4 +11,4 @@
 ## Done
 
 - [x] **DOC-97 — Mention ZestBay in the user guides.** 15 December 2026,
-  PR #NNN ([ZestBay](../docs/use/plugin-hosts.md#zestbay)).
+  PR #678 ([ZestBay](../docs/use/plugin-hosts.md#zestbay)).
