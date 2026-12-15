@@ -179,7 +179,7 @@ jobs:
         run: |
           bundle="$PWD/build-lv2/lv2/convolver.lv2/"
           uris=$(sed -n 's/^<\(https:[^>]*\)>$/\1/p' "$bundle/manifest.ttl")
-          test "$(echo "$uris" | wc -l)" -eq 8
+          test "$(echo "$uris" | wc -l)" -eq "$(jq '.fixed_layouts | length' plugins/identities.json)"
           for uri in $uris; do
             env -u LV2_PATH lv2lint -I "$bundle" "$uri"
           done
