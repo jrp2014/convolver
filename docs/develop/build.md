@@ -355,6 +355,7 @@ x64:
 | `CONVOLVER_PACKAGE_TESTS` | ON | Installed, relocated and source-tree C++ consumer tests |
 | `CONVOLVER_DOCUMENTATION_TESTS` | Same as I/O on first configure | Historical documentation checks; requires Python |
 | `CONVOLVER_SANITIZERS` | OFF | ASan and UBSan for native targets with GCC or Clang, and for the plug-in adapters and their tests (`convolver_sanitize()`): the Audio Unit's component and AudioUnitSDK too; for VST3, the adapter as its tests compile it (the bundle's own sources and the SDK are not compiled with them, but the bundle links the instrumented core), and the SDK tools that load the bundle do not run, whatever `CONVOLVER_VST3_RUNTIME_VALIDATION` says, since they cannot load an instrumented one |
+| `CONVOLVER_WARNINGS_AS_ERRORS` | ON when the environment variable of that name is ON on first configure, as CI sets it; OFF otherwise | A compiler warning in Convolver's own sources fails the build (`-Werror`, `/WX`); see [compilers and CI machines](#compilers-and-ci-machines) |
 | `CONVOLVER_LEGACY_TESTS` | ON with I/O and native Clang on macOS/Linux; OFF elsewhere | Historical extraction harnesses |
 | `CONVOLVER_EQUALIZER_APO_BENCHMARK`, `CONVOLVER_EQUALIZER_APO_CONFIG` | empty | Optional Equalizer APO `Benchmark.exe` and its config folder, for `export.equalizer_apo.runtime` on Windows |
 
@@ -719,14 +720,16 @@ build with the warnings `convolver_warnings()` in `CMakeLists.txt` lists:
   reference count and never deleted through a base pointer.
 - **MSVC:** `/W4 /permissive- /utf-8`, and the off-by-default warnings for
   narrowing (C4242, C4254), hidden virtual functions and non-virtual
-  destructors (C4263, C4265), tests that are always true or false (C4287,
-  C4296), sign extension (C4826) and casts of string literals (C4905,
+  destructors (C4263, C4265), an unsigned test against a negative constant
+  (C4287), sign extension (C4826) and casts of string literals (C4905,
   C4906).
 - **Left off as noise:** `-Wfloat-equal` (the bit-exact tests compare
   exactly on purpose), `-Wdouble-promotion` (the oracle computes in double)
   and `-Wmissing-prototypes` or `-Wmissing-declarations` (test helpers).
   Measured on 15 December 2026 they gave about 500 of 620 warnings with
-  Clang 23 and no defect.
+  Clang 23 and no defect. MSVC's C4296 is left off too: it calls
+  `t >= latency` always true while the default latency is 0, in code
+  written for any latency.
 
 Every workflow that compiles sets `CONVOLVER_WARNINGS_AS_ERRORS=ON` in its
 environment, which turns on the CMake option of that name: a warning in
@@ -743,8 +746,12 @@ comment that says why. The overnight full CI's Linux GCC job runs
 that macro defined, in Debug and Release, with the newest GCC, and lists in
 its summary whether each silenced warning is still given; one that no longer
 is becomes a warning on the run, and its workaround goes once no compiler CI
-builds with gives it. Run it by hand with another compiler through `CXX`
-(`CXX=clang++ python3 scripts/check_false_warnings.py`).
+builds with gives it. Each workaround today is GCC's. The check builds no
+plug-in, so it reports the one in the VST3 adapter tests as not built; judge
+that one by hand, with the SDK, through the script's CMake arguments
+(`python3 scripts/check_false_warnings.py -DCONVOLVER_BUILD_VST3=ON
+-DCONVOLVER_VST3_SDK=PATH`). An older GCC goes through `CXX`
+(`CXX=g++-12 python3 scripts/check_false_warnings.py`).
 
 - **Runner images:** each job uses the newest generally available image:
   `ubuntu-latest`, `macos-latest` and `windows-latest`, or the label of the
@@ -802,7 +809,9 @@ warning is wrong (GCC 12.4 does not give it) and points into libstdc++, not
 at a line that could carry the reason, so where it appears the string is
 built front to back instead: `+=` and `append` in order, or a named string
 before the `+` (CI-48). It depends on what GCC inlines, so other joins of
-that shape that it does not warn about are left as they are. This
+that shape that it does not warn about are left as they are; its warnings
+in `portable/main.cpp`, `tests/native/journey_tests.cpp` and the long-reverb
+benchmark were fixed this way. This
 workaround is code, not a pragma, so the false-warning check does not
 cover it: it can go once the Linux candidate builds with GCC 12.4 or later.
 

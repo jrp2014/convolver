@@ -141,8 +141,9 @@ it by which tool failed:
   error (CI-107). Fix the code in its own commit and say what the warning
   found. If the warning is wrong, silence that line as
   [compilers and CI machines](docs/develop/build.md#compilers-and-ci-machines)
-  describes, with the reason, so the overnight check can tell when a newer
-  compiler stops giving it; do not turn the warning off for the project.
+  describes, with the reason, so the overnight check (or, for a plug-in's
+  sources, a run of it by hand) can tell when a newer compiler stops giving
+  it; do not turn the warning off for the project.
 - **ruff format** changes layout only. Run `pre-commit clean` and
   `pre-commit run ruff-format --all-files` (or apply the `lint-fixes` patch),
   commit the result on its own as `style: apply ruff X.Y.Z layout`, and add

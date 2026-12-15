@@ -333,12 +333,11 @@ struct HostProcessor::Impl {
     // (`meter_resets`); the audio thread starts the peaks, counts and frames
     // afresh at its next chunk and records that in `meter_resets_done`, and
     // until then a reader shows them as reset. A magnitude is held as its
-    // float's bits. CI-107: the writer stores each figure with release order
-    // and the reader loads it with acquire order, rather than relaxed
-    // figures between fences, which ThreadSanitizer cannot follow (GCC's
-    // -Wtsan): a reader that sees one new figure then sees the sequence odd
-    // or moved. It costs nothing on x86 and a few ordered stores per chunk
-    // on Arm.
+    // float's bits. The writer stores each figure with release order and
+    // the reader loads it with acquire order, so a reader that sees one new
+    // figure then sees the sequence odd or moved. No fences: ThreadSanitizer
+    // cannot follow them (GCC's -Wtsan, CI-107). It costs nothing on x86 and
+    // a few ordered stores per chunk on Arm.
     struct OutputMeter {
         std::atomic<std::uint32_t> peak{0}, level{0};
         std::atomic<std::uint64_t> overs{0};

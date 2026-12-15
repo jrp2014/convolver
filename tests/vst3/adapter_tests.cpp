@@ -63,8 +63,9 @@
 #define CONVOLVER_ADAPTER_TSAN 1
 #endif
 namespace {
-thread_local bool measuring = false;
-thread_local std::size_t measured_now = 0, measured_peak = 0;
+// Unused under TSan, which has no operator new below to read them.
+[[maybe_unused]] thread_local bool measuring = false;
+[[maybe_unused]] thread_local std::size_t measured_now = 0, measured_peak = 0;
 #ifdef CONVOLVER_ADAPTER_TSAN
 constexpr bool allocations_measured = false;
 #else

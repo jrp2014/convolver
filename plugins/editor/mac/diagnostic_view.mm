@@ -1135,7 +1135,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         if ([slider isDescendantOf:settings_.rows[mix_]])
             slider.enabled = applies;
     settings_.values[mix_].enabled = applies;
-    NSTextField* title = (NSTextField*)mixRow_.arrangedSubviews.firstObject;
+    NSTextField* title = mixRow_.arrangedSubviews.firstObject; // __kindof NSView*
     title.textColor = applies ? [NSColor labelColor] : [NSColor secondaryLabelColor];
 }
 

@@ -427,7 +427,7 @@ void run(const fs::path& dir) {
         options.expected_outputs = 3;
         const auto report = inspect_configuration(dir / "list.txt", options);
         require(report.valid && report.selected == dir / "room.cfg" &&
-                    report.traversal.back().output_channels == 3,
+                    report.traversal.back().output_channels == 3U,
                 "select by output channels");
         options.expected_outputs = 2;
         options.expected_inputs = 1;

@@ -55,6 +55,11 @@ def workarounds(root=ROOT):
     return found
 
 
+# The lines GCC prints before a warning to say where it arose: the include
+# chain, the function, and each call inlined into it.
+CONTEXT = re.compile(r'(^|: )In (file included from |[a-z ]+ [\'\u2018])|^\s+from |inlined from ')
+
+
 def given(log, path, warning):
     """Whether the build log holds `warning` reported in `path`, or in a
     header (such as the standard library's) inlined from it, which GCC
@@ -66,8 +71,8 @@ def given(log, path, warning):
         if not flagged.search(line):
             continue
         context = [line]
-        for before in reversed(lines[max(0, number - 12) : number]):
-            if any(kind in before for kind in (': warning:', ': error:', ': note:')):
+        for before in reversed(lines[:number]):
+            if not CONTEXT.search(before):
                 break
             context.append(before)
         if any(named.search(text) for text in context):

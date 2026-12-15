@@ -139,9 +139,12 @@ class NonUniform final : public Mono {
     }
     std::string describe() const override {
         std::string s = "head " + std::to_string(head_.size()) + ";";
-        for (const auto& st : stages_)
-            s += " " + std::to_string(st.n) + "x" + std::to_string(st.partitions) + "@" +
+        // Appended piece by piece: GCC 12 warns falsely at ' ' + string (CI-48).
+        for (const auto& st : stages_) {
+            s += ' ';
+            s += std::to_string(st.n) + 'x' + std::to_string(st.partitions) + '@' +
                  std::to_string(st.offset);
+        }
         return s;
     }
     std::string counters() const override {
@@ -371,20 +374,21 @@ class NonUniform final : public Mono {
         const std::uint64_t id = st.pending;
         st.pending = 0;
         std::uint64_t expected = id - 1;
+        const auto job = static_cast<std::size_t>(id - 1);
         if (st.claimed.compare_exchange_strong(expected, id, std::memory_order_acq_rel)) {
             ++by_fallback_; // the worker never started it
         } else if (st.finished.load(std::memory_order_acquire) == id) {
             ++by_worker_;
-            commit(st, id - 1, st.worker_out.data());
+            commit(st, job, st.worker_out.data());
             return;
         } else {
             st.cancel.store(true, std::memory_order_relaxed); // the worker is late
             ++by_fallback_;
         }
         for (std::size_t p = 0; p < st.partitions; ++p)
-            mac(st, id - 1, p, st.re.data(), st.im.data());
+            mac(st, job, p, st.re.data(), st.im.data());
         inverse(*st.fft, st, st.re.data(), st.im.data());
-        commit(st, id - 1, st.fft->time());
+        commit(st, job, st.fft->time());
     }
 
     void work() {
@@ -403,13 +407,14 @@ class NonUniform final : public Mono {
                                                                        std::memory_order_acq_rel))
                         continue;
                     any = true;
+                    const auto job = static_cast<std::size_t>(id - 1);
                     bool cancelled = false;
                     for (std::size_t p = 0; p < st.partitions; ++p) {
                         if (st.cancel.load(std::memory_order_relaxed)) {
                             cancelled = true;
                             break;
                         }
-                        mac(st, id - 1, p, st.worker_re.data(), st.worker_im.data());
+                        mac(st, job, p, st.worker_re.data(), st.worker_im.data());
                     }
                     if (cancelled)
                         continue;

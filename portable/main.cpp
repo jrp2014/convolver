@@ -349,8 +349,10 @@ std::optional<convolver::OutputEncoding> named_format(const std::filesystem::pat
 std::string format_text(convolver::OutputEncoding format) {
     std::string type{container_text(format.container)};
     for (const auto& [text, value] : samples)
-        if (value == format.sample)
-            type += "-" + std::string(text);
+        if (value == format.sample) {
+            type += '-'; // Not "-" + text: GCC 12 warns falsely (CI-48).
+            type += text;
+        }
     return type;
 }
 // DIAG-14: --output-format chose another file type than the output's name

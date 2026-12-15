@@ -582,7 +582,7 @@ void idle_after_tail() {
             g.silent.insert(g.silent.end(), frames, !noise);
             g.frames += frames;
         };
-        for (std::size_t segment = 0; segment < (long_blocks ? 4 : 7); ++segment) {
+        for (std::size_t segment = 0; segment < (long_blocks ? 4U : 7U); ++segment) {
             add(1 + random() % (2 * largest), true, 0);
             const auto zero = random() % 3 ? 0.f : -0.f;
             add(random() % 4 ? random() % (3 * reach) : random() % largest, false, zero);
@@ -750,7 +750,7 @@ void staggered_schedule() {
     std::uniform_real_distribution<float> sample(-.6f, .6f);
     const auto& layout = detail::partition_layout();
     const bool long_blocks = layout.largest > 1024;
-    for (std::size_t trial = 0; trial < (long_blocks ? 4 : 16); ++trial) {
+    for (std::size_t trial = 0; trial < (long_blocks ? 4U : 16U); ++trial) {
         const std::size_t latencies[] = {0, 1, layout.first, layout.first + 3};
         const auto latency = latencies[trial % std::size(latencies)];
         Configuration c{48000, 1 + random() % 2, 1 + random() % 3, 0, {}, {}, {}};

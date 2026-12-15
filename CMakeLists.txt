@@ -67,7 +67,7 @@ function(convolver_warnings target)
         # is always true or false (C4287, C4296), sign extension (C4826)
         # and casts of string literals (C4905, C4906).
         target_compile_options(${target} PRIVATE /W4 $<$<COMPILE_LANGUAGE:CXX>:/permissive-> /utf-8
-            /w14242 /w14254 /w14263 /w14265 /w14287 /w14296 /w14826 /w14905 /w14906)
+            /w14242 /w14254 /w14263 /w14265 /w14287 /w14826 /w14905 /w14906)
         if(CONVOLVER_WARNINGS_AS_ERRORS)
             target_compile_options(${target} PRIVATE /WX)
         endif()

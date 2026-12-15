@@ -72,6 +72,21 @@ class Reading(unittest.TestCase):
         # The context of one warning is not lent to the next.
         self.assertFalse(check.given(LOG, 'tests/native/host_lifecycle_tests.cpp', '-Warray-bounds'))
 
+    def test_long_inlining_chain(self):
+        chain = ''.join(
+            f"    inlined from 'void step{i}()' at /usr/include/c++/15/bits/x.h:{i}:1:\n" for i in range(20)
+        )
+        log = (
+            'In file included from /usr/include/c++/15/vector:66,\n'
+            '                 from /src/tests/native/io_tests.cpp:5:\n'
+            "In static member function 'static void f()',\n"
+            "    inlined from 'void g()' at /src/tests/native/io_tests.cpp:61:24:\n"
+            + chain
+            + "/usr/include/c++/15/new:9:1: warning: 'free' called on pointer [-Wmismatched-new-delete]\n"
+        )
+        self.assertTrue(check.given(log, 'tests/native/io_tests.cpp', '-Wmismatched-new-delete'))
+        self.assertFalse(check.given(log, 'tests/native/engine_tests.cpp', '-Wmismatched-new-delete'))
+
     def test_verdicts(self):
         found = [
             ('tests/native/engine_tests.cpp', 46, '-Wmismatched-new-delete'),
