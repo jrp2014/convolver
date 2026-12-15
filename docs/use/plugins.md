@@ -51,7 +51,7 @@ Installing is in [install](install.md); making presets is in
 | [Settings, latency and bypass](plugin-settings.md) | Gain, Gain mode, Mix and Latency, which Gain mode suits a filter, the tail, and what bypass plays |
 | [Status and the Convolver log](plugin-status.md) | What each Status means, what the log records and where to find it |
 | [Convolver's window](plugin-window.md) | Each part of the window of the Audio Unit and of the VST3 plug-in on macOS and Windows |
-| [Notes for particular hosts](plugin-hosts.md) | What sets Audacity, GarageBand, REAPER and Ardour apart |
+| [Notes for particular hosts](plugin-hosts.md) | What sets Audacity, GarageBand, REAPER, Ardour and ZestBay apart |
 | [The LV2 plug-in](plugin-lv2.md) | Its channel layouts, ports and Filter parameter |
 
 Contents: [formats](#formats) · [channels](#channels) · [audio](#audio) ·

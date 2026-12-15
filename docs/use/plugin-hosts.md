@@ -3,7 +3,8 @@
 
 [Using Convolver](README.md) · [How the plug-ins behave](plugins.md)
 
-For anyone using Convolver in Audacity, GarageBand, REAPER or Ardour: what
+For anyone using Convolver in Audacity, GarageBand, REAPER, Ardour or
+ZestBay: what
 sets each host apart, gathered from the other plug-in pages, which explain
 each point where it applies. Adding the plug-in to a track in each host is
 in [add Convolver to a track](add-to-a-track.md). The hosts the project has
@@ -22,9 +23,12 @@ tried, and with which version, are on the
   a crossover reads the first inputs and ignores the rest.
 - In Ardour, the channels Convolver gets depend on the track's Pin Mode. On
   Linux, use the LV2 plug-in for a crossover.
+- ZestBay 1.5.2, a PipeWire patchbay for Linux, can host the plug-in but
+  cannot give it a filter. Use it to link programs to the Room correction
+  device instead.
 
 Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
-[REAPER](#reaper) · [Ardour](#ardour)
+[REAPER](#reaper) · [Ardour](#ardour) · [ZestBay](#zestbay)
 
 ## Audacity
 
@@ -130,6 +134,26 @@ names the channels Ardour gave it
 - **Which to use.** On Linux, use the LV2 plug-in for a crossover or to
   reach every setting. Convolver's macOS and Windows packages have no LV2
   plug-in, and its VST3 plug-in cannot play a crossover in Ardour.
+
+## ZestBay
+
+[ZestBay](https://github.com/lemonxah/zestbay) is a PipeWire patchbay for
+Linux: a window that shows every sound device and program as a box, linked
+with the mouse. It can also host LV2 and VST3 plug-ins, each as a box of its
+own in the same graph. The project has not tried it; these notes are from
+ZestBay 1.5.2 (December 2026).
+
+- **It cannot give Convolver a filter.** Its plug-in controls show the LV2
+  plug-in's Gain, Mix, Latency and Gain mode, but not file parameters such
+  as **Filter** ([LV2 filter files](plugin-lv2.md#lv2-filter-files)). Its
+  preset menu holds only presets saved in ZestBay, not the LV2 presets
+  `convolver-preset` makes. On Linux the VST3 plug-in has no window. So
+  Convolver in ZestBay has no filter: audio passes unfiltered, or is silent
+  for a layout with more outputs than inputs.
+- **Use it as a patchbay instead.** Set up the Room correction device
+  ([system-wide filtering with PipeWire](pipewire.md)), which plays your
+  filter. ZestBay shows it like any other output device, so you can link
+  one program to it there and leave the rest on your usual output.
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
 
