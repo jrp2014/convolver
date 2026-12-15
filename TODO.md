@@ -397,11 +397,13 @@ upstream, or state support in FFmpeg's `lv2` filter
   ([a filter for another sample rate](docs/use/configuration.md#a-filter-for-another-sample-rate),
   7 December 2026). **Remains:** whether Convolver resamples, jrp's
   decision ([edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#1-a-filter-for-every-sample-rate)).
+  If approved, verify an offline converter against reference
+  signals, then add file output and document how to select the converted IR.
   **Done when** he has decided and any conversion is an explicit operation
   that writes a separate IR at a chosen rate. Check gain, delay, length
   and metadata when converting 44.1 and 96 kHz IRs to 48 kHz, including alias
   rejection when downsampling ([PR #684](https://github.com/jrp2014/convolver/pull/684)).
-  Playback still refuses a rate mismatch by default.
+  Playback still refuses a rate mismatch by default. Effort M if approved.
 
 ## VST3 SDK features not yet used
 
