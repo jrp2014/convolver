@@ -230,6 +230,11 @@ def check(carla, server, format_name, bundle, plugin_tool, directory, fixture_na
         if format_name == 'VST3' and fixture_name == 'crossover' and state[1].startswith(known_text):
             # Carla's known limit; if Carla gives the plug-in its 2 in, 6 out,
             # the case plays below like any other and the summary says so.
+            # Its Status promises silence: play the input and check that.
+            played = [[0.0] * LEAD + channel for channel in signal[:inputs]]
+            recorded, _ = play(server, sources[:inputs], sinks, played, frames)
+            loudest = max(abs(v) for channel in recorded for v in channel)
+            assert loudest == 0.0, f'{name} {attempt}: Status says silent, but an output peaks at {loudest:.3g}'
             seen.add('vst3-stereo')
             print(f'Carla {name} {attempt}: silent as Carla gives the VST3 2 in, 2 out (known); Status {state[1]!r}')
             if attempt == 'loaded':
