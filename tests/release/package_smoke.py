@@ -100,6 +100,10 @@ def check_audio_unit(root, version=None):
     )
 
 
+def check_vst3(validator, bundle):
+    subprocess.run([sys.executable, ROOT / 'tests/vst3/validate_bundle.py', validator, bundle], check=True)
+
+
 def check_lv2(root):
     """LV2-5: a package that holds LV2/ (Linux) holds the bundle, whose
     library loads and describes the plug-ins its manifest lists
@@ -303,15 +307,7 @@ def check(root, validator=None, probe=None, version=None, *, current=False):
             )
             subprocess.run(['codesign', '--verify', '--deep', '--strict', str(relocated / COMPONENT)], check=True)
         if validator:
-            subprocess.run(
-                [
-                    sys.executable,
-                    str(Path(__file__).resolve().parents[1] / 'vst3/validate_bundle.py'),
-                    str(validator),
-                    str(relocated / 'VST3/Convolver.vst3'),
-                ],
-                check=True,
-            )
+            check_vst3(validator, relocated / 'VST3/Convolver.vst3')
     print('Relocated tools, embedded examples and requested SDK checks passed')
 
 

@@ -126,23 +126,71 @@ def disposable_home(home, identities):
                 run(['pkgutil', '--volume', home, '--forget', package])
 
 
+def seed_home_bundle(home, folder, name, old, expected):
+    target = home / folder.relative_to('/') / name
+    info = Path('Contents/Info.plist')
+    metadata = plistlib.loads((folder / name / info).read_bytes())
+    metadata.update(CFBundleVersion=old, CFBundleShortVersionString=old)
+    executable = Path('Contents/MacOS') / metadata['CFBundleExecutable']
+    old_binary = target / executable
+    old_binary.parent.mkdir(parents=True)
+    old_binary.write_bytes(f'Inert {name} version {old} fixture'.encode())
+    archive_path = (Path(folder.name) / name / executable).as_posix()
+    assert digest(old_binary) != expected[archive_path], f'{name} fixture already contains the candidate binary'
+    (target / info).write_bytes(plistlib.dumps(metadata))
+    return target
+
+
+def plugin_update(installer, expected, choice, had_examples):
+    """Upgrade one plug-in without tools. A 1.3.22 bundle had its own
+    examples even when there was no copy in Application Support."""
+    home = Path.home()
+    support = home / SUPPORT.relative_to('/')
+    shared = support / 'examples/try'
+    bundles = {'vst3': (VST3, 'Convolver.vst3'), 'au': (COMPONENTS, 'Convolver.component')}
+    folder, name = bundles[choice]
+    target = seed_home_bundle(home, folder, name, '0.0.1', expected)
+    private = target / 'Contents/Resources/Examples'
+    private.mkdir(parents=True)
+    (private / 'echo.txt').write_bytes(b'old bundled list')
+    if had_examples:
+        shutil.copytree(SUPPORT / 'examples/try', shared)
+        (shared / 'echo.txt').write_bytes(b'old shared list')
+    preset = support / 'presets/my-room.vstpreset'
+    preset.parent.mkdir(parents=True)
+    preset.write_bytes(b'user')
+    with tempfile.TemporaryDirectory() as temporary:
+        changes = Path(temporary) / 'choices.plist'
+        changes.write_bytes(
+            plistlib.dumps(
+                [
+                    {'choiceIdentifier': item, 'choiceAttribute': 'selected', 'attributeSetting': 0}
+                    for item in ('vst3', 'au', 'tools')
+                    if item != choice
+                ]
+            )
+        )
+        run(['installer', '-pkg', installer, '-target', 'CurrentUserHomeDirectory', '-applyChoiceChangesXML', changes])
+    assert not private.exists(), f'upgrade left old resources in {target}'
+    run(['codesign', '--verify', '--deep', '--strict', target])
+    assert not (support / 'bin').exists(), 'plug-in-only upgrade installed tools'
+    assert preset.read_bytes() == b'user'
+    for key, (parent, bundle) in bundles.items():
+        assert (home / parent.relative_to('/') / bundle).exists() == (key == choice)
+    selected = [path for path in expected if path.startswith((folder.name + '/', 'examples/try/'))]
+    assert 'examples/try/echo.txt' in selected
+    for path, installed in destinations(selected, 'Darwin', prefix=home).items():
+        assert digest(installed) == expected[path], f'plug-in-only upgrade left different bytes at {installed}'
+    print(f'{choice} upgrade without tools passed (previous shared examples: {had_examples})')
+
+
 def home_update(installer, expected, identities, version):
     """Exercise the native home domain without sudo, while the system install is in use."""
     home = Path.home()
     support = home / SUPPORT.relative_to('/')
     versions = {}
     for folder, name, old in ((VST3, 'Convolver.vst3', '0.0.1'), (COMPONENTS, 'Convolver.component', '0.0.2')):
-        target = home / folder.relative_to('/') / name
-        info = Path('Contents/Info.plist')
-        metadata = plistlib.loads((folder / name / info).read_bytes())
-        metadata.update(CFBundleVersion=old, CFBundleShortVersionString=old)
-        executable = Path('Contents/MacOS') / metadata['CFBundleExecutable']
-        old_binary = target / executable
-        old_binary.parent.mkdir(parents=True)
-        old_binary.write_bytes(f'Inert {name} version {old} fixture'.encode())
-        archive_path = (Path(folder.name) / name / executable).as_posix()
-        assert digest(old_binary) != expected[archive_path], f'{name} fixture already contains the candidate binary'
-        (target / info).write_bytes(plistlib.dumps(metadata))
+        target = seed_home_bundle(home, folder, name, old, expected)
         versions[target] = old
         versions[folder / name] = version
     preset = support / 'presets/my-room.vstpreset'
@@ -359,6 +407,14 @@ def check(installer, archive, version=None, also=None, *, payload_team_id=None, 
         if also:
             also()
         if has_home:
+            if (
+                'examples/try/examples.json' in expected
+                and 'VST3/Convolver.vst3/Contents/Resources/Examples/examples.json' not in expected
+            ):
+                for choice in ('au', 'vst3'):
+                    for had_examples in (False, True):
+                        with disposable_home(Path.home(), identities):
+                            plugin_update(installer, expected, choice, had_examples)
             with disposable_home(Path.home(), identities):
                 home_update(installer, expected, identities, version)
             with disposable_home(Path.home(), identities):
