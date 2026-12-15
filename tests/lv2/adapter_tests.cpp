@@ -31,6 +31,7 @@
 #include <lv2/core/lv2.h>
 #include <lv2/log/log.h>
 #include <lv2/patch/patch.h>
+#include <lv2/port-groups/port-groups.h>
 #include <lv2/presets/presets.h>
 #include <lv2/resize-port/resize-port.h>
 #include <lv2/worker/worker.h>
@@ -198,6 +199,21 @@ void bundle(host::World& world) {
     LilvNode* patch_writable = node(LV2_PATCH__writable);
     LilvNode* minimum_size = node(LV2_RESIZE_PORT__minimumSize);
     LilvNode* filter = node(host::filter_uri().c_str());
+    LilvNode* type = node("http://www.w3.org/1999/02/22-rdf-syntax-ns#type");
+    LilvNode* symbol_node = node(LV2_CORE__symbol);
+    LilvNode* designation = node(LV2_CORE__designation);
+    LilvNode* group_node = node(LV2_PORT_GROUPS__group);
+    LilvNode* main_input = node(LV2_PORT_GROUPS__mainInput);
+    LilvNode* main_output = node(LV2_PORT_GROUPS__mainOutput);
+    LilvNode* source = node(LV2_PORT_GROUPS__source);
+    LilvNode* input_group = node(LV2_PORT_GROUPS__InputGroup);
+    LilvNode* output_group = node(LV2_PORT_GROUPS__OutputGroup);
+    LilvNode* mono = node(LV2_PORT_GROUPS__MonoGroup);
+    LilvNode* stereo = node(LV2_PORT_GROUPS__StereoGroup);
+    LilvNode* discrete = node(LV2_PORT_GROUPS__DiscreteGroup);
+    LilvNode* center = node(LV2_PORT_GROUPS__center);
+    LilvNode* left = node(LV2_PORT_GROUPS__left);
+    LilvNode* right = node(LV2_PORT_GROUPS__right);
     for (const auto& layout : identity::fixed_layouts) {
         const auto uri = std::string(identity::lv2_base_uri) + std::string(layout.id);
         const auto* p = world.plugin(uri);
@@ -259,6 +275,58 @@ void bundle(host::World& world) {
             check(symbol(i) == expected && lilv_port_is_a(p, port(i), audio) &&
                       lilv_port_is_a(p, port(i), is_input ? input : output),
                   uri + ": port " + std::to_string(i) + " is audio " + expected);
+        }
+        // LV2-16: the inputs and the outputs are each a port group, as the
+        // port-groups extension defines them: the plug-in's main input and
+        // main output, the output's source the input. One channel is mono
+        // (centre), two stereo (left, right), any other count a discrete
+        // group whose channels have no designation.
+        {
+            LilvNodes* main_in = lilv_plugin_get_value(p, main_input);
+            LilvNodes* main_out = lilv_plugin_get_value(p, main_output);
+            const auto only = [](const LilvNodes* nodes) -> const LilvNode* {
+                return nodes && lilv_nodes_size(nodes) == 1
+                           ? lilv_nodes_get(nodes, lilv_nodes_begin(nodes))
+                           : nullptr;
+            };
+            const auto* in_group = only(main_in);
+            const auto* out_group = only(main_out);
+            check(in_group && out_group && !lilv_node_equals(in_group, out_group),
+                  uri + ": one main input group and one main output group");
+            if (in_group && out_group) {
+                check(lilv_world_ask(w, out_group, source, in_group),
+                      uri + ": the output group's source is the input group");
+                for (const auto& [group, count, first, side, symbol_text] :
+                     {std::tuple{in_group, ni, lv2::first_audio_port, input_group, "in"},
+                      std::tuple{out_group, no, lv2::first_audio_port + ni, output_group, "out"}}) {
+                    const auto* kind = count == 1 ? mono : count == 2 ? stereo : discrete;
+                    check(lilv_world_ask(w, group, type, side) &&
+                              lilv_world_ask(w, group, type, kind),
+                          uri + ": the " + symbol_text + " group's classes");
+                    LilvNode* group_symbol = lilv_world_get(w, group, symbol_node, nullptr);
+                    check(group_symbol &&
+                              std::string(lilv_node_as_string(group_symbol)) == symbol_text,
+                          uri + ": the " + symbol_text + " group's symbol");
+                    lilv_node_free(group_symbol);
+                    const std::array<const LilvNode*, 2> roles =
+                        count == 1   ? std::array<const LilvNode*, 2>{center, nullptr}
+                        : count == 2 ? std::array<const LilvNode*, 2>{left, right}
+                                     : std::array<const LilvNode*, 2>{nullptr, nullptr};
+                    for (std::uint32_t c = 0; c < count; ++c) {
+                        LilvNode* in = lilv_port_get(p, port(first + c), group_node);
+                        LilvNode* role = lilv_port_get(p, port(first + c), designation);
+                        const auto* expected_role = c < roles.size() ? roles.at(c) : nullptr;
+                        check(in && lilv_node_equals(in, group) &&
+                                  (expected_role ? role && lilv_node_equals(role, expected_role)
+                                                 : role == nullptr),
+                              uri + ": " + symbol(first + c) + "'s group and designation");
+                        lilv_node_free(in);
+                        lilv_node_free(role);
+                    }
+                }
+            }
+            lilv_nodes_free(main_in);
+            lilv_nodes_free(main_out);
         }
         for (const auto& [index, name, is_input] :
              {std::tuple{lv2::control_port(ni, no), "control", true},
@@ -357,17 +425,43 @@ void bundle(host::World& world) {
     // convolver.ttl, which lilv has now loaded for the plug-ins, describes it.
     {
         LilvNode* range = node("http://www.w3.org/2000/01/rdf-schema#range");
-        LilvNode* type = node("http://www.w3.org/1999/02/22-rdf-syntax-ns#type");
         LilvNode* parameter = node(LV2_CORE_PREFIX "Parameter");
         LilvNode* path = node(LV2_ATOM__Path);
         check(lilv_world_ask(w, filter, type, parameter) && lilv_world_ask(w, filter, range, path),
               "the filter parameter is an lv2:Parameter with range atom:Path");
-        for (auto* n : {range, type, parameter, path})
+        for (auto* n : {range, parameter, path})
             lilv_node_free(n);
     }
-    for (auto* n : {enabled, latency_designation, reports, audio, control, input, output, optional,
-                    state_interface, worker_interface, atom_port, patch_message, patch_writable,
-                    minimum_size, filter})
+    for (auto* n : {enabled,
+                    latency_designation,
+                    reports,
+                    audio,
+                    control,
+                    input,
+                    output,
+                    optional,
+                    state_interface,
+                    worker_interface,
+                    atom_port,
+                    patch_message,
+                    patch_writable,
+                    minimum_size,
+                    filter,
+                    type,
+                    symbol_node,
+                    designation,
+                    group_node,
+                    main_input,
+                    main_output,
+                    source,
+                    input_group,
+                    output_group,
+                    mono,
+                    stereo,
+                    discrete,
+                    center,
+                    left,
+                    right})
         lilv_node_free(n);
 }
 

@@ -33,6 +33,13 @@ the filter's outputs and more inputs also plays it, reading the first inputs
 ([channels](plugins.md#channels)). Their
 URIs are `https://github.com/jrp2014/convolver/lv2#discrete-N-M`.
 
+Each plug-in groups its inputs and its outputs as the LV2
+[port-groups](https://lv2plug.in/ns/ext/port-groups) extension describes, so
+that a host can tell a stereo pair from separate channels. One channel is a
+mono group and two channels a stereo group, left then right. Any other count
+is a discrete group that names no speakers: four, six or eight outputs can
+be crossover bands as well as speakers, and only your filter knows which.
+
 ## LV2 ports
 
 | Index | Symbol | Kind | Meaning |

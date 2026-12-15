@@ -160,9 +160,15 @@ against the SDK headers.
   the existing ones, is `lv2:connectionOptional`, and needs a higher
   `lv2:minorVersion`, so a `version:minor` step
   ([LV2 versions](versioning.md#lv2-versions); PLUG-10's meter ports, 1.3.0).
-  Named layouts use port groups and
-  `lv2:designation` (for example `pg:FivePointOneGroup`); discrete ports have no
-  designation.
+  Every fixed layout declares an input and an output port group, the
+  plug-in's `pg:mainInput` and `pg:mainOutput`, the output's `pg:source`
+  being the input (LV2-16). A side with one channel is a `pg:MonoGroup`
+  (`pg:center`), with two a `pg:StereoGroup` (`pg:left`, `pg:right`), as the
+  VST3 adapter's default buses are; any other count is a `pg:DiscreteGroup`
+  whose ports have no designation. The groups' URIs are the plug-in's with
+  `_in` or `_out` added (`…#discrete-2-6_in`); no host saves them, but do
+  not change them. Named layouts (LV2-3) would use a speaker group and
+  `lv2:designation` (for example `pg:FivePointOneGroup`).
 
 **Channel counts.** VST3 and the Audio Unit accept any input and output
 count from 1 to 16, and the counts may differ (2 in, 6 out for a crossover).
@@ -231,7 +237,8 @@ buses.
   its build writes the AU codes and bundle identifier from the registry into
   the bundle. The LV2 build generates its `.ttl` files from the registry
   (`plugins/lv2/generate_ttl.py`): the URI base and the fixed layouts, all
-  discrete; named layouts need port groups, which it does not write yet.
+  discrete, with their port groups; named layouts need speaker designations,
+  which it does not write yet.
 
 ## Changing the registry
 
