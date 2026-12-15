@@ -712,11 +712,6 @@ and the owner's decision its row names, and keeps its
   series computed independently in double precision within the engine
   oracle tests' bound; needs jrp's decision
   on the tool and its output. Effort M.
-- [ ] **EDGE-26 — Optional stereo width for reverb.** Adjust the wet stereo
-  image independently of the dry signal. **Done when** the neutral setting
-  preserves existing renders, mono and hard-panned inputs verify the
-  channel mapping, and changing width during playback causes no clicks.
-  Agree how true stereo and saved settings work before implementation.
 - [ ] **EDGE-23 — Show whether the computer keeps up.** Rank 8
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#18-show-whether-the-computer-keeps-up)):
   the buffer's time, average and longest processing time, peak share and
@@ -734,6 +729,11 @@ and the owner's decision its row names, and keeps its
   (EDGE-4). **Worth doing when** banks are in use and a player can give
   the playback volume, which a plug-in cannot infer from its input.
   Effort M.
+- [ ] **EDGE-26 — Optional stereo width for reverb.** Adjust the wet stereo
+  image independently of the dry signal. **Done when** the neutral setting
+  preserves existing renders, mono and hard-panned inputs verify the
+  channel mapping, and changing width during playback causes no clicks.
+  Agree how true stereo and saved settings work before implementation.
 
 ## Developer tooling
 
