@@ -4,10 +4,11 @@
 // lays out jrp's Option E window with AppKit's own controls at their system
 // sizes, for each mock-up in option_e_content.hpp, and reports
 //
-// - the height each window needs with the plot at its least (110 points of
-//   curves), against its target, and how that height splits between the
-//   regions that stay in view (the top and playback) and the middle that
-//   would scroll;
+// - the height each window needs with its workspace's flexible part at its
+//   least (110 points of the plot's curves, three table rows, three lines
+//   of technical details), against its target, and how that height splits
+//   between the regions that stay in view (the top and playback) and the
+//   workspace, which would scroll;
 // - each row's natural width against the width the window gives it, so a
 //   row that would be cut off or squeezed is named;
 // - every control's accessible role and name as the accessibility API
@@ -383,8 +384,18 @@ std::string first_word(const char* words) {
 @interface OptionEPlot : NSView
 @property(nonatomic) const e::Scenario* scenario;
 @property(nonatomic) BOOL difference; // The strip under a comparison.
+// The walkthrough's: called with the frequency clicked.
+@property(nonatomic, copy) void (^clicked)(double hz);
 @end
 @implementation OptionEPlot
+- (void)mouseDown:(NSEvent*)event {
+    if (!_clicked || _difference)
+        return;
+    const NSPoint at = [self convertPoint:event.locationInWindow fromView:nil];
+    const double fraction =
+        std::clamp((at.x - e::axis_left) / (NSWidth(self.bounds) - e::axis_left - 1), 0.0, 1.0);
+    _clicked(20 * std::pow(10.0, 3 * fraction));
+}
 - (BOOL)isFlipped {
     return YES;
 }
@@ -403,6 +414,7 @@ std::string first_word(const char* words) {
     const auto x_of = [&](double fraction) { return NSMinX(area) + fraction * NSWidth(area); };
     const auto y_of = [&](double fraction) { return NSMinY(area) + fraction * NSHeight(area); };
     const auto x_of_hz = [&](double f) { return x_of(std::log10(f / 20) / 3); };
+    const double cursor_at = s.cursor_hz > 0 ? s.cursor_hz : s.change.hz;
     const auto hairline = [&](NSPoint a, NSPoint b, NSColor* colour, CGFloat wide) {
         NSBezierPath* line = [NSBezierPath bezierPath];
         [line moveToPoint:a];
@@ -466,8 +478,8 @@ std::string first_word(const char* words) {
         [[NSColor labelColor] setStroke];
         [curve stroke];
         if (s.cursor)
-            hairline(NSMakePoint(x_of_hz(s.change.hz), NSMinY(area)),
-                     NSMakePoint(x_of_hz(s.change.hz), NSMaxY(area)), [NSColor labelColor], 1.0);
+            hairline(NSMakePoint(x_of_hz(cursor_at), NSMinY(area)),
+                     NSMakePoint(x_of_hz(cursor_at), NSMaxY(area)), [NSColor labelColor], 1.0);
     } else if (s.plot == e::Plot::decay) {
         for (int t = 0; t <= 4; ++t) {
             const CGFloat x = x_of(t / 4.0);
@@ -538,8 +550,8 @@ std::string first_word(const char* words) {
             }
         }
         if (s.cursor)
-            hairline(NSMakePoint(x_of_hz(s.change.hz), NSMinY(area)),
-                     NSMakePoint(x_of_hz(s.change.hz), NSMaxY(area)), [NSColor labelColor], 1.0);
+            hairline(NSMakePoint(x_of_hz(cursor_at), NSMinY(area)),
+                     NSMakePoint(x_of_hz(cursor_at), NSMaxY(area)), [NSColor labelColor], 1.0);
         if (compared) {
             // The pair's key in the top corner, with the slots' full names.
             NSString* key =
@@ -639,11 +651,20 @@ namespace {
 
 struct Built {
     OptionEBackground* root = nil;
+    // The window's column (the left one where Speakers shows beside it).
+    NSStackView* column = nil;
+    // The part of the workspace that takes the height left, with its least
+    // height: the plot in Analysis, the table in Speakers, the text in
+    // Details. The right-hand column has its own where Speakers is beside.
+    NSView* flex = nil;
+    CGFloat flex_least = 0;
+    std::string flex_name;
+    NSView* right_flex = nil;
+    CGFloat right_flex_least = 0;
     OptionEPlot* plot = nil;
-    NSStackView* column = nil; // The window's one column (the left one at 960).
-    // Each section with its region: 0 stays at the top, 1 is the middle
-    // that would scroll, 2 is playback, which stays at the bottom, and 3 is
-    // the right-hand column at 960.
+    // Each section with its region: 0 stays at the top, 1 is the
+    // workspace, which would scroll, 2 is playback, which stays at the
+    // bottom, and 3 is Speakers beside Analysis.
     struct Section {
         std::string name;
         NSView* view;
@@ -660,6 +681,8 @@ struct Built {
         bool cuts = false;
     };
     std::vector<Row> rows;
+    // Words the design shortens on purpose (the problems area's bounds).
+    std::string shortened;
     OptionETable* table_source = nil;
     OptionERadios* legend_radios = nil;
 };
@@ -671,9 +694,35 @@ void add(Built& b, const char* name, int region, NSView* view) {
 void width_matters(Built& b, const char* name, NSView* view, CGFloat available, bool cuts = false) {
     b.rows.push_back({name, view, available, cuts});
 }
+// A view that takes the height its column leaves, down to `least`.
+void flexes(NSView* view, CGFloat least) {
+    view.translatesAutoresizingMaskIntoConstraints = NO;
+    [view.heightAnchor constraintGreaterThanOrEqualToConstant:least].active = YES;
+    [view setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationVertical];
+    [view setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                   forOrientation:NSLayoutConstraintOrientationVertical];
+}
+NSTextField* heading(const char* words) {
+    return text(words, semibold([NSFont systemFontSize]), [NSColor labelColor]);
+}
 
-// A problem, never collapsed: the headline and detail beside its symbol,
-// the fix beside them (or the buttons under them).
+// `words` wrapped to `wide` in at most `lines` lines, the last ending in an
+// ellipsis when the words need more; `cut` says whether they did. The
+// tool tip and the accessible name keep the whole.
+NSTextField* bounded(const char* words, NSFont* font, CGFloat wide, int lines, bool& cut) {
+    NSTextField* field = wrapped(words, font, [NSColor labelColor], wide);
+    const CGFloat whole = [field.cell cellSizeForBounds:NSMakeRect(0, 0, wide, CGFLOAT_MAX)].height;
+    NSLayoutManager* layout = [[NSLayoutManager alloc] init];
+    cut = whole > lines * [layout defaultLineHeightForFont:font] + 1;
+    field.maximumNumberOfLines = lines;
+    field.cell.truncatesLastVisibleLine = YES;
+    if (cut)
+        field.toolTip = ns(words);
+    return field;
+}
+
+// A problem in full (in Details): the headline and detail beside its
+// symbol, the fix beside them (or the buttons under them).
 NSView* problem(Built& b, const e::Problem& p, CGFloat wide) {
     NSColor* tone = tone_colour(p.tone);
     NSImageView* mark =
@@ -705,6 +754,83 @@ NSView* problem(Built& b, const e::Problem& p, CGFloat wide) {
     box.accessibilityRole = NSAccessibilityGroupRole;
     box.accessibilityLabel = ns(p.headline);
     fixed_width(box, wide);
+    return box;
+}
+
+// The problems area (decision 19), bounded: with more than one problem, or
+// one too long for it, a summary line with the count and Review All…;
+// then the most serious problem, its headline at most two lines and its
+// detail at most three, with its fix always in view.
+NSView* problems_area(Built& b, const e::Scenario& s, CGFloat wide) {
+    const std::vector<const e::Problem*> all = e::ordered_problems(s);
+    if (all.empty())
+        return nil;
+    const e::Problem& p = *all.front();
+    NSColor* tone = tone_colour(p.tone);
+    NSImageView* mark =
+        symbol(tone_symbol(p.tone), tone, p.tone == e::Tone::info ? @"Note" : @"Needs attention");
+    const CGFloat mark_wide = mark.fittingSize.width;
+    NSButton* beside = p.fix && !p.second ? push(p.fix) : nil;
+    const CGFloat text_wide =
+        wide - 20 - mark_wide - 8 - (beside ? beside.fittingSize.width + 8 : 0);
+    bool long_headline = false, long_detail = false;
+    NSTextField* headline = bounded(p.headline, semibold([NSFont systemFontSize]), text_wide,
+                                    e::headline_lines, long_headline);
+    NSTextField* detail = bounded(p.detail, body_font(), text_wide, e::detail_lines, long_detail);
+    NSMutableArray<NSView*>* words = [NSMutableArray arrayWithArray:@[ headline, detail ]];
+    if (p.second) {
+        NSStackView* buttons = row(
+            @[
+                push(p.fix), pull_down(p.second, ns(p.second), @[ @"Small room", @"Concert hall" ])
+            ],
+            8);
+        [words addObject:buttons];
+        width_matters(b, "problem's buttons", buttons, text_wide);
+    }
+    const bool shortened = long_headline || long_detail;
+    const bool summary = all.size() > 1 || shortened;
+    NSStackView* text_column = column(words, 3);
+    // Under a summary line the symbol is the summary's; the problem's words
+    // line up with the summary's.
+    NSView* lead = mark;
+    if (summary) {
+        lead = [[NSView alloc] init];
+        fixed_width(lead, mark_wide);
+    }
+    NSStackView* line = row(beside ? @[ lead, text_column, beside ] : @[ lead, text_column ], 8);
+    line.alignment = NSLayoutAttributeTop;
+    NSMutableArray<NSView*>* lines = [NSMutableArray array];
+    NSString* count =
+        all.size() > 1
+            ? [NSString stringWithFormat:@"%zu problems · the most serious first", all.size()]
+            : @"1 problem · shortened here";
+    if (summary) {
+        NSButton* review = push("Review All…");
+        review.accessibilityLabel = all.size() > 1
+                                        ? @"Review All: every problem in full, in Details"
+                                        : @"Review All: the problem in full, in Details";
+        NSStackView* top = row(
+            @[
+                mark, text(count, semibold([NSFont smallSystemFontSize]), [NSColor labelColor]),
+                spacer(), review
+            ],
+            8);
+        fixed_width(top, wide - 20);
+        width_matters(b, "problems summary", top, wide - 20);
+        [lines addObject:top];
+    }
+    [lines addObject:line];
+    NSBox* box = boxed(column(lines, 4), tone);
+    box.accessibilityElement = YES;
+    box.accessibilityRole = NSAccessibilityGroupRole;
+    box.accessibilityLabel =
+        summary ? [NSString stringWithFormat:@"%@: %@", count, ns(p.headline)] : ns(p.headline);
+    fixed_width(box, wide);
+    if (shortened)
+        b.shortened += std::string(b.shortened.empty() ? "" : ", ") + "the problem's " +
+                       (long_headline && long_detail ? "headline and detail"
+                        : long_headline              ? "headline"
+                                                     : "detail");
     return box;
 }
 
@@ -783,35 +909,35 @@ NSButton* play_side(const e::Side& who, CGFloat wide) {
 }
 
 NSView* comparison(Built& b, const e::Scenario& s, CGFloat wide) {
-    NSTextField* question =
-        text(s.question, semibold([NSFont systemFontSize]), [NSColor labelColor]);
-    NSStackView* heading = row(
+    NSTextField* question = heading(s.question);
+    NSStackView* top = row(
         @[ question, spacer(), check("Match levels", s.matched), push("Start Blind Test") ], 10);
-    fixed_width(heading, wide);
-    width_matters(b, "comparison heading", heading, wide);
+    fixed_width(top, wide);
+    width_matters(b, "comparison heading", top, wide);
     // Two equal slots, the playing one and the one Play switches to, then
-    // (in a bank) a menu of its own that changes the compared slot without
-    // playing it: 192 + 8 + 192 + 8 + 120 at 560.
-    const CGFloat side_wide = s.change_menu ? (wide - 8 - 8 - 120) / 2 : (wide - 8) / 2;
-    NSView* playing = playing_side(s.playing, side_wide);
-    NSButton* play = play_side(s.other, side_wide);
+    // (in a bank) a menu at its own width that changes the compared slot
+    // without playing it (the layout policy: a menu takes its own width).
+    NSView* playing = nil;
+    NSButton* play = nil;
+    NSPopUpButton* change = nil;
+    CGFloat menu_wide = 0;
+    if (s.change_menu) {
+        change = pull_down("Compare with…",
+                           @"Compare with: choose another filter to compare with the one playing; "
+                           @"does not play it",
+                           @[ @"A · Original", @"C · Quiet", @"D · Reference" ]);
+        menu_wide = std::ceil(change.cell.cellSize.width);
+        fixed_width(change, menu_wide);
+    }
+    const CGFloat side_wide = change ? (wide - 8 - 8 - menu_wide) / 2 : (wide - 8) / 2;
+    playing = playing_side(s.playing, side_wide);
+    play = play_side(s.other, side_wide);
     // Each slot keeps its side when the other plays.
     NSMutableArray<NSView*>* sides = s.playing_right
                                          ? [NSMutableArray arrayWithObjects:play, playing, nil]
                                          : [NSMutableArray arrayWithObjects:playing, play, nil];
-    CGFloat slot = (wide - 8) / 2;
-    if (s.change_menu) {
-        NSPopUpButton* change =
-            pull_down("Compare with…",
-                      @"Compare with: choose another filter to compare with the one playing; "
-                      @"does not play it",
-                      @[ @"A · Original", @"C · Quiet", @"D · Reference" ]);
-        fixed_width(change, 120);
-        // The menu's own width, measured against the 120 it has.
-        width_matters(b, "Compare with… menu", change, 120);
+    if (change)
         [sides addObject:change];
-        slot = (wide - 8 - 8 - 120) / 2;
-    }
     for (NSView* side in @[ playing, play ]) {
         [side setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow - 1
                                        forOrientation:NSLayoutConstraintOrientationHorizontal];
@@ -822,8 +948,7 @@ NSView* comparison(Built& b, const e::Scenario& s, CGFloat wide) {
     [play.widthAnchor constraintEqualToAnchor:playing.widthAnchor].active = YES;
     [play.heightAnchor constraintEqualToAnchor:playing.heightAnchor].active = YES;
     fixed_width(pair, wide);
-    (void)slot;
-    NSMutableArray<NSView*>* lines = [NSMutableArray arrayWithObjects:heading, pair, nil];
+    NSMutableArray<NSView*>* lines = [NSMutableArray arrayWithObjects:top, pair, nil];
     if (s.keep) {
         NSStackView* keep = row(
             @[
@@ -835,8 +960,6 @@ NSView* comparison(Built& b, const e::Scenario& s, CGFloat wide) {
         [lines addObject:keep];
         [lines addObject:wrapped(s.keep_note, small_font(), secondary_text(), wide)];
     }
-    if (s.candidate)
-        [lines addObject:problem(b, *s.candidate, wide)];
     return column(lines, 6);
 }
 
@@ -866,9 +989,9 @@ NSLevelIndicator* level_bar(const e::Speaker& sp, NSString* who) {
     return bar;
 }
 
-// Adjust, open: Trim, one Delay box with its unit, Polarity, the peak so
-// far and Reset Alignment.
-NSView* adjust(Built& b, const e::Scenario& s, const e::Speaker& sp, CGFloat wide, bool heading) {
+// Adjust, in Speakers: Trim, one Delay box with its unit, Polarity, the
+// peak so far and Reset Alignment.
+NSView* adjust(Built& b, const e::Scenario& s, const e::Speaker& sp, CGFloat wide) {
     NSString* who = speaker_title(sp);
     NSArray<NSView*>* trim = @[
         text("Trim:", body_font(), secondary_text()),
@@ -884,8 +1007,8 @@ NSView* adjust(Built& b, const e::Scenario& s, const e::Speaker& sp, CGFloat wid
              @[ @"samples", @"ms" ])
     ];
     NSStackView* first = row([trim arrayByAddingObjectsFromArray:delay], 6);
-    // Trim and Delay share a line where they fit, as at 560 and 760;
-    // otherwise (the speaker table's column at 960) Delay has its own.
+    // Trim and Delay share a line where they fit; otherwise Delay has its
+    // own.
     NSStackView* delay_line = nil;
     if (first.fittingSize.width > wide - 20) {
         first = row(trim, 6);
@@ -927,10 +1050,8 @@ NSView* adjust(Built& b, const e::Scenario& s, const e::Speaker& sp, CGFloat wid
     if (s.question)
         note += " Speaker settings apply to every filter in the bank.";
     // Adjust always names the speaker it changes.
-    (void)heading;
     NSMutableArray<NSView*>* lines = [NSMutableArray array];
-    [lines addObject:text([@"Adjusting " stringByAppendingString:who],
-                          semibold([NSFont systemFontSize]), [NSColor labelColor])];
+    [lines addObject:heading([@"Adjusting " stringByAppendingString:who].UTF8String)];
     [lines addObject:first];
     if (delay_line)
         [lines addObject:delay_line];
@@ -946,38 +1067,37 @@ NSView* adjust(Built& b, const e::Scenario& s, const e::Speaker& sp, CGFloat wid
 }
 
 // The selected speaker, in one row: the menu, its level, Mute, Solo and
-// Adjust, which says when the speaker has adjustments.
+// Adjust…, which says when the speaker has adjustments and opens Speakers.
 NSView* speaker_row(Built& b, const e::Scenario& s, CGFloat wide) {
     const e::Speaker& sp = s.speaker_list[s.selected];
     NSString* who = speaker_title(sp);
     NSPopUpButton* speaker = menu(who, @"Speaker", speaker_names(s));
     yields(speaker, 220);
     squeezes(speaker, 120);
-    NSString* spoken =
+    NSButton* open = push(sp.adjusted() ? "Adjusted…" : "Adjust…");
+    open.accessibilityLabel =
         sp.adjusted()
-            ? [NSString stringWithFormat:@"Adjust %@; adjusted: trim %@ dB, delay %@ samples, %@",
+            ? [NSString stringWithFormat:@"Adjust %@ in Speakers; adjusted: trim %@ dB, delay %@ "
+                                         @"samples, %@",
                                          ns(sp.name), ns(sp.trim), ns(sp.delay_samples),
                                          ns(sp.polarity)]
-            : [NSString stringWithFormat:@"Adjust %@", ns(sp.name)];
+            : [NSString stringWithFormat:@"Adjust %@ in Speakers", ns(sp.name)];
     NSStackView* line = row(
         @[
             speaker, level_bar(sp, who),
             text([NSString stringWithFormat:@"%.1f dBFS", sp.now_dbfs], tabular(body_font()),
                  [NSColor labelColor]),
             spacer(), check("Mute", false, [who stringByAppendingString:@", mute"]),
-            check("Solo", false, [who stringByAppendingString:@", solo"]),
-            disclosure(sp.adjusted() ? "Adjusted" : "Adjust", body_font(), s.adjust_open, spoken)
+            check("Solo", false, [who stringByAppendingString:@", solo"]), open
         ],
         8);
     fixed_width(line, wide);
     width_matters(b, "selected speaker", line, wide);
-    if (!s.adjust_open)
-        return line;
-    return column(@[ line, adjust(b, s, sp, wide, false) ], 6);
+    return line;
 }
 
 // Playback, with today's controls: the Gain and Mix sliders with their
-// typed values, Gain mode, Latency, Bypass, then the disclosures.
+// typed values, Gain mode, Latency and Bypass.
 NSView* playback(Built& b, const e::Scenario& s, CGFloat wide) {
     const CGFloat slider_wide = std::clamp(wide - 380, 110.0, 280.0);
     NSSlider* gain = [NSSlider sliderWithValue:0.6 minValue:0 maxValue:1 target:nil action:nil];
@@ -1017,103 +1137,46 @@ NSView* playback(Built& b, const e::Scenario& s, CGFloat wide) {
     [grid columnAtIndex:4].xPlacement = NSGridCellPlacementTrailing;
     grid.translatesAutoresizingMaskIntoConstraints = NO;
     width_matters(b, "Gain, Gain mode, Mix and Latency", grid, wide);
-    NSMutableArray<NSView*>* last =
-        [NSMutableArray arrayWithArray:@[ check("Bypass", false), spacer() ]];
-    if (s.all_speakers)
-        [last addObject:disclosure("All speakers", body_font(), false)];
-    [last addObject:disclosure("Technical details", body_font(), false)];
-    NSStackView* line = row(last, 16);
-    fixed_width(line, wide);
-    width_matters(b, "Bypass and the disclosures", line, wide);
     NSBox* rule = separator_line();
     fixed_width(rule, wide);
     NSMutableArray<NSView*>* lines = [NSMutableArray arrayWithArray:@[ rule, grid ]];
     if (s.mix_note)
         [lines addObject:wrapped(s.mix_note, small_font(), secondary_text(), wide)];
-    [lines addObject:line];
+    [lines addObject:check("Bypass", false)];
     return column(lines, 8);
 }
 
-NSView* speaker_table(Built& b, const e::Scenario& s, CGFloat wide) {
-    NSTextField* heading =
-        text("Speakers", semibold([NSFont systemFontSize]), [NSColor labelColor]);
-    NSButton* reset_all = push("Reset All Alignment…");
-    reset_all.accessibilityLabel = @"Reset alignment of every speaker: trim, delay and polarity";
-    NSStackView* top = row(@[ heading, spacer(), push("Reset All Peaks"), reset_all ], 8);
-    fixed_width(top, wide);
-    width_matters(b, "speaker table heading", top, wide);
-    NSTableView* table = [[NSTableView alloc] init];
-    NSTableColumn* only = [[NSTableColumn alloc] initWithIdentifier:@"speaker"];
-    only.width = wide - 24;
-    [table addTableColumn:only];
-    table.headerView = nil;
-    table.rowHeight = 54;
-    b.table_source = [[OptionETable alloc] init];
-    b.table_source.scenario = &s;
-    b.table_source.wide = wide - 24;
-    table.dataSource = b.table_source;
-    table.delegate = b.table_source;
-    table.usesAlternatingRowBackgroundColors = YES;
-    table.style = NSTableViewStyleInset;
-    table.accessibilityLabel = @"Speakers";
-    [table reloadData];
-    [table selectRowIndexes:[NSIndexSet indexSetWithIndex:s.selected] byExtendingSelection:NO];
-    NSScrollView* scroll = [[NSScrollView alloc] init];
-    scroll.documentView = table;
-    scroll.hasVerticalScroller = YES;
-    scroll.borderType = NSBezelBorder;
-    scroll.translatesAutoresizingMaskIntoConstraints = NO;
-    const CGFloat rows_height =
-        s.speaker_list.size() * (table.rowHeight + table.intercellSpacing.height) + 12;
-    [scroll.heightAnchor constraintEqualToConstant:rows_height].active = YES;
-    fixed_width(scroll, wide);
-    return column(@[ top, scroll, adjust(b, s, s.speaker_list[s.selected], wide, true) ], 8);
+// The workspace bar: Analysis, Speakers and Details (Analysis and Details
+// where Speakers shows beside), centred over the workspace.
+NSView* workspace_bar(const e::Scenario& s, CGFloat wide) {
+    const bool beside = e::alongside(s);
+    NSSegmentedControl* bar = [NSSegmentedControl
+        segmentedControlWithLabels:beside ? @[ @"Analysis", @"Details" ]
+                                          : @[ @"Analysis", @"Speakers", @"Details" ]
+                      trackingMode:NSSegmentSwitchTrackingSelectOne
+                            target:nil
+                            action:nil];
+    bar.accessibilityLabel = @"Workspace";
+    bar.translatesAutoresizingMaskIntoConstraints = NO;
+    bar.selectedSegment = s.workspace == e::Workspace::analysis  ? 0
+                          : s.workspace == e::Workspace::details ? (beside ? 1 : 2)
+                          : beside                               ? 0
+                                                                 : 1;
+    NSView* holder = [[NSView alloc] init];
+    holder.translatesAutoresizingMaskIntoConstraints = NO;
+    [holder addSubview:bar];
+    [NSLayoutConstraint activateConstraints:@[
+        [bar.centerXAnchor constraintEqualToAnchor:holder.centerXAnchor],
+        [bar.topAnchor constraintEqualToAnchor:holder.topAnchor],
+        [bar.bottomAnchor constraintEqualToAnchor:holder.bottomAnchor],
+    ]];
+    fixed_width(holder, wide);
+    return holder;
 }
 
-Built build(const e::Scenario& s) {
-    Built b;
-    b.root = [[OptionEBackground alloc] initWithFrame:NSMakeRect(0, 0, s.width, s.height)];
-    const CGFloat column_width = s.table ? e::left_column_960 : s.width;
-    const CGFloat wide = column_width - 2 * e::margin;
-    b.column = column(@[], e::gap);
-    b.column.edgeInsets =
-        NSEdgeInsetsMake(e::margin_vertical, e::margin, e::margin_vertical, e::margin);
-    b.column.distribution = NSStackViewDistributionFill;
-
-    // 1. Choose Filter, the name and the status; the problems under them.
-    NSPopUpButton* choose = pull_down("Choose Filter", @"Choose Filter", @[
-        @"Choose File…", @"Try an Example", @"Reload Living room 48k.cfg",
-        @"Auto-Reload While Window Is Open", @"Compare With Another Filter…"
-    ]);
-    NSTextField* name =
-        text(s.filter_name, semibold([NSFont systemFontSize] + 2), [NSColor labelColor]);
-    name.lineBreakMode = NSLineBreakByTruncatingMiddle;
-    name.toolTip = ns(s.filter_name);
-    stretches(name);
-    squeezes(name, 120);
-    const bool active = std::string(s.status) == "Active";
-    NSStackView* top = row(
-        @[
-            choose, name,
-            symbol(active ? @"checkmark.circle.fill" : tone_symbol(s.status_tone),
-                   active ? [NSColor systemGreenColor] : tone_colour(s.status_tone), nil),
-            text(s.status, body_font(), [NSColor labelColor])
-        ],
-        8);
-    fixed_width(top, wide);
-    width_matters(b, "Choose Filter, name, status", top, wide);
-    add(b, "Choose Filter, name, status", 0, top);
-    for (const e::Problem& p : s.problems)
-        add(b, "problem", 0, problem(b, p, wide));
-    // 2. The comparison, or one filter's sentence.
-    if (s.question)
-        add(b, "comparison", 0, comparison(b, s, wide));
-    else if (s.description)
-        add(b, "description", 0, wrapped(s.description, body_font(), [NSColor labelColor], wide));
-    // 3. The quiet line.
-    if (s.quiet)
-        add(b, "quiet line", 0, wrapped(s.quiet, tabular(small_font()), secondary_text(), wide));
-    // 4. The plot: its view, input, legend, difference, caption and finding.
+// The Analysis workspace: view, input, legend, plot, difference strip,
+// cursor, caption with Plot options, finding and the selected speaker.
+void analysis(Built& b, const e::Scenario& s, CGFloat wide) {
     if (s.plot != e::Plot::empty) {
         NSSegmentedControl* views = [NSSegmentedControl
             segmentedControlWithLabels:@[ @"Impulse", @"Frequency", @"Phase", @"Decay", @"Routing" ]
@@ -1166,17 +1229,16 @@ Built build(const e::Scenario& s) {
     }
     b.plot = [[OptionEPlot alloc] init];
     b.plot.scenario = &s;
-    b.plot.translatesAutoresizingMaskIntoConstraints = NO;
     b.plot.accessibilityElement = YES;
     b.plot.accessibilityRole = NSAccessibilityImageRole;
     b.plot.accessibilityLabel = s.plot == e::Plot::decay ? @"Decay, both inputs"
                                 : s.plot == e::Plot::empty
                                     ? @"Plot, empty"
                                     : @"Frequency response, input 1, dB relative to the input";
-    [b.plot.heightAnchor constraintGreaterThanOrEqualToConstant:e::plot_least + e::axis_bottom]
-        .active = YES;
-    // Hugs least, so it takes whatever height the window leaves.
-    [b.plot setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationVertical];
+    b.flex = b.plot;
+    b.flex_least = e::plot_least + e::axis_bottom;
+    b.flex_name = "plot";
+    flexes(b.plot, b.flex_least);
     fixed_width(b.plot, wide);
     add(b, "plot", 1, b.plot);
     if (s.question && s.plot == e::Plot::frequency) {
@@ -1192,26 +1254,48 @@ Built build(const e::Scenario& s) {
         add(b, "difference strip", 1, strip);
     }
     if (s.cursor) {
-        // The readout has the column's width; Copy Data is in the caption.
         NSTextField* readout =
             wrapped(s.cursor_line, tabular(body_font()), [NSColor labelColor], wide);
         width_matters(b, "cursor readout", readout, wide);
         add(b, "cursor readout", 1, readout);
     }
     if (s.plot == e::Plot::frequency) {
-        NSMutableArray<NSView*>* caption = [NSMutableArray arrayWithArray:@[
-            text("Plot shows:", small_font(), secondary_text()),
-            menu(s.plot_shows, @"Plot shows", @[ @"Effective response", @"Filter only" ]), spacer()
-        ]];
-        if (s.cursor) {
-            [caption addObject:check("Show Cursor", true)];
-            [caption addObject:push("Copy Data")];
+        NSStackView* caption = row(
+            @[
+                text("Plot shows:", small_font(), secondary_text()),
+                menu(s.plot_shows, @"Plot shows", @[ @"Effective response", @"Filter only" ]),
+                spacer(), disclosure("Plot options", small_font(), s.plot_options_open)
+            ],
+            8);
+        fixed_width(caption, wide);
+        width_matters(b, "caption", caption, wide);
+        add(b, "caption", 1, caption);
+        if (s.plot_options_open) {
+            // Contextual to the plot: smoothing, the cursor, the difference
+            // strip, the paths and Copy Data.
+            NSStackView* first = row(
+                @[
+                    text("Smoothing:", small_font(), secondary_text()),
+                    menu(
+                        "1/6 octave", @"Smoothing",
+                        @[ @"None", @"1/24 octave", @"1/12 octave", @"1/6 octave", @"1/3 octave" ]),
+                    spacer(), push("Copy Data")
+                ],
+                8);
+            NSStackView* second = row(
+                @[
+                    check("Show Cursor", s.cursor), check("Show difference", s.question != nullptr),
+                    check("Show Paths", false), spacer()
+                ],
+                12);
+            for (NSStackView* line in @[ first, second ]) {
+                fixed_width(line, wide - 16);
+                width_matters(b, "Plot options", line, wide - 16);
+            }
+            NSStackView* options = column(@[ first, second ], 6);
+            options.edgeInsets = NSEdgeInsetsMake(0, 16, 0, 0);
+            add(b, "Plot options", 1, options);
         }
-        [caption addObject:disclosure("Plot options", small_font(), false)];
-        NSStackView* caption_row = row(caption, 8);
-        fixed_width(caption_row, wide);
-        width_matters(b, "caption", caption_row, wide);
-        add(b, "caption", 1, caption_row);
     } else if (s.plot == e::Plot::decay) {
         NSStackView* caption_row = row(
             @[
@@ -1224,9 +1308,156 @@ Built build(const e::Scenario& s) {
     }
     if (s.finding.headline)
         add(b, "finding", 1, finding(s, wide));
-    // 5. The selected speaker.
-    if (s.strip)
+    // Where Speakers shows beside, the table has the selected speaker.
+    if (s.strip && !e::alongside(s))
         add(b, "selected speaker", 1, speaker_row(b, s, wide));
+}
+
+// The Speakers workspace: Reset All, the table of every speaker (which
+// scrolls past three rows) and the selected speaker's Adjust box.
+NSView* speakers(Built& b, const e::Scenario& s, CGFloat wide, NSView** flex, CGFloat* least) {
+    NSButton* reset_all = push("Reset All Alignment…");
+    reset_all.accessibilityLabel = @"Reset alignment of every speaker: trim, delay and polarity";
+    NSStackView* top =
+        row(@[ heading("Speakers"), spacer(), push("Reset All Peaks"), reset_all ], 8);
+    fixed_width(top, wide);
+    width_matters(b, "Speakers heading", top, wide);
+    NSTableView* table = [[NSTableView alloc] init];
+    NSTableColumn* only = [[NSTableColumn alloc] initWithIdentifier:@"speaker"];
+    only.width = wide - 24;
+    [table addTableColumn:only];
+    table.headerView = nil;
+    table.rowHeight = 54;
+    b.table_source = [[OptionETable alloc] init];
+    b.table_source.scenario = &s;
+    b.table_source.wide = wide - 24;
+    table.dataSource = b.table_source;
+    table.delegate = b.table_source;
+    table.usesAlternatingRowBackgroundColors = YES;
+    table.style = NSTableViewStyleInset;
+    table.accessibilityLabel = @"Speakers";
+    [table reloadData];
+    [table selectRowIndexes:[NSIndexSet indexSetWithIndex:s.selected] byExtendingSelection:NO];
+    [table scrollRowToVisible:static_cast<NSInteger>(s.selected)];
+    NSScrollView* scroll = [[NSScrollView alloc] init];
+    scroll.documentView = table;
+    scroll.hasVerticalScroller = YES;
+    scroll.borderType = NSBezelBorder;
+    const CGFloat each = table.rowHeight + table.intercellSpacing.height;
+    *least = std::min<CGFloat>(s.speaker_list.size(), e::table_least_rows) * each + 12;
+    *flex = scroll;
+    flexes(scroll, *least);
+    fixed_width(scroll, wide);
+    NSStackView* all = column(@[ top, scroll, adjust(b, s, s.speaker_list[s.selected], wide) ], 8);
+    all.distribution = NSStackViewDistributionFill;
+    [all setHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationVertical];
+    return all;
+}
+
+// The Details workspace: every problem in full, Host and signal, then the
+// technical details with Copy Diagnostics and Show Log.
+void details(Built& b, const e::Scenario& s, CGFloat wide) {
+    const std::vector<const e::Problem*> all = e::ordered_problems(s);
+    if (!all.empty()) {
+        NSMutableArray<NSView*>* parts = [NSMutableArray
+            arrayWithObject:heading(all.size() > 1 ? "Problems, the most serious first"
+                                                   : "Problem")];
+        for (const e::Problem* p : all)
+            [parts addObject:problem(b, *p, wide)];
+        add(b, "problems in full", 1, column(parts, 6));
+    }
+    NSMutableArray<NSArray<NSView*>*>* facts = [NSMutableArray array];
+    for (const auto& [name, value] : e::host_facts) {
+        NSTextField* words = wrapped(value, body_font(), [NSColor labelColor], wide - 130);
+        [facts addObject:@[
+            text([ns(name) stringByAppendingString:@":"], body_font(), secondary_text()), words
+        ]];
+    }
+    NSGridView* grid = [NSGridView gridViewWithViews:facts];
+    grid.columnSpacing = 8;
+    grid.rowSpacing = 4;
+    [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
+    [grid columnAtIndex:0].width = 122;
+    grid.translatesAutoresizingMaskIntoConstraints = NO;
+    width_matters(b, "Host and signal", grid, wide);
+    add(b, "Host and signal", 1, column(@[ heading("Host and signal"), grid ], 6));
+    NSStackView* top = row(
+        @[ heading("Technical details"), spacer(), push("Copy Diagnostics"), push("Show Log") ], 8);
+    fixed_width(top, wide);
+    width_matters(b, "Technical details heading", top, wide);
+    add(b, "Technical details heading", 1, top);
+    NSScrollView* scroll = [NSTextView scrollableTextView];
+    NSTextView* words = scroll.documentView;
+    words.editable = NO;
+    words.selectable = YES;
+    words.font = [NSFont monospacedSystemFontOfSize:[NSFont smallSystemFontSize]
+                                             weight:NSFontWeightRegular];
+    words.string = ns(e::technical_text);
+    words.accessibilityLabel = @"Technical details";
+    scroll.borderType = NSBezelBorder;
+    NSLayoutManager* layout = [[NSLayoutManager alloc] init];
+    b.flex = scroll;
+    b.flex_least = e::details_least_lines * [layout defaultLineHeightForFont:words.font] + 8;
+    b.flex_name = "technical details";
+    flexes(scroll, b.flex_least);
+    fixed_width(scroll, wide);
+    add(b, "Technical details", 1, scroll);
+}
+
+Built build(const e::Scenario& s) {
+    Built b;
+    b.root = [[OptionEBackground alloc] initWithFrame:NSMakeRect(0, 0, s.width, s.height)];
+    const bool beside = e::alongside(s);
+    const CGFloat column_width = beside ? e::alongside_column : s.width;
+    const CGFloat wide = column_width - 2 * e::margin;
+    b.column = column(@[], e::gap);
+    b.column.edgeInsets =
+        NSEdgeInsetsMake(e::margin_vertical, e::margin, e::margin_vertical, e::margin);
+    b.column.distribution = NSStackViewDistributionFill;
+
+    // 1. Choose Filter, the name and the status.
+    NSPopUpButton* choose = pull_down("Choose Filter", @"Choose Filter", @[
+        @"Choose File…", @"Try an Example", @"Reload Living room 48k.cfg",
+        @"Auto-Reload While Window Is Open", @"Compare With Another Filter…"
+    ]);
+    NSTextField* name =
+        text(s.filter_name, semibold([NSFont systemFontSize] + 2), [NSColor labelColor]);
+    name.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    name.toolTip = ns(s.filter_name);
+    stretches(name);
+    squeezes(name, 120);
+    const bool active = std::string(s.status) == "Active";
+    NSStackView* top = row(
+        @[
+            choose, name,
+            symbol(active ? @"checkmark.circle.fill" : tone_symbol(s.status_tone),
+                   active ? [NSColor systemGreenColor] : tone_colour(s.status_tone), nil),
+            text(s.status, body_font(), [NSColor labelColor])
+        ],
+        8);
+    fixed_width(top, wide);
+    width_matters(b, "Choose Filter, name, status", top, wide);
+    add(b, "Choose Filter, name, status", 0, top);
+    // 2. The problems area.
+    if (NSView* problems = problems_area(b, s, wide))
+        add(b, "problems area", 0, problems);
+    // 3. The comparison, or one filter's sentence, then the quiet line when
+    // there is no problem.
+    if (s.question)
+        add(b, "comparison", 0, comparison(b, s, wide));
+    else if (s.description)
+        add(b, "description", 0, wrapped(s.description, body_font(), [NSColor labelColor], wide));
+    if (s.quiet && e::ordered_problems(s).empty())
+        add(b, "quiet line", 0, wrapped(s.quiet, tabular(small_font()), secondary_text(), wide));
+    // 4. The workspace bar, and 5. the workspace.
+    add(b, "workspace bar", 0, workspace_bar(s, wide));
+    if (s.workspace == e::Workspace::details)
+        details(b, s, wide);
+    else if (s.workspace == e::Workspace::speakers && !beside) {
+        add(b, "Speakers", 1, speakers(b, s, wide, &b.flex, &b.flex_least));
+        b.flex_name = "table";
+    } else
+        analysis(b, s, wide);
     // 6. Playback, always at the bottom.
     add(b, "playback", 2, playback(b, s, wide));
 
@@ -1237,12 +1468,15 @@ Built build(const e::Scenario& s) {
         [b.column.bottomAnchor constraintEqualToAnchor:b.root.bottomAnchor],
         [b.column.widthAnchor constraintEqualToConstant:column_width],
     ]];
-    if (s.table) {
+    if (beside) {
         const CGFloat right_wide = s.width - column_width - 2 * 16;
-        NSView* right = speaker_table(b, s, right_wide);
+        NSView* right = speakers(b, s, right_wide, &b.right_flex, &b.right_flex_least);
         [b.root addSubview:right];
         NSBox* divider = separator_line();
         [b.root addSubview:divider];
+        NSLayoutConstraint* fill = [right.bottomAnchor constraintEqualToAnchor:b.root.bottomAnchor
+                                                                      constant:-e::margin_vertical];
+        fill.priority = NSLayoutPriorityRequired - 1;
         [NSLayoutConstraint activateConstraints:@[
             [divider.leadingAnchor constraintEqualToAnchor:b.column.trailingAnchor],
             [divider.topAnchor constraintEqualToAnchor:b.root.topAnchor],
@@ -1250,10 +1484,9 @@ Built build(const e::Scenario& s) {
             [divider.widthAnchor constraintEqualToConstant:1],
             [right.leadingAnchor constraintEqualToAnchor:divider.trailingAnchor constant:16],
             [right.topAnchor constraintEqualToAnchor:b.root.topAnchor constant:e::margin_vertical],
-            [right.bottomAnchor constraintLessThanOrEqualToAnchor:b.root.bottomAnchor
-                                                         constant:-e::margin_vertical],
+            fill,
         ]];
-        b.sections.push_back({"speaker table and adjustments", right, 3});
+        b.sections.push_back({"Speakers beside", right, 3});
     }
     [b.root.widthAnchor constraintEqualToConstant:s.width].active = YES;
     return b;
@@ -1337,7 +1570,11 @@ void find_cuts(NSView* root, NSView* view, std::string& fails, std::string& cut)
             const bool ellipsis = mode == NSLineBreakByTruncatingTail ||
                                   mode == NSLineBreakByTruncatingMiddle ||
                                   mode == NSLineBreakByTruncatingHead;
-            if (over && ellipsis && !cell.wraps)
+            // A label bounded to some lines ends the last in an ellipsis.
+            const bool bounded_lines = [child isKindOfClass:[NSTextField class]] &&
+                                       ((NSTextField*)child).maximumNumberOfLines > 0 &&
+                                       cell.truncatesLastVisibleLine;
+            if (over && ((ellipsis && !cell.wraps) || bounded_lines))
                 add(cut, short_words(words));
             else if (over)
                 add(fails, "cut off: " + short_words(words));
@@ -1353,7 +1590,7 @@ void audit(NSView* view, std::vector<Spoken>& out) {
         const bool kind =
             [child isKindOfClass:[NSControl class]] || [child isKindOfClass:[NSTableView class]] ||
             [child isKindOfClass:[NSBox class]] || [child isKindOfClass:[NSStackView class]] ||
-            [child isKindOfClass:[OptionEPlot class]];
+            [child isKindOfClass:[OptionEPlot class]] || [child isKindOfClass:[NSTextView class]];
         // AppKit's standard controls are elements whether or not they say
         // so; a stack view or box only when it is made one.
         // A scroll view's scroller is named by the scroll view it moves.
@@ -1491,13 +1728,19 @@ void all_words(NSView* view, NSMutableString* out) {
     std::array<std::string, 6> _trims, _delays, _delays_ms;
     std::string _waiting; // A version on disk, not loaded ("19:51"), or empty.
     NSScrollView* _scroll;
-    int _shown_stage; // The stage last shown: its scroll position is kept.
+    int _shown_stage; // The stage last shown: its scroll positions are kept.
+    // Each workspace's scroll position, kept while the stage is the same.
+    std::array<NSPoint, 3> _scrolled_at;
+    int _shown_workspace;
+    std::string _cursor_line;
 }
 @property(nonatomic, strong) NSWindow* window;
 @property(nonatomic) Stage stage;
 @property(nonatomic) int playing, other; // Indexes into the slots in use.
-@property(nonatomic) BOOL clipSafe, findingOpen, adjustOpen, keptBefore, playingRight;
+@property(nonatomic) BOOL clipSafe, findingOpen, plotOptionsOpen, keptBefore, playingRight;
 @property(nonatomic) BOOL matched, delayInMs, filterOnly;
+@property(nonatomic) e::Workspace workspace;
+@property(nonatomic) double cursorHz; // 0: at the difference.
 @property(nonatomic) std::size_t selected;
 @property(nonatomic) int width, height;
 @end
@@ -1523,6 +1766,8 @@ void all_words(NSView* view, NSMutableString* out) {
     self.width = 560;
     self.height = 640;
     _shown_stage = -1;
+    _shown_workspace = 0;
+    _scrolled_at.fill(NSZeroPoint);
     _waiting = "19:51";
     [self setVersionsBefore:"19:42" now:"19:47"];
     return self;
@@ -1755,13 +2000,30 @@ void all_words(NSView* view, NSMutableString* out) {
     }
     _scenario.width = self.width;
     _scenario.height = self.height;
-    _scenario.table = self.width >= 960;
-    _scenario.strip = _scenario.strip && !_scenario.table;
+    _scenario.workspace = self.workspace;
+    _scenario.plot_options_open = self.plotOptionsOpen;
     _scenario.cursor = _scenario.cursor || self.width >= 760;
+    _scenario.cursor_hz = self.cursorHz;
+    if (_scenario.cursor && self.cursorHz > 0 && _scenario.question &&
+        _scenario.plot == e::Plot::frequency) {
+        // The readout at the cursor: each slot's level and the difference.
+        const double f = self.cursorHz;
+        const std::size_t li = e::legend_index(_scenario);
+        const double other = e::base_db(li, f) + _scenario.curve_offset_db[li];
+        const double playing = other + e::difference_db(_scenario.change, li, f);
+        char where[32];
+        std::snprintf(where, sizeof where, f >= 1000 ? "%.1f kHz" : "%.0f Hz",
+                      f >= 1000 ? f / 1000 : f);
+        const std::string pl = letter(_scenario.playing.name), ol = letter(_scenario.other.name);
+        _cursor_line = std::string(where) + " · " + e::speakers[self.selected].name +
+                       ", dB relative to the input: " + pl + " " + signed_figure(playing) + ", " +
+                       ol + " " + signed_figure(other) + ", " + pl + " − " + ol + " " +
+                       signed_figure(playing - other);
+        _scenario.cursor_line = _cursor_line.c_str();
+    }
     if (_scenario.cursor && !_scenario.cursor_line)
-        _scenario.cursor_line = "Move the pointer over the plot to read a frequency.";
+        _scenario.cursor_line = "Click the plot to read a frequency.";
     _scenario.finding_open = self.findingOpen;
-    _scenario.adjust_open = self.adjustOpen;
 }
 
 // The control that has the keyboard focus, by its accessible name.
@@ -1782,17 +2044,25 @@ void all_words(NSView* view, NSMutableString* out) {
 // the scroll position stay, unless `reveal` names a section to scroll to.
 - (void)rebuild:(const char*)reveal {
     NSString* focus = [self focusName];
-    // A new stage (Keep, Reload, another start) opens at the top.
+    // A new stage (Keep, Reload, another start) opens at the top; within
+    // one, each workspace keeps its own scroll position.
     const bool same = _shown_stage == static_cast<int>(self.stage);
     _shown_stage = static_cast<int>(self.stage);
-    const NSPoint scrolled = _scroll && same ? _scroll.contentView.bounds.origin : NSZeroPoint;
+    if (!same)
+        _scrolled_at.fill(NSZeroPoint);
+    else if (_scroll)
+        _scrolled_at[static_cast<std::size_t>(_shown_workspace)] =
+            _scroll.contentView.bounds.origin;
+    _shown_workspace = static_cast<int>(self.workspace);
+    const NSPoint scrolled = _scrolled_at[static_cast<std::size_t>(_shown_workspace)];
     [self compose];
     squeezable.clear();
     _built = build(_scenario);
     NSView* content = _built.root;
     NSView* shown = nil;
     _scroll = nil;
-    if (!_scenario.table) {
+    const bool beside = e::alongside(_scenario);
+    if (!beside) {
         NSMutableArray<NSView*>* top = [NSMutableArray array];
         NSMutableArray<NSView*>* middle = [NSMutableArray array];
         NSMutableArray<NSView*>* bottom = [NSMutableArray array];
@@ -1842,10 +2112,10 @@ void all_words(NSView* view, NSMutableString* out) {
         ]];
     }
     self.window.contentView = content;
-    // At 960 the window grows to what it needs (grow first); at 560 and 760
-    // it keeps its height and the middle scrolls.
+    // With Speakers beside, the window grows to what it needs (grow
+    // first); otherwise it keeps its height and the workspace scrolls.
     CGFloat height = self.height;
-    if (_scenario.table)
+    if (beside)
         height = std::max<CGFloat>(height, content.fittingSize.height);
     [self.window setContentSize:NSMakeSize(self.width, height)];
     [self hook:content];
@@ -1870,11 +2140,11 @@ void all_words(NSView* view, NSMutableString* out) {
                                                                 : @"";
     if ([control isKindOfClass:[NSButton class]] &&
         ((NSButton*)control).bezelStyle == NSBezelStyleDisclosure)
-        return [name hasPrefix:@"More about"] || [name hasPrefix:@"Adjust "];
+        return [name hasPrefix:@"More about"] || [name isEqualToString:@"Plot options"];
     for (NSString* prefix in @[
              @"Choose Filter", @"Try an Example", @"Choose File", @"Compare with", @"Play ",
              @"Use Clip-safe", @"Keep ", @"Match levels", @"Speaker", @"Gain mode", @"Plot shows",
-             @"Adjust "
+             @"Adjust ", @"Workspace", @"Review All"
          ])
         if ([name hasPrefix:prefix])
             return YES;
@@ -1950,6 +2220,15 @@ void all_words(NSView* view, NSMutableString* out) {
             }
             menu.target = self;
             menu.action = @selector(menuChose:);
+        } else if ([child isKindOfClass:[NSSegmentedControl class]] &&
+                   [child.accessibilityLabel isEqualToString:@"Workspace"]) {
+            ((NSSegmentedControl*)child).target = self;
+            ((NSSegmentedControl*)child).action = @selector(workspaceChose:);
+        } else if ([child isKindOfClass:[OptionEPlot class]]) {
+            __weak OptionETry* me = self;
+            ((OptionEPlot*)child).clicked = ^(double hz) {
+              [me cursorAt:hz];
+            };
         } else if ([child isKindOfClass:[NSButton class]]) {
             NSButton* button = (NSButton*)child;
             if (button.target == nil || [button.target isKindOfClass:[OptionERadios class]]) {
@@ -2016,6 +2295,8 @@ void all_words(NSView* view, NSMutableString* out) {
 }
 
 - (void)pressed:(NSButton*)button {
+    if (!button)
+        return;
     NSString* name = button.accessibilityLabel.length ? button.accessibilityLabel : button.title;
     [self note:[@"Pressed: " stringByAppendingString:name]];
     if ([name hasPrefix:@"Play "]) {
@@ -2034,8 +2315,15 @@ void all_words(NSView* view, NSMutableString* out) {
         self.stage = Stage::kept;
         [self rebuild:nullptr];
     } else if ([name hasPrefix:@"Adjust "]) {
-        self.adjustOpen = button.state == NSControlStateValueOn;
-        [self rebuild:self.adjustOpen ? "selected speaker" : nullptr];
+        // Adjust… opens Speakers with the speaker selected.
+        self.workspace = e::Workspace::speakers;
+        [self rebuild:nullptr];
+    } else if ([name hasPrefix:@"Review All"]) {
+        self.workspace = e::Workspace::details;
+        [self rebuild:"problems in full"];
+    } else if ([name isEqualToString:@"Plot options"]) {
+        self.plotOptionsOpen = button.state == NSControlStateValueOn;
+        [self rebuild:self.plotOptionsOpen ? "Plot options" : nullptr];
     } else if ([name hasPrefix:@"More about"]) {
         self.findingOpen = button.state == NSControlStateValueOn;
         [self rebuild:self.findingOpen ? "finding" : nullptr];
@@ -2120,17 +2408,34 @@ void all_words(NSView* view, NSMutableString* out) {
     self.clipSafe = NO;
     [self rebuild:nullptr];
 }
+- (void)workspaceChose:(NSSegmentedControl*)bar {
+    NSString* label = [bar labelForSegment:bar.selectedSegment];
+    self.workspace = [label isEqualToString:@"Details"]    ? e::Workspace::details
+                     : [label isEqualToString:@"Speakers"] ? e::Workspace::speakers
+                                                           : e::Workspace::analysis;
+    [self note:[@"Workspace: " stringByAppendingString:label]];
+    [self rebuild:nullptr];
+}
+- (void)cursorAt:(double)hz {
+    self.cursorHz = hz;
+    [self note:[NSString stringWithFormat:@"Cursor at %.0f Hz", hz]];
+    [self rebuild:nullptr];
+}
 - (void)startNoFilter:(id)sender {
     (void)sender;
     [self note:@"Walkthrough: no filter loaded"];
     self.stage = Stage::no_filter;
-    self.clipSafe = self.findingOpen = self.adjustOpen = NO;
+    self.clipSafe = self.findingOpen = self.plotOptionsOpen = NO;
+    self.workspace = e::Workspace::analysis;
+    self.cursorHz = 0;
     [self rebuild:nullptr];
 }
 - (void)startComparing:(id)sender {
     (void)sender;
     [self note:@"Walkthrough: comparing B and D"];
-    self.findingOpen = self.adjustOpen = NO;
+    self.findingOpen = self.plotOptionsOpen = NO;
+    self.workspace = e::Workspace::analysis;
+    self.cursorHz = 0;
     [self startBank];
 }
 - (void)startVersions:(id)sender {
@@ -2142,7 +2447,9 @@ void all_words(NSView* view, NSMutableString* out) {
     self.playing = 1;
     self.other = 0;
     self.playingRight = NO;
-    self.findingOpen = self.adjustOpen = NO;
+    self.findingOpen = self.plotOptionsOpen = NO;
+    self.workspace = e::Workspace::analysis;
+    self.cursorHz = 0;
     [self rebuild:nullptr];
 }
 - (void)size:(NSMenuItem*)item {
@@ -2253,15 +2560,23 @@ int check_try(OptionETry* w, NSString* folder) {
     w.height = 640;
     // 5 (and the wrong-speaker finding). One selection everywhere.
     w.selected = 3; // Right mid.
-    w.adjustOpen = YES;
-    [w rebuild:"selected speaker"];
+    [w rebuild:nullptr];
     words = [w words];
     NSButton* legend =
         (NSButton*)find_control(w.window.contentView, @"Right mid", [NSButton class], true);
-    [w expect:[words containsString:@"Adjusting Right mid · Out 4"] &&
-              legend.state == NSControlStateValueOn && [words containsString:@"2 (Right)"] &&
-              [words containsString:@"Right mid:"]
-         what:@"selecting Right mid shows it in Adjust, the legend, the input and the finding"];
+    [w expect:legend.state == NSControlStateValueOn && [words containsString:@"2 (Right)"] &&
+              [words containsString:@"Right mid:"] && [words containsString:@"Right mid · Out 4"]
+         what:@"selecting Right mid shows it in the legend, the input, the finding and the "
+              @"speaker row"];
+    // Adjust… opens Speakers with the same speaker.
+    [w pressed:(NSButton*)find_control(w.window.contentView, @"Adjust Right mid",
+                                       [NSButton class])];
+    words = [w words];
+    NSTableView* table =
+        (NSTableView*)find_control(w.window.contentView, @"Speakers", [NSTableView class], true);
+    [w expect:w.workspace == e::Workspace::speakers &&
+              [words containsString:@"Adjusting Right mid · Out 4"] && table.selectedRow == 3
+         what:@"Adjust… opens Speakers with Right mid selected in the table and in Adjust"];
     NSTextField* trim = (NSTextField*)find_control(w.window.contentView, @"Right mid · Out 4, trim",
                                                    [NSTextField class]);
     [w expect:trim != nil && ![trim.accessibilityLabel hasPrefix:@"Left"]
@@ -2271,7 +2586,7 @@ int check_try(OptionETry* w, NSString* folder) {
          what:@"trim stops at −24 dB and changes only Right mid"];
     [w setSpeaker:3 trim:YES value:-5.23];
     [w expect:std::fabs(w->_trim[3] - -5.2) < 0.01 what:@"trim moves in 0.1 dB steps"];
-    [w rebuild:"selected speaker"];
+    [w rebuild:nullptr];
     NSStepper* stepper = (NSStepper*)find_control(w.window.contentView, @"Right mid · Out 4, trim",
                                                   [NSStepper class]);
     [w expect:stepper != nil && std::fabs(stepper.increment - 0.1) < 1e-9 &&
@@ -2292,30 +2607,85 @@ int check_try(OptionETry* w, NSString* folder) {
     // Delay: units keep the time; at most 50 ms.
     [w setSpeaker:3 trim:NO value:22];
     w.delayInMs = YES;
-    [w rebuild:"selected speaker"];
+    [w rebuild:nullptr];
     words = [w words];
     NSTextField* delay = (NSTextField*)find_control(
         w.window.contentView, @"Right mid · Out 4, delay", [NSTextField class]);
     [w expect:[delay.stringValue isEqualToString:@"0.46"] && [words containsString:@"22 samples"]
          what:@"changing the delay's unit to ms keeps the time (22 samples = 0.46 ms)"];
     w.delayInMs = NO;
-    [w rebuild:"selected speaker"];
+    [w rebuild:nullptr];
     delay = (NSTextField*)find_control(w.window.contentView, @"Right mid · Out 4, delay",
                                        [NSTextField class]);
     [w expect:[delay.stringValue isEqualToString:@"22"] what:@"and back to samples gives 22 again"];
     [w setSpeaker:3 trim:NO value:60 * sample_rate_khz];
     [w expect:w->_delay[3] == 2400 what:@"delay stops at 50 ms (2400 samples at 48 kHz)"];
-    [w rebuild:"selected speaker"];
-    [w picture:folder name:@"5-adjust-right-mid"];
-    // Raising a trim can make a slot clip, and the warning says so.
+    [w rebuild:nullptr];
+    [w picture:folder name:@"5-speakers-right-mid"];
+    // Continuity (decision 19): switching workspaces keeps the speaker, the
+    // pair, the adjustments, the cursor and each workspace's scroll.
+    w.width = 760;
+    w.height = 680;
+    w.workspace = e::Workspace::analysis;
+    [w cursorAt:1200];
+    [w expect:[[w words] containsString:@"1.2 kHz · Right mid, dB relative to the input: D "]
+         what:@"clicking the plot puts the cursor at 1.2 kHz and reads Right mid there"];
+    NSSegmentedControl* bar = (NSSegmentedControl*)find_control(w.window.contentView, @"Workspace",
+                                                                [NSSegmentedControl class]);
+    bar.selectedSegment = 2;
+    [w workspaceChose:bar];
+    [w expect:w.workspace == e::Workspace::details && [[w words] containsString:@"Host and signal"]
+         what:@"the workspace bar opens Details"];
+    [w picture:folder name:@"6a-details"];
+    bar = (NSSegmentedControl*)find_control(w.window.contentView, @"Workspace",
+                                            [NSSegmentedControl class]);
+    bar.selectedSegment = 0;
+    [w workspaceChose:bar];
+    words = [w words];
+    legend = (NSButton*)find_control(w.window.contentView, @"Right mid", [NSButton class], true);
+    [w expect:[words containsString:@"1.2 kHz · Right mid"] &&
+              [words containsString:@"Playing D · Reference"] &&
+              legend.state == NSControlStateValueOn && [words containsString:@"Adjusted…"]
+         what:@"back in Analysis: the same speaker, pair, cursor and adjustments"];
+    [w picture:folder name:@"6b-analysis-cursor"];
+    w.width = 560;
+    w.height = 640;
+    w.findingOpen = w.plotOptionsOpen = YES;
+    [w rebuild:nullptr];
+    [w->_scroll.contentView scrollToPoint:NSMakePoint(0, 80)];
+    [w->_scroll reflectScrolledClipView:w->_scroll.contentView];
+    const CGFloat analysis_at = w->_scroll.contentView.bounds.origin.y;
+    w.workspace = e::Workspace::speakers;
+    [w rebuild:nullptr];
+    const CGFloat speakers_at = w->_scroll.contentView.bounds.origin.y;
+    w.workspace = e::Workspace::analysis;
+    [w rebuild:nullptr];
+    [w expect:analysis_at > 1 && speakers_at < 1 &&
+              std::fabs(w->_scroll.contentView.bounds.origin.y - analysis_at) < 1
+         what:@"each workspace keeps its own scroll position"];
+    w.findingOpen = w.plotOptionsOpen = NO;
+    // Raising a trim can make slots clip: the problems area counts them and
+    // Review All shows each in full.
     [w setSpeaker:0 trim:YES value:4]; // Left bass's content trim is 0.0 dB.
     w.clipSafe = NO;
     w.playing = 1;
     w.other = 3;
+    w.playingRight = NO;
     [w rebuild:nullptr];
-    [w expect:[[w words] containsString:@"D could clip Left bass by up to 1.0 dB"]
-         what:@"raising Left bass's trim 4 dB makes D's warning appear (1.0 dB)"];
+    words = [w words];
+    [w expect:[words containsString:@"2 problems · the most serious first"] &&
+              [words containsString:@"B, which is playing, could clip Left bass by up to 4.3 dB"]
+         what:@"raising Left bass's trim 4 dB: two problems, the playing B's first"];
+    [w picture:folder name:@"7a-two-problems"];
+    [w pressed:(NSButton*)find_control(w.window.contentView, @"Review All", [NSButton class])];
+    words = [w words];
+    [w expect:w.workspace == e::Workspace::details &&
+              [words containsString:@"D could clip Left bass by up to 1.0 dB"] &&
+              [words containsString:@"B, which is playing, could clip"]
+         what:@"Review All opens Details with both problems in full"];
+    [w picture:folder name:@"7b-review-all"];
     [w setSpeaker:0 trim:YES value:0];
+    w.workspace = e::Workspace::analysis;
     // 4. Before and Now, Keep, Reload.
     [w startVersions:nil];
     [w expect:[[w words] containsString:@"Playing Now (19:47)"]
@@ -2346,8 +2716,10 @@ int check_try(OptionETry* w, NSString* folder) {
     // The focus and the scroll position stay through an update.
     [w startComparing:nil];
     w.selected = 4;
-    w.findingOpen = w.adjustOpen = YES;
-    [w rebuild:"selected speaker"];
+    w.workspace = e::Workspace::speakers;
+    [w rebuild:nullptr];
+    [w->_scroll.contentView scrollToPoint:NSMakePoint(0, 40)];
+    [w->_scroll reflectScrolledClipView:w->_scroll.contentView];
     NSTextField* field = (NSTextField*)find_control(
         w.window.contentView, @"Left treble · Out 5, trim", [NSTextField class]);
     [w.window makeFirstResponder:field];
@@ -2355,22 +2727,36 @@ int check_try(OptionETry* w, NSString* folder) {
     [w rebuild:nullptr];
     [w expect:[[w focusName] hasPrefix:@"Left treble · Out 5, trim"]
          what:@"the focus stays in the trim box through an update"];
-    [w expect:std::fabs(w->_scroll.contentView.bounds.origin.y - before) < 1
-         what:@"the middle stays where it was scrolled through an update"];
+    [w expect:before > 1 && std::fabs(w->_scroll.contentView.bounds.origin.y - before) < 1
+         what:@"the workspace stays where it was scrolled through an update"];
     // Dimmed: what the mock-up does not model.
     NSControl* blind = (NSControl*)find_control(w.window.contentView, @"Start Blind Test");
     [w expect:blind != nil && !blind.enabled
          what:@"controls the mock-up does not model are dimmed"];
+    w.workspace = e::Workspace::analysis;
     for (const int width : {760, 960}) {
         w.width = width;
         w.height = 680;
         [w rebuild:nullptr];
         [w picture:folder name:[NSString stringWithFormat:@"size-%d", width]];
     }
-    NSTableView* table =
+    w.workspace = e::Workspace::speakers;
+    [w rebuild:nullptr];
+    table =
         (NSTableView*)find_control(w.window.contentView, @"Speakers", [NSTableView class], true);
     [w expect:table.selectedRow == static_cast<NSInteger>(w.selected)
-         what:@"at 960 the table selects the speaker Adjust changes"];
+         what:@"at 960, Speakers selects the speaker Adjust changes"];
+    [w picture:folder name:@"size-960-speakers"];
+    w.width = 1152;
+    w.workspace = e::Workspace::analysis;
+    [w rebuild:nullptr];
+    table =
+        (NSTableView*)find_control(w.window.contentView, @"Speakers", [NSTableView class], true);
+    bar = (NSSegmentedControl*)find_control(w.window.contentView, @"Workspace",
+                                            [NSSegmentedControl class]);
+    [w expect:table.selectedRow == static_cast<NSInteger>(w.selected) && bar.segmentCount == 2
+         what:@"at 1152, Speakers shows beside Analysis and the bar offers Analysis and Details"];
+    [w picture:folder name:@"size-1152"];
     std::printf("%d failed.\n", w->_failures);
     return w->_failures ? 1 : 0;
 }
@@ -2404,6 +2790,7 @@ int run_try(bool check, NSString* folder) {
         {@"Window 560 × 640", @selector(size:), @"5", 560},
         {@"Window 760 × 680", @selector(size:), @"7", 760},
         {@"Window 960 × 680", @selector(size:), @"9", 960},
+        {@"Window 1152 × 680 (Speakers beside)", @selector(size:), @"0", 1152},
     };
     for (const auto& item : items) {
         NSMenuItem* entry = [steps.submenu addItemWithTitle:item.title
@@ -2443,16 +2830,17 @@ int main(int argc, const char* argv[]) {
                      "macOS %@; system font %.0f pt, small %.0f pt; margins %.0f at the sides "
                      "and %.0f above and below, gaps %.0f; the plot's curves at least %.0f pt; "
                      "Full Keyboard Access %@.\n\n"
-                     "Needs: the height with the plot at its least. Top and Playback stay in "
-                     "view; the Middle (plot, finding, selected speaker) is what would scroll "
-                     "where the window cannot grow.\n\n",
+                     "Needs: the height with the workspace's flexible part at its least (the "
+                     "plot's curves, three table rows or three lines of technical details). Top "
+                     "and Playback stay in view; the Workspace is what would scroll where the "
+                     "window cannot grow.\n\n",
                     [[NSProcessInfo processInfo] operatingSystemVersionString],
                     [NSFont systemFontSize], [NSFont smallSystemFontSize], e::margin,
                     e::margin_vertical, e::gap, e::plot_least,
                     NSApp.fullKeyboardAccessEnabled ? @"on" : @"off"];
-        [report appendString:@"| Mock-up | Size | Needs | Top | Middle | Playback | Plot's "
-                             @"curves at the size | Rows too wide |\n| --- | --- | --- | --- | "
-                             @"--- | --- | --- | --- |\n"];
+        [report appendString:@"| Mock-up | Size | Needs | Top | Workspace | Playback | "
+                             @"Flexible part at the size | Rows too wide |\n| --- | --- | --- | "
+                             @"--- | --- | --- | --- | --- |\n"];
         NSMutableString* detail = [NSMutableString string];
         NSMutableString* spoken_report = [NSMutableString
             stringWithString:@"\n# Accessible names on macOS (PLUG-101, step 0)\n\nAs the "
@@ -2477,17 +2865,17 @@ int main(int argc, const char* argv[]) {
             [NSApp activate];
             [window layoutIfNeeded];
             [b.root layoutSubtreeIfNeeded];
-            const CGFloat spare = NSHeight(b.plot.frame) - (e::plot_least + e::axis_bottom);
-            // At 960 the speaker table's column can need more than the
-            // plot's: the window needs whichever is taller.
+            const CGFloat spare = NSHeight(b.flex.frame) - b.flex_least;
+            // Speakers beside Analysis can need more than the left column:
+            // the window needs whichever is taller.
             CGFloat right = 0;
             for (const auto& section : b.sections)
                 if (section.region == 3)
-                    right += NSHeight(section.view.frame) + e::gap;
-            if (right > 0)
-                right += 2 * e::margin_vertical - e::gap;
+                    right += NSHeight(section.view.frame) + 2 * e::margin_vertical -
+                             (NSHeight(b.right_flex.frame) - b.right_flex_least);
             const CGFloat needs = std::max(NSHeight(b.root.frame) - spare, right);
-            const CGFloat curves = NSHeight(b.plot.frame) - e::axis_bottom;
+            // The flexible part's height at the size (the plot's curves).
+            const CGFloat curves = NSHeight(b.flex.frame) - (b.flex == b.plot ? e::axis_bottom : 0);
             // Each region's share, its gaps included; the margins go to the
             // top and playback, which stay in view.
             CGFloat region[3] = {e::margin_vertical, -spare, e::margin_vertical - e::gap};
@@ -2498,7 +2886,8 @@ int main(int argc, const char* argv[]) {
             [detail appendFormat:@"\n## %@ (%d × %d): %@\n\n| Section | Region | Height |\n| "
                                  @"--- | --- | --- |\n",
                                  ns(s.id), s.width, s.height, ns(s.what)];
-            NSArray<NSString*>* regions = @[ @"top", @"middle", @"playback", @"right column" ];
+            NSArray<NSString*>* regions =
+                @[ @"top", @"workspace", @"playback", @"Speakers beside" ];
             for (const auto& section : b.sections)
                 [detail appendFormat:@"| %@ | %@ | %.0f |\n", ns(section.name),
                                      regions[static_cast<NSUInteger>(section.region)],
@@ -2534,17 +2923,20 @@ int main(int argc, const char* argv[]) {
             }
             [b.root layoutSubtreeIfNeeded];
             find_cuts(b.root, b.root, too_wide, cut);
+            if (!b.shortened.empty())
+                cut += (cut.empty() ? "" : ", ") + b.shortened + " (bounded)";
             const bool fits = needs <= s.height + 0.5 && too_wide.empty();
-            [report appendFormat:@"| %@%@ | %d × %d | %.0f%@ | %.0f | %.0f | %.0f | %.0f | %@ |\n",
-                                 ns(s.id), s.expect_fit ? @"" : @" (made to overflow)", s.width,
-                                 s.height, needs, needs > s.height + 0.5 ? @" (does not fit)" : @"",
-                                 region[0], region[1], region[2], curves,
-                                 too_wide.empty() && cut.empty()
-                                     ? @"none"
-                                     : ns(too_wide + (cut.empty()
-                                                          ? ""
-                                                          : (too_wide.empty() ? "" : "; ") +
-                                                                std::string("cut short: ") + cut))];
+            [report
+                appendFormat:@"| %@%@ | %d × %d | %.0f%@ | %.0f | %.0f | %.0f | %@ %.0f | %@ |\n",
+                             ns(s.id), s.expect_fit ? @"" : @" (made to overflow)", s.width,
+                             s.height, needs, needs > s.height + 0.5 ? @" (does not fit)" : @"",
+                             region[0], region[1], region[2], ns(b.flex_name), curves,
+                             too_wide.empty() && cut.empty()
+                                 ? @"none"
+                                 : ns(too_wide + (cut.empty()
+                                                      ? ""
+                                                      : (too_wide.empty() ? "" : "; ") +
+                                                            std::string("cut short: ") + cut))];
             if (s.expect_fit && !fits)
                 ++failures;
             std::vector<Spoken> names;

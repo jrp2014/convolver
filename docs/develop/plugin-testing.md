@@ -274,21 +274,25 @@ Step 0 of the [filter banks plan](../project/plans/2026-12-12-filter-banks-outpu
 before the window is built. `tests/design/` holds two probes, one for
 AppKit (`option_e_probe.mm`) and one for Win32 (`option_e_probe_win.cpp`),
 which lay out the mock-ups' content (`option_e_content.hpp`: today's
-controls, the comparison, the exceptional states, the longest speaker
-names, eight and twelve outputs, widths either side of 760 and 960, and a
+controls, the comparison, the exceptional states, the problems area with
+several problems and with one too long for it, each workspace (Analysis,
+Speakers, Details), the longest speaker names, eight and twelve outputs,
+widths either side of 760 and 960, Speakers beside Analysis at 1,152, and a
 window with every disclosure open) at the target sizes and
 report:
 
-- the height each window needs with the plot's curves at their least
-  (110 points), against the target, split between the regions that stay
-  in view (the top and playback) and the middle that would scroll, and the
-  plot's height at the target;
+- the height each window needs with its workspace's flexible part at its
+  least (the plot's curves at 110 points, three table rows, or three lines
+  of technical details), against the target, split between the regions
+  that stay in view (the top and playback) and the workspace that would
+  scroll, and the flexible part's height at the target;
 - each row's natural width against the width it has, naming any row that
   would be cut off or squeezed, and the words designed to be cut short in
   the middle (the comparison's sides) when they do not fit;
 - every control and label as drawn, whatever row it is in: one past the
   window's edge, or whose words are cut off without an ellipsis, fails;
-  words cut short with an ellipsis are listed;
+  words cut short with an ellipsis are listed, the problems area's
+  bounded headline and detail among them;
 - every control's role and accessible name, as VoiceOver (AppKit's
   accessibility) or Microsoft Active Accessibility reads it, marking any
   whose name is empty or only its value, and on macOS which controls Tab
@@ -320,7 +324,9 @@ walkthrough: the controls the walkthrough's five tasks use work, the rest
 are dimmed, and each action is printed with its time. `--try --check`
 repeats those journeys without a person (which speaker Adjust changes, the
 calibration ranges, the delay's unit, Clip-safe, Match levels, Keep and
-Reload, the focus and scroll position through an update), prints `PASS` or
+Reload, Adjust… and Review All… opening their workspaces, the speaker, pair,
+adjustments, cursor and each workspace's scroll position kept through
+switching workspaces, the focus and scroll position through an update), prints `PASS` or
 `FAIL` for each check, keeps a picture of each step in
 `option-e/walkthrough/` and exits with 1 on any failure; the macOS job runs
 it after the probe.

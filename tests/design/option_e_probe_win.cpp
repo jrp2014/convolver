@@ -34,6 +34,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -153,12 +154,12 @@ struct Item {
 struct Row {
     std::string name;
     std::string section;
-    int region = 1; // 0 top, 1 middle, 2 playback.
+    int region = 1; // 0 top, 1 the workspace, 2 playback, 3 Speakers beside.
     std::vector<Item> items;
     int spacing = 6;
-    int before = 0; // Space above the row.
-    int indent = 0; // Inside a box.
-    bool plot = false;
+    int before = 0;    // Space above the row.
+    int indent = 0;    // Inside a box.
+    bool flex = false; // Takes the height left, down to the least.
     bool width_matters = true;
 };
 
@@ -212,6 +213,14 @@ class Probe {
         if (secondary)
             grey.insert(h);
         return {h, wide_px, wrapped_height(font, t, wide_px)};
+    }
+    // Words wrapped to `wide_px` in at most `lines` lines, the last ending
+    // in an ellipsis when they need more; read whole by name.
+    Item bounded(const char* words, HFONT font, int wide_px, int lines) {
+        const std::wstring t = wide(words);
+        HWND h = make(L"STATIC", t, SS_LEFT | SS_NOPREFIX | SS_EDITCONTROL | SS_ENDELLIPSIS, font);
+        name(h, t);
+        return {h, wide_px, std::min(wrapped_height(font, t, wide_px), lines * line_height(font))};
     }
     Item button(const std::wstring& t, DWORD style = BS_PUSHBUTTON) {
         HWND h = make(L"BUTTON", t, WS_TABSTOP | style, body);
@@ -317,17 +326,21 @@ class Probe {
         r.width_matters = width_matters;
         rows_.push_back(std::move(r));
     }
-    void plot_row(const Item& plot) {
+    // The row that takes the height left: the plot, the speakers' table
+    // or the technical details, down to `least`.
+    void flex_row(const std::string& section, int region, const std::string& name, const Item& item,
+                  int least, int before) {
         Row r;
-        r.section = "plot";
-        r.region = 1;
-        r.name = "plot";
-        r.plot = true;
-        r.before = px(e::gap);
-        r.items = {plot};
+        r.section = section;
+        r.region = region;
+        r.name = name;
+        r.flex = true;
+        r.before = before;
+        r.items = {item};
         r.width_matters = false;
         rows_.push_back(std::move(r));
-        plot_ = plot.hwnd;
+        flex_ = item.hwnd;
+        flex_least_ = least;
     }
     // A group box round the rows added since `first`.
     void box(std::size_t first) {
@@ -346,12 +359,12 @@ class Probe {
                 y += rows_[i].before + box_top(i);
                 int h = 0;
                 for (const Item& it : rows_[i].items)
-                    h = std::max(h, rows_[i].plot ? plot_h : it.h);
+                    h = std::max(h, rows_[i].flex ? plot_h : it.h);
                 y += h + box_bottom(i);
             }
             return y + px(e::margin_vertical);
         };
-        const int least_plot = plot_ ? plot_least() : 0;
+        const int least_plot = flex_ ? flex_least_ : 0;
         const int least = total(least_plot);
         const int plot_h = least_plot + std::max(0, height - least);
         int y = top;
@@ -367,7 +380,7 @@ class Probe {
             y += r.before + box_top(i);
             int h = 0;
             for (const Item& it : r.items)
-                h = std::max(h, r.plot ? plot_h : it.h);
+                h = std::max(h, r.flex ? plot_h : it.h);
             const int available = wide_ - 2 * r.indent;
             int natural = 0;
             for (const Item& it : r.items)
@@ -395,13 +408,13 @@ class Probe {
                 }
                 if (it.at >= 0)
                     x = left_ + r.indent + it.at;
-                const int ih = r.plot ? plot_h : it.h;
+                const int ih = r.flex ? plot_h : it.h;
                 SetWindowPos(it.hwnd, nullptr, x, y + (h - ih) / 2, it.w, ih,
                              SWP_NOZORDER | SWP_NOACTIVATE);
                 x += it.w + r.spacing;
             }
             y += h + box_bottom(i);
-            const int used = y - start - (r.plot ? plot_h - least_plot : 0);
+            const int used = y - start - (r.flex ? plot_h - least_plot : 0);
             if (sections_.empty() || sections_.back().first != r.section)
                 sections_.push_back({r.section, 0});
             sections_.back().second += y - start;
@@ -424,10 +437,10 @@ class Probe {
     int plot_least() const {
         return px(e::plot_least + e::axis_bottom);
     }
-    int plot_height() const {
+    int flex_height() const {
         RECT r;
-        GetWindowRect(plot_, &r);
-        return r.bottom - r.top - px(e::axis_bottom);
+        GetWindowRect(flex_, &r);
+        return r.bottom - r.top;
     }
 
     struct Width {
@@ -444,7 +457,7 @@ class Probe {
     std::vector<Width> widths_;
     std::vector<Width> fixed_;
     std::vector<std::pair<std::string, int>> sections_;
-    int region_[4] = {0, 0, 0, 0}; // Top, middle, playback, the column at 960.
+    int region_[4] = {0, 0, 0, 0}; // Top, workspace, playback, Speakers beside.
 
   private:
     int box_top(std::size_t i) const {
@@ -461,7 +474,8 @@ class Probe {
     }
     HWND parent_;
     int left_, wide_;
-    HWND plot_ = nullptr;
+    HWND flex_ = nullptr;
+    int flex_least_ = 0;
     std::vector<Row> rows_;
     std::vector<std::pair<std::size_t, std::size_t>> boxes_;
     std::map<std::size_t, HWND> frames_;
@@ -585,8 +599,9 @@ void draw_plot(const DRAWITEMSTRUCT& d, bool difference) {
         if (s.cursor) {
             HPEN pen = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_WINDOWTEXT));
             SelectObject(dc, pen);
-            MoveToEx(dc, x_of_hz(s.change.hz), area.top, nullptr);
-            LineTo(dc, x_of_hz(s.change.hz), area.bottom);
+            const double at = s.cursor_hz > 0 ? s.cursor_hz : s.change.hz;
+            MoveToEx(dc, x_of_hz(at), area.top, nullptr);
+            LineTo(dc, x_of_hz(at), area.bottom);
             SelectObject(dc, grid);
             DeleteObject(pen);
         }
@@ -796,8 +811,9 @@ std::vector<std::wstring> list(std::initializer_list<const char*> words) {
 
 struct Result {
     int needs = 0;   // In 1/96 inch.
-    int region[3]{}; // Top, middle, playback, in 1/96 inch.
+    int region[3]{}; // Top, workspace, playback, in 1/96 inch.
     int curves = 0;
+    std::string flex; // What `curves` measures.
     std::string too_wide;
     std::string cut; // Words cut short by design.
     std::string detail;
@@ -811,7 +827,7 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
     unspoken.clear();
     drawn.clear();
     current = &s;
-    const int column = px(s.table ? e::left_column_960 : s.width);
+    const int column = px(e::alongside(s) ? e::alongside_column : s.width);
     const int left = px(e::margin), wide_px = column - 2 * left;
     RECT frame{0, 0, px(s.width), px(s.height)};
     const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_CLIPCHILDREN;
@@ -825,8 +841,8 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
     const auto& speakers = s.speaker_list;
     const bool bank = s.question != nullptr;
 
-    // A problem: its icon, headline and fix on one line, the detail under
-    // it, in a box. Never collapsed.
+    // A problem in full (in Details): its icon, headline and fix on one
+    // line, the detail under it, in a box.
     const auto problem = [&](const std::string& section, int region, const e::Problem& pr,
                              int before) {
         const std::size_t first = p.mark();
@@ -857,6 +873,75 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         }
         p.box(first);
     };
+    // Lines that `words` needs at `w`.
+    const auto lines_needed = [](const char* words, HFONT font, int w) {
+        const int line = std::max(1, line_height(font));
+        return (wrapped_height(font, wide(words), w) + line / 2) / line;
+    };
+    // The problems area (decision 19), bounded: with more than one problem,
+    // or one too long for it, a summary line with the count and Review
+    // All…; then the most serious problem, its headline at most two lines
+    // and its detail at most three, with its fix always in view.
+    const std::vector<const e::Problem*> problems = e::ordered_problems(s);
+    std::string shortened;
+    const auto problems_area = [&]() {
+        if (problems.empty())
+            return;
+        const e::Problem& pr = *problems.front();
+        const std::size_t first = p.mark();
+        Item fix;
+        const bool beside = pr.fix && !pr.second;
+        if (beside) {
+            fix = p.button(pr.fix);
+            fix.right = true;
+        }
+        const int text_w = wide_px - 2 * px(10) - px(16) - px(8) - (beside ? fix.w + px(8) : 0);
+        const bool long_headline = lines_needed(pr.headline, strong, text_w) > e::headline_lines;
+        const bool long_detail = lines_needed(pr.detail, body, text_w) > e::detail_lines;
+        const bool summary = problems.size() > 1 || long_headline || long_detail;
+        if (summary) {
+            const std::string count =
+                problems.size() > 1
+                    ? std::to_string(problems.size()) + " problems · the most serious first"
+                    : std::string("1 problem · shortened here");
+            Item review = p.button("Review All…");
+            Probe::name(review.hwnd, problems.size() > 1
+                                         ? L"Review All: every problem in full, in Details"
+                                         : L"Review All: the problem in full, in Details");
+            review.right = true;
+            p.row("problems area", 0, "problems summary",
+                  {p.icon(pr.tone), p.text(count.c_str(), strong), review}, gap + px(4), px(8),
+                  px(10));
+        }
+        // Under a summary line the icon is the summary's; the problem's
+        // words line up with the summary's.
+        std::vector<Item> line;
+        Item headline = p.bounded(pr.headline, strong, text_w, e::headline_lines);
+        if (summary)
+            headline.at = px(24);
+        else
+            line.push_back(p.icon(pr.tone));
+        line.push_back(headline);
+        if (beside)
+            line.push_back(fix);
+        p.row("problems area", 0, "problem's headline", line, summary ? px(6) : gap + px(4), px(8),
+              px(10));
+        Item detail = p.bounded(pr.detail, body, text_w, e::detail_lines);
+        detail.at = px(24);
+        p.row("problems area", 0, "problem's detail", {detail}, px(2), px(8), px(10), false);
+        if (pr.second) {
+            Item a = p.button(pr.fix), b = p.button(wide(pr.second) + L" ▾");
+            a.at = px(24);
+            b.at = px(24) + a.w + px(8);
+            p.row("problems area", 0, "problem's buttons", {a, b}, px(6), px(8), px(10));
+        }
+        p.box(first);
+        if (long_headline || long_detail)
+            shortened = std::string("the problem's ") + (long_headline && long_detail
+                                                             ? "headline and detail"
+                                                         : long_headline ? "headline"
+                                                                         : "detail");
+    };
 
     // 1. Choose Filter, the name and the status.
     {
@@ -868,19 +953,24 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         p.row("Choose Filter, name, status", 0, "Choose Filter, name, status",
               {choose, name, status}, 0, px(8));
     }
-    for (const e::Problem& pr : s.problems)
-        problem("problem", 0, pr, gap + px(4));
-    // 2. The comparison, or one filter's sentence.
+    // 2. The problems area.
+    problems_area();
+    // 3. The comparison, or one filter's sentence; the quiet line when there
+    // is no problem.
     if (bank) {
         Item match = p.check("Match levels", s.matched);
         match.right = true;
         p.row("comparison", 0, "comparison heading",
               {p.text(s.question, strong), match, p.button("Start Blind Test")}, gap + px(4),
               px(10));
-        // Two equal sides, then (in a bank) a menu of its own that changes
-        // the compared slot without playing it: 192 + 8 + 192 + 8 + 120.
+        // Two equal sides, then (in a bank) a menu at its own width that
+        // changes the compared slot without playing it (the layout policy:
+        // a menu takes its own width).
+        const std::wstring change_title = L"Compare with… ▾";
+        const int change_w =
+            std::max(static_cast<int>(extent(body, change_title).cx) + px(24), px(75));
         const int half = (wide_px - px(8)) / 2;
-        const int side = s.change_menu ? (wide_px - 2 * px(8) - px(120)) / 2 : half;
+        const int side = s.change_menu ? (wide_px - 2 * px(8) - change_w) / 2 : half;
         // Each side's detail wraps whole onto another line where it must,
         // so a long name keeps its folder and its figures.
         const std::wstring playing_title = L"✓ Playing " + wide(s.playing.name);
@@ -896,14 +986,14 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         HWND play = p.make(L"BUTTON", play_title + L"\n" + wide(s.other.detail),
                            WS_TABSTOP | BS_MULTILINE | BS_LEFT | BS_PUSHBUTTON, body);
         Probe::name(play, L"Play " + wide(s.other.name) + L", " + wide(s.other.detail));
+        // Each slot keeps its side when the other plays.
         std::vector<Item> pair{playing, Item{play, side, side_h}};
+        if (s.playing_right)
+            std::swap(pair[0], pair[1]);
         if (s.change_menu) {
-            Item change = p.button(L"Compare with… ▾");
+            Item change = p.button(change_title);
             Probe::name(change.hwnd, L"Compare with: choose another filter to compare with the "
                                      L"one playing; does not play it");
-            // The menu's own width, measured against the 120 it has.
-            p.fixed_.push_back({"Compare with… menu", change.w, px(120)});
-            change.w = px(120);
             pair.push_back(change);
         }
         p.row("comparison", 0, "the pair", pair, px(6), px(8));
@@ -914,117 +1004,45 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
             p.row("comparison", 0, "Auto-Reload's line",
                   {p.wrapped(s.keep_note, small_font, wide_px, true)}, px(4));
         }
-        if (s.candidate)
-            problem("comparison", 0, *s.candidate, px(10));
     } else if (s.description) {
         p.row("description", 0, "description", {p.wrapped(s.description, body, wide_px)},
               gap + px(4));
     }
-    // 3. The quiet line.
-    if (s.quiet)
+    if (s.quiet && problems.empty())
         p.row("quiet line", 0, "quiet line", {p.wrapped(s.quiet, small_font, wide_px, true)}, gap);
-    // 4. The plot.
-    if (s.plot != e::Plot::empty) {
-        std::vector<Item> views;
-        bool first = true;
-        for (const char* v : {"Impulse", "Frequency", "Phase", "Decay", "Routing"}) {
-            Item b =
-                p.push_like(v, (std::string(v) == "Decay") == (s.plot == e::Plot::decay) &&
-                                   (std::string(v) == "Decay" || std::string(v) == "Frequency"));
-            if (first)
-                SetWindowLongW(b.hwnd, GWL_STYLE, GetWindowLongW(b.hwnd, GWL_STYLE) | WS_GROUP);
-            first = false;
-            views.push_back(b);
-        }
-        Item input = p.text("Input:", body, true);
-        input.right = true;
-        views.push_back(input);
-        views.push_back(p.combo(s.input, list({"1 (Left)", "2 (Right)", "Both"})));
-        p.row("plot", 1, "views and input", views, gap, 0);
-    }
-    if (s.legend > 0) {
-        std::vector<Item> legend;
-        const std::size_t chosen = e::legend_index(s);
-        const int each = (wide_px - px(12) * 2) / static_cast<int>(s.legend);
-        for (std::size_t i = 0; i < s.legend; ++i) {
-            const e::Speaker& sp = speakers[e::legend_speaker(s, i)];
-            legend.push_back(p.owner_drawn({Drawn::swatch, i, {}, {}}, px(16), px(10), L""));
-            unspoken.insert(legend.back().hwnd);
-            Item radio = p.check(sp.name, i == chosen, BS_AUTORADIOBUTTON);
-            if (i == 0)
-                SetWindowLongW(radio.hwnd, GWL_STYLE,
-                               GetWindowLongW(radio.hwnd, GWL_STYLE) | WS_GROUP);
-            radio.w = std::min(radio.w, each - px(20));
-            // Win32 buttons cut without an ellipsis: the name is cut short
-            // in the middle to fit, and read whole.
-            const std::wstring whole = wide(sp.name);
-            const std::wstring shown = fit_middle(body, whole, radio.w - px(24));
-            if (shown != whole) {
-                SetWindowTextW(radio.hwnd, shown.c_str());
-                Probe::name(radio.hwnd, whole);
-                p.cut_short("legend entry", static_cast<int>(extent(body, whole).cx) + px(24),
-                            radio.w);
-            }
-            legend.push_back(radio);
-        }
-        // Each entry is held to its share, so the row cannot overflow; a
-        // long name is cut short (Windows' buttons cut without an ellipsis).
-        p.row("plot", 1, "legend (selects the speaker)", legend, px(6), px(4));
-    }
+    // 4. The workspace bar: push-like radio buttons side by side, centred.
+    const bool beside = e::alongside(s);
     {
-        const std::wstring spoken = s.plot == e::Plot::decay   ? L"Decay, both inputs"
-                                    : s.plot == e::Plot::empty ? L"Plot, empty"
-                                                               : L"Frequency response, input 1, "
-                                                                 L"dB relative to the input";
-        p.plot_row(p.owner_drawn({Drawn::plot, 0, {}, {}}, wide_px, p.plot_least(), spoken));
-    }
-    if (bank && s.plot == e::Plot::frequency)
-        p.row("plot", 1, "difference strip",
-              {p.owner_drawn({Drawn::difference, 0, {}, {}}, wide_px, px(e::difference_height),
-                             L"Difference between the pair, dB")},
-              px(4), 0, 0, false);
-    if (s.cursor)
-        p.row("plot", 1, "cursor readout", {p.wrapped(s.cursor_line, body, wide_px)}, px(6));
-    if (s.plot == e::Plot::frequency) {
-        std::vector<Item> caption{
-            p.text("Plot shows:", small_font, true),
-            Probe::named(p.combo("Effective response", list({"Effective response", "Filter only"})),
-                         L"Plot shows")};
-        Item options = p.check("Show plot options", false);
-        options.right = true;
-        if (s.cursor) {
-            Item cursor = p.check("Show cursor", true);
-            cursor.right = true;
-            caption.push_back(cursor);
-            caption.push_back(p.button("Copy Data"));
+        std::vector<Item> bar;
+        int total = 0;
+        const e::Workspace shown =
+            beside && s.workspace == e::Workspace::speakers ? e::Workspace::analysis : s.workspace;
+        const std::pair<const char*, e::Workspace> all[] = {{"Analysis", e::Workspace::analysis},
+                                                            {"Speakers", e::Workspace::speakers},
+                                                            {"Details", e::Workspace::details}};
+        for (const auto& [label, which] : all) {
+            if (beside && which == e::Workspace::speakers)
+                continue;
+            Item b = p.push_like(label, which == shown);
+            if (bar.empty())
+                SetWindowLongW(b.hwnd, GWL_STYLE, GetWindowLongW(b.hwnd, GWL_STYLE) | WS_GROUP);
+            b.w = std::max(b.w, px(90));
+            total += b.w;
+            bar.push_back(b);
         }
-        caption.push_back(options);
-        p.row("plot", 1, "caption", caption, px(4), px(8));
-    } else if (s.plot == e::Plot::decay) {
-        Item times = p.check("Show decay times by band", false);
-        times.right = true;
-        p.row("plot", 1, "caption", {p.check("Show bands", false), times}, px(4), px(8));
-    }
-    // The finding.
-    if (s.finding.headline) {
-        const e::Finding& f = s.finding;
-        p.row("finding", 1, "finding's headline", {p.wrapped(f.headline, strong, wide_px)}, gap);
-        p.row("finding", 1, "Try", {p.wrapped(f.try_this, body, wide_px)}, px(2));
-        p.row("finding", 1, "more", {p.check(L"Show " + wide(f.more), s.finding_open)}, px(2));
-        if (s.finding_open) {
-            p.row("finding", 1, "Might mean", {p.wrapped(f.might_mean, body, wide_px, true)},
-                  px(2));
-            p.row("finding", 1, "the rest", {p.wrapped(f.rest, body, wide_px, true)}, px(2));
+        int x = (wide_px - total) / 2;
+        for (Item& b : bar) {
+            b.at = x;
+            x += b.w;
         }
+        p.row("workspace bar", 0, "workspace bar", bar, gap + px(2), 0);
     }
-    // Adjust's controls, in a box: in the window under the speaker's row,
-    // or under the table at 960.
-    const auto adjust = [&](Probe& q, const e::Speaker& sp, int inner_w, bool heading, int region) {
+    // Adjust's controls, in a box, in Speakers.
+    const auto adjust = [&](Probe& q, const e::Speaker& sp, int inner_w, int region) {
         const std::size_t first = q.mark();
         const std::wstring who = wide(sp.name) + L" · " + wide(sp.output);
-        if (heading)
-            q.row("selected speaker", region, "Adjust's heading",
-                  {q.clipped(who, strong, inner_w - px(20))}, px(8), px(6), px(10));
+        q.row("Adjust", region, "Adjust's heading",
+              {q.clipped(L"Adjusting " + who, strong, inner_w - px(20))}, px(8), px(6), px(10));
         std::vector<Item> one{q.text("Trim:", body, true)};
         for (const Item& i : q.number(sp.trim, px(44), who + L", trim, dB"))
             one.push_back(i);
@@ -1050,67 +1068,283 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         // The equivalent beside the delay where there is room, otherwise
         // in the note under it.
         Item equivalent = q.text(L"= " + wide(sp.delay_ms) + L" ms", body, true);
-        const bool beside = across(with_delay) + equivalent.w <= inner_w - 2 * px(10);
-        if (beside)
+        const bool room = across(with_delay) + equivalent.w <= inner_w - 2 * px(10);
+        if (room)
             with_delay.push_back(equivalent);
         else
             ShowWindow(equivalent.hwnd, SW_HIDE);
-        q.row("selected speaker", region, "Adjust, first line", one, heading ? px(6) : px(8), px(6),
-              px(10));
+        q.row("Adjust", region, "Adjust, first line", one, px(6), px(6), px(10));
         if (!shared)
-            q.row("selected speaker", region, "Adjust, delay line", delay, px(6), px(6), px(10));
+            q.row("Adjust", region, "Adjust, delay line", delay, px(6), px(6), px(10));
         Item reset = q.button(L"Reset Alignment…");
         Probe::name(reset.hwnd, L"Reset alignment of " + who + L": trim, delay and polarity");
         reset.right = true;
-        q.row("selected speaker", region, "Adjust, second line",
+        q.row("Adjust", region, "Adjust, second line",
               {q.text("Polarity:", body, true), q.combo(sp.polarity, list({"Normal", "Inverted"})),
                reset},
               px(6), px(6), px(10));
         const int below = static_cast<int>(sp.peak_below);
-        std::string note = beside ? std::string()
-                                  : std::string("Delay ") + sp.delay_samples +
-                                        " samples = " + sp.delay_ms + " ms. ";
+        std::string note =
+            room ? std::string()
+                 : std::string("Delay ") + sp.delay_samples + " samples = " + sp.delay_ms + " ms. ";
         note += "Peak so far " + std::to_string(below) + " dB below clipping (−" +
                 std::to_string(below) + ".0 dBFS).";
         if (bank)
             note += " Speaker settings apply to every filter in the bank.";
-        q.row("selected speaker", region, "Adjust's note",
+        q.row("Adjust", region, "Adjust's note",
               {q.wrapped(note.c_str(), small_font, inner_w - px(20), true)}, px(6), px(6), px(10),
               false);
         q.box(first);
     };
-    // 5. The selected speaker, in one row.
-    if (s.strip) {
-        const e::Speaker& sp = speakers[s.selected];
-        const std::wstring who = wide(sp.name) + L" · " + wide(sp.output);
-        std::vector<std::wstring> all;
-        for (const e::Speaker& other : speakers)
-            all.push_back(wide(other.name) + L" \u00B7 " + wide(other.output));
-        wchar_t level[32];
-        std::swprintf(level, 32, L"\u2212%.1f dBFS", -sp.now_dbfs);
-        Item bar = p.bar(sp.now_dbfs, who + L", level now");
-        Item now = p.text(level, body);
-        Item mute = p.check("Mute", false);
-        mute.right = true;
-        Item solo = p.check("Solo", false);
-        Probe::name(mute.hwnd, who + L", mute");
-        Probe::name(solo.hwnd, who + L", solo");
-        Item toggle = p.push_like(sp.adjusted() ? "Adjusted \u25BE" : "Adjust \u25BE",
-                                  s.adjust_open, BS_AUTOCHECKBOX);
-        Probe::name(toggle.hwnd, sp.adjusted()
-                                     ? L"Adjust " + wide(sp.name) + L"; adjusted: trim " +
-                                           wide(sp.trim) + L" dB, delay " + wide(sp.delay_samples) +
-                                           L" samples, " + wide(sp.polarity)
-                                     : L"Adjust " + wide(sp.name));
-        // The speaker's menu takes what the rest of the row leaves, as the
-        // macOS one yields, and shows the start of a long name.
-        const int rest = bar.w + now.w + mute.w + solo.w + toggle.w + 5 * px(8);
-        Item speaker = p.combo(who, all, std::min(px(220), wide_px - rest));
-        Probe::name(speaker.hwnd, L"Speaker");
-        p.row("selected speaker", 1, "selected speaker", {speaker, bar, now, mute, solo, toggle},
-              gap, px(8));
-        if (s.adjust_open)
-            adjust(p, sp, wide_px, false, 1);
+    // The Speakers workspace: Reset All, the table of every speaker (a
+    // panel that scrolls within its place past three rows) and Adjust.
+    struct Panel {
+        HWND hwnd;
+        int content;
+    };
+    std::vector<Panel> panels;
+    const auto speakers_workspace = [&](Probe& q, int w, int region) {
+        Item reset = q.button("Reset All Peaks");
+        reset.right = true;
+        q.row("Speakers", region, "Speakers heading",
+              {q.text("Speakers", strong), reset,
+               Probe::named(q.button(L"Reset All Alignment…"),
+                            L"Reset alignment of every speaker: trim, delay and polarity")},
+              region == 3 ? 0 : gap, px(8));
+        HWND panel =
+            q.make(L"OptionEProbe", L"", WS_VSCROLL | WS_CLIPCHILDREN, body, WS_EX_CLIENTEDGE);
+        Probe::name(panel, L"Speakers");
+        SetWindowPos(panel, nullptr, 0, 0, w, px(200), SWP_NOZORDER | SWP_NOMOVE);
+        SCROLLINFO bar{sizeof bar, SIF_RANGE | SIF_PAGE | SIF_DISABLENOSCROLL, 0, 100, 10, 0, 0};
+        SetScrollInfo(panel, SB_VERT, &bar, TRUE);
+        RECT inside;
+        GetClientRect(panel, &inside);
+        const int row_w = inside.right - px(12);
+        Probe t(panel, px(6), row_w);
+        for (std::size_t i = 0; i < speakers.size(); ++i) {
+            const e::Speaker& sp = speakers[i];
+            const std::wstring who = wide(sp.name) + L" · " + wide(sp.output);
+            const std::size_t first = t.mark();
+            const int inner = i == s.selected ? px(10) : 0;
+            Item mute = t.check("Mute", false);
+            mute.right = true;
+            Item solo = t.check("Solo", false);
+            Probe::name(mute.hwnd, who + L", mute");
+            Probe::name(solo.hwnd, who + L", solo");
+            t.row(
+                "speaker table", 1, "speaker's name, Mute and Solo",
+                {t.clipped(who, strong, row_w - 2 * inner - mute.w - solo.w - px(20)), mute, solo},
+                i == 0 ? 0 : px(i == s.selected || i == s.selected + 1 ? 14 : 8), px(8), inner);
+            wchar_t level[96];
+            std::swprintf(level, 96, L"−%.1f dBFS · peak so far %.0f dB below clipping",
+                          -sp.now_dbfs, sp.peak_below);
+            t.row("speaker table", 1, "speaker's level",
+                  {t.bar(sp.now_dbfs, who + L", level now"), t.text(level, small_font)}, px(3),
+                  px(6), inner);
+            const std::string adjusted = sp.adjusted()
+                                             ? std::string("Trim ") + sp.trim + " dB · delay " +
+                                                   sp.delay_samples + " samples · " + sp.polarity
+                                             : std::string("No adjustments");
+            t.row("speaker table", 1, "speaker's adjustments",
+                  {t.text(adjusted.c_str(), small_font, true)}, px(2), px(6), inner, false);
+            if (i == s.selected)
+                t.box(first);
+        }
+        const int content = t.lay_out(px(8), 0);
+        for (const auto& wdt : t.widths_)
+            q.fixed_.push_back(wdt);
+        // Three rows, the least the table gives up to.
+        const int each = (content - px(8) - px(e::margin_vertical)) /
+                         std::max<int>(1, static_cast<int>(speakers.size()));
+        const int least =
+            std::min<int>(static_cast<int>(speakers.size()), e::table_least_rows) * each + px(16);
+        panels.push_back({panel, content});
+        q.flex_row("Speakers", region, "speaker table", Item{panel, w, least}, least, px(6));
+        adjust(q, speakers[s.selected], w, region);
+    };
+    // The Details workspace: every problem in full, Host and signal, then
+    // the technical details with Copy Diagnostics and Show Log.
+    const auto details_workspace = [&]() {
+        if (!problems.empty()) {
+            p.row("problems in full", 1, "Problems heading",
+                  {p.text(problems.size() > 1 ? "Problems, the most serious first" : "Problem",
+                          strong)},
+                  gap);
+            for (const e::Problem* pr : problems)
+                problem("problems in full", 1, *pr, px(10));
+        }
+        p.row("Host and signal", 1, "Host and signal heading", {p.text("Host and signal", strong)},
+              gap + px(4));
+        for (const auto& [fact, value] : e::host_facts) {
+            Item words = p.wrapped(value, body, wide_px - px(118));
+            words.at = px(118);
+            p.row("Host and signal", 1, fact,
+                  {p.label((std::string(fact) + ":").c_str(), px(110)), words}, px(4), px(8), 0,
+                  false);
+        }
+        Item copy = p.button("Copy Diagnostics");
+        copy.right = true;
+        p.row("Technical details", 1, "Technical details heading",
+              {p.text("Technical details", strong), copy, p.button("Show Log")}, gap + px(4),
+              px(8));
+        std::wstring text = wide(e::technical_text);
+        for (std::size_t at = text.find(L'\n'); at != std::wstring::npos;
+             at = text.find(L'\n', at + 2))
+            text.replace(at, 1, L"\r\n");
+        HWND box = p.make(L"EDIT", text, WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY,
+                          small_font, WS_EX_CLIENTEDGE);
+        Probe::name(box, L"Technical details");
+        const int least = e::details_least_lines * line_height(small_font) + px(8);
+        p.flex_row("Technical details", 1, "technical details", Item{box, wide_px, least}, least,
+                   px(6));
+    };
+    // 5. The workspace.
+    if (s.workspace == e::Workspace::details) {
+        details_workspace();
+    } else if (s.workspace == e::Workspace::speakers && !beside) {
+        speakers_workspace(p, wide_px, 1);
+    } else {
+        // Analysis: view, input, legend, plot, difference strip, cursor,
+        // caption with Plot options, finding and the selected speaker.
+        if (s.plot != e::Plot::empty) {
+            std::vector<Item> views;
+            bool first = true;
+            for (const char* v : {"Impulse", "Frequency", "Phase", "Decay", "Routing"}) {
+                Item b = p.push_like(
+                    v, (std::string(v) == "Decay") == (s.plot == e::Plot::decay) &&
+                           (std::string(v) == "Decay" || std::string(v) == "Frequency"));
+                if (first)
+                    SetWindowLongW(b.hwnd, GWL_STYLE, GetWindowLongW(b.hwnd, GWL_STYLE) | WS_GROUP);
+                first = false;
+                views.push_back(b);
+            }
+            Item input = p.text("Input:", body, true);
+            input.right = true;
+            views.push_back(input);
+            views.push_back(p.combo(s.selected % 2 ? "2 (Right)" : s.input,
+                                    list({"1 (Left)", "2 (Right)", "Both"})));
+            p.row("plot", 1, "views and input", views, gap, 0);
+        }
+        if (s.legend > 0) {
+            std::vector<Item> legend;
+            const std::size_t chosen = e::legend_index(s);
+            const int each = (wide_px - px(12) * 2) / static_cast<int>(s.legend);
+            for (std::size_t i = 0; i < s.legend; ++i) {
+                const e::Speaker& sp = speakers[e::legend_speaker(s, i)];
+                legend.push_back(p.owner_drawn({Drawn::swatch, i, {}, {}}, px(16), px(10), L""));
+                unspoken.insert(legend.back().hwnd);
+                Item radio = p.check(sp.name, i == chosen, BS_AUTORADIOBUTTON);
+                if (i == 0)
+                    SetWindowLongW(radio.hwnd, GWL_STYLE,
+                                   GetWindowLongW(radio.hwnd, GWL_STYLE) | WS_GROUP);
+                radio.w = std::min(radio.w, each - px(20));
+                // Win32 buttons cut without an ellipsis: the name is cut
+                // short in the middle to fit, and read whole.
+                const std::wstring whole = wide(sp.name);
+                const std::wstring shown = fit_middle(body, whole, radio.w - px(24));
+                if (shown != whole) {
+                    SetWindowTextW(radio.hwnd, shown.c_str());
+                    Probe::name(radio.hwnd, whole);
+                    p.cut_short("legend entry", static_cast<int>(extent(body, whole).cx) + px(24),
+                                radio.w);
+                }
+                legend.push_back(radio);
+            }
+            p.row("plot", 1, "legend (selects the speaker)", legend, px(6), px(4));
+        }
+        {
+            const std::wstring spoken = s.plot == e::Plot::decay   ? L"Decay, both inputs"
+                                        : s.plot == e::Plot::empty ? L"Plot, empty"
+                                                                   : L"Frequency response, input "
+                                                                     L"1, dB relative to the input";
+            p.flex_row("plot", 1, "plot",
+                       p.owner_drawn({Drawn::plot, 0, {}, {}}, wide_px, p.plot_least(), spoken),
+                       p.plot_least(), px(e::gap));
+        }
+        if (bank && s.plot == e::Plot::frequency)
+            p.row("plot", 1, "difference strip",
+                  {p.owner_drawn({Drawn::difference, 0, {}, {}}, wide_px, px(e::difference_height),
+                                 L"Difference between the pair, dB")},
+                  px(4), 0, 0, false);
+        if (s.cursor)
+            p.row("plot", 1, "cursor readout", {p.wrapped(s.cursor_line, body, wide_px)}, px(6));
+        if (s.plot == e::Plot::frequency) {
+            Item options = p.check("Show plot options", s.plot_options_open);
+            options.right = true;
+            p.row("plot", 1, "caption",
+                  {p.text("Plot shows:", small_font, true),
+                   Probe::named(p.combo(s.plot_shows, list({"Effective response", "Filter only"})),
+                                L"Plot shows"),
+                   options},
+                  px(4), px(8));
+            if (s.plot_options_open) {
+                // Contextual to the plot: smoothing, the cursor, the
+                // difference strip, the paths and Copy Data.
+                Item copy = p.button("Copy Data");
+                copy.right = true;
+                p.row(
+                    "Plot options", 1, "Plot options",
+                    {p.text("Smoothing:", small_font, true),
+                     Probe::named(p.combo("1/6 octave", list({"None", "1/24 octave", "1/12 octave",
+                                                              "1/6 octave", "1/3 octave"})),
+                                  L"Smoothing"),
+                     copy},
+                    px(6), px(8), px(16));
+                p.row("Plot options", 1, "Plot options",
+                      {p.check("Show cursor", s.cursor), p.check("Show difference", bank),
+                       p.check("Show paths", false)},
+                      px(6), px(12), px(16));
+            }
+        } else if (s.plot == e::Plot::decay) {
+            Item times = p.check("Show decay times by band", false);
+            times.right = true;
+            p.row("plot", 1, "caption", {p.check("Show bands", false), times}, px(4), px(8));
+        }
+        if (s.finding.headline) {
+            const e::Finding& f = s.finding;
+            p.row("finding", 1, "finding's headline", {p.wrapped(f.headline, strong, wide_px)},
+                  gap);
+            p.row("finding", 1, "Try", {p.wrapped(f.try_this, body, wide_px)}, px(2));
+            p.row("finding", 1, "more", {p.check(L"Show " + wide(f.more), s.finding_open)}, px(2));
+            if (s.finding_open) {
+                p.row("finding", 1, "Might mean", {p.wrapped(f.might_mean, body, wide_px, true)},
+                      px(2));
+                p.row("finding", 1, "the rest", {p.wrapped(f.rest, body, wide_px, true)}, px(2));
+            }
+        }
+        // The selected speaker, in one row; where Speakers shows beside,
+        // its table has the selection.
+        if (s.strip && !beside) {
+            const e::Speaker& sp = speakers[s.selected];
+            const std::wstring who = wide(sp.name) + L" · " + wide(sp.output);
+            std::vector<std::wstring> all;
+            for (const e::Speaker& other : speakers)
+                all.push_back(wide(other.name) + L" · " + wide(other.output));
+            wchar_t level[32];
+            std::swprintf(level, 32, L"−%.1f dBFS", -sp.now_dbfs);
+            Item bar = p.bar(sp.now_dbfs, who + L", level now");
+            Item now = p.text(level, body);
+            Item mute = p.check("Mute", false);
+            mute.right = true;
+            Item solo = p.check("Solo", false);
+            Probe::name(mute.hwnd, who + L", mute");
+            Probe::name(solo.hwnd, who + L", solo");
+            Item open = p.button(sp.adjusted() ? "Adjusted…" : "Adjust…");
+            Probe::name(open.hwnd, sp.adjusted() ? L"Adjust " + wide(sp.name) +
+                                                       L" in Speakers; adjusted: "
+                                                       L"trim " +
+                                                       wide(sp.trim) + L" dB, delay " +
+                                                       wide(sp.delay_samples) + L" samples, " +
+                                                       wide(sp.polarity)
+                                                 : L"Adjust " + wide(sp.name) + L" in Speakers");
+            // The speaker's menu takes what the rest of the row leaves, as
+            // the macOS one yields, and shows the start of a long name.
+            const int rest = bar.w + now.w + mute.w + solo.w + open.w + 5 * px(8);
+            Item speaker = p.combo(who, all, std::min(px(220), wide_px - rest));
+            Probe::name(speaker.hwnd, L"Speaker");
+            p.row("selected speaker", 1, "selected speaker", {speaker, bar, now, mute, solo, open},
+                  gap, px(8));
+        }
     }
     // 6. Playback, with today's controls, always at the bottom.
     {
@@ -1145,76 +1379,47 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         if (s.mix_note)
             p.row("playback", 2, "Mix's note", {p.wrapped(s.mix_note, small_font, wide_px, true)},
                   px(4));
-        std::vector<Item> last{p.check("Bypass", false)};
-        bool pushed = false;
-        if (s.all_speakers) {
-            Item all = p.check("Show all speakers", false);
-            all.right = pushed = true;
-            last.push_back(all);
-        }
-        Item details = p.check("Show technical details", false);
-        details.right = !pushed;
-        last.push_back(details);
-        p.row("playback", 2, "Bypass and the disclosures", last, px(8), px(16));
+        p.row("playback", 2, "Bypass", {p.check("Bypass", false)}, px(8), px(16));
     }
 
     const int top = px(e::margin_vertical);
     int least = p.lay_out(top, px(s.height));
-    // The speaker table at 960, beside the column: a row of three lines for
-    // each speaker, the selected one boxed, then its adjustments.
+    // Speakers beside Analysis, from about 1,150 points.
     int right_least = 0;
-    if (s.table) {
+    std::optional<Probe> right;
+    if (beside) {
         const int x = column + px(16), w = px(s.width) - column - px(32);
-        Probe r(window, x, w);
-        Item reset = r.button("Reset All Peaks");
-        reset.right = true;
-        r.row("speaker table", 3, "speaker table heading",
-              {r.text("Speakers", strong), reset,
-               Probe::named(r.button(L"Reset All Alignment…"),
-                            L"Reset alignment of every speaker: trim, delay and polarity")},
-              0, px(8));
-        for (std::size_t i = 0; i < speakers.size(); ++i) {
-            const e::Speaker& sp = speakers[i];
-            const std::wstring who = wide(sp.name) + L" · " + wide(sp.output);
-            const std::size_t first = r.mark();
-            const int inner = i == s.selected ? px(10) : 0;
-            Item mute = r.check("Mute", false);
-            mute.right = true;
-            Item solo = r.check("Solo", false);
-            Probe::name(mute.hwnd, who + L", mute");
-            Probe::name(solo.hwnd, who + L", solo");
-            r.row("speaker table", 3, "speaker's name, Mute and Solo",
-                  {r.clipped(who, strong, w - 2 * inner - mute.w - solo.w - px(20)), mute, solo},
-                  i == 0 ? px(10) : px(i == s.selected || i == s.selected + 1 ? 14 : 8), px(8),
-                  inner);
-            wchar_t level[96];
-            std::swprintf(level, 96, L"−%.1f dBFS · peak so far %.0f dB below clipping",
-                          -sp.now_dbfs, sp.peak_below);
-            r.row("speaker table", 3, "speaker's level",
-                  {r.bar(sp.now_dbfs, who + L", level now"), r.text(level, small_font)}, px(3),
-                  px(6), inner);
-            const std::string adjusted = sp.adjusted()
-                                             ? std::string("Trim ") + sp.trim + " dB · delay " +
-                                                   sp.delay_samples + " samples · " + sp.polarity
-                                             : std::string("No adjustments");
-            r.row("speaker table", 3, "speaker's adjustments",
-                  {r.text(adjusted.c_str(), small_font, true)}, px(2), px(6), inner, false);
-            if (i == s.selected)
-                r.box(first);
-        }
-        adjust(r, speakers[s.selected], w, true, 3);
-        right_least = r.lay_out(top, px(s.height));
-        for (const auto& wdt : r.widths_)
+        right.emplace(window, x, w);
+        speakers_workspace(*right, w, 3);
+        right_least = right->lay_out(top, px(s.height));
+        for (const auto& wdt : right->widths_) {
+            p.fixed_.push_back(wdt);
             p.widths_.push_back(wdt);
+        }
     }
     least = std::max(least, right_least);
     const int height = std::max(px(s.height), least);
     if (height != px(s.height)) {
         p.lay_out(top, height);
+        if (right)
+            right->lay_out(top, height);
         RECT grow{0, 0, px(s.width), height};
         AdjustWindowRectEx(&grow, style, FALSE, 0);
         SetWindowPos(window, nullptr, 0, 0, grow.right - grow.left, grow.bottom - grow.top,
                      SWP_NOZORDER | SWP_NOMOVE);
+    }
+    // Each table's scroll bar, for the rows its place shows.
+    for (const Panel& panel : panels) {
+        RECT shown;
+        GetClientRect(panel.hwnd, &shown);
+        SCROLLINFO bar{sizeof bar,
+                       SIF_RANGE | SIF_PAGE | SIF_DISABLENOSCROLL,
+                       0,
+                       panel.content,
+                       static_cast<UINT>(shown.bottom),
+                       0,
+                       0};
+        SetScrollInfo(panel.hwnd, SB_VERT, &bar, TRUE);
     }
     ShowWindow(window, SW_SHOWNOACTIVATE);
     UpdateWindow(window);
@@ -1231,7 +1436,12 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
     out.needs = units(least);
     for (int i = 0; i < 3; ++i)
         out.region[i] = units(p.region_[i]);
-    out.curves = units(p.plot_height());
+    const bool plotted =
+        s.workspace == e::Workspace::analysis || (s.workspace == e::Workspace::speakers && beside);
+    out.flex = plotted                                ? "plot"
+               : s.workspace == e::Workspace::details ? "technical details"
+                                                      : "table";
+    out.curves = units(p.flex_height()) - (plotted ? e::axis_bottom : 0);
     std::ostringstream detail;
     detail << "\n| Section | Height |\n| --- | --- |\n";
     for (const auto& [section, h] : p.sections_)
@@ -1309,7 +1519,12 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
                 const LONG type = style & SS_TYPEMASK;
                 if (type == SS_OWNERDRAW || type == SS_ICON || type == SS_BITMAP)
                     return TRUE;
-                if (style & SS_ELLIPSISMASK) {
+                if ((style & SS_ELLIPSISMASK) && (style & SS_EDITCONTROL)) {
+                    // Bounded to some lines, the last ending in an ellipsis.
+                    const int line = std::max(1, line_height(font));
+                    if (wrapped_height(font, text, wide_px) > high + line / 2)
+                        add(w.cut, shown);
+                } else if (style & SS_ELLIPSISMASK) {
                     if (need > wide_px + 1)
                         add(w.cut, shown);
                 } else if (type == SS_LEFTNOWORDWRAP || type == SS_SIMPLE) {
@@ -1334,6 +1549,8 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         out.too_wide += (out.too_wide.empty() ? "" : ", ") + walk.fails;
     if (!walk.cut.empty())
         out.cut += (out.cut.empty() ? "" : ", ") + walk.cut;
+    if (!shortened.empty())
+        out.cut += (out.cut.empty() ? "" : ", ") + shortened + " (bounded)";
     out.detail = detail.str();
     out.names = read_names(window);
     DestroyWindow(window);
@@ -1400,9 +1617,9 @@ int main(int argc, char** argv) {
            << "Display scaling is simulated: the fonts and the window's own sizes are made at "
               "each scale on this machine's 96 DPI screen, so the system's check-box and "
               "radio glyphs stay at their 96 DPI size.\n\n"
-           << "| Mock-up | Size | Needs at 100% | 125% | 150% | 200% | Top | Middle | Playback | "
-              "Plot's curves at the size | Rows too wide |\n| --- | --- | --- | --- | --- | --- "
-              "| --- | --- | --- | --- | --- |\n";
+           << "| Mock-up | Size | Needs at 100% | 125% | 150% | 200% | Top | Workspace | "
+              "Playback | Flexible part at the size | Rows too wide |\n| --- | --- | --- | --- | "
+              "--- | --- | --- | --- | --- | --- | --- |\n";
     spoken << "\n# Accessible names on Windows (PLUG-101, step 0)\n\nAs Microsoft Active "
               "Accessibility reads each control at 100%: its role and name. ! marks a control "
               "whose name is empty or only its value.\n";
@@ -1415,10 +1632,12 @@ int main(int argc, char** argv) {
         for (const e::Scenario& s : e::scenarios) {
             const std::string at =
                 sc == 1.0 ? "" : "-" + std::to_string(static_cast<int>(sc * 100));
+            const std::string id = s.id;
             const bool keep =
-                sc == 1.0 || (sc == 1.5 && (std::string(s.id) == "E-560-room-correction" ||
-                                            std::string(s.id) == "E-560-exceptions" ||
-                                            std::string(s.id) == "E-960-all-speakers"));
+                sc == 1.0 ||
+                (sc == 1.5 && (id == "E-560-room-correction" || id == "E-560-exceptions" ||
+                               id == "E-960-analysis" || id == "E-560-speakers" ||
+                               id == "E-560-details" || id == "E-560-long-problem"));
             const fs::path picture = folder / (std::string(s.id) + at + "-windows.bmp");
             results[s.id].push_back(probe(s, keep ? &picture : nullptr));
         }
@@ -1446,8 +1665,8 @@ int main(int argc, char** argv) {
         for (const Result& each : r)
             report << " " << each.needs << (each.needs > s.height ? " (does not fit)" : "") << " |";
         report << " " << first.region[0] << " | " << first.region[1] << " | " << first.region[2]
-               << " | " << first.curves << " | " << (too_wide.empty() ? "none" : too_wide)
-               << " |\n";
+               << " | " << first.flex << " " << first.curves << " | "
+               << (too_wide.empty() ? "none" : too_wide) << " |\n";
         details << "\n## " << s.id << " (" << s.width << " x " << s.height << "): " << s.what
                 << ", at 100%\n"
                 << first.detail;

@@ -7,11 +7,13 @@
 // plan as jrp revised it on 13 December 2026; nothing here is the plug-in's
 // own text, which comes from portable/window_model.
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace option_e {
 
@@ -28,8 +30,21 @@ inline constexpr double axis_bottom = 16; // The frequency axis's figures.
 // The difference strip under a Frequency comparison (the plan's overlay,
 // on by default): ±6 dB in 50 points.
 inline constexpr double difference_height = 50;
-// At 960 points the speaker table sits beside a left column this wide.
-inline constexpr double left_column_960 = 572;
+// The Speakers workspace shows beside Analysis only where Analysis keeps
+// the column it has at 760 points (the plan's layout policy: a wider
+// window never narrows the plot) and the speakers' column has its least
+// width (360 points) beside it.
+inline constexpr double alongside_column = 760;
+inline constexpr double speakers_column = 360;
+inline constexpr double alongside_from = alongside_column + 2 * 16 + speakers_column;
+// The problems area's bounds (decision 19): a headline of two lines at
+// most and a detail of three, then an ellipsis and Review All.
+inline constexpr int headline_lines = 2;
+inline constexpr int detail_lines = 3;
+// The Speakers table gives up rows down to three; Details' text down to
+// three lines.
+inline constexpr int table_least_rows = 3;
+inline constexpr int details_least_lines = 3;
 
 enum class Tone { info, warning, error };
 
@@ -145,6 +160,8 @@ struct Change {
 };
 
 enum class Plot { frequency, decay, empty };
+// The workspaces under the bar (decision 19).
+enum class Workspace { analysis, speakers, details };
 
 struct Scenario {
     const char* id; // The pictures' file names.
@@ -176,23 +193,24 @@ struct Scenario {
     const char* input = "1 (Left)";
     std::size_t legend = 3;
     Change change = {};
-    bool cursor = false; // 760 and wider: the cursor readout and Copy Data.
+    bool cursor = false; // 760 and wider: the cursor and its readout.
     const char* cursor_line = nullptr;
+    double cursor_hz = 0; // Where the cursor is; 0: at the change.
     Finding finding = {};
     bool finding_open = false;
     // Index into the speakers: the one selection that the legend, the
     // plot, the finding, the speaker row, Adjust and the table all show.
     // A right-hand speaker shows the right-hand legend (input 2).
     std::size_t selected = 0;
-    bool strip = true; // The selected speaker's row.
-    bool adjust_open = false;
+    bool strip = true; // The selected speaker's row, in Analysis.
+    Workspace workspace = Workspace::analysis;
+    bool plot_options_open = false;                // ▸ Plot options, in Analysis.
     bool delay_in_ms = false;                      // Adjust's Delay unit.
     bool matched = true;                           // Match levels.
     const char* plot_shows = "Effective response"; // Or "Filter only".
     // The legend's curves, moved by the speakers' trims from the values
     // the content shows (the effective response).
     std::array<double, 3> curve_offset_db{};
-    bool table = false; // The full speaker table beside the plot (960).
     std::span<const Speaker> speaker_list = speakers;
     // Playback, with today's controls.
     const char* gain = "−3.0";
@@ -201,8 +219,45 @@ struct Scenario {
     bool mix_fixed = false; // No dry signal: Mix does nothing.
     const char* mix_note = nullptr;
     const char* latency = "512 frames";
-    bool all_speakers = true;
 };
+
+// Whether the Speakers workspace shows beside Analysis.
+inline bool alongside(const Scenario& s) {
+    return s.width >= alongside_from;
+}
+
+// The problems, most serious first: a refusal or fault, then what has
+// happened, then what could (the candidate's), then notes.
+inline std::vector<const Problem*> ordered_problems(const Scenario& s) {
+    std::vector<const Problem*> all;
+    for (const Problem& p : s.problems)
+        all.push_back(&p);
+    if (s.candidate)
+        all.push_back(s.candidate);
+    const auto rank = [](Tone t) { return t == Tone::error ? 0 : t == Tone::warning ? 1 : 2; };
+    std::stable_sort(all.begin(), all.end(), [&](const Problem* a, const Problem* b) {
+        return rank(a->tone) < rank(b->tone);
+    });
+    return all;
+}
+
+// Details: the facts today's window shows under Host and signal, and the
+// technical details text with Copy Diagnostics and Show Log.
+inline constexpr std::array<std::array<const char*, 2>, 5> host_facts{{
+    {"Host", "REAPER 7.27, VST3 · 48 kHz · blocks of up to 512 frames"},
+    {"Filter", "Living room 48k.cfg · 2 inputs, 6 outputs · 65,536 taps (1.37 s)"},
+    {"Delay", "12.8 ms (Latency 10.7 ms + 2.1 ms in the filter)"},
+    {"Processing time", "3.1% of each block on average, 7.4% at most"},
+    {"Peak bound", "3.5 dB below clipping at full input"},
+}};
+inline constexpr const char* technical_text =
+    "Convolver 1.3.22 (VST3)\n"
+    "FFT: PFFFT · partitions of 512, 4,096 and 32,768 frames\n"
+    "Engine: 2 inputs, 6 outputs, 6 routes · prepared in 84 ms\n"
+    "Configuration: ~/Audio/Filters/Living room 48k.cfg\n"
+    "Files: left_bass.wav, right_bass.wav, left_mid.wav, right_mid.wav, left_treble.wav, "
+    "right_treble.wav\n"
+    "Saved state: CNVS 6, 1.2 KiB";
 
 // The speaker legend entry `i` shows, on the selected speaker's side.
 inline std::size_t legend_speaker(const Scenario& s, std::size_t i) {
@@ -255,6 +310,16 @@ inline constexpr Problem c_could_clip{
     "Use Clip-safe sets Gain mode to Clip-safe: C plays 2.5 dB lower, B 0.3 dB lower. Nothing "
     "has switched.",
     "Use Clip-safe"};
+// One problem too long for the problems area (the fallback).
+inline constexpr std::array<Problem, 1> long_refusal{{
+    {Tone::error, "Couldn’t load Living room 96k.cfg: seven of the files it names are missing.",
+     "left_bass_96k.wav, right_bass_96k.wav, left_mid_96k.wav, right_mid_96k.wav, "
+     "left_treble_96k.wav, right_treble_96k.wav and sub_96k.wav are not in “Filters/Living "
+     "room”, the folder the configuration names. The folder may have moved since the "
+     "configuration was written, or the measurement software renamed the files when it "
+     "exported them again at 96 kHz. B is still playing: nothing has changed in what you hear.",
+     "Choose File…"},
+}};
 inline constexpr std::array<Problem, 2> refused_and_clipped{{
     {Tone::error, "Couldn’t load Living room 96k.cfg.",
      "left_bass_96k.wav is missing from its folder. B is still playing."},
@@ -303,7 +368,7 @@ inline constexpr Finding long_treble{
     "Might mean: a slightly softer top from B; a difference this small can be hard to hear.",
     "Elsewhere they differ by under 0.3 dB."};
 
-inline constexpr std::array<Scenario, 18> scenarios{{
+inline constexpr std::array<Scenario, 22> scenarios{{
     {.id = "E-560-room-correction",
      .what = "Comparing B and D; Left treble selected, with adjustments",
      .width = 560,
@@ -346,8 +411,7 @@ inline constexpr std::array<Scenario, 18> scenarios{{
      .gain = "0.0",
      .gain_mode = "Auto (Estimated)",
      .mix = 30,
-     .latency = "0 frames",
-     .all_speakers = false},
+     .latency = "0 frames"},
     {.id = "E-560-single-crossover",
      .what = "One two-in, six-out crossover: no letters, no dry signal",
      .width = 560,
@@ -387,8 +451,7 @@ inline constexpr std::array<Scenario, 18> scenarios{{
      .empty_text = "The filter’s response appears here once one is loaded.",
      .legend = 0,
      .strip = false,
-     .gain = "0.0",
-     .all_speakers = false},
+     .gain = "0.0"},
     {.id = "E-560-failed-first-load",
      .what = "The first load failed: nothing plays",
      .width = 560,
@@ -401,8 +464,7 @@ inline constexpr std::array<Scenario, 18> scenarios{{
      .empty_text = "The filter’s response appears here once one is loaded.",
      .legend = 0,
      .strip = false,
-     .gain = "0.0",
-     .all_speakers = false},
+     .gain = "0.0"},
     {.id = "E-560-mismatch",
      .what = "The host's sample rate does not suit the filter",
      .width = 560,
@@ -426,8 +488,7 @@ inline constexpr std::array<Scenario, 18> scenarios{{
      .empty_text = "Nothing to plot: every value in the filter is zero.",
      .legend = 0,
      .strip = false,
-     .gain = "0.0",
-     .all_speakers = false},
+     .gain = "0.0"},
     {.id = "E-560-long-names",
      .what = "A long file name, two files of the same name, 64-byte speaker names",
      .width = 560,
@@ -455,7 +516,7 @@ inline constexpr std::array<Scenario, 18> scenarios{{
      .change = c_change,
      .finding = c_bass,
      .finding_open = true,
-     .adjust_open = true},
+     .plot_options_open = true},
     {.id = "E-760-precision",
      .what = "Larger plot, cursor readout and Copy Data",
      .width = 760,
@@ -468,8 +529,8 @@ inline constexpr std::array<Scenario, 18> scenarios{{
      .cursor = true,
      .cursor_line = "63 Hz · Left bass, dB relative to the input: B −4.8, D −3.0, B − D −1.8",
      .finding = bass},
-    {.id = "E-960-all-speakers",
-     .what = "The full speaker table beside the plot",
+    {.id = "E-960-analysis",
+     .what = "Analysis across the whole width, with the cursor",
      .width = 960,
      .height = 680,
      .question = "Which correction do you prefer?",
@@ -480,9 +541,7 @@ inline constexpr std::array<Scenario, 18> scenarios{{
      .cursor = true,
      .cursor_line = "9.0 kHz · Left treble, dB relative to the input: B −6.1, D −5.1, B − D −1.0",
      .finding = treble,
-     .selected = 4,
-     .strip = false,
-     .table = true},
+     .selected = 4},
     // Either side of each width where the layout changes (760 and 960):
     // the widest window of each layout, and the next point up.
     {.id = "E-759-room-correction",
@@ -521,7 +580,7 @@ inline constexpr std::array<Scenario, 18> scenarios{{
      .selected = 4,
      .speaker_list = twelve_speakers},
     {.id = "E-960-eight-speakers",
-     .what = "Eight outputs in the speaker table",
+     .what = "Speakers: eight outputs in the table, the selected one's adjustments below",
      .width = 960,
      .height = 680,
      .question = "Which correction do you prefer?",
@@ -533,11 +592,10 @@ inline constexpr std::array<Scenario, 18> scenarios{{
      .cursor_line = "9.0 kHz · Left treble, dB relative to the input: B −6.1, D −5.1, B − D −1.0",
      .finding = treble,
      .selected = 4,
-     .strip = false,
-     .table = true,
+     .workspace = Workspace::speakers,
      .speaker_list = eight_speakers},
     {.id = "E-960-twelve-speakers",
-     .what = "Twelve outputs (7.1.4) in the speaker table",
+     .what = "Speakers: twelve outputs (7.1.4); the table scrolls",
      .width = 960,
      .height = 680,
      .question = "Which correction do you prefer?",
@@ -549,9 +607,59 @@ inline constexpr std::array<Scenario, 18> scenarios{{
      .cursor_line = "9.0 kHz · Left back, dB relative to the input: B −6.1, D −5.1, B − D −1.0",
      .finding = back_treble,
      .selected = 4,
-     .strip = false,
-     .table = true,
+     .workspace = Workspace::speakers,
      .speaker_list = twelve_speakers},
+    // Decision 19: the bounded problems area and the other workspaces.
+    {.id = "E-560-long-problem",
+     .what = "One problem too long for the problems area",
+     .width = 560,
+     .height = 640,
+     .status = "Load failed",
+     .status_tone = Tone::error,
+     .problems = long_refusal,
+     .question = "Which correction do you prefer?",
+     .playing = b_revised,
+     .other = d_reference,
+     .change = bass_change,
+     .finding = bass},
+    {.id = "E-560-speakers",
+     .what = "Speakers at the smallest size, Left treble selected",
+     .width = 560,
+     .height = 640,
+     .question = "Which correction do you prefer?",
+     .playing = b_revised,
+     .other = d_reference,
+     .quiet = quiet_room,
+     .change = treble_change,
+     .finding = treble,
+     .selected = 4,
+     .workspace = Workspace::speakers},
+    {.id = "E-560-details",
+     .what = "Details: every problem in full, the host and the technical details",
+     .width = 560,
+     .height = 640,
+     .problems = refused_and_clipped,
+     .question = "Which correction do you prefer?",
+     .playing = b_revised,
+     .other = c_quiet,
+     .candidate = &c_could_clip,
+     .change = c_change,
+     .finding = c_bass,
+     .workspace = Workspace::details},
+    {.id = "E-1152-alongside",
+     .what = "Speakers beside Analysis, from about 1,150 points",
+     .width = 1152,
+     .height = 680,
+     .question = "Which correction do you prefer?",
+     .playing = b_revised,
+     .other = d_reference,
+     .quiet = quiet_room,
+     .change = treble_change,
+     .cursor = true,
+     .cursor_line = "9.0 kHz · Left treble, dB relative to the input: B −6.1, D −5.1, B − D −1.0",
+     .finding = treble,
+     .selected = 4,
+     .workspace = Workspace::speakers},
 }};
 
 // The synthetic responses, in dB relative to the input, that both probes

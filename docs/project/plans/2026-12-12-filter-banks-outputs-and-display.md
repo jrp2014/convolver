@@ -1427,7 +1427,7 @@ sees the measured sizes.
 | **560 × 640** (working target), the smallest | The complete window: the comparison, the problems area, the three workspaces and playback. In Analysis, **▸ Plot options**, **▸ More about this difference** and **▸ Decay times by band** are disclosures |
 | **760 × 680** (working target) | All of the above, with a larger plot and the cursor readout under it (frequency, the selected speaker, both slots' levels and their difference) with Show Cursor and Copy Data in the caption |
 | **960 × 680** (working target) | All of the above, with a wider plot. Speakers stays a workspace: beside the plot it would leave the plot narrower than at 959 points ([layout policy](#layout-policy)) |
-| **Speakers beside Analysis**, from about 1,140 points wide | Where the plot keeps at least the width it has at 760 points, the Speakers workspace shows beside Analysis, and the bar offers Analysis and Details |
+| **Speakers beside Analysis**, from about 1,150 points wide | Where the plot keeps at least the width it has at 760 points, the Speakers workspace shows beside Analysis, and the bar offers Analysis and Details |
 
 **Measured so far** (13 December 2026, macOS 26 and Windows at 96 DPI,
 before the decisions above): at 560 × 640 the everyday comparison needed
