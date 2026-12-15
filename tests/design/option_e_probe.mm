@@ -1319,8 +1319,18 @@ void find_cuts(NSView* root, NSView* view, std::string& fails, std::string& cut)
         else if (words.length && [child isKindOfClass:[NSControl class]]) {
             NSCell* cell = ((NSControl*)child).cell;
             const CGFloat wide = NSWidth(child.bounds), high = NSHeight(child.bounds);
+            // A button's words against the room its cell gives them (a
+            // menu's cell size is its widest item, not what it shows).
+            const bool button = [child isKindOfClass:[NSButton class]];
+            const CGFloat room = NSWidth([cell titleRectForBounds:child.bounds]);
+            const CGFloat needed =
+                [child isKindOfClass:[NSPopUpButton class]]
+                    ? [words sizeWithAttributes:@{NSFontAttributeName : cell.font}].width
+                : button ? ((NSButton*)child).attributedTitle.size.width
+                         : 0;
             const bool over =
-                cell.wraps
+                button ? needed > room + 0.5
+                : cell.wraps
                     ? [cell cellSizeForBounds:NSMakeRect(0, 0, wide, CGFLOAT_MAX)].height > high + 1
                     : cell.cellSize.width > wide + 0.5;
             const NSLineBreakMode mode = cell.lineBreakMode;
@@ -2468,7 +2478,15 @@ int main(int argc, const char* argv[]) {
             [window layoutIfNeeded];
             [b.root layoutSubtreeIfNeeded];
             const CGFloat spare = NSHeight(b.plot.frame) - (e::plot_least + e::axis_bottom);
-            const CGFloat needs = NSHeight(b.root.frame) - spare;
+            // At 960 the speaker table's column can need more than the
+            // plot's: the window needs whichever is taller.
+            CGFloat right = 0;
+            for (const auto& section : b.sections)
+                if (section.region == 3)
+                    right += NSHeight(section.view.frame) + e::gap;
+            if (right > 0)
+                right += 2 * e::margin_vertical - e::gap;
+            const CGFloat needs = std::max(NSHeight(b.root.frame) - spare, right);
             const CGFloat curves = NSHeight(b.plot.frame) - e::axis_bottom;
             // Each region's share, its gaps included; the margins go to the
             // top and playback, which stay in view.

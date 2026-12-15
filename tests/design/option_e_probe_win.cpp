@@ -1275,7 +1275,9 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
             wchar_t words[512] = {};
             GetWindowTextW(h, words, 512);
             const std::wstring text(words);
-            std::string shown = narrow(text.substr(0, 35)) + (text.size() > 35 ? "…" : "");
+            const std::wstring first = text.substr(0, text.find(L'\n'));
+            const std::string shown =
+                narrow(first.substr(0, 35)) + (first.size() > 35 || first != text ? "…" : "");
             const auto add = [](std::string& to, const std::string& what) {
                 if (to.find(what) == std::string::npos)
                     to += (to.empty() ? "" : ", ") + what;
@@ -1297,8 +1299,12 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
                     return TRUE;
                 const bool glyph =
                     type != BS_PUSHBUTTON && type != BS_DEFPUSHBUTTON && !(style & BS_PUSHLIKE);
-                if (need + (glyph ? px(20) : px(8)) > wide_px + 1)
+                if (style & BS_MULTILINE) {
+                    if (wrapped_height(font, text, wide_px - px(16)) + px(6) > high + 1)
+                        add(w.fails, "cut off: " + shown);
+                } else if (need + (glyph ? px(20) : px(8)) > wide_px + 1) {
                     add(w.fails, "cut off: " + shown);
+                }
             } else if (cls == L"Static") {
                 const LONG type = style & SS_TYPEMASK;
                 if (type == SS_OWNERDRAW || type == SS_ICON || type == SS_BITMAP)
@@ -1309,8 +1315,13 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
                 } else if (type == SS_LEFTNOWORDWRAP || type == SS_SIMPLE) {
                     if (need > wide_px + 1)
                         add(w.fails, "cut off: " + shown);
-                } else if (wrapped_height(font, text, wide_px) > high + 1) {
-                    add(w.fails, "cut off: " + shown);
+                } else {
+                    // Lines needed against lines shown: heights differ by
+                    // rounding between scales.
+                    const int line = std::max(1, line_height(font));
+                    const int lines = wrapped_height(font, text, wide_px) / line;
+                    if (lines > std::max(1, (high + line / 2) / line))
+                        add(w.fails, "cut off: " + shown);
                 }
             } else if (cls == L"ComboBox") {
                 if (need + px(30) > wide_px + 1)

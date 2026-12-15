@@ -223,6 +223,12 @@ inline constexpr Finding treble{
     "Try switching between B and D on cymbals or a bright vocal.", "More about this difference",
     "Might mean: a slightly softer top from B; a difference this small can be hard to hear.",
     "Elsewhere they differ by under 0.3 dB. 2 more findings: Left mid and All speakers."};
+// The same difference on a 7.1.4 room's Left back (the third legend entry).
+inline constexpr Finding back_treble{
+    "Left back: B has 1.0 dB less treble than D around 9 kHz.",
+    "Try switching between B and D on cymbals or a bright vocal.", "More about this difference",
+    "Might mean: a slightly softer top from B; a difference this small can be hard to hear.",
+    "Elsewhere they differ by under 0.3 dB. 2 more findings: Left surround and All speakers."};
 inline constexpr Finding bass{
     "Left bass: B has 1.8 dB less bass than D at 63 Hz.",
     "Try switching between B and D during a steady bass line.", "More about this difference",
@@ -511,7 +517,7 @@ inline constexpr std::array<Scenario, 18> scenarios{{
      .other = d_reference,
      .quiet = quiet_room,
      .change = treble_change,
-     .finding = treble,
+     .finding = back_treble,
      .selected = 4,
      .speaker_list = twelve_speakers},
     {.id = "E-960-eight-speakers",
@@ -540,8 +546,8 @@ inline constexpr std::array<Scenario, 18> scenarios{{
      .quiet = quiet_room,
      .change = treble_change,
      .cursor = true,
-     .cursor_line = "9.0 kHz · Left treble, dB relative to the input: B −6.1, D −5.1, B − D −1.0",
-     .finding = treble,
+     .cursor_line = "9.0 kHz · Left back, dB relative to the input: B −6.1, D −5.1, B − D −1.0",
+     .finding = back_treble,
      .selected = 4,
      .strip = false,
      .table = true,
