@@ -189,6 +189,13 @@ differences and the one exception below:
 
 A project saved by this version may not open in an earlier one:
 
+- Versions up to 1.3.22 take at most eight inputs and eight outputs, so
+  they refuse a project or preset whose filter, or any entry of whose
+  configuration list, has more. In VST3 and the Audio Unit this version
+  keeps a list's entries for 9 to 16 channels even on a stereo track, so a
+  stereo project that holds such a list opens only in this version or
+  later. To open it in an earlier version, choose the list again there,
+  which keeps only the entries it can play.
 - A project or preset that holds a preset's own name opens only in this
   version of Convolver or later: the previews up to 0.18.29 refuse it as
   saved by a newer version. Projects and presets without one still open in

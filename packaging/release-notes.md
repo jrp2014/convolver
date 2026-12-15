@@ -49,11 +49,13 @@ pre-commit runs it whenever the file changes.
   change after the refusal, the reason says what the host had at the time,
   and the fix answers the settings it has now. The Status text for a
   filter that the Gain mode has no gain for says "gain", as the window
-  does, rather than "gain figure" ([status]({docs}/plugin-status.md)).
+  does, rather than "gain figure" ([the window]({docs}/plugin-window.md),
+  [status]({docs}/plugin-status.md)).
 - **For the command line:** a file render without `--block-size` is 1.2 to
   3.1 times faster in the measured renders. It differs from the plug-ins'
   output at Latency 0 only by float rounding, about 127 to 130 dB below the
-  output's peak for the measured reverbs, and has the same length and
+  output's peak for the measured reverbs (less for a filter that makes its
+  output much quieter than its input), and has the same length and
   alignment; `--block-size 0` still gives the plug-ins' output sample for
   sample ([file rendering]({docs}/command-line.md#file-rendering)).
   `--compare` stops, rather than explain a difference, if a file's rate,
@@ -136,23 +138,26 @@ pre-commit runs it whenever the file changes.
 ## Checks and earlier versions
 
 - Checks of the changes since 1.3.22 include automated tests, on GitHub's
-  test machines for macOS, Windows and Linux: in VST3 and the Audio Unit,
-  filters of 8, 12 and 16 channels, and from 2 to 16, compared sample by
-  sample with an exact reference, saved and restored in another instance,
-  and 17 channels refused; Apple's `auval` in strict mode on the Audio
-  Unit, which now offers every count from 1 to 16 each way; a refusal's
+  test machines for macOS, Windows and Linux:
+  filters of 12 and 16 channels in VST3 and the Audio Unit, and 8 in
+  VST3, each output compared with its expected echo, saved and restored in
+  another instance, and 17 channels refused; Apple's `auval` in strict
+  mode, which accepts the Audio Unit's every count from 1 to 16 each way,
+  though its own channel tests stop at eight; a refusal's
   reason after the track's channels or rate change; command-line renders
   at the new default against an exact reference, and the plug-ins against
   a render with `--block-size 0` sample for sample; and the files kept
   from 1.3.22, restored and rendered as that version did. The
-  release's smoke test in REAPER and GarageBand reopens a project saved
-  with 1.3.22.
+  release's smoke test reopens, in REAPER, a project saved with 1.3.22.
 - <!-- full releases --> Opening a project in an earlier version: a project
   or preset that holds a configuration list of two or more entries, saved
   with this version, is refused by 1.0.0 and earlier as saved by a newer
   version; one holding a single filter opens there as before
   ([configuration lists]({docs}/plugin-filters.md#configuration-lists));
-  1.2.7, 1.2.19 and 1.3.22 open it too. A project saved in Estimated with 1.0.0 or earlier plays at the
+  1.2.7, 1.2.19 and 1.3.22 open it too. No earlier version opens a project
+  whose filter, or any entry of whose list, has more than eight inputs or
+  outputs, which this version can save in VST3 and the Audio Unit even on
+  a stereo track. A project saved in Estimated with 1.0.0 or earlier plays at the
   figure 1.2.7 introduced ([projects from earlier
   versions]({docs}/plugins.md#projects-from-earlier-versions)).
 - <!-- full releases --> Coming from an earlier version: what was checked
