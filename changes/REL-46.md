@@ -5,8 +5,8 @@
 
 - Downloads (REL-46) carry one set of all nine Try an Example filters.
   The Windows plug-in carries the files. On macOS both plug-ins share
-  the tools' copy. Keep the examples selected in the Mac installer or
-  [copy the folder once](../docs/use/install.md#copy-a-plug-in-by-hand)
+  one copy. The Mac installer includes it when you install or update
+  either plug-in, even without the tools. [Copy the folder once](../docs/use/install.md#copy-a-plug-in-by-hand)
   when installing by hand. If a plug-in finds no examples, the Mac
   menu dims Try an Example and shows the folder it checked when known.
 

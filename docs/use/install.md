@@ -48,9 +48,9 @@ computer; the [status page](../project/status.md) says what has.
 
 4. Keep the selected items: both plug-ins, the tools, and **Move older
    copies in your account to the Trash**. **Customize** shows the version
-   and destination of each item and lets you leave items out. Keep
-   **Command-line tools, examples and guides** for **Try an Example**.
-   Both plug-ins use the same filters in that folder.
+   and destination of each item and lets you leave items out. Installing
+   or updating either plug-in also installs the shared **Try an Example**
+   filters, even if you leave out the command-line tools.
 5. Open your host and let it rescan its plug-ins.
 
 Inside the selected Library the VST3 goes in `Audio/Plug-Ins/VST3`, the
@@ -402,8 +402,18 @@ On macOS, to remove a per-user installation with the tools, close your host and 
 `sh "$HOME/Library/Application Support/Convolver/uninstall.sh"`. For an
 all-users installation run `sudo sh "/Library/Application Support/Convolver/uninstall.sh"`.
 The script removes the shipped files in its own Library and leaves your
-own presets and files. If you installed just a plug-in, remove its bundle
-from the matching Library. On Windows, remove Convolver (or **Convolver
+own presets and files.
+
+If you installed just a Mac plug-in, remove its bundle from the matching
+Library. Once neither plug-in nor the tools remain in that Library, you
+can remove the shared filters with
+`sh "$HOME/Library/Application Support/Convolver/uninstall-examples.sh"`
+for your account or
+`sudo sh "/Library/Application Support/Convolver/uninstall-examples.sh"`
+for all users. For a manual ZIP installation, remove the `examples/try`
+folder you copied, keeping any files you added.
+
+On Windows, remove Convolver (or **Convolver
 (32-bit)**) in **Settings > Apps > Installed apps**.
 
 ## Check it worked

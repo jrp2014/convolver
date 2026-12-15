@@ -139,13 +139,15 @@ against the lv2 headers in the corresponding source, with their notice
 `licenses/lv2.txt`; there is no Linux installer. The LV2 tests run in the
 Linux candidate with the build machine's lilv, which is not shipped.
 
-The macOS installer (`.pkg`) has three packages, each with a
+The macOS installer (`.pkg`) has four payloads, each with a
 permanent receipt identity in
 [`identities.json`](../../plugins/identities.json): the VST3 plug-in in
-`Audio/Plug-Ins/VST3`, the Audio Unit in `Audio/Plug-Ins/Components`, and
-the tools with `uninstall.sh` in `Application Support/Convolver`. The
-destination selected in Installer places all three under either `~/Library`
-or `/Library`. A fourth package holds only a script: after an installation
+`Audio/Plug-Ins/VST3`, the Audio Unit in `Audio/Plug-Ins/Components`,
+the tools with `uninstall.sh` and the shared Try an Example filters with
+`uninstall-examples.sh` in `Application Support/Convolver`. Choosing
+either plug-in or the tools selects the filters once. Installer places
+the selected files under either `~/Library` or `/Library`.
+A fifth package holds only a script. After an installation
 for all users it moves the installing account's own copies that are no
 newer to its Trash and removes that account's tools (REL-30;
 `write_tidy_script` in `scripts/release/installers.py`, the behaviour in
@@ -176,9 +178,17 @@ What the candidates check automatically, on the runner that built each one unles
 | `verify_artifact.py` | The file inventory and checksums, the architecture, macOS 15, or on Linux glibc 2.35 and GCC 12's libstdc++, as the floor, no libraries beyond the system's in any binary (the component's included), the corresponding-source archive, and the required notices for the platform's formats; a Release build whose global flags, and the compile commands of everything the packaged binaries are built from (CMake's file API report for Release, which `candidate.py` asks for: each binary's own sources, its Release link line and the OBJECT libraries it takes; `compile_options_tests.py` tests the report and the check together), ask for no particular processor: no `-march`, `-mcpu`, AVX, FMA, other extension beyond the x86-64 baseline that the check lists, or `/arch:AVX*`, except AVX2 and FMA on the AVX2 kernels' one file, chosen at run time (REL-29) |
 | `without_avx2.py` (Linux only, in its own job on Ubuntu 24.04 after the candidate is built: Ubuntu 22.04's QEMU 6.2 does not stop at AVX2 instructions, and Ubuntu 26.04's amd64v3 libraries need AVX2 themselves) | The packaged `convolver` on an emulated x86-64 processor without AVX, AVX2 or FMA (QEMU user mode, which stops at any such instruction) chooses the baseline kernels and renders the first-use examples to their expected output (REL-29) |
 | `symbols.py` | Each packaged binary's [debugging symbols](#debugging-symbols) match it |
-| `macos_installer.py` (macOS only) | The `.pkg` installs exactly the ZIP's files in the places above, byte for byte, with three receipts in the chosen domain; both plug-ins and tools are selected in both domains; a per-user update replaces mixed older plug-ins while a system installation is present; the installed bundles' signatures hold; the installed Audio Unit passes `au.bundle`'s checks and `auval -strict`, which also lists its window; the installed CLI runs; with a per-user installation in place, an installation for all users moves the per-user plug-ins to the runner account's Trash and removes its tools, leaving its own file and no receipt, and the installation log reports each move and the removal (REL-30); `uninstall.sh` removes every installed file and itself, leaving no `/Library/Application Support/Convolver` (REL-22) |
+| `macos_installer.py` (macOS only) | The `.pkg` installs exactly the ZIP's files in the places above, byte for byte, with four receipts in the chosen domain; both plug-ins and tools are selected in both domains; a per-user update replaces mixed older plug-ins while a system installation is present; the installed bundles' signatures hold; the installed Audio Unit passes `au.bundle`'s checks and `auval -strict`, which also lists its window; the installed CLI runs; with a per-user installation in place, an installation for all users moves the per-user plug-ins to the runner account's Trash and removes its tools, leaving its own file and no receipt, and the installation log reports each move and the removal (REL-30); `uninstall.sh` removes every installed file and itself, leaving no `/Library/Application Support/Convolver` (REL-22) |
 | `windows_installer.py` (Windows only, after the build, whose `moduleinfo.json` reader the installer carries) | Upgrade and locked-file recovery of the NSIS installer; a copied bundle replaced whole; an older per-user copy (its `moduleinfo.json` on one line, classes first, or in commented JSON5) moved whole out of the hosts' way, and a newer one, another product's, one that also serves the other architecture, or one whose version or file the SDK's parser cannot read left in place (REL-30, REL-31) |
 | `clean_machine.py --install --validator --summary` (Windows only, in its own job once every platform is built, on the newest Windows image and on Windows Server 2022) | Each Windows package installs silently with exactly the ZIP's files; its installed CLI renders a first-use example; the installed plug-in loads, and the VST3 SDK validator built for the package's architecture processes audio through it, as a host of that architecture does; the uninstaller removes it all. Each case's job summary records the image, the Microsoft C++ runtime installed, the files' SHA-256 and the result (CI-88) |
+
+The native upgrade checks cover installations with and without Try an
+Example filters (REL-46). On macOS, each plug-in upgrades separately
+without the tools, and an all-users upgrade restores missing filters.
+On Windows, NSIS upgrades from both earlier file lists and removes the
+old tools copy. On Linux, the test unpacks a fresh ZIP, replaces the
+VST3 and LV2 bundles and loads the new lists. The checks preserve a
+user preset in each case.
 
 These are package checks on CI runners. They do not replace a clean
 installation from a download on a Mac or PC that never had Convolver (with

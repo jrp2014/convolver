@@ -100,8 +100,8 @@ def check_audio_unit(root, version=None):
     )
 
 
-def check_vst3(validator, bundle):
-    subprocess.run([sys.executable, ROOT / 'tests/vst3/validate_bundle.py', validator, bundle], check=True)
+def check_vst3(validator, bundle, **kwargs):
+    subprocess.run([sys.executable, ROOT / 'tests/vst3/validate_bundle.py', validator, bundle], check=True, **kwargs)
 
 
 def check_lv2(root):

@@ -141,24 +141,7 @@ def seed_home_bundle(home, folder, name, old, expected):
     return target
 
 
-def plugin_update(installer, expected, choice, had_examples):
-    """Upgrade one plug-in without tools. A 1.3.22 bundle had its own
-    examples even when there was no copy in Application Support."""
-    home = Path.home()
-    support = home / SUPPORT.relative_to('/')
-    shared = support / 'examples/try'
-    bundles = {'vst3': (VST3, 'Convolver.vst3'), 'au': (COMPONENTS, 'Convolver.component')}
-    folder, name = bundles[choice]
-    target = seed_home_bundle(home, folder, name, '0.0.1', expected)
-    private = target / 'Contents/Resources/Examples'
-    private.mkdir(parents=True)
-    (private / 'echo.txt').write_bytes(b'old bundled list')
-    if had_examples:
-        shutil.copytree(SUPPORT / 'examples/try', shared)
-        (shared / 'echo.txt').write_bytes(b'old shared list')
-    preset = support / 'presets/my-room.vstpreset'
-    preset.parent.mkdir(parents=True)
-    preset.write_bytes(b'user')
+def install_choices(installer, selected, *, system=False):
     with tempfile.TemporaryDirectory() as temporary:
         changes = Path(temporary) / 'choices.plist'
         changes.write_bytes(
@@ -166,14 +149,53 @@ def plugin_update(installer, expected, choice, had_examples):
                 [
                     {'choiceIdentifier': item, 'choiceAttribute': 'selected', 'attributeSetting': 0}
                     for item in ('vst3', 'au', 'tools')
-                    if item != choice
+                    if item not in selected
                 ]
             )
         )
-        run(['installer', '-pkg', installer, '-target', 'CurrentUserHomeDirectory', '-applyChoiceChangesXML', changes])
+        run(
+            [
+                *(['sudo'] if system else []),
+                'installer',
+                '-pkg',
+                installer,
+                '-target',
+                '/' if system else 'CurrentUserHomeDirectory',
+                '-applyChoiceChangesXML',
+                changes,
+            ]
+        )
+
+
+def plugin_update(installer, expected, choice, had_examples, loader):
+    """Upgrade one plug-in without tools. A 1.3.22 bundle had its own
+    examples even when there was no copy in Application Support."""
+    home = Path.home()
+    support = home / SUPPORT.relative_to('/')
+    shared = support / 'examples/try'
+    bundles = {'vst3': (VST3, 'Convolver.vst3'), 'au': (COMPONENTS, 'Convolver.component')}
+    folder, name = bundles[choice]
+    cli = support / 'bin/convolver'
+    if had_examples:
+        # Install tools alone to get a real receipt. Stale bytes distinguish
+        # refreshing the examples from inadvertently updating the tools.
+        install_choices(installer, ['tools'])
+        cli.write_bytes(b'old tool')
+        (shared / 'echo.txt').write_bytes(b'old shared list')
+    target = seed_home_bundle(home, folder, name, '0.0.1', expected)
+    private = target / 'Contents/Resources/Examples'
+    private.mkdir(parents=True)
+    (private / 'echo.txt').write_bytes(b'old bundled list')
+    preset = support / 'presets/my-room.vstpreset'
+    preset.parent.mkdir(parents=True, exist_ok=True)
+    preset.write_bytes(b'user')
+    install_choices(installer, [choice])
     assert not private.exists(), f'upgrade left old resources in {target}'
     run(['codesign', '--verify', '--deep', '--strict', target])
-    assert not (support / 'bin').exists(), 'plug-in-only upgrade installed tools'
+    if had_examples:
+        assert cli.read_bytes() == b'old tool', 'plug-in-only upgrade changed tools'
+    else:
+        assert not (support / 'bin').exists(), 'plug-in-only upgrade installed tools'
     assert preset.read_bytes() == b'user'
     for key, (parent, bundle) in bundles.items():
         assert (home / parent.relative_to('/') / bundle).exists() == (key == choice)
@@ -181,6 +203,11 @@ def plugin_update(installer, expected, choice, had_examples):
     assert 'examples/try/echo.txt' in selected
     for path, installed in destinations(selected, 'Darwin', prefix=home).items():
         assert digest(installed) == expected[path], f'plug-in-only upgrade left different bytes at {installed}'
+    if loader:
+        run([loader, shared])
+    run(['sh', support / ('uninstall.sh' if had_examples else 'uninstall-examples.sh')])
+    assert not shared.exists() and preset.read_bytes() == b'user'
+    assert target.is_dir() == (not had_examples), 'wrong scope for the uninstaller'
     print(f'{choice} upgrade without tools passed (previous shared examples: {had_examples})')
 
 
@@ -232,13 +259,22 @@ def home_update(installer, expected, identities, version):
     print('Per-user mixed-version update and uninstall passed with the system installation in place')
 
 
-def system_update(installer, expected):
+def system_update(installer, expected, *, shared_examples):
     """REL-32: installing over an all-users installation, as root, removes an
     earlier version's examples from presets/ and keeps a file of the
     account's own there. A candidate built before REL-32 has no such step."""
     if 'examples/examples.json' not in expected:
         print('Candidate made before REL-32: no examples in presets/ to remove')
         return
+    if shared_examples:
+        # Leave the all-users receipt in place but take away the filters.
+        run(['sudo', 'sh', SUPPORT / 'uninstall-examples.sh'])
+        assert not (SUPPORT / 'examples/try').exists()
+        install_choices(installer, ['vst3', 'au'], system=True)
+        for path, sha in expected.items():
+            if path.startswith('examples/try/'):
+                assert digest(SUPPORT / path) == sha, f'failed to restore {path}'
+        print('All-users plug-in upgrade restored missing shared examples')
     seed_old_examples(SUPPORT, system=True)
     run(['sudo', 'installer', '-pkg', installer, '-target', '/'])
     check_old_examples(SUPPORT)
@@ -339,7 +375,7 @@ def home_tidy(installer, identities, version):
     print('An installation for all users moved the per-user copies to the Trash and removed the per-user tools')
 
 
-def check(installer, archive, version=None, also=None, *, payload_team_id=None, require_home=False):
+def check(installer, archive, version=None, also=None, *, payload_team_id=None, require_home=False, loader=None):
     """version: the package's, if not the source's VERSION; also: called with
     the package installed, before the uninstaller runs."""
     identities = json.loads((ROOT / 'plugins/identities.json').read_text(encoding='utf-8'))['macos_installer']
@@ -362,6 +398,12 @@ def check(installer, archive, version=None, also=None, *, payload_team_id=None, 
     if receipts & set(identities.values()):
         raise RuntimeError(f'refusing to install over existing receipts {sorted(receipts & set(identities.values()))}')
     expected = zip_files(archive)
+    # A publishing dry run can exercise a package with examples in each bundle.
+    if not require_home and (
+        'examples/try/examples.json' not in expected
+        or 'VST3/Convolver.vst3/Contents/Resources/Examples/examples.json' in expected
+    ):
+        del identities['examples_package_id']
     # REL-32: a publishing dry run's older candidate holds presets/.
     owned = destinations(sorted(expected), 'Darwin', older='examples/examples.json' not in expected)
     run(['sudo', 'installer', '-pkg', installer, '-target', '/'])
@@ -372,7 +414,7 @@ def check(installer, archive, version=None, also=None, *, payload_team_id=None, 
         for name, target in owned.items():
             assert Path(target).is_file(), f'{name} was not installed at {target}'
             assert digest(target) == expected[name], f'{target} differs from {name} in the ZIP'
-        # Only what the ZIP holds, plus the uninstaller, in Convolver's own folders.
+        # Only what the ZIP holds, plus the uninstallers, in Convolver's own folders.
         installed = {
             str(path)
             for folder in (COMPONENTS / 'Convolver.component', VST3 / 'Convolver.vst3', SUPPORT)
@@ -380,6 +422,8 @@ def check(installer, archive, version=None, also=None, *, payload_team_id=None, 
             if path.is_file()
         }
         extra = installed - set(owned.values()) - {str(SUPPORT / 'uninstall.sh')}
+        if 'examples_package_id' in identities:
+            extra.discard(str(SUPPORT / 'uninstall-examples.sh'))
         assert not extra, f'installed files that the ZIP does not hold: {sorted(extra)}'
         # REL-1: the installed licence materials (package_smoke.py says why an
         # older candidate is passed over).
@@ -403,18 +447,15 @@ def check(installer, archive, version=None, also=None, *, payload_team_id=None, 
         )
         run([SUPPORT / 'bin/convolver', '--version'], capture_output=True)
         validate_audio_unit()
-        system_update(installer, expected)
+        system_update(installer, expected, shared_examples='examples_package_id' in identities)
         if also:
             also()
         if has_home:
-            if (
-                'examples/try/examples.json' in expected
-                and 'VST3/Convolver.vst3/Contents/Resources/Examples/examples.json' not in expected
-            ):
+            if 'examples_package_id' in identities:
                 for choice in ('au', 'vst3'):
                     for had_examples in (False, True):
                         with disposable_home(Path.home(), identities):
-                            plugin_update(installer, expected, choice, had_examples)
+                            plugin_update(installer, expected, choice, had_examples, loader)
             with disposable_home(Path.home(), identities):
                 home_update(installer, expected, identities, version)
             with disposable_home(Path.home(), identities):
@@ -457,8 +498,15 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--installer', type=Path, required=True, help='the candidate .pkg')
     parser.add_argument('--archive', type=Path, required=True, help="the same candidate's ZIP")
+    parser.add_argument('--try-examples', type=Path, help='load the filters after each plug-in-only upgrade')
     parser.add_argument('--team-id', help='verify Developer ID signatures and notarization for this publisher')
     args = parser.parse_args()
     if args.team_id:
         verify_signed_installer(args.installer.resolve(), args.team_id)
-    check(args.installer.resolve(), args.archive.resolve(), payload_team_id=args.team_id, require_home=True)
+    check(
+        args.installer.resolve(),
+        args.archive.resolve(),
+        payload_team_id=args.team_id,
+        require_home=True,
+        loader=args.try_examples,
+    )

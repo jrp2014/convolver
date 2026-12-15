@@ -32,6 +32,7 @@
     "bundle": "convolver.lv2"
   },
   "macos_installer": {
+    "examples_package_id": "org.example.convolver.rel46.filters",
     "vst3_package_id": "io.github.jrp2014.convolver.pkg.vst3",
     "au_package_id": "io.github.jrp2014.convolver.pkg.au",
     "tools_package_id": "io.github.jrp2014.convolver.pkg.tools"

@@ -2,6 +2,7 @@
 """Install only PluginDistribution to a private prefix, then relocate it."""
 
 import argparse
+import os
 import platform
 import shutil
 import subprocess
@@ -14,18 +15,23 @@ from package_smoke import check, check_vst3
 from verify_artifact import check_try_examples
 
 
-def linux_upgrade(stage, loader, validator, had_examples):
+def linux_upgrade(archive, loader, validator, had_examples):
     """Linux ships a ZIP. Replace the two bundles as in docs/use/install.md
     and load the new lists with the old package still on disk or absent."""
+    from candidate import extract_zip
+
     with tempfile.TemporaryDirectory(prefix='convolver-upgrade-') as temporary:
         home = Path(temporary)
         previous = home / 'old/examples/try'
         if had_examples:
-            shutil.copytree(stage / 'examples/try', previous)
+            previous.mkdir(parents=True)
             (previous / 'echo.txt').write_bytes(b'old list')
         preset = home / 'old/my-room.vstpreset'
         preset.parent.mkdir(exist_ok=True)
         preset.write_bytes(b'user')
+        stage = home / 'Convolver'
+        extract_zip(archive, stage)
+        environment = {**os.environ, 'HOME': str(home)}
         vst = home / '.vst3/Convolver.vst3'
         lv2 = home / '.lv2/convolver.lv2'
         for target, source in ((vst, 'VST3'), (lv2, 'LV2')):
@@ -38,12 +44,16 @@ def linux_upgrade(stage, loader, validator, had_examples):
             shutil.copytree(bundle, target)
             assert not (target / 'obsolete.so').exists()
         if validator:
-            check_vst3(validator, vst)
+            check_vst3(validator.resolve(), vst, env=environment, cwd=stage)
         if lv2.exists():
             subprocess.run(
-                [sys.executable, Path(__file__).with_name('lv2_bundle.py'), lv2, package_version_at(stage)], check=True
+                [sys.executable, Path(__file__).with_name('lv2_bundle.py'), lv2, package_version_at(stage)],
+                check=True,
+                env=environment,
+                cwd=stage,
             )
-        subprocess.run([loader, check_try_examples(stage, windows=False)], check=True)
+        check_try_examples(stage, windows=False)
+        subprocess.run([loader.resolve(), 'examples/try'], check=True, env=environment, cwd=stage)
         assert preset.read_bytes() == b'user'
         assert previous.exists() == had_examples
         if had_examples:
@@ -76,11 +86,13 @@ with tempfile.TemporaryDirectory(prefix='convolver-stage-') as temporary:
     )
     assert not (Path(temporary) / 'include').exists(), 'library export leaked into distribution'
     # REL-46: load the one installed set, including every referenced WAV.
-    examples = check_try_examples(Path(temporary), windows=platform.system() == 'Windows')
     if platform.system() == 'Linux':
-        for had_examples in (False, True):
-            linux_upgrade(Path(temporary), args.try_examples, args.validator, had_examples)
+        with tempfile.TemporaryDirectory() as output:
+            archive = shutil.make_archive(str(Path(output) / 'Convolver'), 'zip', root_dir=temporary)
+            for had_examples in (False, True):
+                linux_upgrade(archive, args.try_examples, args.validator, had_examples)
     else:
+        examples = check_try_examples(Path(temporary), windows=platform.system() == 'Windows')
         subprocess.run([args.try_examples, examples], check=True)
     # This source's own staging, so the licence materials are required (REL-1).
     check(temporary, args.validator, args.probe, current=True)
