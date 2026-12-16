@@ -64,7 +64,7 @@ Write-Output "VSTHost $($exe.VersionInfo.FileVersion) x86 ($digest) loading $mod
 
 $process = Start-Process -FilePath $exe.FullName -WorkingDirectory $work.FullName -PassThru `
     -ArgumentList @('/noload', '/nosave', '/nolocal', ('"' + $modulePath + '"')) `
-    -Environment @{ CONVOLVER_LOG = $log }
+    -Environment @{ CONVOLVER_LOG = $log; TEMP = $work.FullName; TMP = $work.FullName }
 # Reading the handle now keeps ExitCode available after the process ends.
 $null = $process.Handle
 try {

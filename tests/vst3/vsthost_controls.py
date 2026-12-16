@@ -134,6 +134,9 @@ def choose(path):
         if not box:
             return False
         items = windows(box)
+    if 'recording' in path.name:
+        print('Save dialog:', label(box))
+        describe()
     edits = [h for h in items if kind(h) == 'Edit' and user.IsWindowVisible(h)]
     if not edits:
         describe()
@@ -198,7 +201,39 @@ def measure(path):
         if i >= start and abs(x) > 50 and i + 4410 < len(channel):
             hits.append((i, x, channel[i + 4410]))
             start = i + 8800
-    print('Frame, pulse, echo at +100ms:', hits[:20])
+    print('Frame, pulse, echo at +100ms:', hits[:64])
+
+
+def capture(destination):
+    if destination.is_file():
+        return
+    for other in work.rglob('*'):
+        if not other.is_file() or other.name in ('pulses.wav', 'echo.wav', 'recording0.wav', 'recording1.wav'):
+            continue
+        if other.suffix.lower() in ('.dll', '.exe', '.pdb', '.pdf', '.zip'):
+            continue
+        try:
+            if not 100000 <= other.stat().st_size <= 8000000:
+                continue
+            with other.open('rb') as f:
+                header = f.read(12)
+                print('Recorder candidate', other.name, other.stat().st_size, header)
+                if header[:4] == b'RIFF' and header[8:] == b'WAVE':
+                    destination.write_bytes(header + f.read())
+                    return
+        except PermissionError:
+            print('Still recording', other.name)
+
+
+def bypass_menu(main):
+    menu = user.GetMenu(main)
+    for n in range(user.GetMenuItemCount(menu)):
+        submenu = user.GetSubMenu(menu, n)
+        if submenu and user.GetMenuState(submenu, 32851, 0) != -1:
+            send(main, 0x117, submenu, n)
+            flags = user.GetMenuState(submenu, 32851, 0)
+            return 'checked' if flags & 8 else 'clear'
+    return 'unknown'
 
 
 def run():
@@ -236,7 +271,7 @@ def run():
         if not report:
             raise RuntimeError('No diagnostic text from the VST3 editor')
         (work / f'report-{tag}.txt').write_text(report, encoding='utf-8')
-        print(tag, 'checkbox', send(item(101), 0xF0), 'status', label(item(103)))
+        print(tag, 'checkbox', send(item(101), 0xF0), 'status', label(item(103)), 'host menu', bypass_menu(main))
         for line in report.splitlines():
             if (
                 line.startswith(
@@ -303,6 +338,7 @@ def run():
         post(main, 32850)
         time.sleep(0.4)
     for i in range(2):
+        started = time.monotonic()
         post(main, 32826)
         time.sleep(0.5)
         if dialog():
@@ -310,21 +346,35 @@ def run():
             post(dialog(), 2)
             return
         sample(f'2{i}-active')
+        print('Editor on at', time.monotonic() - started)
         send(item(101), click)
         sample(f'3{i}-editor')
+        print('Editor off at', time.monotonic() - started)
         send(item(101), click)
+        sample(f'3{i}-active')
+        print('Host on at', time.monotonic() - started)
         post(main, 32851)
         sample(f'4{i}-host')
-        sample(f'4{i}-host-held')
+        print('Host off at', time.monotonic() - started)
         post(main, 32851)
         sample(f'5{i}-restored')
         post(main, 32827)
         path = work / f'recording{i}.wav'
-        if choose(path):
-            measure(path)
-        elif not path.is_file():
-            print('No recording obtained')
-            describe()
+        time.sleep(0.6)
+        capture(path)
+        if path.is_file() and dialog():
+            box = dialog()
+            no = user.GetDlgItem(box, 7)
+            if no:
+                user.PostMessageW(no, click, 0, 0)
+                time.sleep(0.8)
+            else:
+                post(box, 2)
+        else:
+            choose(path)
+            time.sleep(1)
+            capture(path)
+        measure(path)
         if i == 0:
             post(main, 32850)
             post(main, 32823)
