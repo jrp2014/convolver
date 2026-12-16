@@ -142,7 +142,7 @@ distinguishing_names(const std::vector<std::filesystem::path>& paths, std::size_
         for (const auto& part : normal.relative_path())
             if (part.has_filename())
                 named.push_back(utf8_string(part.filename()));
-        std::reverse(named.begin(), named.end());
+        std::ranges::reverse(named);
         if (named.empty())
             named.emplace_back();
     }
@@ -151,7 +151,7 @@ distinguishing_names(const std::vector<std::filesystem::path>& paths, std::size_
         // Compared in place, without copying suffixes at each depth.
         const auto& name = names[i];
         for (const auto& other : names) {
-            const auto [a, b] = std::mismatch(name.begin(), name.end(), other.begin(), other.end());
+            const auto [a, b] = std::ranges::mismatch(name, other);
             if (a != name.end() || b != other.end())
                 counts[i] = std::max(counts[i], static_cast<std::size_t>(a - name.begin()) + 1);
         }

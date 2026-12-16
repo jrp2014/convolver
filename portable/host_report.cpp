@@ -130,17 +130,17 @@ SameNames same_names(const HostRequest& refused, const HostRequest& kept) {
         return r.source == HostFilterSource::file && !r.path.empty();
     };
     if (!is_file(kept))
-        return {is_file(refused) ? " from " + folder_words(refused.path) : "",
-                ", saved with the project or preset,"};
+        return {.refused = is_file(refused) ? " from " + folder_words(refused.path) : "",
+                .kept = ", saved with the project or preset,"};
     if (!is_file(refused))
-        return {"", " from " + folder_words(kept.path)};
+        return {.refused = "", .kept = " from " + folder_words(kept.path)};
     if (refused.path == kept.path)
-        return {"", ", as it was last loaded,"};
+        return {.refused = "", .kept = ", as it was last loaded,"};
     const bool alike = folder_words(refused.path) == folder_words(kept.path);
     const auto told = [alike](const std::string& path) {
         return " from " + (alike ? file_name_folder(path) : folder_words(path));
     };
-    return {told(refused.path), told(kept.path)};
+    return {.refused = told(refused.path), .kept = told(kept.path)};
 }
 // Show the shortest way to a working choice at the host's current settings.
 // DIAG-39: and whether it answers the refusal as it was explained: not when
@@ -451,7 +451,7 @@ std::string refused_words(const HostFailure& failure) {
 std::string decibels(double value) {
     // Anything that rounds to 0.0 reads "+0.0 dB", never "−0.0 dB".
     std::string out = detail::fixed_text(std::abs(value) < 0.05 ? 0.0 : value, 1, true) + " dB";
-    if (out.rfind("-", 0) == 0)
+    if (out.starts_with("-"))
         out.replace(0, 1, "−"); // A minus sign, as the controls write it.
     return out;
 }
@@ -586,7 +586,7 @@ void add_output_routes(std::vector<std::pair<std::string, std::string>>& lines,
 
 bool delayed(const Configuration& c) {
     const auto any = [](const std::vector<std::size_t>& delays) {
-        return std::any_of(delays.begin(), delays.end(), [](std::size_t d) { return d != 0; });
+        return std::ranges::any_of(delays, [](std::size_t d) { return d != 0; });
     };
     return any(c.input_delays) || any(c.output_delays);
 }
@@ -886,7 +886,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     const auto program = host_program_name();
     // Out of process (GarageBand, Logic) the program is Apple's hosting
     // service, which names no host; the Software detail still gives it.
-    const bool service = program.rfind("AUHostingService", 0) == 0;
+    const bool service = program.starts_with("AUHostingService");
     // PLUG-44: the release version; the Software line keeps the build's
     // full identity ("0.18.5+gb3b45578b60f").
     std::string version = CONVOLVER_VERSION_STRING;
@@ -913,7 +913,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         for (const auto& e : *filter.list()) {
             const auto& f = *e.filter;
             const auto add = [](std::vector<std::string>& to, std::string text) {
-                if (std::find(to.begin(), to.end(), text) == to.end())
+                if (std::ranges::find(to, text) == to.end())
                     to.push_back(std::move(text));
             };
             add(rates, std::to_string(f.sample_rate) + " Hz");
@@ -1216,7 +1216,7 @@ class ReportReader {
     }
     bool rate(int& r) {
         std::uint64_t n = 0;
-        if (!number(n) || n > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+        if (!number(n) || !std::in_range<int>(n))
             return false;
         r = static_cast<int>(n);
         return true;
@@ -1226,7 +1226,7 @@ class ReportReader {
         if (!count(n, 8)) // Its length.
             return false;
         list.assign(static_cast<std::size_t>(n), {});
-        return std::all_of(list.begin(), list.end(), [&](std::string& t) { return text(t); });
+        return std::ranges::all_of(list, [&](std::string& t) { return text(t); });
     }
     bool stamps(std::vector<HostFileStamp>& list) {
         std::uint64_t n = 0;
@@ -1244,7 +1244,7 @@ class ReportReader {
         if (!count(n, 5 * 8)) // Four lengths and a flag.
             return false;
         list.assign(static_cast<std::size_t>(n), {});
-        return std::all_of(list.begin(), list.end(), [&](HostFact& f) {
+        return std::ranges::all_of(list, [&](HostFact& f) {
             return text(f.label) && text(f.value) && text(f.note) && flag(f.problem) &&
                    text(f.help);
         });
@@ -1254,8 +1254,7 @@ class ReportReader {
         if (!count(n, 2 * 8)) // Two lengths.
             return false;
         list.assign(static_cast<std::size_t>(n), {});
-        return std::all_of(list.begin(), list.end(),
-                           [&](auto& p) { return text(p.first) && text(p.second); });
+        return std::ranges::all_of(list, [&](auto& p) { return text(p.first) && text(p.second); });
     }
     bool done() const noexcept {
         return rest_.empty();
@@ -1336,7 +1335,7 @@ std::optional<HostMeters> decode_meters(std::string_view bytes) {
     m.outputs.resize(static_cast<std::size_t>(count));
     const auto magnitude = [&](float& to) {
         std::uint64_t bits = 0;
-        if (!reader.number(bits) || bits > std::numeric_limits<std::uint32_t>::max())
+        if (!reader.number(bits) || !std::in_range<std::uint32_t>(bits))
             return false;
         to = std::bit_cast<float>(static_cast<std::uint32_t>(bits));
         return std::isfinite(to) && to >= 0;

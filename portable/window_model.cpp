@@ -383,7 +383,7 @@ std::string spoken_setting(std::string_view number, std::string_view unit) {
 std::optional<double> typed_value(std::string_view text, double minimum, double maximum) {
     std::string typed(text);
     replace_all(typed, "−", "-"); // The minus sign.
-    std::replace(typed.begin(), typed.end(), ',', '.');
+    std::ranges::replace(typed, ',', '.');
     // Read in the classic locale, so a host's LC_NUMERIC cannot change it.
     std::istringstream stream(typed);
     stream.imbue(std::locale::classic());

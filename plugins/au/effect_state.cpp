@@ -132,25 +132,23 @@ Advice foreign(CFDictionaryRef dict, const AudioComponentDescription& desc) {
     constexpr auto fix = "Choose a preset saved from Convolver, or make one from a .vstpreset "
                          "with convolver-preset.";
     if (CFDictionaryContainsKey(dict, CFSTR(kAUPresetPartKey)))
-        return {"the preset is for one part of a multi-part instrument, not a whole effect",
-                "Only a preset saved for a whole effect can hold a Convolver filter.",
-                fix,
-                {}};
+        return {.problem =
+                    "the preset is for one part of a multi-part instrument, not a whole effect",
+                .cause = "Only a preset saved for a whole effect can hold a Convolver filter.",
+                .fix = fix};
     if (!number(CFSTR(kAUPresetVersionKey), version) || version != 0)
-        return {"it is not an Audio Unit preset in the form Convolver reads",
-                "Every Audio Unit preset says which form it takes, and this one names another "
-                "form or none, so it may be damaged or made by another program.",
-                fix,
-                {}};
+        return {.problem = "it is not an Audio Unit preset in the form Convolver reads",
+                .cause = "Every Audio Unit preset says which form it takes, and this one names "
+                         "another form or none, so it may be damaged or made by another program.",
+                .fix = fix};
     if (!number(CFSTR(kAUPresetSubtypeKey), subtype) ||
         !number(CFSTR(kAUPresetManufacturerKey), manufacturer) ||
         static_cast<UInt32>(subtype) != desc.componentSubType ||
         static_cast<UInt32>(manufacturer) != desc.componentManufacturer)
-        return {"the preset belongs to another plug-in",
-                "An Audio Unit preset names the plug-in that saved it, and this one names "
-                "another plug-in, or none.",
-                fix,
-                {}};
+        return {.problem = "the preset belongs to another plug-in",
+                .cause = "An Audio Unit preset names the plug-in that saved it, and this one "
+                         "names another plug-in, or none.",
+                .fix = fix};
     return {};
 }
 } // namespace
@@ -502,10 +500,8 @@ bool Effect::read_state(CFPropertyListRef plist, HostState& next,
                         std::optional<SavedSettings>& saved, bool& settings_unreadable) {
     if (!plist || CFGetTypeID(plist) != CFDictionaryGetTypeID()) {
         reject(HostFailureKind::state_unreadable,
-               {"the saved project or preset is not an Audio Unit preset dictionary",
-                {},
-                "Load the filter again, then save the project or preset.",
-                {}});
+               {.problem = "the saved project or preset is not an Audio Unit preset dictionary",
+                .fix = "Load the filter again, then save the project or preset."});
         return false;
     }
     const auto dict = static_cast<CFDictionaryRef>(plist);
@@ -515,11 +511,11 @@ bool Effect::read_state(CFPropertyListRef plist, HostState& next,
         const auto value = CFDictionaryGetValue(dict, state_key());
         if (!value || CFGetTypeID(value) != CFDataGetTypeID())
             throw detail::AdvisedError<std::invalid_argument>(
-                {"the preset holds no Convolver filter",
-                 "It names Convolver but has no filter in it: it may be damaged or made by "
-                 "another program.",
-                 "Choose a preset saved from Convolver, or save one from Convolver in the host.",
-                 {}});
+                {.problem = "the preset holds no Convolver filter",
+                 .cause = "It names Convolver but has no filter in it: it may be damaged or made "
+                          "by another program.",
+                 .fix = "Choose a preset saved from Convolver, or save one from Convolver in the "
+                        "host."});
         const auto data = static_cast<CFDataRef>(value);
         const auto size = static_cast<std::size_t>(CFDataGetLength(data));
         if (size > max_host_state_bytes)

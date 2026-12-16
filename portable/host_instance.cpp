@@ -8,7 +8,7 @@ namespace {
 // A numbered line without its "Request 3: " prefix; any other line whole.
 std::string_view unnumbered(std::string_view line) noexcept {
     constexpr std::string_view prefix = "Request ";
-    if (line.substr(0, prefix.size()) != prefix)
+    if (!line.starts_with(prefix))
         return line;
     const auto end = line.find(": ", prefix.size());
     return end == std::string_view::npos ? line : line.substr(end + 2);

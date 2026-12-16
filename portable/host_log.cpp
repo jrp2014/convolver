@@ -167,18 +167,16 @@ ListChoices list_choices(const HostFilter& filter, const HostFailure& failure,
     for (const auto& entry : *list) {
         const auto& c = *entry.filter;
         if (failure.kind == HostFailureKind::sample_rate) {
-            if (std::find(choices.rates.begin(), choices.rates.end(), c.sample_rate) ==
-                choices.rates.end())
+            if (std::ranges::find(choices.rates, c.sample_rate) == choices.rates.end())
                 choices.rates.push_back(c.sample_rate);
         } else if (failure.kind == HostFailureKind::channels &&
                    (!host || c.sample_rate == host->sample_rate)) {
             const std::pair counts{c.input_channels, c.output_channels};
-            if (std::find(choices.counts.begin(), choices.counts.end(), counts) ==
-                choices.counts.end())
+            if (std::ranges::find(choices.counts, counts) == choices.counts.end())
                 choices.counts.push_back(counts);
         }
     }
-    std::sort(choices.rates.begin(), choices.rates.end());
+    std::ranges::sort(choices.rates);
     return choices;
 }
 
@@ -623,7 +621,7 @@ void host_log(const char* format, const std::string& lines, bool problem) noexce
     try {
         // DIAG-2: one line per event, whatever the message's own lines
         // (each message's parts are already on one line, advice_line()).
-        const auto message = detail::advice_line(Advice{lines});
+        const auto message = detail::advice_line(Advice{.problem = lines});
 #ifndef __APPLE__
         static_cast<void>(problem); // Only the unified log has levels.
 #else

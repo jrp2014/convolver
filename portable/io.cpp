@@ -61,31 +61,33 @@ write_error(const std::filesystem::path& path, std::string_view reason, bool clo
     const auto system = detail::system_words(reason);
     if (path == "-" && !stdout_is_pipe())
         return detail::AdvisedError<std::runtime_error>(
-            {closing ? "cannot finish writing the audio to standard output"
-                     : "cannot write the audio to standard output: writing stopped part way",
-             "The system reported a fault while writing it" + system + ".",
-             "Check that the disk or device that standard output is sent to has room and still "
-             "accepts data, then run the command again.",
-             {}});
+            {.problem = closing
+                            ? "cannot finish writing the audio to standard output"
+                            : "cannot write the audio to standard output: writing stopped part way",
+             .cause = "The system reported a fault while writing it" + system + ".",
+             .fix =
+                 "Check that the disk or device that standard output is sent to has room and still "
+                 "accepts data, then run the command again."});
     if (path == "-")
         return detail::AdvisedError<std::runtime_error>(
-            {closing ? "cannot finish writing the audio to standard output"
-                     : "cannot write the audio to standard output: writing stopped part way",
-             "The system reported a fault while writing it" + system +
-                 ", most often because the program reading it stopped.",
-             "Check that the next program in the command is still running and reads all of the "
-             "audio, then run the command again.",
-             {}});
+            {.problem = closing
+                            ? "cannot finish writing the audio to standard output"
+                            : "cannot write the audio to standard output: writing stopped part way",
+             .cause = "The system reported a fault while writing it" + system +
+                      ", most often because the program reading it stopped.",
+             .fix =
+                 "Check that the next program in the command is still running and reads all of the "
+                 "audio, then run the command again."});
     const auto name = detail::utf8_string(path);
     return detail::AdvisedError<std::runtime_error>(
-        {closing ? "cannot finish writing audio output " + name
-                 : "cannot write audio output " + name + ": writing stopped part way",
-         (closing ? "The system reported a fault as the file was finished"
-                  : "The system reported a fault while writing it") +
-             system + ".",
-         "Check that the disk has room and the folder is still writable and connected, then run "
-         "the command again.",
-         {}});
+        {.problem = closing ? "cannot finish writing audio output " + name
+                            : "cannot write audio output " + name + ": writing stopped part way",
+         .cause = (closing ? "The system reported a fault as the file was finished"
+                           : "The system reported a fault while writing it") +
+                  system + ".",
+         .fix = "Check that the disk has room and the folder is still writable and connected, then "
+                "run "
+                "the command again."});
 }
 // WAVE speaker bit -> libsndfile channel-map value. The enumerations differ in
 // order (front left is SF_CHANNEL_MAP_LEFT, not SF_CHANNEL_MAP_FRONT_LEFT).
@@ -130,7 +132,7 @@ void validate_speakers(std::uint32_t mask, std::size_t channels, Container conta
                                         std::snprintf(text, sizeof text, "%x", mask);
                                         return std::string(text);
                                     }());
-    if (static_cast<std::size_t>(std::popcount(mask)) != channels)
+    if (std::cmp_not_equal(std::popcount(mask), channels))
         throw std::invalid_argument("speaker mask names " + std::to_string(std::popcount(mask)) +
                                     " speakers for " + std::to_string(channels) +
                                     " output channels");
@@ -290,7 +292,7 @@ sf_count_t frames(std::size_t samples, std::size_t channels) {
     if (samples % channels)
         throw std::invalid_argument("audio buffer must contain complete frames");
     const auto n = samples / channels;
-    if (n > static_cast<std::size_t>(std::numeric_limits<sf_count_t>::max()))
+    if (!std::in_range<sf_count_t>(n))
         throw std::length_error("audio buffer too large");
     return static_cast<sf_count_t>(n);
 }
@@ -502,8 +504,8 @@ void Quantizer::reset() noexcept {
     channel_ = 0;
     for (auto& v : previous_)
         v = uniform();
-    std::fill(errors_.begin(), errors_.end(), 0.0);
-    std::fill(clipped_.begin(), clipped_.end(), 0);
+    std::ranges::fill(errors_, 0.0);
+    std::ranges::fill(clipped_, 0);
 }
 void Quantizer::quantize(std::span<const float> in, std::span<std::int32_t> out) noexcept {
     const auto count = std::min(in.size(), out.size());
@@ -627,17 +629,17 @@ void open_reading(Reading& r, const std::filesystem::path& path, std::optional<R
             !available(Container::flac))
             if (const auto codec = compressed_codec(path))
                 throw detail::AdvisedError<std::runtime_error>(
-                    {detail::advice_of(e).problem,
-                     std::string("This is ") + codec +
-                         ", but this Convolver's libsndfile was built without FLAC and Ogg.",
-                     std::string("Convert it to WAV first, for example with ") +
-                         (std::string_view(codec) == "a FLAC file"
-                              ? "'flac --decode', SoX or FFmpeg"
-                              : "oggdec, SoX or FFmpeg") +
-                         ".",
+                    {.problem = detail::advice_of(e).problem,
+                     .cause = std::string("This is ") + codec +
+                              ", but this Convolver's libsndfile was built without FLAC and Ogg.",
+                     .fix = std::string("Convert it to WAV first, for example with ") +
+                            (std::string_view(codec) == "a FLAC file"
+                                 ? "'flac --decode', SoX or FFmpeg"
+                                 : "oggdec, SoX or FFmpeg") +
+                            ".",
                      // DIAG-25: plug-in users meet it too, so no build advice.
-                     "Convolver's packages are built without them; a build from source can "
-                     "include them."});
+                     .note = "Convolver's packages are built without them; a build from source can "
+                             "include them."});
         throw;
     }
     if (raw) {
@@ -663,13 +665,14 @@ void open_reading(Reading& r, const std::filesystem::path& path, std::optional<R
     if ((sf.format & SF_FORMAT_TYPEMASK) == SF_FORMAT_W64 && integer_pcm &&
         (path == "-" || !std::filesystem::is_regular_file(path, regular_error)))
         throw detail::AdvisedError<std::runtime_error>(
-            {"cannot read sound file " + detail::utf8_string(path) +
-                 ": a Wave64 file with PCM samples is not read from a pipe",
-             "Through a pipe this program cannot look at the header first, and if it uses the "
-             "extended format, samples that are really float, A-law or µ-law would be read as "
-             "integers (libsndfile 1.2.2).",
-             "Save it to a file and give that file, or send WAV or RAW audio through the pipe.",
-             {}});
+            {.problem = "cannot read sound file " + detail::utf8_string(path) +
+                        ": a Wave64 file with PCM samples is not read from a pipe",
+             .cause =
+                 "Through a pipe this program cannot look at the header first, and if it uses the "
+                 "extended format, samples that are really float, A-law or µ-law would be read as "
+                 "integers (libsndfile 1.2.2).",
+             .fix = "Save it to a file and give that file, or send WAV or RAW audio through the "
+                    "pipe."});
     r.info = {sf.samplerate, static_cast<std::size_t>(sf.channels)};
     detail::validate_file_info(path, r.info);
     if (path != "-" && sf.frames >= 0 && sf.frames != SF_COUNT_MAX)
@@ -892,11 +895,11 @@ AudioWriter::AudioWriter(const std::filesystem::path& path, AudioInfo info, Outp
     detail::validate_audio_info(info);
     if (supported(encoding) && !available(encoding.container))
         throw detail::AdvisedError<std::runtime_error>(
-            {"this build of Convolver cannot write FLAC",
-             "Its libsndfile was built without FLAC support.",
-             "Choose another container, such as wav or rf64, or use a build whose libsndfile "
-             "includes FLAC.",
-             {}});
+            {.problem = "this build of Convolver cannot write FLAC",
+             .cause = "Its libsndfile was built without FLAC support.",
+             .fix =
+                 "Choose another container, such as wav or rf64, or use a build whose libsndfile "
+                 "includes FLAC."});
     validate_speakers(metadata.channel_mask, info.channels, encoding.container);
     SF_INFO sf{};
     sf.samplerate = info.sample_rate;

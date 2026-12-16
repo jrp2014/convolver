@@ -27,12 +27,14 @@ Advice refusal(const std::string& path, const std::exception& e) {
 // made for `rate` can match.
 Advice fractional_rate_refusal(const std::string& path, const HostLayout& host, int rate) {
     const auto made = std::to_string(rate) + " Hz";
-    return {path + ": the filter is for " + made + ", and the host runs at " + host_rate_text(host),
+    return {
+        .problem =
+            path + ": the filter is for " + made + ", and the host runs at " + host_rate_text(host),
+        .cause =
             "Convolver never resamples, and filters are made for a whole number of hertz, so none "
             "plays at the host's rate.",
-            "Set the host's project or audio device to " + made + ". " +
-                std::string(detail::host_playback_rate_fix),
-            {}};
+        .fix = "Set the host's project or audio device to " + made + ". " +
+               std::string(detail::host_playback_rate_fix)};
 }
 // PLUG-27, EDGE-1: whether `path` is a configuration list, read as text
 // alone (no sound file is decoded). Anything that cannot be read or parsed
@@ -111,14 +113,15 @@ std::optional<HostState> read_list(const std::string& path, const std::optional<
                                                          list_channels, &sources);
         if (entries.size() > max_list_entries)
             throw detail::AdvisedError<std::invalid_argument>(
-                {path + ": the list keeps " + std::to_string(entries.size()) +
-                     " entries, more than a plug-in saves",
-                 "A plug-in keeps every entry that some sample rate the list names and 1 to " +
+                {.problem = path + ": the list keeps " + std::to_string(entries.size()) +
+                            " entries, more than a plug-in saves",
+                 .cause =
+                     "A plug-in keeps every entry that some sample rate the list names and 1 to " +
                      std::to_string(list_channels) +
                      " inputs and outputs would play, and saves at most " +
                      std::to_string(max_list_entries) + " of them with the project.",
-                 "Split the list into smaller lists, for fewer sample rates or channel counts.",
-                 {}});
+                 .fix = "Split the list into smaller lists, for fewer sample rates or channel "
+                        "counts."});
         HostState state;
         if (entries.size() == 1) {
             auto& e = entries.front();

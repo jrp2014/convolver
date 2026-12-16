@@ -100,10 +100,9 @@ struct Parser {
         const auto [end, error] = std::from_chars(v.data(), v.data() + v.size(), result, base);
         if (error != std::errc{} || end != v.data() + v.size() || result > limit)
             fail(line.number, t.column,
-                 Advice{what + " '" + t.text + "' is not valid",
-                        "It must be " + range + ".",
-                        "Correct it on line " + std::to_string(line.number) + ".",
-                        {}});
+                 Advice{.problem = what + " '" + t.text + "' is not valid",
+                        .cause = "It must be " + range + ".",
+                        .fix = "Correct it on line " + std::to_string(line.number) + "."});
         return result;
     }
     float number(const Line& line, const Token& t) const {
@@ -117,24 +116,24 @@ struct Parser {
         float result;
         if (!(stream >> result) || !stream.eof() || !std::isfinite(result))
             fail(line.number, t.column,
-                 Advice{"'" + t.text + "' is not a number",
-                        "Line " + std::to_string(line.number) +
+                 Advice{.problem = "'" + t.text + "' is not a number",
+                        .cause =
+                            "Line " + std::to_string(line.number) +
                             " holds numbers only, written with digits and a dot, such as 0.5 or 2.",
-                        "Correct it, or remove the stray text.",
-                        {}});
+                        .fix = "Correct it, or remove the stray text."});
         return result;
     }
     std::vector<ParsedDelay> delays(const Line& line, std::size_t count, int rate) const {
         if (line.tokens.size() != count)
             fail(line.number, line.column,
-                 Advice{"the delay line has " + std::to_string(line.tokens.size()) +
-                            (line.tokens.size() == 1 ? " value" : " values") + " for " +
-                            std::to_string(count) + (count == 1 ? " channel" : " channels"),
-                        "Each delay line holds one delay in milliseconds per channel, in the "
-                        "order of the channel counts on the header line.",
-                        "Write " + std::to_string(count) + (count == 1 ? " value" : " values") +
-                            " on line " + std::to_string(line.number) + " (0 for no delay).",
-                        {}});
+                 Advice{
+                     .problem = "the delay line has " + std::to_string(line.tokens.size()) +
+                                (line.tokens.size() == 1 ? " value" : " values") + " for " +
+                                std::to_string(count) + (count == 1 ? " channel" : " channels"),
+                     .cause = "Each delay line holds one delay in milliseconds per channel, in the "
+                              "order of the channel counts on the header line.",
+                     .fix = "Write " + std::to_string(count) + (count == 1 ? " value" : " values") +
+                            " on line " + std::to_string(line.number) + " (0 for no delay)."});
         std::vector<ParsedDelay> result;
         std::size_t total = 0;
         for (const auto& field : line.tokens) {
@@ -151,21 +150,21 @@ struct Parser {
                              : std::to_string(max_delay_frames) + " frames at the sample rate";
                 const auto at = " on line " + std::to_string(line.number) + ".";
                 fail(line.number, field.column,
-                     Advice{"the delay " + field.text + " ms is out of range",
-                            "A delay must be 0 or more milliseconds and at most " + most + ".",
-                            ms < 0 ? "Use 0 or a positive delay" + at
-                                   : "Use a delay of at most " + most + at,
-                            {}});
+                     Advice{.problem = "the delay " + field.text + " ms is out of range",
+                            .cause =
+                                "A delay must be 0 or more milliseconds and at most " + most + ".",
+                            .fix = ms < 0 ? "Use 0 or a positive delay" + at
+                                          : "Use a delay of at most " + most + at});
             }
             const auto truncated = static_cast<std::size_t>(frames);
             if (truncated > max_decoded_samples - total)
                 fail(line.number, field.column,
-                     Advice{"total delay storage exceeds the limit",
-                            "Convolver keeps every delayed sample in memory, and these delays "
-                            "would need more than its limit of " +
+                     Advice{.problem = "total delay storage exceeds the limit",
+                            .cause =
+                                "Convolver keeps every delayed sample in memory, and these delays "
+                                "would need more than its limit of " +
                                 std::to_string(max_decoded_samples) + " samples.",
-                            "Use shorter delays.",
-                            {}});
+                            .fix = "Use shorter delays."});
             total += truncated;
             result.push_back({field.text, field.column, ms, truncated});
         }
@@ -173,15 +172,14 @@ struct Parser {
     }
     std::vector<ParsedRoute> routes(const Line& line, std::size_t channels) const {
         if (line.tokens.empty() || line.tokens.size() > max_routes)
-            fail(
-                line.number, line.column,
-                Advice{"line " + std::to_string(line.number) + " names " +
-                           (line.tokens.empty() ? std::string("no channels")
-                                                : std::to_string(line.tokens.size()) + " channels"),
-                       "Each route line names 1 to " + std::to_string(max_routes) +
-                           " channels, numbered from 0.",
-                       "Write the channel numbers this filter path uses on that line.",
-                       {}});
+            fail(line.number, line.column,
+                 Advice{.problem = "line " + std::to_string(line.number) + " names " +
+                                   (line.tokens.empty()
+                                        ? std::string("no channels")
+                                        : std::to_string(line.tokens.size()) + " channels"),
+                        .cause = "Each route line names 1 to " + std::to_string(max_routes) +
+                                 " channels, numbered from 0.",
+                        .fix = "Write the channel numbers this filter path uses on that line."});
         std::vector<ParsedRoute> result;
         result.reserve(line.tokens.size());
         for (const auto& field : line.tokens) {
@@ -189,17 +187,17 @@ struct Parser {
             float gain = std::modf(number(line, field), &integral);
             if (std::abs(integral) >= static_cast<float>(channels))
                 fail(line.number, field.column,
-                     Advice{"route channel out of range: " + field.text,
-                            "The header declares " + std::to_string(channels) +
+                     Advice{.problem = "route channel out of range: " + field.text,
+                            .cause =
+                                "The header declares " + std::to_string(channels) +
                                 (channels == 1 ? " channel" : " channels") +
                                 ", numbered from 0. A route's whole part is the channel and its "
                                 "fraction the gain (1.5 is channel 1 at gain 0.5).",
-                            std::string("Use ") +
-                                (channels == 1
-                                     ? std::string("channel 0")
-                                     : "a channel from 0 to " + std::to_string(channels - 1)) +
-                                ", or raise the channel count on the header line.",
-                            {}});
+                            .fix = std::string("Use ") +
+                                   (channels == 1
+                                        ? std::string("channel 0")
+                                        : "a channel from 0 to " + std::to_string(channels - 1)) +
+                                   ", or raise the channel count on the header line."});
             if (gain == 0)
                 gain = std::copysign(1.0f, integral);
             result.push_back(
@@ -221,8 +219,8 @@ bool binary_byte(unsigned char c) noexcept {
 // a cut-short .aupreset (no </plist>) be named as one.
 std::optional<Advice> plugin_preset(std::string_view text, const std::filesystem::path& source) {
     auto extension = utf8_string(source.extension());
-    std::transform(extension.begin(), extension.end(), extension.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::ranges::transform(extension, extension.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     auto start = text;
     if (start.starts_with("\xef\xbb\xbf"))
         start.remove_prefix(3);
@@ -240,30 +238,31 @@ std::optional<Advice> plugin_preset(std::string_view text, const std::filesystem
     constexpr auto made_from =
         "Choose the IR file, .cfg or configuration list the preset was made from.";
     if (xml_list || (binary && start.starts_with("bplist00")))
-        return Advice{extension == ".aupreset"
-                          ? "an Audio Unit preset (.aupreset), not a filter Convolver reads"
-                          : "an Apple property list, as an Audio Unit preset (.aupreset) is, not a "
-                            "filter Convolver reads",
-                      "Convolver reads a filter from an IR file, a .cfg or a configuration "
-                      "list. An .aupreset holds the settings a host saved for an Audio Unit, "
-                      "and only a host opens it.",
-                      std::string(made_from) +
-                          " To use the preset, choose it in the host's preset menu; "
-                          "convolver-preset converts only a .vstpreset into the other preset "
-                          "formats.",
-                      {}};
+        return Advice{
+            .problem =
+                extension == ".aupreset"
+                    ? "an Audio Unit preset (.aupreset), not a filter Convolver reads"
+                    : "an Apple property list, as an Audio Unit preset (.aupreset) is, not a "
+                      "filter Convolver reads",
+            .cause = "Convolver reads a filter from an IR file, a .cfg or a configuration "
+                     "list. An .aupreset holds the settings a host saved for an Audio Unit, "
+                     "and only a host opens it.",
+            .fix = std::string(made_from) +
+                   " To use the preset, choose it in the host's preset menu; "
+                   "convolver-preset converts only a .vstpreset into the other preset "
+                   "formats."};
     if (binary && text.starts_with("VST3"))
-        return Advice{"a VST3 preset, not a filter (an IR file, .cfg or configuration list)",
-                      "Convolver's plug-in windows load a .vstpreset whose name ends in "
-                      ".vstpreset, and convolver-preset converts one; everywhere else a filter "
-                      "is an IR file, a .cfg or a configuration list.",
-                      std::string(made_from) +
-                          (extension == ".vstpreset"
-                               ? " To use the preset, load it in Convolver's plug-in window or "
-                                 "the host's preset menu."
-                               : " To load the preset in a plug-in window, give it a name ending "
-                                 "in .vstpreset."),
-                      {}};
+        return Advice{
+            .problem = "a VST3 preset, not a filter (an IR file, .cfg or configuration list)",
+            .cause = "Convolver's plug-in windows load a .vstpreset whose name ends in "
+                     ".vstpreset, and convolver-preset converts one; everywhere else a filter "
+                     "is an IR file, a .cfg or a configuration list.",
+            .fix = std::string(made_from) +
+                   (extension == ".vstpreset"
+                        ? " To use the preset, load it in Convolver's plug-in window or "
+                          "the host's preset menu."
+                        : " To load the preset in a plug-in window, give it a name ending "
+                          "in .vstpreset.")};
     return std::nullopt;
 }
 std::vector<Line> logical_lines(std::string_view text, const Parser& p) {
@@ -271,29 +270,30 @@ std::vector<Line> logical_lines(std::string_view text, const Parser& p) {
         p.fail(0, 0, std::move(*preset));
     if (text.size() > max_text_bytes)
         p.fail(0, 0,
-               Advice{"the file is too large for a configuration",
-                      "A configuration is a short text file of at most 1 MiB.",
-                      "Check that this is the configuration and not another file.",
-                      {}});
+               Advice{.problem = "the file is too large for a configuration",
+                      .cause = "A configuration is a short text file of at most 1 MiB.",
+                      .fix = "Check that this is the configuration and not another file."});
     for (const char c : text)
         if (binary_byte(static_cast<unsigned char>(c)))
-            p.fail(0, 0,
-                   Advice{"neither a configuration nor a sound file this Convolver can read",
-                          "The file holds bytes that a text configuration cannot, and no sound "
-                          "file format recognises it: it is binary, or a damaged sound file.",
-                          "If it is a configuration, save it as plain text (UTF-8, not UTF-16 "
-                          "\"Unicode\"). If it is a sound file, export it again from the "
-                          "program that made it.",
-                          {}});
+            p.fail(
+                0, 0,
+                Advice{
+                    .problem = "neither a configuration nor a sound file this Convolver can read",
+                    .cause = "The file holds bytes that a text configuration cannot, and no sound "
+                             "file format recognises it: it is binary, or a damaged sound file.",
+                    .fix = "If it is a configuration, save it as plain text (UTF-8, not UTF-16 "
+                           "\"Unicode\"). If it is a sound file, export it again from the "
+                           "program that made it."});
     // DIAG-25: a file of no bytes at all, which any name (a .wav too)
     // reaches, is not called an empty configuration.
     if (text.empty())
-        p.fail(0, 0,
-               Advice{"the file is empty",
-                      "It holds no bytes at all, so it is neither a configuration nor a sound "
-                      "file: it was not saved completely, or was cut short when it was copied.",
-                      "Export or save it again from the program that made it, or copy it again.",
-                      {}});
+        p.fail(
+            0, 0,
+            Advice{
+                .problem = "the file is empty",
+                .cause = "It holds no bytes at all, so it is neither a configuration nor a sound "
+                         "file: it was not saved completely, or was cut short when it was copied.",
+                .fix = "Export or save it again from the program that made it, or copy it again."});
     if (text.starts_with("\xef\xbb\xbf"))
         text.remove_prefix(3);
     std::vector<Line> result;
@@ -317,12 +317,12 @@ std::vector<Line> logical_lines(std::string_view text, const Parser& p) {
     }
     if (result.empty())
         p.fail(0, 0,
-               Advice{"the configuration is empty",
-                      "It holds no lines other than comments.",
-                      "Write the header line (sample rate, input channels, output channels, "
-                      "channel mask), the two delay lines and the filter paths, as Convolver's "
-                      "configuration guide describes.",
-                      {}});
+               Advice{.problem = "the configuration is empty",
+                      .cause = "It holds no lines other than comments.",
+                      .fix =
+                          "Write the header line (sample rate, input channels, output channels, "
+                          "channel mask), the two delay lines and the filter paths, as Convolver's "
+                          "configuration guide describes."});
     return result;
 }
 // DIAG-35: a .cfg whose sample rate has a fraction, such as 48000.5, would
@@ -354,7 +354,7 @@ bool decimal_rate_header(const std::vector<Line>& content) {
 } // namespace
 
 bool not_configuration_text(std::string_view text) noexcept {
-    return text.size() > max_text_bytes || std::any_of(text.begin(), text.end(), [](char c) {
+    return text.size() > max_text_bytes || std::ranges::any_of(text, [](char c) {
                return binary_byte(static_cast<unsigned char>(c));
            });
 }
@@ -368,17 +368,18 @@ ParsedDocument parse_configuration_text(std::string_view text,
     const auto& header = content.front().tokens;
     const auto& first = header.front().text;
     if (decimal_rate_header(content))
-        p.fail(content.front().number, header.front().column,
-               Advice{"the sample rate '" + first + "' is not a whole number",
-                      "The header's first value is the sample rate in Hz, and sample rates are "
-                      "whole numbers: Convolver plays a filter only at its own rate, which must "
-                      "match the audio's exactly.",
-                      "Write the rate the filter was made for as a whole number" +
+        p.fail(
+            content.front().number, header.front().column,
+            Advice{.problem = "the sample rate '" + first + "' is not a whole number",
+                   .cause =
+                       "The header's first value is the sample rate in Hz, and sample rates are "
+                       "whole numbers: Convolver plays a filter only at its own rate, which must "
+                       "match the audio's exactly.",
+                   .fix = "Write the rate the filter was made for as a whole number" +
                           (first.find_first_not_of('0') < first.find('.')
                                ? ", such as " + first.substr(0, first.find('.'))
                                : std::string()) +
-                          ", on line " + std::to_string(content.front().number) + ".",
-                      {}});
+                          ", on line " + std::to_string(content.front().number) + "."});
     if (first.find_first_not_of("+-0123456789") != std::string::npos) {
         doc.kind = ParsedDocument::Kind::list;
         for (const auto& line : content)
@@ -389,13 +390,13 @@ ParsedDocument parse_configuration_text(std::string_view text,
     const auto& h = content.front();
     if (header.size() != 4)
         p.fail(h.number, h.column,
-               Advice{"the header line has " + std::to_string(header.size()) +
-                          (header.size() == 1 ? " value" : " values") + ", not 4",
-                      "The first line holds the sample rate, input channels, output channels "
-                      "and the channel mask in hexadecimal.",
-                      "Write all four, such as 48000 2 2 3 (or 0 as the mask for no speaker "
-                      "labels).",
-                      {}});
+               Advice{.problem = "the header line has " + std::to_string(header.size()) +
+                                 (header.size() == 1 ? " value" : " values") + ", not 4",
+                      .cause =
+                          "The first line holds the sample rate, input channels, output channels "
+                          "and the channel mask in hexadecimal.",
+                      .fix = "Write all four, such as 48000 2 2 3 (or 0 as the mask for no speaker "
+                             "labels)."});
     if (content.size() >= 2) {
         // Before version 3.0 the header was followed directly by filter paths.
         const auto& second = content[1];
@@ -414,34 +415,36 @@ ParsedDocument parse_configuration_text(std::string_view text,
              std::any_of(token.begin() + static_cast<std::ptrdiff_t>(dot) + 1, token.end(),
                          [](unsigned char c) { return std::isalpha(c) != 0; }));
         if (file_like && (!(probe >> value) || !probe.eof()))
-            p.fail(second.number, second.column,
-                   Advice{"expected a line of input delays after the header, found '" +
-                              second.text + "'",
-                          "This looks like a configuration from before Convolver 3.0, which had "
-                          "no delay lines.",
-                          "Insert a line of " + header[1].text +
+            p.fail(
+                second.number, second.column,
+                Advice{.problem = "expected a line of input delays after the header, found '" +
+                                  second.text + "'",
+                       .cause =
+                           "This looks like a configuration from before Convolver 3.0, which had "
+                           "no delay lines.",
+                       .fix = "Insert a line of " + header[1].text +
                               " zeros (input delays) and a line of " + header[2].text +
-                              " zeros (output delays) after the header.",
-                          {}});
+                              " zeros (output delays) after the header."});
     }
     if (content.size() < 3)
         p.fail(content.back().number, 0,
-               Advice{"expected input and output delay lines after the header",
-                      "The header is followed by a line of input delays and a line of output "
-                      "delays, in milliseconds, before the filter paths.",
-                      "Add the two delay lines (0 for each channel with no delay).",
-                      {}});
+               Advice{.problem = "expected input and output delay lines after the header",
+                      .cause =
+                          "The header is followed by a line of input delays and a line of output "
+                          "delays, in milliseconds, before the filter paths.",
+                      .fix = "Add the two delay lines (0 for each channel with no delay)."});
     if (content.size() < 7 || (content.size() - 3) % 4) {
         const auto complete = (content.size() - 3) / 4;
         const auto& start =
             content[3 + 4 * complete < content.size() ? 3 + 4 * complete : content.size() - 1];
         p.fail(start.number, start.column,
-               Advice{"filter path " + std::to_string(complete + 1) + " is incomplete (" +
-                          std::to_string(content.size() - 3 - 4 * complete) + " of 4 lines)",
-                      "After the header and two delay lines, each filter path has four lines: "
-                      "the IR file, its channel, the input channels and the output channels.",
-                      "Add the missing lines, or remove the incomplete path.",
-                      {}});
+               Advice{.problem = "filter path " + std::to_string(complete + 1) +
+                                 " is incomplete (" +
+                                 std::to_string(content.size() - 3 - 4 * complete) + " of 4 lines)",
+                      .cause =
+                          "After the header and two delay lines, each filter path has four lines: "
+                          "the IR file, its channel, the input channels and the output channels.",
+                      .fix = "Add the missing lines, or remove the incomplete path."});
     }
     for (const auto& t : header)
         cfg.header_tokens.push_back(t.text);
@@ -459,22 +462,22 @@ ParsedDocument parse_configuration_text(std::string_view text,
                   "a hexadecimal number of up to 8 digits, such as 3 or 0x3F (0 for none)", 16));
     if (!cfg.sample_rate || !cfg.input_channels || !cfg.output_channels)
         p.fail(h.number, h.column,
-               Advice{"the header line has a zero sample rate or channel count",
-                      "The sample rate and both channel counts must be at least 1.",
-                      "Correct the first three numbers on line " + std::to_string(h.number) + ".",
-                      {}});
+               Advice{.problem = "the header line has a zero sample rate or channel count",
+                      .cause = "The sample rate and both channel counts must be at least 1.",
+                      .fix = "Correct the first three numbers on line " + std::to_string(h.number) +
+                             "."});
     cfg.input_delay_line = content[1].number;
     cfg.output_delay_line = content[2].number;
     cfg.input_delays = p.delays(content[1], cfg.input_channels, cfg.sample_rate);
     cfg.output_delays = p.delays(content[2], cfg.output_channels, cfg.sample_rate);
     if ((content.size() - 3) / 4 > max_filter_paths)
         p.fail(content[3].number, 0,
-               Advice{"the configuration has too many filter paths",
-                      "Convolver accepts at most " + std::to_string(max_filter_paths) +
-                          " filter paths in one configuration.",
-                      "Combine paths that share an IR channel by listing several channels on "
-                      "their route lines.",
-                      {}});
+               Advice{.problem = "the configuration has too many filter paths",
+                      .cause = "Convolver accepts at most " + std::to_string(max_filter_paths) +
+                               " filter paths in one configuration.",
+                      .fix =
+                          "Combine paths that share an IR channel by listing several channels on "
+                          "their route lines."});
     cfg.paths.reserve((content.size() - 3) / 4);
     for (std::size_t i = 3; i < content.size(); i += 4) {
         ParsedPath path;
@@ -482,13 +485,13 @@ ParsedDocument parse_configuration_text(std::string_view text,
         const auto& channel = content[i + 1];
         if (channel.tokens.size() != 1)
             p.fail(channel.number, channel.column,
-                   Advice{"the IR channel line has " + std::to_string(channel.tokens.size()) +
-                              " values, not 1",
-                          "The line after each IR file name gives the one channel of that file "
-                          "to use, numbered from 0.",
-                          "Write a single channel number on line " +
-                              std::to_string(channel.number) + ".",
-                          {}});
+                   Advice{.problem = "the IR channel line has " +
+                                     std::to_string(channel.tokens.size()) + " values, not 1",
+                          .cause =
+                              "The line after each IR file name gives the one channel of that file "
+                              "to use, numbered from 0.",
+                          .fix = "Write a single channel number on line " +
+                                 std::to_string(channel.number) + "."});
         path.channel_location = p.at(channel.number, channel.tokens.front().column);
         path.ir_channel = p.integer(channel, channel.tokens.front(), 255, "the IR channel",
                                     "a whole number from 0 to 255");

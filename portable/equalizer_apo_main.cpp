@@ -73,11 +73,9 @@ std::vector<eapo::Source> load(const fs::path& input) {
                 message += "\n  " + location(d.location) + text;
             }
         throw convolver::detail::AdvisedError<std::runtime_error>(
-            {message,
-             {},
-             "Correct each one, then export again; convolver --validate " + utf8_string(input) +
-                 " lists them too.",
-             {}});
+            {.problem = message,
+             .fix = "Correct each one, then export again; convolver --validate " +
+                    utf8_string(input) + " lists them too."});
     }
     std::vector<eapo::Source> sources;
     for (std::size_t i = 0; i < report.configurations.size(); ++i) {
@@ -88,10 +86,9 @@ std::vector<eapo::Source> load(const fs::path& input) {
     }
     if (sources.empty())
         throw convolver::detail::AdvisedError<std::runtime_error>(
-            {utf8_string(input) + " holds no configuration to export",
-             "The configuration list names no configuration or IR file.",
-             "Add the filters to the list, or export a .cfg or IR file directly.",
-             {}});
+            {.problem = utf8_string(input) + " holds no configuration to export",
+             .cause = "The configuration list names no configuration or IR file.",
+             .fix = "Add the filters to the list, or export a .cfg or IR file directly."});
     return sources;
 }
 
@@ -123,19 +120,18 @@ int export_folder(const fs::path& input, const fs::path& folder) {
         for (const auto& ir : result.impulses)
             if (config_folder.size() + folder_name.size() + 1 + ir.name.size() > max_path)
                 throw convolver::detail::AdvisedError<std::invalid_argument>(
-                    {"the folder name " + folder_name + " is too long for Equalizer APO",
-                     "Equalizer APO cannot open files whose full path is over " +
-                         std::to_string(max_path) + " characters, such as " + config_folder +
-                         folder_name + '\\' + ir.name + ", and would play that path unfiltered.",
-                     "Choose a shorter folder name.",
-                     {}});
+                    {.problem = "the folder name " + folder_name + " is too long for Equalizer APO",
+                     .cause = "Equalizer APO cannot open files whose full path is over " +
+                              std::to_string(max_path) + " characters, such as " + config_folder +
+                              folder_name + '\\' + ir.name +
+                              ", and would play that path unfiltered.",
+                     .fix = "Choose a shorter folder name."});
         if (convolver::detail::output_exists(folder, true))
             throw convolver::detail::AdvisedError<std::invalid_argument>(
-                {utf8_string(folder) + " already exists",
-                 "convolver-equalizer-apo writes only to a new folder, so it never "
-                 "replaces an export.",
-                 "Choose another name, or remove the old folder first.",
-                 {}});
+                {.problem = utf8_string(folder) + " already exists",
+                 .cause = "convolver-equalizer-apo writes only to a new folder, so it never "
+                          "replaces an export.",
+                 .fix = "Choose another name, or remove the old folder first."});
         convolver::detail::create_new_folder(folder);
         created = true;
         for (const auto& ir : result.impulses) {
@@ -227,14 +223,14 @@ template <class Char> int run(int argc, Char** argv) {
         if (argv[i][0] == '-') {
             std::cerr << convolver::detail::cli_error(
                              "convolver-equalizer-apo",
-                             advice_text({"unknown option: " + utf8_string(fs::path(argv[i])),
-                                          "convolver-equalizer-apo takes no options, only the "
-                                          "filter and the new folder.",
-                                          "Give the two names alone, as in the usage below; "
-                                          "write ./" +
-                                              utf8_string(fs::path(argv[i])) +
-                                              " for a file or folder whose name starts with -.",
-                                          {}}))
+                             advice_text(
+                                 {.problem = "unknown option: " + utf8_string(fs::path(argv[i])),
+                                  .cause = "convolver-equalizer-apo takes no options, only the "
+                                           "filter and the new folder.",
+                                  .fix = "Give the two names alone, as in the usage below; "
+                                         "write ./" +
+                                         utf8_string(fs::path(argv[i])) +
+                                         " for a file or folder whose name starts with -."}))
                       << usage;
             return 2;
         }
