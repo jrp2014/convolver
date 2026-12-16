@@ -77,6 +77,8 @@ try {
             $lines = Get-Content -LiteralPath $log
             if (($lines -match ($prefix + 'Session: Convolver ')) -and ($lines -match $started)) {
                 Write-Output $lines
+                python -u "$PSScriptRoot/vsthost_controls.py" $process.Id $work.FullName
+                if ($LASTEXITCODE -ne 0) { throw 'VSTHost control check failed.' }
                 return
             }
         }

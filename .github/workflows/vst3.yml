@@ -128,7 +128,49 @@ jobs:
       - name: Explain a failure that may come from a new upstream release
         if: failure()
         run: python3 scripts/release/resolve.py explain-failure
+  probe:
+    needs: sdk
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref_name == 'diag-43-vsthost-probe'
+    runs-on: windows-2022
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: candidate-windows-x86
+          run-id: 49921616970
+          github-token: ${{ github.token }}
+          path: package
+      - uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/vsthost-cache
+          key: vsthost-x86-${{ hashFiles('tests/vst3/vsthost.sha256') }}
+      - name: Compare the VST3 window with the host bypass
+        shell: pwsh
+        run: |
+          $archive = Get-ChildItem package -Filter '*windows-x86.zip' | Select-Object -First 1
+          Get-ChildItem package
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath plugin
+          $module = Get-ChildItem plugin -File -Recurse -Filter Convolver.vst3 | Select-Object -First 1
+          ./tests/vst3/vsthost.ps1 -Module $module.FullName `
+            -WorkDirectory "$env:RUNNER_TEMP/vsthost-x86" -Cache "$env:RUNNER_TEMP/vsthost-cache"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bypass-observations
+          path: |
+            ${{ runner.temp }}/vsthost-x86/Convolver.log
+            ${{ runner.temp }}/vsthost-x86/report*.txt
+            ${{ runner.temp }}/vsthost-x86/recording*.wav
+          retention-days: 7
   vst3:
+    if: github.ref_name != 'diag-43-vsthost-probe'
     # Skipped with the sdk job when the scope job finds nothing to build.
     needs: [scope, sdk]
     name: vst3 (${{ matrix.os }}, ${{ matrix.fft }}${{ matrix.arch && format(', {0}', matrix.arch) || '' }})
@@ -447,6 +489,7 @@ jobs:
   # LV2 workflow runs on the LV2 bundle). Ardour is the image's Ubuntu
   # package (Ardour 9 on Ubuntu 26.04).
   ardour:
+    if: github.ref_name != 'diag-43-vsthost-probe'
     # Skipped with the sdk job when the scope job finds nothing to build.
     needs: sdk
     name: Ardour (headless)
@@ -499,7 +542,9 @@ jobs:
   carla:
     # Skipped with the sdk job when the scope job finds nothing to build.
     needs: sdk
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    if: >-
+      github.ref_name != 'diag-43-vsthost-probe' &&
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
     name: Carla (headless)
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -546,6 +591,7 @@ jobs:
   # runs the core suite, so these run only VST3 tests; each entry builds
   # just what its tests run.
   sanitizers:
+    if: github.ref_name != 'diag-43-vsthost-probe'
     # Skipped with the sdk job when the scope job finds nothing to build.
     needs: sdk
     name: ${{ matrix.name }}
