@@ -400,7 +400,7 @@ void run(const fs::path& dir) {
     // A rejection that carries no filter says only what is known.
     for (const auto kind : {HostFailureKind::channels, HostFailureKind::sample_rate}) {
         HostFilter filter;
-        filter.reject(kind, {"unreadable"}, {});
+        filter.reject(kind, {.problem = "unreadable"}, {});
         const auto line = host_status(filter, stereo).text;
         std::cout << "no filter carried: " << line << '\n';
         require(!has(line, "0 in, 0 out") && !has(line, " 0 Hz"), "unknown values shown: " + line);

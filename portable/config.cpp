@@ -27,24 +27,22 @@ void check_ir_channel(std::size_t selected, std::size_t channels, const SourceLo
     if (selected >= channels)
         throw ConfigurationError(
             "ir-channel", where,
-            {"IR channel " + std::to_string(selected) + " out of range",
-             "The IR file has " + std::to_string(channels) +
-                 (channels == 1 ? " channel" : " channels") + ", numbered from 0.",
-             "Use " +
-                 (channels == 1 ? std::string("IR channel 0")
-                                : "an IR channel from 0 to " + std::to_string(channels - 1)) +
-                 ", or name an IR file with more channels.",
-             {}});
+            {.problem = "IR channel " + std::to_string(selected) + " out of range",
+             .cause = "The IR file has " + std::to_string(channels) +
+                      (channels == 1 ? " channel" : " channels") + ", numbered from 0.",
+             .fix = "Use " +
+                    (channels == 1 ? std::string("IR channel 0")
+                                   : "an IR channel from 0 to " + std::to_string(channels - 1)) +
+                    ", or name an IR file with more channels."});
 }
 [[noreturn]] void decoded_limit(const SourceLocation& where) {
     throw ConfigurationError(
         "limit", where,
-        {"decoded impulse data exceeds 64 Mi samples",
-         "Convolver holds every IR sample in memory and accepts at most 64 Mi "
-         "(67108864) samples in one configuration, counting a file once for every "
-         "path that names it.",
-         "Use shorter IRs (trim their silent tails), or fewer channels per file.",
-         {}});
+        {.problem = "decoded impulse data exceeds 64 Mi samples",
+         .cause = "Convolver holds every IR sample in memory and accepts at most 64 Mi "
+                  "(67108864) samples in one configuration, counting a file once for every "
+                  "path that names it.",
+         .fix = "Use shorter IRs (trim their silent tails), or fewer channels per file."});
 }
 // Decodes a whole file into the channels whose target is set (one target per
 // file channel) and returns its frame count. Every decoded sample counts
@@ -85,10 +83,9 @@ std::size_t read_channels(SoundFile& reader, const std::vector<std::vector<float
     reader.close();
     if (total == 0)
         throw ConfigurationError("empty-ir", where,
-                                 {"empty impulse response",
-                                  "The IR file holds no samples.",
-                                  "Export the IR again from the program that made it.",
-                                  {}});
+                                 {.problem = "empty impulse response",
+                                  .cause = "The IR file holds no samples.",
+                                  .fix = "Export the IR again from the program that made it."});
     return total;
 }
 // DIAG-2: a reader's message about one IR file, under the file's name as the
@@ -137,7 +134,7 @@ bool drive_letter(const std::string& name) {
 // offered as a suggested replacement. It is never loaded implicitly.
 std::string existing_suffix(const std::filesystem::path& owner, std::string name,
                             const FileExists& exists) {
-    std::replace(name.begin(), name.end(), '\\', '/');
+    std::ranges::replace(name, '\\', '/');
     std::vector<std::string> parts;
     std::size_t start = 0;
     while (start <= name.size()) {
@@ -173,22 +170,21 @@ std::string read_configuration_text(const std::filesystem::path& path, bool stop
         auto failure = open_failure(path, read_error);
         throw ConfigurationError(
             "unreadable", {path, 0, 0},
-            {"cannot read this file",
-             failure ? std::move(failure->cause) : "There is no file at " + utf8_string(path) + ".",
-             failure ? std::move(failure->fix)
-                     : "Check the name and folder (letter case counts on Linux and on "
-                       "case-sensitive macOS volumes).",
-             {}});
+            {.problem = "cannot read this file",
+             .cause = failure ? std::move(failure->cause)
+                              : "There is no file at " + utf8_string(path) + ".",
+             .fix = failure ? std::move(failure->fix)
+                            : "Check the name and folder (letter case counts on Linux and on "
+                              "case-sensitive macOS volumes)."});
     }
     auto text = bounded_read(file.get(), read_error, max_text_bytes, 64 * 1024,
                              stop_at_binary ? not_configuration_text : nullptr);
     if (read_error)
         throw ConfigurationError(
             "unreadable", {path, 0, 0},
-            {"reading this file failed",
-             "Reading stopped part way through the file" + system_detail(read_error) + ".",
-             "Copy the file to a local disk and try again.",
-             {}});
+            {.problem = "reading this file failed",
+             .cause = "Reading stopped part way through the file" + system_detail(read_error) + ".",
+             .fix = "Copy the file to a local disk and try again."});
     return text;
 }
 
@@ -206,22 +202,22 @@ Advice not_utf8_advice(const std::filesystem::path& owner, const std::string& na
     constexpr char digits[] = "0123456789ABCDEF";
     const auto first = static_cast<unsigned char>(rest.front());
     const std::string hex{'0', 'x', digits[first >> 4], digits[first & 15]};
-    return {"the file name '" + utf8_escaped(name) + "' is not UTF-8 text",
-            "Convolver reads configurations and lists as UTF-8 text, and byte " + hex +
+    return {.problem = "the file name '" + utf8_escaped(name) + "' is not UTF-8 text",
+            .cause =
+                "Convolver reads configurations and lists as UTF-8 text, and byte " + hex +
                 " (shown as \\x" + hex.substr(2) +
                 ") cannot appear where it does in UTF-8. The file was most likely saved in a "
                 "Windows code page such as Windows-1252 (often called ANSI), as older versions of "
                 "Windows Notepad and the original Windows Convolver did. That turns accented "
                 "letters such as \xC3\xBC into bytes that are not UTF-8, so the name cannot match "
                 "the file.",
-            "Open " + utf8_string(owner.filename()) +
-                " in a text editor and save it again as UTF-8 (in Windows Notepad: "
-                "File > Save As, Encoding: UTF-8), then check that the name on line " +
-                std::to_string(where.line) +
-                " reads correctly. Or rename the file it names using only unaccented letters, "
-                "digits and punctuation, and change line " +
-                std::to_string(where.line) + " to match.",
-            {}};
+            .fix = "Open " + utf8_string(owner.filename()) +
+                   " in a text editor and save it again as UTF-8 (in Windows Notepad: "
+                   "File > Save As, Encoding: UTF-8), then check that the name on line " +
+                   std::to_string(where.line) +
+                   " reads correctly. Or rename the file it names using only unaccented letters, "
+                   "digits and punctuation, and change line " +
+                   std::to_string(where.line) + " to match."};
 }
 } // namespace
 
@@ -263,12 +259,12 @@ std::filesystem::path resolve_from(const std::filesystem::path& owner, const Par
         const auto kind = drive_letter(name)         ? "drive-letter"
                           : name.starts_with("\\\\") ? "UNC network"
                                                      : "backslash-rooted";
-        Advice why{"Windows drive/rooted paths must be changed to relative paths on this "
-                   "platform: " +
+        Advice why{
+            .problem = "Windows drive/rooted paths must be changed to relative paths on this "
+                       "platform: " +
                        name,
-                   name + " is a " + kind + " path, which has no meaning on macOS or Linux.",
-                   {},
-                   "Convolver never translates paths; relative paths work on every system."};
+            .cause = name + " is a " + kind + " path, which has no meaning on macOS or Linux.",
+            .note = "Convolver never translates paths; relative paths work on every system."};
         const auto suggestion = existing_suffix(owner, name, exists);
         if (!suggestion.empty())
             why.fix = "A file exists at '" + suggestion +
@@ -280,7 +276,7 @@ std::filesystem::path resolve_from(const std::filesystem::path& owner, const Par
     }
 #endif
     auto normalized = name;
-    std::replace(normalized.begin(), normalized.end(), '\\', '/');
+    std::ranges::replace(normalized, '\\', '/');
 #ifdef _WIN32
     // CFG-3: Windows names are UTF-16, so no file has a name that is not
     // UTF-8 text. On macOS and Linux names are bytes: such a name resolves as
@@ -349,10 +345,10 @@ bool select_entries(const std::vector<SelectionCandidate>& candidates,
     if (visit(false))
         return true;
     return allow_defaults &&
-           std::any_of(candidates.begin(), candidates.end(),
-                       [&](const auto& c) {
-                           return selection_layout(c, wanted, true, false).has_value();
-                       }) &&
+           std::ranges::any_of(candidates,
+                               [&](const auto& c) {
+                                   return selection_layout(c, wanted, true, false).has_value();
+                               }) &&
            visit(true);
 }
 
@@ -616,11 +612,10 @@ Advice explain_no_match(const std::filesystem::path& filter, bool list,
     const bool plugin = who == Chooser::host;
     const auto name = utf8_string(filter);
     if (candidates.empty())
-        return {"the configuration list " + name + " names no IR file or configuration",
-                "Every line of a list names a configuration or IR file to choose "
-                "from, and this one names none.",
-                "Add a line for each filter, one per sample rate or channel layout.",
-                {}};
+        return {.problem = "the configuration list " + name + " names no IR file or configuration",
+                .cause = "Every line of a list names a configuration or IR file to choose "
+                         "from, and this one names none.",
+                .fix = "Add a line for each filter, one per sample rate or channel layout."};
     std::string criteria = "sample rate and input channel count";
     if (w.output_channels)
         criteria = "sample rate, input channel count and output channel count";
@@ -660,7 +655,7 @@ Advice explain_no_match(const std::filesystem::path& filter, bool list,
         !any([&](const SelectionCandidate& c) { return c.sample_rate == w.sample_rate; })) {
         std::vector<int> rates;
         for (const auto& c : candidates)
-            if (std::find(rates.begin(), rates.end(), c.sample_rate) == rates.end())
+            if (std::ranges::find(rates, c.sample_rate) == rates.end())
                 rates.push_back(c.sample_rate);
         // As with the entries, at most `shown` rates (ROBUST-2).
         const auto named = std::min(rates.size(), shown);
@@ -721,8 +716,8 @@ Configuration configuration_graph(const ParsedConfiguration& parsed) {
 
 bool raw_filter_name(const std::filesystem::path& path) {
     auto extension = utf8_string(path.extension());
-    std::transform(extension.begin(), extension.end(), extension.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::ranges::transform(extension, extension.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return extension == ".pcm" || extension == ".raw";
 }
 // sound_file_header decides whether the content is a sound file, so a .pcm or
@@ -792,12 +787,11 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
             std::error_code ec;
             return ConfigurationError(
                 "unreadable-asset", path.ir.location,
-                {"IR file '" + path.ir.spelling + "' is a folder, not a sound file",
-                 "The name on line " + std::to_string(path.ir.location.line) +
-                     " leads to the folder " +
-                     utf8_string(std::filesystem::absolute(resolved, ec)) + ".",
-                 "Name the IR file inside it, relative to the configuration's folder.",
-                 {}});
+                {.problem = "IR file '" + path.ir.spelling + "' is a folder, not a sound file",
+                 .cause = "The name on line " + std::to_string(path.ir.location.line) +
+                          " leads to the folder " +
+                          utf8_string(std::filesystem::absolute(resolved, ec)) + ".",
+                 .fix = "Name the IR file inside it, relative to the configuration's folder."});
         };
         if (std::error_code ec; raw && std::filesystem::is_directory(resolved, ec))
             throw folder();
@@ -840,11 +834,9 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
             if (path.ir.spelling == "-")
                 throw ConfigurationError(
                     "missing-asset", path.ir.location,
-                    {"IR file '-': standard input cannot be an IR file",
-                     "A configuration names each IR by its file name.",
-                     "Write the IR file's name, relative to the configuration's "
-                     "folder.",
-                     {}});
+                    {.problem = "IR file '-': standard input cannot be an IR file",
+                     .cause = "A configuration names each IR by its file name.",
+                     .fix = "Write the IR file's name, relative to the configuration's folder."});
             // DIAG-26: a folder is there, so "not found" would mislead; so
             // would it for a path the system will not let the host look at
             // (a sandboxed host, a folder that may not be searched), where
@@ -859,22 +851,23 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
                 auto service = hosting_service_advice(resolved, system_reason(status_error));
                 throw ConfigurationError(
                     "unreadable-asset", path.ir.location,
-                    {"IR file '" + path.ir.spelling + "' cannot be read: permission denied",
-                     service ? std::move(service->cause)
-                             : "The system did not let this program look at " + where +
-                                   " or a folder above it, so it cannot tell whether the file "
-                                   "is there" +
-                                   system_reason(status_error) + ".",
-                     service ? std::move(service->fix) : std::string(permissions_fix),
-                     {}});
+                    {.problem =
+                         "IR file '" + path.ir.spelling + "' cannot be read: permission denied",
+                     .cause = service
+                                  ? std::move(service->cause)
+                                  : "The system did not let this program look at " + where +
+                                        " or a folder above it, so it cannot tell whether the file "
+                                        "is there" +
+                                        system_reason(status_error) + ".",
+                     .fix = service ? std::move(service->fix) : std::string(permissions_fix)});
             }
             if (status_error && status_error != std::errc::no_such_file_or_directory)
                 throw ConfigurationError(
                     "unreadable-asset", path.ir.location,
-                    {"cannot check IR file '" + path.ir.spelling + "'",
-                     "The system could not check " + where + system_detail(status_error) + ".",
-                     "Check the path and the drive, then try again.",
-                     {}});
+                    {.problem = "cannot check IR file '" + path.ir.spelling + "'",
+                     .cause =
+                         "The system could not check " + where + system_detail(status_error) + ".",
+                     .fix = "Check the path and the drive, then try again."});
             const auto owner = utf8_string(doc.source.filename());
             // CFG-5: a configuration reached through a link names IRs beside
             // the file the link leads to; say so, as the folder differs.
@@ -885,28 +878,29 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
                          " that leads to it";
             throw ConfigurationError(
                 "missing-asset", path.ir.location,
-                {"IR file '" + path.ir.spelling + "' not found",
-                 "There is no file at " + utf8_string(std::filesystem::absolute(resolved, ec)) +
-                     ". IR file names are relative to the folder that holds " +
-                     (owner.empty() ? std::string("the configuration") : owner) + linked + ".",
-                 "Correct the name on line " + std::to_string(path.ir.location.line) +
-                     ", or put the IR file in that folder.",
-                 "Letter case counts on Linux and on case-sensitive macOS volumes."});
+                {.problem = "IR file '" + path.ir.spelling + "' not found",
+                 .cause = "There is no file at " +
+                          utf8_string(std::filesystem::absolute(resolved, ec)) +
+                          ". IR file names are relative to the folder that holds " +
+                          (owner.empty() ? std::string("the configuration") : owner) + linked + ".",
+                 .fix = "Correct the name on line " + std::to_string(path.ir.location.line) +
+                        ", or put the IR file in that folder.",
+                 .note = "Letter case counts on Linux and on case-sensitive macOS volumes."});
         }
         const auto info = ir->info();
         if (info.sample_rate != cfg.sample_rate)
             throw ConfigurationError(
                 "rate-mismatch", path.ir.location,
-                {"the IR file's sample rate differs from the configuration's (" +
-                     std::to_string(info.sample_rate) + " Hz file, " +
-                     std::to_string(cfg.sample_rate) + " Hz configuration)",
-                 "Every IR a configuration names must have the sample rate on its "
-                 "first line.",
-                 "Use an IR made at " + std::to_string(cfg.sample_rate) +
-                     " Hz, or change the configuration's first number to " +
-                     std::to_string(info.sample_rate) + " if every IR it names is at that rate.",
-                 "Convolver never resamples IRs." +
-                     (read_as_sound.empty() ? "" : " " + read_as_sound)});
+                {.problem = "the IR file's sample rate differs from the configuration's (" +
+                            std::to_string(info.sample_rate) + " Hz file, " +
+                            std::to_string(cfg.sample_rate) + " Hz configuration)",
+                 .cause = "Every IR a configuration names must have the sample rate on its "
+                          "first line.",
+                 .fix = "Use an IR made at " + std::to_string(cfg.sample_rate) +
+                        " Hz, or change the configuration's first number to " +
+                        std::to_string(info.sample_rate) + " if every IR it names is at that rate.",
+                 .note = "Convolver never resamples IRs." +
+                         (read_as_sound.empty() ? "" : " " + read_as_sound)});
         check_ir_channel(path.ir_channel, info.channels, path.channel_location);
         // Decode every channel that this and later paths name, so the file is
         // read once. A later path naming a channel the file lacks fails when
@@ -1073,12 +1067,11 @@ std::filesystem::path Resolver::canonical(const std::filesystem::path& path,
             fix = "Check the folders and any links on the way to the file, or name the file by "
                   "its own path.";
         }
-        throw ConfigurationError(
-            "unreadable", where,
-            {"cannot follow the path " + utf8_string(e.path1().empty() ? path : e.path1()),
-             cause,
-             fix,
-             {}});
+        throw ConfigurationError("unreadable", where,
+                                 {.problem = "cannot follow the path " +
+                                             utf8_string(e.path1().empty() ? path : e.path1()),
+                                  .cause = cause,
+                                  .fix = fix});
     }
 }
 
@@ -1100,12 +1093,12 @@ const std::vector<std::filesystem::path>& Resolver::sources() {
 bool Resolver::visit(const std::filesystem::path& path) {
     if (++visits_ > max_list_visits || active_.size() >= max_list_depth)
         throw ConfigurationError("limit", {path, 0, 0},
-                                 {"configuration list nesting/entry limit exceeded",
-                                  "Convolver follows at most " + std::to_string(max_list_depth) +
-                                      " levels of lists inside lists, and at most " +
-                                      std::to_string(max_list_visits) + " entries in all.",
-                                  "Flatten the lists, or split them into fewer entries.",
-                                  {}});
+                                 {.problem = "configuration list nesting/entry limit exceeded",
+                                  .cause = "Convolver follows at most " +
+                                           std::to_string(max_list_depth) +
+                                           " levels of lists inside lists, and at most " +
+                                           std::to_string(max_list_visits) + " entries in all.",
+                                  .fix = "Flatten the lists, or split them into fewer entries."});
     const auto resolved = canonical(path, {path, 0, 0});
     sources_.push_back(resolved);
     chosen_sources_.push_back(resolved);
@@ -1123,11 +1116,10 @@ bool Resolver::visit(const std::filesystem::path& path) {
     if (!active_.insert(resolved).second)
         throw ConfigurationError(
             "cycle", {path, 0, 0},
-            {"configuration list cycle: " + utf8_string(path),
-             "A list names itself, directly or through another list, so choosing an "
-             "entry would never end.",
-             "Remove the entry that leads back to this list.",
-             {}});
+            {.problem = "configuration list cycle: " + utf8_string(path),
+             .cause = "A list names itself, directly or through another list, so choosing an "
+                      "entry would never end.",
+             .fix = "Remove the entry that leads back to this list."});
     struct Pop {
         std::set<std::filesystem::path>& active;
         std::filesystem::path path;
@@ -1152,11 +1144,10 @@ bool Resolver::visit(const std::filesystem::path& path) {
     if (text.size() > max_total_text_bytes - text_bytes_)
         throw ConfigurationError(
             "limit", {path, 0, 0},
-            {"configuration text read for one operation exceeds 16 MiB",
-             "The lists and configurations reached from this file add up to more "
-             "text than Convolver reads in one go.",
-             "Point at the configuration you need directly, or split the lists.",
-             {}});
+            {.problem = "configuration text read for one operation exceeds 16 MiB",
+             .cause = "The lists and configurations reached from this file add up to more "
+                      "text than Convolver reads in one go.",
+             .fix = "Point at the configuration you need directly, or split the lists."});
     text_bytes_ += text.size();
     const auto doc = parse_configuration_text(text, path);
     const auto owner = real_owner(path);
@@ -1288,12 +1279,12 @@ void add_every_source(const std::filesystem::path& path, const SoundFiles& files
     const auto ordinary = [](const std::filesystem::path& p) {
         std::error_code ec;
         if (!std::filesystem::is_regular_file(p, ec))
-            throw ConfigurationError("unreadable", {p, 0, 0},
-                                     {"not an ordinary file: " + utf8_string(p),
-                                      "A list entry after the one chosen is only checked, and "
-                                      "this one is not a file that can be read without waiting.",
-                                      "Nothing to do: the entry is not played.",
-                                      {}});
+            throw ConfigurationError(
+                "unreadable", {p, 0, 0},
+                {.problem = "not an ordinary file: " + utf8_string(p),
+                 .cause = "A list entry after the one chosen is only checked, and "
+                          "this one is not a file that can be read without waiting.",
+                 .fix = "Nothing to do: the entry is not played."});
     };
     read.open_audio = [ordinary, open = std::move(read.open_audio)](const auto& p) {
         ordinary(p);
@@ -1307,7 +1298,7 @@ void add_every_source(const std::filesystem::path& path, const SoundFiles& files
                       [](const ConfigurationError&) { return true; }, {}, std::move(read));
     resolver.run(path);
     for (const auto& source : resolver.sources())
-        if (std::find(sources.begin(), sources.end(), source) == sources.end())
+        if (std::ranges::find(sources, source) == sources.end())
             sources.push_back(source);
 }
 } // namespace
@@ -1373,8 +1364,7 @@ Configuration load_configuration(const std::filesystem::path& path,
                                                                : Chooser::audio);
         if (raw_filters) {
             for (const auto& ir : decoded)
-                if (ir.raw && std::find(raw_filters->begin(), raw_filters->end(), ir.resolved) ==
-                                  raw_filters->end())
+                if (ir.raw && std::ranges::find(*raw_filters, ir.resolved) == raw_filters->end())
                     raw_filters->push_back(ir.resolved);
         }
         selected = lay_out(std::move(cfg), *layout);
@@ -1445,7 +1435,7 @@ std::vector<ImportedEntry> import_configuration_list(const std::filesystem::path
                 if (const auto pick = pick_entry(candidates, rate, in, out))
                     kept[index(pick->index)] = true;
     };
-    if (!entries.empty() && std::all_of(entries.begin(), entries.end(), [&](const auto& e) {
+    if (!entries.empty() && std::ranges::all_of(entries, [&](const auto& e) {
             return e.sample_rate == entries.front().sample_rate;
         })) {
         select(entries, entries.front().sample_rate, [](std::size_t i) { return i; });
@@ -1461,7 +1451,7 @@ std::vector<ImportedEntry> import_configuration_list(const std::filesystem::path
             select(candidates, rate, [&](std::size_t i) { return indices[i]; });
         }
     }
-    if (std::find(kept.begin(), kept.end(), true) == kept.end()) {
+    if (std::ranges::find(kept, true) == kept.end()) {
         // At most shown_entries of them (ROBUST-18: as ROBUST-2 limits the
         // other messages; a list can hold 4096 entries).
         std::string named;
@@ -1470,14 +1460,13 @@ std::vector<ImportedEntry> import_configuration_list(const std::filesystem::path
                      candidate_text(checked[i]) + ")";
         if (checked.size() > shown_entries)
             named += "; and " + std::to_string(checked.size() - shown_entries) + " more";
-        Advice explanation{utf8_string(path) + ": no entry plays with 1 to " +
-                               std::to_string(channels) + " inputs and outputs",
-                           "A plug-in plays an entry with at most " + std::to_string(channels) +
-                               " channels on each side. The list names " + named + ".",
-                           "Choose a list with an entry for 1 to " + std::to_string(channels) +
-                               " channels, or render with the command-line tool, convolver, "
-                               "which takes more.",
-                           {}};
+        Advice explanation{
+            .problem = utf8_string(path) + ": no entry plays with 1 to " +
+                       std::to_string(channels) + " inputs and outputs",
+            .cause = "A plug-in plays an entry with at most " + std::to_string(channels) +
+                     " channels on each side. The list names " + named + ".",
+            .fix = "Choose a list with an entry for 1 to " + std::to_string(channels) +
+                   " channels, or render with the command-line tool, convolver, which takes more."};
         throw NoMatch(std::move(explanation), list, std::move(checked));
     }
     // Then those entries decoded, as load_configuration() decodes a chosen
@@ -1487,11 +1476,11 @@ std::vector<ImportedEntry> import_configuration_list(const std::filesystem::path
     std::size_t at = 0;
     const auto changed = [&] {
         return ConfigurationError("changed", {path, 0, 0},
-                                  {"the configuration list changed while it was read",
-                                   "A list, configuration or sound file it names was replaced "
-                                   "while Convolver read it.",
-                                   "Choose the list again once the files stay the same.",
-                                   {}});
+                                  {.problem = "the configuration list changed while it was read",
+                                   .cause =
+                                       "A list, configuration or sound file it names was replaced "
+                                       "while Convolver read it.",
+                                   .fix = "Choose the list again once the files stay the same."});
     };
     Resolver resolver(
         [&](const Resolver::Leaf& leaf) {

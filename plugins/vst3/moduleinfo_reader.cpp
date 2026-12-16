@@ -41,7 +41,7 @@ bool well_formed(std::string_view version) {
 
 // Hosts read a class ID's hexadecimal digits in either case.
 bool same_class(std::string_view a, std::string_view b) {
-    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](char x, char y) {
+    return std::ranges::equal(a, b, [](char x, char y) {
         return std::toupper(static_cast<unsigned char>(x)) ==
                std::toupper(static_cast<unsigned char>(y));
     });

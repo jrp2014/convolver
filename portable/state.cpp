@@ -13,6 +13,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace convolver {
 namespace {
@@ -61,8 +62,7 @@ void check_settings(const HostSettings& settings) {
     if (!std::isfinite(settings.gain_db) || settings.gain_db < min_gain_db ||
         settings.gain_db > max_gain_db || !std::isfinite(settings.mix) || settings.mix < 0 ||
         settings.mix > 1 || static_cast<std::size_t>(settings.gain_mode) >= gain_mode_count ||
-        std::find(host_latencies.begin(), host_latencies.end(), settings.latency) ==
-            host_latencies.end())
+        std::ranges::find(host_latencies, settings.latency) == host_latencies.end())
         throw std::invalid_argument(damaged_settings);
 }
 // A length word even for an unnamed list, then the bytes in whole words.
@@ -107,7 +107,7 @@ struct Writer {
         buffered = 0;
     }
     void word(std::size_t n) {
-        if (n > std::numeric_limits<std::uint32_t>::max())
+        if (!std::in_range<std::uint32_t>(n))
             throw std::length_error("host state exceeds limit");
         reserve(4);
         if (buffered + 4 > buffer.size())
@@ -373,28 +373,31 @@ Advice host_state_size_error(const HostState& whole) {
     constexpr std::size_t earlier_room_bytes = 256;
     const bool earlier_could_save =
         size <= max_host_state_bytes + host_settings_room_bytes - earlier_room_bytes;
-    return {std::string(state.list ? "the list is too large to save: the samples of the entries "
+    return {
+        .problem =
+            std::string(state.list ? "the list is too large to save: the samples of the entries "
                                      "it keeps, "
                                    : "the filter is too large to save: its ") +
-                std::to_string(n) + " samples" + (state.list ? "," : "") + " would take " +
-                std::to_string(size) + " bytes",
+            std::to_string(n) + " samples" + (state.list ? "," : "") + " would take " +
+            std::to_string(size) + " bytes",
+        .cause =
             "Projects and presets hold at most " + std::to_string(max_host_state_bytes) +
-                " bytes (64 MiB) of Convolver's data, with " +
-                std::to_string(host_settings_room_bytes) +
-                " bytes kept for the plug-in's settings and a preset name: just under " +
-                std::to_string(limit_samples) + " samples of all the impulse responses together." +
-                (earlier_could_save
-                     ? " Earlier versions kept less room, so a project or preset they saved within "
-                       "960 samples of their own limit no longer opens."
-                     : ""),
-            state.list
-                ? "Choose a smaller list, or one of its filters on its own: a list keeps every "
-                  "entry that suits a rate it names and a supported channel count, "
-                  "and saves them all with the project."
-                : "Shorten the impulse responses (most of a long one's end is usually "
-                  "silence) or use fewer of them.",
-            "Plug-ins refuse it so that a project never holds a filter it cannot save; the "
-            "convolver command-line tool can still render with it."};
+            " bytes (64 MiB) of Convolver's data, with " +
+            std::to_string(host_settings_room_bytes) +
+            " bytes kept for the plug-in's settings and a preset name: just under " +
+            std::to_string(limit_samples) + " samples of all the impulse responses together." +
+            (earlier_could_save
+                 ? " Earlier versions kept less room, so a project or preset they saved within "
+                   "960 samples of their own limit no longer opens."
+                 : ""),
+        .fix = state.list
+                   ? "Choose a smaller list, or one of its filters on its own: a list keeps every "
+                     "entry that suits a rate it names and a supported channel count, "
+                     "and saves them all with the project."
+                   : "Shorten the impulse responses (most of a long one's end is usually "
+                     "silence) or use fewer of them.",
+        .note = "Plug-ins refuse it so that a project never holds a filter it cannot save; the "
+                "convolver command-line tool can still render with it."};
 }
 void encode_host_state(const HostStateView& state, const HostStateWrite& write) {
     if (state.configuration)
@@ -471,13 +474,11 @@ HostStateHeader read_header(Reader& r) {
     const auto format = r.word();
     if (format > version)
         throw detail::AdvisedError<NewerHostState>(
-            {"it was saved by a newer version of Convolver (state version " +
-                 std::to_string(format) + "; this version reads versions 1 to " +
-                 std::to_string(version) + ")",
-             {},
-             "Update Convolver to load it, or make the preset again from its .cfg with this "
-             "version's convolver-preset.",
-             {}});
+            {.problem = "it was saved by a newer version of Convolver (state version " +
+                        std::to_string(format) + "; this version reads versions 1 to " +
+                        std::to_string(version) + ")",
+             .fix = "Update Convolver to load it, or make the preset again from its .cfg with this "
+                    "version's convolver-preset."});
     if (format < 1)
         throw std::invalid_argument("its version number, " + std::to_string(format) +
                                     ", is not one Convolver writes");
@@ -641,20 +642,17 @@ bool same_configuration(const Configuration& a, const Configuration& b) noexcept
                (x.empty() || std::memcmp(x.data(), y.data(), x.size() * sizeof(float)) == 0);
     };
     const auto same_routes = [&](const std::vector<Route>& x, const std::vector<Route>& y) {
-        return std::equal(x.begin(), x.end(), y.begin(), y.end(),
-                          [&](const Route& r, const Route& t) {
-                              return r.channel == t.channel && same_floats(r.gain, t.gain);
-                          });
+        return std::ranges::equal(x, y, [&](const Route& r, const Route& t) {
+            return r.channel == t.channel && same_floats(r.gain, t.gain);
+        });
     };
     return a.sample_rate == b.sample_rate && a.input_channels == b.input_channels &&
            a.output_channels == b.output_channels && a.channel_mask == b.channel_mask &&
            a.input_delays == b.input_delays && a.output_delays == b.output_delays &&
-           std::equal(a.paths.begin(), a.paths.end(), b.paths.begin(), b.paths.end(),
-                      [&](const FilterPath& x, const FilterPath& y) {
-                          return same_samples(x.impulse, y.impulse) &&
-                                 same_routes(x.inputs, y.inputs) &&
-                                 same_routes(x.outputs, y.outputs);
-                      });
+           std::ranges::equal(a.paths, b.paths, [&](const FilterPath& x, const FilterPath& y) {
+               return same_samples(x.impulse, y.impulse) && same_routes(x.inputs, y.inputs) &&
+                      same_routes(x.outputs, y.outputs);
+           });
 }
 
 bool same_host_state(const HostStateView& a, const HostStateView& b) noexcept {
@@ -673,12 +671,11 @@ bool same_host_state(const HostStateView& a, const HostStateView& b) noexcept {
             return false;
     }
     if (a.list && a.list != b.list &&
-        !std::equal(a.list->begin(), a.list->end(), b.list->begin(), b.list->end(),
-                    [](const HostListEntry& x, const HostListEntry& y) {
-                        return x.position == y.position && x.sound_file == y.sound_file &&
-                               x.ambisonic == y.ambisonic && x.label == y.label &&
-                               (x.filter == y.filter || same_configuration(*x.filter, *y.filter));
-                    }))
+        !std::ranges::equal(*a.list, *b.list, [](const HostListEntry& x, const HostListEntry& y) {
+            return x.position == y.position && x.sound_file == y.sound_file &&
+                   x.ambisonic == y.ambisonic && x.label == y.label &&
+                   (x.filter == y.filter || same_configuration(*x.filter, *y.filter));
+        }))
         return false;
     return !a.configuration || a.configuration == b.configuration ||
            same_configuration(*a.configuration, *b.configuration);
@@ -698,7 +695,7 @@ std::string list_label(std::string_view name) {
 
 bool storable_preset_name(std::string_view name) noexcept {
     return !name.empty() && name.size() <= max_preset_name_bytes && detail::valid_utf8(name) &&
-           std::none_of(name.begin(), name.end(), [](char c) {
+           std::ranges::none_of(name, [](char c) {
                const auto byte = static_cast<unsigned char>(c);
                return byte < 0x20 || byte == 0x7f;
            });

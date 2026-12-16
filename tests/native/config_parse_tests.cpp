@@ -32,8 +32,10 @@ int main() {
         {
             // DIAG-2: the shared message shape: problem, then labelled lines; continuation
             // lines stay with their part.
-            const Advice advice{"route channel out of range: 2", "The header declares 1 channel.",
-                                "Use channel 0.\n    0\n    0", "Letter case counts."};
+            const Advice advice{.problem = "route channel out of range: 2",
+                                .cause = "The header declares 1 channel.",
+                                .fix = "Use channel 0.\n    0\n    0",
+                                .note = "Letter case counts."};
             const auto text = advice_text(advice);
             require(text == "route channel out of range: 2\nCause: The header declares 1 "
                             "channel.\nFix: Use channel 0.\n    0\n    0\nNote: Letter case "
@@ -47,7 +49,7 @@ int main() {
                 require(e.what() == text && advice_of(e) == advice, "advised exception");
             }
             require(advice_of(std::runtime_error("plain\nCause: not a label")) ==
-                        Advice{"plain\nCause: not a label"},
+                        Advice{.problem = "plain\nCause: not a label"},
                     "an exception that is not advised is all problem");
             require(advice_line(advice) == "route channel out of range: 2. Cause: The header "
                                            "declares 1 channel. Fix: Use channel 0. / 0 / 0 "
@@ -55,7 +57,7 @@ int main() {
                     "advice on one log line");
             require(cli_error("convolver", "a\nFix: b") == "convolver: error: a\n  Fix: b\n",
                     "command-line error shape");
-            require(advice_text({"only a problem", {}, {}, {}}) == "only a problem",
+            require(advice_text({.problem = "only a problem"}) == "only a problem",
                     "empty parts are left out");
             require(as_sentence("the filter is for 44100 Hz") == "The filter is for 44100 Hz." &&
                         as_sentence("room.cfg:4:1: bad") == "room.cfg:4:1: bad." &&

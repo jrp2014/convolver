@@ -37,8 +37,10 @@ struct Diagnostic {
     std::string code;
     DiagnosticSeverity severity = DiagnosticSeverity::error;
     std::string message; // Without the location prefix.
-    SourcePosition location;
-    std::vector<SourcePosition> include_chain; // Enclosing list entries, outermost first.
+    // Empty when left out (`Diagnostic{.code = ..., .message = ...}`), without
+    // a missing-field warning.
+    SourcePosition location{};
+    std::vector<SourcePosition> include_chain{}; // Enclosing list entries, outermost first.
 };
 struct InspectedRoute {
     std::optional<std::string> token; // As written; absent for a sound file's implicit routes.
