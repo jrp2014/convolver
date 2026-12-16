@@ -23,7 +23,8 @@ std::size_t transform_length(std::size_t b) {
 }
 void near(float actual, double expected) {
     if (!std::isfinite(actual) || std::abs(actual - expected) > 2e-5 * (1 + std::abs(expected)))
-        throw std::runtime_error("FFT oracle mismatch");
+        throw std::runtime_error("FFT oracle mismatch: got " + std::to_string(actual) + " wanted " +
+                                 std::to_string(expected));
 }
 void check_round_trip(convolver::detail::RealFft& fft, const std::vector<float>& input) {
     const auto n = input.size();
@@ -59,6 +60,7 @@ int main() {
                                                : float(std::sin(double(i) * .37) +
                                                        .25 * std::cos(double(i) * .21));
                     std::copy(input.begin(), input.end(), fft.time());
+                    std::cerr << "n=" << n << " kind=" << kind << "\n";
                     fft.forward();
                     for (std::size_t k = 0; k <= n / 2; ++k) {
                         double re = 0, im = 0;

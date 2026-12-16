@@ -214,7 +214,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [stock, clang, scalar, no-opt-c, no-opt-cxx, ooura]
+        variant: [stock, clang, Od, Qvec-, Ob0, O1, fp-strict, no-opt-cxx, no-opt-c]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -227,23 +227,23 @@ jobs:
           options=()
           case "${{ matrix.variant }}" in
             clang) options+=(-T ClangCL) ;;
-            scalar) options+=("-DCMAKE_C_FLAGS_RELEASE=/O2 /DNDEBUG /DPFFFT_SIMD_DISABLE") ;;
-            no-opt-c) options+=("-DCMAKE_C_FLAGS_RELEASE=/Od /DNDEBUG") ;;
-            no-opt-cxx) options+=("-DCMAKE_CXX_FLAGS_RELEASE=/Od /DNDEBUG") ;;
-            ooura) fft=OOURA ;;
+            no-opt-cxx) options+=("-DCMAKE_CXX_FLAGS_RELEASE=-Od -DNDEBUG") ;;
+            no-opt-c) options+=("-DCMAKE_C_FLAGS_RELEASE=-Od -DNDEBUG") ;;
+            stock) ;;
+            fp-strict) options+=(-DFFT11=fp:strict) ;;
+            *) options+=(-DFFT11=${{ matrix.variant }}) ;;
           esac
           cmake -S . -B build -A ARM64 "${options[@]}" -DCONVOLVER_FFT_BACKEND="$fft" \
             -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_LEGACY_TESTS=OFF
           cmake --build build --config Release --parallel --target \
             convolver_fft_tests convolver_engine_tests convolver_engine_stress
-      - name: Compare standalone PFFFT transforms with analytic spectra
+      - name: Compare standalone Ooura transforms with analytic spectra
         if: matrix.variant == 'stock' || matrix.variant == 'clang'
         shell: bash
         run: |
           options=()
           if [ "${{ matrix.variant }}" = clang ]; then options+=(-T ClangCL); fi
-          cmake -S tests/native/pffft_arm -B probe -A ARM64 "${options[@]}" \
-            -Dupstream="$(cygpath -m "$PWD/build/_deps/pffft")"
+          cmake -S tests/native/ooura_arm -B probe -A ARM64 "${options[@]}"
           cmake --build probe --config Release --parallel
           ctest --test-dir probe -C Release -V --no-tests=error
       - name: Check the adapter and engine
