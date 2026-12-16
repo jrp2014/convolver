@@ -49,8 +49,8 @@
   the same bit for bit
   ([one filter shared](#one-filter-shared-by-several-paths)).
 - A lone instance's busiest callback (PERF-68, 16 December 2026): moving
-  one large transform a callback early, only when that lowers the busier
-  callback, lowered it by 4–22% in nine of twelve workloads with PFFFT and
+  one large transform a 64-frame callback early, only when that lowers the
+  busier callback, lowered it by 3.8–22% in nine of twelve workloads with PFFFT and
   FFTW on Linux, with the mean unchanged and the same output bits
   ([avoiding simultaneous transforms](#avoiding-simultaneous-transforms)).
 - Many instances on one host thread (PERF-55, 7 December 2026): with each
@@ -1663,7 +1663,7 @@ output bit for bit, is:
 
 **Result:** letting the largest stage do a transform one 64-frame boundary
 early, only when that lowers the busier of the two boundaries (PERF-68),
-lowered a lone instance's busiest recurring callback by 4–22% in nine of
+lowered a lone instance's busiest recurring 64-frame callback by 3.8–22% in nine of
 twelve workloads with PFFFT and with FFTW on Linux, left the other three
 within 1.5% (medians of four trials), kept the mean time per callback within −0.2% to +1.0%, and
 left the output the same bit for bit.
@@ -1688,7 +1688,12 @@ when this boundary, with the transform and any copy, stays below the next
 ([processing data flow](architecture.md#processing-data-flow)). In the cost model no
 callback then rises above the larger of itself and the next, and the total
 is unchanged; `native.engine_stress` checks both, and that the output is
-unchanged, for four workloads including that crossover.
+unchanged, for four workloads including that crossover. The comparison is
+between neighbouring 64-frame boundaries, so it holds only when each host
+call is at most 64 frames: the independent review found that in 192-frame
+calls the first version of this rule made a crossover's busiest call 8.7%
+heavier in the cost model. In longer calls the engine keeps the old
+schedule, and the test checks that for 128-, 192- and 256-frame calls.
 
 **Method.** `convolver_callback_peaks_benchmark` plays each workload
 through one engine, switching between the two schedules every cycle of the

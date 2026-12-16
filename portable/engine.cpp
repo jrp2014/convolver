@@ -413,10 +413,17 @@ struct Engine::Impl {
     // over the first). other_work holds what they did at each position of
     // that cycle, in cost weights, and other_now what they did at the
     // current boundary. `recorded` counts boundaries since a reset or an
-    // idle chunk, so a cycle is complete before it is trusted.
+    // idle chunk; two cycles pass before the record is trusted, so every
+    // stage has begun a block and recorded a whole one. `short_call` holds
+    // whether the host's current call is at most one first block: only
+    // then is each boundary a callback of its own, so a move that lowers
+    // the busier boundary lowers the busier callback. In a longer call two
+    // neighbouring boundaries can share one callback or straddle two, and
+    // the schedule stays as it was.
     std::vector<double> other_work;
     double other_now = 0;
     std::size_t recorded = 0;
+    bool short_call = false;
     const detail::Kernels& k = detail::kernels();
     bool look_ahead = true; // detail::EngineAccess::look_ahead, for comparisons.
     const detail::StageWorkProbe probe = stage_work_probe; // Tests only.
@@ -658,8 +665,9 @@ struct Engine::Impl {
             const auto from = p == stage.next_path ? stage.next_partition : 0;
             if (!take(stage.partition_cost, count - std::min(count, from)))
                 return done - stage.done;
-            const bool saved = p == stage.next_path && stage.inverse_ready;
-            if (count && !saved && !take(stage.transform_cost, 1))
+            // No inverse is saved here: a move needs done == before, and an
+            // early inverse leaves done past the target until the next job.
+            if (count && !take(stage.transform_cost, 1))
                 return done - stage.done;
         }
         return done - stage.done;
@@ -675,7 +683,7 @@ struct Engine::Impl {
     bool early_transform(const Stage& stage, std::size_t s, double before,
                          double copy) const noexcept {
         if (s + 1 != stages.size() || s == 0 || stage.done != before || !look_ahead ||
-            recorded < 2 * other_work.size())
+            !short_call || recorded < 2 * other_work.size())
             return false;
         if (stage.done + stage.transform_cost > stage.due(stage.boundary + 1))
             return false;
@@ -920,6 +928,7 @@ struct Engine::Impl {
     }
     // Every frame, a chunk at a time, after the caller's checks.
     template <class IO> void run(const IO& io, std::size_t frames) noexcept {
+        short_call = frames <= first;
         for (std::size_t done = 0; done < frames;) {
             const auto count =
                 std::min(frames - done, first - static_cast<std::size_t>(time % first));
@@ -1007,6 +1016,10 @@ Engine::Engine(const Configuration& c, std::size_t b, FftOptions options)
           detail::check_fft_options(options);
           return std::make_unique<Impl>(c, b, fitted.resources, options, fitted.sizes);
       }()) {}
+void detail::EngineAccess::look_ahead(Engine& e, bool on) noexcept {
+    if (e.impl_)
+        e.impl_->look_ahead = on;
+}
 // PERF-55: starting at frame `start` of the schedule is the same as having
 // processed `start` frames of silence after a reset, with the work on them
 // skipped: the history holds no spectra of them (PERF-5), the rings and
@@ -1023,10 +1036,6 @@ Engine::Engine(const Configuration& c, std::size_t b, FftOptions options)
 // run of consecutive numbers evenly, in steps of the first block, over the
 // largest block the engine uses: the one whose last boundary carries the
 // most work (docs/develop/fft-measurements.md, "Staggered instances").
-void detail::EngineAccess::look_ahead(Engine& e, bool on) noexcept {
-    if (e.impl_)
-        e.impl_->look_ahead = on;
-}
 std::size_t detail::EngineAccess::stagger_schedule(Engine& e, std::uint64_t instance) noexcept {
     if (!e.impl_)
         return 0;

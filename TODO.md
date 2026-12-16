@@ -497,8 +497,8 @@ relevant to a convolver unless the product changes.
 - [ ] **PERF-68 — Smoother callbacks for a lone instance.** One instance's
   costliest callback is the one where several stages' transforms meet. The
   engine now moves one of the largest stage's transforms a callback early
-  only when that lowers the busier callback, with the output the same bit
-  for bit. On Linux it lowered the busiest recurring callback by 4–22% in
+  only when that lowers the busier callback, in host calls of at most 64
+  frames, with the output the same bit for bit. On Linux it lowered the busiest recurring callback by 3.8–22% in
   nine of twelve workloads with PFFFT and FFTW, left the 2-to-6 crossover,
   a short filter and a dense matrix unchanged, and kept the mean
   ([measurements](docs/develop/fft-measurements.md#avoiding-simultaneous-transforms)).

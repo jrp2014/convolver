@@ -211,7 +211,8 @@ Test programs link what they test; `convolver_native_test()` in
    the output, so the order of additions and the samples stay the same for
    every split of a host block. A new job clears the pending flag, so a
    reset or a skip cannot replay a discarded inverse; a reset or an idle
-   chunk also restarts the record.
+   chunk also restarts the record. Moves happen only in host calls of at
+   most one first block, where each boundary is a callback of its own.
 4. `same_mix` groups identical **ordered** input routes, including gain bits.
    Each `Mix` owns, per stage, one forward-transform history shared by its
    paths, plus the mixed input and the direct sum's history. Paths whose

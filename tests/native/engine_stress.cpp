@@ -429,6 +429,30 @@ void callback_peaks() {
                                      c.name);
         std::cout << "PERF-68 " << c.name << ": worst callback " << peak_before << " -> "
                   << peak_after << " (cost weights)\n";
+        // In calls longer than one first block a move could make the call
+        // heavier (found by review: a 2-to-6 crossover in 192-frame calls,
+        // +8.7%), so there the schedule must stay exactly as it was.
+        for (const std::size_t frames : {std::size_t{128}, std::size_t{192}, std::size_t{256}}) {
+            detail::probe_stage_work(&count_work);
+            Engine off(config), on(config);
+            detail::EngineAccess::look_ahead(off, false);
+            detail::probe_stage_work(nullptr);
+            std::vector<float> long_in(frames * c.inputs), x(frames * c.outputs),
+                y(frames * c.outputs);
+            for (std::size_t i = 0; i < (warm + cycle) * 64 / frames; ++i) {
+                for (auto& v : long_in)
+                    v = sample(random);
+                callback_work = 0;
+                off.process(long_in, x, frames);
+                const auto work_off = callback_work;
+                callback_work = 0;
+                on.process(long_in, y, frames);
+                if (callback_work != work_off ||
+                    std::memcmp(x.data(), y.data(), x.size() * sizeof(float)))
+                    throw std::runtime_error(std::string("early transform in ") +
+                                             std::to_string(frames) + "-frame calls: " + c.name);
+            }
+        }
     }
 }
 
