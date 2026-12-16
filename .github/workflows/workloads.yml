@@ -225,8 +225,11 @@ jobs:
           - {os: macos-26, arch: ARM64, fft: PFFFT}
           - {os: macos-26-intel, arch: x64, fft: ACCELERATE}
           - {os: macos-26-intel, arch: x64, fft: PFFFT}
+          # Compare the shipping toolchain (VS 2022, CI-43) and VS 2026.
           - {os: windows-2022, arch: x64, fft: PFFFT}
           - {os: windows-2022, arch: Win32, fft: PFFFT}
+          - {os: windows-2025-vs2026, arch: x64, fft: PFFFT}
+          - {os: windows-2025-vs2026, arch: Win32, fft: PFFFT}
           - {os: windows-11-arm, arch: ARM64, fft: PFFFT}
     env:
       FFT: ${{ matrix.fft }}
@@ -264,6 +267,9 @@ jobs:
           case "$RUNNER_OS" in
             Windows)
               options+=(-A "$ARCH")
+              if [ "${{ matrix.os }}" = windows-2025-vs2026 ]; then
+                options+=(-G "Visual Studio 18 2026")
+              fi
               # The MSVC 19.52 ARM64 build failed the small-layout oracle
               # (run 49814556585). Keep the same tests with native ClangCL.
               if [ "$ARCH" = ARM64 ]; then options+=(-T ClangCL); fi
