@@ -12,6 +12,10 @@
     shorter worst callbacks, and prepared a 30 s filter in about 40% less
     time than Ooura and 30% less than FFTW; it became the Linux and Windows
     plug-ins' FFT ([on Linux](#pffft-ooura-and-fftw-on-linux)).
+  - Keeping PFFFT's own bin order (FFT-10, 15 December 2026) made a
+    transform pair 2–9% faster on Linux x86-64 with the same output bits;
+    the whole engine's difference was within the cloud machine's noise
+    ([PFFFT bin order](#pffft-bin-order)).
   - On jrp's M5 Max (FFT-6, 29 November 2026), PFFFT cost 10–28% less CPU
     than Accelerate on every real-time workload and prepared every filter
     faster, with the same oracle accuracy; Accelerate was about 9% faster
@@ -499,6 +503,70 @@ by about 1.5 float epsilons, so it would need a second copy chosen at run
 time for no measured gain. Not measured: Windows, ARM (the
 [Mac trial](#pffft-ordered-transform-experiment) measured NEON), and GCC
 or MSVC builds; CI runs PFFFT's tests with GCC, Clang and MSVC.
+
+## PFFFT bin order
+
+**Result:** with PFFFT's own bin order (FFT-10), one forward and one inverse
+transform took 2–9% less time on Linux x86-64, with GCC and with Clang,
+and the output was the same bit for bit. The whole engine showed no
+difference beyond the cloud machine's noise.
+
+Measured on 15 December 2026 on a 4-core Intel Xeon cloud VM at 2.30 GHz
+(no SMT), Release builds of PFFFT 1.3.2 (SSE) with AVX2+FMA kernels, one
+built with GCC 13.3 and one with Clang 23.
+
+**The transforms.** `convolver_fft_order_benchmark` times a `forward_split`
+and `inverse_split` pair at each engine transform length, in frequency order
+and in PFFFT's own order. The two take turns in one process; each figure is
+the best of 41 rounds ([raw](../benchmarks/2026-12-15-fft10-order.csv)).
+Change in time per pair, two runs per compiler:
+
+| Points | GCC 13.3 | Clang 23 |
+| ---: | --- | --- |
+| 128 | −8.7%, −7.0% | −8.6%, −8.1% |
+| 256 | −7.9%, −5.6% | −6.2%, −5.7% |
+| 512 | −5.8%, −4.8% | −7.6%, −7.9% |
+| 1,024 | −5.3%, −5.9% | −5.4%, −2.3% |
+| 2,048 | −5.5%, −4.8% | −6.0%, −4.1% |
+| 4,096 | −5.0%, −8.2% | −5.9%, −6.8% |
+| 8,192 | −3.7%, −5.4% | −4.0%, −3.6% |
+| 16,384 | −7.3%, −5.1% | −6.0%, −5.2% |
+| 32,768 | −6.5%, −6.0% | −6.0%, −5.5% |
+
+The first version of the adapter copied each group of four with a loop
+that Clang compiled into scalar code for short transforms and long
+shuffles for long ones, so with Clang it gained nothing over frequency
+order (not kept). The shipped version copies each group of eight values
+through a small array, which both compilers turn into vector loads and
+stores.
+
+**The engine.** `compare_engines.py` ran `main` (`f485b39`) against the
+first version (`4f1fd98`, GCC 13.3) for stereo correction, a 2-to-6
+crossover and a true-stereo reverb at 65,536, 480,000 and 1,440,000 taps, in
+64- and 512-frame callbacks, five rounds of 2 s
+([raw](../benchmarks/2026-12-15-fft10-engine.csv)). The candidate's median
+time per frame was lower in 11 of 18 cases and higher in 7, by −13% to
++26%, while rounds of the same build differed by up to a factor of two. The transforms
+are only part of the engine's work, so their saving is smaller than this
+machine's noise. Both builds' worst error against the fixtures was 1.3e-7.
+
+**Accuracy.** `native.fft` checks that a product through PFFFT's order and
+one through frequency order give the same bits at every tested length.
+`native.engine`'s worst error against the double-precision oracle with the
+Clang build was 2.86e-7 of peak (2.40 float epsilons,
+`shared_input_mixes`), as before.
+
+Not measured: Windows (MSVC), 64-bit ARM (NEON, also four wide, so it
+takes the new path), and a live host.
+
+To repeat the transform timing, configure a Release build with
+`-DCONVOLVER_FFT_BACKEND=PFFFT -DCONVOLVER_BUILD_BENCHMARKS=ON`, build
+`convolver_fft_order_benchmark` and run it on an otherwise idle core:
+
+```sh
+cmake --build build --target convolver_fft_order_benchmark
+taskset -c 1 build/convolver_fft_order_benchmark
+```
 
 ## PFFFT, Accelerate and Ooura on Apple silicon
 

@@ -199,7 +199,9 @@ Test programs link what they test; `convolver_native_test()` in
    of partitions with one `accumulate` call. So the output does not depend on
    how a block is split. The
    layout leaves each spread stage a block period of slack (an offset of at
-   least 2n).
+   least 2n). Every spectrum within a stage uses one bin order, so for these
+   pointwise products the [PFFFT adapter](fft-backends.md#pffft-on-linux-and-windows)
+   skips the conversion to frequency order (FFT-10).
 4. `same_mix` groups identical **ordered** input routes, including gain bits.
    Each `Mix` owns, per stage, one forward-transform history shared by its
    paths, plus the mixed input and the direct sum's history. Paths whose
