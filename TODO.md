@@ -507,10 +507,14 @@ relevant to a convolver unless the product changes.
   [VS 2022 and 2026 comparison](docs/develop/fft-measurements.md#visual-studio-2022-and-2026-on-windows)
   brings it to 13 jobs. Across 156 comparisons the median peak fell
   13.2% and p99 fell 4.7%. Mean time rose 0.2%. The Apple silicon
-  runner is a virtual M1.
+  runner is a virtual M1. The
+  [Mac controls](docs/develop/fft-measurements.md#tracing-the-mac-regressions)
+  found a small, repeatable cost for saving inverse results on M1
+  Accelerate. The raw mean and p99 also varied with identical schedules.
   **Remains:** repeat on jrp's M5 Max with Accelerate and PFFFT.
-  Check mean time for the 2-to-6 crossover and 30 s stereo reverb at
-  Latency 0. On Intel macOS recheck the six- and eight-channel cases.
+  Check mean time for the 2-to-6 crossover, stereo and eight-channel
+  correction and 30 s stereo reverb at Latency 0. On Intel macOS
+  recheck six and eight channels and the full matrix.
   [PR #691](https://github.com/jrp2014/convolver/pull/691) tracks the
   Windows ARM64 MSVC failures separately from the ClangCL timings.
   **Done when** most workloads improve on the M5 Max and none has a

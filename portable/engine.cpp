@@ -756,7 +756,10 @@ struct Engine::Impl {
         }
         stage.active = false;
     }
-    // Saving an early inverse copies 2n floats, in the same weights.
+    // Saving an early inverse copies 2n floats. This estimate affects the
+    // decision only. stage.done must still count the same FFT and partition
+    // work as stage.total, so the probe excludes the copy and the two
+    // separate output additions. Equal totals do not imply equal CPU time.
     static double copy_cost(const Stage& stage) noexcept {
         return 2.0 * static_cast<double>(stage.block);
     }

@@ -29,7 +29,10 @@
   the schedules on Linux, macOS and Windows, including VS 2022 and
   2026 on x64 and Win32. Each job checks sample
   equality and saves the trial CSV and per-workload medians. See the
-  [hosted measurements](../docs/develop/fft-measurements.md#hosted-callback-comparisons).
+  [hosted measurements](../docs/develop/fft-measurements.md#hosted-callback-comparisons)
+  and the [Mac controls](../docs/develop/fft-measurements.md#tracing-the-mac-regressions)
+  for the extra cost of saving an early inverse and the variation between
+  identical schedules.
 
 ## Decisions: Direction
 

@@ -1688,8 +1688,9 @@ of the second-largest block (it repeats with that period), predicts the
 largest stage's own share of the next boundary, and moves a transform only
 when this boundary, with the transform and any copy, stays below the next
 ([processing data flow](architecture.md#processing-data-flow)). In the cost model no
-callback then rises above the larger of itself and the next, and the total
-is unchanged; `native.engine_stress` checks both, and that the output is
+callback then rises above the larger of itself and the next. The total FFT
+and multiply-add weights stay the same. The total excludes saving an
+early inverse. `native.engine_stress` checks both properties and that the output is
 unchanged, for four workloads including that crossover. The comparison is
 between neighbouring 64-frame boundaries, so it holds only when each host
 call is at most 64 frames: the independent review found that in 192-frame
@@ -1698,9 +1699,11 @@ heavier in the cost model. In longer calls the engine keeps the old
 schedule, and the test checks that for 128-, 192- and 256-frame calls.
 
 **Method.** `convolver_callback_peaks_benchmark` plays each workload
-through one engine, switching between the two schedules every cycle of the
-largest block (256 callbacks), alternating which comes first, so both
-schedules use the same memory and caches. Each callback is timed with the
+through one engine, alternating schedules every 256 callbacks. Even
+cycles use the original schedule and odd cycles the corrected one.
+The engine storage is shared. Each schedule uses its own output buffer.
+See the [Mac controls](#tracing-the-mac-regressions) for a check with
+balanced order and a shared buffer. Each callback is timed with the
 steady clock. The busiest recurring position is the highest, over the 256
 positions, of the median time at that position over 192 cycles of each
 schedule; the mean covers every callback. Four trials alternated the two
@@ -1893,6 +1896,180 @@ Of those peaks, 125 fell by more than 1.5%, 30 stayed within 1.5%
 and one rose 1.7% (Intel macOS, Accelerate, the full 8×8 matrix).
 The virtual M1 also merits a repeat on hardware. With Accelerate
 the mean rose 6.5% for 65,536-tap stereo correction at Latency 0.
+
+#### Tracing the Mac regressions
+
+The [M5 Max review](https://github.com/jrp2014/convolver/pull/686#issuecomment-7752152040)
+and the later hosted runs measured different scheduler revisions and
+different symptoms. The former found a higher **recurring peak** for the
+crossover. The hosted runs raised questions about **mean time and p99**
+with the corrected rule. See the
+[investigation notes](https://github.com/jrp2014/convolver/pull/686#issuecomment-7776039460).
+
+**Where work moved.** A local trace replayed the predicate from
+`2957fad` and the current one on the same engine, counting moves in
+`advance` after warm-up. For each move it compared the larger of the two
+adjacent weights before and after. The first rule made three pairs
+heavier per 4,096 frames on the crossover, or 12 of 28 moves over
+16,384 frames. The corrected rule made none heavier in these six
+[traces](../benchmarks/2026-12-16-perf68-moves.csv). This checks the
+scheduling decision. Neither the weights nor the hosted Macs can
+establish the time saved on an M5 Max.
+
+The [copy hypothesis](https://github.com/jrp2014/convolver/pull/686#issuecomment-7752152040)
+also needs the actual block size. For 65,536 taps the largest active
+stage is 4,096 frames. The 16,384-frame layout limit is the benchmark
+cycle. Each early inverse copies 8,192 floats (32 KiB) from shared FFT
+scratch into the two halves of the spent sum. The next callback reads
+them back with two output calls. The move predicate charges for the
+copy. The reported work total counts FFTs and partition products only.
+
+| Latency 0 workload | Stage frames | Forward moves | Inverse moves | KiB copied per stage period |
+| --- | ---: | ---: | ---: | ---: |
+| Stereo correction | 4,096 | 1 | 1 | 32 |
+| 2-to-6 crossover | 4,096 | 1 | 3 | 96 |
+| Six channels | 4,096 | 3 | 1 | 32 |
+| Eight channels | 4,096 | 5 | 7 | 224 |
+| Full 8×8 matrix | 4,096 | 0 | 0 | 0 |
+| Stereo reverb, 30 s | 16,384 | 1 | 2 | 256 |
+
+**What the controls measure.** Two on-demand runs used native Release
+builds on the virtual M1 and Intel Core i7-8700B with Accelerate and
+PFFFT. All eight jobs passed the FFT, engine, stress and sample checks.
+The runs produced 384 order trials and 320 component trials.
+Each trial timed 384 cycles with one engine, 49,152 callbacks per arm.
+Each condition ran four times, rotating which condition ran first.
+The [raw timings](../benchmarks/2026-12-16-perf68-mac.csv) are in
+nanoseconds. The suffixes `0` and `1` denote the baseline and comparison
+arms. For each workload take the median of four percentage changes,
+100 × (comparison / baseline − 1).
+
+- [Order controls](https://github.com/jrp2014/convolver/actions/runs/49832455066)
+  (`series=order`). Variant 0 assigns the new schedule to odd cycles,
+  1 assigns it to even cycles, 2 uses the original schedule on **both**
+  sides, and 3 balances the schedules in seeded groups of ABBA or BAAB
+  with one output buffer. Variant 3 changes both cycle order and buffer
+  sharing, so it cannot identify either effect alone.
+- [Component controls](https://github.com/jrp2014/convolver/actions/runs/49833607409)
+  (`series=parts`). All comparisons use the balanced design. Variant 0
+  allows both moves, 1 only forwards, 2 only inverses and 3 saves and
+  restores the selected inverses at their original deadline without
+  moving any FFT. The last control includes the decision, the copy and
+  split output additions. It cannot measure cache effects from holding
+  the result across callbacks. The full matrix has no moves and is
+  omitted here.
+- `mean` includes every callback. `cpu` uses process CPU time for each
+  cycle including the timer loop. `typical` averages the 256 position
+  medians, and `capped` caps each observation at twice its position's
+  median within that arm. These two diagnostics locate sensitivity to
+  unusually long calls. They do not replace the raw mean, peak, p99,
+  p99.9 or maximum when assessing real-time risk.
+
+**The repeatable cost is in saving an inverse.** On the virtual M1 with
+Accelerate, the crossover, stereo and eight-channel corrections all
+took more typical time in every trial of the full and copy-at-deadline
+variants. Leaving the inverse at its deadline and doing the extra buffer
+work reproduced the slowdown. Moving forwards alone did not. The
+crossover's extra time with the copy control was 152 ns per callback,
+about 3.2 µs per saved inverse (64 callbacks and three saves). This
+estimates the whole operation including the split additions.
+
+Median change in the mean of position medians on M1 Accelerate, in %:
+
+| Workload | Both moves | Forward only | Inverse only | Copy at deadline |
+| --- | ---: | ---: | ---: | ---: |
+| Stereo correction | +1.03 | +0.13 | +0.94 | +0.86 |
+| 2-to-6 crossover | +0.94 | −0.18 | +1.01 | +1.08 |
+| Six channels | +0.37 | +0.13 | +0.10 | +0.37 |
+| Eight channels | +1.07 | −0.22 | +1.13 | +0.92 |
+| Stereo reverb, 30 s | +0.32 | −0.20 | +0.01 | +0.59 |
+
+Reversing the cycle order kept the M1 Accelerate crossover's typical
+increase (+1.16% original, +0.97% reversed, +0.89% balanced).
+With PFFFT on the same architecture the full component run gave
++0.15% for the crossover and +0.01% for eight channels. The size of
+the penalty depends on the workload and backend.
+
+**Intel was less consistent.** With Accelerate, eight-channel correction
+gave +0.43% mean in the balanced order run and +7.48% in the full
+component run. In the latter, process CPU time rose 1.45%, typical
+time fell 0.73% and the capped mean rose 0.20%. The raw difference
+was concentrated in long calls. Six-channel typical time rose 3.03%
+in the full component run and 0.53% in the balanced order run. The
+copy control alone gave +1.00% for six channels and −0.07% for eight.
+The Intel data do not establish the same consistent cause as on M1.
+
+**Large swings in the raw mean and p99 also occur with no scheduler
+change.** On the virtual M1 with PFFFT, trial 1 of the stereo correction
+control ran the same schedule twice. The raw mean rose 17.1%, process
+CPU time rose 2.0% and typical time fell 0.15%. A single 46.5 ms
+callback on one side versus 9.7 ms on the other accounted for two
+thirds of the gap between the means. On Intel with PFFFT the full
+matrix's four-trial p99 rose 21.2% in the same-schedule control.
+These timings cannot distinguish preemption, clock changes or other
+shared-runner effects. An isolated spike does not establish extra DSP
+work.
+
+Across the 96 same-schedule trials, 41 raw means and 58 p99s varied by
+more than 1.5% in either direction. Only three typical times did.
+In the balanced comparison, taking the median across 24 combinations of
+machine, backend and workload gave −8.54% recurring peak, −3.24% p99,
++0.22% mean and +0.35% process CPU time. No recurring peak rose by more
+than 1.5%. Four means did:
+
+| Machine | Backend | Workload | Mean % | CPU % | Typical % | Peak % |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| Intel | Accelerate | 2-to-6 | +3.17 | +0.63 | +0.62 | −3.65 |
+| Intel | PFFFT | 2-to-6 | +5.08 | +0.45 | +0.13 | −6.24 |
+| Intel | PFFFT | Eight channels | +2.50 | −0.20 | +0.51 | −18.05 |
+| Virtual M1 | Accelerate | Six channels | +1.77 | +1.40 | +0.31 | −12.12 |
+
+Intel Accelerate's full matrix still showed a 12.34% p99 increase
+with **zero** moves. The earlier six-channel PFFFT p99 rise on Intel
+did not repeat (−2.31%). On the M1 with PFFFT the 30 s stereo reverb
+had a 0.45% higher mean and a 12.66% lower peak. Check these on
+physical machines. The priority for an engine experiment is to write
+the selected inverse straight into reusable storage while retaining
+the exact output addition order. Removing all inverse moves could
+give up the peak reduction they buy.
+
+**Reproduce on a Mac.** From a checkout with the history of
+[PR #686](https://github.com/jrp2014/convolver/pull/686), export the
+two diagnostic revisions to a temporary directory. The second revision
+applies the component controls only to that export. Keep the machine
+quiet and retain both CSVs for each build. The order run in Actions
+used 64 model cycles. Four are enough here after warm-up to compare
+bits over the whole schedule.
+
+```sh
+set -eu
+out=$(mktemp -d)
+echo "$out"
+for rev in 84e6ee3 1c2b29c; do
+    src="$out/$rev"
+    mkdir "$src"
+    git archive "$rev" | tar -xf - -C "$src"
+    if [ "$rev" = 1c2b29c ]; then
+        (cd "$src" && python3 tests/native/benchmarks/callback_components.py)
+    fi
+    for fft in ACCELERATE PFFFT; do
+        build="$out/$rev-$fft"
+        cmake -S "$src" -B "$build" -DCMAKE_BUILD_TYPE=Release \
+            -DCONVOLVER_BUILD_BENCHMARKS=ON -DCONVOLVER_FFT_BACKEND="$fft" \
+            -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_LEGACY_TESTS=OFF
+        cmake --build "$build" --parallel --target convolver_callback_peaks_benchmark
+        exe="$build/convolver_callback_peaks_benchmark"
+        "$exe" --model --cycles 4 > "$build/model.csv"
+        "$exe" --diagnose --cycles 384 > "$build/timings.csv"
+    done
+done
+```
+
+In each `timings.csv`, `order` is the variant number described above.
+The component run emits four successive sets of 12 rows to `model.csv`
+in variant order. The measured rows rotate the variant order from one
+trial to the next. Repeat any workload whose peak or mean rises on the
+physical M5 Max before deciding whether to keep the scheduler.
 
 ## Supported workloads
 
