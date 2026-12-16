@@ -249,8 +249,12 @@ if(CONVOLVER_BUILD_NATIVE)
     else()
         message(FATAL_ERROR "CONVOLVER_FFT_BACKEND must be AUTO, FFTW, ACCELERATE, PFFFT or OOURA.")
     endif()
-    if(FFT11)
-        set_property(SOURCE ${ooura_source} APPEND PROPERTY COMPILE_OPTIONS "/${FFT11}")
+    # FFT-11: MSVC 19.52 on ARM64 produces wrong 16- and 32-point
+    # inverses at /O2. Only Ooura needs strict floating point, including
+    # when it handles PFFFT's short transforms. Keep optimisation enabled.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64"
+       AND (fft_backend STREQUAL "OOURA" OR fft_backend STREQUAL "PFFFT"))
+        set_property(SOURCE ${ooura_source} APPEND PROPERTY COMPILE_OPTIONS /fp:strict)
     endif()
     if(NOT fft_backend STREQUAL "FFTW")
         list(APPEND fft_source portable/fft_estimate_only.cpp)

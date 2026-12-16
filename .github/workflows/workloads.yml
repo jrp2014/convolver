@@ -214,7 +214,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [stock, clang, Od, Qvec-, Ob0, O1, fp-strict, no-opt-cxx, no-opt-c]
+        variant: [msvc-pffft, msvc-ooura, clang-pffft, clang-ooura, stock, strict-only]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -224,29 +224,19 @@ jobs:
         shell: bash
         run: |
           fft=PFFFT
+          variant="${{ matrix.variant }}"
           options=()
           case "${{ matrix.variant }}" in
-            clang) options+=(-T ClangCL) ;;
-            no-opt-cxx) options+=("-DCMAKE_CXX_FLAGS_RELEASE=-Od -DNDEBUG") ;;
-            no-opt-c) options+=("-DCMAKE_C_FLAGS_RELEASE=-Od -DNDEBUG") ;;
-            stock) ;;
-            fp-strict) options+=(-DFFT11=fp:strict) ;;
-            *) options+=(-DFFT11=${{ matrix.variant }}) ;;
+            clang-*) options+=(-T ClangCL) ;;
+            stock) sed -i 's/COMPILE_OPTIONS \/fp:strict/COMPILE_OPTIONS \/fp:precise/' CMakeLists.txt ;;
+            strict-only) sed -i 's/^#elif defined(_MSC_VER) && defined(_M_ARM64)/#elif 0/' portable/denormals.hpp ;;
           esac
+          if [[ "$variant" == *-ooura ]]; then fft=OOURA; fi
           cmake -S . -B build -A ARM64 "${options[@]}" -DCONVOLVER_FFT_BACKEND="$fft" \
             -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_LEGACY_TESTS=OFF
           cmake --build build --config Release --parallel --target \
-            convolver_fft_tests convolver_engine_tests convolver_engine_stress
-      - name: Compare standalone Ooura transforms with analytic spectra
-        if: matrix.variant == 'stock' || matrix.variant == 'clang'
-        shell: bash
-        run: |
-          options=()
-          if [ "${{ matrix.variant }}" = clang ]; then options+=(-T ClangCL); fi
-          cmake -S tests/native/ooura_arm -B probe -A ARM64 "${options[@]}"
-          cmake --build probe --config Release --parallel
-          ctest --test-dir probe -C Release -V --no-tests=error
-      - name: Check the adapter and engine
-        if: '!cancelled()'
+            convolver_fft_tests convolver_engine_tests convolver_engine_stress convolver_denormal_tests
+      - name: Check the adapter, engine and floating-point control
         run: >-
-          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R '^native\.(fft|engine(_stress)?)$'
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error
+          -R '^native\.(fft|engine(_stress)?|denormals)$'

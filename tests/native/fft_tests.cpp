@@ -23,8 +23,7 @@ std::size_t transform_length(std::size_t b) {
 }
 void near(float actual, double expected) {
     if (!std::isfinite(actual) || std::abs(actual - expected) > 2e-5 * (1 + std::abs(expected)))
-        throw std::runtime_error("FFT oracle mismatch: got " + std::to_string(actual) + " wanted " +
-                                 std::to_string(expected));
+        throw std::runtime_error("FFT oracle mismatch");
 }
 void check_round_trip(convolver::detail::RealFft& fft, const std::vector<float>& input) {
     const auto n = input.size();
@@ -36,6 +35,21 @@ void check_round_trip(convolver::detail::RealFft& fft, const std::vector<float>&
 }
 int main() {
     try {
+        // FFT-11: a unit impulse halfway through the block has the exact
+        // real spectrum +1, -1, +1, ... . Test the inverse independently
+        // of the forward transform at both affected Ooura lengths.
+        for (std::size_t n : {16U, 32U}) {
+            convolver::detail::RealFft fft(n);
+            for (std::size_t k = 0; k <= n / 2; ++k) {
+                fft.frequency()[2 * k] = k % 2 ? -1.f : 1.f;
+                fft.frequency()[2 * k + 1] = 0;
+            }
+            fft.inverse();
+            for (std::size_t i = 0; i < n; ++i)
+                if (!(std::abs(fft.time()[i] / float(n) - (i == n / 2 ? 1.f : 0.f)) <= 1e-5f))
+                    throw std::runtime_error("Delayed impulse inverse mismatch at sample " +
+                                             std::to_string(i) + " of " + std::to_string(n));
+        }
         const auto modes =
             convolver::fft_supports_wisdom()
                 ? std::vector{convolver::FftPlanning::estimate, convolver::FftPlanning::measure,
@@ -60,7 +74,6 @@ int main() {
                                                : float(std::sin(double(i) * .37) +
                                                        .25 * std::cos(double(i) * .21));
                     std::copy(input.begin(), input.end(), fft.time());
-                    std::cerr << "n=" << n << " kind=" << kind << "\n";
                     fft.forward();
                     for (std::size_t k = 0; k <= n / 2; ++k) {
                         double re = 0, im = 0;
