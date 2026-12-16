@@ -1780,7 +1780,7 @@ that job before timing. The results describe a single engine at 48 kHz
 with 64-frame callbacks. A shared runner cannot tell us whether a live
 host meets each deadline.
 
-The [final matrix](https://github.com/jrp2014/convolver/actions/runs/49817560845)
+The [initial 11-job matrix](https://github.com/jrp2014/convolver/actions/runs/49817560845)
 used commit `ffeebea` on 16 December 2026. See the
 [raw trials](../benchmarks/2026-12-16-perf68-hosted.csv) for each run,
 including successful jobs from earlier attempts. The runner column
@@ -1844,12 +1844,12 @@ choices matter when reproducing this result.
 - Windows ARM64 with MSVC 19.52 and PFFFT 1.3.2
   [failed 34 of 70 engine cases](https://github.com/jrp2014/convolver/actions/runs/49814556585/job/153480258701)
   in the small test layouts. The stress test passed. The Windows ARM64
-  timings use ClangCL, which passed all three tests. The MSVC failure
-  remains unexplained. These measurements cannot establish whether the
-  scheduler caused it.
+  timings use ClangCL, which passed all three tests. The same failures
+  [recurred without PERF-68](https://github.com/jrp2014/convolver/actions/runs/49823073207/job/153510549542).
+  [PR #691](https://github.com/jrp2014/convolver/pull/691) tracks them separately.
 - On Linux ARM64, Ubuntu's FFTW 3.3.10 exceeded the 300 s engine test
   limit [twice](https://github.com/jrp2014/convolver/actions/runs/49815703036/job/153484294099).
-  The second run's stress and FFT tests passed. For the final run we
+  The second run's stress and FFT tests passed. For the 11-job run we
   built upstream FFTW 3.3.11 in single precision with NEON and the ARMv8 timer,
   keeping the same test and timeout. The test finished in 2.08 s.
   Both the build options and library version changed.
@@ -1861,6 +1861,38 @@ workloads was −13.1% for PFFFT and −8.1% for FFTW. The corresponding
 p99 changes were −2.5% and −2.7%. Individual means varied more than the
 peaks. The crossover's peak fell 8.9% with FFTW but its mean rose 5.5%.
 These trials are separate from the GitHub figures.
+
+#### Visual Studio 2022 and 2026 on Windows
+
+The [expanded run](https://github.com/jrp2014/convolver/actions/runs/49822498793)
+on 16 December 2026 at `6843bd8` adds VS 2026 x64 and Win32 beside
+the two VS 2022 builds used for the Windows packages. Each Windows job
+builds PFFFT 1.3.2. Windows ARM64 still uses ClangCL. See the
+[raw trials](../benchmarks/2026-12-16-perf68-vs.csv) for the CPU,
+compiler and all four trials of each workload on all platforms.
+
+| Target | Visual Studio | MSVC | Peak % | Mean % | p99 % | p99.9 % | Crossover peak % |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| x64 | 2022 | 19.44.35230 | −16.3 | +0.3 | −8.3 | −15.6 | −8.9 |
+| x64 | 2026 | 19.52.37029 | −15.1 | +0.1 | −5.5 | −7.8 | −9.6 |
+| Win32 | 2022 | 19.44.35230 | −15.7 | +0.1 | −8.0 | −9.9 | −9.1 |
+| Win32 | 2026 | 19.52.37032 | −15.6 | +0.1 | −4.9 | −8.4 | −9.1 |
+
+All four MSVC builds passed the engine, stress, FFT and bit checks. In
+each build the recurring peak fell by more than 1.5% in nine of twelve
+workloads. The other three were within 1.5%. No workload's mean or p99
+rose by more than 0.7%. For the short filter on VS 2026 x64, p99.9 rose 3.2%.
+The percentages compare schedules inside each build.
+GitHub supplied different Windows images and two EPYC models,
+so these data do not isolate the effect of changing compiler. The
+[release compiler choice](build.md#compilers-and-ci-machines) is unchanged.
+
+Across all 13 jobs (624 trials, 156 workload medians), the median
+recurring peak fell 13.2%, p99 fell 4.7% and mean time rose 0.2%.
+Of those peaks, 125 fell by more than 1.5%, 30 stayed within 1.5%
+and one rose 1.7% (Intel macOS, Accelerate, the full 8×8 matrix).
+The virtual M1 also merits a repeat on hardware. With Accelerate
+the mean rose 6.5% for 65,536-tap stereo correction at Latency 0.
 
 ## Supported workloads
 

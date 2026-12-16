@@ -503,14 +503,16 @@ relevant to a convolver unless the product changes.
   found 3.8–22% lower recurring peaks in nine of twelve workloads.
   The [hosted matrix](docs/develop/fft-measurements.md#hosted-callback-comparisons)
   in [PR #686](https://github.com/jrp2014/convolver/pull/686) covers
-  Linux, macOS and Windows. Across 132 comparisons the median peak
-  fell 13.3% and p99 fell 4.3%. Mean time rose 0.2%. The Apple silicon
+  Linux, macOS and Windows. The
+  [VS 2022 and 2026 comparison](docs/develop/fft-measurements.md#visual-studio-2022-and-2026-on-windows)
+  brings it to 13 jobs. Across 156 comparisons the median peak fell
+  13.2% and p99 fell 4.7%. Mean time rose 0.2%. The Apple silicon
   runner is a virtual M1.
   **Remains:** repeat on jrp's M5 Max with Accelerate and PFFFT.
   Check mean time for the 2-to-6 crossover and 30 s stereo reverb at
   Latency 0. On Intel macOS recheck the six- and eight-channel cases.
-  Track the Windows ARM64 MSVC oracle failures separately
-  from the ClangCL timings.
+  [PR #691](https://github.com/jrp2014/convolver/pull/691) tracks the
+  Windows ARM64 MSVC failures separately from the ClangCL timings.
   **Done when** most workloads improve on the M5 Max and none has a
   repeatably worse recurring peak or mean. Otherwise take out the
   scheduler change (jrp, 15 December 2026).
