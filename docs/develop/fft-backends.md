@@ -511,6 +511,14 @@ the flush-to-zero bit. The MSVC intrinsics now set and restore FPCR.FZ
 on the calling thread. `native.denormals` checks the effect on
 arithmetic and restoration of the caller's mode.
 
+[Changing only flush control](https://github.com/jrp2014/convolver/actions/runs/49826376327/job/153522382992)
+left 28 of 70 engine cases failing. With both changes the FFT, engine
+and stress suites passed on [MSVC with PFFFT](https://github.com/jrp2014/convolver/actions/runs/49826376327/job/153522382952)
+and [MSVC with Ooura](https://github.com/jrp2014/convolver/actions/runs/49826376327/job/153522383401).
+[ClangCL with PFFFT](https://github.com/jrp2014/convolver/actions/runs/49826376327/job/153522383228)
+and [ClangCL with Ooura](https://github.com/jrp2014/convolver/actions/runs/49826376327/job/153522382178)
+passed those three suites and the additional denormal test.
+
 To repeat on Windows ARM64 with Visual Studio 2026, use a separate
 build directory per backend and compiler. In PowerShell, from the
 source root, run
@@ -529,8 +537,8 @@ foreach ($fft in 'PFFFT', 'OOURA') {
 ```
 
 The earlier standalone probes are available at
-[2b3530e for PFFFT](https://github.com/jrp2014/convolver/tree/2b3530e/tests/native/pffft_arm)
-and [10c639c for Ooura](https://github.com/jrp2014/convolver/tree/10c639c/tests/native/ooura_arm).
+[2b3530e for PFFFT](https://github.com/jrp2014/convolver/tree/2b3530e457da04c98c20d75a6b7e9cf9848f701d/tests/native/pffft_arm)
+and [10c639c for Ooura](https://github.com/jrp2014/convolver/tree/10c639c6027a5cd7e686cc7f961b424beaca5a17/tests/native/ooura_arm).
 
 ## Measurements
 

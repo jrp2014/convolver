@@ -214,7 +214,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [msvc-pffft, msvc-ooura, trace, separate, no-opt-test, no-inline-test, strict-host]
+        variant: [trace, static-pffft, static-ooura, host-Od, host-Ob0, host-O1, core-Od]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -224,42 +224,57 @@ jobs:
         shell: bash
         run: |
           fft=PFFFT
+          options=()
           variant="${{ matrix.variant }}"
           case "$variant" in
-            separate)
-              sed -i -e 's/^int main() {/int main(int argc, char** argv) {/' \
-                -e 's/run_cases({/run_cases(convolver::test::select_cases({/' \
-                -e 's/^            }))/            }, argc, argv)))/' \
-                tests/native/denormal_tests.cpp
-              ;;
+            static-*) options+=(-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded) ;;
+            host-*) echo "target_compile_options(convolver_host PRIVATE /${variant#host-})" >> CMakeLists.txt ;;
+            core-Od) echo 'target_compile_options(convolver_core PRIVATE /Od)' >> CMakeLists.txt ;;
             trace)
-              sed -i '/^            c.run();/i\            std::cerr << "case " << c.name << std::endl;' \
-                tests/native/cases.hpp
-              sed -i '/^    require(std::fesetround/i\    std::cerr << "setting rounding" << std::endl;' \
-                tests/native/denormal_tests.cpp
-              sed -i '/^    throw Unwound/i\    std::cerr << "throwing" << std::endl;' tests/native/denormal_tests.cpp
-              sed -i '/^    std::snprintf/i\    std::cerr << "printing" << std::endl;' tests/native/denormal_tests.cpp
+              python - <<'PY'
+          from pathlib import Path
+          p = Path("tests/native/denormal_tests.cpp")
+          s = p.read_text()
+          a, b = s.index("template <class T> void host_restores"), s.index("// A signal entirely")
+          lines = s[a:b].splitlines()
+          for i, line in enumerate(lines):
+              if line.strip().startswith(("HostProcessor ", "require(", "auto replacement", "host.", "set_denormals")):
+                  lines[i] = f'    std::cerr << "step {i}" << std::endl;\n' + line
+                  print(i, line)
+          s = s[:a] + '\n'.join(lines) + '\n' + s[b:]
+          p.write_text(s.replace("int main() {", """int main() {
+              std::set_terminate([]{
+                  std::cerr << "std::terminate" << std::endl;
+                  if (auto p = std::current_exception()) {
+                      try { std::rethrow_exception(p); }
+                      catch(const std::exception& e) { std::cerr << e.what() << std::endl; }
+                      catch(...) {}
+                  }
+                  std::abort();
+              });"""))
+          PY
               ;;
-            no-opt-test) echo 'target_compile_options(convolver_denormal_tests PRIVATE /Od)' >> CMakeLists.txt ;;
-            no-inline-test) echo 'target_compile_options(convolver_denormal_tests PRIVATE /Ob0)' >> CMakeLists.txt ;;
-            strict-host) echo 'target_compile_options(convolver_host PRIVATE /fp:strict)' >> CMakeLists.txt ;;
-            *) echo 'target_compile_options(convolver_denormal_tests PRIVATE /fp:strict)' >> CMakeLists.txt ;;
           esac
           if [[ "$variant" == *-ooura ]]; then fft=OOURA; fi
-          cmake -S . -B build -A ARM64 -DCONVOLVER_FFT_BACKEND="$fft" \
+          cmake -S . -B build -A ARM64 "${options[@]}" -DCONVOLVER_FFT_BACKEND="$fft" \
             -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_LEGACY_TESTS=OFF
           cmake --build build --config Release --parallel --target \
             convolver_fft_tests convolver_engine_tests convolver_engine_stress convolver_denormal_tests
-      - name: Run each case in a fresh process
-        if: matrix.variant == 'separate'
-        shell: bash
-        run: |
-          for test in supported_here helper engine_restores 'host_restores<float>' 'host_restores<double>' \
-            subnormal_input decaying_tail finite_sample; do
-            echo "Testing $test"
-            build/Release/convolver_denormal_tests.exe "$test" || echo "$test failed with $?"
-          done
       - name: Check the adapter, engine and floating-point control
+        id: tests
         run: >-
-          ctest --test-dir build -C Release --output-on-failure --no-tests=error
-          -R '^native\.(fft|engine(_stress)?|denormals)$'
+          ctest --test-dir build -C Release -V --no-tests=error -R '^native\.(fft|engine(_stress)?|denormals)$'
+      - name: Check the same executable with the compiler's redistributable
+        if: failure() && steps.tests.outcome == 'failure'
+        shell: pwsh
+        run: |
+          (Get-Item "$env:windir/System32/msvcp140.dll").VersionInfo.FileVersion
+          $installer = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer"
+          $vs = & "$installer/vswhere.exe" -latest -property installationPath
+          $crt = Get-ChildItem "$vs/VC/Redist/MSVC/*/arm64/Microsoft.VC*.CRT" |
+            Sort-Object FullName | Select-Object -Last 1
+          if (!$crt) { throw "No app-local CRT" }
+          $crt.FullName
+          Copy-Item "$($crt.FullName)/*.dll" build/Release/
+          (Get-Item build/Release/msvcp140.dll).VersionInfo.FileVersion
+          ctest --test-dir build -C Release -V --no-tests=error -R '^native\.denormals$'
