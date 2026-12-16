@@ -116,7 +116,7 @@ goes first whenever one is found.
 | **VST3-13**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
 | **HOST-17** | A host's exported tail (the deadlines at 64 and 128 frames passed on jrp's Mac, 13 December 2026) | jrp's Mac session after the checks left |
-| **PERF-68** | Check direct inverse writes on the M5 Max with Accelerate and PFFFT, especially the crossover and 30 s reverb | jrp's Mac |
+| **PERF-68** | Check the Accelerate crossover peak and PFFFT eight-channel and 10 s reverb means on the M5 Max | jrp's Mac |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
 | **PERF-29** | A quicker start for long filters in Audacity: Audacity's start timed again on the current release (the restore benchmark on jrp's Mac, 13 December 2026, put Convolver's part of a 120 s restore at 53 ms), then, if preparation still dominates, shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76** | The new window layout, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
@@ -518,27 +518,21 @@ relevant to a convolver unless the product changes.
   frames, with bit-identical output. The
   [Linux Xeon comparison](docs/develop/fft-measurements.md#avoiding-simultaneous-transforms)
   found 3.8–22% lower recurring peaks in nine of twelve workloads.
-  The [hosted matrix](docs/develop/fft-measurements.md#hosted-callback-comparisons)
-  in [PR #686](https://github.com/jrp2014/convolver/pull/686) covers
-  Linux, macOS and Windows. The
-  [VS 2022 and 2026 comparison](docs/develop/fft-measurements.md#visual-studio-2022-and-2026-on-windows)
-  brings it to 13 jobs. The
-  [Mac controls](docs/develop/fft-measurements.md#tracing-the-mac-regressions)
-  traced extra work to copying each early inverse. The engine now writes
-  directly into the spent sum with unchanged buffer sizes and output bits.
-  In the [rerun](docs/develop/fft-measurements.md#writing-early-inverses-directly)
-  across 156 comparisons, the median recurring peak fell 14.1% and p99
-  fell 6.7%. The median change in mean time was zero. All 13 jobs passed.
-  On Linux both backends used less offline CPU than Zita in eight of
-  eight workloads and finished sooner in seven. Peak memory matched
-  the previous builds overall.
-  **Remains:** repeat on jrp's M5 Max with Accelerate and PFFFT.
-  Check the 2-to-6 crossover first. With Accelerate on a virtual M1 its
-  typical overhead fell from 0.89% to 0.28%, but the balanced comparison
-  gave a 1.6% higher recurring peak. Recheck stereo and eight-channel
-  correction and 30 s stereo reverb at Latency 0.
-  Check the eight-channel PFFFT mean in particular. On Intel macOS,
-  repeat the PFFFT crossover and six-channel timings.
+  [PR #686](https://github.com/jrp2014/convolver/pull/686) writes early
+  inverses over the spent sum. The [rerun after FFT-10](docs/develop/fft-measurements.md#callback-comparison-after-fft-10)
+  passed all 13 jobs. Across 156 comparisons the median peak fell
+  10.95% (previously 14.08%) and p99 fell 6.10% (previously 6.70%).
+  Median change in mean time stayed at zero. One peak rose 1.70%
+  on Intel Mac PFFFT with 2,048 taps. On Linux both backends again
+  used less offline CPU than Zita on all eight workloads and finished
+  sooner on seven. The paced p99 gap remains.
+  **Remains:** repeat on jrp's M5 Max with both backends. Check the
+  Accelerate 2-to-6 crossover peak (+1.10% in balanced order on
+  virtual M1, −2.25% in the main matrix). Check PFFFT mean time at
+  Latency 0 for eight-channel correction (+1.70% in the matrix,
+  −0.17% balanced) and 10 s stereo reverb (higher in seven of eight
+  trials across the two runs). Repeat the short filter and the 30 s
+  stereo reverb on Intel Mac PFFFT.
   [PR #691](https://github.com/jrp2014/convolver/pull/691) tracks the
   Windows ARM64 MSVC failures separately from the ClangCL timings.
   **Done when** most workloads improve on the M5 Max and none has a

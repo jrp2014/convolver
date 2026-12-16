@@ -37,7 +37,9 @@
   and the [Mac controls](../docs/develop/fft-measurements.md#tracing-the-mac-regressions)
   for the original copy cost and the variation between identical
   schedules. The [rerun](../docs/develop/fft-measurements.md#writing-early-inverses-directly)
-  covers the direct write and the comparison with Zita.
+  covers the direct write and the comparison with Zita. See also
+  [the same matrix after FFT-10](../docs/develop/fft-measurements.md#callback-comparison-after-fft-10)
+  with the merged Zita benchmark.
 
 ## Decisions: Direction
 

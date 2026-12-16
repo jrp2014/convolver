@@ -59,7 +59,8 @@
   output bits ([avoiding simultaneous transforms](#avoiding-simultaneous-transforms)).
   The [hosted comparison](#hosted-callback-comparisons) also found lower
   peaks, with some increases in mean time and p99. See the
-  [rerun with direct inverse writes](#writing-early-inverses-directly).
+  [rerun with direct inverse writes](#writing-early-inverses-directly)
+  and the [comparison after FFT-10](#callback-comparison-after-fft-10).
 - Many instances on one host thread (PERF-55, 7 December 2026): with each
   living instance's schedule started at its own point, the 99th-percentile
   callback of eight to 32 instances fell by 35–53% in 64-frame callbacks,
@@ -2287,7 +2288,9 @@ between revisions for each of PFFFT and FFTW. The FFT test also compares
 the direct result with an ordinary inverse after reusing the scratch.
 After integrating FFT-10, the same Linux PFFFT comparison against
 `93e00f4` matched all 19,955,712 samples. The timings below predate
-the switch to PFFFT's own bin order on this branch.
+the switch to PFFFT's own bin order on this branch. See the
+[comparison after FFT-10](#callback-comparison-after-fft-10) for the
+merged engine.
 
 **Hosted rerun.** [Run 49841620796](https://github.com/jrp2014/convolver/actions/runs/49841620796)
 compared moves on with moves off in the **same new build**. All 13 jobs
@@ -2406,6 +2409,134 @@ Individual results depended on construction order. The four-path 30 s
 reverb with PFFFT took 6.46% more CPU with the old engine allocated
 first and 0.46% more in reverse order. The 60 s stereo reverb went
 from −5.08% to +5.40%. Check the four-path case again on a quiet host.
+
+#### Callback comparison after FFT-10
+
+[Run 49912769776](https://github.com/jrp2014/convolver/actions/runs/49912769776)
+on `d54cfb8` repeats [run 49841620796](https://github.com/jrp2014/convolver/actions/runs/49841620796)
+on `983c018` with [PFFFT's own bin order](#pffft-bin-order) enabled.
+Both include direct inverse writes. The later run also includes the
+C++20 cleanup (#692) and the optional Linux Zita benchmark (#689).
+The workflow and timing driver were identical. Each job ran the FFT,
+engine and stress tests and checked sample equality. All 13 passed.
+The [first Intel Mac PFFFT job](https://github.com/jrp2014/convolver/actions/runs/49912769776/job/153830196781)
+hit the 30-minute limit during the build and test step. No log or
+timings were available. Only that job was [repeated](https://github.com/jrp2014/convolver/actions/runs/49912769776/job/153854921859),
+with the same commit and limits.
+
+**What the scheduler saves.** For each of 13 jobs and 12 workloads,
+take the median percentage change with moves on versus off over four
+384-cycle trials, then the median over 12 workloads per job or
+all 156 comparisons for the last row. Negative is faster.
+These percentages compare schedules within each build. They cannot by
+themselves tell us how much faster the new engine runs.
+[Previous trials](../benchmarks/2026-12-16-perf68-direct.csv) ·
+[New trials](../benchmarks/2026-12-16-perf68-fft10.csv)
+
+Each cell gives **previous / new**. A dagger marks a change in the
+reported CPU model.
+
+| Runner | Backend | Recurring peak | Mean | p99 |
+| --- | --- | ---: | ---: | ---: |
+| Linux x64 † | FFTW | −14.13% / −7.85% | −0.03% / 0.00% | −2.98% / −10.50% |
+| Linux x64 | PFFFT | −12.28% / −14.58% | −0.03% / 0.00% | −6.20% / −6.85% |
+| Linux ARM64 | FFTW | −12.28% / −12.78% | 0.00% / +0.03% | −7.93% / −8.28% |
+| Linux ARM64 | PFFFT | −14.38% / −13.53% | 0.00% / +0.08% | −2.65% / −3.55% |
+| Virtual M1 | Accelerate | −13.23% / −12.83% | +0.15% / −0.33% | −6.35% / −2.45% |
+| Virtual M1 | PFFFT | −11.55% / −12.48% | −0.08% / +1.05% | −5.85% / −4.43% |
+| Intel Mac | Accelerate | −14.20% / −10.55% | −0.33% / −0.28% | −7.18% / −5.73% |
+| Intel Mac | PFFFT | −12.55% / −12.83% | +0.25% / +0.73% | −7.85% / −4.70% |
+| VS 2022 x64 † | PFFFT | −15.60% / −7.25% | +0.05% / −0.08% | −10.03% / −7.73% |
+| VS 2022 Win32 † | PFFFT | −16.53% / −8.95% | 0.00% / +0.13% | −9.55% / −7.60% |
+| VS 2026 x64 † | PFFFT | −15.58% / −6.40% | −0.03% / −0.08% | −7.13% / −6.33% |
+| VS 2026 Win32 † | PFFFT | −14.68% / −11.45% | +0.05% / −0.05% | −6.53% / −4.88% |
+| Windows ARM64 ClangCL † | PFFFT | −13.93% / −11.65% | +0.08% / 0.00% | −8.25% / −5.93% |
+| All | All | −14.08% / −10.95% | 0.00% / 0.00% | −6.70% / −6.10% |
+
+The median peak reduction was smaller, but more workloads improved
+by over 1.5% (128 vs 124). One peak rose by more than 1.5%, the
+2,048-tap stereo filter on Intel Mac PFFFT (+1.70%, p99 +8.65%).
+Its modeled peak was unchanged. Nine means rose by more than 1.5%
+versus seven previously, all on Macs. Median p99.9 fell 5.70%
+versus 7.53% previously.
+
+Six jobs changed CPU model, including all five Windows jobs. For the
+four PFFFT jobs with matching CPU and compiler labels, the median
+peak reduction grew from 12.45% to 13.40% across 48 comparisons.
+Even matching labels do not control for VM load. With moves enabled,
+take each workload's median time in each run and compare those two
+times. The median change in mean time was +18.94% on M1 PFFFT and
++26.06% on M1 Accelerate, which does not use FFT-10. On Intel Mac
+PFFFT it was −33.36%. Use the paired Linux check below to compare
+builds on one host.
+
+**Mac follow-up.** The four jobs repeated the [order controls](#tracing-the-mac-regressions)
+using the same diagnostic driver from `84e6ee3`. Each figure below
+is the median of four trials in balanced order. The Apple silicon
+runners reported a virtual M1.
+[Previous controls](../benchmarks/2026-12-16-perf68-direct-mac.csv) ·
+[New controls](../benchmarks/2026-12-16-perf68-fft10-mac.csv)
+
+| Machine and backend | Workload | Peak | Mean | CPU | Typical |
+| --- | --- | ---: | ---: | ---: | ---: |
+| M1 Accelerate | 2-to-6 crossover | +1.60% / +1.10% | +0.47% / −0.24% | +0.20% / +0.07% | +0.28% / +0.12% |
+| M1 PFFFT | Eight channels | −17.05% / −20.83% | +4.75% / −0.17% | +1.63% / −0.35% | +0.09% / +0.21% |
+| M1 PFFFT | 30 s stereo reverb | −13.01% / −17.31% | +1.11% / +0.94% | +1.14% / +0.94% | −0.13% / −0.27% |
+| Intel PFFFT | 2-to-6 crossover | −3.75% / −5.65% | −0.13% / −0.75% | −0.11% / −0.75% | −0.11% / −0.34% |
+| Intel PFFFT | Six channels | −6.57% / −1.41% | −0.91% / +1.40% | −0.83% / +1.54% | −0.07% / +0.32% |
+
+On M1 Accelerate the crossover's balanced peak rose in three of four
+trials in each run. The regular matrix gave −0.05% and −2.25%.
+On M1 PFFFT the eight-channel mean increase disappeared in balanced
+order, but recurred in the main matrix (+1.85%, +1.70%). The 10 s
+stereo reverb also had higher means in both matrices (+2.20%, +2.50%),
+in seven of eight trials. Its peak and p99 fell in all eight. The
+order controls omit this reverb. Check all three cases on a physical
+M5 Max before deciding whether to keep the scheduler.
+
+Across the 24 balanced comparisons the median peak fell 10.36%
+(previously 10.17%) and p99 fell 3.24% (previously 3.97%). Mean time
+changed by −0.03% (previously +0.54%) and CPU time by +0.06%
+(previously +0.19%). On Intel PFFFT the crossover and six-channel
+means rose 0.85% and 0.75% in the main matrix, down from 4.25% and
+5.85%. The balanced 30 s stereo reverb mean on Intel PFFFT rose
+1.82%, after 1.64% previously.
+
+**Linux comparison with Zita.** On the same EPYC 9V74 VM, link the
+[merged driver](../../tests/native/benchmarks/zita.cpp) against both
+revisions (GCC 14.2, Release). Repeat the [64-frame comparison](#writing-early-inverses-directly)
+with Zita 4.0.3, three trials of eight workloads. The
+[120 rows](../benchmarks/2026-12-16-perf68-fft10-zita.csv) label
+`983c018` as old and the new engine as new. The previous rows below come
+from the earlier Linux run. Each row compares with Zita in that run,
+taking the median of the eight workload percentage differences. Higher throughput is better.
+
+| Engine | Paced CPU | Peak RSS | Offline CPU | Throughput |
+| --- | ---: | ---: | ---: | ---: |
+| Previous PFFFT run | −45.7% | −7.4% | −72.7% | +185.7% |
+| New PFFFT run | −35.4% | −7.2% | −74.6% | +137.5% |
+| Previous FFTW run | −27.5% | +0.6% | −72.5% | +145.8% |
+| New FFTW run | −43.1% | +0.3% | −71.9% | +144.4% |
+
+Both backends again used less offline CPU on all eight workloads and
+finished sooner on seven. Zita finished the full 8×8 matrix faster.
+Zita had lower paced p99 in six of eight cases against each backend,
+up from four against PFFFT and down from seven against FFTW. The paced
+results varied widely on the shared VM. In separate processes,
+the new PFFFT build was 0.8% slower offline than the previous one.
+Peak RSS changed by less than 0.1% for both backends.
+
+**Direct check between revisions.** On Linux x64, the model's
+four cycles plus warm-up gave identical output bytes across revisions
+for all 19,955,712 samples per backend. For timings we also repeated the
+[same-process comparison](#writing-early-inverses-directly). The
+[160 results](../benchmarks/2026-12-16-perf68-fft10-paired.csv) use
+five runs in each engine construction order, with moves enabled on
+both sides. All output bytes matched. PFFFT used 2.17% less thread
+CPU time and 2.43% less elapsed time. FFTW changed by −0.26% and
+−0.24%. Individual cases still depended on construction order.
+For the four-path 30 s reverb, PFFFT thread CPU changed by −2.20%
+with the old engine built first and +2.31% in reverse order.
 
 ## Supported workloads
 
