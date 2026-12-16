@@ -153,6 +153,7 @@ Media Foundation items are parked by owner decision instead.
 | **PERF-68** | A lone instance's costliest callbacks: neither measured design helps every supported workload, and both change output by float rounding (jrp, 13 December 2026) |
 | **PERF-72** | One preparation for a restore that changes Latency, found by the external review of 1.2.24: optimisation, so parked until jrp places it |
 | **PERF-75** | Why loads broke the hold limit in REL-44's macOS qualification runs before passing on a retry, cold and warm, first loads and a replacement: for later investigation (jrp, 13 December 2026) |
+| **PERF-80** | Compare partition choices at different routing densities |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
@@ -468,6 +469,15 @@ relevant to a convolver unless the product changes.
 
 ## FFT libraries and performance
 
+- [ ] **PERF-80 — Choose partitions by matrix density.** Compare the current
+  layout with one costed by active routes, shared input transforms and
+  outputs ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#sound-aware-and-platform-aware-optimisation)).
+  Measure the current layout, then test a candidate with the same filters
+  and shared inputs. Vary the active pairs (8, 16, 32, 64) in an 8×8 matrix at
+  48 kHz with 65,536 taps and 64- and 256-frame callbacks. **Done when** CPU,
+  p99 callback time, memory and oracle error show where the choice helps
+  or hurts. Keep the current layout unless the measurements justify a change.
+  Effort S for the study, M for a planner change if justified.
 - [ ] **PERF-2 — Inverse-transform sharing or nonuniform partitions.** The
   non-uniform engine shipped in 0.13.2. **Remains:** of check 9's session,
   listening by a person and projects from 0.12.12 (the 30 s reverb played in
