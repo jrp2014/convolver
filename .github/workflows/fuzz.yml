@@ -174,11 +174,11 @@ jobs:
       - uses: ./.github/actions/newest-compiler
         with:
           compiler: clang
-      # The same compiler cache as the campaigns above: the same build.
+      # A cache of each group's own, as a job saves only what it compiled.
       - name: Compiler cache
         uses: ./.github/actions/compiler-cache
         with:
-          key: fuzz-ubuntu-latest
+          key: fuzz-overnight-${{ matrix.group }}-ubuntu-latest
       - name: Configure Clang libFuzzer with ASan/UBSan
         run: >
           cmake -S . -B build-fuzz -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug
@@ -216,13 +216,19 @@ jobs:
         run: |
           read -ra targets <<<"$TARGETS"
           scripts/fuzz_campaigns.sh --build build-fuzz --output fuzz-out --seconds "$SECONDS_PER_TARGET" "${targets[@]}"
+      # A failed merge fails the step, so nothing is saved below; the
+      # summary gets the script's lines without their annotation prefix.
       - name: Merge and bound the corpus
         env:
           TARGETS: ${{ matrix.targets }}
         run: |
           read -ra targets <<<"$TARGETS"
+          status=0
           scripts/fuzz_keep_corpus.sh --build build-fuzz --output fuzz-out --kept fuzz-kept \
-            --max-kib "$KEPT_KIB" "${targets[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+            --max-kib "$KEPT_KIB" "${targets[@]}" > fuzz-out/keep.log 2>&1 || status=$?
+          cat fuzz-out/keep.log
+          sed 's/^::warning title=[^:]*:://' fuzz-out/keep.log >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
       # Only main keeps a corpus, as only main keeps a compiler cache; a
       # run elsewhere starts from main's.
       - name: Keep the corpus for the next night

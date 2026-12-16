@@ -1058,7 +1058,7 @@ after one fails.
 
 | Job | Commands | About |
 | --- | --- | --- |
-| Engine (ASan and UBSan) | `convolver_engine_stress --trials 60 --longest 400000`, then `--soak 180` | 10 minutes of trials and 10 of soak |
+| Engine (ASan and UBSan) | `convolver_engine_stress --trials 60 --longest 400000`, then `--soak 180` | About 3 minutes of trials and 5.5 of soak (trial run, 15 December 2026) |
 | Filter changes while playing (ASan and UBSan) | `convolver_transition_stress --seconds 900` | 15 minutes |
 | Filter changes while playing (ThreadSanitizer) | `convolver_playing_processor_tests`, `convolver_host_settling_tests`, then `convolver_transition_stress --seconds 900` | 15 minutes |
 

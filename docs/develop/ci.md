@@ -635,8 +635,11 @@ tags and the Monday runs never set it, so their coverage is unchanged:
 | Clean machines (CI-110) | Candidates | The night's own unsigned packages on the nine clean machines a release's draft uses (`tests/release/clean_machines.json`): Ubuntu 22.04 and 24.04, Debian 12 and Fedora containers, Windows Server 2025 (64- and 32-bit packages), Windows 11 on Arm and macOS 15 on both architectures |
 | [Newest GCC release and next Clang](build.md#compilers-and-ci-machines) (CI-111) | Native | The newest GCC release from its official container image, as a gate, and the next Clang from apt.llvm.org, as advice that warns but never fails |
 
-The night stays within an hour, measured on the trial run in its pull
-request (#688). A failure in these jobs is reported like any other, as an
+jrp asked that the night stay under an hour. A trial of the whole night,
+the six workflows started by hand together on the pull request's branch
+(#688) on 15 December 2026 beside that pull request's own runs, took 34.5
+minutes from the first start to the last finish; the candidates' Intel
+macOS build and then the clean machines were last. A failure in these jobs is reported like any other, as an
 incident from the night, and the watchdog watches them with the rest.
 
 The arrangements are jrp's (11 December 2026):

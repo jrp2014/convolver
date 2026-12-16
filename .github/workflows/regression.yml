@@ -329,7 +329,7 @@ jobs:
           python-version: '3.x'
       - name: Linux dependencies
         run: scripts/apt_install.sh libfftw3-dev libsndfile1-dev
-      # The newest compiler on this image (docs/develop/build.md#compilers-and-ci-machines).
+      # The newest Clang release (docs/develop/build.md#compilers-and-ci-machines).
       - uses: ./.github/actions/newest-compiler
         with:
           compiler: clang
@@ -365,6 +365,7 @@ jobs:
           COMMANDS: ${{ matrix.commands }}
           CONFIGURE: ${{ matrix.configure }}
           SEED: ${{ github.run_id }}
+          TSAN: ${{ matrix.tsan }}
         run: |
           seed=$((SEED % 4294967296))
           {
@@ -374,6 +375,10 @@ jobs:
             echo "programs and run, from the build folder:"
             echo
             echo '```sh'
+            if [ "$TSAN" = true ]; then
+              echo 'sudo sysctl vm.mmap_rnd_bits=28'
+              echo "export TSAN_OPTIONS='$TSAN_OPTIONS'"
+            fi
             sed "s|^|./|; s|SEED|$seed|g" <<<"$COMMANDS"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
