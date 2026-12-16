@@ -24,10 +24,6 @@ name: Workload measurements
         description: Only the everyday budget's workloads (before a preview)
         type: boolean
         default: false
-      arm_probe:
-        description: Run the independent FFT-11 Windows ARM64 comparison
-        type: boolean
-        default: false
       flags:
         description: Instead, compare Release compiler flags on Linux and Windows
         type: boolean
@@ -42,7 +38,7 @@ env:
 
 jobs:
   measure:
-    if: ${{ !inputs.flags && !inputs.arm_probe }}
+    if: ${{ !inputs.flags }}
     name: ${{ matrix.os }} / ${{ matrix.fft }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -205,48 +201,3 @@ jobs:
             compiler-flags.md
             compiler-flags.csv
           if-no-files-found: ignore
-
-  arm-probe:
-    if: inputs.arm_probe
-    name: FFT-11 / ${{ matrix.variant }}
-    runs-on: windows-11-arm
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [stock, swap, swap-ooura, swap-clang, stop, leave, join, local-O1]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.x'
-      - name: Check processor teardown
-        shell: bash
-        run: |
-          fft=PFFFT
-          options=()
-          variant="${{ matrix.variant }}"
-          src=portable/host_processor.cpp
-          case "$variant" in
-            swap*)
-              sed -i 's/auto worker = std::move(worker_);/std::thread worker; worker.swap(worker_);/' "$src" ;;
-            stop) sed -i 's/^    void stop(/    __declspec(noinline) void stop(/' "$src" ;;
-            leave) sed -i 's/^    void leave(/    __declspec(noinline) void leave(/' "$src" ;;
-            join)
-              sed -i -e '/^    void stop(/i\    __declspec(noinline) static void j(std::thread\& w) { w.join(); }' \
-                -e 's/^        worker.join();/        j(worker);/' "$src" ;;
-            local-O1)
-              echo "set_property(SOURCE $src APPEND PROPERTY COMPILE_OPTIONS /O1)" >> CMakeLists.txt ;;
-          esac
-          if [[ "$variant" == *-ooura ]]; then fft=OOURA; fi
-          if [[ "$variant" == *-clang ]]; then options+=(-T ClangCL); fi
-          git diff
-          cmake -S . -B build -A ARM64 "${options[@]}" -DCONVOLVER_FFT_BACKEND="$fft" \
-            -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_LEGACY_TESTS=OFF
-          cmake --build build --config Release --parallel --target \
-            convolver_fft_tests convolver_engine_tests convolver_engine_stress convolver_denormal_tests \
-            convolver_host_tests convolver_transition_stress
-      - name: Check the FFT and engine plus host replacements and shutdown
-        run: >-
-          ctest --test-dir build -C Release --output-on-failure --no-tests=error
-          -R '^native\.(fft|engine(_stress)?|denormals|host(\.exit)?|transition_stress)$'

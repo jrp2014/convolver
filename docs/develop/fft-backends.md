@@ -497,8 +497,8 @@ For example, the spectrum of an impulse at sample 2 in a 16-point
 block produced a spurious 1 at sample 8. These are large errors.
 The forward transforms passed. With either `/fp:strict` or `/Od` the
 same driver passed every case. `/Ob0`, `/O1` and `/Oi-` still failed.
-This isolates an optimisation-sensitive result in Ooura. It does
-not identify the compiler pass responsible.
+The result depends on how MSVC optimises Ooura. The particular
+compiler pass responsible remains unknown.
 
 **Subnormal samples.** With
 [`/fp:strict` on Ooura alone](https://github.com/jrp2014/convolver/actions/runs/49824667195/job/153516262345),
@@ -519,6 +519,25 @@ and [MSVC with Ooura](https://github.com/jrp2014/convolver/actions/runs/49826376
 and [ClangCL with Ooura](https://github.com/jrp2014/convolver/actions/runs/49826376327/job/153522382178)
 passed those three suites and the additional denormal test.
 
+**Host shutdown.** The additional `native.denormals` test exposed
+a separate failure in MSVC builds. [Running each case on its own](https://github.com/jrp2014/convolver/actions/runs/49827687694/job/153526997355)
+passed all six checks outside the host replacement cases. In
+[the traced build](https://github.com/jrp2014/convolver/actions/runs/49828953705/job/153531461449)
+both iterations of the float host test finished and then
+`std::terminate` ran during teardown. Changing the runtime did not
+help. [Disabling inlining in the host](https://github.com/jrp2014/convolver/actions/runs/49828953705/job/153531461330)
+passed the test.
+
+The [control with the original thread move](https://github.com/jrp2014/convolver/actions/runs/49830135665/job/153535614533)
+also failed `native.host` and `native.transition_stress`. Swapping
+the worker into an empty thread before unlocking and joining it kept
+the same ownership and lock order. That change alone passed all seven
+tests with [MSVC 19.52.37029 and PFFFT](https://github.com/jrp2014/convolver/actions/runs/49830135665/job/153535614383),
+[MSVC 19.52.37032 and Ooura](https://github.com/jrp2014/convolver/actions/runs/49830135665/job/153535613820)
+and [ClangCL 22.1.3 and PFFFT](https://github.com/jrp2014/convolver/actions/runs/49830135665/job/153535614396).
+These were separate jobs in a diagnostic run that included failing
+controls. All used the original Release optimisation level.
+
 To repeat on Windows ARM64 with Visual Studio 2026, use a separate
 build directory per backend and compiler. In PowerShell, from the
 source root, run
@@ -530,8 +549,8 @@ foreach ($fft in 'PFFFT', 'OOURA') {
         $options = @()
         if ($tool -eq 'ClangCL') { $options = @('-T', 'ClangCL') }
         cmake -S . -B $dir -G "Visual Studio 18 2026" -A ARM64 @options "-DCONVOLVER_FFT_BACKEND=$fft" -DCONVOLVER_BUILD_IO=OFF
-        cmake --build $dir --config Release --parallel --target convolver_fft_tests convolver_engine_tests convolver_engine_stress convolver_denormal_tests
-        ctest --test-dir $dir -C Release --no-tests=error --output-on-failure -R '^native\.(fft|engine(_stress)?|denormals)$'
+        cmake --build $dir --config Release --parallel --target convolver_fft_tests convolver_engine_tests convolver_engine_stress convolver_denormal_tests convolver_host_tests convolver_transition_stress
+        ctest --test-dir $dir -C Release --no-tests=error --output-on-failure -R '^native\.(fft|engine(_stress)?|denormals|host(\.exit)?|transition_stress)$'
     }
 }
 ```

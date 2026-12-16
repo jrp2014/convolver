@@ -219,7 +219,10 @@ class HostProcessor::Reclaimer {
             return;
         stopping_ = true;
         wake_.notify_one();
-        auto worker = std::move(worker_);
+        // FFT-11: move construction here led to std::terminate at shutdown
+        // with MSVC 19.52 on ARM64. Swap leaves worker_ empty under the lock.
+        std::thread worker;
+        worker.swap(worker_);
         joining_ = true;
         lock.unlock();
         worker.join();
