@@ -469,6 +469,15 @@ with all the rates together inside the [saved-state
 limit](#6-filters-larger-than-the-saved-state-limit); whether Convolver
 resamples at all (today it never does; refusal stays the default).
 
+**Steps and checks for an offline converter** (proposed on 15 December
+2026, effort M if jrp approves one). This form writes a separate IR at the
+chosen rate rather than resampling when the filter loads; which form, if
+either, is jrp's decision. Convert 44.1 and 96 kHz IRs to 48 kHz and check
+gain and physical delay with impulses and alias rejection with an
+out-of-band tone. Write the result to a new file, check its length and
+metadata and that the original is unchanged. Document how to select the
+converted filter, and check that playback still refuses a mismatched rate.
+
 ### 2. Savings in today's engine
 
 **Approach.** The first six candidates in the [experiments
