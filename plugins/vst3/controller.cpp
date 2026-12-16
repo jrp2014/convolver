@@ -795,6 +795,12 @@ std::optional<HostReport> Controller::report() {
     std::lock_guard lock(status_lock_);
     return report_;
 }
+tresult Controller::performEdit(ParamID id, ParamValue value) {
+    const auto result = EditController::performEdit(id, value);
+    if (id == bypass_id || id == mix_id)
+        (id == bypass_id ? last_bypass_ : last_mix_) = EditResult{value, result == kResultOk};
+    return result;
+}
 std::string Controller::diagnostics() {
     std::optional<HostReport> report;
     std::string format;
@@ -805,7 +811,33 @@ std::string Controller::diagnostics() {
     }
     if (!report || format.empty())
         return {};
-    return diagnostics_text(*report, format, meters());
+    auto text = diagnostics_text(*report, format, meters());
+    with_processor([&](ProcessorLink& p) {
+        const auto audio = p.audio_trace();
+        text +=
+            "\nVST3 parameter changes (audio segments rendered: " + std::to_string(audio.segments) +
+            ")\n";
+        auto line = [&](ParamID id, const std::optional<EditResult>& edit, ParameterTrace trace) {
+            auto value = [id](double v) -> std::string {
+                if (id == bypass_id)
+                    return v >= .5 ? "on" : "off";
+                return std::to_string(std::lround(v * 100)) + "%";
+            };
+            text += id == bypass_id ? "Bypass: " : "Mix: ";
+            text += "last edit ";
+            text += edit ? value(edit->value) + (edit->ok ? " (OK)" : " (failed)") : "none";
+            text += ", received ";
+            text += trace.received
+                        ? value(trace.last_received) + " (" + std::to_string(trace.received) + ")"
+                        : "none";
+            text += ", last audio ";
+            text += audio.segments ? value(trace.last_audio) : "none";
+            text += "\n";
+        };
+        line(bypass_id, last_bypass_, audio.bypass);
+        line(mix_id, last_mix_, audio.mix);
+    });
+    return text;
 }
 void Controller::log(const std::string& line) {
     std::string format;

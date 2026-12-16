@@ -1,0 +1,20 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# DIAG-43
+
+## Added
+
+- VST3 (DIAG-43) reports the last Bypass and Mix edits, the changes the
+  host delivered to the processor and the targets used for the last audio
+  in **Copy Diagnostics**. See [Report a problem](../docs/use/report-a-problem.md).
+
+## For contributors
+
+- VST3 (DIAG-43) tests a host that delays, omits or rejects an edit and
+  compares the diagnostics with an impulse and its echo. See
+  [VST3 tests](../docs/develop/plugin-testing.md#vst3-tests).
+
+## Done
+
+- [x] **DIAG-43 — Trace VST3 Bypass and Mix from editor to audio in Copy
+  Diagnostics.** 16 December 2026
+  ([VST3 tests](../docs/develop/plugin-testing.md#vst3-tests)).

@@ -195,6 +195,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     LoadAnswer load_chosen(const std::string& path) override;
     std::optional<PairView> poll_window(std::uint64_t report_shown) override;
     void show_bypass(bool) override;
+    AudioTrace audio_trace() const noexcept override;
     void show_mix(double) override;
     void offer_name(const std::string& name, const std::string& identity) override;
     void explain_faults(bool only_if_due) override;
@@ -310,6 +311,25 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // ROBUST-18: setProcessing(true), which hosts may call on any thread,
     // even while process() runs; process() resets before its next block.
     std::atomic<bool> reset_requested_{false};
+    // DIAG-43: process() is the only writer. No log, lock or allocation
+    // on the audio thread. No change to how automation is applied.
+    static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
+    static_assert(std::atomic<double>::is_always_lock_free);
+    struct Trace {
+        std::atomic<std::uint64_t> received{0};
+        std::atomic<double> last_received{0}, last_audio{0};
+        void receive(double value) noexcept {
+            last_received.store(value, std::memory_order_relaxed);
+            received.store(received.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+        }
+        ParameterTrace read() const noexcept {
+            return {received.load(std::memory_order_relaxed),
+                    last_received.load(std::memory_order_relaxed),
+                    last_audio.load(std::memory_order_relaxed)};
+        }
+    };
+    Trace bypass_trace_, mix_trace_;
+    std::atomic<std::uint64_t> segments_{0};
     std::atomic<bool> bypass_{false};
     // PLUG-22: Bypass as the Status and the report show it: the audio
     // thread's value, or the controller's when it told the processor first
@@ -444,6 +464,7 @@ class Controller final : public Steinberg::Vst::EditController,
     // host to restart the component.
     Steinberg::tresult PLUGIN_API setParamNormalized(Steinberg::Vst::ParamID,
                                                      Steinberg::Vst::ParamValue) override;
+    Steinberg::tresult performEdit(Steinberg::Vst::ParamID, Steinberg::Vst::ParamValue) override;
     // The Status parameter's current value reads as the processor's line; other
     // values (a host asking how a value would read) as their status name.
     Steinberg::tresult PLUGIN_API getParamStringByValue(Steinberg::Vst::ParamID,
@@ -610,6 +631,13 @@ class Controller final : public Steinberg::Vst::EditController,
     // VST3-3, under status_lock_: the report read last, from which the
     // Status text and Copy diagnostics come (PLUG-39 step 5), and its log tag.
     std::optional<HostReport> report_;
+    // Window thread only. The host accepting an edit and the processor
+    // receiving it are separate observations.
+    struct EditResult {
+        double value;
+        bool ok;
+    };
+    std::optional<EditResult> last_bypass_, last_mix_;
     std::string format_;
     std::uint64_t report_count_ = 0; // PERF-64: PairView::report_count for report_.
     // PLUG-22, under status_lock_: the name and filter identity the last

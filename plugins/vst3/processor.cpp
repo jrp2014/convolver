@@ -618,6 +618,9 @@ void Processor::reset_meters() {
     const Locked lock(*this);
     core_.reset_meters();
 }
+AudioTrace Processor::audio_trace() const noexcept {
+    return {segments_.load(std::memory_order_relaxed), bypass_trace_.read(), mix_trace_.read()};
+}
 void Processor::show_bypass(bool bypass) {
     shown_bypass_.store(bypass);
 }
@@ -958,13 +961,21 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
             }
         }
     }
-    host.set_bypass(bypass_.load());
+    const bool bypass = bypass_.load();
+    host.set_bypass(bypass);
     host.set_gain_db(gain_db_.load());
     host.set_gain_mode(gain_mode_.load());
-    host.set_mix(mix_.load());
+    const double mix = mix_.load();
+    host.set_mix(mix);
     const bool processed = host.process(std::span(in).first(static_cast<std::size_t>(inputs_)),
                                         std::span(out).first(static_cast<std::size_t>(outputs_)),
                                         static_cast<std::size_t>(count));
+    if (processed) {
+        constexpr auto relaxed = std::memory_order_relaxed;
+        bypass_trace_.last_audio.store(bypass ? 1 : 0, relaxed);
+        mix_trace_.last_audio.store(mix, relaxed);
+        segments_.store(segments_.load(relaxed) + 1, relaxed);
+    }
     silent_outputs_ &= host.silent_outputs(); // PERF-7: for mark_silence().
     return processed;
 }
@@ -1022,6 +1033,7 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
             if (id == gain_id)
                 gain_db_.store(gain_db(value));
             else {
+                mix_trace_.receive(std::clamp(value, 0.0, 1.0));
                 mix_.store(std::clamp(value, 0.0, 1.0));
                 shown_mix_.store(std::clamp(value, 0.0, 1.0));
             }
@@ -1041,6 +1053,7 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
                 if (!render(position, offset - position))
                     return signal_faults(host, d), kInvalidArgument;
                 position = offset;
+                bypass_trace_.receive(value);
                 bypass_.store(value >= .5);
                 shown_bypass_.store(value >= .5);
             }

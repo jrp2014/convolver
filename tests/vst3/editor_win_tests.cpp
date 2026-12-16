@@ -636,6 +636,9 @@ void window(const fs::path& picture) {
     require(handler.kinds(bypass_id) == "bpe" && c.getParamNormalized(bypass_id) == 1.0 &&
                 checked(bypass),
             "Bypass click edits: " + handler.kinds(bypass_id));
+    require(c.diagnostics().find("Bypass: last edit on (OK), received none, last audio none") !=
+                std::string::npos,
+            "Bypass click missing from diagnostics");
     c.setParamNormalized(bypass_id, 0.0);
     tick(shown, win::refresh_timer);
     require(!checked(bypass), "Bypass from the host");

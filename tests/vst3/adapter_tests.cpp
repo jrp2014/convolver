@@ -4544,6 +4544,123 @@ struct NamedInstance {
         p.terminate();
     }
 };
+// DIAG-43: a host may acknowledge the window edit but delay or omit the
+// corresponding process() point. Measure an impulse and its echo independently
+// of what either the controller or the saved state says.
+void bypass_handoff() {
+    NamedInstance pair;
+    auto& [context, handler, p, c] = pair;
+    activate_audio_buses(p);
+    convolver::HostState state;
+    std::vector<float> taps(301, 0);
+    taps.front() = .5f;
+    taps.back() = .25f;
+    state.configuration =
+        convolver::Configuration{48000, 1, 1, 0, {}, {}, {{taps, {{0, 1}}, {{0, 1}}}}};
+    MemoryStream stream;
+    write_rewound_state(stream, state, "handoff state");
+    require(p.setState(&stream) == kResultOk && p.setProcessing(true) == kResultOk,
+            "handoff start");
+    std::array<float, 512> in{}, out{};
+    FloatBlock<1> buffers({in.data()}, {out.data()}, 512);
+    auto play = [&](ParameterChanges* changes = nullptr) {
+        buffers.data.inputParameterChanges = changes;
+        require(p.process(buffers.data) == kResultOk, "handoff render");
+        buffers.data.inputParameterChanges = nullptr;
+    };
+    auto impulse = [&](bool dry) {
+        std::vector<float> samples;
+        const auto delay = p.getLatencySamples();
+        in[0] = 1;
+        do {
+            play();
+            samples.insert(samples.end(), out.begin(), out.end());
+            in[0] = 0;
+        } while (samples.size() <= delay + 300);
+        require(std::abs(samples[delay] - (dry ? 1.f : .5f)) < 1e-5f &&
+                    std::abs(samples[delay + 300] - (dry ? 0.f : .25f)) < 1e-5f,
+                dry ? "bypassed impulse or echo" : "filtered impulse or echo");
+    };
+    auto edit = [&](ParamID id, double value) {
+        handler.edits.clear();
+        require(c.beginEdit(id) == kResultOk && c.setParamNormalized(id, value) == kResultOk &&
+                    c.performEdit(id, value) == handler.edit_result && c.endEdit(id) == kResultOk &&
+                    handler.kinds(id) == "bpe",
+                "window edit");
+        return handler.edits.at(1);
+    };
+    auto deliver = [&](Handler::Edit e, bool flush) {
+        ParameterChanges changes;
+        int32 index = 0;
+        changes.addParameterData(e.id, index)->addPoint(0, e.value, index);
+        if (flush) {
+            ProcessData empty{};
+            empty.inputParameterChanges = &changes;
+            require(p.process(empty) == kResultOk, "handoff flush");
+        } else {
+            play(&changes);
+        }
+    };
+    auto check = [&](const char* expected) {
+        const auto text = c.diagnostics();
+        require(text.find(expected) != std::string::npos,
+                std::string("missing ") + expected + "\n" + text);
+    };
+    check("Bypass: last edit none, received none, last audio none");
+    check("audio segments rendered: 0)");
+    play();
+    check("audio segments rendered: 1)");
+    impulse(false);
+    const auto on = edit(bypass_id, 1);
+    require(shown(c.report()).status_name == "Bypassed", "window bypass");
+    for (int i = 0; i < 100; ++i)
+        play();
+    impulse(false);
+    require(!saved_state(p, "undelivered").bypass, "saved the unreceived edit");
+    check("Bypass: last edit on (OK), received none, last audio off");
+    deliver(on, true);
+    require(saved_state(p, "delivered").bypass, "missed bypass flush");
+    check("Bypass: last edit on (OK), received on (1), last audio off");
+    play();
+    impulse(true);
+    check("Bypass: last edit on (OK), received on (1), last audio on");
+    const auto off = edit(bypass_id, 0);
+    impulse(true);
+    deliver(off, false);
+    impulse(false);
+    check("Bypass: last edit off (OK), received off (2), last audio off");
+    // Host automation without an editor gesture. Ignore a malformed
+    // point. A change exactly at the end affects only the next block.
+    ParameterChanges automation;
+    int32 index = 0;
+    auto* queue = automation.addParameterData(bypass_id, index);
+    queue->addPoint(16, std::numeric_limits<double>::quiet_NaN(), index);
+    queue->addPoint(512, 1, index);
+    play(&automation);
+    check("Bypass: last edit off (OK), received on (3), last audio off");
+    play();
+    impulse(true);
+    check("Bypass: last edit off (OK), received on (3), last audio on");
+    deliver(off, false);
+    impulse(false);
+    handler.edit_result = kResultFalse;
+    edit(mix_id, 0);
+    impulse(false);
+    check("Mix: last edit 0% (failed), received none, last audio 100%");
+    handler.edit_result = kResultOk;
+    deliver(edit(mix_id, 0), false);
+    impulse(true);
+    check("Mix: last edit 0% (OK), received 0% (1), last audio 0%");
+    // State can also change both targets, without a host parameter point.
+    state.bypass = true;
+    MemoryStream restored;
+    write_rewound_state(restored, state, "handoff restore");
+    require(p.setState(&restored) == kResultOk, "restore bypass");
+    play();
+    check("Bypass: last edit off (OK), received off (4), last audio on");
+    check("Mix: last edit 0% (OK), received 0% (1), last audio 100%");
+    p.setProcessing(false);
+}
 // PLUG-22: the controller state keeps the chosen file's name, which the
 // window shows again after the project is reopened, but only while the
 // filter it belongs to plays; and Bypass from the controller reads as
@@ -6691,6 +6808,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"refused_state_keeps_parameters", refused_state_keeps_parameters},
         {"load_without_set_dirty", [] { load_without_set_dirty(false); }},
         {"load_with_failing_set_dirty", [] { load_without_set_dirty(true); }},
+        {"bypass_handoff", bypass_handoff},
         {"saved_filter_name", saved_filter_name},
         {"messages_through_proxies", messages_through_proxies},
         {"pairing_follows_connection", pairing_follows_connection},
