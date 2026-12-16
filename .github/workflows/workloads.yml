@@ -292,21 +292,6 @@ jobs:
             | tee results/summary.md >> "$GITHUB_STEP_SUMMARY"
           cat results/summary.md
           cat results/trials.csv
-      # One-off rerun of the Mac controls with the direct inverse destination.
-      - uses: actions/checkout@v7
-        if: runner.os == 'macOS'
-        with:
-          ref: 84e6ee3ca802537d07f4a9766d15f66fabd11e28
-          path: controls
-          sparse-checkout: tests/native/benchmarks
-          persist-credentials: false
-      - name: Repeat the Mac order and identical-schedule controls
-        if: runner.os == 'macOS'
-        run: |
-          driver=tests/native/benchmarks/callback_peaks.cpp
-          cp "controls/$driver" "$driver"
-          cmake --build build --parallel --target convolver_callback_peaks_benchmark
-          build/convolver_callback_peaks_benchmark --diagnose --cycles 384 | tee results/order.csv
       - uses: actions/upload-artifact@v7
         if: always()
         with:

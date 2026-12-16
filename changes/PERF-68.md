@@ -35,8 +35,9 @@
   equality and saves the trial CSV and per-workload medians. See the
   [hosted measurements](../docs/develop/fft-measurements.md#hosted-callback-comparisons)
   and the [Mac controls](../docs/develop/fft-measurements.md#tracing-the-mac-regressions)
-  for the extra cost of saving an early inverse and the variation between
-  identical schedules.
+  for the original copy cost and the variation between identical
+  schedules. The [rerun](../docs/develop/fft-measurements.md#writing-early-inverses-directly)
+  covers the direct write and the comparison with Zita.
 
 ## Decisions: Direction
 
