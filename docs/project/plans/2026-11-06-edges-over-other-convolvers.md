@@ -426,8 +426,9 @@ Beside the ranks:
   entries say. EDGE-15 waits for his decision; IO-2's conversion for a rate no filter was made for is still
   his decision ([a filter for every sample rate](#1-a-filter-for-every-sample-rate)).
 - **Proposed on 15 December 2026, not placed:** [SOFA
-  import](#20-sofa-import-for-binaural-listening) (EDGE-25) waits for
-  jrp's decision on whether to support it.
+  import](#20-sofa-import-for-binaural-listening) (EDGE-25) and [stereo
+  width for reverb](#21-stereo-width-for-reverb) (EDGE-26) wait for jrp's
+  decision on whether to support them.
 - **Deferred:** [decay and damping](#12-decay-and-damping) (EDGE-7):
   elaborate decay shaping and modulation are well served by specialist
   reverbs.
@@ -961,6 +962,32 @@ two ears. Read one direction and distance and map its responses to the
 two ear channels, keeping sample order and relative delay. Compare each
 channel with the source samples, and check that unsupported rates and
 conventions give a clear error.
+
+### 21. Stereo width for reverb
+
+Proposed on 15 December 2026, after the zita-convolver comparison
+(PERF-79), and not placed by jrp (EDGE-26).
+
+**Approach.** A control that narrows or widens the wet stereo image of a
+stereo or true-stereo reverb while leaving the dry signal unchanged. Its
+neutral setting is the default, so existing projects render as before.
+
+**Gap.** The wet image is whatever the impulse response holds. Changing it
+means editing the response, or adding a plug-in after Convolver, which
+then changes the dry signal too unless Mix is fully wet.
+
+**jrp decides first.** The true-stereo mapping, the range, and the
+control's identity and saved settings, which are permanent once
+published.
+
+**Steps and checks** (effort M for the wet mix, automation, saved settings
+and host checks). Define the wet mix with mono, hard-panned and four-path
+true-stereo fixtures; check that the neutral setting renders bit for bit
+as before and that the dry path is unchanged at every width. Smooth
+width changes during playback and exercise the range under automation,
+inspecting renders for clicks. Then add the host control and recall
+tests: existing projects reopen at the neutral setting, and projects with
+a changed width round-trip.
 
 ## Automatic gain
 
