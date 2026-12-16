@@ -55,9 +55,8 @@ std::string path_channel(std::size_t index) {
 // Comments end at a line break, so names must not contain one: a file name
 // with a newline would otherwise add commands.
 std::string printable(std::string text) {
-    std::replace_if(
-        text.begin(), text.end(),
-        [](char ch) { return static_cast<unsigned char>(ch) < 0x20 || ch == '\x7f'; }, '?');
+    std::ranges::replace_if(
+        text, [](char ch) { return static_cast<unsigned char>(ch) < 0x20 || ch == '\x7f'; }, '?');
     return text;
 }
 std::string describe(const Source& s) {
@@ -105,7 +104,7 @@ void body(std::string& out, const Source& s, std::size_t number, Impulses& impul
     const auto channels = device_channels(c);
     out += "If: convolverFilter == " + std::to_string(number) + '\n';
     out += "  # Filter " + std::to_string(number) + ": " + describe(s) + '\n';
-    if (std::any_of(c.input_delays.begin(), c.input_delays.end(), [](auto d) { return d != 0; })) {
+    if (std::ranges::any_of(c.input_delays, [](auto d) { return d != 0; })) {
         out += "  # Input delays\n";
         delays(out, c.input_delays, c.input_channels, indent);
     }
@@ -130,8 +129,7 @@ void body(std::string& out, const Source& s, std::size_t number, Impulses& impul
     std::vector<std::pair<std::string, std::vector<std::size_t>>> groups;
     for (std::size_t k = 0; k < used.size(); ++k) {
         const auto& name = impulses.name(c.sample_rate, c.paths[used[k]].impulse);
-        auto it = std::find_if(groups.begin(), groups.end(),
-                               [&](const auto& g) { return g.first == name; });
+        auto it = std::ranges::find_if(groups, [&](const auto& g) { return g.first == name; });
         if (it == groups.end())
             groups.push_back({name, {k}});
         else
@@ -157,8 +155,7 @@ void body(std::string& out, const Source& s, std::size_t number, Impulses& impul
                 }
         out += "  Copy: " + device_channel(o) + '=' + (sum.empty() ? "0.0" : sum) + '\n';
     }
-    if (std::any_of(c.output_delays.begin(), c.output_delays.end(),
-                    [](auto d) { return d != 0; })) {
+    if (std::ranges::any_of(c.output_delays, [](auto d) { return d != 0; })) {
         out += "  # Output delays\n";
         delays(out, c.output_delays, c.output_channels, indent);
     }
@@ -177,11 +174,10 @@ Export make_export(const std::vector<Source>& sources, const std::vector<std::st
         if (c.sample_rate <= 0 || device_channels(c) == 0)
             throw std::invalid_argument(sources[i].label + " has no sample rate or channels");
         const auto channels = device_channels(c);
-        const auto earlier =
-            std::find_if(result.filters.begin(), result.filters.end(), [&](const Filter& f) {
-                return sources[f.source].configuration.sample_rate == c.sample_rate &&
-                       f.device_channels == channels;
-            });
+        const auto earlier = std::ranges::find_if(result.filters, [&](const Filter& f) {
+            return sources[f.source].configuration.sample_rate == c.sample_rate &&
+                   f.device_channels == channels;
+        });
         if (earlier != result.filters.end()) {
             result.skipped.push_back(
                 describe(sources[i]) + ": left out, because Equalizer APO only knows the " +
@@ -252,11 +248,10 @@ Export make_export(const std::vector<Source>& sources, const std::vector<std::st
            "If: convolverFilter == 0\n  Channel: all\n  Preamp: -1000 dB\nEndIf:\n";
     // Device channels beyond the filter's carry no filtered audio: silence them
     // rather than let them play unfiltered.
-    const auto fewest = std::min_element(result.filters.begin(), result.filters.end(),
-                                         [](const Filter& a, const Filter& b) {
-                                             return a.device_channels < b.device_channels;
-                                         })
-                            ->device_channels;
+    const auto fewest =
+        std::ranges::min_element(result.filters, [](const Filter& a, const Filter& b) {
+            return a.device_channels < b.device_channels;
+        })->device_channels;
     if (fewest < max_device_channels)
         out += "# Silence the device channels the filter does not use\n";
     for (auto channel = fewest + 1; channel <= max_device_channels; ++channel)

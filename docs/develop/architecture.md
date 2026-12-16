@@ -524,6 +524,12 @@ rather than a framework; builds take each one's newest release
 facilities where suitable (the Audio Unit target alone is C++23, for
 AudioUnitSDK, which has needed it since 1.4.0) and platform-specific operations at the I/O, FFT or host
 boundary. A new library or language standard should earn its deployment cost.
+C++23 has not yet earned it for the rest (API-3, December 2026): the GCC 12.3
+that builds the Linux packages has no `<format>`, `std::ranges::to` or the
+`zip` and `enumerate` views. Within C++20, build a struct whose fields could be
+swapped unnoticed, such as `Advice`, with designated initializers
+(`{.problem = ..., .fix = ...}`), and pass whole ranges to algorithms
+(`std::ranges::find(list, x)`).
 Alternative FFT implementations are investigations in
 [TODO](../../TODO.md#fft-libraries-and-performance), not implicit fallbacks.
 

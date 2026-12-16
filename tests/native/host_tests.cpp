@@ -677,7 +677,8 @@ void failure_reasons() {
     // Request 4: preparation fails.
     refused([&] {
         f.load(HostState{a}, stereo, [](const HostPlayback&) {
-            throw detail::AdvisedError<std::runtime_error>({"no room", "Cause.", "Fix.", "Note."});
+            throw detail::AdvisedError<std::runtime_error>(
+                {.problem = "no room", .cause = "Cause.", .fix = "Fix.", .note = "Note."});
         });
     });
     require(f.failure() && f.failure()->message.cause == "Cause." &&
@@ -692,17 +693,17 @@ void failure_reasons() {
                 f.failure()->inputs == 9,
             "channel bound not recorded");
     // Requests that fail before decoding, numbered by the adapter or not.
-    f.reject(Kind::state_newer, {"it was saved by a newer version of Convolver."});
+    f.reject(Kind::state_newer, {.problem = "it was saved by a newer version of Convolver."});
     require(f.failure()->kind == Kind::state_newer && f.failure()->request.number == 6 &&
                 f.failure()->sample_rate == 0 && !f.failure()->silent,
             "newer state not recorded");
-    f.reject(Kind::filter_file, {"room.cfg is missing."},
+    f.reject(Kind::filter_file, {.problem = "room.cfg is missing."},
              {HostFilterSource::file, "/music/room.cfg", 10});
     require(f.failure()->kind == Kind::filter_file && f.failure()->request.number == 10 &&
                 f.failure()->request.source == HostFilterSource::file &&
                 f.failure()->request.path == "/music/room.cfg",
             "adapter-numbered file request not recorded");
-    f.reject(HostFailureKind::state_unreadable, {"damaged"});
+    f.reject(HostFailureKind::state_unreadable, {.problem = "damaged"});
     require(f.failure()->kind == Kind::state_unreadable && f.failure()->request.number == 11,
             "numbering does not continue after an adapter's number");
 
@@ -741,7 +742,7 @@ void failure_reasons() {
     // separate so the editor can show the remedy first.
     early.fail_activation(
         &static_cast<const std::exception&>(convolver::detail::AdvisedError<std::runtime_error>(
-            {"no room", "Cause.", "Fix.", "Note."})));
+            {.problem = "no room", .cause = "Cause.", .fix = "Fix.", .note = "Note."})));
     const auto& message = early.failure()->message;
     require(early.failure()->kind == Kind::activation && contains(message.problem, ": no room") &&
                 !contains(message.problem, "Cause.") && !contains(message.problem, "Fix.") &&
@@ -755,10 +756,10 @@ void failure_reasons() {
     // numbering continues after it.
     early.load(HostState{}, std::nullopt, {}, {HostFilterSource::file, "/x.cfg", 9});
     require(!early.failure() && !early.rejection(), "empty state did not clear the failure");
-    early.reject(Kind::filter_file, {"missing"}, {HostFilterSource::file, "/y.cfg", 12});
+    early.reject(Kind::filter_file, {.problem = "missing"}, {HostFilterSource::file, "/y.cfg", 12});
     require(early.failure()->request.number == 12 && early.failure()->request.path == "/y.cfg",
             "a supplied request number was not kept");
-    early.reject(HostFailureKind::state_unreadable, {"damaged"});
+    early.reject(HostFailureKind::state_unreadable, {.problem = "damaged"});
     require(early.failure()->request.number == 13, "numbering does not continue after 12");
     // A request abandoned by its install callback changes neither the filter
     // nor the failure (its number is used up all the same).
@@ -1203,7 +1204,7 @@ void wider_inputs() {
     // A failed load with no filter kept (here, an unreadable state; a missing
     // file is the same): no dry signal, whatever the counts.
     HostFilter failed(8);
-    failed.reject(HostFailureKind::filter_file, {"The filter file could not be read."});
+    failed.reject(HostFailureKind::filter_file, {.problem = "The filter file could not be read."});
     require(dry_signal_rule(failed, six) == HostDrySignal::failed_load &&
                 !test::started(failed, six).dry && !unfiltered_playback(six, true, false).dry &&
                 unfiltered_playback(six, true, true).dry &&
@@ -1211,7 +1212,8 @@ void wider_inputs() {
             "a failed load with no filter kept has a dry signal");
     // jrp, 7 November 2026 (19:42): the same with one input and one output.
     HostFilter failed_mono(8);
-    failed_mono.reject(HostFailureKind::filter_file, {"The filter file could not be read."});
+    failed_mono.reject(HostFailureKind::filter_file,
+                       {.problem = "The filter file could not be read."});
     const HostLayout mono_host{48000, 1, 1};
     require(dry_signal_rule(failed_mono, mono_host) == HostDrySignal::failed_load &&
                 !test::started(failed_mono, mono_host).dry,
@@ -1553,7 +1555,7 @@ void unrecorded_failures() {
         HostFilter f(8);
         if (kept)
             f.load(HostState{stereo}, host, install);
-        Advice why{"the filter file could not be read, and this sentence is long"};
+        Advice why{.problem = "the filter file could not be read, and this sentence is long"};
         HostRequest request{HostFilterSource::file, "/a/folder/with/a/long/name/filter.wav", 0};
         const auto expected = why;
         allocations_left = 0;
@@ -2922,7 +2924,7 @@ void status_lines() {
         {HostFailureKind::channels, "the filter has other channel counts."},
     }};
     for (const auto& [kind, part] : kinds) {
-        f.reject(kind, {"why"});
+        f.reject(kind, {.problem = "why"});
         check(host_status(f, std::nullopt), Status::load_failed, part, "failure kind");
         check(host_status(f, std::nullopt), Status::load_failed, "previous filter kept",
               "failure kind keeps the filter");
@@ -3176,7 +3178,7 @@ void status_lines() {
     require(!host_log_written(), "unwritable log not noticed");
     {
         HostFilter h(8);
-        h.reject(HostFailureKind::state_unreadable, {"why"});
+        h.reject(HostFailureKind::state_unreadable, {.problem = "why"});
         require(contains(host_status(h, std::nullopt, host_log_written()).text,
                          "The log could not be written."),
                 "unwritable log not in the status line");

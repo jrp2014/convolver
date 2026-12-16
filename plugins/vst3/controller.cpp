@@ -277,7 +277,7 @@ tresult PLUGIN_API Controller::notify(IMessage* message) try {
             // lives. Checked and kept under one lock, so a disconnect on
             // another thread cannot come between.
             std::lock_guard lock(bridge_lock_);
-            if (connection_ == 0 || static_cast<std::uint64_t>(connection) != connection_)
+            if (connection_ == 0 || std::cmp_not_equal(connection, connection_))
                 return kResultFalse;
             if (bridge == bridge_)
                 return kResultOk; // Paired already.
@@ -689,8 +689,7 @@ tresult PLUGIN_API Controller::getParamValueByString(ParamID id, TChar* string,
         const std::size_t first = i;
         for (; string[i] >= u'0' && string[i] <= u'9' && frames < 1000000; ++i)
             frames = frames * 10 + static_cast<std::size_t>(string[i] - u'0');
-        if (i == first ||
-            std::find(host_latencies.begin(), host_latencies.end(), frames) == host_latencies.end())
+        if (i == first || std::ranges::find(host_latencies, frames) == host_latencies.end())
             return kResultFalse;
         value = normalized_latency(frames);
         return kResultOk;

@@ -30,10 +30,9 @@ inline bool output_exists(const std::filesystem::path& path, bool folder) {
     if (ec && ec != std::errc::no_such_file_or_directory &&
         windows_path_length_problem(path, folder).empty())
         throw AdvisedError<std::runtime_error>(
-            {"cannot check " + utf8_string(path),
-             "The system could not check the destination" + system_detail(ec) + ".",
-             "Check the folders and links in the path, or choose another destination.",
-             {}});
+            {.problem = "cannot check " + utf8_string(path),
+             .cause = "The system could not check the destination" + system_detail(ec) + ".",
+             .fix = "Check the folders and links in the path, or choose another destination."});
     return status.type() != std::filesystem::file_type::not_found && !ec;
 }
 
@@ -42,10 +41,9 @@ inline bool output_exists(const std::filesystem::path& path, bool folder) {
 [[noreturn]] inline void output_failure(const std::filesystem::path& path, bool folder,
                                         const std::string& problem, const std::error_code& error,
                                         std::string note = {}) {
-    Advice a{problem + " " + utf8_string(path),
-             {},
-             "Check the folder and free space, or choose another destination.",
-             std::move(note)};
+    Advice a{.problem = problem + " " + utf8_string(path),
+             .fix = "Check the folder and free space, or choose another destination.",
+             .note = std::move(note)};
     if (auto too_long = windows_path_length_problem(path, folder); !too_long.empty()) {
         a.cause = std::move(too_long);
         a.fix = windows_path_length_fix;
