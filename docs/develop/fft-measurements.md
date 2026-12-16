@@ -105,7 +105,8 @@ measurements ([reproduce](#reproduce)). The conclusions that guide current
 choices are in the FFT guide; read this page when you need the evidence or
 are about to measure again.
 
-Contents: [comparing Accelerate and FFTW](#comparing-accelerate-and-fftw) ·
+Contents: [comparison with Zita](#comparison-with-zita-convolver) ·
+[comparing Accelerate and FFTW](#comparing-accelerate-and-fftw) ·
 [backend and wisdom comparison](#backend-and-wisdom-comparison) ·
 [Ooura with the new engine](#ooura-with-the-nonuniform-engine) ·
 [PFFFT experiment](#pffft-ordered-transform-experiment) ·
@@ -125,6 +126,133 @@ Contents: [comparing Accelerate and FFTW](#comparing-accelerate-and-fftw) ·
 [performance then and now](#performance-then-and-now) ·
 [extreme levels and the FFTW plan](#extreme-levels-and-the-fftw-plan) ·
 [reproduce](#reproduce)
+
+## Comparison with Zita Convolver
+
+The [runner](../../tests/native/benchmarks/run_zita.sh) compares the
+[public engine with zita-convolver 4](../../tests/native/benchmarks/zita.cpp)
+on Linux. Both process identical interleaved float streams at 48 kHz
+with no added delay. Zita's planar input and output copies count towards
+its time. A planar host could give a different result. This measures the
+libraries, excluding EasyEffects, PipeWire, plug-in controls and disk I/O.
+
+### Reproduce the comparison
+
+On Debian 13 install `build-essential`, `cmake`, `git`, `python3`,
+`libfftw3-dev` and `libzita-convolver-dev`. From the checkout root on
+an otherwise idle machine, run
+
+```sh
+sh tests/native/benchmarks/run_zita.sh > zita.csv 2> zita-build.log
+python3 tests/native/benchmarks/summarize_zita.py zita.csv
+```
+
+The script builds Release targets under `build-zita` and fetches PFFFT
+1.3.2 through the project's source helper. For an offline build set
+`CONVOLVER_PFFFT_SOURCE_DIR` to an existing stamped source directory.
+Keep the build log with the CSV for the revision, CPU, compiler and
+library details. Zita is optional and only the comparison target links it.
+zita-convolver is licensed GPL-3.0-or-later (Ubuntu's `libzita-convolver4`
+4.0.3 copyright file), so `convolver_zita_benchmark`, which links it, is
+GPL-3.0-or-later as built. It is a measurement tool that is never installed
+or packaged; no Convolver build that ships links zita-convolver.
+For a single run after building, use
+`build-zita/FFTW/convolver_zita_benchmark zita room 64`, replacing
+`zita` with `core` for Convolver. Use `--cases` to list the workloads.
+
+Each of three rounds rotates the order of Convolver with FFTW,
+Convolver with PFFFT and Zita with FFTW. Each row starts a new process.
+The short and room filters are independent 2,048- and 65,536-tap stereo
+paths. Crossover alternates the two inputs across six outputs. Matrix
+connects all eight inputs to all eight outputs. Both use 65,536 taps
+per path. Reverbs use exponentially decaying noise, two paths for
+stereo and four for true stereo. These synthetic filters reproduce the
+workload and routing, without modelling a particular room.
+
+- Convolver runs at Latency 0. Zita uses the callback size for both
+  quantum and minimum partition, its maximum partition of 8,192, the
+  actual fraction of connected pairs, default options (FFTW estimate
+  plans, as Convolver's default planning also uses), ordinary Linux
+  scheduling and synchronous `process(true)` so it waits for workers.
+- Preparation covers construction, planning, loading taps and starting
+  workers. Both runs then pause 50 ms outside the measurements to allow
+  Zita's detached threads to start. Peak RSS in KiB covers the whole
+  process, including the original filter and buffers.
+- Each row first checks differently weighted impulses on all inputs.
+  The expected sample on each output is the sum of the corresponding
+  taps times the input weights in double precision. A non-finite sample
+  or maximum absolute error above 0.00001 times the reference peak
+  aborts the run. The check covers the complete response and one silent
+  block. It tests routing, alignment and the tail for that input.
+- After at least a full filter length of noise, the driver schedules
+  49,152 frames at absolute times. It reports callback wall time in
+  microseconds (median, p99 and maximum), counts calls taking longer
+  than a period (`overruns`) and counts completions past their scheduled
+  deadline including late wake-ups (`late`). The latter two can differ.
+- The next 524,288 frames run flat out. Speed is audio duration divided
+  by elapsed wall time. Both CPU columns divide process CPU time across
+  all threads by audio duration, as a percentage of one core. The paced
+  column includes the driver's timing and wake-up costs. The offline
+  column includes neither sleeping nor per-call timers.
+
+### Linux results on 15 December 2026
+
+[Raw measurements](../benchmarks/2026-12-15-zita.csv) on a shared
+x86-64 Linux 6.18.64 VM (AMD EPYC 9V74, four cores of CPU quota).
+The engine was at `68a8697b6058`, built with GCC 14.2.0 and CMake 4.5.1
+(`-O3 -DNDEBUG`). The Debian 13 packages were zita-convolver
+4.0.3-2+b2 and FFTW 3.3.10-2+b1. Both FFTW runs linked the same
+single-precision shared library. PFFFT was 1.3.2 (`74d3570c5f29`).
+
+Convolver with FFTW used less total offline CPU in 15 of 16 cases and
+finished sooner in 11. With PFFFT the counts were 16 and 13. The clearest
+trade-off was between long stereo reverbs and the dense matrix.
+
+- At 64 frames, the 60 s stereo reverb ran at 34.1× real time with
+  Convolver FFTW and 11.8× with Zita. Peak process memory was similar
+  (115 and 115 MiB respectively, rounded). The three offline speeds for
+  Convolver ranged from 30.2× to 37.7× and Zita's from 10.9× to 12.6×.
+- On the 8×8 matrix at the same block size Zita finished about twice as
+  fast despite using more total CPU. Its workers can run concurrently.
+  The measured speed ranges were 6.3–7.9× for Convolver FFTW and
+  14.0–15.5× for Zita. Other cases were closer. At 256 frames the
+  room-correction ranges overlapped.
+- Zita had the lower median p99 callback time in 13 of 16 comparisons
+  with Convolver FFTW and 10 with PFFFT. Across 23,040 callbacks per
+  engine, Convolver FFTW, Convolver PFFFT and Zita respectively took
+  longer than a period 259, 244 and 47 times. Including late wake-ups,
+  771, 1,024 and 310 completions missed their deadlines. The shared VM
+  gave widely varying timings. For example, the three FFTW room p99s
+  at 64 frames were 74, 747 and 100 µs. Repeat on the intended audio
+  machine before choosing an engine for live playback.
+- All 144 impulse checks passed. The largest errors relative to the
+  reference peak were 5.24e-7 for both Convolver builds and 5.82e-7
+  for Zita. The test establishes agreement for the fixtures at this
+  tolerance. It does not measure audible quality.
+
+The [summary script](../../tests/native/benchmarks/summarize_zita.py)
+checks the CSV and takes the median of the three trials for each metric.
+
+Each cell gives Convolver FFTW / Convolver PFFFT / Zita.
+
+| Filter | Frames | Offline CPU (% of one core) | Offline speed (× real time) | Paced p99 (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| short | 64 | 0.21 / 0.17 / 1.09 | 465.8 / 600.0 / 91.9 | 110.2 / 30.6 / 95.0 |
+| short | 256 | 0.24 / 0.18 / 0.22 | 412.4 / 537.5 / 465.1 | 2013.0 / 825.8 / 937.7 |
+| room | 64 | 0.39 / 0.37 / 1.39 | 258.3 / 268.0 / 126.5 | 100.1 / 95.3 / 86.9 |
+| room | 256 | 0.42 / 0.37 / 1.14 | 240.5 / 267.8 / 185.5 | 1018.7 / 729.9 / 1982.7 |
+| crossover | 64 | 1.61 / 1.17 / 3.10 | 60.1 / 85.6 / 80.0 | 233.9 / 954.0 / 113.0 |
+| crossover | 256 | 0.97 / 0.91 / 2.22 | 103.4 / 110.4 / 112.5 | 637.7 / 1011.8 / 1282.2 |
+| matrix | 64 | 13.23 / 12.38 / 19.93 | 7.6 / 8.1 / 14.6 | 545.9 / 2163.0 / 628.3 |
+| matrix | 256 | 15.20 / 11.54 / 18.56 | 6.6 / 8.7 / 15.4 | 3357.3 / 6426.2 / 920.1 |
+| reverb10 | 64 | 0.77 / 0.88 / 2.85 | 129.6 / 112.9 / 68.5 | 2010.2 / 255.4 / 214.6 |
+| reverb10 | 256 | 0.84 / 0.92 / 2.61 | 117.9 / 108.5 / 61.5 | 4638.7 / 789.9 / 3380.8 |
+| reverb30 | 64 | 1.48 / 1.51 / 5.81 | 67.4 / 66.1 / 23.2 | 281.8 / 1066.7 / 110.1 |
+| reverb30 | 256 | 1.72 / 1.61 / 5.54 | 58.0 / 61.9 / 21.1 | 5426.3 / 549.5 / 704.2 |
+| reverb60 | 64 | 2.93 / 2.32 / 9.94 | 34.1 / 41.4 / 11.8 | 1003.0 / 277.4 / 150.0 |
+| reverb60 | 256 | 2.70 / 2.37 / 9.83 | 36.4 / 42.3 / 11.1 | 747.3 / 2686.6 / 303.5 |
+| true30 | 64 | 2.41 / 2.96 / 9.88 | 41.5 / 33.8 / 12.2 | 807.8 / 2287.0 / 179.4 |
+| true30 | 256 | 2.85 / 2.50 / 9.20 | 34.0 / 39.9 / 12.6 | 662.2 / 2589.3 / 367.5 |
 
 ## Comparing Accelerate and FFTW
 
