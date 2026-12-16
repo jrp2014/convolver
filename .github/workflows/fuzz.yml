@@ -238,12 +238,25 @@ jobs:
           path: fuzz-kept
           key: fuzz-corpus-${{ matrix.group }}-${{ github.run_id }}
       # A finding reproduces from its input alone: the summary names the
-      # command, run from the repository with the build above.
+      # command, run from the repository with the build above. The log also
+      # holds each finding as base64 (at most 64 KiB, the campaigns' limit)
+      # and its report from the first error on, for anyone who can read the
+      # log but not download the artifact.
       - name: Say how to replay each finding
         if: failure()
         env:
           ARTIFACT: overnight-fuzz-findings-${{ matrix.group }}
         run: |
+          for finding in fuzz-out/*-crash-* fuzz-out/*-leak-* fuzz-out/*-timeout-* fuzz-out/*-oom-*; do
+            [ -e "$finding" ] || continue
+            name=${finding#fuzz-out/}
+            echo "::group::$name: its report and the input as base64"
+            sed -n '/^==[0-9]*== *\(ERROR\|ALARM\)\|^ALARM: working on the last Unit/,$p' "fuzz-out/${name%%-*}.log"
+            echo "base64 of $name:"
+            base64 -w 0 "$finding"
+            echo
+            echo "::endgroup::"
+          done
           {
             echo "### Findings"
             echo
