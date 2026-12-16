@@ -26,7 +26,7 @@ as:
   CAF, and FLAC with a libsndfile built with it) or raw audio streams;
 - **plug-ins** for audio programs: VST3 (Windows, macOS, Linux), Audio Unit
   (macOS), both with up to 16 inputs and 16 outputs, and LV2 (Linux) with
-  [fixed layouts](docs/use/plugin-lv2.md#lv2-channel-layouts) up to 8 in and 8 out;
+  [fixed layouts](docs/use/plugin-lv2.md#lv2-channel-layouts) up to 16 in and 16 out;
 - an **Equalizer APO export**, for filtering everything Windows plays;
 - a **C++20 library** you can build into your own program.
 

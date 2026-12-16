@@ -95,6 +95,8 @@ std::string lv2_layout_list() {
         if (!list.empty())
             list += ", ";
         list += std::to_string(layout.inputs) + "->" + std::to_string(layout.outputs);
+        if (layout.input == identity::Meaning::ambisonic)
+            list += " Ambisonic";
     }
     return list;
 }
@@ -508,12 +510,17 @@ std::string au_preset(const HostState& state, std::string_view name,
     return au_text(encode_host_state(state), name, filter_file_name);
 }
 
+// A discrete layout with these counts, else an Ambisonic one (LV2-16): the
+// two play a filter alike and differ only in what they tell the host.
 const identity::Layout* lv2_layout(std::size_t inputs, std::size_t outputs) {
+    const identity::Layout* found = nullptr;
     for (const auto& layout : identity::fixed_layouts)
         if (static_cast<std::size_t>(layout.inputs) == inputs &&
-            static_cast<std::size_t>(layout.outputs) == outputs)
-            return &layout;
-    return nullptr;
+            static_cast<std::size_t>(layout.outputs) == outputs &&
+            (!found || (found->input != identity::Meaning::discrete &&
+                        layout.input == identity::Meaning::discrete)))
+            found = &layout;
+    return found;
 }
 
 namespace {

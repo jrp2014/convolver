@@ -31,6 +31,7 @@
 #include <lv2/core/lv2.h>
 #include <lv2/log/log.h>
 #include <lv2/patch/patch.h>
+#include <lv2/port-groups/port-groups.h>
 #include <lv2/presets/presets.h>
 #include <lv2/resize-port/resize-port.h>
 #include <lv2/worker/worker.h>
@@ -198,6 +199,15 @@ void bundle(host::World& world) {
     LilvNode* patch_writable = node(LV2_PATCH__writable);
     LilvNode* minimum_size = node(LV2_RESIZE_PORT__minimumSize);
     LilvNode* filter = node(host::filter_uri().c_str());
+    LilvNode* type = node("http://www.w3.org/1999/02/22-rdf-syntax-ns#type");
+    LilvNode* symbol_node = node(LV2_CORE__symbol);
+    LilvNode* designation = node(LV2_CORE__designation);
+    LilvNode* group_node = node(LV2_PORT_GROUPS__group);
+    LilvNode* main_input = node(LV2_PORT_GROUPS__mainInput);
+    LilvNode* main_output = node(LV2_PORT_GROUPS__mainOutput);
+    LilvNode* source = node(LV2_PORT_GROUPS__source);
+    LilvNode* input_group = node(LV2_PORT_GROUPS__InputGroup);
+    LilvNode* output_group = node(LV2_PORT_GROUPS__OutputGroup);
     for (const auto& layout : identity::fixed_layouts) {
         const auto uri = std::string(identity::lv2_base_uri) + std::string(layout.id);
         const auto* p = world.plugin(uri);
@@ -259,6 +269,81 @@ void bundle(host::World& world) {
             check(symbol(i) == expected && lilv_port_is_a(p, port(i), audio) &&
                       lilv_port_is_a(p, port(i), is_input ? input : output),
                   uri + ": port " + std::to_string(i) + " is audio " + expected);
+        }
+        // LV2-16: the inputs and the outputs are each a port group, as the
+        // port-groups extension defines them: the plug-in's main input and
+        // main output, the output's source the input. One discrete channel
+        // is mono (centre), two stereo (left, right), any other count a
+        // discrete group whose channels have no designation; an Ambisonic
+        // side is its order's full-sphere group, in ACN order.
+        {
+            LilvNodes* main_in = lilv_plugin_get_value(p, main_input);
+            LilvNodes* main_out = lilv_plugin_get_value(p, main_output);
+            const auto only = [](const LilvNodes* nodes) -> const LilvNode* {
+                return nodes && lilv_nodes_size(nodes) == 1
+                           ? lilv_nodes_get(nodes, lilv_nodes_begin(nodes))
+                           : nullptr;
+            };
+            const auto* in_group = only(main_in);
+            const auto* out_group = only(main_out);
+            check(in_group && out_group && !lilv_node_equals(in_group, out_group),
+                  uri + ": one main input group and one main output group");
+            if (in_group && out_group) {
+                check(lilv_world_ask(w, out_group, source, in_group),
+                      uri + ": the output group's source is the input group");
+                for (const auto& [group, count, first, side, symbol_text] :
+                     {std::tuple{in_group, ni, lv2::first_audio_port, input_group, "in"},
+                      std::tuple{out_group, no, lv2::first_audio_port + ni, output_group, "out"}}) {
+                    const bool ambisonic = layout.input == identity::Meaning::ambisonic;
+                    const std::string ambisonic_group = std::string(LV2_PORT_GROUPS_PREFIX) +
+                                                        "AmbisonicBH" +
+                                                        std::to_string(count == 4   ? 1
+                                                                       : count == 9 ? 2
+                                                                                    : 3) +
+                                                        "P" +
+                                                        std::to_string(count == 4   ? 1
+                                                                       : count == 9 ? 2
+                                                                                    : 3) +
+                                                        "Group";
+                    LilvNode* kind = node(ambisonic    ? ambisonic_group.c_str()
+                                          : count == 1 ? LV2_PORT_GROUPS__MonoGroup
+                                          : count == 2 ? LV2_PORT_GROUPS__StereoGroup
+                                                       : LV2_PORT_GROUPS__DiscreteGroup);
+                    check((!ambisonic || count == 4 || count == 9 || count == 16) &&
+                              lilv_world_ask(w, group, type, side) &&
+                              lilv_world_ask(w, group, type, kind),
+                          uri + ": the " + symbol_text + " group's classes");
+                    lilv_node_free(kind);
+                    LilvNode* group_symbol = lilv_world_get(w, group, symbol_node, nullptr);
+                    check(group_symbol &&
+                              std::string(lilv_node_as_string(group_symbol)) == symbol_text,
+                          uri + ": the " + symbol_text + " group's symbol");
+                    lilv_node_free(group_symbol);
+                    for (std::uint32_t c = 0; c < count; ++c) {
+                        // Ambisonics: ACN 0 to N-1; mono: centre; stereo: left,
+                        // right; any other discrete count: none.
+                        const std::string expected_role =
+                            ambisonic
+                                ? std::string(LV2_PORT_GROUPS_PREFIX) + "ACN" + std::to_string(c)
+                            : count == 1 ? std::string(LV2_PORT_GROUPS__center)
+                            : count == 2 ? std::string(c == 0 ? LV2_PORT_GROUPS__left
+                                                              : LV2_PORT_GROUPS__right)
+                                         : std::string();
+                        LilvNode* in = lilv_port_get(p, port(first + c), group_node);
+                        LilvNode* role = lilv_port_get(p, port(first + c), designation);
+                        check(in && lilv_node_equals(in, group) &&
+                                  (expected_role.empty()
+                                       ? role == nullptr
+                                       : role && lilv_node_is_uri(role) &&
+                                             lilv_node_as_uri(role) == expected_role),
+                              uri + ": " + symbol(first + c) + "'s group and designation");
+                        lilv_node_free(in);
+                        lilv_node_free(role);
+                    }
+                }
+            }
+            lilv_nodes_free(main_in);
+            lilv_nodes_free(main_out);
         }
         for (const auto& [index, name, is_input] :
              {std::tuple{lv2::control_port(ni, no), "control", true},
@@ -357,17 +442,25 @@ void bundle(host::World& world) {
     // convolver.ttl, which lilv has now loaded for the plug-ins, describes it.
     {
         LilvNode* range = node("http://www.w3.org/2000/01/rdf-schema#range");
-        LilvNode* type = node("http://www.w3.org/1999/02/22-rdf-syntax-ns#type");
         LilvNode* parameter = node(LV2_CORE_PREFIX "Parameter");
         LilvNode* path = node(LV2_ATOM__Path);
         check(lilv_world_ask(w, filter, type, parameter) && lilv_world_ask(w, filter, range, path),
               "the filter parameter is an lv2:Parameter with range atom:Path");
-        for (auto* n : {range, type, parameter, path})
+        for (auto* n : {range, parameter, path})
             lilv_node_free(n);
     }
-    for (auto* n : {enabled, latency_designation, reports, audio, control, input, output, optional,
-                    state_interface, worker_interface, atom_port, patch_message, patch_writable,
-                    minimum_size, filter})
+    for (auto* n : {enabled,         latency_designation,
+                    reports,         audio,
+                    control,         input,
+                    output,          optional,
+                    state_interface, worker_interface,
+                    atom_port,       patch_message,
+                    patch_writable,  minimum_size,
+                    filter,          type,
+                    symbol_node,     designation,
+                    group_node,      main_input,
+                    main_output,     source,
+                    input_group,     output_group})
         lilv_node_free(n);
 }
 
@@ -424,7 +517,9 @@ void status_and_log(host::World& world, const Fixture& f) {
     check(p->status == static_cast<float>(lv2::Status::load_failed),
           label + "failed first load: status load failed");
     check(p->log.contains(LV2_LOG__Error, "which this plug-in cannot take") &&
-              p->log.contains(LV2_LOG__Error, "1 to 8 channels on each side"),
+              p->log.contains(LV2_LOG__Error, "1 to " +
+                                                  std::to_string(identity::max_fixed_channels) +
+                                                  " channels on each side"),
           label + "failed first load: the explanation reaches log:log");
     // DIAG-30: the line names the instance, so two instances' lines differ.
     check(p->log.contains(LV2_LOG__Error, "Convolver LV2 #"),
@@ -2277,16 +2372,22 @@ void path_state(host::World& world, const fs::path& work) {
                   silent(play_constant(*q, 1024)),
               "a saved path to a filter for another rate is kept, silent, and recorded as such");
     }
-    // EDGE-8: a list shared with VST3 or AU can reference an uninstalled
-    // IR in an entry wider than every LV2 layout. Neither LV2 load path needs it.
+    // EDGE-8: a list shared with the command line can reference an
+    // uninstalled IR in an entry wider than every LV2 layout (since LV2-16,
+    // wider than every plug-in). Neither LV2 load path needs it.
     {
         const auto list = folder / "mixed-widths.txt";
-        write_text(folder / "wide.cfg",
-                   "48000 2 16 0\n0 0\n0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\nabsent.wav\n0\n1\n15\n");
+        const auto wide = static_cast<std::size_t>(identity::max_fixed_channels) + 1;
+        std::string delays;
+        for (std::size_t i = 0; i < wide; ++i)
+            delays += i ? " 0" : "0";
+        write_text(folder / "wide.cfg", "48000 2 " + std::to_string(wide) + " 0\n0 0\n" + delays +
+                                            "\nabsent.wav\n0\n1\n" + std::to_string(wide - 1) +
+                                            "\n");
         write_text(list, "a.cfg\nwide.cfg\n");
         auto restored = worker_instance(world, host::Worker::none);
         check(restored->restore({path_property(list.string(), atom_path)}) == LV2_STATE_SUCCESS,
-              "restore a list with an unreachable 16-channel entry");
+              "restore a list with an unreachable entry wider than every layout");
         restored->activate();
         auto chosen = worker_instance(world, host::Worker::threaded);
         chosen->activate();

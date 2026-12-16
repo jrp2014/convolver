@@ -20,6 +20,12 @@ name: Plug-in distribution candidates
         description: Qualify loading responsiveness on macOS (always on a vX.Y.Z tag; REL-44)
         type: boolean
         default: false
+      overnight:
+        description: >-
+          Also the overnight full CI's clean machines (CI-110): this run's own
+          packages run on every machine a release checks them on
+        type: boolean
+        default: false
   # Each Monday, so that a new upstream release of a library or NSIS shows up
   # within a week even when nothing here changes (CI-6).
   schedule:
@@ -509,6 +515,59 @@ jobs:
           python tests/release/clean_machine.py --candidate build/candidate
           --platform ${{ matrix.platform }} --install --validator build/validator/validator.exe --summary
 
+  # CI-110 (jrp, 15 December 2026): in the overnight full CI, this run's
+  # own packages, unsigned, on the clean machines that a release's draft
+  # checks its packages on (tests/release/clean_machines.json, the list
+  # publish.yml reads): stock Linux images with only Python added, Windows
+  # Server 2025 and Windows 11 on Arm with the installers, and macOS 15,
+  # the Mac packages' minimum, with the .pkg. The steps are publish.yml's,
+  # with the candidate from this run instead of a tag's
+  # (docs/develop/ci.md#overnight-full-ci).
+  clean-machines:
+    needs: [scope, collect]
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.overnight && needs.collect.result == 'success' &&
+      !cancelled()
+    name: Clean machine (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.collect.outputs.machines) }}
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Add Python, and nothing else, to the image
+        if: matrix.container != ''
+        shell: sh
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          if command -v apt-get >/dev/null; then
+            apt-get update -qq && apt-get install -y -qq --no-install-recommends python3
+          else
+            dnf install -y -q python3
+          fi
+      - uses: actions/setup-python@v7
+        if: matrix.container == ''
+        with:
+          python-version: '3.x'
+          architecture: ${{ matrix.python_architecture }}
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: complete-preview-candidate
+          path: build/candidate
+      - name: Run this run's files
+        env:
+          PYTHONUNBUFFERED: '1'
+        run: >-
+          ${{ matrix.python || 'python3' }} tests/release/clean_machine.py --candidate build/candidate
+          --platform ${{ matrix.platform }} ${{ matrix.install }}
+
   collect:
     needs: [scope, candidates, without-avx2, check-signed]
     # The complete candidate needs every platform, which a draft does not
@@ -519,11 +578,17 @@ jobs:
       (needs.check-signed.result == 'success' || (!inputs.sign_macos && needs.check-signed.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      # The clean machines (CI-110) the overnight run's next job uses.
+      machines: ${{ steps.machines.outputs.machines }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
+      - name: List the clean machines
+        id: machines
+        run: echo "machines=$(jq -c . tests/release/clean_machines.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v8
         with:
           pattern: candidate-*

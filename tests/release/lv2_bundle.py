@@ -12,7 +12,9 @@ or too new system library) and a manifest that names plug-ins the library
 does not have, and that each plug-in declares the LV2 version that VERSION
 maps to: VERSION if given, otherwise the package's own VERSION.txt beside
 LV2/, never the checkout's (a publish dry run checks an older tag's
-package). lilv's own reading of the Turtle is checked by lv2.adapter,
+package). A package older than the checkout may list only the layouts
+released by then: the registry's first ones, as layouts are only ever
+appended (tests/identities_tests.py). lilv's own reading of the Turtle is checked by lv2.adapter,
 and lv2lint and pluginval check the bundle in the LV2 workflow.
 """
 
@@ -43,6 +45,15 @@ def package_version_at(root):
     return match.group(1)
 
 
+def as_numbers(version):
+    return tuple(int(part) for part in version.split('.'))
+
+
+def checkout_version():
+    """The checkout's VERSION, which a package built from it carries."""
+    return (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+
+
 def check(bundle, version=None):
     bundle = Path(bundle).resolve()
     identities = json.loads((ROOT / 'plugins/identities.json').read_text(encoding='utf-8'))
@@ -57,13 +68,16 @@ def check(bundle, version=None):
     assert names == sorted([libraries[0].name, 'convolver.ttl', 'manifest.ttl']), f'{bundle}: unexpected files {names}'
     manifest = (bundle / 'manifest.ttl').read_text(encoding='utf-8')
     listed = re.findall(r'^<(https:[^>]*)>$', manifest, re.MULTILINE)
+    version = version or package_version(bundle)
+    if as_numbers(version) < as_numbers(checkout_version()) and listed and listed == expected[: len(listed)]:
+        # LV2-16: a publish dry run checks a package built before layouts were added.
+        expected = listed
     assert listed == expected, f'manifest.ttl lists {listed}, not the fixed layouts {expected}'
     assert f'lv2:binary <{libraries[0].name}>' in manifest, f'manifest.ttl does not name {libraries[0].name}'
     # The version every plug-in declares (generate_ttl.lv2_version).
     sys.path.insert(0, str((ROOT / 'plugins/lv2/generate_ttl.py').parent))
     from generate_ttl import lv2_version
 
-    version = version or package_version(bundle)
     minor, micro = lv2_version(*(int(part) for part in version.split('.')))
     described = (bundle / 'convolver.ttl').read_text(encoding='utf-8')
     for line in (f'lv2:minorVersion {minor} ;', f'lv2:microVersion {micro} ;'):
