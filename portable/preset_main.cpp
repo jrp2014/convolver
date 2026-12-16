@@ -88,27 +88,27 @@ std::string default_name(const fs::path& output, Format format) {
 void check_given_name(const std::string& name) {
     if (name.size() > convolver::max_preset_name_bytes)
         throw convolver::detail::UsageError(
-            {"the preset name given with --name is " + std::to_string(name.size()) +
-                 " bytes long; a preset keeps at most " +
-                 std::to_string(convolver::max_preset_name_bytes),
-             "Every preset stores its name with the filter, and the plug-in window shows it as "
-             "its heading. The name is stored as UTF-8: plain English letters, digits, spaces "
-             "and punctuation take one byte each, and letters of other scripts two to four.",
-             "Give a shorter name with --name.",
-             {}});
+            {.problem = "the preset name given with --name is " + std::to_string(name.size()) +
+                        " bytes long; a preset keeps at most " +
+                        std::to_string(convolver::max_preset_name_bytes),
+             .cause =
+                 "Every preset stores its name with the filter, and the plug-in window shows it as "
+                 "its heading. The name is stored as UTF-8: plain English letters, digits, spaces "
+                 "and punctuation take one byte each, and letters of other scripts two to four.",
+             .fix = "Give a shorter name with --name."});
     if (convolver::storable_preset_name(name))
         return;
-    if (std::any_of(name.begin(), name.end(),
-                    [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7f; }))
+    if (std::ranges::any_of(
+            name, [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7f; }))
         throw convolver::detail::UsageError(
-            {"the preset name given with --name contains control characters",
-             "Presets cannot store tabs, line breaks or other control characters in a name.",
-             "Give a plain name with --name.",
-             {}});
-    throw convolver::detail::UsageError({"the preset name given with --name cannot be stored",
-                                         "It is not valid Unicode text (UTF-8).",
-                                         "Give a plain name with --name.",
-                                         {}});
+            {.problem = "the preset name given with --name contains control characters",
+             .cause =
+                 "Presets cannot store tabs, line breaks or other control characters in a name.",
+             .fix = "Give a plain name with --name."});
+    throw convolver::detail::UsageError(
+        {.problem = "the preset name given with --name cannot be stored",
+         .cause = "It is not valid Unicode text (UTF-8).",
+         .fix = "Give a plain name with --name."});
 }
 int make_presets(const fs::path& named_input, const std::vector<fs::path>& outputs,
                  const convolver::ConfigurationSelection& selection, bool selected,
@@ -126,21 +126,21 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
             auto format = convolver::presets::format_for(output);
             if (!format)
                 throw convolver::detail::UsageError(
-                    {utf8_string(output) + ": the preset format is not known from this name",
-                     "convolver-preset chooses the format by the name's ending.",
-                     "End the name with .vstpreset (VST3), .aupreset (AU) or .preset.lv2 (an LV2 "
-                     "preset folder).",
-                     {}});
+                    {.problem =
+                         utf8_string(output) + ": the preset format is not known from this name",
+                     .cause = "convolver-preset chooses the format by the name's ending.",
+                     .fix = "End the name with .vstpreset (VST3), .aupreset (AU) or .preset.lv2 "
+                            "(an LV2 preset folder)."});
             formats.push_back(*format);
             // PERF-37: an output that exists is refused before the filter is
             // read, decoded and encoded; writing still creates each one only
             // if it is new.
             if (convolver::detail::output_exists(output, *format == Format::lv2))
                 throw convolver::detail::AdvisedError<std::invalid_argument>(
-                    {utf8_string(output) + " already exists",
-                     "convolver-preset writes only to new paths, so it never replaces a preset.",
-                     "Choose another name, or remove the old preset first.",
-                     {}});
+                    {.problem = utf8_string(output) + " already exists",
+                     .cause = "convolver-preset writes only to new paths, so it never replaces a "
+                              "preset.",
+                     .fix = "Choose another name, or remove the old preset first."});
         }
         // The name hosts show for AU and LV2 presets (hosts show a .vstpreset
         // by its file name): by default the first of those outputs' file
@@ -164,12 +164,13 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
         if (convolver::presets::format_for(input) == Format::vst3) {
             if (selected)
                 throw convolver::detail::UsageError(
-                    {"--sample-rate, --input-channels and --output-channels cannot choose from a "
-                     ".vstpreset",
-                     "A .vstpreset is converted as it is, whether it holds one filter or a whole "
-                     "list; these options choose an entry from a configuration list file.",
-                     "Leave out those options, or make the preset from the configuration list.",
-                     {}});
+                    {.problem = "--sample-rate, --input-channels and --output-channels cannot "
+                                "choose from a .vstpreset",
+                     .cause = "A .vstpreset is converted as it is, whether it holds one filter or "
+                              "a whole "
+                              "list; these options choose an entry from a configuration list file.",
+                     .fix = "Leave out those options, or make the preset from the configuration "
+                            "list."});
             try {
                 // PLUG-26: the reader the plug-in windows use for a chosen preset.
                 auto read = convolver::presets::read_vst3_preset_file(input);
@@ -184,14 +185,14 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
                 // The reader's own cause where it knows one (DIAG-29: cut short).
                 auto read = advice_of(e);
                 throw convolver::detail::AdvisedError<std::invalid_argument>(
-                    {utf8_string(input) + ": " + read.problem,
-                     read.cause.empty() ? "The preset is damaged, or was not saved from Convolver: "
-                                          "only a .vstpreset that holds a Convolver filter can be "
-                                          "converted."
-                                        : std::move(read.cause),
-                     "Convert a .vstpreset that a VST3 host saved from Convolver, or make the "
-                     "preset from the filter itself (an IR, .cfg or configuration list).",
-                     {}});
+                    {.problem = utf8_string(input) + ": " + read.problem,
+                     .cause = read.cause.empty()
+                                  ? "The preset is damaged, or was not saved from Convolver: only "
+                                    "a .vstpreset that holds a Convolver filter can be converted."
+                                  : std::move(read.cause),
+                     .fix =
+                         "Convert a .vstpreset that a VST3 host saved from Convolver, or make the "
+                         "preset from the filter itself (an IR, .cfg or configuration list)."});
             }
         } else {
             std::vector<fs::path> raw_filters;
@@ -221,10 +222,8 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
             data.emplace(state, formats, name);
         } catch (const convolver::presets::ChannelLimit& e) {
             throw convolver::detail::AdvisedError<std::invalid_argument>(
-                {advice_of(e).problem,
-                 {},
-                 "Use the command-line tool, convolver, for filters with more channels.",
-                 {}});
+                {.problem = advice_of(e).problem,
+                 .fix = "Use the command-line tool, convolver, for filters with more channels."});
         }
         for (std::size_t i = 0; i < outputs.size(); ++i) {
             data->write(formats[i], outputs[i], filter_file_name);
@@ -293,18 +292,15 @@ template <class Char> int run(int argc, Char** argv) {
                                option == "--output-channels" || option == "--name";
             std::cerr << cli_error(
                              "convolver-preset",
-                             known ? advice_text({option + " needs a value",
-                                                  {},
-                                                  "Write the value after it, such as " + option +
-                                                      (option == "--name"          ? " \"Room\""
-                                                       : option == "--sample-rate" ? " 48000"
-                                                                                   : " 2") +
-                                                      ".",
-                                                  {}})
-                                   : advice_text({"invalid option: " + option,
-                                                  {},
-                                                  "Use one of the options listed below.",
-                                                  {}}))
+                             known ? advice_text({.problem = option + " needs a value",
+                                                  .fix = "Write the value after it, such as " +
+                                                         option +
+                                                         (option == "--name"          ? " \"Room\""
+                                                          : option == "--sample-rate" ? " 48000"
+                                                                                      : " 2") +
+                                                         "."})
+                                   : advice_text({.problem = "invalid option: " + option,
+                                                  .fix = "Use one of the options listed below."}))
                       << text;
             return 2;
         }
@@ -317,11 +313,10 @@ template <class Char> int run(int argc, Char** argv) {
                 name.clear();
             }
             if (name.empty()) {
-                std::cerr << cli_error("convolver-preset",
-                                       advice_text({"--name needs a name in Unicode text",
-                                                    {},
-                                                    "Write the preset's name after --name.",
-                                                    {}}))
+                std::cerr << cli_error(
+                                 "convolver-preset",
+                                 advice_text({.problem = "--name needs a name in Unicode text",
+                                              .fix = "Write the preset's name after --name."}))
                           << text;
                 return 2;
             }
@@ -341,23 +336,20 @@ template <class Char> int run(int argc, Char** argv) {
             const auto limit = option == "--sample-rate"
                                    ? static_cast<std::size_t>(convolver::max_sample_rate)
                                    : convolver::max_channel_count;
-            std::cerr
-                << cli_error(
-                       "convolver-preset",
-                       numeric
-                           ? advice_text(
-                                 {option + " " + value_text + " is not a whole number from 1 to " +
-                                      std::to_string(limit),
-                                  {},
-                                  "Write a whole number in that range, such "
-                                  "as " +
-                                      option + (option == "--sample-rate" ? " 48000" : " 2") + ".",
-                                  {}})
-                           : advice_text({"invalid option: " + option,
-                                          {},
-                                          "Use one of the options listed below.",
-                                          {}}))
-                << text;
+            std::cerr << cli_error(
+                             "convolver-preset",
+                             numeric
+                                 ? advice_text(
+                                       {.problem = option + " " + value_text +
+                                                   " is not a whole number from 1 to " +
+                                                   std::to_string(limit),
+                                        .fix = "Write a whole number in that range, such "
+                                               "as " +
+                                               option +
+                                               (option == "--sample-rate" ? " 48000" : " 2") + "."})
+                                 : advice_text({.problem = "invalid option: " + option,
+                                                .fix = "Use one of the options listed below."}))
+                      << text;
             return 2;
         }
         selected = true;

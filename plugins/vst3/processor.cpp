@@ -42,7 +42,7 @@ bool transfer(IBStream* stream, void* data, std::size_t size, bool writing) {
         // still report the end of the stream, but a write that reports an
         // error failed, however many bytes it counts (ROBUST-14).
         if (count <= 0 || count > n ||
-            (status != kResultOk && (writing || static_cast<std::size_t>(count) != size)))
+            (status != kResultOk && (writing || std::cmp_not_equal(count, size))))
             return false;
         p += count;
         size -= static_cast<std::size_t>(count);
@@ -147,7 +147,7 @@ std::size_t latency_frames(ParamValue v) noexcept {
     return host_latencies[i];
 }
 ParamValue normalized_latency(std::size_t frames) noexcept {
-    const auto at = std::find(host_latencies.begin(), host_latencies.end(), frames);
+    const auto at = std::ranges::find(host_latencies, frames);
     const auto i = at == host_latencies.end()
                        ? default_latency_index
                        : static_cast<std::size_t>(at - host_latencies.begin());
@@ -341,7 +341,7 @@ tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) try {
                  setup.sampleRate > max_sample_rate)
             why = "the sample rate must be from 1 to " + std::to_string(max_sample_rate) + " Hz.";
         else if (setup.maxSamplesPerBlock < 1 ||
-                 static_cast<std::size_t>(setup.maxSamplesPerBlock) > max_block_frames)
+                 std::cmp_greater(setup.maxSamplesPerBlock, max_block_frames))
             why = "the largest block must be 1 to " + std::to_string(max_block_frames) + " frames.";
         else if (canProcessSampleSize(setup.symbolicSampleSize) != kResultOk)
             why = "samples must be 32-bit or 64-bit floating point.";
@@ -833,12 +833,9 @@ bool Processor::install_chosen(const std::string& path, std::optional<HostSettin
     if (!reader) {
         core_.filter.reject(
             HostFailureKind::filter_file,
-            {"this build of Convolver cannot read filter files in the plug-in, so " + path +
-                 " was not loaded",
-             {},
-             "Make a preset from it with convolver-preset, and load the preset "
-             "instead.",
-             {}},
+            {.problem = "this build of Convolver cannot read filter files in the plug-in, so " +
+                        path + " was not loaded",
+             .fix = "Make a preset from it with convolver-preset, and load the preset instead."},
             chosen_file_request(path));
         return false;
     }

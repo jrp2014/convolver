@@ -16,6 +16,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace convolver::cli {
@@ -351,7 +352,7 @@ int run_comparison(int argc, char** argv) {
             const auto end = static_cast<std::ptrdiff_t>(expected.samples.size());
             const auto tolerance = limit * std::fabs(gain);
             for (auto i = std::min<std::ptrdiff_t>(0, offset);
-                 i < static_cast<std::ptrdiff_t>(output.samples.size()); ++i) {
+                 std::cmp_less(i, output.samples.size()); ++i) {
                 const auto j = i - offset;
                 const double o = i < 0 ? 0 : output.samples[static_cast<std::size_t>(i)];
                 const double e =

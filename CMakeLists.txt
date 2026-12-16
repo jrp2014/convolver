@@ -423,6 +423,10 @@ if(CONVOLVER_BUILD_NATIVE)
         add_executable(convolver_kernel_benchmark tests/native/benchmarks/kernels.cpp)
         target_include_directories(convolver_kernel_benchmark PRIVATE portable)
         target_link_libraries(convolver_kernel_benchmark PRIVATE convolver_core)
+        # FFT-10: a transform pair in frequency order and in the backend's own.
+        add_executable(convolver_fft_order_benchmark tests/native/benchmarks/fft_order.cpp)
+        target_include_directories(convolver_fft_order_benchmark PRIVATE portable)
+        target_link_libraries(convolver_fft_order_benchmark PRIVATE convolver_core)
         # PERF-68: callback times with and without early transforms, in one process.
         add_executable(convolver_callback_peaks_benchmark tests/native/benchmarks/callback_peaks.cpp)
         target_include_directories(convolver_callback_peaks_benchmark PRIVATE portable)
@@ -434,7 +438,7 @@ if(CONVOLVER_BUILD_NATIVE)
         add_executable(convolver_instances_benchmark tests/native/benchmarks/instances.cpp)
         target_link_libraries(convolver_instances_benchmark PRIVATE Convolver::host
                               Threads::Threads)
-        list(APPEND native_targets convolver_benchmark convolver_kernel_benchmark
+        list(APPEND native_targets convolver_benchmark convolver_kernel_benchmark convolver_fft_order_benchmark
              convolver_callback_peaks_benchmark
              convolver_estimate_benchmark convolver_instances_benchmark)
         # PERF-2 experiment: non-uniform partitions and zero latency for long

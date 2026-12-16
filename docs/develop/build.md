@@ -346,7 +346,7 @@ x64:
 | `CONVOLVER_DISTRIBUTION_LICENSE_DIR` | empty | Dependency notices from `build_dependencies.py`, for packaging |
 | `CONVOLVER_DEBUG_SYMBOLS` | OFF | Compile Release code with debug information and keep the packaged binaries' symbols in `symbols/` in the build folder, outside everything installed; release candidates set it ([debugging symbols](releasing.md#debugging-symbols)) |
 | `CONVOLVER_BUILD_FUZZERS` | OFF | Clang libFuzzer targets; requires I/O |
-| `CONVOLVER_BUILD_BENCHMARKS` | OFF | Build `convolver_benchmark`, `convolver_kernel_benchmark`, `convolver_callback_peaks_benchmark` (PERF-68), `convolver_estimate_benchmark` (the noise estimate, PERF-23) and the PERF-2 experiment `convolver_long_reverb_benchmark`, and `convolver_callback_benchmark` when the I/O adapter is built; in a VST3 build with tests, also `convolver_vst3_restore_benchmark` (a host's playback start step by step, PERF-22) |
+| `CONVOLVER_BUILD_BENCHMARKS` | OFF | Build `convolver_benchmark`, `convolver_kernel_benchmark`, `convolver_fft_order_benchmark` (FFT-10), `convolver_estimate_benchmark` (the noise estimate, PERF-23) and the PERF-2 experiment `convolver_long_reverb_benchmark`, and `convolver_callback_benchmark` when the I/O adapter is built; in a VST3 build with tests, also `convolver_vst3_restore_benchmark` (a host's playback start step by step, PERF-22) |
 | `CONVOLVER_FFTCONVOLVER_DIR` | empty | A checkout of FFTConvolver (KlangFalter's engine, MIT) to compare in `convolver_long_reverb_benchmark`; [`run_long_reverb.sh`](../../tests/native/benchmarks/run_long_reverb.sh) fetches a pinned copy |
 | `CONVOLVER_AVX2_KERNELS` | ON when targeting x86-64 | Also compile the multiply-accumulate kernels for AVX2 with FMA and use them on CPUs that have both; output then differs from the baseline kernels by float rounding only, below -120 dBFS ([measurements](fft-backends.md#compiler-flags-and-avx2-kernels)) |
 | `CMAKE_OSX_DEPLOYMENT_TARGET` | 15.0 on macOS, unless `MACOSX_DEPLOYMENT_TARGET` is set | The oldest macOS the binaries run on, the same for every target and the packages ([candidates](releasing.md#candidates)); set it on the first configure, as CMake reads it before `project()` |
@@ -371,6 +371,7 @@ off too, or use the `core-only` preset.
 | `convolver_host` | The plug-ins' host layer, a static library used inside the source build only |
 | `convolver_cli` | The `convolver` executable |
 | `convolver_preset_tool`, `convolver_equalizer_apo` | The `convolver-preset` and `convolver-equalizer-apo` tools; built with the CLI |
+| `convolver_callback_peaks_benchmark` | [Compare callback schedules](fft-measurements.md#avoiding-simultaneous-transforms) (PERF-68) with `CONVOLVER_BUILD_BENCHMARKS=ON` |
 | `check` | The native tests, then runs CTest |
 
 `cmake --install build --prefix /desired/prefix` installs the three tools,
@@ -754,7 +755,7 @@ A false warning is silenced with a `#pragma GCC diagnostic ignored` (or
 comment that says why. A correct warning that the code is right to ignore,
 such as `-Wformat-nonliteral` where a format is one of several literals, or
 `-Wold-style-cast` on an Objective-C object cast, has its pragma and reason
-without that guard, since no compiler will stop giving it. The overnight full CI's Linux GCC job runs
+without that guard, since no compiler will stop giving it. The overnight full CI's newest-GCC job runs
 `scripts/check_false_warnings.py`, which builds the native targets with
 that macro defined, in Debug and Release, with the newest GCC, and lists in
 its summary whether each silenced warning is still given; one that no longer
@@ -782,7 +783,14 @@ that one by hand, with the SDK, through the script's CMake arguments
   older one; that site builds the branch every few days, so the compiler can
   be a few commits past the release tag, and the job summary gives the exact
   version. When that host does not answer, the job warns and uses the
-  image's Clang. Claude Code cloud sessions install the same Clang through
+  image's Clang. The [overnight full CI](ci.md#overnight-full-ci) adds
+  two builds (CI-111, jrp 15 December 2026), each of every native target
+  with its tests: the newest GCC release, from GCC's official container
+  image (`gcc:latest`), in Release, a gate like the other jobs; and the
+  next Clang, apt.llvm.org's build of LLVM's main branch, with ASan and
+  UBSan, which only warns, since it is not a release. A new compiler's
+  warnings and failures so show before an image or a contributor has it.
+  Claude Code cloud sessions install the same Clang through
   `.claude/hooks/session-start.sh` and link it as `/usr/local/bin/clang++`,
   so a local sanitizer build uses CI's compiler; the cloud environment's
   network must allow `apt.llvm.org`, and where it does not, the session

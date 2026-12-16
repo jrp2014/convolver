@@ -122,7 +122,8 @@ Exit status: 0 success, 1 failure (a file, filter or render problem), 2 invalid 
 // DIAG-2: an option the command line cannot use, with its cause and fix.
 // DIAG-35: a mistake in the command line itself, which exits with status 2.
 [[noreturn]] void bad_option(std::string problem, std::string cause, std::string fix) {
-    throw convolver::detail::UsageError({std::move(problem), std::move(cause), std::move(fix), {}});
+    throw convolver::detail::UsageError(
+        {.problem = std::move(problem), .cause = std::move(cause), .fix = std::move(fix)});
 }
 // DIAG-35: a value an option does not take, as a parser shared with other
 // code reports it (std::invalid_argument), is a usage mistake.
@@ -139,7 +140,7 @@ template <class Parse> auto usage_value(Parse parse) {
 // (an output that exists or is an input), which exits with status 1.
 [[noreturn]] void refuse(std::string problem, std::string cause, std::string fix) {
     throw convolver::detail::AdvisedError<std::runtime_error>(
-        {std::move(problem), std::move(cause), std::move(fix), {}});
+        {.problem = std::move(problem), .cause = std::move(cause), .fix = std::move(fix)});
 }
 // `option` names the value in the problem ("--block", "--raw-input's sample
 // rate"); `example` is the fix's example, by default `option` followed by 2.
@@ -385,31 +386,31 @@ std::string named_type_warning(const std::filesystem::path& output,
     return convolver::detail::cli_message(
         "convolver", "warning",
         convolver::detail::advice_text(
-            {utf8_string(output) + " will be written as " + shown(format.container) + " (" + type +
-                 "), not " + shown(named->container) + " as its name says",
-             "--output-format " + type + " chooses the file type, whatever the name.",
+            {.problem = utf8_string(output) + " will be written as " + shown(format.container) +
+                        " (" + type + "), not " + shown(named->container) + " as its name says",
+             .cause = "--output-format " + type + " chooses the file type, whatever the name.",
              // A build without FLAC would refuse the name's own type.
-             convolver::available(named->container)
-                 ? "To write " + shown(named->container) +
-                       ", leave out --output-format (the name then gives " + format_text(*named) +
-                       ") or give another " + wanted + "- type; otherwise give the output a ." +
-                       std::string(container_text(format.container)) + " name."
-                 : "This build cannot write " + shown(named->container) +
-                       ", so give the output a ." + std::string(container_text(format.container)) +
-                       " name.",
-             {}}));
+             .fix = convolver::available(named->container)
+                        ? "To write " + shown(named->container) +
+                              ", leave out --output-format (the name then gives " +
+                              format_text(*named) + ") or give another " + wanted +
+                              "- type; otherwise give the output a ." +
+                              std::string(container_text(format.container)) + " name."
+                        : "This build cannot write " + shown(named->container) +
+                              ", so give the output a ." +
+                              std::string(container_text(format.container)) + " name."}));
 }
 // The refusal when this build's libsndfile cannot write FLAC, which
 // --output-format or (IO-24) the output's name asks for.
 [[noreturn]] void no_flac(const std::string& asked, bool by_name) {
     throw convolver::detail::UsageError(
-        {"this build of Convolver cannot write FLAC, which " + asked + " asks for",
-         "Its libsndfile was built without FLAC support.",
-         std::string(by_name ? "Give the output a .wav name, or choose another container with "
-                               "--output-format, such as wav-pcm24"
-                             : "Choose another container, such as --output-format wav-pcm24") +
-             ", and convert to FLAC afterwards if you need it (for example with flac).",
-         {}});
+        {.problem = "this build of Convolver cannot write FLAC, which " + asked + " asks for",
+         .cause = "Its libsndfile was built without FLAC support.",
+         .fix =
+             std::string(by_name ? "Give the output a .wav name, or choose another container with "
+                                   "--output-format, such as wav-pcm24"
+                                 : "Choose another container, such as --output-format wav-pcm24") +
+             ", and convert to FLAC afterwards if you need it (for example with flac)."});
 }
 // CONTAINER-TYPE, for example wav-pcm24 or flac-pcm16.
 std::optional<convolver::OutputEncoding> parse_output_format(std::string_view name) {
@@ -593,31 +594,31 @@ class PipedFilter {
         } catch (const std::system_error& error) {
             remove();
             throw convolver::detail::AdvisedError<std::runtime_error>(
-                {"cannot copy the filter from " + utf8_string(original_) + " to a temporary file",
-                 std::string("It is a pipe, so Convolver reads it whole into a temporary file "
-                             "before loading it, and ") +
+                {.problem = "cannot copy the filter from " + utf8_string(original_) +
+                            " to a temporary file",
+                 .cause =
+                     std::string("It is a pipe, so Convolver reads it whole into a temporary file "
+                                 "before loading it, and ") +
                      error.what() + ".",
-                 "Check that the temporary folder (TMPDIR, or /tmp) exists, is writable and has "
-                 "room for the filter, or save the filter to a file first.",
-                 {}});
+                 .fix = "Check that the temporary folder (TMPDIR, or /tmp) exists, is writable and "
+                        "has room for the filter, or save the filter to a file first."});
         }
         if (in.bad() || (!in.eof() && copied <= limit)) {
             remove();
             throw convolver::detail::AdvisedError<std::runtime_error>(
-                {"cannot read the filter from " + utf8_string(original_),
-                 "It is a pipe, and reading it failed.",
-                 "Check the command that writes it, or save the filter to a file first.",
-                 {}});
+                {.problem = "cannot read the filter from " + utf8_string(original_),
+                 .cause = "It is a pipe, and reading it failed.",
+                 .fix = "Check the command that writes it, or save the filter to a file first."});
         }
         if (copied > limit) {
             remove();
             throw convolver::detail::AdvisedError<std::runtime_error>(
-                {"the filter from " + utf8_string(original_) + " is too large",
-                 "It is a pipe, so Convolver reads it whole before loading it, and it is longer "
-                 "than any filter Convolver loads (" +
-                     std::to_string(limit / (1024 * 1024)) + " MiB).",
-                 "Check that the command writes the filter you meant.",
-                 {}});
+                {.problem = "the filter from " + utf8_string(original_) + " is too large",
+                 .cause = "It is a pipe, so Convolver reads it whole before loading it, and it is "
+                          "longer "
+                          "than any filter Convolver loads (" +
+                          std::to_string(limit / (1024 * 1024)) + " MiB).",
+                 .fix = "Check that the command writes the filter you meant."});
         }
     }
 #endif
@@ -644,14 +645,16 @@ std::unique_ptr<convolver::AudioReader> open_input(const std::filesystem::path& 
             throw;
         const auto reported = convolver::detail::advice_of(error);
         convolver::Advice advice{
-            reported.problem,
-            "It comes from a pipe, which can be read only once, from the start. libsndfile "
-            "reads WAV and AIFF that way, but most other formats, such as FLAC, only from a "
-            "file.",
-            "Save the input to a file and give that, or have the command write WAV (FFmpeg: "
-            "-f wav -), or send headerless samples to --input - with --raw-input (see 'RAW "
-            "streams' in the command-line guide).",
-            reported.cause.empty() ? std::string{} : "libsndfile's own reason: " + reported.cause};
+            .problem = reported.problem,
+            .cause =
+                "It comes from a pipe, which can be read only once, from the start. libsndfile "
+                "reads WAV and AIFF that way, but most other formats, such as FLAC, only from a "
+                "file.",
+            .fix = "Save the input to a file and give that, or have the command write WAV (FFmpeg: "
+                   "-f wav -), or send headerless samples to --input - with --raw-input (see 'RAW "
+                   "streams' in the command-line guide).",
+            .note = reported.cause.empty() ? std::string{}
+                                           : "libsndfile's own reason: " + reported.cause};
         throw convolver::detail::AdvisedError<std::runtime_error>(std::move(advice));
     }
 }
@@ -664,11 +667,10 @@ std::string read_wisdom(const std::filesystem::path& path) {
     if (!file) {
         auto failure = convolver::detail::open_failure(path, read_error); // ROBUST-14
         throw convolver::detail::AdvisedError<std::runtime_error>(
-            {"cannot open the FFTW wisdom file " + utf8_string(path),
-             failure ? std::move(failure->cause) : "There is no file at that path.",
-             failure ? std::move(failure->fix)
-                     : "Check the path, or save wisdom first with --tune-fft.",
-             {}});
+            {.problem = "cannot open the FFTW wisdom file " + utf8_string(path),
+             .cause = failure ? std::move(failure->cause) : "There is no file at that path.",
+             .fix = failure ? std::move(failure->fix)
+                            : "Check the path, or save wisdom first with --tune-fft."});
     }
     constexpr std::size_t limit = 1024 * 1024;
     auto text = convolver::detail::bounded_read(file.get(), read_error, limit);
@@ -1050,13 +1052,13 @@ int run(int argc, char** argv) {
             std::cerr << convolver::detail::cli_message(
                 "convolver", "warning",
                 convolver::detail::advice_text(
-                    {utf8_string(filter) +
-                         " plays as silence: every tap of its IRs is zero or below the "
-                         "smallest normal float (about 1.2e-38)",
-                     "Taps below that play as zero, so the output will be silent.",
-                     "Check that the right IR files are named, and how they were exported or "
-                     "scaled.",
-                     {}}));
+                    {.problem = utf8_string(filter) +
+                                " plays as silence: every tap of its IRs is zero or below the "
+                                "smallest normal float (about 1.2e-38)",
+                     .cause = "Taps below that play as zero, so the output will be silent.",
+                     .fix =
+                         "Check that the right IR files are named, and how they were exported or "
+                         "scaled."}));
         // A raw filter's sample type is an assumption, so say which one was used.
         // Names are relative to the configuration's folder, so two filters with
         // the same file name in different folders can be told apart.
@@ -1110,11 +1112,11 @@ int run(int argc, char** argv) {
                 // largest float.
                 if (!(peak <= std::numeric_limits<float>::max()))
                     throw convolver::detail::AdvisedError<std::overflow_error>(
-                        {"cannot choose the no-clip gain: the filter's largest possible peak "
-                         "is too large for single-precision processing",
-                         "The filter coefficients are far above full scale.",
-                         "Check how the IR files are scaled.",
-                         {}});
+                        {.problem =
+                             "cannot choose the no-clip gain: the filter's largest possible peak "
+                             "is too large for single-precision processing",
+                         .cause = "The filter coefficients are far above full scale.",
+                         .fix = "Check how the IR files are scaled."});
             } else {
                 peak = convolver::estimate_attenuation(config).noise_peak;
             }
@@ -1134,11 +1136,12 @@ int run(int argc, char** argv) {
             gain = static_cast<float>(std::pow(10., db / 20.));
             if (!std::isfinite(gain))
                 throw convolver::detail::AdvisedError<std::invalid_argument>(
-                    {"the estimated gain is not representable",
-                     "The filter's peak is so small or large that the gain to match it does "
-                     "not fit in a 32-bit float.",
-                     "Check the IRs (one may be silent or damaged), or give --gain-db as a number.",
-                     {}});
+                    {.problem = "the estimated gain is not representable",
+                     .cause =
+                         "The filter's peak is so small or large that the gain to match it does "
+                         "not fit in a 32-bit float.",
+                     .fix = "Check the IRs (one may be silent or damaged), or give --gain-db as a "
+                            "number."});
             // Printed exactly, so that --gain-db with this figure gives the
             // same gain and the same file.
             std::cerr << "convolver: " << (safe ? "no-clip" : "optimum") << " gain "
@@ -1227,15 +1230,14 @@ int run(int argc, char** argv) {
                         kept[i] *= gain;
                         if (!convolver::detail::finite_sample(kept[i]))
                             throw convolver::detail::AdvisedError<std::runtime_error>(
-                                {"the output overflowed " +
-                                     convolver::detail::sample_position(written + frame, c + 1,
-                                                                        info.sample_rate),
-                                 "The sample there is too large for a 32-bit float (infinite, or "
-                                 "not a number): the filter's gain, --gain-db or the input's level "
-                                 "is too high.",
-                                 "Lower --gain-db, or use '--gain-db no-clip', which keeps "
-                                 "full-scale input within full scale.",
-                                 {}});
+                                {.problem = "the output overflowed " +
+                                            convolver::detail::sample_position(
+                                                written + frame, c + 1, info.sample_rate),
+                                 .cause = "The sample there is too large for a 32-bit float "
+                                          "(infinite, or not a number): the filter's gain, "
+                                          "--gain-db or the input's level is too high.",
+                                 .fix = "Lower --gain-db, or use '--gain-db no-clip', which keeps "
+                                        "full-scale input within full scale."});
                         const auto magnitude = std::abs(kept[i]);
                         auto& peak = peaks[c];
                         peak = std::max(peak, magnitude);
