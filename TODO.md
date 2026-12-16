@@ -90,7 +90,7 @@ item ([full CI runs](docs/develop/workflow.md#full-ci-runs), rule 3).
 Step 1, EDGE-1's part 2 with HOST-17's list checks and IO-2's documented
 route, is done: merged in #581, and jrp's REAPER check of a list passed in
 the 1.2.7 smoke test. Step 2, PERF-68, resumed on 15 December 2026 and
-waits for a measurement on Apple silicon (see the item).
+awaits confirmation on jrp's M5 Max after the hosted runs (see the item).
 Step 3 goes one item at a time, and step 4
 fits into free CI slots beside any step. A correctness regression still
 goes first whenever one is found.
@@ -116,7 +116,7 @@ goes first whenever one is found.
 | **VST3-13**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
 | **HOST-17** | A host's exported tail (the deadlines at 64 and 128 frames passed on jrp's Mac, 13 December 2026) | jrp's Mac session after the checks left |
-| **PERF-68** | The callback comparison on Apple silicon, with Accelerate and PFFFT (the Linux one passed, 16 December 2026) | jrp's Mac |
+| **PERF-68** | Verify the hosted results on the M5 Max with Accelerate and PFFFT, especially the crossover and 30 s reverb | jrp's Mac |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
 | **PERF-29** | A quicker start for long filters in Audacity: Audacity's start timed again on the current release (the restore benchmark on jrp's Mac, 13 December 2026, put Convolver's part of a 120 s restore at 53 ms), then, if preparation still dominates, shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76** | The new window layout, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
@@ -498,14 +498,22 @@ relevant to a convolver unless the product changes.
   costliest callback is the one where several stages' transforms meet. The
   engine now moves one of the largest stage's transforms a callback early
   only when that lowers the busier callback, in host calls of at most 64
-  frames, with the output the same bit for bit. On Linux it lowered the busiest recurring callback by 3.8–22% in
-  nine of twelve workloads with PFFFT and FFTW, left the 2-to-6 crossover,
-  a short filter and a dense matrix unchanged, and kept the mean
-  ([measurements](docs/develop/fft-measurements.md#avoiding-simultaneous-transforms)).
-  **Remains:** the same comparison on Apple silicon with Accelerate and
-  PFFFT. **Done when** no workload's busiest callback or mean is
-  repeatably worse there and most are better; otherwise the scheduler
-  change is taken out again (jrp, 15 December 2026).
+  frames, with bit-identical output. The
+  [Linux Xeon comparison](docs/develop/fft-measurements.md#avoiding-simultaneous-transforms)
+  found 3.8–22% lower recurring peaks in nine of twelve workloads.
+  The [hosted matrix](docs/develop/fft-measurements.md#hosted-callback-comparisons)
+  in [PR #686](https://github.com/jrp2014/convolver/pull/686) covers
+  Linux, macOS and Windows. Across 132 comparisons the median peak
+  fell 13.3% and p99 fell 4.3%. Mean time rose 0.2%. The Apple silicon
+  runner is a virtual M1.
+  **Remains:** repeat on jrp's M5 Max with Accelerate and PFFFT.
+  Check mean time for the 2-to-6 crossover and 30 s stereo reverb at
+  Latency 0. On Intel macOS recheck the six- and eight-channel cases.
+  Track the Windows ARM64 MSVC oracle failures separately
+  from the ClangCL timings.
+  **Done when** most workloads improve on the M5 Max and none has a
+  repeatably worse recurring peak or mean. Otherwise take out the
+  scheduler change (jrp, 15 December 2026).
 
 ### Kernel rounding
 

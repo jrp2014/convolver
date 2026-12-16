@@ -51,8 +51,10 @@
 - A lone instance's busiest callback (PERF-68, 16 December 2026): moving
   one large transform a 64-frame callback early, only when that lowers the
   busier callback, lowered it by 3.8–22% in nine of twelve workloads with PFFFT and
-  FFTW on Linux, with the mean unchanged and the same output bits
-  ([avoiding simultaneous transforms](#avoiding-simultaneous-transforms)).
+  FFTW on the Linux Xeon VM, with the mean nearly unchanged and the same
+  output bits ([avoiding simultaneous transforms](#avoiding-simultaneous-transforms)).
+  The [hosted comparison](#hosted-callback-comparisons) also found lower
+  peaks, with some increases in mean time and p99.
 - Many instances on one host thread (PERF-55, 7 December 2026): with each
   living instance's schedule started at its own point, the 99th-percentile
   callback of eight to 32 instances fell by 35–53% in 64-frame callbacks,
@@ -1747,8 +1749,7 @@ and Clang 23 for 16 to 128 taps (64 taps: 255 → 131 ns with Clang,
 output bits were the same. The callback timings above do not include this
 change.
 
-Not measured: Apple silicon (Accelerate and PFFFT), Windows and a live
-host. To repeat the comparison, configure a Release build with
+To repeat the comparison locally, configure a Release build with
 `-DCONVOLVER_BUILD_BENCHMARKS=ON` and the FFT backend to test, then:
 
 ```sh
@@ -1756,6 +1757,110 @@ cmake --build build --target convolver_callback_peaks_benchmark
 build/convolver_callback_peaks_benchmark --model
 build/convolver_callback_peaks_benchmark --cycles 384
 ```
+
+### Hosted callback comparisons
+
+Use the [Workload measurements](../../.github/workflows/workloads.yml)
+workflow with `peaks` selected. For example, on the PERF-68 branch run
+
+```sh
+gh workflow run workloads.yml --ref perf/68-peaks -f peaks=true -f rounds=4
+```
+
+After the branch is merged, omit `--ref perf/68-peaks`. Each job builds
+the core in Release mode, checks the engine and stress tests and runs
+`--model` for sample equality. The model checks the two schedules on
+identical inputs. Its cost weights stay out of the timing data. Each timed
+trial uses the same 384-cycle method as above. The
+[driver](../../tests/native/benchmarks/callback_peaks.py) writes the
+per-workload medians to the job summary. Each `peaks-*` artifact holds
+`configure.txt`, `tests.txt`, `model.csv`, `trials.csv` and `summary.md`
+for a successful job. The times are in nanoseconds. A failed check stops
+that job before timing. The results describe a single engine at 48 kHz
+with 64-frame callbacks. A shared runner cannot tell us whether a live
+host meets each deadline.
+
+The [final matrix](https://github.com/jrp2014/convolver/actions/runs/49817560845)
+used commit `ffeebea` on 16 December 2026. See the
+[raw trials](../benchmarks/2026-12-16-perf68-hosted.csv) for each run,
+including successful jobs from earlier attempts. The runner column
+names the image, target
+and backend. Each row records the two schedules on one workload in one
+trial. The percentage change is 100 × (after / before − 1), so a negative
+number means faster.
+
+For each workload, take the median of the four paired percentage
+changes. The first four columns of figures below give the median across
+the twelve workloads. The last gives just the busiest recurring callback
+for the 65,536-tap 2-to-6 crossover that regressed on the M5 Max with
+the earlier scheduler.
+
+| Runner | FFT | Peak % | Mean % | p99 % | p99.9 % | Crossover peak % |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Linux ARM64 | FFTW | −12.8 | +0.1 | −5.8 | −7.7 | −8.9 |
+| Linux ARM64 | PFFFT | −14.0 | +0.2 | −2.1 | −7.0 | −7.1 |
+| Linux x64 | FFTW | −12.5 | +0.2 | −3.7 | −5.4 | −5.8 |
+| Linux x64 | PFFFT | −13.0 | +0.2 | −1.6 | −5.1 | −3.8 |
+| Windows ARM64 | PFFFT | −12.5 | +0.3 | −4.0 | −3.8 | −4.1 |
+| Windows x64 | PFFFT | −15.3 | +0.1 | −8.5 | −12.2 | −9.2 |
+| Windows x86 | PFFFT | −15.6 | +0.1 | −7.8 | −15.1 | −8.9 |
+| macOS ARM64 | Accelerate | −12.8 | −0.8 | −3.7 | −3.9 | −1.1 |
+| macOS ARM64 | PFFFT | −11.2 | +0.4 | −3.9 | +0.8 | −2.3 |
+| macOS Intel | Accelerate | −14.0 | +0.5 | −6.7 | −2.5 | −0.6 |
+| macOS Intel | PFFFT | −11.9 | −0.9 | −4.4 | −2.9 | −6.2 |
+
+**All 11 jobs passed** the three native tests and bit comparison.
+The 528 timed rows give 132 workload and backend comparisons. Across
+those 132 medians, the recurring peak fell 13.3%, mean time rose 0.2%,
+p99 fell 4.3% and p99.9 fell 5.0%. Using the same 1.5% band as above
+to describe the spread, 107 peaks fell by more than 1.5% and 25 were
+within the band. None rose by more than 1.5%. This band describes the
+data and is not a threshold for accepting the change.
+
+**Nine p99s and seven means rose by more than 1.5%, all on macOS.**
+On the Intel Mac with Accelerate, the full 8×8 matrix's p99 rose 13.9%
+even though the model predicts no moves for it. The eight-channel
+correction with one path per output had a higher mean in all three runs
+(+1.9%, +3.3%, +6.7%). With PFFFT on Intel macOS the six-channel
+correction's p99 rose 10.9% and 7.1% in the two completed runs.
+Check these on a quiet Intel Mac before attributing them to the scheduler.
+
+The Apple silicon runner reported a virtual M1. The original M5 Max
+crossover peak regression did not recur there. However, the crossover's
+**mean** with Accelerate rose in 9 of 12 individual trials. The three
+runs' median changes were +0.2%, +1.8% and +4.8%. For the 30 s stereo
+reverb at Latency 0 with PFFFT the mean changed by +2.4%, +2.2% and
+−1.1%, while the peak and p99 fell in all three runs. Repeat both
+workloads on the M5 Max with both backends before deciding on the
+scheduler. This experiment compares schedules within Convolver.
+It does not measure the remaining p99 gap against Zita.
+
+The [first run](https://github.com/jrp2014/convolver/actions/runs/49814556585)
+and [repeat](https://github.com/jrp2014/convolver/actions/runs/49815703036)
+used the same engine. The first required the engine and stress tests,
+and subsequent runs also required the standalone FFT test. Two build
+choices matter when reproducing this result.
+
+- Windows ARM64 with MSVC 19.52 and PFFFT 1.3.2
+  [failed 34 of 70 engine cases](https://github.com/jrp2014/convolver/actions/runs/49814556585/job/153480258701)
+  in the small test layouts. The stress test passed. The Windows ARM64
+  timings use ClangCL, which passed all three tests. The MSVC failure
+  remains unexplained. These measurements cannot establish whether the
+  scheduler caused it.
+- On Linux ARM64, Ubuntu's FFTW 3.3.10 exceeded the 300 s engine test
+  limit [twice](https://github.com/jrp2014/convolver/actions/runs/49815703036/job/153484294099).
+  The second run's stress and FFT tests passed. For the final run we
+  built upstream FFTW 3.3.11 in single precision with NEON and the ARMv8 timer,
+  keeping the same test and timeout. The test finished in 2.08 s.
+  Both the build options and library version changed.
+
+As a separate [local check](../benchmarks/2026-12-16-perf68-epyc.csv),
+a Linux VM on an AMD EPYC 9V74 ran the same four trials on CPU 4
+(GCC 14.2, Release, engine at `abc65a4`). The median peak change across
+workloads was −13.1% for PFFFT and −8.1% for FFTW. The corresponding
+p99 changes were −2.5% and −2.7%. Individual means varied more than the
+peaks. The crossover's peak fell 8.9% with FFTW but its mean rose 5.5%.
+These trials are separate from the GitHub figures.
 
 ## Supported workloads
 

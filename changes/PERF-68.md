@@ -25,6 +25,10 @@
   frames keep the old schedule exactly. `convolver_callback_peaks_benchmark`
   times both schedules in one engine, switching every cycle;
   `detail::EngineAccess::look_ahead` switches them.
+- Benchmarks (PERF-68): select `peaks` in Workload measurements to compare
+  the schedules on Linux, macOS and Windows. Each job checks sample
+  equality and saves the trial CSV and per-workload medians. See the
+  [hosted measurements](../docs/develop/fft-measurements.md#hosted-callback-comparisons).
 
 ## Decisions: Direction
 
