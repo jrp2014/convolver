@@ -60,7 +60,9 @@ Compare the **VST3 parameter changes** lines in the same instance.
 means the host accepted that call. **Received** gives the last value the
 host sent to audio processing and a running count in brackets. **Last
 audio** gives the target used for the last piece of audio Convolver
-processed. If the segment count stops advancing, the host may have
+processed. **Window** gives the current control value. A difference can
+be temporary during an edit. If it persists while playing, include both
+reports. If the segment count stops advancing, the host may have
 stopped calling Convolver. If it keeps advancing while Bypass says
 `last edit on (OK), received none, last audio off`, the processor has
 yet to receive a Bypass change. The host can also send automation or

@@ -4617,13 +4617,28 @@ void bypass_handoff() {
         play();
     impulse(false);
     require(!saved_state(p, "undelivered").bypass, "saved the unreceived edit");
-    check("Bypass: last edit on (OK), received none, last audio off");
+    check("Bypass: last edit on (OK), received none, last audio off, window on");
+    check("Bypass differs");
+    // Withhold both editor parameters. Even with the window set to dry
+    // the echo survives, whether Bypass is clear or checked. A host
+    // bypass sent through the queue below removes the echo.
+    edit(bypass_id, 0);
+    edit(mix_id, 0);
+    impulse(false);
+    check("Mix: last edit 0% (OK), received none, last audio 100%, window 0%");
+    check("Mix differs");
+    edit(bypass_id, 1);
+    impulse(false);
+    edit(mix_id, 1);
     deliver(on, true);
     require(saved_state(p, "delivered").bypass, "missed bypass flush");
     check("Bypass: last edit on (OK), received on (1), last audio off");
     play();
     impulse(true);
-    check("Bypass: last edit on (OK), received on (1), last audio on");
+    check("Bypass: last edit on (OK), received on (1), last audio on, window on");
+    require(c.diagnostics().find("differs between the window and the last audio") ==
+                std::string::npos,
+            "reported a discrepancy after bypass arrived");
     const auto off = edit(bypass_id, 0);
     impulse(true);
     deliver(off, false);
@@ -4640,7 +4655,14 @@ void bypass_handoff() {
     check("Bypass: last edit off (OK), received on (3), last audio off");
     play();
     impulse(true);
-    check("Bypass: last edit off (OK), received on (3), last audio on");
+    check("Bypass: last edit off (OK), received on (3), last audio on, window off");
+    // A host that mirrors the change to the controller reconciles the
+    // two even though the last editor request still says off.
+    c.setParamNormalized(bypass_id, 1);
+    check("Bypass: last edit off (OK), received on (3), last audio on, window on");
+    require(c.diagnostics().find("Bypass differs") == std::string::npos,
+            "compared audio with a historical edit");
+    c.setParamNormalized(bypass_id, 0);
     deliver(off, false);
     impulse(false);
     handler.edit_result = kResultFalse;

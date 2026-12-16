@@ -90,7 +90,11 @@ before the next audio segment. Each successful nonempty segment records
 the targets passed to `HostProcessor`, even during a ramp. State restore
 does not increment the parameter counts. These are independent observations
 over the lifetime of each object, sampled while playback may continue.
-They do not pair host automation with individual edits. See
+They do not pair host automation with individual edits. The warning
+compares the controller's current value with the last rendered target
+(Mix rounded to whole percentages). A host may have automated the control
+since the last window edit. A difference before the next render can be
+normal, especially with playback stopped. See
 [reporting a problem](../use/report-a-problem.md).
 
 Decided by jrp (DIAG-1, brought forward before the first

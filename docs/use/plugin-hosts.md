@@ -3,10 +3,8 @@
 
 [Using Convolver](README.md) · [How the plug-ins behave](plugins.md)
 
-For anyone using Convolver in Audacity, GarageBand, REAPER, Ardour, Carla or
-ZestBay: what
-sets each host apart, gathered from the other plug-in pages, which explain
-each point where it applies. Adding the plug-in to a track in each host is
+These notes explain how individual hosts handle Convolver's controls,
+audio channels and files. Adding the plug-in to a track in each host is
 in [add Convolver to a track](add-to-a-track.md). The hosts the project has
 tried, and with which version, are on the
 [status page](../project/status.md).
@@ -25,12 +23,15 @@ tried, and with which version, are on the
   Linux, use the LV2 plug-in for a crossover.
 - Carla runs the VST3 plug-in with 2 inputs and 2 outputs, so use the LV2
   plug-in there for a crossover, and Carla tells JACK no latency.
+- VSTHost can leave its Bypass menu clear when Convolver's own Bypass
+  checkbox is ticked and the output is dry.
 - ZestBay 1.5.2, a PipeWire patchbay for Linux, can host the plug-in but
   cannot give it a filter. Use it to link programs to the Room correction
   device instead.
 
 Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
-[REAPER](#reaper) · [Ardour](#ardour) · [Carla](#carla) · [ZestBay](#zestbay)
+[REAPER](#reaper) · [Ardour](#ardour) · [Carla](#carla) ·
+[VSTHost](#vsthost) · [ZestBay](#zestbay)
 
 ## Audacity
 
@@ -154,6 +155,20 @@ window, in CI.
 - **Latency.** Carla tells JACK no latency for the plug-in, so programs
   connected after it are not delayed to match: keep Latency at 0 when
   Carla's outputs meet other JACK programs.
+
+## VSTHost
+
+In VSTHost 1.58 (32-bit), **PlugIn › Bypass** also ticks Convolver's
+checkbox. Ticking the checkbox in Convolver can leave the host's menu
+clear. Both controls passed dry audio in the stereo test. To return to
+the filtered sound, clear the control you used and check **Mix** is
+**100% wet**.
+
+For a test with the built-in Wave Player, tick **Engine › Wave Recorder ›
+Add to Input**. Otherwise the player can feed the output directly. With
+a matching stereo filter active, play a new note after each change.
+Compare **Reset Peaks** readings and [Copy Diagnostics](report-a-problem.md#2-collect-convolvers-messages)
+from the same Convolver instance.
 
 ## ZestBay
 

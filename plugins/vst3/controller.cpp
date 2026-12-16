@@ -831,8 +831,16 @@ std::string Controller::diagnostics() {
                         ? value(trace.last_received) + " (" + std::to_string(trace.received) + ")"
                         : "none";
             text += ", last audio ";
-            text += audio.segments ? value(trace.last_audio) : "none";
-            text += "\n";
+            // The last edit may predate an automation change or restore.
+            // Compare what the controls and the last render say now.
+            const auto last = audio.segments ? value(trace.last_audio) : "none";
+            const auto control = value(EditController::getParamNormalized(id));
+            text += last + ", window " + control + "\n";
+            if (audio.segments && control != last) {
+                text += id == bypass_id ? "Bypass" : "Mix";
+                text += " differs between the window and the last audio. "
+                        "Check again during playback.\n";
+            }
         };
         line(bypass_id, last_bypass_, audio.bypass);
         line(mix_id, last_mix_, audio.mix);
