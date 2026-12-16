@@ -1165,7 +1165,7 @@ Latency (Jalv does not compensate it) and silence after the filter's tail.
 | Layouts | Cases |
 | --- | --- |
 | 1 in, 1 out; 2 in, 2 out; 2 in, 6 out | The mono, stereo and crossover first-use examples, by path, by path and as a preset; the stereo example as a preset at Latency 256 |
-| 1 in, 2 out; 2 in, 4 out; 2 in, 8 out; 6 in, 6 out; 8 in, 8 out | A filter the test writes, every output its own response from its own input plus another input at half gain, and the last output 1 ms late: 1 in, 2 out as a preset (by path, Jalv crashes, below); 2 in, 8 out as a preset; the others by path, 6 in, 6 out at Gain −6 dB |
+| 1 in, 2 out; 2 in, 4 out; 2 in, 8 out; 4 in, 4 out; 6 in, 6 out; 8 in, 8 out; 9 in, 9 out; 12 in, 12 out; 16 in, 16 out; Ambisonic 4, 9 and 16 | A filter the test writes, every output its own response from its own input plus another input at half gain, and the last output 1 ms late: 1 in, 2 out as a preset (by path, Jalv crashes, below); 2 in, 8 out, 4 in, 4 out and 12 in, 12 out as presets, which must name the case's own plug-in; the others by path, the Ambisonic plug-ins on their own URIs (`convolver-preset` chooses the discrete one), 6 in, 6 out at Gain −6 dB |
 
 The job runs it twice, on Jalv's newest release built from its GitLab
 sources with the newest releases of lilv and the libraries under it
