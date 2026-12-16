@@ -20,6 +20,12 @@ name: Fuzz smoke tests
       seconds:
         description: Seconds per target (manual longer campaigns)
         default: '600'
+      overnight:
+        description: >-
+          Also the overnight full CI's campaigns (CI-109): 15 minutes per target
+          on three runners, starting from and keeping the corpus of earlier nights
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -132,3 +138,148 @@ jobs:
             fuzz-out/*-timeout-*
             fuzz-out/*-oom-*
             fuzz-out/*.log
+
+  # CI-109 (jrp, 15 December 2026): the overnight full CI's longer campaigns,
+  # the targets split across three runners, two at a time on each runner's
+  # two cores, so the night stays short. Each starts from the corpus the
+  # last night kept, the seeds and the regression inputs, and on a pass
+  # keeps the merged corpus, bounded, for the next night
+  # (docs/develop/testing.md#overnight-fuzzing). Findings are kept as for
+  # every campaign, with the command that replays each.
+  overnight:
+    needs: scope
+    if: needs.scope.outputs.build == 'true' && github.event_name == 'workflow_dispatch' && inputs.overnight
+    name: Overnight fuzzing (${{ matrix.targets }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # group names each pair's kept corpus.
+        include:
+          - {group: config, targets: config_text config_list}
+          - {group: host, targets: host_state host_transitions}
+          - {group: files, targets: ir_file vst3_preset}
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      SECONDS_PER_TARGET: '900'
+      # The largest each target's kept corpus may be (fuzz_keep_corpus.sh).
+      KEPT_KIB: '8192'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/use-every-cpu
+      - name: Dependencies
+        run: scripts/apt_install.sh libfftw3-dev libsndfile1-dev clang llvm
+      - uses: ./.github/actions/newest-compiler
+        with:
+          compiler: clang
+      # A cache of each group's own, as a job saves only what it compiled.
+      - name: Compiler cache
+        uses: ./.github/actions/compiler-cache
+        with:
+          key: fuzz-overnight-${{ matrix.group }}-ubuntu-latest
+      - name: Configure Clang libFuzzer with ASan/UBSan
+        run: >
+          cmake -S . -B build-fuzz -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug
+          -DCONVOLVER_SANITIZERS=ON -DCONVOLVER_BUILD_FUZZERS=ON -DCONVOLVER_BUILD_TESTS=OFF
+          -DCONVOLVER_LEGACY_TESTS=OFF -DCONVOLVER_DOCUMENTATION_TESTS=OFF
+      - name: Build these fuzz targets
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          read -ra targets <<<"$TARGETS"
+          cmake --build build-fuzz --target "${targets[@]/#/fuzz_}"
+      # The newest corpus kept on main for these targets: a key's run ID is
+      # newer each night, and the prefix restores the newest saved.
+      - name: Restore the kept corpus
+        id: restore
+        uses: actions/cache/restore@v6
+        with:
+          path: fuzz-kept
+          key: fuzz-corpus-${{ matrix.group }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.group }}-
+      - name: Start from it
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          for target in $TARGETS; do
+            mkdir -p "fuzz-out/corpus/$target"
+            if [ -d "fuzz-kept/$target" ]; then
+              cp fuzz-kept/"$target"/* "fuzz-out/corpus/$target/" 2>/dev/null || true
+            fi
+            echo "$target: $(find "fuzz-out/corpus/$target" -type f | wc -l) kept inputs to start from"
+          done
+      - name: Run each target
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          read -ra targets <<<"$TARGETS"
+          scripts/fuzz_campaigns.sh --build build-fuzz --output fuzz-out --seconds "$SECONDS_PER_TARGET" "${targets[@]}"
+      # A failed merge fails the step, so nothing is saved below; the
+      # summary gets the script's lines without their annotation prefix.
+      - name: Merge and bound the corpus
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          read -ra targets <<<"$TARGETS"
+          status=0
+          scripts/fuzz_keep_corpus.sh --build build-fuzz --output fuzz-out --kept fuzz-kept \
+            --max-kib "$KEPT_KIB" "${targets[@]}" > fuzz-out/keep.log 2>&1 || status=$?
+          cat fuzz-out/keep.log
+          sed 's/^::warning title=[^:]*:://' fuzz-out/keep.log >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      # Only main keeps a corpus, as only main keeps a compiler cache; a
+      # run elsewhere starts from main's.
+      - name: Keep the corpus for the next night
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: fuzz-kept
+          key: fuzz-corpus-${{ matrix.group }}-${{ github.run_id }}
+      # A finding reproduces from its input alone: the summary names the
+      # command, run from the repository with the build above. The log also
+      # holds each finding as base64 (at most 64 KiB, the campaigns' limit)
+      # and its report from the first error on, for anyone who can read the
+      # log but not download the artifact.
+      - name: Say how to replay each finding
+        if: failure()
+        env:
+          ARTIFACT: overnight-fuzz-findings-${{ matrix.group }}
+        run: |
+          for finding in fuzz-out/*-crash-* fuzz-out/*-leak-* fuzz-out/*-timeout-* fuzz-out/*-oom-*; do
+            [ -e "$finding" ] || continue
+            name=${finding#fuzz-out/}
+            echo "::group::$name: its report and the input as base64"
+            sed -n '/^==[0-9]*== *\(ERROR\|ALARM\)\|^ALARM: working on the last Unit/,$p' "fuzz-out/${name%%-*}.log"
+            echo "base64 of $name:"
+            base64 -w 0 "$finding"
+            echo
+            echo "::endgroup::"
+          done
+          {
+            echo "### Findings"
+            echo
+            echo "Build the fuzz targets as this job does (Clang, Debug, sanitizers and fuzzers on),"
+            echo "download the $ARTIFACT artifact into the repository folder, then run:"
+            echo
+            echo '```sh'
+            for finding in fuzz-out/*-crash-* fuzz-out/*-leak-* fuzz-out/*-timeout-* fuzz-out/*-oom-*; do
+              [ -e "$finding" ] || continue
+              name=${finding#fuzz-out/}
+              echo "build-fuzz/fuzz_${name%%-*} $name"
+            done
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep findings and logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: overnight-fuzz-findings-${{ matrix.group }}
+          path: |
+            fuzz-out/*-crash-*
+            fuzz-out/*-leak-*
+            fuzz-out/*-timeout-*
+            fuzz-out/*-oom-*
+            fuzz-out/*.log
+          retention-days: 30

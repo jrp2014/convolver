@@ -303,11 +303,11 @@ repos:
         pass_filenames: false
         files: ^(tests/native/benchmarks/(compiler_flags|workloads)(_tests)?\.py|scripts/release/verify_artifact\.py)$
       - id: fuzz-scheduler-tests
-        name: Fuzz campaign scheduler failure paths
+        name: Fuzz campaign scheduler and kept corpus (CI-15, CI-109)
         entry: python tests/fuzz/scheduler_tests.py
         language: python
         pass_filenames: false
-        files: ^(scripts/fuzz_campaigns\.sh|tests/fuzz/scheduler_tests\.py)$
+        files: ^(scripts/fuzz_(campaigns|keep_corpus)\.sh|tests/fuzz/scheduler_tests\.py)$
       - id: actionlint
         name: GitHub Actions and embedded ShellCheck
         entry: actionlint

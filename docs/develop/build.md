@@ -754,7 +754,7 @@ A false warning is silenced with a `#pragma GCC diagnostic ignored` (or
 comment that says why. A correct warning that the code is right to ignore,
 such as `-Wformat-nonliteral` where a format is one of several literals, or
 `-Wold-style-cast` on an Objective-C object cast, has its pragma and reason
-without that guard, since no compiler will stop giving it. The overnight full CI's Linux GCC job runs
+without that guard, since no compiler will stop giving it. The overnight full CI's newest-GCC job runs
 `scripts/check_false_warnings.py`, which builds the native targets with
 that macro defined, in Debug and Release, with the newest GCC, and lists in
 its summary whether each silenced warning is still given; one that no longer
@@ -782,7 +782,14 @@ that one by hand, with the SDK, through the script's CMake arguments
   older one; that site builds the branch every few days, so the compiler can
   be a few commits past the release tag, and the job summary gives the exact
   version. When that host does not answer, the job warns and uses the
-  image's Clang. Claude Code cloud sessions install the same Clang through
+  image's Clang. The [overnight full CI](ci.md#overnight-full-ci) adds
+  two builds (CI-111, jrp 15 December 2026), each of every native target
+  with its tests: the newest GCC release, from GCC's official container
+  image (`gcc:latest`), in Release, a gate like the other jobs; and the
+  next Clang, apt.llvm.org's build of LLVM's main branch, with ASan and
+  UBSan, which only warns, since it is not a release. A new compiler's
+  warnings and failures so show before an image or a contributor has it.
+  Claude Code cloud sessions install the same Clang through
   `.claude/hooks/session-start.sh` and link it as `/usr/local/bin/clang++`,
   so a local sanitizer build uses CI's compiler; the cloud environment's
   network must allow `apt.llvm.org`, and where it does not, the session
