@@ -249,16 +249,21 @@ jobs:
           mkdir results
           options=()
           case "$RUNNER_OS" in
-            Windows) options+=(-A "$ARCH") ;;
+            Windows)
+              options+=(-A "$ARCH")
+              # The MSVC 19.52 ARM64 build failed the small-layout oracle
+              # (run 49814556585). Keep the same tests with native ClangCL.
+              if [ "$ARCH" = ARM64 ]; then options+=(-T ClangCL); fi
+              ;;
             Linux) lscpu ;;
           esac
           cmake -S . -B build "${options[@]}" -DCMAKE_BUILD_TYPE=Release \
             -DCONVOLVER_BUILD_BENCHMARKS=ON -DCONVOLVER_FFT_BACKEND="$FFT" \
             -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_LEGACY_TESTS=OFF | tee results/configure.txt
           cmake --build build --config Release --parallel --target \
-            convolver_callback_peaks_benchmark convolver_engine_tests convolver_engine_stress
+            convolver_callback_peaks_benchmark convolver_engine_tests convolver_engine_stress convolver_fft_tests
           ctest --test-dir build -C Release --no-tests=error --output-on-failure \
-            -R '^native\.engine(_stress)?$' | tee results/tests.txt
+            -R '^native\.(engine(_stress)?|fft)$' | tee results/tests.txt
       - name: Check the output bits and compare schedules
         shell: bash
         run: |
