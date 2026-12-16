@@ -133,6 +133,7 @@ goes first whenever one is found.
 | **CFG-4** | A structured configuration format such as YAML, to think about (jrp, 6 December 2026) | Whether to add one, and which |
 | **CI-91** | A merge of documentation alone carrying the previous merge's run on `main` while it is still going ([CI throughput](docs/archive/reviews/2026-12-06-ci-throughput.md)) | Whether a commit on `main` may show as passed before the run it relies on has finished |
 | The rest of **PLUG-25** | Marking a host rate as not yet confirmed | Whether to mark it |
+| **EDGE-25** | Optional SOFA import for binaural listening | Which data sets, positions and reader to support |
 | **IO-2**'s conversion | Offline resampling of an IR for a rate it was not made for, beyond the [documented route](docs/use/configuration.md#a-filter-for-another-sample-rate) | Whether Convolver resamples |
 | **REL-42** | Windows code signing and Linux packaging after 1.0, which ships unsigned Windows installers and a Linux ZIP copied by hand | Whether to sign the Windows files, and how; whether to offer a Linux package, and which |
 | **LV2-12** | Mismatch shown on the LV2 status port, which shows Load failed for it today | Whether to add a sixth value to the port |
@@ -764,6 +765,16 @@ and the owner's decision its row names, and keeps its
   (EDGE-4). **Worth doing when** banks are in use and a player can give
   the playback volume, which a plug-in cannot infer from its input.
   Effort M.
+- [ ] **EDGE-25 — Optional SOFA import.** Let a listener choose a measured
+  direction and distance from a SOFA file. Agree on the supported
+  conventions and reader with jrp, map one position to two ear responses,
+  then check import and refusal cases
+  ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#20-sofa-import-for-binaural-listening)).
+  Use a redistributable fixture with unequal ear delays.
+  **Done when** the left and right head-related impulse responses match
+  the source, including relative delay, and unsupported conventions or
+  rates give a clear error. Effort M to L, depending on the reader and
+  packaging work.
 
 ## Developer tooling
 

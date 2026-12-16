@@ -425,6 +425,9 @@ Beside the ranks:
   EDGE-11 and EDGE-10 are tried only when a workload falls short, as their
   entries say. EDGE-15 waits for his decision; IO-2's conversion for a rate no filter was made for is still
   his decision ([a filter for every sample rate](#1-a-filter-for-every-sample-rate)).
+- **Proposed on 15 December 2026, not placed:** [SOFA
+  import](#20-sofa-import-for-binaural-listening) (EDGE-25) waits for
+  jrp's decision on whether to support it.
 - **Deferred:** [decay and damping](#12-decay-and-damping) (EDGE-7):
   elaborate decay shaping and modulation are well served by specialist
   reverbs.
@@ -923,6 +926,32 @@ compensates for hearing's change in sensitivity with level.
 
 **jrp decides first.** Whether anything beyond banks is wanted, and the
 volume reference.
+
+### 20. SOFA import for binaural listening
+
+Proposed on 15 December 2026, after the zita-convolver comparison
+(PERF-79), and not placed by jrp (EDGE-25).
+
+**Approach.** Read a SOFA file (AES69, the standard format for measured
+head-related impulse responses), let the listener choose one measured
+direction and distance, and play its two ear responses as a filter for
+headphones, keeping their relative delay. Optional, so builds without the
+reader still work.
+
+**Gap.** Convolver reads impulse responses only from audio files, so a
+listener with a SOFA data set must first extract the pair they want with
+another tool.
+
+**jrp decides first.** Which SOFA conventions and data sets to support,
+how a position is chosen, and the reader, which would be a new dependency.
+
+**Steps and checks** (effort M, or L if the reader needs its own design,
+a licence review and packaging on every platform). Choose a
+redistributable fixture with known positions and unequal delays at the
+two ears. Read one direction and distance and map its responses to the
+two ear channels, keeping sample order and relative delay. Compare each
+channel with the source samples, and check that unsupported rates and
+conventions give a clear error.
 
 ## Automatic gain
 
