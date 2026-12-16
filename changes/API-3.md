@@ -1,0 +1,19 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# API-3
+
+## For contributors
+
+- Code (API-3): diagnostics name their parts (`Advice{.problem = ...,
+  .cause = ..., .fix = ...}`), so a swapped cause and fix no longer
+  compiles; algorithms take whole ranges (`std::ranges::find(list, x)`);
+  integer range checks use `std::in_range`, prefix checks `starts_with`,
+  and constants `std::numbers`. Audio, saved state and every diagnostic's
+  text are unchanged. See
+  [implementation map](../docs/develop/architecture.md).
+
+## Done
+
+- [x] **API-3 — Use the C++20 library where it reads better.** 16 December
+  2026, from jrp's question whether Convolver makes full use of newer
+  standard library features
+  ([implementation map](../docs/develop/architecture.md)).
