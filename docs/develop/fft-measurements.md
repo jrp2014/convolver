@@ -534,19 +534,18 @@ Change in time per pair, two runs per compiler:
 | 32,768 | −6.5%, −6.0% | −6.0%, −5.5% |
 
 The first version of the adapter copied each group of four with a loop
-that Clang turned into scalar code below 346 points and long shuffles above;
-with Clang it was 5% slower to 5% faster than frequency order. The shipped
-version copies each group of eight values through a small array, which both
-compilers turn into vector loads and stores. Called directly, PFFFT's
-unordered transform pair was about 10% faster than its ordered one at
-most lengths with either compiler.
+that Clang compiled into scalar code for short transforms and long
+shuffles for long ones, so with Clang it gained nothing over frequency
+order (not kept). The shipped version copies each group of eight values
+through a small array, which both compilers turn into vector loads and
+stores.
 
 **The engine.** `compare_engines.py` ran `main` (`f485b39`) against the
 first version (`4f1fd98`, GCC 13.3) for stereo correction, a 2-to-6
 crossover and a true-stereo reverb at 65,536, 480,000 and 1,440,000 taps, in
 64- and 512-frame callbacks, five rounds of 2 s
 ([raw](../benchmarks/2026-12-15-fft10-engine.csv)). The candidate's median
-time per frame was lower in 12 of 18 cases and higher in 6, by −13% to
+time per frame was lower in 11 of 18 cases and higher in 7, by −13% to
 +26%, while rounds of the same build differed by up to a factor of two. The transforms
 are only part of the engine's work, so their saving is smaller than this
 machine's noise. Both builds' worst error against the fixtures was 1.3e-7.

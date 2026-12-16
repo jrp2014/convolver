@@ -250,7 +250,7 @@ library. jrp chose it on 28 November 2026 from the
   adapter moves it to the last real bin, zeros both imaginary endpoints
   and reverses the packing before the inverse. Each bin keeps the same
   sequence of products and additions, so the output is the same bit for
-  bit, and a transform pair takes 2–9% less time
+  bit, and a transform pair takes 2–9% less time on Linux x86-64
   ([measurement](fft-measurements.md#pffft-bin-order)). Calls requiring
   frequency order and other SIMD widths retain the ordered transform. All work buffers are prepared in
   advance. The engine keeps its own multiply-add kernel. PFFFT's
