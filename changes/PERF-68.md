@@ -18,6 +18,10 @@
 
 ## For contributors
 
+- DSP (PERF-68): an early inverse now writes directly into its stage's
+  spent sum. This saves a copy without increasing the buffer size.
+  `native.fft` checks the result bit for bit after reusing FFT scratch.
+
 - Tests (PERF-68): `native.engine_stress` checks that moving a transform
   never makes a callback the busier one (a 2-to-6 crossover did, in the
   first version of this change), keeps the total and the output bits, and

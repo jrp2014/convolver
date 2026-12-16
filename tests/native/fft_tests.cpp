@@ -163,8 +163,8 @@ int main() {
                 return a.size() == b.size() &&
                        std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0;
             };
-            for (std::size_t n : {std::size_t(4), std::size_t(8), std::size_t(32), std::size_t(128),
-                                  std::size_t(2048), std::size_t(32768)}) {
+            for (std::size_t n : {std::size_t(4), std::size_t(8), std::size_t(16), std::size_t(32),
+                                  std::size_t(128), std::size_t(2048), std::size_t(32768)}) {
                 convolver::detail::RealFft fft(n);
                 const auto bins = n / 2 + 1;
                 std::vector<float> input(n);
@@ -187,6 +187,15 @@ int main() {
                     fft.inverse_split(re.data(), im.data());
                     if (!same(std::vector<float>(fft.time(), fft.time() + n), back))
                         throw std::runtime_error("inverse_split differs from inverse()");
+
+                    // An early inverse must survive reuse of the shared FFT scratch.
+                    convolver::detail::AlignedFloats sum(2 * bins);
+                    std::copy(expected.begin(), expected.end(), sum.data());
+                    fft.inverse_split(sum.data(), sum.data() + bins, sum.data());
+                    std::fill_n(fft.time(), n, 0.f);
+                    fft.forward();
+                    if (std::memcmp(sum.data(), back.data(), n * sizeof(float)) != 0)
+                        throw std::runtime_error("saved inverse differs from inverse()");
                 }
             }
         }

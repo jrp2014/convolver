@@ -70,6 +70,7 @@ struct RealFft::Impl {
     float* work = nullptr;
     SharedSetup setup;
     std::optional<OouraTransform> ooura; // Lengths PFFFT does not take.
+    void inverse_to(float* output) noexcept;
     explicit Impl(std::size_t length, FftOptions options, FftScratch* scratch) : n(length) {
         check_fft_options(options);
         auto& active = scratch_for(length, scratch, owned);
@@ -101,19 +102,21 @@ void RealFft::forward() noexcept {
     f[s.n] = nyquist;
     f[s.n + 1] = 0;
 }
-void RealFft::inverse() noexcept {
-    auto& s = *impl_;
-    float* in = s.spectrum;
-    if (!s.setup) {
-        s.ooura->inverse(in, s.time);
+void RealFft::Impl::inverse_to(float* output) noexcept {
+    float* in = spectrum;
+    if (!setup) {
+        ooura->inverse(in, output);
         return;
     }
     // The ordered layout again: Nyquist's real part goes in slot 1, DC's
     // imaginary part, which is zero. frequency() is the caller's scratch,
     // rewritten before every inverse. PFFFT's inverse returns n times the
     // signal, as RealFft's does.
-    in[1] = in[s.n];
-    pffft_transform_ordered(s.setup.get(), in, s.time, s.work, PFFFT_BACKWARD);
+    in[1] = in[n];
+    pffft_transform_ordered(setup.get(), in, output, work, PFFFT_BACKWARD);
+}
+void RealFft::inverse() noexcept {
+    impl_->inverse_to(time_);
 }
 // PERF-8: PFFFT's ordered transform writes an interleaved spectrum, so these
 // split it as the engine did.
@@ -121,9 +124,9 @@ void RealFft::forward_split(float* to, float scale) noexcept {
     forward();
     split_spectrum(impl_->spectrum, to, impl_->n / 2 + 1, scale);
 }
-void RealFft::inverse_split(float* re, float* im) noexcept {
+void RealFft::inverse_split(float* re, float* im, float* output) noexcept {
     join_spectrum(re, im, impl_->spectrum, impl_->n / 2 + 1);
-    inverse();
+    impl_->inverse_to(output);
 }
 } // namespace detail
 } // namespace convolver

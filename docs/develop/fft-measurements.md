@@ -1686,11 +1686,12 @@ callback, and jrp measured that crossover 4.7% (Accelerate) and 9.6%
 3.2% better. The engine now records the smaller stages' work for one cycle
 of the second-largest block (it repeats with that period), predicts the
 largest stage's own share of the next boundary, and moves a transform only
-when this boundary, with the transform and any copy, stays below the next
+when this boundary with the transform stays below the next
 ([processing data flow](architecture.md#processing-data-flow)). In the cost model no
 callback then rises above the larger of itself and the next. The total FFT
-and multiply-add weights stay the same. The total excludes saving an
-early inverse. `native.engine_stress` checks both properties and that the output is
+and multiply-add weights stay the same. The original rule also charged
+for a copy when deciding whether to move an inverse. Writing directly to
+the spent sum removes that charge. `native.engine_stress` checks both properties and that the output is
 unchanged, for four workloads including that crossover. The comparison is
 between neighbouring 64-frame boundaries, so it holds only when each host
 call is at most 64 frames: the independent review found that in 192-frame

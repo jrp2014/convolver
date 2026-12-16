@@ -48,8 +48,15 @@ void RealFft::inverse() noexcept {
 void RealFft::forward_split(float* to, float scale) noexcept {
     impl_->transform->forward_split(impl_->time, to, scale);
 }
-void RealFft::inverse_split(float* re, float* im) noexcept {
-    impl_->transform->inverse_split(re, im, impl_->time);
+void RealFft::inverse_split(float* re, float* im, float* output) noexcept {
+    if (output == re) {
+        // Ooura packs directly into its time array before transforming in
+        // place. Stage the input in the existing spectrum when they alias.
+        join_spectrum(re, im, impl_->spectrum, static_cast<std::size_t>(im - re));
+        impl_->transform->inverse(impl_->spectrum, output);
+    } else {
+        impl_->transform->inverse_split(re, im, output);
+    }
 }
 } // namespace detail
 } // namespace convolver

@@ -206,10 +206,12 @@ Test programs link what they test; `convolver_native_test()` in
    repeats every block of the second-largest stage, so the engine records it
    for a cycle, and `next_share()` predicts the largest stage's own share of
    the next boundary. An early forward transform goes straight to history.
-   An early inverse replaces its spent real and imaginary sums with the two
-   halves of the time signal, and only the original boundary adds them to
-   the output, so the order of additions and the samples stay the same for
-   every split of a host block. A new job clears the pending flag, so a
+   Each stage stores its real and imaginary sums in one aligned array of
+   2(n + 1) floats. An early inverse writes its 2n samples straight over
+   that sum, leaving the shared FFT scratch free for smaller stages. The
+   original boundary adds the result to the output in one call, so the
+   order of additions and the samples stay the same for every split of a
+   host block. A new job clears the pending flag, so a
    reset or a skip cannot replay a discarded inverse; a reset or an idle
    chunk also restarts the record. Moves happen only in host calls of at
    most one first block, where each boundary is a callback of its own.
