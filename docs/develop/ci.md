@@ -633,7 +633,7 @@ tags and the Monday runs never set it, so their coverage is unchanged:
 | [Overnight soaks](testing.md#overnight-soaks) (CI-108) | Native | The engine stress program's long trials and a three-minute soak, and 15 minutes of filter changes while playing, under ASan and UBSan and under ThreadSanitizer, with a new seed each night |
 | [Overnight fuzzing](testing.md#overnight-fuzzing) (CI-109) | Fuzz | 15 minutes per target on three runners, starting from the corpus earlier nights kept, beside the 60-second smoke run |
 | Clean machines (CI-110) | Candidates | The night's own unsigned packages on the nine clean machines a release's draft uses (`tests/release/clean_machines.json`): Ubuntu 22.04 and 24.04, Debian 12 and Fedora containers, Windows Server 2025 (64- and 32-bit packages), Windows 11 on Arm and macOS 15 on both architectures |
-| [Newest GCC release and next Clang](build.md#compilers-and-ci-machines) (CI-111) | Native | The newest GCC release from its official container image, as a gate, and the next Clang from apt.llvm.org, as advice that warns but never fails |
+| [Newest GCC release and next Clang](build.md#compilers-and-ci-machines) (CI-111) | Native | The newest GCC release from its official container image, as a gate, and the next Clang from apt.llvm.org, as advice that warns but never fails. A new GCC release alone starts no night: it is tested on the next night after a commit |
 
 jrp asked that the night stay under an hour. A trial of the whole night,
 the six workflows started by hand together on the pull request's branch
