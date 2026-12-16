@@ -112,6 +112,15 @@ CASES = [
     ('discrete-2-8', 'generated', 'preset', 0, 0),
     ('discrete-6-6', 'generated', 'path', 0, -6),
     ('discrete-8-8', 'generated', 'path', 0, 0),
+    ('discrete-4-4', 'generated', 'preset', 0, 0),
+    ('discrete-9-9', 'generated', 'path', 0, 0),
+    ('discrete-12-12', 'generated', 'preset', 0, 0),
+    ('discrete-16-16', 'generated', 'path', 0, 0),
+    # convolver-preset chooses the discrete plug-in at equal counts, so the
+    # Ambisonic plug-ins are given the filter by path, on their own URIs.
+    ('ambisonic-4-4', 'generated', 'path', 0, 0),
+    ('ambisonic-9-9', 'generated', 'path', 0, 0),
+    ('ambisonic-16-16', 'generated', 'path', 0, 0),
 ]
 
 # What `monitors` prints for each output control under Jalv 1.10.0's bug.
@@ -133,9 +142,11 @@ def generated(layout):
     """A filter for a layout no first-use example is made for: files and the oracle's description."""
     inputs, outputs = layout['inputs'], layout['outputs']
     irs, paths, routes = [], [], []
+    # Long enough for the last output's taps (16 outputs reach tap 84).
+    length = max(64, 10 + 5 * outputs)
     for output in range(outputs):
         # Taps at positions and gains unique to each output; dyadic gains are exact in float32.
-        ir = sparse_ir(64, [(output, 0.5), (9 + 5 * output, -0.25), (40 + output, 0.125)])
+        ir = sparse_ir(length, [(output, 0.5), (9 + 5 * output, -0.25), (40 + output, 0.125)])
         irs.append(ir)
         main = output % inputs
         paths.append({'ir': ir, 'inputs': [(main, 1.0)], 'outputs': [(output, 1.0)]})
@@ -300,6 +311,9 @@ def check(case, plugin_tool, server, environment, directory, seen):
             subprocess.run(
                 [plugin_tool, '--name', f'Convolver {source}', filter_path, preset], env=environment, check=True
             )
+        # The preset must load the plug-in this case is for, not another with the same counts.
+        manifest = (preset / 'manifest.ttl').read_text(encoding='utf-8')
+        assert f'<{BASE_URI}{layout_id}>' in manifest, f'{name}: the preset is not for {layout_id}'
         command.append(str(preset))
     else:
         command.append(BASE_URI + layout_id)

@@ -638,8 +638,9 @@ and the owner's decision its row names, and keeps its
 - [ ] **EDGE-8 — Immersive layouts beyond 8 channels.** **Done when**
   a host opens 7.1.4 and 9.1.6 on a single bus with the intended channels
   in order, and existing stereo and eight-channel projects reopen and
-  play unchanged. VST3 and AU now take up to 16 × 16 in adapter tests.
-  [Host checks and LV2 scope](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#13-layouts-beyond-8-channels)
+  play unchanged. VST3 and AU now take up to 16 × 16 in adapter tests,
+  and LV2 has fixed 12→12 and 16→16 layouts (LV2-16).
+  [Host checks](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#13-layouts-beyond-8-channels)
   remain open.
 - [ ] **EDGE-9 — Delays finer than a sample.** **Done when** an opt-in
   fractional delay is baked into the filter, its cost, bandwidth and error

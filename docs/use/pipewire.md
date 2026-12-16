@@ -82,7 +82,10 @@ set in a terminal.
    profiles also use (for six, `FL FR FC LFE RL RR`; PipeWire's own 5.1 has
    `SL SR` instead of `RL RR`); the file's first lines list which output gets
    which label. PipeWire connects them to the device's channels of the same
-   name, so check that order against your wiring for a crossover.
+   name, so check that order against your wiring for a crossover. Counts
+   with no usual order, such as 9, 12 or 16, are labelled `AUX0` onwards.
+   The device always runs a discrete plug-in: PipeWire has no labels for
+   Ambisonics channels.
 
 2. If you prefer to write the file yourself, this is what the command
    writes for a stereo filter (the path must be absolute):
