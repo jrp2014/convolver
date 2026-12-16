@@ -214,67 +214,39 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [trace, static-pffft, static-ooura, host-Od, host-Ob0, host-O1, core-Od]
+        variant: [stock, swap, swap-ooura, swap-clang, stop, leave, join, local-O1]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
-      - name: Configure an independent build
+      - name: Check processor teardown
         shell: bash
         run: |
           fft=PFFFT
           options=()
           variant="${{ matrix.variant }}"
+          src=portable/host_processor.cpp
           case "$variant" in
-            static-*) options+=(-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded) ;;
-            host-*) echo "target_compile_options(convolver_host PRIVATE /${variant#host-})" >> CMakeLists.txt ;;
-            core-Od) echo 'target_compile_options(convolver_core PRIVATE /Od)' >> CMakeLists.txt ;;
-            trace)
-              python - <<'PY'
-          from pathlib import Path
-          p = Path("tests/native/denormal_tests.cpp")
-          s = p.read_text()
-          a, b = s.index("template <class T> void host_restores"), s.index("// A signal entirely")
-          lines = s[a:b].splitlines()
-          for i, line in enumerate(lines):
-              if line.strip().startswith(("HostProcessor ", "require(", "auto replacement", "host.", "set_denormals")):
-                  lines[i] = f'    std::cerr << "step {i}" << std::endl;\n' + line
-                  print(i, line)
-          s = s[:a] + '\n'.join(lines) + '\n' + s[b:]
-          p.write_text(s.replace("int main() {", """int main() {
-              std::set_terminate([]{
-                  std::cerr << "std::terminate" << std::endl;
-                  if (auto p = std::current_exception()) {
-                      try { std::rethrow_exception(p); }
-                      catch(const std::exception& e) { std::cerr << e.what() << std::endl; }
-                      catch(...) {}
-                  }
-                  std::abort();
-              });"""))
-          PY
-              ;;
+            swap*)
+              sed -i 's/auto worker = std::move(worker_);/std::thread worker; worker.swap(worker_);/' "$src" ;;
+            stop) sed -i 's/^    void stop(/    __declspec(noinline) void stop(/' "$src" ;;
+            leave) sed -i 's/^    void leave(/    __declspec(noinline) void leave(/' "$src" ;;
+            join)
+              sed -i -e '/^    void stop(/i\    __declspec(noinline) static void j(std::thread\& w) { w.join(); }' \
+                -e 's/^        worker.join();/        j(worker);/' "$src" ;;
+            local-O1)
+              echo "set_property(SOURCE $src APPEND PROPERTY COMPILE_OPTIONS /O1)" >> CMakeLists.txt ;;
           esac
           if [[ "$variant" == *-ooura ]]; then fft=OOURA; fi
+          if [[ "$variant" == *-clang ]]; then options+=(-T ClangCL); fi
+          git diff
           cmake -S . -B build -A ARM64 "${options[@]}" -DCONVOLVER_FFT_BACKEND="$fft" \
             -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_LEGACY_TESTS=OFF
           cmake --build build --config Release --parallel --target \
-            convolver_fft_tests convolver_engine_tests convolver_engine_stress convolver_denormal_tests
-      - name: Check the adapter, engine and floating-point control
-        id: tests
+            convolver_fft_tests convolver_engine_tests convolver_engine_stress convolver_denormal_tests \
+            convolver_host_tests convolver_transition_stress
+      - name: Check the FFT and engine plus host replacements and shutdown
         run: >-
-          ctest --test-dir build -C Release -V --no-tests=error -R '^native\.(fft|engine(_stress)?|denormals)$'
-      - name: Check the same executable with the compiler's redistributable
-        if: failure() && steps.tests.outcome == 'failure'
-        shell: pwsh
-        run: |
-          (Get-Item "$env:windir/System32/msvcp140.dll").VersionInfo.FileVersion
-          $installer = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer"
-          $vs = & "$installer/vswhere.exe" -latest -property installationPath
-          $crt = Get-ChildItem "$vs/VC/Redist/MSVC/*/arm64/Microsoft.VC*.CRT" |
-            Sort-Object FullName | Select-Object -Last 1
-          if (!$crt) { throw "No app-local CRT" }
-          $crt.FullName
-          Copy-Item "$($crt.FullName)/*.dll" build/Release/
-          (Get-Item build/Release/msvcp140.dll).VersionInfo.FileVersion
-          ctest --test-dir build -C Release -V --no-tests=error -R '^native\.denormals$'
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error
+          -R '^native\.(fft|engine(_stress)?|denormals|host(\.exit)?|transition_stress)$'
