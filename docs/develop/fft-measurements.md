@@ -48,6 +48,11 @@
   prepared in about half the time and held 43% less memory, with output
   the same bit for bit
   ([one filter shared](#one-filter-shared-by-several-paths)).
+- A lone instance's busiest callback (PERF-68, 16 December 2026): moving
+  one large transform a callback early, only when that lowers the busier
+  callback, lowered it by 4–22% in nine of twelve workloads with PFFFT and
+  FFTW on Linux, with the mean unchanged and the same output bits
+  ([avoiding simultaneous transforms](#avoiding-simultaneous-transforms)).
 - Many instances on one host thread (PERF-55, 7 December 2026): with each
   living instance's schedule started at its own point, the 99th-percentile
   callback of eight to 32 instances fell by 35–53% in 64-frame callbacks,
@@ -1650,8 +1655,102 @@ of twelve noisy rounds
 ([raw data](../benchmarks/2026-12-13-perf68-half-cost.csv)). A lone
 instance's p99 cannot fall much under any placement, since it is set by
 the largest stage's transforms, each one indivisible unit. Neither design
-is in the engine: PERF-68 in [TODO](../../TODO.md#fft-libraries-and-performance)
-is parked.
+is in the engine. A third, which moves whole transforms and keeps the
+output bit for bit, is:
+[avoiding simultaneous transforms](#avoiding-simultaneous-transforms).
+
+## Avoiding simultaneous transforms
+
+**Result:** letting the largest stage do a transform one 64-frame boundary
+early, only when that lowers the busier of the two boundaries (PERF-68),
+lowered a lone instance's busiest recurring callback by 4–22% in nine of
+twelve workloads with PFFFT and with FFTW on Linux, left the other three
+within 1.5% (medians of four trials), kept the mean time per callback within −0.2% to +1.0%, and
+left the output the same bit for bit.
+
+Measured on 16 December 2026 on a 4-core Intel Xeon cloud VM at 2.30 GHz
+(no SMT), Clang 23 Release builds of PFFFT 1.3.2 (SSE) and Ubuntu's FFTW
+3.3.10, AVX2+FMA kernels, Latency 0 unless stated, 64-frame callbacks,
+pinned to one core.
+
+**Why.** At the end of each largest block, the engine's spread stages can
+all reach a large transform on the same callback. The first version of
+this change (PR #686, 15 December 2026) moved one of the largest stage's
+transforms a boundary early whenever that stage had a spare share, but its
+test ignored the work the smaller stages had already done on the callback.
+For a 2-to-6 crossover it moved 12 of 28 transforms onto the busier
+callback, and jrp measured that crossover 4.7% (Accelerate) and 9.6%
+(PFFFT) worse on his M5 Max although the engine's cost model predicted
+3.2% better. The engine now records the smaller stages' work for one cycle
+of the second-largest block (it repeats with that period), predicts the
+largest stage's own share of the next boundary, and moves a transform only
+when this boundary, with the transform and any copy, stays below the next
+([processing data flow](architecture.md#processing-data-flow)). In the cost model no
+callback then rises above the larger of itself and the next, and the total
+is unchanged; `native.engine_stress` checks both, and that the output is
+unchanged, for four workloads including that crossover.
+
+**Method.** `convolver_callback_peaks_benchmark` plays each workload
+through one engine, switching between the two schedules every cycle of the
+largest block (256 callbacks), alternating which comes first, so both
+schedules use the same memory and caches. Each callback is timed with the
+steady clock. The busiest recurring position is the highest, over the 256
+positions, of the median time at that position over 192 cycles of each
+schedule; the mean covers every callback. Four trials alternated the two
+backends ([raw data](../benchmarks/2026-12-16-perf68-peaks.csv)). The
+cost-model column is the same benchmark's `--model` run, which also feeds
+two engines the same input and requires the same output bits.
+
+Busiest recurring position in µs, before → after (median change of four
+trials), and the median change in mean time per callback:
+
+| Workload | Latency | Cost model | PFFFT busiest | PFFFT mean | FFTW busiest | FFTW mean |
+| --- | ---: | ---: | --- | ---: | --- | ---: |
+| Stereo, 2,048 taps | 0 | 0% | 3.3 → 3.3 (−0.2%) | +0.2% | 4.0 → 4.0 (−0.1%) | +0.0% |
+| Stereo correction, 65,536 taps | 0 | −15.8% | 19.0 → 16.7 (−13.5%) | +1.0% | 19.3 → 18.4 (−8.6%) | +0.1% |
+| Stereo correction, 65,536 taps | 256 | −5.4% | 15.5 → 14.0 (−10.1%) | +0.8% | 19.0 → 15.5 (−17.2%) | +0.9% |
+| 2-to-6 crossover, 65,536 taps | 0 | −8.6% | 24.3 → 24.6 (+0.4%) | +0.3% | 26.4 → 26.0 (−1.4%) | +0.8% |
+| 6×6, 6 paths, 65,536 taps | 0 | −11.6% | 28.6 → 27.8 (−4.0%) | +0.4% | 29.8 → 28.6 (−3.8%) | +0.2% |
+| 8×8, 8 paths, 65,536 taps | 0 | −12.8% | 36.4 → 29.5 (−16.6%) | +0.2% | 37.2 → 30.9 (−16.3%) | +0.5% |
+| 8×8, 64 paths, 65,536 taps | 0 | 0% | 179.7 → 181.9 (+0.1%) | +0.2% | 190.4 → 189.4 (+0.2%) | +0.2% |
+| Stereo reverb, 10 s | 0 | −20.0% | 85.8 → 70.3 (−16.4%) | +0.3% | 102.8 → 87.7 (−16.0%) | −0.1% |
+| 2-to-6, 10 s | 0 | −14.9% | 95.8 → 85.4 (−11.8%) | +0.3% | 109.7 → 96.0 (−13.1%) | −0.2% |
+| Stereo reverb, 30 s | 0 | −16.8% | 83.9 → 65.5 (−22.0%) | +0.3% | 96.8 → 78.2 (−18.9%) | +0.2% |
+| Stereo reverb, 30 s | 256 | −17.2% | 79.8 → 62.6 (−22.2%) | −0.2% | 97.8 → 79.3 (−18.5%) | +0.0% |
+| True stereo, 30 s | 0 | −19.5% | 85.1 → 73.8 (−13.4%) | +0.2% | 92.9 → 77.7 (−16.4%) | +0.1% |
+
+"Stereo" filters have two paths, one for each channel; the 64-path 8×8
+matrix and the true-stereo reverb (four paths) route every input to every
+output. Changes of a few tenths of a percent are within the spread between
+trials.
+
+The 2-to-6 crossover's peak did not fall, although the model predicted
+8.6%. Its costliest positions in the model did halve, but other positions,
+which the model puts 9% lower, took as long on this machine, and no
+transform can move off them. It no longer rises either. An earlier run
+that used two engines, one for each schedule, gave similar peaks except
+for the 8×8 matrix, but its means differed by up to 20% between engines
+doing the same work, so the comparison now uses one engine.
+
+**The direct filter.** The same pull request gives the AVX2 kernel's
+direct sum of the first taps a fixed 64-frame loop for full chunks, with
+the same sequence of multiplications and additions. Timed on its own (the
+old and new `kernels.inc` compiled as two AVX2 sets in one program, best
+of 41 alternating rounds), a full chunk took 37–57% less time with GCC 13.3
+and Clang 23 for 16 to 128 taps (64 taps: 255 → 131 ns with Clang,
+206 → 131 ns with GCC), a 33-frame chunk was within 6% of before, and the
+output bits were the same. The callback timings above do not include this
+change.
+
+Not measured: Apple silicon (Accelerate and PFFFT), Windows and a live
+host. To repeat the comparison, configure a Release build with
+`-DCONVOLVER_BUILD_BENCHMARKS=ON` and the FFT backend to test, then:
+
+```sh
+cmake --build build --target convolver_callback_peaks_benchmark
+build/convolver_callback_peaks_benchmark --model
+build/convolver_callback_peaks_benchmark --cycles 384
+```
 
 ## Supported workloads
 
