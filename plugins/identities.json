@@ -64,7 +64,14 @@
     {"id": "discrete-2-6", "inputs": 2, "outputs": 6, "input": "discrete", "output": "discrete"},
     {"id": "discrete-2-8", "inputs": 2, "outputs": 8, "input": "discrete", "output": "discrete"},
     {"id": "discrete-6-6", "inputs": 6, "outputs": 6, "input": "discrete", "output": "discrete"},
-    {"id": "discrete-8-8", "inputs": 8, "outputs": 8, "input": "discrete", "output": "discrete"}
+    {"id": "discrete-8-8", "inputs": 8, "outputs": 8, "input": "discrete", "output": "discrete"},
+    {"id": "discrete-12-12", "inputs": 12, "outputs": 12, "input": "discrete", "output": "discrete"},
+    {"id": "discrete-16-16", "inputs": 16, "outputs": 16, "input": "discrete", "output": "discrete"},
+    {"id": "discrete-4-4", "inputs": 4, "outputs": 4, "input": "discrete", "output": "discrete"},
+    {"id": "discrete-9-9", "inputs": 9, "outputs": 9, "input": "discrete", "output": "discrete"},
+    {"id": "ambisonic-4-4", "inputs": 4, "outputs": 4, "input": "ambisonic", "output": "ambisonic"},
+    {"id": "ambisonic-9-9", "inputs": 9, "outputs": 9, "input": "ambisonic", "output": "ambisonic"},
+    {"id": "ambisonic-16-16", "inputs": 16, "outputs": 16, "input": "ambisonic", "output": "ambisonic"}
   ],
   "speakers": [
     {"bit": 0, "wav": "FL", "vst3": "kSpeakerL", "au": "kAudioChannelBit_Left", "lv2": "left"},

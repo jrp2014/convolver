@@ -322,12 +322,13 @@ const SoundFiles& audio_toolbox_files() {
             const auto header = inspect_header(path);
             if (raw_filter_name(path) && header.marker != HeaderMarker::container)
                 throw AdvisedError<std::runtime_error>(
-                    {"cannot open sound file " + utf8_string(path) +
-                         ": a headerless .pcm or .raw filter is read only when a .cfg names it",
-                     "The file has no header, so its sample rate and channels are not known.",
-                     "Name it in a .cfg, which gives its rate and channels, or convert it to WAV, "
-                     "for example with SoX.",
-                     {}});
+                    {.problem = "cannot open sound file " + utf8_string(path) +
+                                ": a headerless .pcm or .raw filter is read only when a .cfg "
+                                "names it",
+                     .cause =
+                         "The file has no header, so its sample rate and channels are not known.",
+                     .fix = "Name it in a .cfg, which gives its rate and channels, or convert it "
+                            "to WAV, for example with SoX."});
             // A damaged WAV is refused as the libsndfile reader refuses it.
             // IO-12: stored samples are read as that reader reads them,
             // whatever AudioToolbox would make of them.

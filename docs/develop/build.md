@@ -346,7 +346,8 @@ x64:
 | `CONVOLVER_DISTRIBUTION_LICENSE_DIR` | empty | Dependency notices from `build_dependencies.py`, for packaging |
 | `CONVOLVER_DEBUG_SYMBOLS` | OFF | Compile Release code with debug information and keep the packaged binaries' symbols in `symbols/` in the build folder, outside everything installed; release candidates set it ([debugging symbols](releasing.md#debugging-symbols)) |
 | `CONVOLVER_BUILD_FUZZERS` | OFF | Clang libFuzzer targets; requires I/O |
-| `CONVOLVER_BUILD_BENCHMARKS` | OFF | Build `convolver_benchmark`, `convolver_kernel_benchmark`, `convolver_estimate_benchmark` (the noise estimate, PERF-23) and the PERF-2 experiment `convolver_long_reverb_benchmark`, and `convolver_callback_benchmark` when the I/O adapter is built; in a VST3 build with tests, also `convolver_vst3_restore_benchmark` (a host's playback start step by step, PERF-22) |
+| `CONVOLVER_BUILD_BENCHMARKS` | OFF | Build `convolver_benchmark`, `convolver_kernel_benchmark`, `convolver_fft_order_benchmark` (FFT-10), `convolver_estimate_benchmark` (the noise estimate, PERF-23) and the PERF-2 experiment `convolver_long_reverb_benchmark`, and `convolver_callback_benchmark` when the I/O adapter is built; in a VST3 build with tests, also `convolver_vst3_restore_benchmark` (a host's playback start step by step, PERF-22) |
+| `CONVOLVER_BENCHMARK_ZITA` | OFF | With `CONVOLVER_BUILD_BENCHMARKS` on, build [`convolver_zita_benchmark`](fft-measurements.md#comparison-with-zita-convolver) on Linux. Requires the zita-convolver 4 development package. zita-convolver is GPL-3.0-or-later, so this benchmark binary is too; it is never installed or packaged |
 | `CONVOLVER_FFTCONVOLVER_DIR` | empty | A checkout of FFTConvolver (KlangFalter's engine, MIT) to compare in `convolver_long_reverb_benchmark`; [`run_long_reverb.sh`](../../tests/native/benchmarks/run_long_reverb.sh) fetches a pinned copy |
 | `CONVOLVER_AVX2_KERNELS` | ON when targeting x86-64 | Also compile the multiply-accumulate kernels for AVX2 with FMA and use them on CPUs that have both; output then differs from the baseline kernels by float rounding only, below -120 dBFS ([measurements](fft-backends.md#compiler-flags-and-avx2-kernels)) |
 | `CMAKE_OSX_DEPLOYMENT_TARGET` | 15.0 on macOS, unless `MACOSX_DEPLOYMENT_TARGET` is set | The oldest macOS the binaries run on, the same for every target and the packages ([candidates](releasing.md#candidates)); set it on the first configure, as CMake reads it before `project()` |
@@ -539,7 +540,9 @@ releases, and where its archive is downloaded.
 | NSIS | `kichik/nsis` tags (`v313` is 3.13); the archive from SourceForge | The Windows installer | Job summary, candidate record |
 | pluginval | `Tracktion/pluginval` tags (1.0.4 in October 2026); the newest 2.0 beta in an advisory run | VST3, Audio Unit and LV2 validation | Job summary |
 | `lv2lint` | Its own Git host; when that does not answer, the newest version FreeBSD's ports list | LV2 validation | Job summary |
-| `lilv` (test host) and its libraries | The newest Ubuntu runner image's packages, with updates; the newest upstream releases in an advisory job | LV2 tests | Job summary |
+| `lilv` (test host) and its libraries | The newest Ubuntu runner image's packages, with updates; the newest upstream releases in an advisory job, and in the Jalv job | LV2 tests | Job summary |
+| Jalv (test host) | `drobilla/jalv` tags on GitLab, built from source, and the newest Ubuntu runner image's package | The [headless Jalv job](plugin-testing.md#jalv-headless) | Job summary |
+| Carla (test host) | The newest Ubuntu runner image's package (2.5.10, Carla's newest release, on Ubuntu 26.04) | The [headless Carla jobs](plugin-testing.md#carla-headless) | Job summary |
 | `auval` | Ships with macOS on the `macos-26` image | AU validation | Each run logs the macOS and Xcode versions |
 
 The other CI jobs (native, VST3, LV2 and regression) take FFTW and libsndfile
@@ -666,6 +669,11 @@ exception below).
   including a failed download or build, as a warning. Like the advisory
   pluginval runs, it runs on pushes to `main`, the weekly and manual runs,
   not for pull requests (CI-49).
+- Jalv: the [headless Jalv job](plugin-testing.md#jalv-headless) builds the
+  newest releases of Jalv, lilv, zix, serd, sord and sratom
+  (`resolve.py checkout --releases`, which never takes a pre-release), as
+  Ubuntu's Jalv lags and its lilv is too old for the newest Jalv, and also
+  runs Ubuntu's `jalv` package, the one Ubuntu users have.
 
 When an advisory run's tests report a problem, the job keeps their evidence,
 as a failed job does, in an artifact named `advisory-evidence-…` (CI-8;
@@ -747,7 +755,7 @@ A false warning is silenced with a `#pragma GCC diagnostic ignored` (or
 comment that says why. A correct warning that the code is right to ignore,
 such as `-Wformat-nonliteral` where a format is one of several literals, or
 `-Wold-style-cast` on an Objective-C object cast, has its pragma and reason
-without that guard, since no compiler will stop giving it. The overnight full CI's Linux GCC job runs
+without that guard, since no compiler will stop giving it. The overnight full CI's newest-GCC job runs
 `scripts/check_false_warnings.py`, which builds the native targets with
 that macro defined, in Debug and Release, with the newest GCC, and lists in
 its summary whether each silenced warning is still given; one that no longer
@@ -775,7 +783,14 @@ that one by hand, with the SDK, through the script's CMake arguments
   older one; that site builds the branch every few days, so the compiler can
   be a few commits past the release tag, and the job summary gives the exact
   version. When that host does not answer, the job warns and uses the
-  image's Clang. Claude Code cloud sessions install the same Clang through
+  image's Clang. The [overnight full CI](ci.md#overnight-full-ci) adds
+  two builds (CI-111, jrp 15 December 2026), each of every native target
+  with its tests: the newest GCC release, from GCC's official container
+  image (`gcc:latest`), in Release, a gate like the other jobs; and the
+  next Clang, apt.llvm.org's build of LLVM's main branch, with ASan and
+  UBSan, which only warns, since it is not a release. A new compiler's
+  warnings and failures so show before an image or a contributor has it.
+  Claude Code cloud sessions install the same Clang through
   `.claude/hooks/session-start.sh` and link it as `/usr/local/bin/clang++`,
   so a local sanitizer build uses CI's compiler; the cloud environment's
   network must allow `apt.llvm.org`, and where it does not, the session

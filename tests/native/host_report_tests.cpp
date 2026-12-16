@@ -229,7 +229,8 @@ void cases() {
         {"failed first load, Mix 50%",
          [&] {
              HostFilter f(8);
-             f.reject(HostFailureKind::state_unreadable, {"The saved state could not be read."});
+             f.reject(HostFailureKind::state_unreadable,
+                      {.problem = "The saved state could not be read."});
              return host_report(f, facts(stereo, {0, .5}));
          },
          HostStatus::load_failed,
@@ -365,7 +366,8 @@ void cases() {
         {"failed first load, bypassed",
          [&] {
              HostFilter f(8);
-             f.reject(HostFailureKind::state_unreadable, {"The saved state could not be read."});
+             f.reject(HostFailureKind::state_unreadable,
+                      {.problem = "The saved state could not be read."});
              auto bypassed = facts(stereo, {0, .5});
              bypassed.bypassed = true;
              return host_report(f, bypassed);
@@ -478,7 +480,7 @@ void cases() {
                  HostState{filter(44100, 1)}, mono, [](const HostPlayback&) {},
                  HostRequest{HostFilterSource::file, "room.wav"});
              f.fail_activation(nullptr);
-             f.reject(HostFailureKind::state_unreadable, {"Unreadable preset."});
+             f.reject(HostFailureKind::state_unreadable, {.problem = "Unreadable preset."});
              auto bypassed = facts(mono);
              bypassed.running = false;
              bypassed.bypassed = true;
@@ -1072,20 +1074,20 @@ void cases() {
     HostFilter rejected(8);
     rejected.load(HostState{filter(48000, 2)}, HostLayout{48000, 2, 2}, [](const HostPlayback&) {});
     const auto quad = filter(48000, 4);
-    rejected.reject(HostFailureKind::channels,
-                    {"the filter has 4 inputs and 4 outputs, and the host gives the plug-in 2 "
-                     "inputs and 2 outputs",
-                     "A filter plays only with the outputs it was made for.",
-                     "Load a filter made for 2 inputs and 2 outputs.",
-                     {}},
-                    HostRequest{HostFilterSource::file, "/filters/quad.cfg"}, &quad,
-                    HostLayout{0, 2, 2});
+    rejected.reject(
+        HostFailureKind::channels,
+        {.problem = "the filter has 4 inputs and 4 outputs, and the host gives the plug-in 2 "
+                    "inputs and 2 outputs",
+         .cause = "A filter plays only with the outputs it was made for.",
+         .fix = "Load a filter made for 2 inputs and 2 outputs."},
+        HostRequest{HostFilterSource::file, "/filters/quad.cfg"}, &quad, HostLayout{0, 2, 2});
     const auto rejected_mono = shown(rejected, HostLayout{48000, 1, 1});
     require(rejected_mono.cause.empty() && contains(rejected_mono.problem, "at the time"),
             "an adapter's refusal after the track became mono: " + rejected_mono.problem);
     HostRequest other_file{HostFilterSource::file, "/presets/Alternative.vstpreset"};
     other_file.preset = "Stereo echo";
-    refused.reject(HostFailureKind::state_unreadable, {"Unreadable preset."}, other_file);
+    refused.reject(HostFailureKind::state_unreadable, {.problem = "Unreadable preset."},
+                   other_file);
     require(host_report(refused, facts(stereo)).filter_note ==
                 "Could not load “Alternative.vstpreset”.",
             "the refusal must name the file that was chosen");
@@ -1109,12 +1111,11 @@ void cases() {
         same.load(
             HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {},
             HostRequest{HostFilterSource::file, "/Users/me/Music/Convolver/filter.cfg"});
-        const detail::Advice unreadable{
-            "filter.cfg: cannot read this file",
-            "The host runs plug-ins in Apple's Audio Unit hosting process, which macOS never lets "
-            "read the Downloads folder.",
-            "Copy the file into your Music folder.",
-            {}};
+        const detail::Advice unreadable{.problem = "filter.cfg: cannot read this file",
+                                        .cause = "The host runs plug-ins in Apple's Audio Unit "
+                                                 "hosting process, which macOS never lets "
+                                                 "read the Downloads folder.",
+                                        .fix = "Copy the file into your Music folder."};
         same.reject(HostFailureKind::filter_file, unreadable,
                     HostRequest{HostFilterSource::file, "/Users/me/Downloads/filter.cfg"});
         const auto r1 = host_report(same, facts(stereo));
@@ -1168,7 +1169,7 @@ void cases() {
     {
         HostFilter host_preset(8);
         host_preset.load(HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {});
-        host_preset.reject(HostFailureKind::state_unreadable, {"Unreadable preset."},
+        host_preset.reject(HostFailureKind::state_unreadable, {.problem = "Unreadable preset."},
                            HostRequest{HostFilterSource::state, "", 3});
         const auto rs = host_report(host_preset, facts(stereo));
         require(reference(rs, "Refused preset") == "the project or preset (request 3 in the log)" &&
@@ -1188,7 +1189,8 @@ void cases() {
         unreadable.load(
             HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {},
             HostRequest{HostFilterSource::file, "/filters/room.cfg"});
-        unreadable.reject(HostFailureKind::filter_file, {"/filters/broken.wav could not be read."},
+        unreadable.reject(HostFailureKind::filter_file,
+                          {.problem = "/filters/broken.wav could not be read."},
                           HostRequest{HostFilterSource::file, "/filters/broken.wav"});
         const auto ru = host_report(unreadable, facts(stereo));
         auto stopped = facts(stereo);
@@ -1505,7 +1507,9 @@ void actions() {
     const std::string path = "/Users/me/Filters/room.cfg";
     HostFilter named(8);
     named.reject(HostFailureKind::filter_file,
-                 {path + ":2:1: the delay line has 3 values", "A cause.", "A fix.", {}},
+                 {.problem = path + ":2:1: the delay line has 3 values",
+                  .cause = "A cause.",
+                  .fix = "A fix."},
                  {HostFilterSource::file, path, 1});
     const auto shown = host_report(named, choosing);
     require(shown.problem == "room.cfg:2:1: the delay line has 3 values." &&
@@ -1515,8 +1519,10 @@ void actions() {
     // the path.
     HostFilter caused(8);
     caused.reject(HostFailureKind::filter_file,
-                  {path + " is for 48000 Hz", path + " is an IR file used directly as the filter.",
-                   "Replace " + path + ".", "Or rename " + path + "."},
+                  {.problem = path + " is for 48000 Hz",
+                   .cause = path + " is an IR file used directly as the filter.",
+                   .fix = "Replace " + path + ".",
+                   .note = "Or rename " + path + "."},
                   {HostFilterSource::file, path, 1});
     const auto parts = host_report(caused, choosing);
     require(parts.cause == "room.cfg is an IR file used directly as the filter." &&
@@ -1762,7 +1768,7 @@ void wider_inputs() {
             "a kept crossover that does not suit the host: " + rk.mix_note + " | " +
                 rk.explanation + " | " + rk.settings);
     HostFilter failed(8);
-    failed.reject(HostFailureKind::filter_file, {"The filter file could not be read."});
+    failed.reject(HostFailureKind::filter_file, {.problem = "The filter file could not be read."});
     const auto rf = host_report(failed, facts(six, {0, .5}));
     require(view::window_content(&rf, true, true).status_name == "Load failed" &&
                 rf.mix_note ==
@@ -1888,7 +1894,7 @@ void awaiting_validation() {
     // under the heading and in the file lines, not only in the log; the
     // status line keeps the kept filter's reason (jrp, 21 November 2026,
     // PLUG-44).
-    restored.reject(HostFailureKind::filter_file, {"The file could not be read."},
+    restored.reject(HostFailureKind::filter_file, {.problem = "The file could not be read."},
                     HostRequest{HostFilterSource::file, "/filters/broken.wav"});
     r = host_report(restored, facts(placeholder));
     s = host_status(restored, placeholder, true, {});
@@ -1911,7 +1917,7 @@ void awaiting_validation() {
         g.load(HostState{filter(48000, 2)}, std::nullopt, {}, chosen, nullptr,
                HostLoadCheck::keep_until_suited);
         static_cast<void>(test::started(g, placeholder));
-        g.reject(HostFailureKind::filter_file, {"The file could not be read."},
+        g.reject(HostFailureKind::filter_file, {.problem = "The file could not be read."},
                  HostRequest{HostFilterSource::file, "/filters/broken.wav"});
         const auto gr = host_report(g, facts(placeholder));
         const auto window = view::window_content(&gr, true, true);
@@ -1924,7 +1930,7 @@ void awaiting_validation() {
     // kHz host, then broken.wav is refused. The message explains broken.wav,
     // the latest action, and says the filter is still selected and what it
     // plays at, rather than telling the user to change the rate as the fix.
-    f.reject(HostFailureKind::filter_file, {"/filters/broken.wav could not be read."},
+    f.reject(HostFailureKind::filter_file, {.problem = "/filters/broken.wav could not be read."},
              HostRequest{HostFilterSource::file, "/filters/broken.wav"});
     r = host_report(f, facts(placeholder));
     require(r.problem.rfind("broken.wav could not be read", 0) == 0 &&
@@ -2424,7 +2430,8 @@ void bypass_follows_status() {
     {
         // A failed first load keeps no filter, so nothing plays.
         HostFilter f(8);
-        f.reject(HostFailureKind::state_unreadable, {"The saved state could not be read."});
+        f.reject(HostFailureKind::state_unreadable,
+                 {.problem = "The saved state could not be read."});
         all.push_back({"failed first load", host_report(f, bypassed(stereo, {0, .5})), true});
     }
     {
@@ -2530,7 +2537,7 @@ void report_count() {
     static_cast<void>(f.observe(totals)); // The same totals: nothing new.
     require(count(f, given) == last, "the count moved for faults already taken");
     // A refusal.
-    f.reject(HostFailureKind::filter_file, {"/filters/x.wav: not found", {}, {}, {}});
+    f.reject(HostFailureKind::filter_file, {.problem = "/filters/x.wav: not found"});
     moved("a refusal");
     r = host_report(f, given);
     require(contains(r.explanation, "not found"), "the refusal not reported: " + r.explanation);
@@ -2581,7 +2588,7 @@ void revision_moves() {
     moves("reject()", [&] {
         HostRequest file{HostFilterSource::file, "/filters/rates.txt", 0};
         file.kind = HostRequestKind::chosen_file;
-        f.reject(HostFailureKind::filter_file, {"unreadable", {}, {}, {}}, file);
+        f.reject(HostFailureKind::filter_file, {.problem = "unreadable"}, file);
     });
     // fail_request() changes only a filter with none accepted.
     HostFilter none(8);

@@ -1,13 +1,18 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The fuzz scheduler's failure paths (CI-15), with stand-in fuzzers.
+"""The fuzz scheduler's failure paths (CI-15), and the overnight corpus's
+merge and bound (CI-109), with stand-in fuzzers.
 
 scripts/fuzz_campaigns.sh runs the fuzz workflow's campaigns side by side
 (CI-12). A successful CI run shows only that passing campaigns pass; these
 tests check that a failing campaign, a campaign that never records its exit
 status (even with a stale status file from an earlier run) and a missing
 fuzzer fail the step, that the other campaigns still run, and that no more
-campaigns run at once than the limit. Each stand-in is a small shell script
-named like a fuzz target; nothing is compiled.
+campaigns run at once than the limit. scripts/fuzz_keep_corpus.sh keeps
+what the overnight campaigns found: the tests check that it keeps the merged
+corpus within its bound by dropping the largest inputs, and that a failed
+merge or a missing corpus leaves the kept corpus as it was and fails the
+step. Each stand-in is a small shell script named like a fuzz target;
+nothing is compiled.
 """
 
 import os
@@ -20,6 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'scripts/fuzz_campaigns.sh'
+KEEP = ROOT / 'scripts/fuzz_keep_corpus.sh'
 TARGETS = ('alpha', 'beta', 'gamma', 'delta')
 
 # Each stand-in notes its arguments, marks itself running for SLEEP seconds,
@@ -222,6 +228,129 @@ class SchedulerTests(unittest.TestCase):
                 result = subprocess.run(command, capture_output=True, text=True, timeout=30, cwd=self.root, check=False)
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assertFalse((self.record / 'concurrency').exists())
+
+
+# A stand-in for libFuzzer's -merge=1 OUT IN: copies each input of IN into
+# OUT, named by its checksum as libFuzzer names merged inputs by their SHA-1,
+# so equal inputs merge into one; or fails, as MERGE says.
+MERGE_STAND_IN = r"""#!/usr/bin/env bash
+printf '%s\n' "$@" > "$RECORD/$(basename "$0").merge-args"
+if [ "$MERGE" = fail ]; then
+  echo "==1==ERROR: stand-in merge failure"
+  exit 1
+fi
+out=
+in=
+for argument; do
+  case $argument in
+    -*) ;;
+    *) if [ -z "$out" ]; then out=$argument; else in=$argument; fi ;;
+  esac
+done
+for file in "$in"/*; do
+  cp "$file" "$out/$(cksum < "$file" | cut -d' ' -f1)"
+done
+"""
+
+
+@unittest.skipUnless(bash_supports_wait_n(), 'needs bash 4.3 or later (macOS: install a newer bash)')
+class KeepCorpusTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix='convolver-fuzz-keep-')
+        self.root = Path(self.temporary.name)
+        self.build = self.root / 'build'
+        self.output = self.root / 'out'
+        self.kept = self.root / 'kept'
+        self.record = self.root / 'record'
+        for folder in (self.build, self.record):
+            folder.mkdir()
+        for target in ('alpha', 'beta'):
+            program = self.build / ('fuzz_' + target)
+            program.write_text(MERGE_STAND_IN)
+            program.chmod(program.stat().st_mode | stat.S_IXUSR)
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def corpus(self, target, inputs):
+        folder = self.output / 'corpus' / target
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, size in inputs.items():
+            (folder / name).write_bytes(name.encode()[:1] * size)
+
+    def keep(self, *targets, max_kib='4', merge='pass'):
+        command = ['bash', str(KEEP), '--build', str(self.build), '--output', str(self.output)]
+        command += ['--kept', str(self.kept), '--max-kib', max_kib, *targets]
+        environment = dict(os.environ, RECORD=str(self.record), MERGE=merge)
+        return subprocess.run(command, capture_output=True, text=True, env=environment, timeout=60, check=False)
+
+    def kept_sizes(self, target):
+        return sorted(path.stat().st_size for path in (self.kept / target).iterdir())
+
+    def test_keeps_the_merged_corpus(self):
+        self.corpus('alpha', {'a': 100, 'b': 200})
+        self.corpus('beta', {'c': 300})
+        result = self.keep('alpha', 'beta')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.kept_sizes('alpha'), [100, 200])
+        self.assertEqual(self.kept_sizes('beta'), [300])
+        self.assertIn('alpha: kept 2 inputs, 1 KiB (bound 4 KiB)', result.stdout)
+        self.assertNotIn('::warning', result.stdout)
+        self.assertFalse((self.kept / 'alpha.merging').exists())
+        # The campaigns' limits, then the merged folder before the corpus.
+        self.assertEqual(
+            (self.record / 'fuzz_alpha.merge-args').read_text().splitlines(),
+            [
+                '-merge=1',
+                '-max_len=65536',
+                '-timeout=2',
+                '-rss_limit_mb=512',
+                str(self.kept / 'alpha.merging'),
+                str(self.output / 'corpus/alpha'),
+            ],
+        )
+
+    def test_drops_the_largest_inputs_to_fit_the_bound(self):
+        self.corpus('alpha', {'a': 1000, 'b': 2000, 'c': 1500, 'd': 3000})
+        result = self.keep('alpha', max_kib='4')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.kept_sizes('alpha'), [1000, 1500])
+        self.assertIn('::warning title=Fuzz corpus over its bound::alpha: kept 2 inputs, 3 KiB', result.stdout)
+        self.assertIn('dropped the 2 largest to stay within 4 KiB', result.stdout)
+
+    def test_replaces_the_previous_night(self):
+        (self.kept / 'alpha').mkdir(parents=True)
+        (self.kept / 'alpha' / 'old').write_text('old')
+        self.corpus('alpha', {'a': 10})
+        result = self.keep('alpha')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.kept_sizes('alpha'), [10])
+
+    def test_failed_merge_leaves_the_kept_corpus_and_fails(self):
+        (self.kept / 'alpha').mkdir(parents=True)
+        (self.kept / 'alpha' / 'old').write_text('old')
+        self.corpus('alpha', {'a': 10})
+        result = self.keep('alpha', merge='fail')
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('alpha: the merge failed, so the kept corpus is unchanged', result.stderr)
+        self.assertIn('stand-in merge failure', result.stderr)
+        self.assertEqual([path.name for path in (self.kept / 'alpha').iterdir()], ['old'])
+        self.assertFalse((self.kept / 'alpha.merging').exists())
+
+    def test_missing_corpus_fails_after_keeping_the_others(self):
+        self.corpus('beta', {'c': 10})
+        result = self.keep('alpha', 'beta')
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('alpha: no corpus folder', result.stderr)
+        self.assertEqual(self.kept_sizes('beta'), [10])
+
+    def test_rejects_bad_arguments(self):
+        for arguments in (['--max-kib', '0', 'alpha'], ['--max-kib', 'many', 'alpha'], []):
+            with self.subTest(arguments=arguments):
+                command = ['bash', str(KEEP), '--output', str(self.output), '--kept', str(self.kept), *arguments]
+                result = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertFalse(self.kept.exists())
 
 
 if __name__ == '__main__':

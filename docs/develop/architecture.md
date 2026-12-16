@@ -199,7 +199,9 @@ Test programs link what they test; `convolver_native_test()` in
    of partitions with one `accumulate` call. So the output does not depend on
    how a block is split. The
    layout leaves each spread stage a block period of slack (an offset of at
-   least 2n).
+   least 2n). Every spectrum within a stage uses one bin order, so for these
+   pointwise products the [PFFFT adapter](fft-backends.md#pffft-on-linux-and-windows)
+   skips the conversion to frequency order (FFT-10).
 4. `same_mix` groups identical **ordered** input routes, including gain bits.
    Each `Mix` owns, per stage, one forward-transform history shared by its
    paths, plus the mixed input and the direct sum's history. Paths whose
@@ -524,6 +526,12 @@ rather than a framework; builds take each one's newest release
 facilities where suitable (the Audio Unit target alone is C++23, for
 AudioUnitSDK, which has needed it since 1.4.0) and platform-specific operations at the I/O, FFT or host
 boundary. A new library or language standard should earn its deployment cost.
+C++23 has not yet earned it for the rest (API-3, December 2026): the GCC 12.3
+that builds the Linux packages has no `<format>`, `std::ranges::to` or the
+`zip` and `enumerate` views. Within C++20, build a struct whose fields could be
+swapped unnoticed, such as `Advice`, with designated initializers
+(`{.problem = ..., .fix = ...}`), and pass whole ranges to algorithms
+(`std::ranges::find(list, x)`).
 Alternative FFT implementations are investigations in
 [TODO](../../TODO.md#fft-libraries-and-performance), not implicit fallbacks.
 

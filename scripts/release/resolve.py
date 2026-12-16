@@ -25,7 +25,7 @@ in the record (`newer_prerelease`), and `tool --prerelease` fetches it for an
 advisory run.
 
 python3 scripts/release/resolve.py tool pluginval --cache DIR [--os Linux] [--prerelease]
-python3 scripts/release/resolve.py checkout --destination DIR [NAME ...]   (test sources, advisory builds)
+python3 scripts/release/resolve.py checkout --destination DIR [--releases] [NAME ...]   (test sources)
 python3 scripts/release/resolve.py packages PACKAGE ...   (installed Debian packages, for the summary)
 python3 scripts/release/resolve.py explain-failure [--suspect NAME]   (after a failed CI step)
 """
@@ -498,12 +498,13 @@ def _clone(remote, tag, directory):
     return upstream.git('rev-parse', 'HEAD', cwd=directory, timeout=upstream.GIT_TIMEOUT).strip()
 
 
-def checkout(policy, destination, names=None, lister=upstream.ls_remote, cloner=_clone):
+def checkout(policy, destination, names=None, lister=upstream.ls_remote, cloner=_clone, *, releases=False):
     """Clones the newest release of each test source (all, in the policy's
-    order, by default) into destination/NAME; returns their records. Only
-    advisory jobs build these, so the formal tests never depend on them, and a
-    pre-release newer than the newest release is taken: it is what such a job
-    is for."""
+    order, by default) into destination/NAME; returns their records. For an
+    advisory job, a pre-release newer than the newest release is taken: it is
+    what such a job is for. With releases, for a formal test (the headless
+    Jalv job, HOST-23), only releases are, and a newer pre-release is named
+    in the record."""
     rules = policy.get('test_sources', {})
     names = names or list(rules)
     unknown = sorted(set(names) - set(rules))
@@ -515,7 +516,7 @@ def checkout(policy, destination, names=None, lister=upstream.ls_remote, cloner=
         try:
             tags = upstream.parse_ls_remote(lister(rule['upstream']))
             found = upstream.newest_prerelease(rule, tags)
-            version, tag, revision = found or upstream.newest(rule, tags)
+            version, tag, revision = (None if releases else found) or upstream.newest(rule, tags)
             commit = cloner(rule['upstream'], tag, Path(destination) / name)
             if commit != revision:
                 raise ValueError(f'the clone of {tag} is at {commit}, but the tag points at {revision}')
@@ -524,8 +525,12 @@ def checkout(policy, destination, names=None, lister=upstream.ls_remote, cloner=
                 'tag': tag,
                 'revision': revision,
                 'url': rule['upstream'],
-                'chosen': 'newest pre-release, newer than the newest release' if found else 'newest release',
+                'chosen': 'newest pre-release, newer than the newest release'
+                if found and not releases
+                else 'newest release',
             }
+            if found and releases:
+                records[name]['newer_prerelease'] = found[1]
         except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
             errors.append(f'{name}: {error}')
     if errors:
@@ -533,9 +538,9 @@ def checkout(policy, destination, names=None, lister=upstream.ls_remote, cloner=
     return records
 
 
-def checkout_markdown(records):
+def checkout_markdown(records, heading='Newest upstream sources (advisory build)'):
     lines = [
-        '### Newest upstream sources (advisory build)',
+        f'### {heading}',
         '',
         '| Source | Version | Tag | Commit |',
         '| --- | --- | --- | --- |',
@@ -631,6 +636,9 @@ def main(argv=None):
     sources.add_argument('--destination', type=Path, required=True)
     sources.add_argument('--github-output', type=Path, help='append NAME=DIRECTORY here')
     sources.add_argument('names', nargs='*', help='test sources from the policy (default: all, in build order)')
+    sources.add_argument(
+        '--releases', action='store_true', help='releases only, never a pre-release: for a formal test'
+    )
     packages = commands.add_parser('packages', help='report the installed versions of Debian packages')
     packages.add_argument('packages', nargs='+')
     explain = commands.add_parser('explain-failure', help='say how to tell whether a new release broke CI')
@@ -656,8 +664,12 @@ def main(argv=None):
             warn_prereleases(records)
         elif args.command == 'checkout':
             destination = args.destination.resolve()
-            records = checkout(policy, destination, args.names or None)
-            report(checkout_markdown(records))
+            records = checkout(policy, destination, args.names or None, releases=args.releases)
+            report(
+                checkout_markdown(records, 'Newest upstream releases (formal test)')
+                if args.releases
+                else checkout_markdown(records)
+            )
             if args.github_output:
                 step_outputs(args.github_output, {name: (destination / name).as_posix() for name in records})
         else:

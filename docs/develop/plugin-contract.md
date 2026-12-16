@@ -115,8 +115,7 @@ before they set the sample rate and channel layout (VST3 `setState` before
 `Initialize`). Two kinds of check are therefore kept apart:
 
 - **Checks on the state itself** run immediately: decoding, the version, the
-  resource limits and the channel bound for the format (1–16 in VST3 and
-  AU, 1–8 in LV2). Malformed state is rejected at once, leaving the
+  resource limits and the channel bound (1–16 in every format). Malformed state is rejected at once, leaving the
   previously accepted state unchanged.
 - **Checks against the host's configuration** (sample rate, channel counts,
   layout) run as soon as that configuration is known.

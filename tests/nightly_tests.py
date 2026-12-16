@@ -644,7 +644,22 @@ class Run(unittest.TestCase):
             self.assertEqual(body['ref'], 'main')
             self.assertTrue(body['return_run_details'])
             name = path.split('/workflows/')[1].split('.yml')[0]
-            self.assertEqual(body.get('inputs'), {'seconds': '60'} if name == 'fuzz' else None)
+            self.assertEqual(body.get('inputs'), nightly.INPUTS.get(name))
+        # The smoke campaigns keep their everyday length; the night's own
+        # jobs are asked for (CI-108..CI-111).
+        self.assertEqual(nightly.INPUTS['fuzz']['seconds'], '60')
+        for name in ('regression', 'fuzz', 'release'):
+            self.assertEqual(nightly.INPUTS[name]['overnight'], 'true')
+
+    def test_every_input_is_one_the_workflow_takes(self):
+        # GitHub refuses to start a workflow with an input it does not
+        # declare, which would stop the whole night.
+        for name, inputs in nightly.INPUTS.items():
+            text = (ROOT / '.github/workflows' / f'{name}.yml').read_text(encoding='utf-8')
+            declared = text.split('  workflow_dispatch:\n', 1)[1].split('\n\n', 1)[0]
+            for key in inputs:
+                with self.subTest(workflow=name, input=key):
+                    self.assertRegex(declared, rf'(?m)^      {re.escape(key)}:$')
 
     def test_a_pass_closes_open_incidents(self):
         self.github.issues = [incident(1), incident(2, nightly.KIND_MISSING)]

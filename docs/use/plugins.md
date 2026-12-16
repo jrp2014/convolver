@@ -51,7 +51,7 @@ Installing is in [install](install.md); making presets is in
 | [Settings, latency and bypass](plugin-settings.md) | Gain, Gain mode, Mix and Latency, which Gain mode suits a filter, the tail, and what bypass plays |
 | [Status and the Convolver log](plugin-status.md) | What each Status means, what the log records and where to find it |
 | [Convolver's window](plugin-window.md) | Each part of the window of the Audio Unit and of the VST3 plug-in on macOS and Windows |
-| [Notes for particular hosts](plugin-hosts.md) | What sets Audacity, GarageBand, REAPER and Ardour apart |
+| [Notes for particular hosts](plugin-hosts.md) | What sets Audacity, GarageBand, REAPER, Ardour, Carla and ZestBay apart |
 | [The LV2 plug-in](plugin-lv2.md) | Its channel layouts, ports and Filter parameter |
 
 Contents: [formats](#formats) · [channels](#channels) · [audio](#audio) ·
@@ -77,7 +77,7 @@ Contents: [formats](#formats) · [channels](#channels) · [audio](#audio) ·
 
 VST3 and the Audio Unit have one input bus and one output bus, each with
 1 to 16 channels. LV2 has [fixed layouts](plugin-lv2.md#lv2-channel-layouts)
-up to 8 in and 8 out. For wider filters use the [command-line tool](command-line.md).
+up to 16 in and 16 out. For wider filters use the [command-line tool](command-line.md).
 
 For 7.1.4 or 9.1.6, check that the host gives the plug-in all 12 or 16
 outputs on one bus. Route the filter in the host's channel order. Convolver

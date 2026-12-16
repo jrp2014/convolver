@@ -397,7 +397,8 @@ of their own.
 | --- | --- |
 | `plugins/vst3/`, `tests/vst3/` | VST3, and the candidates for the files listed [below](#when-pull-requests-build-the-candidates) |
 | `plugins/au/`, `tests/au/` | Audio Unit, and the candidates for the files listed [below](#when-pull-requests-build-the-candidates) |
-| `plugins/lv2/`, `tests/lv2/` | LV2 |
+| `plugins/lv2/`, `tests/lv2/` | LV2 (not its [Jalv and Carla job](plugin-testing.md#jalv-headless), which a pull request never runs) |
+| The headless Jalv and Carla tests and their shared JACK player (`HOST_CHECKS`, HOST-23) | none: Lint's pre-commit runs their host-free tests; start the LV2 or VST3 workflow by hand on the branch to run them |
 | `plugins/editor/mac/` (the macOS window, CI-26) | VST3, Audio Unit and the candidates: only those builds compile it, and their `editor_tests.mm` test it |
 | `scripts/release/`, `tests/release/`, `packaging/`, apart from the files other workflows use (CI-34) | the [candidates](testing.md#plug-in-candidate-checks) |
 | `tests/upgrade/`, the [files kept from releases](../../tests/upgrade/README.md) and their checks (CI-42) | native, VST3, LV2 and Audio Unit, whose `upgrade.cli`, `vst3.upgrade`, `lv2.upgrade` and Audio Unit state check read them |
@@ -555,7 +556,7 @@ unlisted header.
 | Later push to a pull request, when nothing it needs changed since the last full run that passed | Skipped; the `scope` job names that run ([CI-53](#drafts-and-later-pushes)) | — |
 | Push to `main` that changes anything but documentation since the last full run | Run | 60 |
 | Each Monday at 06:23 UTC | Run | 600 |
-| [Overnight full CI](#overnight-full-ci), after code changed on `main` | Run | 60 |
+| [Overnight full CI](#overnight-full-ci), after code changed on `main` | Run, and the [overnight campaigns](testing.md#overnight-fuzzing) | 60; 900 overnight |
 | Started by hand ("Run workflow" on any branch) | Run | the `seconds` input, 600 by default |
 
 The committed seeds and regression inputs still replay through each harness,
@@ -611,9 +612,35 @@ says so and the night records no "Nightly tested" notice, so the next night
 tests that commit again, with or without a new commit. The workflow still starts on its schedule, as a
 schedule cannot depend on a commit, and stops once it has decided, on one
 Linux runner. After a commit, only documentation since the last full pass skips
-the night, unless an incident is open. The Monday runs from 06:23 UTC ([supporting libraries](build.md#supporting-libraries))
+the night, unless an incident is open. Because the night starts each
+workflow by hand, it also runs the jobs kept for such runs: the LV2
+workflow's [Jalv and Carla job](plugin-testing.md#jalv-headless) and the
+VST3 workflow's [Carla job](plugin-testing.md#carla-headless) (HOST-23),
+which jrp chose on 15 December 2026 to run overnight rather than for every
+change, run only when their workflow is started by hand (overnight, on
+release tags or for a branch) and on its Monday run. The Monday runs from 06:23 UTC ([supporting libraries](build.md#supporting-libraries))
 stay as they are, so a Monday after a code change runs the full set twice,
 the second with the longer fuzz campaigns.
+
+The night also asks, with the `overnight` input that the native, fuzz and
+candidate workflows take when started by hand, for jobs that run only then
+(jrp, 15 December 2026), so that the hours after a merge's checks go on
+depth rather than repeating them. Pull requests, pushes to `main`, release
+tags and the Monday runs never set it, so their coverage is unchanged:
+
+| Job | Workflow | What it adds |
+| --- | --- | --- |
+| [Overnight soaks](testing.md#overnight-soaks) (CI-108) | Native | The engine stress program's long trials and a three-minute soak, and 15 minutes of filter changes while playing, under ASan and UBSan and under ThreadSanitizer, with a new seed each night |
+| [Overnight fuzzing](testing.md#overnight-fuzzing) (CI-109) | Fuzz | 15 minutes per target on three runners, starting from the corpus earlier nights kept, beside the 60-second smoke run |
+| Clean machines (CI-110) | Candidates | The night's own unsigned packages on the nine clean machines a release's draft uses (`tests/release/clean_machines.json`): Ubuntu 22.04 and 24.04, Debian 12 and Fedora containers, Windows Server 2025 (64- and 32-bit packages), Windows 11 on Arm and macOS 15 on both architectures |
+| [Newest GCC release and next Clang](build.md#compilers-and-ci-machines) (CI-111) | Native | The newest GCC release from its official container image, as a gate, and the next Clang from apt.llvm.org, as advice that warns but never fails. A new GCC release alone starts no night: it is tested on the next night after a commit |
+
+jrp asked that the night stay under an hour. A trial of the whole night,
+the six workflows started by hand together on the pull request's branch
+(#688) on 15 December 2026 beside that pull request's own runs, took 34.5
+minutes from the first start to the last finish; the candidates' Intel
+macOS build and then the clean machines were last. A failure in these jobs is reported like any other, as an
+incident from the night, and the watchdog watches them with the rest.
 
 The arrangements are jrp's (11 December 2026):
 

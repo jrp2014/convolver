@@ -147,9 +147,16 @@ class RealFft {
     }
     void forward() noexcept;
     void inverse() noexcept;
+    // Pointwise products need matching bin order only. Opt in for all
+    // filter, history and sum transforms of one stage before first use.
+    // Only the split methods may then permute interior bins. DC and
+    // Nyquist stay at the ends. forward() and inverse() never change.
+    void allow_permuted_bins() noexcept {
+        permuted_bins_ = true;
+    }
     // PERF-8: the engine's split form, so a backend that transforms in
     // split form (Accelerate) or in place (Ooura) skips the interleaved
-    // spectrum. forward_split is forward() then kernels' deinterleave into
+    // spectrum. By default forward_split is forward() then deinterleave into
     // `to` (the real parts of bins 0 to n/2, then their imaginary parts,
     // each times `scale`), bit for bit; it may overwrite time(), which the
     // caller fills before every transform. inverse_split is interleaving
@@ -163,5 +170,6 @@ class RealFft {
     std::unique_ptr<Impl> impl_;
     float* time_;
     float* spectrum_;
+    bool permuted_bins_ = false;
 };
 } // namespace convolver::detail

@@ -14,6 +14,7 @@
 #include <optional>
 #include <stdexcept>
 #include <system_error>
+#include <utility>
 
 namespace convolver::presets {
 namespace {
@@ -95,6 +96,8 @@ std::string lv2_layout_list() {
         if (!list.empty())
             list += ", ";
         list += std::to_string(layout.inputs) + "->" + std::to_string(layout.outputs);
+        if (layout.input == identity::Meaning::ambisonic)
+            list += " Ambisonic";
     }
     return list;
 }
@@ -316,13 +319,13 @@ vst3::ControllerState read_vst3_filter_name(std::span<const std::byte> bytes) {
 namespace {
 detail::AdvisedError<std::runtime_error> too_large_preset(const std::string& name) {
     return detail::AdvisedError<std::runtime_error>(
-        {name + " is too large to be a Convolver preset",
-         "A .vstpreset that Convolver saves holds at most " +
-             std::to_string(max_host_state_bytes / (1024 * 1024)) +
-             " MiB of filter, and this file is larger, so it holds something else.",
-         "Choose a .vstpreset that a VST3 host saved from Convolver or that convolver-preset "
-         "made, or choose the filter itself (an IR file, .cfg or configuration list).",
-         {}});
+        {.problem = name + " is too large to be a Convolver preset",
+         .cause = "A .vstpreset that Convolver saves holds at most " +
+                  std::to_string(max_host_state_bytes / (1024 * 1024)) +
+                  " MiB of filter, and this file is larger, so it holds something else.",
+         .fix =
+             "Choose a .vstpreset that a VST3 host saved from Convolver or that convolver-preset "
+             "made, or choose the filter itself (an IR file, .cfg or configuration list)."});
 }
 } // namespace
 
@@ -337,21 +340,20 @@ Vst3PresetFile read_vst3_preset_file(const std::filesystem::path& path) {
     // PERF-41: before opening it, as each platform's library opens and reads
     // a folder differently (found by the independent review).
     if (fs::is_directory(path, error))
-        throw detail::AdvisedError<std::runtime_error>({"cannot read " + name,
-                                                        "It is a folder, not a preset file.",
-                                                        "Choose the .vstpreset file itself.",
-                                                        {}});
+        throw detail::AdvisedError<std::runtime_error>(
+            {.problem = "cannot read " + name,
+             .cause = "It is a folder, not a preset file.",
+             .fix = "Choose the .vstpreset file itself."});
     std::error_code read_error;
     const auto file = detail::open_input_file(path, read_error);
     if (!file) {
         auto failure = detail::open_failure(path, read_error); // ROBUST-14, AU-22
         throw detail::AdvisedError<std::runtime_error>(
-            {"cannot open " + name,
-             failure ? std::move(failure->cause) : "There is no file at that path.",
-             failure ? std::move(failure->fix)
-                     : "Check the name and folder (letter case counts on Linux and on "
-                       "case-sensitive macOS volumes).",
-             {}});
+            {.problem = "cannot open " + name,
+             .cause = failure ? std::move(failure->cause) : "There is no file at that path.",
+             .fix = failure ? std::move(failure->fix)
+                            : "Check the name and folder (letter case counts on Linux and on "
+                              "case-sensitive macOS volumes)."});
     }
     // Reject a foreign regular file before allocating its payload. A
     // pipe has no trustworthy size, so keep the bounded read and report
@@ -369,10 +371,10 @@ Vst3PresetFile read_vst3_preset_file(const std::filesystem::path& path) {
     }
     if (read_error)
         throw detail::AdvisedError<std::runtime_error>(
-            {"cannot read " + name,
-             "Reading the file failed part-way through" + detail::system_detail(read_error) + ".",
-             "Check the disk or network share it is on, then try again.",
-             {}});
+            {.problem = "cannot read " + name,
+             .cause = "Reading the file failed part-way through" +
+                      detail::system_detail(read_error) + ".",
+             .fix = "Check the disk or network share it is on, then try again."});
     if (text.size() > max_vst3_preset_file_bytes)
         throw too_large_preset(name);
     const std::span bytes(reinterpret_cast<const std::byte*>(text.data()), text.size());
@@ -439,13 +441,12 @@ std::string base64(std::span<const std::byte> data) {
 namespace {
 std::string au_text(std::span<const std::byte> encoded, std::string_view name,
                     std::string_view filter_file_name) {
-    const bool named = !filter_file_name.empty() &&
-                       filter_file_name.size() <= max_filter_name_bytes &&
-                       valid_preset_text(filter_file_name) &&
-                       std::none_of(filter_file_name.begin(), filter_file_name.end(), [](char c) {
-                           // VST3-31: DEL too, as every other name check here.
-                           return static_cast<unsigned char>(c) < 0x20 || c == 0x7F;
-                       });
+    const bool named =
+        !filter_file_name.empty() && filter_file_name.size() <= max_filter_name_bytes &&
+        valid_preset_text(filter_file_name) && std::ranges::none_of(filter_file_name, [](char c) {
+            // VST3-31: DEL too, as every other name check here.
+            return static_cast<unsigned char>(c) < 0x20 || c == 0x7F;
+        });
     auto code = [](std::string_view four) {
         return std::to_string(static_cast<std::int32_t>(identity::four_char(four)));
     };
@@ -508,12 +509,16 @@ std::string au_preset(const HostState& state, std::string_view name,
     return au_text(encode_host_state(state), name, filter_file_name);
 }
 
+// A discrete layout with these counts, else an Ambisonic one (LV2-16): the
+// two play a filter alike and differ only in what they tell the host.
 const identity::Layout* lv2_layout(std::size_t inputs, std::size_t outputs) {
+    const identity::Layout* found = nullptr;
     for (const auto& layout : identity::fixed_layouts)
-        if (static_cast<std::size_t>(layout.inputs) == inputs &&
-            static_cast<std::size_t>(layout.outputs) == outputs)
-            return &layout;
-    return nullptr;
+        if (std::cmp_equal(layout.inputs, inputs) && std::cmp_equal(layout.outputs, outputs) &&
+            (!found || (found->input != identity::Meaning::discrete &&
+                        layout.input == identity::Meaning::discrete)))
+            found = &layout;
+    return found;
 }
 
 namespace {
@@ -580,26 +585,25 @@ void check_listed_name(Format format, std::string_view name) {
     if (format != Format::vst3) {
         if (name.empty())
             throw detail::AdvisedError<std::invalid_argument>(
-                {"the preset name is empty",
-                 "AU and LV2 presets store a name, which hosts show in "
-                 "their preset menus.",
-                 "Give one with --name.",
-                 {}});
+                {.problem = "the preset name is empty",
+                 .cause = "AU and LV2 presets store a name, which hosts show in "
+                          "their preset menus.",
+                 .fix = "Give one with --name."});
         if (!valid_preset_text(name))
             throw detail::AdvisedError<std::invalid_argument>(
-                {"the preset name (by default the file name) cannot be stored",
-                 "It is not valid Unicode text, or holds characters that AU and LV2 presets "
-                 "cannot store.",
-                 "Give a plain name with --name.",
-                 {}});
-        if (std::any_of(name.begin(), name.end(),
-                        [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7F; }))
+                {.problem = "the preset name (by default the file name) cannot be stored",
+                 .cause =
+                     "It is not valid Unicode text, or holds characters that AU and LV2 presets "
+                     "cannot store.",
+                 .fix = "Give a plain name with --name."});
+        if (std::ranges::any_of(
+                name, [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7F; }))
             throw detail::AdvisedError<std::invalid_argument>(
-                {"the preset name (by default the file name) contains control characters",
-                 "AU and LV2 presets cannot store tabs, line breaks or other control characters "
-                 "in a name.",
-                 "Give a plain name with --name.",
-                 {}});
+                {.problem =
+                     "the preset name (by default the file name) contains control characters",
+                 .cause = "AU and LV2 presets cannot store tabs, line breaks or other control "
+                          "characters in a name.",
+                 .fix = "Give a plain name with --name."});
     }
 }
 
@@ -607,25 +611,25 @@ void check_writable(Format format, const HostState& state, std::string_view name
     check_listed_name(format, name);
     if (state.failed)
         throw detail::AdvisedError<std::invalid_argument>(
-            {"this preset holds no filter to convert",
-             "It was saved after a filter failed to load, so a plug-in loading it plays "
-             "silence.",
-             "Make the preset from the IR, .cfg or configuration list instead.",
-             {}});
+            {.problem = "this preset holds no filter to convert",
+             .cause = "It was saved after a filter failed to load, so a plug-in loading it plays "
+                      "silence.",
+             .fix = "Make the preset from the IR, .cfg or configuration list instead."});
     // EDGE-1: a list kept whole (a .vstpreset or AU preset a plug-in saved
     // from a list). Each LV2 plug-in has fixed channel counts and the
     // entries' differ, so which plug-in it is for would be a guess.
     if (state.list) {
         if (format == Format::lv2)
             throw detail::AdvisedError<std::invalid_argument>(
-                {"this preset holds a configuration list, so it cannot become an LV2 preset",
-                 "Each LV2 preset belongs to the LV2 plug-in for its channel counts, which never "
-                 "change, and the list's entries have different counts, so the plug-in it is for "
-                 "cannot be known.",
-                 "Make the LV2 preset from the configuration list itself, with --sample-rate, "
-                 "--input-channels and --output-channels choosing its entry, or from one of its "
-                 "filters.",
-                 {}});
+                {.problem =
+                     "this preset holds a configuration list, so it cannot become an LV2 preset",
+                 .cause = "Each LV2 preset belongs to the LV2 plug-in for its channel counts, "
+                          "which never change, and the list's entries have different counts, so "
+                          "the plug-in it is for cannot be known.",
+                 .fix =
+                     "Make the LV2 preset from the configuration list itself, with --sample-rate, "
+                     "--input-channels and --output-channels choosing its entry, or from one of "
+                     "its filters."});
         if (auto why = host_state_size_error(state); !why.empty())
             throw detail::AdvisedError<std::invalid_argument>(why);
         return;
@@ -633,11 +637,11 @@ void check_writable(Format format, const HostState& state, std::string_view name
     if (!state.configuration) {
         if (format == Format::lv2)
             throw detail::AdvisedError<std::invalid_argument>(
-                {"this preset holds no filter, so it cannot become an LV2 preset",
-                 "Each LV2 preset belongs to the LV2 plug-in for its channel counts, and an "
-                 "empty plug-in has none.",
-                 "Make the LV2 preset from the IR, .cfg or configuration list instead.",
-                 {}});
+                {.problem = "this preset holds no filter, so it cannot become an LV2 preset",
+                 .cause =
+                     "Each LV2 preset belongs to the LV2 plug-in for its channel counts, and an "
+                     "empty plug-in has none.",
+                 .fix = "Make the LV2 preset from the IR, .cfg or configuration list instead."});
         return;
     }
     // PLUG-12: the plug-ins refuse what they could not save, so no preset holds it.
@@ -654,20 +658,19 @@ void check_writable(Format format, const HostState& state, std::string_view name
     // The tool adds the fix to ChannelLimit (preset_main.cpp).
     if (format == Format::lv2 && !lv2_layout(c.input_channels, c.output_channels))
         throw detail::AdvisedError<std::invalid_argument>(
-            {"no LV2 plug-in takes this filter's " +
-                 channels_text(c.input_channels, c.output_channels),
-             "The LV2 plug-in comes in fixed channel layouts (inputs->outputs: " +
-                 lv2_layout_list() + ").",
-             "Use the VST3 or AU plug-in for this filter, or ask for the layout to be added "
-             "(docs/develop/plugin-identities.md).",
-             {}});
+            {.problem = "no LV2 plug-in takes this filter's " +
+                        channels_text(c.input_channels, c.output_channels),
+             .cause = "The LV2 plug-in comes in fixed channel layouts (inputs->outputs: " +
+                      lv2_layout_list() + ").",
+             .fix = "Use the VST3 or AU plug-in for this filter, or ask for the layout to be added "
+                    "(docs/develop/plugin-identities.md)."});
 }
 
 PresetData::PresetData(const HostState& state, std::span<const Format> formats,
                        std::string_view name)
     : name_(name) {
     for (const auto format : formats)
-        if (std::find(formats_.begin(), formats_.end(), format) == formats_.end()) {
+        if (std::ranges::find(formats_, format) == formats_.end()) {
             check_writable(format, state, name);
             formats_.push_back(format);
             if (format == Format::lv2) {
@@ -682,7 +685,7 @@ PresetData::PresetData(const HostState& state, std::span<const Format> formats,
 
 void PresetData::write(Format format, const std::filesystem::path& path,
                        std::string_view filter_file_name) const {
-    if (std::find(formats_.begin(), formats_.end(), format) == formats_.end())
+    if (std::ranges::find(formats_, format) == formats_.end())
         throw std::logic_error("a preset written in a format its data was not checked for");
     auto bytes = [](std::string_view text) {
         return std::as_bytes(std::span(text.data(), text.size()));
