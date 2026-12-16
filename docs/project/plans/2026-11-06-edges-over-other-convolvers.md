@@ -875,6 +875,14 @@ separately designed stages.
 **jrp decides first.** The tool's form and what it writes, and whether a
 series ever belongs in the configuration itself (CFG-4).
 
+**Steps and checks** (15 December 2026, effort M for the tool, fixtures and
+documentation). Check that the stages' routes compose and their rates
+agree, and report incompatible inputs before writing any file. Cascade a
+delayed two-tap response with another delayed filter, write the result to
+a new file and leave both inputs unchanged. Compare all N + M − 1 taps and
+their routing with an independent double-precision cascade, cover a
+crossover and mismatched rates, then document the command-line example.
+
 ### 18. Show whether the computer keeps up
 
 Added by jrp on 12 December 2026, rank 8 (EDGE-23).
