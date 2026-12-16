@@ -1,0 +1,11 @@
+[
+  {"name": "Ubuntu 22.04", "os": "ubuntu-latest", "container": "ubuntu:22.04", "platform": "linux-x86_64"},
+  {"name": "Ubuntu 24.04", "os": "ubuntu-latest", "container": "ubuntu:24.04", "platform": "linux-x86_64"},
+  {"name": "Debian 12", "os": "ubuntu-latest", "container": "debian:12", "platform": "linux-x86_64"},
+  {"name": "Fedora", "os": "ubuntu-latest", "container": "fedora:latest", "platform": "linux-x86_64"},
+  {"name": "Windows Server 2025", "os": "windows-2025", "container": "", "platform": "windows-x86_64", "install": "--install", "python": "python"},
+  {"name": "Windows 11 on Arm (x64 emulation)", "os": "windows-11-arm", "container": "", "platform": "windows-x86_64", "install": "--install", "python": "python", "python_architecture": "x64"},
+  {"name": "Windows Server 2025 (32-bit package)", "os": "windows-2025", "container": "", "platform": "windows-x86", "install": "--install", "python": "python", "python_architecture": "x86"},
+  {"name": "macOS 15 (Apple silicon)", "os": "macos-15", "container": "", "platform": "macos-arm64", "install": "--install"},
+  {"name": "macOS 15 (Intel)", "os": "macos-15-intel", "container": "", "platform": "macos-x86_64", "install": "--install"}
+]
