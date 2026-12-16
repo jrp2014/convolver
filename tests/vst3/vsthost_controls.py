@@ -95,6 +95,11 @@ def editor():
 def dialog():
     for top in windows():
         if kind(top) == '#32770' and user.IsWindowVisible(top):
+            if label(top) == 'Please contribute!':
+                print('Dismissing startup reminder')
+                user.PostMessageW(top, 16, 0, 0)
+                time.sleep(0.3)
+                continue
             return top
     return None
 
@@ -117,6 +122,9 @@ def choose(path):
         return False
     title = label(box)
     print('Dialog:', title)
+    if path.name == 'echo.wav' and title != 'Choose Filter':
+        describe()
+        return False
     items = windows(box)
     yes = user.GetDlgItem(box, 6)
     if yes and user.IsWindowVisible(yes) and 'recording' in path.name:
@@ -247,10 +255,17 @@ def run():
 
     impulse = wave_file('echo.wav', 4411, [(0, 16384), (4410, 8192)])
     pulses = wave_file('pulses.wav', 44100 * 60, [(i, 16384) for i in range(0, 44100 * 60, 11025)])
+    time.sleep(4)
+    dialog()
+    time.sleep(1)
     post(view, 990)
     if not choose(impulse):
-        post(view, 1100)
-        time.sleep(0.7)
+        raise RuntimeError('Could not select echo.wav')
+    time.sleep(0.8)
+    if 'echo.wav' not in label(item(102)).lower():
+        sample('00-filter')
+        if 'echo.wav' not in (work / 'report-00-filter.txt').read_text(encoding='utf-8'):
+            raise RuntimeError('Filter load not confirmed')
     if sample('01-start') == 0:
         post(main, 32789)
         time.sleep(1)
@@ -272,11 +287,19 @@ def run():
     sample('09-host-active')
     post(main, 32829)
     if not choose(pulses):
-        return
+        raise RuntimeError('Could not select pulses.wav')
     post(main, 32823)
     time.sleep(0.3)
     for i in range(2):
         sample(f'1{i}-route')
+        mix(0)
+        sample(f'1{i}-dry')
+        mix(100)
+        time.sleep(0.3)
+        send(item(101), click)
+        sample(f'1{i}-checked')
+        send(item(101), click)
+        sample(f'1{i}-wet')
         post(main, 32850)
         time.sleep(0.4)
     for i in range(2):
@@ -292,12 +315,16 @@ def run():
         send(item(101), click)
         post(main, 32851)
         sample(f'4{i}-host')
+        sample(f'4{i}-host-held')
         post(main, 32851)
         sample(f'5{i}-restored')
         post(main, 32827)
         path = work / f'recording{i}.wav'
         if choose(path):
             measure(path)
+        elif not path.is_file():
+            print('No recording obtained')
+            describe()
         if i == 0:
             post(main, 32850)
             post(main, 32823)
