@@ -167,7 +167,8 @@ workload and routing, without modelling a particular room.
 
 - Convolver runs at Latency 0. Zita uses the callback size for both
   quantum and minimum partition, its maximum partition of 8,192, the
-  actual fraction of connected pairs, default options, ordinary Linux
+  actual fraction of connected pairs, default options (FFTW estimate
+  plans, as Convolver's default planning also uses), ordinary Linux
   scheduling and synchronous `process(true)` so it waits for workers.
 - Preparation covers construction, planning, loading taps and starting
   workers. Both runs then pause 50 ms outside the measurements to allow
