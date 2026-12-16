@@ -24,6 +24,10 @@ name: Workload measurements
         description: Only the everyday budget's workloads (before a preview)
         type: boolean
         default: false
+      arm_probe:
+        description: Run the independent FFT-11 Windows ARM64 comparison
+        type: boolean
+        default: false
       flags:
         description: Instead, compare Release compiler flags on Linux and Windows
         type: boolean
@@ -38,7 +42,7 @@ env:
 
 jobs:
   measure:
-    if: ${{ !inputs.flags }}
+    if: ${{ !inputs.flags && !inputs.arm_probe }}
     name: ${{ matrix.os }} / ${{ matrix.fft }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -201,3 +205,48 @@ jobs:
             compiler-flags.md
             compiler-flags.csv
           if-no-files-found: ignore
+
+  arm-probe:
+    if: inputs.arm_probe
+    name: FFT-11 / ${{ matrix.variant }}
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stock, clang, scalar, no-opt-c, no-opt-cxx, ooura]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Configure an independent build
+        shell: bash
+        run: |
+          fft=PFFFT
+          options=()
+          case "${{ matrix.variant }}" in
+            clang) options+=(-T ClangCL) ;;
+            scalar) options+=("-DCMAKE_C_FLAGS_RELEASE=/O2 /DNDEBUG /DPFFFT_SIMD_DISABLE") ;;
+            no-opt-c) options+=("-DCMAKE_C_FLAGS_RELEASE=/Od /DNDEBUG") ;;
+            no-opt-cxx) options+=("-DCMAKE_CXX_FLAGS_RELEASE=/Od /DNDEBUG") ;;
+            ooura) fft=OOURA ;;
+          esac
+          cmake -S . -B build -A ARM64 "${options[@]}" -DCONVOLVER_FFT_BACKEND="$fft" \
+            -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_LEGACY_TESTS=OFF
+          cmake --build build --config Release --parallel --target \
+            convolver_fft_tests convolver_engine_tests convolver_engine_stress
+      - name: Compare standalone PFFFT transforms with analytic spectra
+        if: matrix.variant == 'stock' || matrix.variant == 'clang'
+        shell: bash
+        run: |
+          options=()
+          if [ "${{ matrix.variant }}" = clang ]; then options+=(-T ClangCL); fi
+          cmake -S tests/native/pffft_arm -B probe -A ARM64 "${options[@]}" \
+            -Dupstream="$(cygpath -m "$PWD/build/_deps/pffft")"
+          cmake --build probe --config Release --parallel
+          ctest --test-dir probe -C Release -V --no-tests=error
+      - name: Check the adapter and engine
+        if: '!cancelled()'
+        run: >-
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R '^native\.(fft|engine(_stress)?)$'

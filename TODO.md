@@ -76,6 +76,7 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
+| **FFT-11** | Isolate the Windows ARM64 MSVC engine test failures | Reproduce on main without PERF-68 |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published releases | No code |
 | **PLUG-99** | Make the two diagnostic buttons less prominent than Choose Filter on macOS | Check REAPER and GarageBand |
 
@@ -467,6 +468,13 @@ relevant to a convolver unless the product changes.
   ([windows plan](docs/project/plans/2026-11-10-windows-linux-plugin-windows.md)).
 
 ## FFT libraries and performance
+
+- [ ] **FFT-11 — Investigate Windows ARM64 MSVC output mismatches.**
+  Reproduce the [PERF-68 failure](https://github.com/jrp2014/convolver/actions/runs/49814556585/job/153480258701)
+  without the scheduler changes. Check the upstream C transforms against
+  known spectra, then the adapter and engine against their oracles.
+  **Done when** the faulty operation is isolated and the native engine,
+  stress and FFT tests pass with both MSVC and ClangCL.
 
 - [ ] **PERF-2 — Inverse-transform sharing or nonuniform partitions.** The
   non-uniform engine shipped in 0.13.2. **Remains:** of check 9's session,
