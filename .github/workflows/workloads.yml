@@ -24,6 +24,10 @@ name: Workload measurements
         description: Only the everyday budget's workloads (before a preview)
         type: boolean
         default: false
+      mac_diagnosis:
+        description: Measure PERF-68 cycle order and timing controls on Macs
+        type: boolean
+        default: false
       peaks:
         description: Instead, compare PERF-68 schedules on each CPU architecture
         type: boolean
@@ -42,7 +46,7 @@ env:
 
 jobs:
   measure:
-    if: ${{ !inputs.flags && !inputs.peaks }}
+    if: ${{ !inputs.flags && !inputs.peaks && !inputs.mac_diagnosis }}
     name: ${{ matrix.os }} / ${{ matrix.fft }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -298,3 +302,36 @@ jobs:
           name: peaks-${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.fft }}
           path: results/
           if-no-files-found: warn
+
+  mac-diagnosis:
+    if: inputs.mac_diagnosis
+    name: Mac controls / ${{ matrix.os }} / ${{ matrix.fft }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel]
+        fft: [ACCELERATE, PFFFT]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - uses: ./.github/actions/newest-compiler
+        with:
+          compiler: xcode
+      - name: Check and measure
+        run: |
+          sysctl machdep.cpu.brand_string
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_BENCHMARKS=ON \
+            -DCONVOLVER_FFT_BACKEND=${{ matrix.fft }} -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_LEGACY_TESTS=OFF
+          cmake --build build --parallel --target \
+            convolver_callback_peaks_benchmark convolver_fft_tests convolver_engine_tests convolver_engine_stress
+          ctest --test-dir build --no-tests=error --output-on-failure -R '^native\.(engine(_stress)?|fft)$'
+          build/convolver_callback_peaks_benchmark --model
+          build/convolver_callback_peaks_benchmark --diagnose --cycles 384 | tee controls.csv
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac-controls-${{ matrix.os }}-${{ matrix.fft }}
+          path: controls.csv
