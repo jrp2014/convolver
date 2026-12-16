@@ -2,6 +2,7 @@
 """One-off integration measurement for VSTHost 1.58 x86. Run on a fresh CI desktop only."""
 
 import ctypes as ct
+import math
 import re
 import struct
 import sys
@@ -186,29 +187,43 @@ def wave_file(name, frames, points):
     return path
 
 
-def measure(path):
-    if not path.is_file():
-        print('No host recording', path.name)
-        return
+def measure(path, sections):
     with wave.open(str(path), 'rb') as f:
         print(path.name, f.getparams())
-        if f.getsampwidth() != 2 or f.getframerate() != 44100:
-            return
-        channel = [t[0] for t in struct.iter_unpack('<' + 'h' * f.getnchannels(), f.readframes(f.getnframes()))]
-    start = 0
-    hits = []
-    for i, x in enumerate(channel):
-        if i >= start and abs(x) > 50 and i + 4410 < len(channel):
-            hits.append((i, x, channel[i + 4410]))
-            start = i + 8800
-    print('Frame, pulse, echo at +100ms:', hits[:64])
+        if f.getsampwidth() != 2 or f.getframerate() != 44100 or f.getnchannels() != 2:
+            raise RuntimeError('Unexpected recorder format')
+        frames = list(struct.iter_unpack('<hh', f.readframes(f.getnframes())))
+    answers = []
+    for side in (0, 1):
+        channel = [frame[side] for frame in frames]
+        previous = 0
+        notes = []
+        for i, x in enumerate(channel):
+            if abs(x) < 64:
+                continue
+            if i - previous > 5000 and i + 37485 < len(channel):
+                # 50 ms windows. The held tone runs from 0 to 500 ms.
+                # Three delayed taps follow it at 100 ms intervals.
+                peaks = []
+                for offset in (350, 525, 625, 725, 825):
+                    start = i + offset * 44100 // 1000
+                    peaks.append(max(map(abs, channel[start : start + 2205]), default=0))
+                notes.append((round(i / 44100, 3), peaks))
+            previous = i
+        print('Notes channel', side + 1, notes)
+        for (tag, t), (_, end) in zip(sections, sections[1:], strict=False):
+            stable = [peaks for start, peaks in notes if t + 0.25 < start < end - 1.05]
+            print('Measured', side + 1, tag, stable)
+            answers.append((tag, stable))
+    if any(not stable for _, stable in answers):
+        raise RuntimeError('No complete note in a measurement interval')
 
 
 def capture(destination):
     if destination.is_file():
         return
     for other in work.rglob('*'):
-        if not other.is_file() or other.name in ('pulses.wav', 'echo.wav', 'recording0.wav', 'recording1.wav'):
+        if not other.is_file() or other.name in ('notes.wav', 'echo.wav', 'recording0.wav', 'recording1.wav'):
             continue
         if other.suffix.lower() in ('.dll', '.exe', '.pdb', '.pdf', '.zip'):
             continue
@@ -288,8 +303,9 @@ def run():
         send(item(222), 0x100, 13)
         print('Mix box', label(item(222)))
 
-    impulse = wave_file('echo.wav', 4411, [(0, 16384), (4410, 8192)])
-    pulses = wave_file('pulses.wav', 44100 * 60, [(i, 16384) for i in range(0, 44100 * 60, 11025)])
+    impulse = wave_file('echo.wav', 13231, [(0, 12288), (4410, 4096), (8820, 2048), (13230, 1024)])
+    tone = [round(16384 * math.sin(2 * math.pi * 440 * i / 44100)) for i in range(22050)]
+    notes = wave_file('notes.wav', 44100 * 60, ((j * 44100 + i, x) for j in range(60) for i, x in enumerate(tone)))
     time.sleep(4)
     dialog()
     time.sleep(1)
@@ -301,84 +317,60 @@ def run():
         sample('00-filter')
         if 'echo.wav' not in (work / 'report-00-filter.txt').read_text(encoding='utf-8'):
             raise RuntimeError('Filter load not confirmed')
-    if sample('01-start') == 0:
-        post(main, 32789)
+    sample('00-start')
+    post(main, 32851)
+    sample('11-host-no-input')
+    post(main, 32851)
+    time.sleep(0.7)
+    send(item(101), click)
+    sample('12-editor-no-input')
+    send(item(101), click)
+    time.sleep(0.7)
+    post(main, 32829)
+    if not choose(notes):
+        raise RuntimeError('Could not select notes.wav')
+    post(main, 32850)  # Wave Recorder > Add to Input
+    time.sleep(0.5)
+    post(main, 32823)
+    time.sleep(0.8)
+    sample('00-playing')
+    if 'Peak: silent' in (work / 'report-00-playing.txt').read_text(encoding='utf-8'):
+        post(main, 32850)
+        time.sleep(0.6)
+        sample('00-rerouted')
+    started = time.monotonic()
+    post(main, 32826)
+    sections = []
+
+    def mark(tag):
+        elapsed = time.monotonic() - started
+        sections.append((tag, elapsed))
+        print('Mode', tag, elapsed)
         time.sleep(1)
-        sample('02-engine')
+        sample(tag)
+        time.sleep(1.45)
+
+    mark('01-02-wet')
     send(item(101), click)
-    sample('03-wet-checked')
+    mark('03-04-wet-checked')
     send(item(101), click)
-    sample('04-wet-cleared')
     mix(0)
-    sample('05-dry-cleared')
+    mark('05-06-dry')
     send(item(101), click)
-    sample('06-dry-checked')
+    mark('07-08-dry-checked')
     send(item(101), click)
     mix(100)
-    sample('07-wet-restored')
+    mark('control-wet')
     post(main, 32851)
-    sample('08-host-bypass')
+    mark('09-10-host')
     post(main, 32851)
-    sample('09-host-active')
-    post(main, 32829)
-    if not choose(pulses):
-        raise RuntimeError('Could not select pulses.wav')
-    post(main, 32823)
-    time.sleep(0.3)
-    for i in range(2):
-        sample(f'1{i}-route')
-        mix(0)
-        sample(f'1{i}-dry')
-        mix(100)
-        time.sleep(0.3)
-        send(item(101), click)
-        sample(f'1{i}-checked')
-        send(item(101), click)
-        sample(f'1{i}-wet')
-        post(main, 32850)
-        time.sleep(0.4)
-    for i in range(2):
-        started = time.monotonic()
-        post(main, 32826)
-        time.sleep(0.5)
-        if dialog():
-            describe()
-            post(dialog(), 2)
-            return
-        sample(f'2{i}-active')
-        print('Editor on at', time.monotonic() - started)
-        send(item(101), click)
-        sample(f'3{i}-editor')
-        print('Editor off at', time.monotonic() - started)
-        send(item(101), click)
-        sample(f'3{i}-active')
-        print('Host on at', time.monotonic() - started)
-        post(main, 32851)
-        sample(f'4{i}-host')
-        print('Host off at', time.monotonic() - started)
-        post(main, 32851)
-        sample(f'5{i}-restored')
-        post(main, 32827)
-        path = work / f'recording{i}.wav'
-        time.sleep(0.6)
-        capture(path)
-        if path.is_file() and dialog():
-            box = dialog()
-            no = user.GetDlgItem(box, 7)
-            if no:
-                user.PostMessageW(no, click, 0, 0)
-                time.sleep(0.8)
-            else:
-                post(box, 2)
-        else:
-            choose(path)
-            time.sleep(1)
-            capture(path)
-        measure(path)
-        if i == 0:
-            post(main, 32850)
-            post(main, 32823)
-            time.sleep(0.4)
+    mark('restored')
+    sections.append(('stop', time.monotonic() - started))
+    post(main, 32827)
+    path = work / 'recording-notes.wav'
+    time.sleep(0.8)
+    capture(path)
+    measure(path, sections)
 
 
 try:
