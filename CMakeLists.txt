@@ -441,6 +441,20 @@ if(CONVOLVER_BUILD_NATIVE)
         list(APPEND native_targets convolver_benchmark convolver_kernel_benchmark convolver_fft_order_benchmark
              convolver_callback_peaks_benchmark
              convolver_estimate_benchmark convolver_instances_benchmark)
+        # PERF-79: zita-convolver is GPL-3.0-or-later, so this benchmark binary is
+        # too. It is never installed or packaged.
+        option(CONVOLVER_BENCHMARK_ZITA "Compare the core with system zita-convolver 4 on Linux" OFF)
+        if(CONVOLVER_BENCHMARK_ZITA)
+            if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+                message(FATAL_ERROR "CONVOLVER_BENCHMARK_ZITA needs Linux, where zita-convolver 4 is packaged")
+            endif()
+            find_path(ZITA_INCLUDE_DIR zita-convolver.h REQUIRED)
+            find_library(ZITA_LIBRARY zita-convolver REQUIRED)
+            add_executable(convolver_zita_benchmark tests/native/benchmarks/zita.cpp)
+            target_include_directories(convolver_zita_benchmark SYSTEM PRIVATE "${ZITA_INCLUDE_DIR}")
+            target_link_libraries(convolver_zita_benchmark PRIVATE convolver_core "${ZITA_LIBRARY}")
+            list(APPEND native_targets convolver_zita_benchmark)
+        endif()
         # PERF-2 experiment: non-uniform partitions and zero latency for long
         # reverbs. CONVOLVER_FFTCONVOLVER_DIR may name a checkout of
         # HiFi-LoFi/FFTConvolver (MIT, KlangFalter's engine) to compare it too;
