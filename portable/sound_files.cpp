@@ -355,12 +355,10 @@ void inspect_wave64(const std::filesystem::path& path, std::istream& file, std::
                                    "wrongly"),
              .cause =
                  "It uses the extended format (WAVE_FORMAT_EXTENSIBLE) with samples that are "
-                 "neither "
-                 "PCM nor 32- or 64-bit float, such as A-law or µ-law, which Convolver does not "
-                 "read from a Wave64 file.",
+                 "neither PCM nor 32- or 64-bit float, such as A-law or µ-law, which Convolver "
+                 "does not read from a Wave64 file.",
              .fix = "Convert it to WAV, RF64 or Wave64 with PCM or float samples, for example with "
-                    "SoX "
-                    "or FFmpeg."});
+                    "SoX or FFmpeg."});
     const unsigned width = bits / 8;
     if (!channels || block_align != channels * width)
         throw damaged(path, "its Wave64 format chunk gives a frame size that does not match "

@@ -376,7 +376,8 @@ struct Instance {
         const auto message = detail::log_text(std::forward<Text>(line));
         if (message.empty())
             return;
-        const auto text = detail::log_text([&] { return detail::advice_line(Advice{message}); });
+        const auto text =
+            detail::log_text([&] { return detail::advice_line(Advice{.problem = message}); });
         if (!text.empty())
             lv2_log_error(&logger, "Convolver %s: %s\n", name.c_str(), text.c_str());
     }
@@ -1449,9 +1450,8 @@ std::optional<HostState> read_state(Instance& p, const void* value, std::size_t 
             HostFailureKind::state_unreadable,
             Advice{.problem = "the saved project or preset holds Convolver's data as the "
                               "wrong type",
-                   .cause = "Convolver saves its data as bytes, but this session or preset "
-                            "holds something else there: it was changed by hand or by "
-                            "another program.",
+                   .cause = "Convolver saves its data as bytes, but this session or preset holds "
+                            "something else there: it was changed by hand or by another program.",
                    .fix = "Load the filter again, then save the session.",
                    .note = "The LV2 type should be atom:Chunk, or xsd:base64Binary in a "
                            "preset file."},

@@ -835,8 +835,7 @@ bool Processor::install_chosen(const std::string& path, std::optional<HostSettin
             HostFailureKind::filter_file,
             {.problem = "this build of Convolver cannot read filter files in the plug-in, so " +
                         path + " was not loaded",
-             .fix = "Make a preset from it with convolver-preset, and load the preset "
-                    "instead."},
+             .fix = "Make a preset from it with convolver-preset, and load the preset instead."},
             chosen_file_request(path));
         return false;
     }

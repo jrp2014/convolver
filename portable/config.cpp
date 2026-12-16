@@ -836,8 +836,7 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
                     "missing-asset", path.ir.location,
                     {.problem = "IR file '-': standard input cannot be an IR file",
                      .cause = "A configuration names each IR by its file name.",
-                     .fix = "Write the IR file's name, relative to the configuration's "
-                            "folder."});
+                     .fix = "Write the IR file's name, relative to the configuration's folder."});
             // DIAG-26: a folder is there, so "not found" would mislead; so
             // would it for a path the system will not let the host look at
             // (a sandboxed host, a folder that may not be searched), where
@@ -1467,8 +1466,7 @@ std::vector<ImportedEntry> import_configuration_list(const std::filesystem::path
             .cause = "A plug-in plays an entry with at most " + std::to_string(channels) +
                      " channels on each side. The list names " + named + ".",
             .fix = "Choose a list with an entry for 1 to " + std::to_string(channels) +
-                   " channels, or render with the command-line tool, convolver, "
-                   "which takes more."};
+                   " channels, or render with the command-line tool, convolver, which takes more."};
         throw NoMatch(std::move(explanation), list, std::move(checked));
     }
     // Then those entries decoded, as load_configuration() decodes a chosen

@@ -130,8 +130,7 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
                          utf8_string(output) + ": the preset format is not known from this name",
                      .cause = "convolver-preset chooses the format by the name's ending.",
                      .fix = "End the name with .vstpreset (VST3), .aupreset (AU) or .preset.lv2 "
-                            "(an LV2 "
-                            "preset folder)."});
+                            "(an LV2 preset folder)."});
             formats.push_back(*format);
             // PERF-37: an output that exists is refused before the filter is
             // read, decoded and encoded; writing still creates each one only
@@ -166,8 +165,7 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
             if (selected)
                 throw convolver::detail::UsageError(
                     {.problem = "--sample-rate, --input-channels and --output-channels cannot "
-                                "choose from a "
-                                ".vstpreset",
+                                "choose from a .vstpreset",
                      .cause = "A .vstpreset is converted as it is, whether it holds one filter or "
                               "a whole "
                               "list; these options choose an entry from a configuration list file.",
@@ -189,9 +187,8 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
                 throw convolver::detail::AdvisedError<std::invalid_argument>(
                     {.problem = utf8_string(input) + ": " + read.problem,
                      .cause = read.cause.empty()
-                                  ? "The preset is damaged, or was not saved from Convolver: "
-                                    "only a .vstpreset that holds a Convolver filter can be "
-                                    "converted."
+                                  ? "The preset is damaged, or was not saved from Convolver: only "
+                                    "a .vstpreset that holds a Convolver filter can be converted."
                                   : std::move(read.cause),
                      .fix =
                          "Convert a .vstpreset that a VST3 host saved from Convolver, or make the "
@@ -295,18 +292,15 @@ template <class Char> int run(int argc, Char** argv) {
                                option == "--output-channels" || option == "--name";
             std::cerr << cli_error(
                              "convolver-preset",
-                             known ? advice_text({option + " needs a value",
-                                                  {},
-                                                  "Write the value after it, such as " + option +
-                                                      (option == "--name"          ? " \"Room\""
-                                                       : option == "--sample-rate" ? " 48000"
-                                                                                   : " 2") +
-                                                      ".",
-                                                  {}})
-                                   : advice_text({"invalid option: " + option,
-                                                  {},
-                                                  "Use one of the options listed below.",
-                                                  {}}))
+                             known ? advice_text({.problem = option + " needs a value",
+                                                  .fix = "Write the value after it, such as " +
+                                                         option +
+                                                         (option == "--name"          ? " \"Room\""
+                                                          : option == "--sample-rate" ? " 48000"
+                                                                                      : " 2") +
+                                                         "."})
+                                   : advice_text({.problem = "invalid option: " + option,
+                                                  .fix = "Use one of the options listed below."}))
                       << text;
             return 2;
         }
@@ -342,23 +336,20 @@ template <class Char> int run(int argc, Char** argv) {
             const auto limit = option == "--sample-rate"
                                    ? static_cast<std::size_t>(convolver::max_sample_rate)
                                    : convolver::max_channel_count;
-            std::cerr
-                << cli_error(
-                       "convolver-preset",
-                       numeric
-                           ? advice_text(
-                                 {option + " " + value_text + " is not a whole number from 1 to " +
-                                      std::to_string(limit),
-                                  {},
-                                  "Write a whole number in that range, such "
-                                  "as " +
-                                      option + (option == "--sample-rate" ? " 48000" : " 2") + ".",
-                                  {}})
-                           : advice_text({"invalid option: " + option,
-                                          {},
-                                          "Use one of the options listed below.",
-                                          {}}))
-                << text;
+            std::cerr << cli_error(
+                             "convolver-preset",
+                             numeric
+                                 ? advice_text(
+                                       {.problem = option + " " + value_text +
+                                                   " is not a whole number from 1 to " +
+                                                   std::to_string(limit),
+                                        .fix = "Write a whole number in that range, such "
+                                               "as " +
+                                               option +
+                                               (option == "--sample-rate" ? " 48000" : " 2") + "."})
+                                 : advice_text({.problem = "invalid option: " + option,
+                                                .fix = "Use one of the options listed below."}))
+                      << text;
             return 2;
         }
         selected = true;

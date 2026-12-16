@@ -526,8 +526,7 @@ AudioUnitSDK, which has needed it since 1.4.0) and platform-specific operations 
 boundary. A new library or language standard should earn its deployment cost.
 C++23 has not yet earned it for the rest (API-3, December 2026): the GCC 12.3
 that builds the Linux packages has no `<format>`, `std::ranges::to` or the
-`zip` and `enumerate` views, and CMake asks MSVC for C++23 with its preview
-switch, `/std:c++latest`. Within C++20, build a struct whose fields could be
+`zip` and `enumerate` views. Within C++20, build a struct whose fields could be
 swapped unnoticed, such as `Advice`, with designated initializers
 (`{.problem = ..., .fix = ...}`), and pass whole ranges to algorithms
 (`std::ranges::find(list, x)`).

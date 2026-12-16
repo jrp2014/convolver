@@ -85,9 +85,8 @@ write_error(const std::filesystem::path& path, std::string_view reason, bool clo
          .cause = (closing ? "The system reported a fault as the file was finished"
                            : "The system reported a fault while writing it") +
                   system + ".",
-         .fix = "Check that the disk has room and the folder is still writable and connected, then "
-                "run "
-                "the command again."});
+         .fix = "Check that the disk has room and the folder is still writable and connected, "
+                "then run the command again."});
 }
 // WAVE speaker bit -> libsndfile channel-map value. The enumerations differ in
 // order (front left is SF_CHANNEL_MAP_LEFT, not SF_CHANNEL_MAP_FRONT_LEFT).
@@ -222,7 +221,7 @@ SNDFILE* open_or_throw(const std::filesystem::path& path, int mode, SF_INFO& inf
         // the public ones.
         const int code = sf_error(nullptr);
         const std::string library = sf_strerror(nullptr);
-        detail::Advice a{action + " " + detail::utf8_string(path), {}, {}, {}};
+        detail::Advice a{.problem = action + " " + detail::utf8_string(path)};
         std::error_code ec;
         const auto folder =
             path.has_parent_path() ? path.parent_path() : std::filesystem::path(".");

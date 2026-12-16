@@ -473,16 +473,16 @@ detail::Advice gain_silence(const HostSettings& s, const FilterGains& gains) {
     // figure_db(): absent when the gain is not a finite float, as for a
     // filter whose taps add up beyond the largest float or, rarely, to so
     // little that the gain to match would be beyond it.
-    return {std::string("Gain mode ") + gain_mode_label(s.gain_mode) +
-                " has no gain for this filter, so the filtered sound is silent",
-            "This mode works out a gain from the filter's IR values, and for these it is "
-            "beyond the range of numbers Convolver plays with: the values add up to more than "
-            "about 3.4e38 or, rarely, to so little that the gain would be that large.",
-            s.gain_mode == GainMode::no_clipping && gains.estimate_db
-                ? "Choose Gain mode " + std::string(gain_mode_label(GainMode::estimate)) +
-                      ", which plays " + figure_text(*gains.estimate_db) + ", or check " + check
-                : "Check that the right IR files are named, and " + check,
-            {}};
+    return {
+        .problem = std::string("Gain mode ") + gain_mode_label(s.gain_mode) +
+                   " has no gain for this filter, so the filtered sound is silent",
+        .cause = "This mode works out a gain from the filter's IR values, and for these it is "
+                 "beyond the range of numbers Convolver plays with: the values add up to more than "
+                 "about 3.4e38 or, rarely, to so little that the gain would be that large.",
+        .fix = s.gain_mode == GainMode::no_clipping && gains.estimate_db
+                   ? "Choose Gain mode " + std::string(gain_mode_label(GainMode::estimate)) +
+                         ", which plays " + figure_text(*gains.estimate_db) + ", or check " + check
+                   : "Check that the right IR files are named, and " + check};
 }
 
 std::string gain_played(const HostSettings& s, const FilterGains& gains, bool has_filter) {

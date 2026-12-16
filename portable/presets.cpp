@@ -602,8 +602,7 @@ void check_listed_name(Format format, std::string_view name) {
                 {.problem =
                      "the preset name (by default the file name) contains control characters",
                  .cause = "AU and LV2 presets cannot store tabs, line breaks or other control "
-                          "characters "
-                          "in a name.",
+                          "characters in a name.",
                  .fix = "Give a plain name with --name."});
     }
 }
@@ -625,15 +624,12 @@ void check_writable(Format format, const HostState& state, std::string_view name
                 {.problem =
                      "this preset holds a configuration list, so it cannot become an LV2 preset",
                  .cause = "Each LV2 preset belongs to the LV2 plug-in for its channel counts, "
-                          "which never "
-                          "change, and the list's entries have different counts, so the plug-in it "
-                          "is for "
-                          "cannot be known.",
+                          "which never change, and the list's entries have different counts, so "
+                          "the plug-in it is for cannot be known.",
                  .fix =
                      "Make the LV2 preset from the configuration list itself, with --sample-rate, "
                      "--input-channels and --output-channels choosing its entry, or from one of "
-                     "its "
-                     "filters."});
+                     "its filters."});
         if (auto why = host_state_size_error(state); !why.empty())
             throw detail::AdvisedError<std::invalid_argument>(why);
         return;

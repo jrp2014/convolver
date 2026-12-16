@@ -899,8 +899,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     refuse(
                         HostFailureKind::channels,
                         {.problem = "the list's entry " + entry_text(e) +
-                                    " has more channels than this "
-                                    "plug-in takes",
+                                    " has more channels than this plug-in takes",
                          .cause = "This plug-in takes 1 to " + std::to_string(max_channels_) +
                                   " channels on each side.",
                          .fix =
@@ -1346,9 +1345,8 @@ std::vector<Advice> fault_kinds(const HostFaults& f) {
                         "frames than its largest block, or more or other channels than it "
                         "arranged (" +
                         times(f.invalid_call) + ")",
-             .cause = "Convolver refused those calls and wrote no output for them, so the "
-                      "host may have played whatever its buffers held. This is a fault in "
-                      "the host.",
+             .cause = "Convolver refused those calls and wrote no output for them, so the host may "
+                      "have played whatever its buffers held. This is a fault in the host.",
              .fix = "Report it to the host's developers, with the diagnostics."});
     if (f.rejected_input)
         kinds.push_back(

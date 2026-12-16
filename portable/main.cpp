@@ -601,8 +601,7 @@ class PipedFilter {
                                  "before loading it, and ") +
                      error.what() + ".",
                  .fix = "Check that the temporary folder (TMPDIR, or /tmp) exists, is writable and "
-                        "has "
-                        "room for the filter, or save the filter to a file first."});
+                        "has room for the filter, or save the filter to a file first."});
         }
         if (in.bad() || (!in.eof() && copied <= limit)) {
             remove();
@@ -646,14 +645,16 @@ std::unique_ptr<convolver::AudioReader> open_input(const std::filesystem::path& 
             throw;
         const auto reported = convolver::detail::advice_of(error);
         convolver::Advice advice{
-            reported.problem,
-            "It comes from a pipe, which can be read only once, from the start. libsndfile "
-            "reads WAV and AIFF that way, but most other formats, such as FLAC, only from a "
-            "file.",
-            "Save the input to a file and give that, or have the command write WAV (FFmpeg: "
-            "-f wav -), or send headerless samples to --input - with --raw-input (see 'RAW "
-            "streams' in the command-line guide).",
-            reported.cause.empty() ? std::string{} : "libsndfile's own reason: " + reported.cause};
+            .problem = reported.problem,
+            .cause =
+                "It comes from a pipe, which can be read only once, from the start. libsndfile "
+                "reads WAV and AIFF that way, but most other formats, such as FLAC, only from a "
+                "file.",
+            .fix = "Save the input to a file and give that, or have the command write WAV (FFmpeg: "
+                   "-f wav -), or send headerless samples to --input - with --raw-input (see 'RAW "
+                   "streams' in the command-line guide).",
+            .note = reported.cause.empty() ? std::string{}
+                                           : "libsndfile's own reason: " + reported.cause};
         throw convolver::detail::AdvisedError<std::runtime_error>(std::move(advice));
     }
 }
@@ -1233,10 +1234,8 @@ int run(int argc, char** argv) {
                                             convolver::detail::sample_position(
                                                 written + frame, c + 1, info.sample_rate),
                                  .cause = "The sample there is too large for a 32-bit float "
-                                          "(infinite, or "
-                                          "not a number): the filter's gain, --gain-db or the "
-                                          "input's level "
-                                          "is too high.",
+                                          "(infinite, or not a number): the filter's gain, "
+                                          "--gain-db or the input's level is too high.",
                                  .fix = "Lower --gain-db, or use '--gain-db no-clip', which keeps "
                                         "full-scale input within full scale."});
                         const auto magnitude = std::abs(kept[i]);

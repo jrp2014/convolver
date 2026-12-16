@@ -248,9 +248,8 @@ std::optional<Advice> plugin_preset(std::string_view text, const std::filesystem
                      "list. An .aupreset holds the settings a host saved for an Audio Unit, "
                      "and only a host opens it.",
             .fix = std::string(made_from) +
-                   " To use the preset, choose it in the host's preset menu; "
-                   "convolver-preset converts only a .vstpreset into the other preset "
-                   "formats."};
+                   " To use the preset, choose it in the host's preset menu; convolver-preset "
+                   "converts only a .vstpreset into the other preset formats."};
     if (binary && text.starts_with("VST3"))
         return Advice{
             .problem = "a VST3 preset, not a filter (an IR file, .cfg or configuration list)",
