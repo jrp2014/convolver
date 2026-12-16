@@ -28,12 +28,14 @@
 // once a silent passage outlasts the filter, and reports callback times
 // (reported, not judged: a shared machine's timing is not evidence).
 #include "convolver/engine.hpp"
+#include "engine_access.hpp"
 #include "partitions.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <map>
 #include <random>
@@ -348,6 +350,88 @@ void observe(const detail::StageWork& w) noexcept {
     }
 }
 
+// PERF-68: the work of each 64-frame callback, all stages, in the engine's
+// cost weights, with and without moving the largest stage's transforms a
+// boundary early. Moving must never raise a callback above the larger of
+// itself and the next one as they were (on 15 December 2026, a 2-to-6
+// crossover moved 12 of 28 transforms onto the busier callback), must keep
+// the total, must lower the worst callback here, and must not change a
+// sample, including when paths sum into one output.
+double callback_work = 0;
+void count_work(const detail::StageWork& w) noexcept {
+    callback_work += w.cost;
+}
+
+void callback_peaks() {
+    std::mt19937 random(1701);
+    std::uniform_real_distribution<float> sample(-.25f, .25f);
+    struct Case {
+        const char* name;
+        std::size_t inputs, outputs, taps;
+        bool sum; // Every path into output 0.
+    };
+    for (const auto& c :
+         {Case{"stereo into one output", 2, 1, 65536, true},
+          Case{"2-to-6 crossover", 2, 6, 65536, false}, Case{"8x8", 8, 8, 65536, false},
+          Case{"stereo reverb", 2, 2, 480000, false}}) {
+        Configuration config{48000, c.inputs, c.outputs, 0, {}, {}, {}};
+        const auto paths = c.sum ? c.inputs : c.outputs;
+        for (std::size_t i = 0; i < paths; ++i) {
+            auto& p = config.paths.emplace_back();
+            p.inputs = {{i % c.inputs, 1}};
+            p.outputs = {{c.sum ? 0 : i, 1}};
+            p.impulse.resize(c.taps);
+            for (auto& t : p.impulse)
+                t = sample(random);
+        }
+        detail::probe_stage_work(&count_work);
+        Engine reference(config);
+        detail::EngineAccess::look_ahead(reference, false);
+        Engine candidate(config);
+        detail::probe_stage_work(nullptr);
+        std::vector<float> in(64 * c.inputs), a(64 * c.outputs), b(64 * c.outputs);
+        // Fill the whole history, then compare two cycles of the largest
+        // stage (at most 256 callbacks with the default layout).
+        const std::size_t warm = c.taps / 64 + 512, cycle = 512;
+        std::vector<double> before, after;
+        for (std::size_t i = 0; i < warm + cycle; ++i) {
+            for (auto& x : in)
+                x = sample(random);
+            callback_work = 0;
+            // Split the reference call to exercise the generic direct
+            // kernel against the full-width one on AVX2.
+            reference.process(in, a, 31);
+            reference.process(std::span(in).subspan(31 * c.inputs),
+                              std::span(a).subspan(31 * c.outputs), 33);
+            if (i >= warm)
+                before.push_back(callback_work);
+            callback_work = 0;
+            candidate.process(in, b, 64);
+            if (i >= warm)
+                after.push_back(callback_work);
+            if (std::memcmp(a.data(), b.data(), a.size() * sizeof(float)))
+                throw std::runtime_error(std::string("early transform changed samples: ") + c.name);
+        }
+        double total_before = 0, total_after = 0;
+        for (std::size_t i = 0; i < cycle; ++i) {
+            total_before += before[i];
+            total_after += after[i];
+            if (i + 1 < cycle && after[i] > std::max(before[i], before[i + 1]) * (1 + 1e-12))
+                throw std::runtime_error(std::string("early transform made callback ") +
+                                         std::to_string(i) + " the busier one: " + c.name);
+        }
+        if (std::abs(total_after - total_before) > 1e-9 * total_before)
+            throw std::runtime_error(std::string("early transform changed the total: ") + c.name);
+        const auto peak_before = *std::max_element(before.begin(), before.end());
+        const auto peak_after = *std::max_element(after.begin(), after.end());
+        if (!(peak_after < peak_before))
+            throw std::runtime_error(std::string("early transform did not lower the peak: ") +
+                                     c.name);
+        std::cout << "PERF-68 " << c.name << ": worst callback " << peak_before << " -> "
+                  << peak_after << " (cost weights)\n";
+    }
+}
+
 void spreading(std::uint32_t seed) {
     std::mt19937 random(seed);
     std::uniform_real_distribution<float> sample(-.5f, .5f);
@@ -583,6 +667,7 @@ int main(int argc, char** argv) {
         if (soak_seconds > 0)
             soak(soak_seconds, seed);
         else {
+            callback_peaks();
             spreading(seed);
             stress(seed, trials, std::max<std::size_t>(longest, 2));
         }

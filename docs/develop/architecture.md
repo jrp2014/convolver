@@ -200,6 +200,18 @@ Test programs link what they test; `convolver_native_test()` in
    how a block is split. The
    layout leaves each spread stage a block period of slack (an offset of at
    least 2n).
+   The largest stage may do a transform due on the next boundary one
+   boundary early (PERF-68), only when that lowers the larger of the two
+   boundaries' work in the engine's cost weights: the other stages' work
+   repeats every block of the second-largest stage, so the engine records it
+   for a cycle, and `next_share()` predicts the largest stage's own share of
+   the next boundary. An early forward transform goes straight to history.
+   An early inverse replaces its spent real and imaginary sums with the two
+   halves of the time signal, and only the original boundary adds them to
+   the output, so the order of additions and the samples stay the same for
+   every split of a host block. A new job clears the pending flag, so a
+   reset or a skip cannot replay a discarded inverse; a reset or an idle
+   chunk also restarts the record.
 4. `same_mix` groups identical **ordered** input routes, including gain bits.
    Each `Mix` owns, per stage, one forward-transform history shared by its
    paths, plus the mixed input and the direct sum's history. Paths whose
