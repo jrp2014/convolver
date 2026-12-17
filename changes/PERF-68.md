@@ -11,9 +11,7 @@
   correction, filters of six and eight channels with one path per output,
   and reverbs, with the same average CPU and the same output bit for bit;
   a 2-to-6 crossover, a short filter and a full 8×8 matrix were
-  unchanged. Larger host buffers keep the schedule as it was. The AVX2
-  direct filter also sums full 64-frame chunks in a fixed loop, with the
-  same arithmetic. See
+  unchanged. Larger host buffers keep the schedule as it was. See
   [avoiding simultaneous transforms](../docs/develop/fft-measurements.md#avoiding-simultaneous-transforms).
 
 ## For contributors
