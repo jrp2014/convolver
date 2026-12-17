@@ -470,6 +470,7 @@ void Controller::apply_view(PairView view, bool adopt_all, Announce announce) {
     if (gain_mode(EditController::getParamNormalized(gain_mode_id)) != view.settings.gain_mode)
         set(gain_mode_id, normalized_gain_mode(view.settings.gain_mode));
     if (adopt_all || view.generation != paired_.generation) {
+        ++control_restores_;
         // Automation the host set while unpaired, after the processor's last
         // accepted restore, is newer: the host passes it in process(). Only
         // if set on this connection or on none (VST3-29, as VST3-28 keeps a
@@ -550,6 +551,11 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID id, ParamValue value) 
         return kInvalidArgument;
     // The host's value goes over what the processor said before it.
     refresh_if_changed();
+    return set_after_refresh(id, value);
+} catch (...) {
+    return kInternalError;
+}
+tresult Controller::set_after_refresh(ParamID id, ParamValue value) {
     if (const auto bridge = this->bridge();
         (id == gain_id || id == mix_id || id == bypass_id) && !(bridge && bridge->attached())) {
         // Unpaired, or the processor has gone (its terminate reached only a
@@ -622,8 +628,6 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID id, ParamValue value) 
     if (on_ui_thread())
         refresh(false);
     return result;
-} catch (...) {
-    return kInternalError;
 }
 namespace {
 // VST3-34: the parameter's default for a value that is not a number (or,
@@ -758,6 +762,7 @@ tresult PLUGIN_API Controller::setComponentState(IBStream* stream) try {
     return kInternalError;
 }
 tresult Controller::adopt_restore(const RestoredSettings& restored) {
+    ++control_restores_;
     // A choice or an edit made before pairing is older than this restore,
     // whose values the parameters now take; once paired, the processor's
     // replace them unless it refused the restore.
@@ -795,6 +800,40 @@ std::optional<HostReport> Controller::report() {
     std::lock_guard lock(status_lock_);
     return report_;
 }
+tresult Controller::edit_from_window(ParamID id, ParamValue value) try {
+    if (!std::isfinite(value))
+        return kInvalidArgument;
+    refresh_if_changed();
+    const auto restores = control_restores_;
+    const auto before = EditController::getParamNormalized(id);
+    const auto set = set_after_refresh(id, value);
+    if (set != kResultOk)
+        return set;
+    const auto result = performEdit(id, value);
+    // These three reach audio through the host. If its queue was full,
+    // restore the previous control (itself possibly queued). Keep a newer
+    // value supplied by the host during the call. Latency and Gain mode
+    // already apply directly, as do the settings from a loaded preset.
+    if (result != kResultOk && (id == bypass_id || id == mix_id || id == gain_id)) {
+        refresh_if_changed();
+        if (control_restores_ == restores && EditController::getParamNormalized(id) == value)
+            set_after_refresh(id, before);
+    }
+    return result;
+} catch (...) {
+    return kInternalError;
+}
+tresult Controller::performEdit(ParamID id, ParamValue value) {
+    const auto result = EditController::performEdit(id, value);
+    const EditResult edit{value, result == kResultOk};
+    if (id == bypass_id)
+        last_bypass_ = edit;
+    else if (id == mix_id)
+        last_mix_ = edit;
+    else if (id == gain_id)
+        last_gain_ = edit;
+    return result;
+}
 std::string Controller::diagnostics() {
     std::optional<HostReport> report;
     std::string format;
@@ -805,7 +844,50 @@ std::string Controller::diagnostics() {
     }
     if (!report || format.empty())
         return {};
-    return diagnostics_text(*report, format, meters());
+    auto text = diagnostics_text(*report, format, meters());
+    with_processor([&](ProcessorLink& p) {
+        const auto audio = p.audio_trace();
+        text +=
+            "\nVST3 parameter changes (audio segments rendered: " + std::to_string(audio.segments) +
+            ")\n";
+        auto line = [&](ParamID id, const char* name, const std::optional<EditResult>& edit,
+                        ParameterTrace trace) {
+            auto value = [id](double v) -> std::string {
+                if (id == bypass_id)
+                    return v >= .5 ? "on" : "off";
+                if (id == gain_id)
+                    return setting_text(v, min_gain_db, max_gain_db) + " dB";
+                return std::to_string(std::lround(v * 100)) + "%";
+            };
+            // Editor and controller values are normalized. Processor traces
+            // already use the units passed to HostProcessor.
+            auto control_value = [&](double v) { return value(id == gain_id ? gain_db(v) : v); };
+            text += name;
+            text += ": last edit ";
+            text += edit ? control_value(edit->value) + (edit->ok ? " (OK)" : " (failed)") : "none";
+            text += ", received ";
+            text += trace.received
+                        ? value(trace.last_received) + " (" + std::to_string(trace.received) + ")"
+                        : "none";
+            text += ", last audio ";
+            // The last edit may predate an automation change or restore.
+            // Compare what the controls and the last render say now.
+            const auto last = audio.segments ? value(trace.last_audio) : "none";
+            const auto control = control_value(EditController::getParamNormalized(id));
+            text += last + ", window " + control + "\n";
+            if (audio.segments && control != last) {
+                text += name;
+                text += " differs between the window and the last audio. "
+                        "Check again during playback.\n";
+            }
+        };
+        line(bypass_id, "Bypass", last_bypass_, audio.bypass);
+        line(mix_id, "Mix", last_mix_, audio.mix);
+        line(gain_id, "Gain", last_gain_, audio.gain);
+        if (gain_mode(EditController::getParamNormalized(gain_mode_id)) != GainMode::set)
+            text += "Gain tracks the stored Manual value. See Settings for the active gain mode.\n";
+    });
+    return text;
 }
 void Controller::log(const std::string& line) {
     std::string format;

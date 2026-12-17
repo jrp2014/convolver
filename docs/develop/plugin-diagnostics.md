@@ -82,6 +82,24 @@ does not start, and no filter request failed.
 
 ## Status and log
 
+For VST3, **Copy Diagnostics** also samples Bypass, Mix and Gain (DIAG-43).
+The controller records the last `performEdit` and its result. The processor
+counts valid Bypass points and one value per Gain or Mix queue when its
+final point is usable. The Gain trace uses the Manual target in dB, even
+when another mode sets the gain. The Settings line describes that mode.
+A flush or a point at the block end can change the target
+before the next audio segment. Each successful nonempty segment records
+the targets passed to `HostProcessor`, even during a ramp. State restore
+does not increment the parameter counts. These are independent observations
+over the lifetime of each object, sampled while playback may continue.
+They do not pair host automation with individual edits. The warning
+compares the controller's current value with the last rendered target
+(Mix rounded to whole percentages, Gain formatted as in the Manual box).
+A host may have automated the control
+since the last window edit. A difference before the next render can be
+normal, especially with playback stopped. See
+[reporting a problem](../use/report-a-problem.md).
+
 Decided by jrp (DIAG-1, brought forward before the first
 named-host smoke tests): adapters without a host log interface show why they
 are silent or refused a load in two places, with the same words in every

@@ -432,10 +432,12 @@ above, except:
 - The title line names the instance as the log does (`VST3 #2`).
 - An accepted file is reported to the host as a change to the project;
   hosts differ in what they do with it (see above).
-- A **Bypass** checkbox at the end of the title line is the plug-in's bypass: ticking
-  it is the same as the host's own bypass button, which it follows, and the
-  host's undo and automation record it. The Audio Unit's window has none,
-  since Audio Unit hosts show their own bypass button.
+- The **Bypass** checkbox at the end of the title line edits Convolver's
+  bypass parameter. The plug-in sends the edit to the host for automation
+  and undo. The host may have a separate bypass switch. In
+  [VSTHost](plugin-hosts.md#vsthost), that switch can stay clear while
+  Convolver passes the dry input. Audio Unit hosts provide their own
+  bypass button.
 - The filter's name after reopening comes from the small record of the
   file's name that VST3 keeps with the project and its presets (see the
   title line, above), whether or
@@ -446,8 +448,9 @@ above, except:
   saved project, although the host sends that preset's record too. A
   preset made by `convolver-preset` holds such a record too, naming the
   file it was made from.
-- Bypass changed in the window or by the host shows as Bypassed at once,
-  before audio next runs.
+- **Bypassed** can appear before the next audio block. If the sound seems
+  unchanged, [copy diagnostics](report-a-problem.md#2-collect-convolvers-messages)
+  while playing to compare the window with the last audio processed.
 - The window grows when you show the technical details. You can scroll
   through long reports. The plug-in asks the host to fit the window
   to the contents.

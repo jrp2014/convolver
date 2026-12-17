@@ -293,6 +293,24 @@ compares the render with the audio that release rendered, by the rule
 `upgrade.cli` uses; it does the same with the Convolver state in each REAPER
 project kept from a release. It runs where `vst3.validator` runs.
 
+In `vst3.adapter`, `bypass_handoff` (DIAG-43) drives a connected controller
+and processor. The test host can accept an edit and withhold it from
+`process()`, deliver it later or reject it. A half-level impulse with a
+quarter-level echo 300 frames later distinguishes filtered from dry audio.
+The test compares the samples, saved bypass and Copy Diagnostics, including
+a flush without audio, a block-end change, automation and state restore.
+On rejection it checks the previous control value, including an edit that
+is still queued, and a host update during the call. It also checks refusal
+when the host sets no component handler. In `component_state_off_ui_thread`,
+the host restores Bypass, Mix or Gain to the same value as an edit it
+refuses. The restore must survive, on either thread, with the controller
+paired or unpaired. The Windows editor test checks the checkbox, Mix box
+and slider after refusal and the Gain
+trace after accepted and rejected edits. The adapter also checks Gain
+against the impulse amplitude and distinguishes the stored Manual value
+from the gain applied in Clip-safe mode. For the
+host measurements see [VSTHost](host-testing.md#vsthost-158-on-windows-32-bit).
+
 `vst3.adapter` also checks the settings (VST3-4): the parameters' order,
 flags, ranges, value text and `kDryWetMix`, Gain and Mix in the audio,
 saving them as host state version 3 (at the defaults too, PLUG-35) and

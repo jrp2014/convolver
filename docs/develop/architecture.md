@@ -300,7 +300,7 @@ CLI's thread never does, so Convolver does not rely on the caller.
   does 32-bit x86 whose float arithmetic is compiled for SSE2, as Visual
   Studio's `cl.exe` compiles 32-bit Windows code by default (PERF-58; GCC
   needs `-msse2 -mfpmath=sse`, since `-msse2` alone keeps the x87 unit); AArch64 (Apple Silicon, Arm
-  Linux) sets FPCR.FZ. Other processors, and 32-bit x86 compiled for the x87
+  Linux and Windows) sets FPCR.FZ. Other processors, and 32-bit x86 compiled for the x87
   unit, keep IEEE gradual underflow; none is a supported release target.
   `native.denormals` fails on an x86 or AArch64 build without the control.
 - The result is not bit-identical to IEEE gradual underflow. Subnormal inputs

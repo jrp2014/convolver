@@ -375,7 +375,7 @@ void decaying_tail() {
 // and slows on every quiet tail.
 void supported_here() {
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86) ||             \
-    (defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__)))
+    defined(_M_ARM64) || (defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__)))
     require(flush_denormals_supported, "no flush control for this x86 or AArch64 build (32-bit "
                                        "x86 needs SSE2 float arithmetic: cl.exe's default, "
                                        "clang -msse2, gcc -msse2 -mfpmath=sse)");
