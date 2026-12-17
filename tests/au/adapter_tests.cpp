@@ -1892,11 +1892,13 @@ void meters_property() {
     };
     {
         const auto text = diagnostics();
-        require(text.find("Output meters, since") != std::string::npos &&
-                    text.find("Out 2: peak ") != std::string::npos &&
-                    text.find("\nProcessing time: The host's largest block is 512 frames") !=
-                        std::string::npos,
-                "Copy Diagnostics without the meters:\n" + text);
+        require(
+            text.find("Output meters, since") != std::string::npos &&
+                text.find("Out 2: peak ") != std::string::npos &&
+                text.find(
+                    "Shares are of the largest block the host said it would send (512 frames") !=
+                    std::string::npos,
+            "Copy Diagnostics without the meters:\n" + text);
     }
     const UInt32 any = 1;
     check(AudioUnitSetProperty(unit.get(), au::reset_meters_property, kAudioUnitScope_Global, 0,
@@ -1930,7 +1932,7 @@ void meters_property() {
     check(render(unit, b, 512, false, silent), "offline render");
     m = read();
     require(m && m->processing.calls == 1 && m->processing.offline &&
-                diagnostics().find("An offline render is not measured") != std::string::npos,
+                diagnostics().find("\nOffline render: not measured") != std::string::npos,
             "an offline render timed, or not said");
     offline = 0;
     check(AudioUnitSetProperty(unit.get(), kAudioUnitProperty_OfflineRender, kAudioUnitScope_Global,

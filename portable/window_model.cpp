@@ -788,7 +788,7 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
                    " is the most the filter could reach; these are what the audio reached.";
     if (!meters) {
         frames_.reset();
-        time_text_.clear();
+        time_lines_.clear();
         content.summary = "Measured once the host starts the plug-in.";
         return content;
     }
@@ -848,25 +848,23 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
     // EDGE-23: at once when it starts or starts again (Reset Peaks, a new
     // filter or start), otherwise every processing_time_ms at most.
     const auto calls = m.processing.calls;
-    if (time_text_.empty() || calls < time_calls_ ||
+    if (time_lines_.empty() || calls < time_calls_ ||
         now - time_at_ >= std::chrono::milliseconds(processing_time_ms) ||
         (calls == 0) != (time_calls_ == 0)) {
-        time_text_ = processing_time_text(m);
+        time_lines_ = processing_time_lines(m);
         time_calls_ = calls;
         time_at_ = now;
     }
-    content.processing_time = time_text_;
+    content.processing_time = time_lines_;
     return content;
 }
 
 std::vector<HostReference> technical_details(const std::vector<HostReference>& reference,
-                                             const std::string& time) {
+                                             const std::vector<HostReference>& time) {
     auto lines = reference;
-    if (time.empty())
-        return lines;
     const auto software = std::ranges::find_if(
         lines, [](const HostReference& line) { return line.first == "Software"; });
-    lines.emplace(software, processing_time, time);
+    lines.insert(software, time.begin(), time.end());
     return lines;
 }
 } // namespace convolver::view

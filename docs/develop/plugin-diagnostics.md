@@ -517,14 +517,25 @@ format.
   processor starts at zero. `meters()` carries them in
   `HostMeters::processing` (in the Audio Unit's meters property, encoding
   2), each figure read on its own, so a reading during a call may count
-  that call in one figure and not yet in another. `processing_time_text()`
-  words them for Technical details (`view::technical_details()`, before
-  the Software line, changed at most every `processing_time_ms`, 2
-  seconds, by `OutputMeterReader`, so the window's report stays cached;
-  both windows hold it while the reader has a selection in the details,
-  and keep the place they scrolled to)
-  and Copy Diagnostics (`meters_text()`). LV2 does not measure them: it has
-  no window and no offline flag. Tests: `native.host` `processing_time`,
+  that call in one figure and not yet in another. `processing_time_lines()`
+  words them as short labelled lines with their explanation under them
+  (jrp's review of PR 697) for Technical details
+  (`view::technical_details()`, before the Software line, changed at most
+  every `processing_time_ms`, 2 seconds, by `OutputMeterReader`, so the
+  window's report stays cached; each window remembers the lines it shows,
+  holds new ones while the reader has a selection in the details and
+  shows them at the next refresh without one, even after playback stops,
+  and keeps the place the reader scrolled to) and Copy Diagnostics
+  (`meters_text()`). LV2 does not measure them: it has
+  no window and no offline flag. The cost, measured on 17 December 2026 on
+  the Linux cloud VM (Release, FFTW, a scratch loop alternating runs of
+  4096 timed and untimed `HostProcessor::process()` calls of 16, 32 and 64
+  frames, stereo 4096- and 65,536-tap filters): two clock reads and
+  `count_time()` take about 47 ns a callback, 0.014% of the 333 µs a
+  16-frame block allows at 48 kHz; the callbacks' means differed by −3.9%
+  to +8.7% (mostly 2 to 5%, run-to-run noise of the same size), against
+  1.0 to 6.2 µs callbacks. Not measured on macOS or Windows.
+  Tests: `native.host` `processing_time`,
   `native.host_report` `processing_time_words`, `native.window_model`,
   `vst3.adapter` `report_and_files` (split blocks, a call with no frames,
   offline, Reset Peaks, against a clock read outside the call) and

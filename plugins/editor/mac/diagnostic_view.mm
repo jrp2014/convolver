@@ -291,6 +291,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* output_; // PLUG-10: the Output section, hidden without a meter source.
     OutputMeterReader meterReader_;
     std::optional<OutputMeterContent> metersShown_;
+    std::vector<convolver::HostReference> timeShown_; // EDGE-23: in Technical details.
     BOOL resetWanted_;           // Reset Peaks pressed and not yet taken (meterReset).
     NSBox* message_;             // The message, in a box when it is a problem; hidden when empty.
     NSStackView* factsRow_;      // The facts under the name, clear while they are not known.
@@ -983,34 +984,22 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const BOOL was_hidden = output_.hidden;
     output_.hidden = hidden;
     if (hidden) {
-        const bool timed = metersShown_ && !metersShown_->processing_time.empty();
         metersShown_.reset();
-        if (timed)
-            [self showDetails]; // EDGE-23: no Processing time line without meters.
+        [self showTime:std::vector<convolver::HostReference>()]; // EDGE-23: none without meters.
         if (!was_hidden)
             [self fit];
         return;
     }
     const auto c = meterReader_.read(_meterSource());
+    // EDGE-23: before the check below, so figures held back while text was
+    // selected are shown once it is not, even if playback has stopped.
+    [self showTime:c.processing_time];
     if (metersShown_ && *metersShown_ == c)
         return;
     // Fitted again only when the section now needs another height (more
     // rows, advice shown or gone, or a summary that wraps differently).
     const CGFloat before = was_hidden ? -1 : ceil(output_.fittingSize.height);
-    const bool newTime = !metersShown_ || metersShown_->processing_time != c.processing_time;
     metersShown_ = c;
-    // EDGE-23: the Processing time line in Technical details, which the
-    // reader changes at most every processing_time_ms. It waits while the
-    // reader is selecting text there (the field editor is active), as a new
-    // text would drop the selection, and the details keep the place the
-    // reader scrolled to (only a new report or opening them shows the first
-    // line, showFirstDetail).
-    if (newTime && !_referenceField.currentEditor)
-        [self keepingDetailsPlace:^{
-          [self showDetails];
-          if (!self->detailsScroll_.hidden)
-              [self fit];
-        }];
     // Samples over full scale: a warning sign before the summary, which
     // says how many in words too.
     _outputSummaryField.stringValue =
@@ -1029,6 +1018,25 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [self fit];
 }
 
+// EDGE-23: the Processing time lines in Technical details, which the meter
+// reader changes at most every processing_time_ms. Remembered as shown
+// (timeShown_), not as read: while the reader has text selected there they
+// wait, as a new text would drop the selection, and are tried again at the
+// next refresh. Otherwise the details keep the place the reader scrolled to
+// (only a new report or opening them shows the first line, showFirstDetail).
+- (void)showTime:(const std::vector<convolver::HostReference>&)lines {
+    if (lines == timeShown_)
+        return;
+    if (NSText* editor = _referenceField.currentEditor; editor && editor.selectedRange.length > 0)
+        return;
+    timeShown_ = lines;
+    [self keepingDetailsPlace:^{
+      [self showDetails];
+      if (!self->detailsScroll_.hidden)
+          [self fit];
+    }];
+}
+
 // EDGE-23: makes `change` to Technical details, then scrolls them back to
 // the same distance from their top.
 - (void)keepingDetailsPlace:(void (^)(void))change {
@@ -1045,13 +1053,13 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [detailsScroll_ reflectScrolledClipView:clip];
 }
 
-// Technical details: the report's reference lines and, from the meters,
-// the Processing time line (EDGE-23).
+// Technical details: the report's reference lines and the Processing time
+// lines shown (EDGE-23).
 - (void)showDetails {
     if (!shown_)
         return;
-    _referenceField.attributedStringValue = reference_text(technical_details(
-        shown_->reference, metersShown_ ? metersShown_->processing_time : std::string()));
+    _referenceField.attributedStringValue =
+        reference_text(technical_details(shown_->reference, timeShown_));
 }
 
 - (void)resetPeaks:(id)sender {

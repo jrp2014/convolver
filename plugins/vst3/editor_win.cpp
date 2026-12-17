@@ -331,6 +331,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void show(const WindowContent& c);
     void rebuild_audio(const std::vector<convolver::HostFact>& facts);
     void show_meters(); // PLUG-10: the Output section, read at every refresh.
+    bool show_time(const std::vector<HostReference>&); // EDGE-23.
     void read_settings();
     void read_bypass();
     double plain(const Setting& s);
@@ -390,10 +391,11 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     OutputMeterContent meter_content() const {
         return meters_ ? *meters_ : OutputMeterReader().read(std::nullopt);
     }
-    // EDGE-23: Technical details, with the processing time from the meters.
+    // EDGE-23: the Processing time lines Technical details show, and the
+    // details with them.
+    std::vector<HostReference> shown_time_;
     std::wstring details_text() const {
-        return reference_text(technical_details(
-            content_.reference, meters_ ? meters_->processing_time : std::string()));
+        return reference_text(technical_details(content_.reference, shown_time_));
     }
     std::vector<Setting> settings_;
     std::size_t mix_ = SIZE_MAX;
@@ -650,6 +652,7 @@ void Editor::forget_controls() {
     reference_shown_ = false;
     shown_.reset();
     meters_.reset();
+    shown_time_.clear();
     meter_reader_ = {};
     // The tooltips belong to the host's top-level window, not the view (a
     // child window cannot own one), so the view going leaves them unless
@@ -1671,6 +1674,39 @@ void Editor::refresh() {
     read_ = std::move(report);
 }
 
+// EDGE-23: the Processing time lines in Technical details, which the meter
+// reader changes at most every 2 seconds. Remembered as shown (shown_time_),
+// not as read: while the reader has text selected there they wait, as a new
+// text would drop the selection, and are tried again at the next refresh.
+// Otherwise the details stay at the line the reader scrolled to. True when
+// the details now wrap to another height, at the width arrange() measures,
+// so the window must be laid out again.
+bool Editor::show_time(const std::vector<HostReference>& lines) {
+    if (lines == shown_time_)
+        return false;
+    DWORD from = 0, to = 0;
+    SendMessageW(reference_, EM_GETSEL, reinterpret_cast<WPARAM>(&from),
+                 reinterpret_cast<LPARAM>(&to));
+    if (from != to)
+        return false;
+    const std::wstring before = window_text(reference_);
+    shown_time_ = lines;
+    const std::wstring after = details_text();
+    bool moved = false;
+    if (reference_shown_) {
+        RECT r{};
+        GetWindowRect(reference_, &r);
+        const auto dpi = static_cast<UINT>(px(96));
+        const int width = r.right - r.left - px(4) - GetSystemMetricsForDpi(SM_CXVSCROLL, dpi);
+        moved = wrapped_height(small_, before, width) != wrapped_height(small_, after, width);
+    }
+    const auto first = SendMessageW(reference_, EM_GETFIRSTVISIBLELINE, 0, 0);
+    set_text(reference_, after);
+    if (first > 0)
+        SendMessageW(reference_, EM_LINESCROLL, 0, first);
+    return moved;
+}
+
 // PLUG-10: the Output section from the meters as they are now, read at
 // every refresh since they change while audio plays; the window is laid out
 // again only when a text needs another wrapped height.
@@ -1678,37 +1714,15 @@ void Editor::show_meters() {
     if (!hwnd_)
         return;
     const auto c = meter_reader_.read(controller ? owner().meters() : std::nullopt);
+    // EDGE-23: before the check below, so figures held back while text
+    // was selected are shown once it is not, even if playback has stopped.
+    if (show_time(c.processing_time)) {
+        arrange(true);
+        follow_size();
+    }
     if (meters_ && c == *meters_)
         return;
-    const bool new_time = !meters_ || meters_->processing_time != c.processing_time;
     meters_ = c;
-    // EDGE-23: the processing time changes at most every 2 seconds. While
-    // the reader has text selected in Technical details it waits, as a new
-    // text would drop the selection; otherwise the details stay at the line
-    // the reader scrolled to, and the window is laid out again only if they
-    // now wrap to another height (at the width arrange() measures).
-    bool details_moved = false;
-    if (new_time) {
-        DWORD from = 0, to = 0;
-        SendMessageW(reference_, EM_GETSEL, reinterpret_cast<WPARAM>(&from),
-                     reinterpret_cast<LPARAM>(&to));
-        const std::wstring before = window_text(reference_), after = details_text();
-        if (from == to && before != after) {
-            if (reference_shown_) {
-                RECT r{};
-                GetWindowRect(reference_, &r);
-                const auto dpi = static_cast<UINT>(px(96));
-                const int width =
-                    r.right - r.left - px(4) - GetSystemMetricsForDpi(SM_CXVSCROLL, dpi);
-                details_moved =
-                    wrapped_height(small_, before, width) != wrapped_height(small_, after, width);
-            }
-            const auto first = SendMessageW(reference_, EM_GETFIRSTVISIBLELINE, 0, 0);
-            set_text(reference_, after);
-            if (first > 0)
-                SendMessageW(reference_, EM_LINESCROLL, 0, first);
-        }
-    }
     // Samples over full scale: in red after a warning sign; the summary
     // says how many in words too.
     set_text(output_summary_, meter_summary_text(c));
@@ -1733,7 +1747,7 @@ void Editor::show_meters() {
         return shown ? height != r.bottom - r.top : height > 0;
     };
     if (needs(output_summary_, body_) || needs(output_advice_, small_) ||
-        needs(output_rows_, small_) || details_moved) {
+        needs(output_rows_, small_)) {
         arrange(true);
         follow_size();
     }

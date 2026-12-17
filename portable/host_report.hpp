@@ -271,15 +271,16 @@ std::string loudest_words(const HostMeters&);
 // PLUG-10: how long the meters measured, from their frames and rate: "0.5 s",
 // "12 s", "3 min 5 s", "2 h 4 min"; empty without a rate.
 std::string measured_time(const HostMeters&);
-// EDGE-23: the Processing time line's value (HostMeters::processing), for
-// Technical details and Copy Diagnostics: the host's largest block and its
-// time, Convolver's average and longest time per block, the average as a
-// share of the audio's time and the longest as a share of the largest
-// block's, the blocks that took longer than that, how much audio it covers,
-// and what it cannot see. Suggests a larger Latency when the longest took
-// more than half the largest block's time. Empty without a rate or a block
-// size.
-std::string processing_time_text(const HostMeters&);
+// EDGE-23: the Processing time lines (HostMeters::processing), for
+// Technical details and Copy Diagnostics, each a short labelled figure
+// (jrp's review of PR 697): what they cover (blocks, audio and since when),
+// the average block and its share of the audio's time, the longest block and
+// its share of the host's largest block's time, the blocks that took longer
+// than that, a suggestion of a larger Latency when the longest took more
+// than half of it, an offline render not measured, and then what the figures
+// mean and cannot see. Empty without a rate or a block size.
+inline constexpr const char* processing_time_label = "Processing time";
+std::vector<HostReference> processing_time_lines(const HostMeters&);
 // PLUG-10: the output meters as Copy Diagnostics gives them: a heading that
 // says what they cover, the loudest output's peak and the samples over full
 // scale, then one line for each output ("Out 2: peak −3.2 dBFS, 14 samples

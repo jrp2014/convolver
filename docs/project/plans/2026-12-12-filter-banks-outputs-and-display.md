@@ -1109,9 +1109,12 @@ numbers with no gauge, bar or coloured indicator (jrp, 12 December 2026):
 that the counters live once in the shared `HostProcessor` that VST3 and the
 Audio Unit both play through (`count_time()`, apart from the meters'
 publication), reset with the Output measurements (Reset Peaks, an accepted
-load, a new start) so both cover the same audio, and an offline render is
-said as "An offline render is not measured: it runs at whatever speed the
-host chooses."
+load, a new start) so both cover the same audio, and the figures are
+shown, after jrp's review of PR 697, as short labelled lines (Processing
+time, Average block, Longest block, Blocks over the largest block's time,
+Suggestion, Offline render) with an **About these figures** line under
+them that also says many hosts send smaller blocks than the largest they
+name.
 
 ## The window
 
