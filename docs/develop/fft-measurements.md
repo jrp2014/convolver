@@ -26,6 +26,11 @@
     10–28% less processing time than Accelerate, and saved wisdom a further
     3.7% (median); for one stereo 30 s instance that is 0.75% against 0.90%
     of a core ([backend and wisdom](#backend-and-wisdom-comparison)).
+- The AVX2 kernels' direct sum of a filter's first taps (PERF-81,
+  17 December 2026) takes 29–47% less time for a full 64-frame chunk on
+  Linux x86-64 (GCC and Clang), with the same output bits; at Latency 0
+  the median 64-frame callback fell 3.6–7.7%
+  ([the direct sum](#the-direct-sum-of-full-chunks)).
 - These are dated records, each with its machine, build, workload and raw
   data; they explain the choices in the [FFT guide](fft-backends.md), which
   states the conclusions.
@@ -52,16 +57,6 @@
   prepared in about half the time and held 43% less memory, with output
   the same bit for bit
   ([one filter shared](#one-filter-shared-by-several-paths)).
-- A lone instance's busiest callback (PERF-68, 16 December 2026): moving
-  one large transform a 64-frame callback early, only when that lowers the
-  busier callback, lowered it by 3.8–22% in nine of twelve workloads with PFFFT and
-  FFTW on the Linux Xeon VM, with the mean nearly unchanged and the same
-  output bits ([avoiding simultaneous transforms](#avoiding-simultaneous-transforms)).
-  The [hosted comparison](#hosted-callback-comparisons) also found lower
-  peaks, with some increases in mean time and p99. See the
-  [rerun with direct inverse writes](#writing-early-inverses-directly),
-  the [comparison after FFT-10](#callback-comparison-after-fft-10)
-  and the [last boundary check](#last-boundary-and-ooura).
 - Many instances on one host thread (PERF-55, 7 December 2026): with each
   living instance's schedule started at its own point, the 99th-percentile
   callback of eight to 32 instances fell by 35–53% in 64-frame callbacks,
@@ -704,6 +699,72 @@ To repeat the transform timing, configure a Release build with
 ```sh
 cmake --build build --target convolver_fft_order_benchmark
 taskset -c 1 build/convolver_fft_order_benchmark
+```
+
+## The direct sum of full chunks
+
+**Result:** summing a full 64-frame chunk in a loop of fixed length
+(PERF-81) made the AVX2 kernels' direct sum of a filter's first taps take
+29–47% less time on Linux x86-64, with GCC 13.3 and with Clang 23, and the
+output was the same bit for bit. At Latency 0, where that sum gives each
+64-frame callback its first block of taps, the median callback took
+3.6–7.7% less time.
+
+Measured on 17 December 2026 on a 4-core Intel Xeon cloud VM at 2.10 GHz,
+Release builds with Ooura and AVX2+FMA kernels, one built with GCC 13.3 and
+one with Clang 23, each against `main` at `396a1c3` with only
+`kernels.inc` changed back, pinned to one core. MSVC (the Windows packages)
+and Apple Clang (the Intel Mac slice) were not measured.
+
+**Why.** The direct sum adds each tap's contribution to the whole chunk
+before the next tap. With a fixed count of 64 the compiler keeps the
+chunk's eight AVX vectors of partial sums in registers for every tap and
+writes them out once; with a variable count it loads and stores the output
+for each tap. The multiplications and additions are the same, in the same
+order. The full chunk is a function of its own that is never inlined:
+inlined, GCC set up its 256-byte array's stack frame on every call, and
+33-frame chunks took up to 10% longer. Only the AVX2 set takes this path:
+SSE has too few registers to hold the chunk, and NEON on ARM was not
+tried.
+
+**The sum alone.** `convolver_kernel_benchmark --direct TAPS FRAMES SECONDS`
+times one chunk's sum while walking through a 16,384-frame input. The old
+and new builds took turns, seven rounds of 0.15 s each; the figures are the
+best of the seven ([raw](../benchmarks/2026-12-17-perf81-direct.csv)).
+
+| Taps | 64 frames, GCC 13.3 | 64 frames, Clang 23 | 33 frames, GCC 13.3 | 33 frames, Clang 23 |
+| ---: | --- | --- | --- | --- |
+| 16 | 68 → 49 ns (−29%) | 80 → 44 ns (−45%) | −1.5% | −0.1% |
+| 32 | 132 → 89 ns (−33%) | 156 → 84 ns (−46%) | −1.0% | −1.9% |
+| 64 | 275 → 174 ns (−37%) | 310 → 164 ns (−47%) | −1.1% | +0.4% |
+| 128 | 530 → 336 ns (−37%) | 614 → 326 ns (−47%) | −2.1% | +1.6% |
+
+Full chunks are the common case: a host that calls with a multiple of
+64 frames sees only those.
+
+**Whole callbacks.** `convolver_long_reverb_benchmark --mode measure
+--candidate engine --ir-seconds 1 --paths P --callback 64 --seconds 2
+--block 0` played P independent mono 1 s filters at Latency 0, unpaced.
+Median of seven alternating runs:
+
+| Paths | Compiler | Median callback | Mean callback |
+| ---: | --- | --- | --- |
+| 2 | Clang 23 | 6.04 → 5.59 µs (−7.5%) | 10.02 → 9.54 µs (−4.8%) |
+| 8 | Clang 23 | 25.16 → 23.22 µs (−7.7%) | 43.66 → 41.40 µs (−5.2%) |
+| 2 | GCC 13.3 | 6.39 → 6.16 µs (−3.6%) | 10.59 → 10.48 µs (−1.0%) |
+| 8 | GCC 13.3 | 26.46 → 25.25 µs (−4.6%) | 46.71 → 43.28 µs (−7.3%) |
+
+The mean includes each filter's large transforms, whose callbacks vary
+between runs by more than this change. A latency above 0 leaves fewer
+taps, or none, to the direct sum, so it gains less.
+
+To repeat, build both revisions with `-DCONVOLVER_BUILD_BENCHMARKS=ON` and
+run, for each, alternating:
+
+```sh
+build/convolver_kernel_benchmark --direct 64 64 0.15
+build/convolver_long_reverb_benchmark --mode measure --candidate engine \
+  --ir-seconds 1 --paths 2 --callback 64 --seconds 2 --block 0
 ```
 
 ## PFFFT, Accelerate and Ooura on Apple silicon
@@ -1856,829 +1917,8 @@ of twelve noisy rounds
 ([raw data](../benchmarks/2026-12-13-perf68-half-cost.csv)). A lone
 instance's p99 cannot fall much under any placement, since it is set by
 the largest stage's transforms, each one indivisible unit. Neither design
-is in the engine. A third, which moves whole transforms and keeps the
-output bit for bit, is:
-[avoiding simultaneous transforms](#avoiding-simultaneous-transforms).
-
-## Avoiding simultaneous transforms
-
-**Result:** letting the largest stage do a transform one 64-frame boundary
-early, only when that lowers the busier of the two boundaries (PERF-68),
-lowered a lone instance's busiest recurring 64-frame callback by 3.8–22% in nine of
-twelve workloads with PFFFT and with FFTW on Linux, left the other three
-within 1.5% (medians of four trials), kept the mean time per callback within −0.2% to +1.0%, and
-left the output the same bit for bit.
-
-Measured on 16 December 2026 on a 4-core Intel Xeon cloud VM at 2.30 GHz
-(no SMT), Clang 23 Release builds of PFFFT 1.3.2 (SSE) and Ubuntu's FFTW
-3.3.10, AVX2+FMA kernels, Latency 0 unless stated, 64-frame callbacks,
-pinned to one core.
-
-**Why.** At the end of each largest block, the engine's spread stages can
-all reach a large transform on the same callback. The first version of
-this change (PR #686, 15 December 2026) moved one of the largest stage's
-transforms a boundary early whenever that stage had a spare share, but its
-test ignored the work the smaller stages had already done on the callback.
-For a 2-to-6 crossover it moved 12 of 28 transforms onto the busier
-callback, and jrp measured that crossover 4.7% (Accelerate) and 9.6%
-(PFFFT) worse on his M5 Max although the engine's cost model predicted
-3.2% better. The engine now records the smaller stages' work for one cycle
-of the second-largest block (it repeats with that period), predicts the
-largest stage's own share of the next boundary, and moves a transform only
-when this boundary with the transform stays below the next
-([processing data flow](architecture.md#processing-data-flow)). In the cost model no
-callback then rises above the larger of itself and the next. The total FFT
-and multiply-add weights stay the same. The original rule also charged
-for a copy when deciding whether to move an inverse. Writing directly to
-the spent sum removes that charge. `native.engine_stress` checks both
-properties and that the output is unchanged, for four workloads including
-that crossover. The comparison is
-between neighbouring 64-frame boundaries, so it holds only when each host
-call is at most 64 frames: the independent review found that in 192-frame
-calls the first version of this rule made a crossover's busiest call 8.7%
-heavier in the cost model. In longer calls the engine keeps the old
-schedule, and the test checks that for 128-, 192- and 256-frame calls.
-
-**Method.** `convolver_callback_peaks_benchmark` plays each workload
-through one engine, alternating schedules every 256 callbacks. Even
-cycles use the original schedule and odd cycles the corrected one.
-The engine storage is shared. Each schedule uses its own output buffer.
-See the [Mac controls](#tracing-the-mac-regressions) for a check with
-balanced order and a shared buffer. Each callback is timed with the
-steady clock. The busiest recurring position is the highest, over the 256
-positions, of the median time at that position over 192 cycles of each
-schedule; the mean covers every callback. Four trials alternated the two
-backends ([raw data](../benchmarks/2026-12-16-perf68-peaks.csv)). The
-cost-model column is the same benchmark's `--model` run, which also feeds
-two engines the same input and requires the same output bits.
-
-Busiest recurring position in µs, before → after (median change of four
-trials), and the median change in mean time per callback:
-
-| Workload | Latency | Cost model | PFFFT busiest | PFFFT mean | FFTW busiest | FFTW mean |
-| --- | ---: | ---: | --- | ---: | --- | ---: |
-| Stereo, 2,048 taps | 0 | 0% | 3.3 → 3.3 (−0.2%) | +0.2% | 4.0 → 4.0 (−0.1%) | +0.0% |
-| Stereo correction, 65,536 taps | 0 | −15.8% | 19.0 → 16.7 (−13.5%) | +1.0% | 19.3 → 18.4 (−8.6%) | +0.1% |
-| Stereo correction, 65,536 taps | 256 | −5.4% | 15.5 → 14.0 (−10.1%) | +0.8% | 19.0 → 15.5 (−17.2%) | +0.9% |
-| 2-to-6 crossover, 65,536 taps | 0 | −8.6% | 24.3 → 24.6 (+0.4%) | +0.3% | 26.4 → 26.0 (−1.4%) | +0.8% |
-| 6×6, 6 paths, 65,536 taps | 0 | −11.6% | 28.6 → 27.8 (−4.0%) | +0.4% | 29.8 → 28.6 (−3.8%) | +0.2% |
-| 8×8, 8 paths, 65,536 taps | 0 | −12.8% | 36.4 → 29.5 (−16.6%) | +0.2% | 37.2 → 30.9 (−16.3%) | +0.5% |
-| 8×8, 64 paths, 65,536 taps | 0 | 0% | 179.7 → 181.9 (+0.1%) | +0.2% | 190.4 → 189.4 (+0.2%) | +0.2% |
-| Stereo reverb, 10 s | 0 | −20.0% | 85.8 → 70.3 (−16.4%) | +0.3% | 102.8 → 87.7 (−16.0%) | −0.1% |
-| 2-to-6, 10 s | 0 | −14.9% | 95.8 → 85.4 (−11.8%) | +0.3% | 109.7 → 96.0 (−13.1%) | −0.2% |
-| Stereo reverb, 30 s | 0 | −16.8% | 83.9 → 65.5 (−22.0%) | +0.3% | 96.8 → 78.2 (−18.9%) | +0.2% |
-| Stereo reverb, 30 s | 256 | −17.2% | 79.8 → 62.6 (−22.2%) | −0.2% | 97.8 → 79.3 (−18.5%) | +0.0% |
-| True stereo, 30 s | 0 | −19.5% | 85.1 → 73.8 (−13.4%) | +0.2% | 92.9 → 77.7 (−16.4%) | +0.1% |
-
-"Stereo" filters have two paths, one for each channel; the 64-path 8×8
-matrix and the true-stereo reverb (four paths) route every input to every
-output. Changes of a few tenths of a percent are within the spread between
-trials.
-
-The 2-to-6 crossover's peak did not fall, although the model predicted
-8.6%. Its costliest positions in the model did halve, but other positions,
-which the model puts 9% lower, took as long on this machine, and no
-transform can move off them. It no longer rises either. An earlier run
-that used two engines, one for each schedule, gave similar peaks except
-for the 8×8 matrix, but its means differed by up to 20% between engines
-doing the same work, so the comparison now uses one engine.
-
-**The direct filter.** The same pull request gives the AVX2 kernel's
-direct sum of the first taps a fixed 64-frame loop for full chunks, with
-the same sequence of multiplications and additions. Timed on its own (the
-old and new `kernels.inc` compiled as two AVX2 sets in one program, best
-of 41 alternating rounds), a full chunk took 37–57% less time with GCC 13.3
-and Clang 23 for 16 to 128 taps (64 taps: 255 → 131 ns with Clang,
-206 → 131 ns with GCC), a 33-frame chunk was within 6% of before, and the
-output bits were the same. The callback timings above do not include this
-change.
-
-To repeat the comparison locally, configure a Release build with
-`-DCONVOLVER_BUILD_BENCHMARKS=ON` and the FFT backend to test, then:
-
-```sh
-cmake --build build --target convolver_callback_peaks_benchmark
-build/convolver_callback_peaks_benchmark --model
-build/convolver_callback_peaks_benchmark --cycles 384
-```
-
-### Hosted callback comparisons
-
-Use the [Workload measurements](../../.github/workflows/workloads.yml)
-workflow with `peaks` selected. For example, on the PERF-68 branch run
-
-```sh
-gh workflow run workloads.yml --ref perf/68-peaks -f peaks=true -f rounds=4
-```
-
-After the branch is merged, omit `--ref perf/68-peaks`. Each job builds
-the core in Release mode, checks the engine and stress tests and runs
-`--model` for sample equality. The model checks the two schedules on
-identical inputs. Its cost weights stay out of the timing data. Each timed
-trial uses the same 384-cycle method as above. The
-[driver](../../tests/native/benchmarks/callback_peaks.py) writes the
-per-workload medians to the job summary. Each `peaks-*` artifact holds
-`configure.txt`, `tests.txt`, `model.csv`, `trials.csv` and `summary.md`
-for a successful job. The times are in nanoseconds. A failed check stops
-that job before timing. The results describe a single engine at 48 kHz
-with 64-frame callbacks. A shared runner cannot tell us whether a live
-host meets each deadline.
-
-The [initial 11-job matrix](https://github.com/jrp2014/convolver/actions/runs/49817560845)
-used commit `ffeebea` on 16 December 2026. See the
-[raw trials](../benchmarks/2026-12-16-perf68-hosted.csv) for each run,
-including successful jobs from earlier attempts. The runner column
-names the image, target
-and backend. Each row records the two schedules on one workload in one
-trial. The percentage change is 100 × (after / before − 1), so a negative
-number means faster.
-
-For each workload, take the median of the four paired percentage
-changes. The first four columns of figures below give the median across
-the twelve workloads. The last gives just the busiest recurring callback
-for the 65,536-tap 2-to-6 crossover that regressed on the M5 Max with
-the earlier scheduler.
-
-| Runner | FFT | Peak % | Mean % | p99 % | p99.9 % | Crossover peak % |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Linux ARM64 | FFTW | −12.8 | +0.1 | −5.8 | −7.7 | −8.9 |
-| Linux ARM64 | PFFFT | −14.0 | +0.2 | −2.1 | −7.0 | −7.1 |
-| Linux x64 | FFTW | −12.5 | +0.2 | −3.7 | −5.4 | −5.8 |
-| Linux x64 | PFFFT | −13.0 | +0.2 | −1.6 | −5.1 | −3.8 |
-| Windows ARM64 | PFFFT | −12.5 | +0.3 | −4.0 | −3.8 | −4.1 |
-| Windows x64 | PFFFT | −15.3 | +0.1 | −8.5 | −12.2 | −9.2 |
-| Windows x86 | PFFFT | −15.6 | +0.1 | −7.8 | −15.1 | −8.9 |
-| macOS ARM64 | Accelerate | −12.8 | −0.8 | −3.7 | −3.9 | −1.1 |
-| macOS ARM64 | PFFFT | −11.2 | +0.4 | −3.9 | +0.8 | −2.3 |
-| macOS Intel | Accelerate | −14.0 | +0.5 | −6.7 | −2.5 | −0.6 |
-| macOS Intel | PFFFT | −11.9 | −0.9 | −4.4 | −2.9 | −6.2 |
-
-**All 11 jobs passed** the three native tests and bit comparison.
-The 528 timed rows give 132 workload and backend comparisons. Across
-those 132 medians, the recurring peak fell 13.3%, mean time rose 0.2%,
-p99 fell 4.3% and p99.9 fell 5.0%. Using the same 1.5% band as above
-to describe the spread, 107 peaks fell by more than 1.5% and 25 were
-within the band. None rose by more than 1.5%. This band describes the
-data and is not a threshold for accepting the change.
-
-**Nine p99s and seven means rose by more than 1.5%, all on macOS.**
-On the Intel Mac with Accelerate, the full 8×8 matrix's p99 rose 13.9%
-even though the model predicts no moves for it. The eight-channel
-correction with one path per output had a higher mean in all three runs
-(+1.9%, +3.3%, +6.7%). With PFFFT on Intel macOS the six-channel
-correction's p99 rose 10.9% and 7.1% in the two completed runs.
-Check these on a quiet Intel Mac before attributing them to the scheduler.
-
-The Apple silicon runner reported a virtual M1. The original M5 Max
-crossover peak regression did not recur there. However, the crossover's
-**mean** with Accelerate rose in 9 of 12 individual trials. The three
-runs' median changes were +0.2%, +1.8% and +4.8%. For the 30 s stereo
-reverb at Latency 0 with PFFFT the mean changed by +2.4%, +2.2% and
-−1.1%, while the peak and p99 fell in all three runs. Repeat both
-workloads on the M5 Max with both backends before deciding on the
-scheduler. This experiment compares schedules within Convolver.
-It does not measure the remaining p99 gap against Zita.
-
-The [first run](https://github.com/jrp2014/convolver/actions/runs/49814556585)
-and [repeat](https://github.com/jrp2014/convolver/actions/runs/49815703036)
-used the same engine. The first required the engine and stress tests,
-and subsequent runs also required the standalone FFT test. Two build
-choices matter when reproducing this result.
-
-- Windows ARM64 with MSVC 19.52 and PFFFT 1.3.2
-  [failed 34 of 70 engine cases](https://github.com/jrp2014/convolver/actions/runs/49814556585/job/153480258701)
-  in the small test layouts. The stress test passed. The Windows ARM64
-  timings use ClangCL, which passed all three tests. The same failures
-  [recurred without PERF-68](https://github.com/jrp2014/convolver/actions/runs/49823073207/job/153510549542).
-  [PR #691](https://github.com/jrp2014/convolver/pull/691) tracks them separately.
-- On Linux ARM64, Ubuntu's FFTW 3.3.10 exceeded the 300 s engine test
-  limit [twice](https://github.com/jrp2014/convolver/actions/runs/49815703036/job/153484294099).
-  The second run's stress and FFT tests passed. For the 11-job run we
-  built upstream FFTW 3.3.11 in single precision with NEON and the ARMv8 timer,
-  keeping the same test and timeout. The test finished in 2.08 s.
-  Both the build options and library version changed.
-
-As a separate [local check](../benchmarks/2026-12-16-perf68-epyc.csv),
-a Linux VM on an AMD EPYC 9V74 ran the same four trials on CPU 4
-(GCC 14.2, Release, engine at `abc65a4`). The median peak change across
-workloads was −13.1% for PFFFT and −8.1% for FFTW. The corresponding
-p99 changes were −2.5% and −2.7%. Individual means varied more than the
-peaks. The crossover's peak fell 8.9% with FFTW but its mean rose 5.5%.
-These trials are separate from the GitHub figures.
-
-#### Visual Studio 2022 and 2026 on Windows
-
-The [expanded run](https://github.com/jrp2014/convolver/actions/runs/49822498793)
-on 16 December 2026 at `6843bd8` adds VS 2026 x64 and Win32 beside
-the two VS 2022 builds used for the Windows packages. Each Windows job
-builds PFFFT 1.3.2. Windows ARM64 still uses ClangCL. See the
-[raw trials](../benchmarks/2026-12-16-perf68-vs.csv) for the CPU,
-compiler and all four trials of each workload on all platforms.
-
-| Target | Visual Studio | MSVC | Peak % | Mean % | p99 % | p99.9 % | Crossover peak % |
-| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| x64 | 2022 | 19.44.35230 | −16.3 | +0.3 | −8.3 | −15.6 | −8.9 |
-| x64 | 2026 | 19.52.37029 | −15.1 | +0.1 | −5.5 | −7.8 | −9.6 |
-| Win32 | 2022 | 19.44.35230 | −15.7 | +0.1 | −8.0 | −9.9 | −9.1 |
-| Win32 | 2026 | 19.52.37032 | −15.6 | +0.1 | −4.9 | −8.4 | −9.1 |
-
-All four MSVC builds passed the engine, stress, FFT and bit checks. In
-each build the recurring peak fell by more than 1.5% in nine of twelve
-workloads. The other three were within 1.5%. No workload's mean or p99
-rose by more than 0.7%. For the short filter on VS 2026 x64, p99.9 rose 3.2%.
-The percentages compare schedules inside each build.
-GitHub supplied different Windows images and two EPYC models,
-so these data do not isolate the effect of changing compiler. The
-[release compiler choice](build.md#compilers-and-ci-machines) is unchanged.
-
-Across all 13 jobs (624 trials, 156 workload medians), the median
-recurring peak fell 13.2%, p99 fell 4.7% and mean time rose 0.2%.
-Of those peaks, 125 fell by more than 1.5%, 30 stayed within 1.5%
-and one rose 1.7% (Intel macOS, Accelerate, the full 8×8 matrix).
-The virtual M1 also merits a repeat on hardware. With Accelerate
-the mean rose 6.5% for 65,536-tap stereo correction at Latency 0.
-
-#### Tracing the Mac regressions
-
-The [M5 Max review](https://github.com/jrp2014/convolver/pull/686#issuecomment-7752152040)
-and the later hosted runs measured different scheduler revisions and
-different symptoms. The former found a higher **recurring peak** for the
-crossover. The hosted runs raised questions about **mean time and p99**
-with the corrected rule. See the
-[investigation notes](https://github.com/jrp2014/convolver/pull/686#issuecomment-7776039460).
-
-**Where work moved.** A local trace replayed the predicate from
-`2957fad` and the one in `d988337` on the same engine, counting moves in
-`advance` after warm-up. For each move it compared the larger of the two
-adjacent weights before and after. The first rule made three pairs
-heavier per 4,096 frames on the crossover, or 12 of 28 moves over
-16,384 frames. The corrected rule made none heavier in these six
-[traces](../benchmarks/2026-12-16-perf68-moves.csv). This checks the
-scheduling decision. Neither the weights nor the hosted Macs can
-establish the time saved on an M5 Max.
-
-The [copy hypothesis](https://github.com/jrp2014/convolver/pull/686#issuecomment-7752152040)
-also needs the actual block size. For 65,536 taps the largest active
-stage is 4,096 frames. The 16,384-frame layout limit is the benchmark
-cycle. Before the [direct write](#writing-early-inverses-directly),
-each early inverse copied 8,192 floats (32 KiB) from shared FFT scratch
-into the two halves of the spent sum. The next callback read them back
-with two output calls. The move predicate charged for the copy. The
-reported work total counts FFTs and partition products only.
-
-| Latency 0 workload | Stage frames | Forward moves | Inverse moves | KiB copied per stage period |
-| --- | ---: | ---: | ---: | ---: |
-| Stereo correction | 4,096 | 1 | 1 | 32 |
-| 2-to-6 crossover | 4,096 | 1 | 3 | 96 |
-| Six channels | 4,096 | 3 | 1 | 32 |
-| Eight channels | 4,096 | 5 | 7 | 224 |
-| Full 8×8 matrix | 4,096 | 0 | 0 | 0 |
-| Stereo reverb, 30 s | 16,384 | 1 | 2 | 256 |
-
-**What the controls measure.** Two on-demand runs used native Release
-builds on the virtual M1 and Intel Core i7-8700B with Accelerate and
-PFFFT. All eight jobs passed the FFT, engine, stress and sample checks.
-The runs produced 384 order trials and 320 component trials.
-Each trial timed 384 cycles with one engine, 49,152 callbacks per arm.
-Each condition ran four times, rotating which condition ran first.
-The [raw timings](../benchmarks/2026-12-16-perf68-mac.csv) are in
-nanoseconds. The suffixes `0` and `1` denote the baseline and comparison
-arms. For each workload take the median of four percentage changes,
-100 × (comparison / baseline − 1).
-
-- [Order controls](https://github.com/jrp2014/convolver/actions/runs/49832455066)
-  (`series=order`). Variant 0 assigns the new schedule to odd cycles,
-  1 assigns it to even cycles, 2 uses the original schedule on **both**
-  sides, and 3 balances the schedules in seeded groups of ABBA or BAAB
-  with one output buffer. Variant 3 changes both cycle order and buffer
-  sharing, so it cannot identify either effect alone.
-- [Component controls](https://github.com/jrp2014/convolver/actions/runs/49833607409)
-  (`series=parts`). All comparisons use the balanced design. Variant 0
-  allows both moves, 1 only forwards, 2 only inverses and 3 saves and
-  restores the selected inverses at their original deadline without
-  moving any FFT. The last control includes the decision, the copy and
-  split output additions. It cannot measure cache effects from holding
-  the result across callbacks. The full matrix has no moves and is
-  omitted here.
-- `mean` includes every callback. `cpu` uses process CPU time for each
-  cycle including the timer loop. `typical` averages the 256 position
-  medians, and `capped` caps each observation at twice its position's
-  median within that arm. These two diagnostics locate sensitivity to
-  unusually long calls. They do not replace the raw mean, peak, p99,
-  p99.9 or maximum when assessing real-time risk.
-
-**The repeatable cost is in saving an inverse.** On the virtual M1 with
-Accelerate, the crossover, stereo and eight-channel corrections all
-took more typical time in every trial of the full and copy-at-deadline
-variants. Leaving the inverse at its deadline and doing the extra buffer
-work reproduced the slowdown. Moving forwards alone did not. The
-crossover's extra time with the copy control was 152 ns per callback,
-about 3.2 µs per saved inverse (64 callbacks and three saves). This
-estimates the whole operation including the split additions.
-
-Median change in the mean of position medians on M1 Accelerate, in %:
-
-| Workload | Both moves | Forward only | Inverse only | Copy at deadline |
-| --- | ---: | ---: | ---: | ---: |
-| Stereo correction | +1.03 | +0.13 | +0.94 | +0.86 |
-| 2-to-6 crossover | +0.94 | −0.18 | +1.01 | +1.08 |
-| Six channels | +0.37 | +0.13 | +0.10 | +0.37 |
-| Eight channels | +1.07 | −0.22 | +1.13 | +0.92 |
-| Stereo reverb, 30 s | +0.32 | −0.20 | +0.01 | +0.59 |
-
-Reversing the cycle order kept the M1 Accelerate crossover's typical
-increase (+1.16% original, +0.97% reversed, +0.89% balanced).
-With PFFFT on the same architecture the full component run gave
-+0.15% for the crossover and +0.01% for eight channels. The size of
-the penalty depends on the workload and backend.
-
-**Intel was less consistent.** With Accelerate, eight-channel correction
-gave +0.43% mean in the balanced order run and +7.48% in the full
-component run. In the latter, process CPU time rose 1.45%, typical
-time fell 0.73% and the capped mean rose 0.20%. The raw difference
-was concentrated in long calls. Six-channel typical time rose 3.03%
-in the full component run and 0.53% in the balanced order run. The
-copy control alone gave +1.00% for six channels and −0.07% for eight.
-The Intel data do not establish the same consistent cause as on M1.
-
-**Large swings in the raw mean and p99 also occur with no scheduler
-change.** On the virtual M1 with PFFFT, trial 1 of the stereo correction
-control ran the same schedule twice. The raw mean rose 17.1%, process
-CPU time rose 2.0% and typical time fell 0.15%. A single 46.5 ms
-callback on one side versus 9.7 ms on the other accounted for two
-thirds of the gap between the means. On Intel with PFFFT the full
-matrix's four-trial p99 rose 21.2% in the same-schedule control.
-These timings cannot distinguish preemption, clock changes or other
-shared-runner effects. An isolated spike does not establish extra DSP
-work.
-
-Across the 96 same-schedule trials, 41 raw means and 58 p99s varied by
-more than 1.5% in either direction. Only three typical times did.
-In the balanced comparison, taking the median across 24 combinations of
-machine, backend and workload gave −8.54% recurring peak, −3.24% p99,
-+0.22% mean and +0.35% process CPU time. No recurring peak rose by more
-than 1.5%. Four means did:
-
-| Machine | Backend | Workload | Mean % | CPU % | Typical % | Peak % |
-| --- | --- | --- | ---: | ---: | ---: | ---: |
-| Intel | Accelerate | 2-to-6 | +3.17 | +0.63 | +0.62 | −3.65 |
-| Intel | PFFFT | 2-to-6 | +5.08 | +0.45 | +0.13 | −6.24 |
-| Intel | PFFFT | Eight channels | +2.50 | −0.20 | +0.51 | −18.05 |
-| Virtual M1 | Accelerate | Six channels | +1.77 | +1.40 | +0.31 | −12.12 |
-
-Intel Accelerate's full matrix still showed a 12.34% p99 increase
-with **zero** moves. The earlier six-channel PFFFT p99 rise on Intel
-did not repeat (−2.31%). On the M1 with PFFFT the 30 s stereo reverb
-had a 0.45% higher mean and a 12.66% lower peak. Check these on
-physical machines. The [next experiment](#writing-early-inverses-directly)
-kept inverse moves and eliminated the extra output copy.
-
-**Reproduce on a Mac.** From a checkout with the history of
-[PR #686](https://github.com/jrp2014/convolver/pull/686), export the
-two diagnostic revisions to a temporary directory. The second revision
-applies the component controls only to that export. Keep the machine
-quiet and retain both CSVs for each build. The order run in Actions
-used 64 model cycles. Four are enough here after warm-up to compare
-bits over the whole schedule.
-
-```sh
-set -eu
-out=$(mktemp -d)
-echo "$out"
-for rev in 84e6ee3 1c2b29c; do
-    src="$out/$rev"
-    mkdir "$src"
-    git archive "$rev" | tar -xf - -C "$src"
-    if [ "$rev" = 1c2b29c ]; then
-        (cd "$src" && python3 tests/native/benchmarks/callback_components.py)
-    fi
-    for fft in ACCELERATE PFFFT; do
-        build="$out/$rev-$fft"
-        cmake -S "$src" -B "$build" -DCMAKE_BUILD_TYPE=Release \
-            -DCONVOLVER_BUILD_BENCHMARKS=ON -DCONVOLVER_FFT_BACKEND="$fft" \
-            -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_LEGACY_TESTS=OFF
-        cmake --build "$build" --parallel --target convolver_callback_peaks_benchmark
-        exe="$build/convolver_callback_peaks_benchmark"
-        "$exe" --model --cycles 4 > "$build/model.csv"
-        "$exe" --diagnose --cycles 384 > "$build/timings.csv"
-    done
-done
-```
-
-In each `timings.csv`, `order` is the variant number described above.
-The component run emits four successive sets of 12 rows to `model.csv`
-in variant order. The measured rows rotate the variant order from one
-trial to the next. Repeat any workload whose peak or mean rises on the
-physical M5 Max before deciding whether to keep the scheduler.
-
-#### Writing early inverses directly
-
-[Commit 47971df](https://github.com/jrp2014/convolver/commit/47971dfc7691826b3018a2265e9fbf515615b589)
-stores a stage's two sums in one aligned array of the same total size.
-The [FFT backend](fft-backends.md#selection-and-contract) writes an early
-inverse there. The original callback still adds it to the ring, now in
-one call. Forward and inverse moves use the same test. Removing the copy
-charge left all 12 modeled peaks and work totals unchanged. Only the
-10 s 2-to-6 reverb's modeled p99 changed (−3.3% to −4.6% vs moves off).
-
-**Sample check.** On Linux x64, link the same callback benchmark against
-`d988337` and `47971df` in turn. In the model loop, write the bytes of
-`out[1]` to a file after each cycle, including warm-up. With
-`--model --cycles 4`, `cmp` found all 19,955,712 samples identical
-between revisions for each of PFFFT and FFTW. The FFT test also compares
-the direct result with an ordinary inverse after reusing the scratch.
-After integrating FFT-10, the same Linux PFFFT comparison against
-`93e00f4` matched all 19,955,712 samples. The timings below predate
-the switch to PFFFT's own bin order on this branch. See the
-[comparison after FFT-10](#callback-comparison-after-fft-10) for the
-merged engine.
-
-**Hosted rerun.** [Run 49841620796](https://github.com/jrp2014/convolver/actions/runs/49841620796)
-compared moves on with moves off in the **same new build**. All 13 jobs
-ran the native FFT, engine and stress tests and the model's bit check.
-For each of 12 workloads per job, take the median paired change over
-four trials of 384 cycles ([624 trials](../benchmarks/2026-12-16-perf68-direct.csv)).
-
-Across the 156 comparisons, the median recurring peak fell 14.1%,
-p99 fell 6.7% and p99.9 fell 7.5%. The median change in mean time was
-zero. Of the peaks, 124 fell by more than 1.5%, 32 stayed within 1.5%
-and none rose by more than 0.5%. Seven means rose by more than 1.5%,
-all on macOS. The largest increase was 5.85% on Intel PFFFT with
-six channels. Seven p99s rose by more than 1.5% across all platforms.
-
-| Runner | Backend | Peak | Mean | p99 |
-| --- | --- | ---: | ---: | ---: |
-| Linux x64 | PFFFT | −12.28% | −0.03% | −6.20% |
-| Linux x64 | FFTW | −14.13% | −0.03% | −2.98% |
-| Linux ARM64 | PFFFT | −14.38% | 0.00% | −2.65% |
-| Linux ARM64 | FFTW | −12.28% | 0.00% | −7.93% |
-| Virtual M1 | Accelerate | −13.23% | +0.15% | −6.35% |
-| Virtual M1 | PFFFT | −11.55% | −0.08% | −5.85% |
-| Intel Mac | Accelerate | −14.20% | −0.33% | −7.18% |
-| Intel Mac | PFFFT | −12.55% | +0.25% | −7.85% |
-| VS 2022 x64 | PFFFT | −15.60% | +0.05% | −10.03% |
-| VS 2022 Win32 | PFFFT | −16.53% | 0.00% | −9.55% |
-| VS 2026 x64 | PFFFT | −15.58% | −0.03% | −7.13% |
-| VS 2026 Win32 | PFFFT | −14.68% | +0.05% | −6.53% |
-| Windows ARM64 ClangCL | PFFFT | −13.93% | +0.08% | −8.25% |
-
-**Mac controls.** After the regular trials, the four Mac jobs rebuilt only
-the benchmark with the order driver from `84e6ee3`, using the new engine.
-It repeated the [four orders](#tracing-the-mac-regressions) with
-`--diagnose --cycles 384` ([384 trials](../benchmarks/2026-12-16-perf68-direct-mac.csv)).
-The table compares balanced order runs on the virtual M1 with Accelerate.
-Each column compares moving transforms with leaving them in place.
-Typical time is the average of the 256 position medians.
-
-| Workload | Previous typical | New typical | New mean | New peak |
-| --- | ---: | ---: | ---: | ---: |
-| Stereo correction | +0.98% | +0.17% | +0.87% | −4.26% |
-| 2-to-6 crossover | +0.89% | +0.28% | +0.47% | +1.60% |
-| Six channels | +0.31% | 0.00% | −0.36% | −12.63% |
-| Eight channels | +1.00% | +0.23% | −0.30% | −16.12% |
-| Full 8×8 matrix | −0.07% | +0.04% | +0.04% | −0.46% |
-| Stereo reverb, 30 s | +0.51% | +0.05% | +0.70% | −22.14% |
-
-The smaller typical increases are consistent with removing the copy.
-The crossover peak rose in three of four balanced trials, by roughly
-0.3 µs in each. Its median change in the regular matrix was −0.05%.
-Check this first on the physical M5 Max. The VM cannot settle it.
-
-On M1 PFFFT, eight-channel correction's mean rose 1.85% in the
-matrix and 4.75% in balanced order, with a 17.05% lower balanced peak.
-The balanced typical time rose 0.09%, capped time rose 0.60%, and mean
-time fell in the two fixed orders (−1.62% and −0.90%). Include this
-case in the physical check.
-
-Intel PFFFT's crossover and six-channel mean increases (+4.25%, +5.85%)
-did not recur in balanced order (−0.13%, −0.91%). Across the 24 balanced
-Mac comparisons, the median peak fell 10.17% and p99 fell 3.97%. Mean
-time rose 0.54%, CPU time rose 0.19% and typical time rose 0.11%.
-
-**CPU, memory and throughput against Zita.** On a Linux x64 EPYC 9V74
-VM, link [the same driver from PR #689](https://github.com/jrp2014/convolver/blob/e229027f29d3c795aaefde47ad24add69fc4e9bb/tests/native/benchmarks/zita.cpp)
-to each revision's Release library (GCC 14.2, FFTW or PFFFT).
-For every workload from `--cases`, run each binary with `core CASE 64`
-and one with `zita CASE 64` (Zita 4.0.3). Each process checks the
-impulse response, warms up, processes 49,152 paced frames at 48 kHz
-and then times 524,288 offline frames. Rotate the five runs over three
-trials. The [raw rows](../benchmarks/2026-12-16-perf68-zita.csv) label
-`d988337` as old and `47971df` as new.
-
-Take each workload's median for each build, then the median of the
-eight percentage differences. CPU includes worker threads. RSS is
-peak resident memory for the whole process. Throughput is offline
-frames per second. Negative is better except for throughput.
-
-| Direct write vs | Paced CPU | Peak RSS | Offline CPU | Throughput |
-| --- | ---: | ---: | ---: | ---: |
-| PFFFT vs Zita | −45.7% | −7.4% | −72.7% | +185.7% |
-| FFTW vs Zita | −27.5% | +0.6% | −72.5% | +145.8% |
-| PFFFT vs previous PFFFT | −24.3% | 0.0% | −1.7% | +1.8% |
-| FFTW vs previous FFTW | −14.9% | 0.0% | +3.4% | −3.3% |
-
-PFFFT and FFTW both used less offline CPU than Zita on all eight
-workloads. Both finished sooner on seven. Zita finished the full 8×8
-matrix faster. Only PFFFT consistently used less memory than Zita.
-The VM's paced p99 still favoured Zita on four workloads with PFFFT
-and seven with FFTW. The hosted scheduler percentages above do not
-measure that gap.
-
-**Check against the previous build.** The separate processes gave
-different answers on throughput. For a closer comparison, load both
-revisions as separate libraries in one process with their own symbols.
-Use the same eight fixtures in order, two engines with moves enabled
-and a common output buffer. Feed both the same noise (seed 314159)
-in 64-frame calls. Alternate which runs first every 16,384 frames.
-Compare the full output bytes after each group. They matched throughout.
-
-After floor(taps / 16,384) + 3 warm-up groups, time 96 groups per
-workload with the thread CPU and monotonic clocks. Sum adjacent groups
-so each engine goes first once per pair. Take the median of the 48
-percentage changes. The [160 results](../benchmarks/2026-12-16-perf68-paired.csv)
-include total nanoseconds and those paired medians. Take the median of
-five runs in each construction order, average the two orders for each
-workload, then take the median across workloads.
-
-| Backend | Thread CPU time | Elapsed time |
-| --- | ---: | ---: |
-| PFFFT | −0.44% | −0.44% |
-| FFTW | −0.45% | −0.51% |
-
-These small differences give little evidence of an overall speed change.
-Individual results depended on construction order. The four-path 30 s
-reverb with PFFFT took 6.46% more CPU with the old engine allocated
-first and 0.46% more in reverse order. The 60 s stereo reverb went
-from −5.08% to +5.40%. Check the four-path case again on a quiet host.
-
-#### Callback comparison after FFT-10
-
-[Run 49912769776](https://github.com/jrp2014/convolver/actions/runs/49912769776)
-on `d54cfb8` repeats [run 49841620796](https://github.com/jrp2014/convolver/actions/runs/49841620796)
-on `983c018` with [PFFFT's own bin order](#pffft-bin-order) enabled.
-Both include direct inverse writes. The later run also includes the
-C++20 cleanup (#692) and the optional Linux Zita benchmark (#689).
-The workflow and timing driver were identical. Each job ran the FFT,
-engine and stress tests and checked sample equality. All 13 passed.
-The [first Intel Mac PFFFT job](https://github.com/jrp2014/convolver/actions/runs/49912769776/job/153830196781)
-hit the 30-minute limit during the build and test step. No log or
-timings were available. Only that job was [repeated](https://github.com/jrp2014/convolver/actions/runs/49912769776/job/153854921859),
-with the same commit and limits.
-
-**What the scheduler saves.** For each of 13 jobs and 12 workloads,
-take the median percentage change with moves on versus off over four
-384-cycle trials, then the median over 12 workloads per job or
-all 156 comparisons for the last row. Negative is faster.
-These percentages compare schedules within each build. They cannot by
-themselves tell us how much faster the new engine runs.
-[Previous trials](../benchmarks/2026-12-16-perf68-direct.csv) ·
-[New trials](../benchmarks/2026-12-16-perf68-fft10.csv)
-
-Each cell gives **previous / new**. A dagger marks a change in the
-reported CPU model.
-
-| Runner | Backend | Recurring peak | Mean | p99 |
-| --- | --- | ---: | ---: | ---: |
-| Linux x64 † | FFTW | −14.13% / −7.85% | −0.03% / 0.00% | −2.98% / −10.50% |
-| Linux x64 | PFFFT | −12.28% / −14.58% | −0.03% / 0.00% | −6.20% / −6.85% |
-| Linux ARM64 | FFTW | −12.28% / −12.78% | 0.00% / +0.03% | −7.93% / −8.28% |
-| Linux ARM64 | PFFFT | −14.38% / −13.53% | 0.00% / +0.08% | −2.65% / −3.55% |
-| Virtual M1 | Accelerate | −13.23% / −12.83% | +0.15% / −0.33% | −6.35% / −2.45% |
-| Virtual M1 | PFFFT | −11.55% / −12.48% | −0.08% / +1.05% | −5.85% / −4.43% |
-| Intel Mac | Accelerate | −14.20% / −10.55% | −0.33% / −0.28% | −7.18% / −5.73% |
-| Intel Mac | PFFFT | −12.55% / −12.83% | +0.25% / +0.73% | −7.85% / −4.70% |
-| VS 2022 x64 † | PFFFT | −15.60% / −7.25% | +0.05% / −0.08% | −10.03% / −7.73% |
-| VS 2022 Win32 † | PFFFT | −16.53% / −8.95% | 0.00% / +0.13% | −9.55% / −7.60% |
-| VS 2026 x64 † | PFFFT | −15.58% / −6.40% | −0.03% / −0.08% | −7.13% / −6.33% |
-| VS 2026 Win32 † | PFFFT | −14.68% / −11.45% | +0.05% / −0.05% | −6.53% / −4.88% |
-| Windows ARM64 ClangCL † | PFFFT | −13.93% / −11.65% | +0.08% / 0.00% | −8.25% / −5.93% |
-| All | All | −14.08% / −10.95% | 0.00% / 0.00% | −6.70% / −6.10% |
-
-The median peak reduction was smaller, but more workloads improved
-by over 1.5% (128 vs 124). One peak rose by more than 1.5%, the
-2,048-tap stereo filter on Intel Mac PFFFT (+1.70%, p99 +8.65%).
-Its modeled peak was unchanged. Nine means rose by more than 1.5%
-versus seven previously, all on Macs. Median p99.9 fell 5.70%
-versus 7.53% previously.
-
-Six jobs changed CPU model, including all five Windows jobs. For the
-four PFFFT jobs with matching CPU and compiler labels, the median
-peak reduction grew from 12.45% to 13.40% across 48 comparisons.
-Even matching labels do not control for VM load. With moves enabled,
-take each workload's median time in each run and compare those two
-times. The median change in mean time was +18.94% on M1 PFFFT and
-+26.06% on M1 Accelerate, which does not use FFT-10. On Intel Mac
-PFFFT it was −33.36%. Use the paired Linux check below to compare
-builds on one host.
-
-**Mac follow-up.** The four jobs repeated the [order controls](#tracing-the-mac-regressions)
-using the same diagnostic driver from `84e6ee3`. Each figure below
-is the median of four trials in balanced order. The Apple silicon
-runners reported a virtual M1.
-[Previous controls](../benchmarks/2026-12-16-perf68-direct-mac.csv) ·
-[New controls](../benchmarks/2026-12-16-perf68-fft10-mac.csv)
-
-| Machine and backend | Workload | Peak | Mean | CPU | Typical |
-| --- | --- | ---: | ---: | ---: | ---: |
-| M1 Accelerate | 2-to-6 crossover | +1.60% / +1.10% | +0.47% / −0.24% | +0.20% / +0.07% | +0.28% / +0.12% |
-| M1 PFFFT | Eight channels | −17.05% / −20.83% | +4.75% / −0.17% | +1.63% / −0.35% | +0.09% / +0.21% |
-| M1 PFFFT | 30 s stereo reverb | −13.01% / −17.31% | +1.11% / +0.94% | +1.14% / +0.94% | −0.13% / −0.27% |
-| Intel PFFFT | 2-to-6 crossover | −3.75% / −5.65% | −0.13% / −0.75% | −0.11% / −0.75% | −0.11% / −0.34% |
-| Intel PFFFT | Six channels | −6.57% / −1.41% | −0.91% / +1.40% | −0.83% / +1.54% | −0.07% / +0.32% |
-
-On M1 Accelerate the crossover's balanced peak rose in three of four
-trials in each run. The regular matrix gave −0.05% and −2.25%.
-On M1 PFFFT the eight-channel mean increase disappeared in balanced
-order, but recurred in the main matrix (+1.85%, +1.70%). The 10 s
-stereo reverb also had higher means in both matrices (+2.20%, +2.50%),
-in seven of eight trials. Its peak and p99 fell in all eight. The
-order controls omit this reverb. Check all three cases on a physical
-M5 Max before deciding whether to keep the scheduler.
-
-Across the 24 balanced comparisons the median peak fell 10.36%
-(previously 10.17%) and p99 fell 3.24% (previously 3.97%). Mean time
-changed by −0.03% (previously +0.54%) and CPU time by +0.06%
-(previously +0.19%). On Intel PFFFT the crossover and six-channel
-means rose 0.85% and 0.75% in the main matrix, down from 4.25% and
-5.85%. The balanced 30 s stereo reverb mean on Intel PFFFT rose
-1.82%, after 1.64% previously.
-
-**Linux comparison with Zita.** On the same EPYC 9V74 VM, link the
-[merged driver](../../tests/native/benchmarks/zita.cpp) against both
-revisions (GCC 14.2, Release). Repeat the [64-frame comparison](#writing-early-inverses-directly)
-with Zita 4.0.3, three trials of eight workloads. The
-[120 rows](../benchmarks/2026-12-16-perf68-fft10-zita.csv) label
-`983c018` as old and the new engine as new. The previous rows below come
-from the earlier Linux run. Each row compares with Zita in that run,
-taking the median of the eight workload percentage differences. Higher throughput is better.
-
-| Engine | Paced CPU | Peak RSS | Offline CPU | Throughput |
-| --- | ---: | ---: | ---: | ---: |
-| Previous PFFFT run | −45.7% | −7.4% | −72.7% | +185.7% |
-| New PFFFT run | −35.4% | −7.2% | −74.6% | +137.5% |
-| Previous FFTW run | −27.5% | +0.6% | −72.5% | +145.8% |
-| New FFTW run | −43.1% | +0.3% | −71.9% | +144.4% |
-
-Both backends again used less offline CPU on all eight workloads and
-finished sooner on seven. Zita finished the full 8×8 matrix faster.
-Zita had lower paced p99 in six of eight cases against each backend,
-up from four against PFFFT and down from seven against FFTW. The paced
-results varied widely on the shared VM. In separate processes,
-the new PFFFT build was 0.8% slower offline than the previous one.
-Peak RSS changed by less than 0.1% for both backends.
-
-**Direct check between revisions.** On Linux x64, the model's
-four cycles plus warm-up gave identical output bytes across revisions
-for all 19,955,712 samples per backend. For timings we also repeated the
-[same-process comparison](#writing-early-inverses-directly). The
-[160 results](../benchmarks/2026-12-16-perf68-fft10-paired.csv) use
-five runs in each engine construction order, with moves enabled on
-both sides. All output bytes matched. PFFFT used 2.17% less thread
-CPU time and 2.43% less elapsed time. FFTW changed by −0.26% and
-−0.24%. Individual cases still depended on construction order.
-For the four-path 30 s reverb, PFFFT thread CPU changed by −2.20%
-with the old engine built first and +2.31% in reverse order.
-
-#### Last boundary and Ooura
-
-[Run 50060751047](https://github.com/jrp2014/convolver/actions/runs/50060751047)
-at [e37642a](https://github.com/jrp2014/convolver/commit/e37642a7fe7afe740f2371aca6d5c63d3a6bbc95)
-repeats the [FFT-10 matrix](#callback-comparison-after-fft-10) at
-`d54cfb8`. At a stage's last boundary all remaining work is due.
-Rounding the fraction due can no longer prevent a move to the
-preceding boundary. Ooura now takes the number of bins in an inverse
-from the transform length.
-
-The timing driver and settings were unchanged. The jobs used PFFFT
-1.3.2, macOS 26 Accelerate or FFTW with estimate planning (3.3.10 on
-x64, 3.3.11 on ARM64). Each cell gives the
-effect of enabling moves, **previous / new**, as a percentage of time
-with moves off. Take the median of four trials of 384 cycles per
-workload, then the median of the 12 workloads per job or all 156
-comparisons. Negative is faster. A dagger marks a change in the
-reported CPU or compiler. The previous run's extra Mac controls and
-separate Linux comparison with Zita are outside this matrix.
-[Previous trials](../benchmarks/2026-12-16-perf68-fft10.csv) ·
-[New trials](../benchmarks/2026-12-17-perf68-boundary.csv)
-
-| Runner | Backend | Recurring peak | Mean | p99 |
-| --- | --- | ---: | ---: | ---: |
-| Linux x64 † | FFTW | −7.85% / −12.08% | 0.00% / +0.03% | −10.50% / −3.58% |
-| Linux x64 † | PFFFT | −14.58% / −13.98% | 0.00% / −0.03% | −6.85% / −6.23% |
-| Linux ARM64 † | FFTW | −12.78% / −13.45% | +0.03% / 0.00% | −8.28% / −6.60% |
-| Linux ARM64 | PFFFT | −13.53% / −14.15% | +0.08% / +0.10% | −3.55% / −3.73% |
-| Virtual M1 | Accelerate | −12.83% / −11.75% | −0.33% / −0.13% | −2.45% / −3.10% |
-| Virtual M1 | PFFFT | −12.48% / −12.15% | +1.05% / +0.05% | −4.43% / −3.23% |
-| Intel Mac | Accelerate | −10.55% / −12.60% | −0.28% / −0.03% | −5.73% / −6.88% |
-| Intel Mac | PFFFT | −12.83% / −12.23% | +0.73% / +1.15% | −4.70% / −6.25% |
-| VS 2022 x64 † | PFFFT | −7.25% / −8.90% | −0.08% / −0.03% | −7.73% / −8.00% |
-| VS 2022 Win32 † | PFFFT | −8.95% / −9.28% | +0.13% / 0.00% | −7.60% / −8.15% |
-| VS 2026 x64 † | PFFFT | −6.40% / −6.13% | −0.08% / 0.00% | −6.33% / −5.83% |
-| VS 2026 Win32 † | PFFFT | −11.45% / −12.63% | −0.05% / +0.10% | −4.88% / −5.18% |
-| Windows ARM64 ClangCL | PFFFT | −11.65% / −11.58% | 0.00% / 0.00% | −5.93% / −7.33% |
-| All | All | −10.95% / −11.20% | 0.00% / 0.00% | −6.10% / −6.00% |
-
-All 13 jobs passed the FFT, engine, stress and sample checks. In
-both runs 128 of 156 peaks fell by more than 1.5%. None rose by more
-than 1.5% this time (one previously). Eight means rose by more than
-1.5% (nine previously), all on Macs. Only virtual M1 PFFFT
-eight-channel correction crossed that threshold in both runs.
-Median p99.9 fell 6.18%, previously 5.70%.
-
-Seven jobs changed CPU model. Both VS 2026 jobs also changed MSVC
-patch version. For the six jobs with unchanged CPU and compiler
-labels, the median peak reduction went from 12.70% to 12.35% and
-p99 from 4.90% to 5.43% across 72 comparisons.
-
-**Virtual M1.** All figures below are for Latency 0. Check both
-backends on the physical M5 Max. The Accelerate crossover peak fell
-in all four trials this time, but rose 1.10% in the previous
-[balanced comparison](#callback-comparison-after-fft-10).
-
-| Backend and workload | Previous mean change | New mean change | New recurring peak | New p99 |
-| --- | ---: | ---: | ---: | ---: |
-| Accelerate 2-to-6 crossover | +2.10% | −2.45% | −2.15% | −5.25% |
-| Accelerate 10 s stereo reverb | −2.90% | +1.80% | −16.95% | +2.00% |
-| PFFFT 2-to-6 crossover | +1.15% | +6.75% | −0.20% | −1.75% |
-| PFFFT six channels | +1.10% | +1.85% | −5.80% | −0.20% |
-| PFFFT eight channels | +1.70% | +2.30% | −20.10% | −5.40% |
-| PFFFT 10 s stereo reverb | +2.50% | +1.25% | −16.45% | −8.25% |
-
-With PFFFT, the crossover's mean changed by +6.3%, −2.7%, +20.3%
-and +7.2%. Its p99.9 rose 25% across the four trials. The six-channel
-mean rose in all eight trials across both runs. The eight-channel
-mean rose in six of eight, while its recurring peak fell in every
-trial of this run. The previous balanced comparison gave a −0.17%
-mean change for eight channels. The hosted runs alone cannot settle
-these cases.
-
-**Intel Mac PFFFT.** The 2,048-tap peak increase did not recur
-(+1.70% to −0.95%). Its p99 still rose (+8.65% to +4.60%) and the
-mean rose 4.60% this time, including one trial at +26%. The 30 s
-stereo mean was almost unchanged (−0.05% to +0.05% at Latency 0).
-The eight-channel mean rose in all eight trials (+1.05% to +1.90%).
-The full 8×8 mean rose 4.15% after falling 1.25% previously.
-
-**Check between revisions.** In Linux x64 Release builds on an
-EPYC 9V74 (GCC 14.2, PFFFT 1.3.2, FFTW 3.3.10 with estimate planning),
-PFFFT, FFTW and standalone Ooura passed the FFT, engine and stress tests.
-For each backend compare `d54cfb8` with `e37642a` using the
-[output byte check](#writing-early-inverses-directly) with
-`--model --cycles 4`. All 19,955,712 samples per backend matched
-across revisions. To check the schedule too, log the cycle, schedule
-and callback index before each call and every field of each
-`StageWork` record in the probe, using hexadecimal floating point.
-The traces matched over 218,624 calls per backend, counting both
-schedules and warm-up. These 12 workloads showed no change in the
-work assigned to each callback on this machine. The hosted
-percentages measure the effect of enabling moves in each build.
-Differences between runs cannot be attributed to the code change alone.
-
-#### Repeat on the M5 Max
-
-Use a native arm64 terminal with the Xcode command line tools, CMake
-3.20 or later and Python 3. CMake downloads PFFFT. From the repository
-root on an idle machine, run the following to test the same revision
-as the matrix without changing the checkout. Build both backends
-before timing either one. Each has its own `results` directory.
-
-```sh
-(
-  set -eo pipefail
-  test "$(uname -m)" = arm64
-  git fetch origin perf/68-peaks
-  rev=$(git rev-parse --verify 'e37642a7fe7afe740f2371aca6d5c63d3a6bbc95^{commit}')
-  out=$(mktemp -d "$HOME/perf68.XXXXXX")
-  echo "Saving results in $out"
-  mkdir "$out/src"
-  git archive "$rev" | tar -xf - -C "$out/src"
-  for fft in ACCELERATE PFFFT; do
-    b="$out/$fft"
-    cmake -S "$out/src" -B "$b" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release \
-      -DCONVOLVER_FFT_BACKEND="$fft" -DCONVOLVER_BUILD_BENCHMARKS=ON \
-      -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_LEGACY_TESTS=OFF
-    cmake --build "$b" --parallel --target convolver_callback_peaks_benchmark \
-      convolver_engine_tests convolver_engine_stress convolver_fft_tests
-    ctest --test-dir "$b" --no-tests=error --output-on-failure \
-      -R '^native\.(engine(_stress)?|fft)$' | tee "$b/tests.txt"
-  done
-  for fft in ACCELERATE PFFFT; do
-    cd "$out/$fft"
-    GITHUB_SHA="$rev" python3 "$out/src/tests/native/benchmarks/callback_peaks.py" \
-      ./convolver_callback_peaks_benchmark "$fft" --rounds 4 --cycles 384 | tee summary.md
-  done
-  cd "$out"
-  tar -czf perf68-m5.tar.gz */summary.md */tests.txt */results/*.csv
-  echo "$out/perf68-m5.tar.gz"
-)
-```
-
-Keep the archive printed at the end. Each summary gives the median
-percentage change with moves enabled. Check the individual trials in
-`results/trials.csv` for any increase in recurring peak or mean. Repeat
-those measurements on an idle machine to see whether the increase
-persists. The acceptance rule in [PERF-68](../../TODO.md) uses measured
-times. The model run checks that the output bits match.
+is in the engine: PERF-68 in [TODO](../../TODO.md#fft-libraries-and-performance)
+is parked.
 
 ## Supported workloads
 

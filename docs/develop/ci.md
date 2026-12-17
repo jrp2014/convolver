@@ -167,10 +167,8 @@ only when it changes what the fuzz targets are built from
 ([below](#when-pull-requests-run-the-fuzz-targets)). The workload
 measurement workflow runs only when started by hand, as on each preview's
 tag for [the everyday budget](fft-measurements.md#the-everyday-budget)
-([supported workloads](fft-measurements.md#supported-workloads)). Its
-`peaks` option compares the two PERF-68 schedules on the
-[hosted runners](fft-measurements.md#hosted-callback-comparisons).
-After code changed on `main`, the overnight workflow runs every building workflow
+([supported workloads](fft-measurements.md#supported-workloads)). After
+code changed on `main`, the overnight workflow runs every building workflow
 in full on it each night, and its watchdog checks that it did
 ([below](#overnight-full-ci)). A commit pushed to a branch that has a pull request runs
 once, as part of that pull request; a branch without one gets no automatic

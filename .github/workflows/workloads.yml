@@ -18,22 +18,18 @@ name: Workload measurements
   workflow_dispatch:
     inputs:
       rounds:
-        description: Rounds of every workload (empty for 3, 5 with budget, 6 with flags, 4 with peaks)
+        description: Rounds of every workload (empty for 3, 5 with budget, 6 with flags)
         default: ''
       budget:
         description: Only the everyday budget's workloads (before a preview)
         type: boolean
         default: false
-      peaks:
-        description: Instead, compare PERF-68 schedules on each CPU architecture
-        type: boolean
-        default: false
-      arm_check:
-        description: Scratch Windows ARM64 check (not for main)
-        type: boolean
-        default: false
       flags:
         description: Instead, compare Release compiler flags on Linux and Windows
+        type: boolean
+        default: false
+      kbench:
+        description: Scratch direct-sum timing (not for main)
         type: boolean
         default: false
 
@@ -46,7 +42,7 @@ env:
 
 jobs:
   measure:
-    if: ${{ !inputs.flags && !inputs.peaks && !inputs.arm_check }}
+    if: ${{ !inputs.flags && !inputs.kbench }}
     name: ${{ matrix.os }} / ${{ matrix.fft }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -148,7 +144,7 @@ jobs:
   # 2026 (docs/develop/fft-backends.md#compiler-flags-and-avx2-kernels). A
   # job fails when a build's oracle tests fail.
   flags:
-    if: inputs.flags && !inputs.peaks && !inputs.arm_check
+    if: inputs.flags && !inputs.kbench
     name: flags / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -210,133 +206,32 @@ jobs:
             compiler-flags.csv
           if-no-files-found: ignore
 
-  # PERF-68. Run native binaries on each runner. Win32 also covers the
-  # 32-bit plug-in on 64-bit Windows. Never gate on shared-runner timings.
-  peaks:
-    if: inputs.peaks && !inputs.arm_check
-    name: peaks / ${{ matrix.os }} / ${{ matrix.arch }} / ${{ matrix.fft }}
+  kbench:
+    if: inputs.kbench
+    name: kbench / ${{ matrix.label }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-24.04, arch: x64, fft: PFFFT}
-          - {os: ubuntu-24.04, arch: x64, fft: FFTW}
-          - {os: ubuntu-24.04-arm, arch: ARM64, fft: PFFFT}
-          - {os: ubuntu-24.04-arm, arch: ARM64, fft: FFTW}
-          - {os: macos-26, arch: ARM64, fft: ACCELERATE}
-          - {os: macos-26, arch: ARM64, fft: PFFFT}
-          - {os: macos-26-intel, arch: x64, fft: ACCELERATE}
-          - {os: macos-26-intel, arch: x64, fft: PFFFT}
-          # Compare the shipping toolchain (VS 2022, CI-43) and VS 2026.
-          - {os: windows-2022, arch: x64, fft: PFFFT}
-          - {os: windows-2022, arch: Win32, fft: PFFFT}
-          - {os: windows-2025-vs2026, arch: x64, fft: PFFFT}
-          - {os: windows-2025-vs2026, arch: Win32, fft: PFFFT}
-          - {os: windows-11-arm, arch: ARM64, fft: PFFFT}
-    env:
-      FFT: ${{ matrix.fft }}
-      ARCH: ${{ matrix.arch }}
-      ROUNDS: ${{ inputs.rounds }}
+          - {label: linux-arm64-gcc, os: ubuntu-24.04-arm, set: '', cmake: '-DCMAKE_CXX_COMPILER=g++'}
+          - {label: linux-arm64-clang, os: ubuntu-24.04-arm, set: '', cmake: '-DCMAKE_CXX_COMPILER=clang++'}
+          - {label: mac-arm64-appleclang, os: macos-latest, set: '', cmake: ''}
+          - {label: windows-arm64-msvc, os: windows-11-arm, set: '', cmake: '-A ARM64'}
+          - {label: windows-arm64-clangcl, os: windows-11-arm, set: '', cmake: '-A ARM64 -T ClangCL'}
+          - {label: windows-x64-msvc-baseline, os: windows-latest, set: '--baseline', cmake: '-A x64'}
+          - {label: windows-x64-msvc-avx2, os: windows-latest, set: '', cmake: '-A x64'}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
-      - if: matrix.fft == 'FFTW' && matrix.arch == 'x64'
-        run: scripts/apt_install.sh libfftw3-dev
-      - uses: ./.github/actions/newest-compiler
-        if: runner.os != 'Windows'
-        with:
-          compiler: ${{ runner.os == 'macOS' && 'xcode' || 'gcc' }}
-      # With Ubuntu's arm64 FFTW package native.engine exceeded its
-      # five-minute limit. Keep the full test and use FFTW's ARMv8 timer
-      # for planning. Only this job uses the local FFTW build.
-      - name: Build FFTW with NEON and the ARMv8 timer
-        if: matrix.fft == 'FFTW' && matrix.arch == 'ARM64'
-        run: |
-          python3 scripts/release/sources.py --latest --fetch --cache archives --destination deps fftw
-          cd deps/fftw
-          ./configure --prefix="$RUNNER_TEMP/fftw" --disable-fortran --enable-float \
-            --enable-neon --enable-armv8-cntvct-el0
-          make -j"$(nproc)" --silent
-          make install --silent
-          echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/fftw" >> "$GITHUB_ENV"
-      - name: Build and check the engine
+      - name: Time main against this commit
         shell: bash
         run: |
-          mkdir results
-          options=()
-          case "$RUNNER_OS" in
-            Windows)
-              options+=(-A "$ARCH")
-              if [ "${{ matrix.os }}" = windows-2025-vs2026 ]; then
-                options+=(-G "Visual Studio 18 2026")
-              fi
-              # The MSVC 19.52 ARM64 build failed the small-layout oracle
-              # (run 49814556585). Keep the same tests with native ClangCL.
-              if [ "$ARCH" = ARM64 ]; then options+=(-T ClangCL); fi
-              ;;
-            Linux) lscpu ;;
-          esac
-          cmake -S . -B build "${options[@]}" -DCMAKE_BUILD_TYPE=Release \
-            -DCONVOLVER_BUILD_BENCHMARKS=ON -DCONVOLVER_FFT_BACKEND="$FFT" \
-            -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_LEGACY_TESTS=OFF | tee results/configure.txt
-          cmake --build build --config Release --parallel --target \
-            convolver_callback_peaks_benchmark convolver_engine_tests convolver_engine_stress convolver_fft_tests
-          ctest --test-dir build -C Release --no-tests=error --output-on-failure \
-            -R '^native\.(engine(_stress)?|fft)$' | tee results/tests.txt
-      - name: Check the output bits and compare schedules
-        shell: bash
-        run: |
-          exe=build/convolver_callback_peaks_benchmark
-          if [ "$RUNNER_OS" = Windows ]; then exe=build/Release/convolver_callback_peaks_benchmark.exe; fi
-          python tests/native/benchmarks/callback_peaks.py "$exe" "$FFT" --rounds "${ROUNDS:-4}" \
-            | tee results/summary.md >> "$GITHUB_STEP_SUMMARY"
-          cat results/summary.md
-          cat results/trials.csv
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: peaks-${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.fft }}
-          path: results/
-          if-no-files-found: warn
-
-  arm-check:
-    if: inputs.arm_check
-    name: ARM64 / ${{ matrix.compiler }} / ${{ matrix.fft }}
-    runs-on: windows-11-arm
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - compiler: MSVC
-            fft: PFFFT
-          - compiler: MSVC
-            fft: OOURA
-          - compiler: ClangCL
-            fft: PFFFT
-          - compiler: ClangCL
-            fft: OOURA
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.x'
-      - name: Build the FFT, engine, denormal and host tests
-        shell: bash
-        run: |
-          options=()
-          if [[ "${{ matrix.compiler }}" == ClangCL ]]; then options+=(-T ClangCL); fi
-          cmake -S . -B build -A ARM64 "${options[@]}" -DCONVOLVER_FFT_BACKEND=${{ matrix.fft }} \
-            -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_LEGACY_TESTS=OFF
-          grep -m1 -E 'CMAKE_CXX_COMPILER_VERSION|CMAKE_CXX_COMPILER:' build/CMakeCache.txt || true
-          cmake --build build --config Release --parallel --target \
-            convolver_fft_tests convolver_engine_tests convolver_engine_stress convolver_denormal_tests \
-            convolver_host_tests convolver_transition_stress
-      - name: Run them
-        run: >-
-          ctest --test-dir build -C Release --output-on-failure --no-tests=error
-          -R '^native\.(fft|engine(_stress)?|denormals|host(\.exit)?|transition_stress)$'
+          git fetch -q origin main
+          # shellcheck disable=SC2086
+          tests/native/benchmarks/kbench_scratch.sh ${{ matrix.label }} '${{ matrix.set }}' ${{ matrix.cmake }}

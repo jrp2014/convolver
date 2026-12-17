@@ -163,13 +163,7 @@ class RealFft {
     // re and im (bins 0 to n/2 each) into frequency() then inverse(), bit for
     // bit; it may overwrite re and im, which the caller refills.
     void forward_split(float* to, float scale) noexcept;
-    void inverse_split(float* re, float* im) noexcept {
-        inverse_split(re, im, time_);
-    }
-    // PERF-68: output is time() or the start of a 64-byte-aligned split
-    // sum (output == re, im == re + n/2 + 1). Consume both halves before
-    // writing the n time samples so the result can outlive shared scratch.
-    void inverse_split(float* re, float* im, float* output) noexcept;
+    void inverse_split(float* re, float* im) noexcept;
 
   private:
     struct Impl;

@@ -26,10 +26,8 @@ struct RealFft::Impl {
     FftScratch owned;
     float* time = nullptr;
     float* spectrum = nullptr;
-    std::size_t bins = 0;
     std::optional<OouraTransform> transform;
-    explicit Impl(std::size_t length, FftOptions options, FftScratch* scratch)
-        : bins(length / 2 + 1) {
+    explicit Impl(std::size_t length, FftOptions options, FftScratch* scratch) {
         check_fft_options(options);
         auto& active = scratch_for(length, scratch, owned);
         time = active.time();
@@ -50,15 +48,8 @@ void RealFft::inverse() noexcept {
 void RealFft::forward_split(float* to, float scale) noexcept {
     impl_->transform->forward_split(impl_->time, to, scale);
 }
-void RealFft::inverse_split(float* re, float* im, float* output) noexcept {
-    if (output == re) {
-        // Ooura packs directly into its time array before transforming in
-        // place. Stage the input in the existing spectrum when they alias.
-        join_spectrum(re, im, impl_->spectrum, impl_->bins);
-        impl_->transform->inverse(impl_->spectrum, output);
-    } else {
-        impl_->transform->inverse_split(re, im, output);
-    }
+void RealFft::inverse_split(float* re, float* im) noexcept {
+    impl_->transform->inverse_split(re, im, impl_->time);
 }
 } // namespace detail
 } // namespace convolver

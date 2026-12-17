@@ -21,9 +21,5 @@ struct EngineAccess {
     // interleaved. portable/engine.cpp.
     static void process_checked(Engine&, std::span<const float* const> input,
                                 std::span<float* const> output, std::size_t frames) noexcept;
-    // PERF-68, tests and measurements only: whether the largest stage may do
-    // a transform one boundary early (on by default). Output is the same bit
-    // for bit either way. Not during processing.
-    static void look_ahead(Engine&, bool on) noexcept;
 };
 } // namespace convolver::detail

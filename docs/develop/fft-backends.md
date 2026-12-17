@@ -128,14 +128,6 @@ normalizes filter spectra once by 1/N. Accelerate's adapter handles the packed
 DC/Nyquist and factor-of-two forward scaling described in
 [Apple's real FFT guide](https://developer.apple.com/library/archive/documentation/Performance/Conceptual/vDSP_Programming_Guide/UsingFourierTransforms/UsingFourierTransforms.html).
 
-An early `inverse_split` can write its N samples over the aligned N + 2
-floats of its input sum (PERF-68). Accelerate unpacks the result there
-with `vDSP_ztoc`. PFFFT takes the destination directly. FFTW executes the
-same out-of-place plan with an equally aligned destination. Ooura packs
-input into its time array, so when the arrays overlap it first interleaves
-the input in existing spectrum scratch. All four paths leave the result
-intact when the next transform reuses the shared scratch.
-
 Each transform has N = 2B points for a partition of B frames, and partition
 sizes are powers of two (PERF-2), so every backend gets a power-of-two
 length, which Accelerate and Ooura need and PFFFT takes from 32 points.
