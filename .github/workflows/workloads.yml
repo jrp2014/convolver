@@ -249,10 +249,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {label: windows-x64-msvc, os: windows-latest, cmake: '-A x64'}
-          - {label: windows-x64-clangcl, os: windows-latest, cmake: '-A x64 -T ClangCL'}
-          - {label: linux-gcc12, os: ubuntu-22.04, cmake: '-DCMAKE_CXX_COMPILER=g++-12'}
-          - {label: linux-gcc14, os: ubuntu-24.04, cmake: '-DCMAKE_CXX_COMPILER=g++-14'}
+          - {label: mac-x64-appleclang, os: macos-15-intel, cmake: ''}
+          - {label: mac-arm-x64-slice-rosetta, os: macos-latest, cmake: '-DCMAKE_OSX_ARCHITECTURES=x86_64'}
     steps:
       - uses: actions/checkout@v7
       - name: Time main's AVX2 kernels against plain arithmetic
