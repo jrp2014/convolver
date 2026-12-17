@@ -26,6 +26,11 @@
     10–28% less processing time than Accelerate, and saved wisdom a further
     3.7% (median); for one stereo 30 s instance that is 0.75% against 0.90%
     of a core ([backend and wisdom](#backend-and-wisdom-comparison)).
+- The AVX2 kernels' direct sum of a filter's first taps (PERF-81,
+  17 December 2026) takes 29–47% less time for a full 64-frame chunk on
+  Linux x86-64 (GCC and Clang), with the same output bits; at Latency 0
+  the median 64-frame callback fell 3.6–7.7%
+  ([the direct sum](#the-direct-sum-of-full-chunks)).
 - These are dated records, each with its machine, build, workload and raw
   data; they explain the choices in the [FFT guide](fft-backends.md), which
   states the conclusions.
@@ -694,6 +699,72 @@ To repeat the transform timing, configure a Release build with
 ```sh
 cmake --build build --target convolver_fft_order_benchmark
 taskset -c 1 build/convolver_fft_order_benchmark
+```
+
+## The direct sum of full chunks
+
+**Result:** summing a full 64-frame chunk in a loop of fixed length
+(PERF-81) made the AVX2 kernels' direct sum of a filter's first taps take
+29–47% less time on Linux x86-64, with GCC 13.3 and with Clang 23, and the
+output was the same bit for bit. At Latency 0, where that sum gives each
+64-frame callback its first block of taps, the median callback took
+3.6–7.7% less time.
+
+Measured on 17 December 2026 on a 4-core Intel Xeon cloud VM at 2.10 GHz,
+Release builds with Ooura and AVX2+FMA kernels, one built with GCC 13.3 and
+one with Clang 23, each against `main` at `396a1c3` with only
+`kernels.inc` changed back, pinned to one core. MSVC (the Windows packages)
+and Apple Clang (the Intel Mac slice) were not measured.
+
+**Why.** The direct sum adds each tap's contribution to the whole chunk
+before the next tap. With a fixed count of 64 the compiler keeps the
+chunk's eight AVX vectors of partial sums in registers for every tap and
+writes them out once; with a variable count it loads and stores the output
+for each tap. The multiplications and additions are the same, in the same
+order. The full chunk is a function of its own that is never inlined:
+inlined, GCC set up its 256-byte array's stack frame on every call, and
+33-frame chunks took up to 10% longer. Only the AVX2 set takes this path:
+SSE has too few registers to hold the chunk, and NEON on ARM was not
+tried.
+
+**The sum alone.** `convolver_kernel_benchmark --direct TAPS FRAMES SECONDS`
+times one chunk's sum while walking through a 16,384-frame input. The old
+and new builds took turns, seven rounds of 0.15 s each; the figures are the
+best of the seven ([raw](../benchmarks/2026-12-17-perf81-direct.csv)).
+
+| Taps | 64 frames, GCC 13.3 | 64 frames, Clang 23 | 33 frames, GCC 13.3 | 33 frames, Clang 23 |
+| ---: | --- | --- | --- | --- |
+| 16 | 68 → 49 ns (−29%) | 80 → 44 ns (−45%) | −1.5% | −0.1% |
+| 32 | 132 → 89 ns (−33%) | 156 → 84 ns (−46%) | −1.0% | −1.9% |
+| 64 | 275 → 174 ns (−37%) | 310 → 164 ns (−47%) | −1.1% | +0.4% |
+| 128 | 530 → 336 ns (−37%) | 614 → 326 ns (−47%) | −2.1% | +1.6% |
+
+Full chunks are the common case: a host that calls with a multiple of
+64 frames sees only those.
+
+**Whole callbacks.** `convolver_long_reverb_benchmark --mode measure
+--candidate engine --ir-seconds 1 --paths P --callback 64 --seconds 2
+--block 0` played P independent mono 1 s filters at Latency 0, unpaced.
+Median of seven alternating runs:
+
+| Paths | Compiler | Median callback | Mean callback |
+| ---: | --- | --- | --- |
+| 2 | Clang 23 | 6.04 → 5.59 µs (−7.5%) | 10.02 → 9.54 µs (−4.8%) |
+| 8 | Clang 23 | 25.16 → 23.22 µs (−7.7%) | 43.66 → 41.40 µs (−5.2%) |
+| 2 | GCC 13.3 | 6.39 → 6.16 µs (−3.6%) | 10.59 → 10.48 µs (−1.0%) |
+| 8 | GCC 13.3 | 26.46 → 25.25 µs (−4.6%) | 46.71 → 43.28 µs (−7.3%) |
+
+The mean includes each filter's large transforms, whose callbacks vary
+between runs by more than this change. A latency above 0 leaves fewer
+taps, or none, to the direct sum, so it gains less.
+
+To repeat, build both revisions with `-DCONVOLVER_BUILD_BENCHMARKS=ON` and
+run, for each, alternating:
+
+```sh
+build/convolver_kernel_benchmark --direct 64 64 0.15
+build/convolver_long_reverb_benchmark --mode measure --candidate engine \
+  --ir-seconds 1 --paths 2 --callback 64 --seconds 2 --block 0
 ```
 
 ## PFFFT, Accelerate and Ooura on Apple silicon
