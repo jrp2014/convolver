@@ -430,14 +430,17 @@ def run():
         mix(0)
         resume('09-recovered')
 
+    # Allow the recorder to start before timing the control sequence.
+    # Check the capture covers it all, using the synchronous stop as the common clock.
+    send(main, command, 32826)
+    time.sleep(5)
     started = time.monotonic()
-    post(main, 32826)
     sections = []
 
     def mark(tag):
         elapsed = time.monotonic() - started
         sections.append((tag, elapsed))
-        print('Mode', tag, elapsed)
+        print('Action', tag, elapsed)
         time.sleep(0.8)
         sample(tag)
         time.sleep(1.4)
@@ -467,10 +470,18 @@ def run():
     check_box(want=False)
     mark('20-restored')
     sections.append(('stop', time.monotonic() - started))
-    post(main, 32827)
+    send(main, command, 32827)
     path = work / 'recording-gain.wav'
     time.sleep(0.8)
     capture(path)
+    with wave.open(str(path), 'rb') as f:
+        lead = f.getnframes() / f.getframerate() - sections[-1][1]
+    print('Recorded lead seconds', lead)
+    if not 0.5 < lead < 5.3:
+        raise RuntimeError('Recorder does not cover the timed sequence')
+    sections = [(tag, elapsed + lead) for tag, elapsed in sections]
+    for tag, elapsed in sections[:-1]:
+        print('Mode', tag, elapsed)
     measure(path, sections)
 
     def expect(tag, db, edit, received=None, *, pending=False):
