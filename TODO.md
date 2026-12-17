@@ -115,6 +115,7 @@ goes first whenever one is found.
 | **VST3-13**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
 | **HOST-17** | A host's exported tail (the deadlines at 64 and 128 frames passed on jrp's Mac, 13 December 2026) | jrp's Mac session after the checks left |
+| **PERF-81** | Check the full-chunk direct sum and compiler rounding | AVX2 measurements and kernel divergence tests |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
 | **PERF-29** | A quicker start for long filters in Audacity: Audacity's start timed again on the current release (the restore benchmark on jrp's Mac, 13 December 2026, put Convolver's part of a 120 s restore at 53 ms), then, if preparation still dominates, shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76** | The new window layout, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
@@ -537,6 +538,12 @@ the oracle and `native.kernel_divergence` bounds and the performance
 targets. The AVX2 kernels stay; routing, gain, delay and scaling stay exact;
 nothing changes before then. The reasoning is in the
 [archived text](docs/archive/todo/2026-11-20-open-item-history.md#kernel-rounding).
+
+- [ ] **PERF-81 — Speed up full chunks in the AVX2 direct sum.**
+  Measure the [64-frame loop](docs/develop/fft-measurements.md#direct-filtering-on-avx2)
+  separately from scheduling. **Done when** full and split calls match
+  bit for bit, the speed gain holds on AVX2 and the rounding experiment
+  above has been assessed against the oracle and divergence limits.
 
 ### Loading responsiveness
 

@@ -142,14 +142,28 @@ void accumulate(float* CONVOLVER_RESTRICT re, float* CONVOLVER_RESTRICT im,
 // in increasing j, so the loop over t vectorizes and both sets round alike.
 void direct(float* CONVOLVER_RESTRICT out, const float* CONVOLVER_RESTRICT x,
             const float* CONVOLVER_RESTRICT h, std::size_t taps, std::size_t frames) noexcept {
-    for (std::size_t t = 0; t < frames; ++t)
-        out[t] = h[0] * x[t];
-    for (std::size_t j = 1; j < taps; ++j) {
-        const float tap = h[j];
-        const float* CONVOLVER_RESTRICT from = x - j;
-        for (std::size_t t = 0; t < frames; ++t)
-            out[t] += tap * from[t];
+    const auto sum = [&](float* CONVOLVER_RESTRICT dest, std::size_t count) {
+        for (std::size_t t = 0; t < count; ++t)
+            dest[t] = h[0] * x[t];
+        for (std::size_t j = 1; j < taps; ++j) {
+            const float tap = h[j];
+            const float* CONVOLVER_RESTRICT from = x - j;
+            for (std::size_t t = 0; t < count; ++t)
+                dest[t] += tap * from[t];
+        }
+    };
+#if defined(CONVOLVER_KERNEL_FMA)
+    // PERF-81: at a full 64-frame boundary the eight AVX vectors of
+    // partial sums fit in registers. Keep the same order and rounding.
+    if (frames == 64) {
+        float partial[64];
+        sum(partial, 64);
+        for (std::size_t t = 0; t < 64; ++t)
+            out[t] = partial[t];
+        return;
     }
+#endif
+    sum(out, frames);
 }
 #undef CONVOLVER_RESTRICT
 // The set, for kernels.cpp. Declaring the functions there instead would not link

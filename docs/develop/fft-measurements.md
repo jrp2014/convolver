@@ -833,6 +833,20 @@ repeat them are under [reproduce](#reproduce).
   with <a id="where-the-time-goes-1"></a>[where the time goes](../archive/reviews/2026-10-18-uniform-engine-measurements.md#where-the-time-goes-1)
   and <a id="avx2-kernel-measurements"></a><a id="speed"></a><a id="divergence"></a>[AVX2 kernel measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md#avx2-kernel-measurements)
 
+## Direct filtering on AVX2
+
+For a full 64-frame chunk the AVX2 direct sum (PERF-81) holds eight
+vectors of partial sums in registers. Each sample still accumulates
+the taps in the same order. Shorter calls use the variable-length loop.
+
+In the original Linux x86-64 comparison (16 December 2026), the two
+versions of `kernels.inc` ran in one program, alternating for 41 rounds.
+The best full-chunk times fell by 37–57% for 16 to 128 taps. At 64 taps
+Clang 23 took 255 → 131 ns and GCC 13.3 took 206 → 131 ns. A 33-frame
+chunk stayed within 6% of its previous time. Output bits matched.
+These times cover the direct sum alone. `native.kernel_divergence`
+compares one full call with calls of 31 and 33 frames.
+
 ## Startup, reset and filter loading
 
 Measured 24 October 2026 (PERF-5, PERF-6) on a 4-vCPU Intel Xeon cloud VM at

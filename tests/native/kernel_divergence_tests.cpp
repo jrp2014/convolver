@@ -47,6 +47,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <limits>
 #include <numbers>
@@ -171,6 +172,19 @@ int main() {
 #else
         const bool release = false;
 #endif
+        // PERF-81: the fixed AVX2 loop must round like two partial calls.
+        const auto input = room_filter(192, 42);
+        const auto taps = room_filter(128, 91);
+        const auto* x = input.data() + 128;
+        const auto sum = detail::kernels().direct;
+        for (const auto count : {16U, 64U, 128U}) {
+            float full[64], split[64];
+            sum(full, x, taps.data(), count, 64);
+            sum(split, x, taps.data(), count, 31);
+            sum(split + 31, x + 31, taps.data(), count, 33);
+            require(std::memcmp(full, split, sizeof(full)) == 0,
+                    "direct sum changed bits for a full chunk");
+        }
         const std::string fast = detail::kernels().name, base = detail::baseline_kernels().name;
         std::cout << "kernel divergence: " << fft_backend_name() << ", " << fast << " against "
                   << base << ", B=256\n";
