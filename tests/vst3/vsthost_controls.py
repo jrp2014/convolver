@@ -237,7 +237,7 @@ def capture(destination):
         if other.suffix.lower() in ('.dll', '.exe', '.pdb', '.pdf', '.zip'):
             continue
         try:
-            if not 100000 <= other.stat().st_size <= 8000000:
+            if not 100000 <= other.stat().st_size <= 14000000:
                 continue
             with other.open('rb') as f:
                 header = f.read(12)
@@ -302,7 +302,19 @@ def run():
         for line in report.splitlines():
             if (
                 line.startswith(
-                    ('Status:', 'Filter:', 'Host audio settings:', 'VST3 parameter', 'Bypass:', 'Mix:', 'Output meters')
+                    (
+                        'Status:',
+                        'Filter:',
+                        'Host audio settings:',
+                        'VST3 parameter',
+                        'Bypass:',
+                        'Mix:',
+                        'Gain:',
+                        'Gain differs',
+                        'Gain tracks',
+                        'Settings:',
+                        'Output meters',
+                    )
                 )
                 or 'peak' in line.lower()
             ):
@@ -343,10 +355,10 @@ def run():
         if send(item(101), 0xF0) != int(want):
             send(item(101), click)
 
-    def baseline():
-        check_box(want=False)
-        mix(100)
-        time.sleep(0.35)
+    def gain(db):
+        entry = ct.create_unicode_buffer(str(db))
+        send(item(202), 12, 0, ct.addressof(entry))
+        send(item(202), 0x100, 13)
 
     post(main, 32829)
     if not choose(notes):
@@ -367,86 +379,57 @@ def run():
         time.sleep(0.4)
         sample(tag)
 
-    restart = os.environ['PROBE_CASE'] == 'restart'
-    if restart:
-        engine(32789)  # Engine > Run off
-        sample('01-stopped', 0.25)
-        check_box(want=True)
-        sample('02-stop-bypass')
-        resume('03-resume-bypass')
-        baseline()
-        sample('04-active')
-        engine(32789)
-        mix(0)
-        sample('05-stop-mix')
-        resume('06-resume-mix')
-        baseline()
-        engine(32789)
-        check_box(want=True)
-        mix(0)
-        sample('07-stop-both')
-        resume('08-resume-both')
-        baseline()
-        sample('09-restored')
+    def report(tag):
+        return (work / f'report-{tag}.txt').read_text(encoding='utf-8')
 
-        # Restart the engine immediately after the edit, before a 40 ms callback is due.
-        for i in range(5):
-            check_box(want=True)
+    restart = os.environ['PROBE_CASE'] == 'restart'
+    # Ordinary deferred Gain while Engine > Run is off.
+    engine(32789)
+    sample('01-stopped', 0.2)
+    gain(-3.5)
+    sample('02-pending', 0.4)
+    resume('03-received')
+    if restart:
+        for i, db in enumerate((-6, 3, 0, -12, -6.5)):
+            gain(db)
             engine(32792)
             post(main, 32823)
-            sample(f'10-restart-{i}')
-            baseline()
-        mix(0)
-        engine(32792)
-        post(main, 32823)
-        sample('11-restart-mix')
-        baseline()
-
-        engine(32851)
-        mix(0)
-        sample('restart-host-bypass')
-        engine(32851)
-        sample('restart-host-unbypass')
-        baseline()
+            sample(f'04-restart-{i}')
         engine(32819)
-        mix(0)
-        sample('restart-muted')
+        gain(-9)
+        sample('05-muted')
         engine(32819)
-        sample('restart-unmuted')
-        baseline()
+        sample('06-unmuted')
+        gain(-6.5)
+        sample('07-restored')
+        for index, tag in ((2, 'clip-safe'), (1, 'estimated'), (0, 'manual')):
+            send(item(211), 0x14E, index)
+            send(view, command, 211 + (1 << 16), item(211))
+            time.sleep(0.5)
+            sample(tag)
     else:
-        # First put Bypass in the last slot and try another Mix edit.
+        # Mix consumes 999 slots. The final accepted edit is a fractional Gain.
         engine(32789)
-        sample('00-stop', 0.15)
         for i in range(999):
-            mix(1 + i % 98, quiet=True)
-        sample('01-mix-999', 0.15)
-        check_box(want=True)
-        sample('02-bypass-1000', 0.15)
-        mix(0)
-        sample('03-mix-1001', 0.15)
-        check_box(want=False)
-        sample('03-rejected-off', 0.15)
-        resume('04-resume')
-        baseline()
-        sample('05-wet')
-
-        # End the burst at 100% wet. Then request 0% Mix and Bypass.
-        engine(32789)
-        sample('06-stop', 0.15)
-        for i in range(999):
-            mix(1 + i % 98, quiet=True)
+            mix(i % 98 + 1, quiet=True)
+        gain(-6.5)
+        sample('04-edit-1000', 0.2)
+        gain(3)
+        sample('05-edit-1001', 0.2)
+        resume('06-resumed')
         mix(100)
-        sample('07-mix-1000', 0.15)
+        sample('07-restored')
+        # Fill all slots with Mix. No new Gain should reach audio.
+        engine(32789)
+        for i in range(999):
+            mix(i % 98 + 1, quiet=True)
+        mix(100)
+        gain(-12)
+        sample('08-refused', 0.2)
         check_box(want=True)
-        sample('08-bypass-1001', 0.15)
         mix(0)
-        sample('09-mix-1002', 0.15)
-        gain = ct.create_unicode_buffer('-6')
-        send(item(202), 12, 0, ct.addressof(gain))
-        send(item(202), 0x100, 13)
-        sample('09-gain', 0.2)
-        resume('10-resume')
+        resume('09-recovered')
+
     started = time.monotonic()
     post(main, 32826)
     sections = []
@@ -459,55 +442,71 @@ def run():
         sample(tag)
         time.sleep(1.4)
 
-    mark('11-after-restart')
-    mark('12-still-playing')
-    send(main, command, 32851)
-    mark('13-host-bypass')
-    send(main, command, 32851)
-    mark('14-host-back')
-    check_box(want=True)
-    mark('15-checkbox-retry')
-    check_box(want=False)
+    mark('10-initial')
+    gain(-12)
+    mark('11-retry')
+    gain(3)
+    mark('12-boost')
+    gain(0)
+    mark('13-unity')
+    gain(-6)
+    mark('14-cut')
     mix(0)
-    mark('16-mix-retry')
-    baseline()
-    mark('17-restored')
+    gain(-9)
+    mark('15-dry')
+    mix(100)
+    mark('16-wet')
+    send(main, command, 32851)
+    gain(-3.5)
+    mark('17-host-bypass')
+    send(main, command, 32851)
+    mark('18-host-back')
+    check_box(want=True)
+    gain(-6.5)
+    mark('19-checkbox')
+    check_box(want=False)
+    mark('20-restored')
     sections.append(('stop', time.monotonic() - started))
     post(main, 32827)
-    path = work / 'recording-limit.wav'
+    path = work / 'recording-gain.wav'
     time.sleep(0.8)
     capture(path)
     measure(path, sections)
 
-    def expect(tag, bypass, mix, diagnostics):
-        actual = observations[tag]
-        expected = (bypass, 'Bypassed' if bypass else 'Active', str(mix), 10 * mix, '0')
-        report = (work / f'report-{tag}.txt').read_text(encoding='utf-8')
-        if actual != expected or diagnostics not in report:
-            raise RuntimeError(f'{tag}: {actual} expected {expected} and {diagnostics}')
+    def expect(tag, db, edit, received=None, *, pending=False):
+        data = report(tag)
+        line = next(x for x in data.splitlines() if x.startswith('Gain:'))
+        if observations[tag][-1] != str(db) or f'last edit {edit}' not in line or not line.endswith(f'window {db} dB'):
+            raise RuntimeError(f'{tag} field or edit: {line} {observations[tag]}')
+        if received and f'received {received},' not in line:
+            raise RuntimeError(f'{tag} wrong delivery: {line}')
+        if (not pending and f'last audio {db} dB,' not in line) or ('Gain differs' in data) != pending:
+            raise RuntimeError(f'{tag} wrong audio or warning: {line}')
 
-    if not restart:
-        expect('03-mix-1001', 1, 19, 'Mix: last edit 0% (failed)')
-        expect('03-rejected-off', 1, 19, 'Bypass: last edit off (failed)')
-        expect('04-resume', 1, 19, 'last audio on, window on')
-        for tag in ['09-gain', '10-resume', '12-still-playing']:
-            expect(tag, 0, 100, 'Bypass: last edit on (failed)')
-            expect(tag, 0, 100, 'Mix: last edit 0% (failed)')
+    expect('02-pending', -3.5, '-3.5 dB (OK)', 'none', pending=True)
+    expect('03-received', -3.5, '-3.5 dB (OK)', '-3.5 dB (1)')
+    if restart:
+        for i, db in enumerate((-6, 3, 0, -12, -6.5)):
+            expect(f'04-restart-{i}', db, f'{db} dB (OK)')
+        expect('06-unmuted', -9, '-9 dB (OK)')
+        for tag in ('clip-safe', 'estimated'):
+            if 'Gain tracks the stored Manual value' not in report(
+                tag
+            ) or 'last audio -6.5 dB, window -6.5 dB' not in report(tag):
+                raise RuntimeError(f'{tag} did not distinguish manual gain')
+        expect('manual', -6.5, '-6.5 dB (OK)')
     else:
-        expect('03-resume-bypass', 1, 100, 'last audio on, window on')
-        expect('06-resume-mix', 0, 0, 'last audio 0%, window 0%')
-        expect('08-resume-both', 1, 0, 'last audio on, window on')
-        for i in range(5):
-            expect(f'10-restart-{i}', 1, 100, 'last audio on, window on')
-        expect('11-restart-mix', 0, 0, 'last audio 0%, window 0%')
-        expect('restart-host-unbypass', 0, 0, 'last audio 0%, window 0%')
-        expect('restart-unmuted', 0, 0, 'last audio 0%, window 0%')
-    expect('13-host-bypass', 1, 100, 'last audio on, window on')
-    expect('14-host-back', 0, 100, 'last audio off, window off')
-    expect('15-checkbox-retry', 1, 100, 'Bypass: last edit on (OK)')
-    expect('16-mix-retry', 0, 0, 'Mix: last edit 0% (OK)')
-    expect('17-restored', 0, 100, 'last audio 100%, window 100%')
-    print('Control assertions passed')
+        expect('04-edit-1000', -6.5, '-6.5 dB (OK)', '-3.5 dB (1)', pending=True)
+        expect('05-edit-1001', -6.5, '3 dB (failed)', '-3.5 dB (1)', pending=True)
+        expect('06-resumed', -6.5, '3 dB (failed)', '-6.5 dB (2)')
+        for tag in ('08-refused', '09-recovered', '10-initial'):
+            expect(tag, -6.5, '-12 dB (failed)', '-6.5 dB (2)')
+        if observations['09-recovered'][:4] != (0, 'Active', '100', 1000):
+            raise RuntimeError('Refused Bypass or Mix changed controls')
+        expect('11-retry', -12, '-12 dB (OK)', '-12 dB (3)')
+    for (tag, _), db in zip(sections[1:-1], (-12, 3, 0, -6, -9, -9, -3.5, -3.5, -6.5, -6.5), strict=True):
+        expect(tag, db, f'{db} dB (OK)')
+    print('Gain assertions passed')
 
 
 try:

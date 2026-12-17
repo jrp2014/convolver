@@ -150,14 +150,14 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: candidate-windows-x86
-          run-id: 50030790163
+          run-id: 50050581989
           github-token: ${{ github.token }}
           path: package
       - uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/vsthost-cache
           key: vsthost-x86-${{ hashFiles('tests/vst3/vsthost.sha256') }}
-      - name: Compare the VST3 window with the host bypass
+      - name: Compare Gain diagnostics with VSTHost audio
         shell: pwsh
         run: |
           $archive = Get-ChildItem package -Filter '*windows-x86.zip' | Select-Object -First 1
@@ -169,7 +169,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: bypass-observations-${{ matrix.scenario }}
+          name: gain-observations-${{ matrix.scenario }}
           path: |
             ${{ runner.temp }}/vsthost-x86/Convolver.log
             ${{ runner.temp }}/vsthost-x86/report*.txt
