@@ -425,6 +425,10 @@ Beside the ranks:
   EDGE-11 and EDGE-10 are tried only when a workload falls short, as their
   entries say. EDGE-15 waits for his decision; IO-2's conversion for a rate no filter was made for is still
   his decision ([a filter for every sample rate](#1-a-filter-for-every-sample-rate)).
+- **Proposed on 15 December 2026, not placed:** [SOFA
+  import](#20-sofa-import-for-binaural-listening) (EDGE-25) and [stereo
+  width for reverb](#21-stereo-width-for-reverb) (EDGE-26) wait for jrp's
+  decision on whether to support them.
 - **Deferred:** [decay and damping](#12-decay-and-damping) (EDGE-7):
   elaborate decay shaping and modulation are well served by specialist
   reverbs.
@@ -465,6 +469,15 @@ resampling changes only the filter that is prepared.
 with all the rates together inside the [saved-state
 limit](#6-filters-larger-than-the-saved-state-limit); whether Convolver
 resamples at all (today it never does; refusal stays the default).
+
+**Steps and checks for an offline converter** (proposed on 15 December
+2026, effort M if jrp approves one). This form writes a separate IR at the
+chosen rate rather than resampling when the filter loads; which form, if
+either, is jrp's decision. Convert 44.1 and 96 kHz IRs to 48 kHz and check
+gain and physical delay with impulses and alias rejection with an
+out-of-band tone. Write the result to a new file, check its length and
+metadata and that the original is unchanged. Document how to select the
+converted filter, and check that playback still refuses a mismatched rate.
 
 ### 2. Savings in today's engine
 
@@ -875,6 +888,14 @@ separately designed stages.
 **jrp decides first.** The tool's form and what it writes, and whether a
 series ever belongs in the configuration itself (CFG-4).
 
+**Steps and checks** (15 December 2026, effort M for the tool, fixtures and
+documentation). Check that the stages' routes compose and their rates
+agree, and report incompatible inputs before writing any file. Cascade a
+delayed two-tap response with another delayed filter, write the result to
+a new file and leave both inputs unchanged. Compare all N + M − 1 taps and
+their routing with an independent double-precision cascade, cover a
+crossover and mismatched rates, then document the command-line example.
+
 ### 18. Show whether the computer keeps up
 
 Added by jrp on 12 December 2026, rank 8 (EDGE-23).
@@ -915,6 +936,58 @@ compensates for hearing's change in sensitivity with level.
 
 **jrp decides first.** Whether anything beyond banks is wanted, and the
 volume reference.
+
+### 20. SOFA import for binaural listening
+
+Proposed on 15 December 2026, after the zita-convolver comparison
+(PERF-79), and not placed by jrp (EDGE-25).
+
+**Approach.** Read a SOFA file (AES69, the standard format for measured
+head-related impulse responses), let the listener choose one measured
+direction and distance, and play its two ear responses as a filter for
+headphones, keeping their relative delay. Optional, so builds without the
+reader still work.
+
+**Gap.** Convolver reads impulse responses only from audio files, so a
+listener with a SOFA data set must first extract the pair they want with
+another tool.
+
+**jrp decides first.** Which SOFA conventions and data sets to support,
+how a position is chosen, and the reader, which would be a new dependency.
+
+**Steps and checks** (effort M, or L if the reader needs its own design,
+a licence review and packaging on every platform). Choose a
+redistributable fixture with known positions and unequal delays at the
+two ears. Read one direction and distance and map its responses to the
+two ear channels, keeping sample order and relative delay. Compare each
+channel with the source samples, and check that unsupported rates and
+conventions give a clear error.
+
+### 21. Stereo width for reverb
+
+Proposed on 15 December 2026, after the zita-convolver comparison
+(PERF-79), and not placed by jrp (EDGE-26).
+
+**Approach.** A control that narrows or widens the wet stereo image of a
+stereo or true-stereo reverb while leaving the dry signal unchanged. Its
+neutral setting is the default, so existing projects render as before.
+
+**Gap.** The wet image is whatever the impulse response holds. Changing it
+means editing the response, or adding a plug-in after Convolver, which
+then changes the dry signal too unless Mix is fully wet.
+
+**jrp decides first.** The true-stereo mapping, the range, and the
+control's identity and saved settings, which are permanent once
+published.
+
+**Steps and checks** (effort M for the wet mix, automation, saved settings
+and host checks). Define the wet mix with mono, hard-panned and four-path
+true-stereo fixtures; check that the neutral setting renders bit for bit
+as before and that the dry path is unchanged at every width. Smooth
+width changes during playback and exercise the range under automation,
+inspecting renders for clicks. Then add the host control and recall
+tests: existing projects reopen at the neutral setting, and projects with
+a changed width round-trip.
 
 ## Automatic gain
 
@@ -1072,6 +1145,7 @@ measurements.
 | Read each input history once for all the paths that use it | Exact | About a quarter less memory traffic for true stereo (an estimate) | 10% lower p99 for true stereo | A fused multiply-accumulate kernel per path count |
 | Do the older blocks' work in the callbacks between engine blocks when host callbacks are smaller than the Latency block | Rounding only | Lower callback peaks at small host buffers | 30% lower maximum callback time at 64-frame callbacks with the default block | A changed summation order within `native.kernel_divergence`'s bound; bookkeeping across callbacks |
 | One inverse transform per output where outputs are fewer than paths | Rounding only | Two inverse transforms instead of four for true stereo; most for short filters and many channels | 10% lower p99 on a short true-stereo or matrix workload | A changed accumulation order within the divergence bound |
+| Choose the partition layout by routing density: cost each layout by its active routes, distinct input transforms and outputs, not by the matrix's size alone (PERF-80, proposed 15 December 2026 after the zita-convolver comparison) | Rounding only | A diagonal correction and a dense matrix of the same size and filter length cost very different amounts, so they may suit different layouts; the study (an 8×8 matrix at 48 kHz, 65,536 taps, 8, 16, 32 and 64 active pairs, 64- and 256-frame callbacks, with and without shared inputs) shows whether they do. Effort S for the study, M for a planner change | Set with jrp before the study; the current layout stays if the gain is inconsistent | A changed layout changes float rounding within the divergence bound; it must keep the latency and the storage limit |
 | FFT sizes each backend handles well: Accelerate and Ooura round 2B up to a power of two | Exact | Choosing B (and non-uniform block sizes) so that 2B is a power of two avoids nearly doubling the transform | A constraint on PERF-2, adopted with it | Constrains PERF-2's block sizes |
 | Large memory pages for the filter spectra (huge pages on Linux, superpages on macOS, large pages on Windows, which need a privilege there) | Exact | Fewer address-translation misses over spectra of 10 MB and more | 10% lower p99 on a 30 s filter | Ordinary pages where unavailable |
 | Floating-point environment checks on every platform: flush mode (done, PERF-15), contraction and fused multiply-add per compiler, MSVC's floating-point model, and denormal behaviour inside FFT libraries | Exact or rounding only | No hidden slow paths or output differences between platforms | A correctness check, not a gain: kept where it finds a difference | Tests per compiler and processor in CI |

@@ -135,9 +135,11 @@ goes first whenever one is found.
 | **CFG-4** | A structured configuration format such as YAML, to think about (jrp, 6 December 2026) | Whether to add one, and which |
 | **CI-91** | A merge of documentation alone carrying the previous merge's run on `main` while it is still going ([CI throughput](docs/archive/reviews/2026-12-06-ci-throughput.md)) | Whether a commit on `main` may show as passed before the run it relies on has finished |
 | The rest of **PLUG-25** | Marking a host rate as not yet confirmed | Whether to mark it |
+| **EDGE-25** | Optional SOFA import for binaural listening | Which data sets, positions and reader to support |
 | **IO-2**'s conversion | Offline resampling of an IR for a rate it was not made for, beyond the [documented route](docs/use/configuration.md#a-filter-for-another-sample-rate) | Whether Convolver resamples |
 | **REL-42** | Windows code signing and Linux packaging after 1.0, which ships unsigned Windows installers and a Linux ZIP copied by hand | Whether to sign the Windows files, and how; whether to offer a Linux package, and which |
 | **LV2-12** | Mismatch shown on the LV2 status port, which shows Load failed for it today | Whether to add a sixth value to the port |
+| **EDGE-26** | Optional stereo width for reverb | Which channel layouts, control and saved settings to support |
 | **PLUG-88** | Whether VST3 could be a single component ([plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#8-vst3s-processor-and-controller)) | Whether to change the VST3 plug-in's classes and saved state, once the report shows what hosts and 1.0 projects do |
 
 ### Parked
@@ -154,6 +156,7 @@ Media Foundation items are parked by owner decision instead.
 | **PERF-17** | Profiling and measurement-only work |
 | **PERF-72** | One preparation for a restore that changes Latency, found by the external review of 1.2.24: optimisation, so parked until jrp places it |
 | **PERF-75** | Why loads broke the hold limit in REL-44's macOS qualification runs before passing on a retry, cold and warm, first loads and a replacement: for later investigation (jrp, 13 December 2026) |
+| **PERF-80** | Compare partition choices at different routing densities |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
@@ -415,9 +418,13 @@ upstream, or state support in FFmpeg's `lv2` filter
   ([a filter for another sample rate](docs/use/configuration.md#a-filter-for-another-sample-rate),
   7 December 2026). **Remains:** whether Convolver resamples, jrp's
   decision ([edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#1-a-filter-for-every-sample-rate)).
+  If approved, verify an offline converter against reference
+  signals, then add file output and document how to select the converted IR.
   **Done when** he has decided and any conversion is an explicit operation
-  tested for gain, delay, length and metadata, with a mismatch still
-  refused by default.
+  that writes a separate IR at a chosen rate. Check gain, delay, length
+  and metadata when converting 44.1 and 96 kHz IRs to 48 kHz, including alias
+  rejection when downsampling.
+  Playback still refuses a rate mismatch by default. Effort M if approved.
 
 ## VST3 SDK features not yet used
 
@@ -469,6 +476,15 @@ relevant to a convolver unless the product changes.
 
 ## FFT libraries and performance
 
+- [ ] **PERF-80 — Choose partitions by matrix density.** Compare the current
+  layout with one costed by active routes, shared input transforms and
+  outputs ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#sound-aware-and-platform-aware-optimisation)).
+  Measure the current layout, then test a candidate with the same filters
+  and shared inputs. Vary the active pairs (8, 16, 32, 64) in an 8×8 matrix at
+  48 kHz with 65,536 taps and 64- and 256-frame callbacks. **Done when** CPU,
+  p99 callback time, memory and oracle error show where the choice helps
+  or hurts. Keep the current layout unless the measurements justify a change.
+  Effort S for the study, M for a planner change if justified.
 - [ ] **PERF-2 — Inverse-transform sharing or nonuniform partitions.** The
   non-uniform engine shipped in 0.13.2. **Remains:** of check 9's session,
   listening by a person and projects from 0.12.12 (the 30 s reverb played in
@@ -612,15 +628,21 @@ and the owner's decision its row names, and keeps its
 
 - [ ] **EDGE-2 — Show what a filter does.** Steps 5 to 7 of the
   [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-filter-display).
+  Verify the command-line analysis against a direct DFT, then
+  use one display model on macOS and Windows, in that order. Check
+  keyboard and screen reader access on both.
   **Done when** `--inspect --response` reports each
   input-to-output pair's impulse response, magnitude, phase, group delay,
   decay, decay times and routing, with text and JSON output checked
-  against independent double-precision calculations; the macOS and
-  Windows plug-in windows present the same information graphically and
-  accessibly, including comparisons between filters; individual
-  contributing paths remain identifiable where the source information is
-  available (jrp, 12 December 2026). The installed library API is
-  considered separately after API-1. Effort M.
+  against independent double-precision calculations for a delayed impulse,
+  opposite taps, silence, spectral nulls and a routed stereo response. The macOS and
+  Windows plug-in windows show the same information graphically, including
+  the impulse waveform and frequency response with labelled time,
+  frequency and level axes. The displays are accessible and allow
+  comparisons between filters, and agree with the text and JSON results,
+  silence and spectral nulls included. Individual contributing paths remain
+  identifiable where the source information is available (jrp, 12 December
+  2026). The installed library API is considered separately after API-1. Effort M.
 - [ ] **EDGE-4 — Selectable filter banks, level-matched.** Rank 1 since
   12 December 2026, with VST3-2
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#9-compare-two-filters-level-matched)):
@@ -738,10 +760,12 @@ and the owner's decision its row names, and keeps its
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#17-combine-filters-offline)):
   filters in series (room correction, then a level correction, then a
   crossover's per-driver corrections) written as one equivalent filter or
-  configuration, beside CFG-4. **Done when** the result matches the
-  series computed independently in double precision within the engine
-  oracle tests' bound; needs jrp's decision
-  on the tool and its output. Effort M.
+  configuration, beside CFG-4. Agree on the tool and output with
+  jrp, build the offline cascade, then check it against the separate
+  filters: cascade two delayed IRs of lengths N and M and check all
+  N + M − 1 taps and their channel routing. **Done when** the result
+  matches the series computed independently in double precision within
+  the engine oracle tests' bound. Effort M.
 - [ ] **EDGE-23 — Show whether the computer keeps up.** Rank 8
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#18-show-whether-the-computer-keeps-up)):
   the buffer's time, average and longest processing time, peak share and
@@ -759,6 +783,24 @@ and the owner's decision its row names, and keeps its
   (EDGE-4). **Worth doing when** banks are in use and a player can give
   the playback volume, which a plug-in cannot infer from its input.
   Effort M.
+- [ ] **EDGE-25 — Optional SOFA import.** Let a listener choose a measured
+  direction and distance from a SOFA file. Agree on the supported
+  conventions and reader with jrp, map one position to two ear responses,
+  then check import and refusal cases
+  ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#20-sofa-import-for-binaural-listening)).
+  Use a redistributable fixture with unequal ear delays.
+  **Done when** the left and right head-related impulse responses match
+  the source, including relative delay, and unsupported conventions or
+  rates give a clear error. Effort M to L, depending on the reader and
+  packaging work.
+- [ ] **EDGE-26 — Optional stereo width for reverb.** Adjust the wet stereo
+  image independently of the dry signal
+  ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#21-stereo-width-for-reverb)).
+  Agree on the true-stereo mapping, range and saved settings with jrp.
+  Test the wet channel mix before exposing the control and its automation
+  to hosts. **Done when** the neutral setting preserves existing renders, mono and hard-panned inputs verify the
+  channel mapping, a four-path true-stereo test verifies the wet mix, and
+  changing width during playback causes no clicks. Effort M.
 
 ## Developer tooling
 
