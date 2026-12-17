@@ -32,6 +32,10 @@ name: Workload measurements
         description: Scratch direct-sum timing (not for main)
         type: boolean
         default: false
+      kround:
+        description: Scratch kernel rounding timing (not for main)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -42,7 +46,7 @@ env:
 
 jobs:
   measure:
-    if: ${{ !inputs.flags && !inputs.kbench }}
+    if: ${{ !inputs.flags && !inputs.kbench && !inputs.kround }}
     name: ${{ matrix.os }} / ${{ matrix.fft }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -144,7 +148,7 @@ jobs:
   # 2026 (docs/develop/fft-backends.md#compiler-flags-and-avx2-kernels). A
   # job fails when a build's oracle tests fail.
   flags:
-    if: inputs.flags && !inputs.kbench
+    if: inputs.flags && !inputs.kbench && !inputs.kround
     name: flags / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -207,7 +211,7 @@ jobs:
           if-no-files-found: ignore
 
   kbench:
-    if: inputs.kbench
+    if: inputs.kbench && !inputs.kround
     name: kbench / ${{ matrix.label }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
@@ -235,3 +239,28 @@ jobs:
           git fetch -q origin main
           # shellcheck disable=SC2086
           tests/native/benchmarks/kbench_scratch.sh ${{ matrix.label }} '${{ matrix.set }}' ${{ matrix.cmake }}
+
+  kround:
+    if: inputs.kround
+    name: kround / ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {label: windows-x64-msvc, os: windows-latest, cmake: '-A x64'}
+          - {label: windows-x64-clangcl, os: windows-latest, cmake: '-A x64 -T ClangCL'}
+          - {label: linux-gcc12, os: ubuntu-22.04, cmake: '-DCMAKE_CXX_COMPILER=g++-12'}
+          - {label: linux-gcc14, os: ubuntu-24.04, cmake: '-DCMAKE_CXX_COMPILER=g++-14'}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Time main's AVX2 kernels against plain arithmetic
+        shell: bash
+        run: |
+          # shellcheck disable=SC2086
+          cmake -S tests/native/benchmarks/kround_scratch -B ../kround -DCMAKE_BUILD_TYPE=Release ${{ matrix.cmake }}
+          cmake --build ../kround --config Release
+          b=$(find ../kround -type f \( -name kround -o -name kround.exe \) | head -1)
+          "$b"
+          "$b"

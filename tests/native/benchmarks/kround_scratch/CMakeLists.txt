@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Scratch (not for main): main's AVX2 kernels against plain arithmetic, one program.
+cmake_minimum_required(VERSION 3.25)
+project(kround CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+add_executable(kround bench.cpp k_old.cpp k_a.cpp k_b.cpp)
+target_include_directories(kround PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../../portable
+                                          ${CMAKE_CURRENT_SOURCE_DIR}/../../../../include)
+target_compile_definitions(kround PRIVATE CONVOLVER_AVX2_KERNELS)
+if(MSVC)
+    set_source_files_properties(k_old.cpp k_a.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+    set_source_files_properties(k_b.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2;/fp:contract")
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        set_property(SOURCE k_old.cpp k_a.cpp k_b.cpp APPEND PROPERTY COMPILE_OPTIONS "/clang:-mfma")
+        set_property(SOURCE k_b.cpp APPEND PROPERTY COMPILE_OPTIONS "/clang:-ffp-contract=fast")
+    endif()
+else()
+    set_source_files_properties(k_old.cpp k_a.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma;-ffp-contract=off")
+    set_source_files_properties(k_b.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma;-ffp-contract=fast")
+endif()
