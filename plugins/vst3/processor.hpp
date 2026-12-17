@@ -312,7 +312,10 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // even while process() runs; process() resets before its next block.
     std::atomic<bool> reset_requested_{false};
     // DIAG-43: process() is the only writer. No log, lock or allocation
-    // on the audio thread. No change to how automation is applied.
+    // on the audio thread. No change to how automation is applied. Each
+    // count is published (release) after the value it counts, and read
+    // (acquire) before it, so that a count never shows with an older
+    // value, such as the initial 0, on a weakly ordered CPU (ARM64).
     static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
     static_assert(std::atomic<double>::is_always_lock_free);
     struct Trace {
@@ -320,10 +323,10 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
         std::atomic<double> last_received{0}, last_audio{0};
         void receive(double value) noexcept {
             last_received.store(value, std::memory_order_relaxed);
-            received.store(received.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+            received.store(received.load(std::memory_order_relaxed) + 1, std::memory_order_release);
         }
         ParameterTrace read() const noexcept {
-            return {received.load(std::memory_order_relaxed),
+            return {received.load(std::memory_order_acquire),
                     last_received.load(std::memory_order_relaxed),
                     last_audio.load(std::memory_order_relaxed)};
         }

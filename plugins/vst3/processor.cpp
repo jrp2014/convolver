@@ -619,7 +619,8 @@ void Processor::reset_meters() {
     core_.reset_meters();
 }
 AudioTrace Processor::audio_trace() const noexcept {
-    return {segments_.load(std::memory_order_relaxed), bypass_trace_.read(), mix_trace_.read(),
+    // Braced initialisation reads in order: the count first (Trace).
+    return {segments_.load(std::memory_order_acquire), bypass_trace_.read(), mix_trace_.read(),
             gain_trace_.read()};
 }
 void Processor::show_bypass(bool bypass) {
@@ -977,7 +978,7 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
         bypass_trace_.last_audio.store(bypass ? 1 : 0, relaxed);
         mix_trace_.last_audio.store(mix, relaxed);
         gain_trace_.last_audio.store(gain, relaxed);
-        segments_.store(segments_.load(relaxed) + 1, relaxed);
+        segments_.store(segments_.load(relaxed) + 1, std::memory_order_release);
     }
     silent_outputs_ &= host.silent_outputs(); // PERF-7: for mark_silence().
     return processed;
