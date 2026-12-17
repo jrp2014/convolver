@@ -546,12 +546,15 @@ relevant to a convolver unless the product changes.
 
 ### Kernel rounding
 
-Guidance, not an item (jrp, 5 November 2026): when
-[`kernels.inc`](portable/kernels.inc) next changes, try whether ordinary
-compiler arithmetic can replace its special rounding while staying within
+Guidance (jrp, 5 November 2026): try whether ordinary compiler arithmetic
+can replace [`kernels.inc`](portable/kernels.inc)'s special rounding within
 the oracle and `native.kernel_divergence` bounds and the performance
-targets. The AVX2 kernels stay; routing, gain, delay and scaling stay exact;
-nothing changes before then. The reasoning is in the
+targets. Tried on 17 December 2026: plain loops kept accuracy but gained no
+speed (0–7% slower with several compilers, up to 20% with ClangCL), and jrp
+kept the fused multiply-add intrinsics
+([measurements](docs/develop/fft-measurements.md#plain-arithmetic-in-the-avx2-kernels)).
+Try again only with a compiler or target that changes that picture. The
+reasoning is in the
 [archived text](docs/archive/todo/2026-11-20-open-item-history.md#kernel-rounding).
 
 ### Loading responsiveness
