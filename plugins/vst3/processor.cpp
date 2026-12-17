@@ -783,6 +783,7 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
                              const HostInstance::Installed& accepted) noexcept {
                           take(accepted);
                           core_.playing.offer(std::move(built));
+                          publish_timing(); // As choose_latency() does: the new latency at once.
                           if (const auto hook = offered_for_tests)
                               hook();
                       });

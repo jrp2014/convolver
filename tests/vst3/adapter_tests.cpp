@@ -3471,7 +3471,9 @@ void restore_latency_prepared_once() {
 namespace offered {
 Processor* processor = nullptr;
 float heard = -1;
+uint32 latency = 1; // getLatencySamples() as the processor is offered.
 void play_now() {
+    latency = processor->getLatencySamples();
     std::thread audio([] {
         std::array<float, 512> in{}, out{};
         in[100] = 1; // Past any gain ramp at the processor's start.
@@ -3514,6 +3516,9 @@ void restored_settings_before_handover() {
     const auto restored = p.setState(quieter.get());
     offered_for_tests = nullptr;
     require(restored == kResultOk && p.settings().latency == 0, "the quieter state not restored");
+    require(offered::latency == 0,
+            "the latency the host reads was " + std::to_string(offered::latency) +
+                " while the restored Latency 0 already played (jrp's audit, 17 December 2026)");
     require(std::abs(offered::heard - .1f) < 1e-4,
             "the block played as the processor was offered heard " +
                 std::to_string(offered::heard) + ", not the restored Gain's 0.1");

@@ -317,11 +317,14 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
                                .bypassed = bypass_.load(),
                                .host_bypass = true,
                                .prepare = latency_preparation_for_tests},
-                              [this](std::unique_ptr<HostProcessor> built,
-                                     const HostInstance::Installed& accepted) noexcept {
+                              [this, &latency](std::unique_ptr<HostProcessor> built,
+                                               const HostInstance::Installed& accepted) noexcept {
                                   if (const auto& applied = accepted.change.settings)
                                       store(*applied);
                                   core_.playing.offer(std::move(built));
+                                  // GetLatency() gives the new latency at once
+                                  // (jrp's audit, 17 December 2026).
+                                  latency = publish_timing();
                                   if (const auto hook = offered_for_tests)
                                       hook();
                               }));
@@ -340,7 +343,7 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
         }
         // ROBUST-21: after the restored settings, so that uninitialized the
         // restored Latency is what the host reads at once.
-        latency = publish_timing();
+        latency = publish_timing() || latency; // Either here or at the offer.
         if (accepted) {
             // PLUG-62: as every format says it, with the saved failure it
             // restored, not an older failure found at initialization. Hosts
