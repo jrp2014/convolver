@@ -62,7 +62,7 @@
   peak reduced the median peak by 7.29% with Accelerate and 10.95% with
   PFFFT on the [M5 Max](#m5-max-scheduler-results). The Accelerate
   crossover peak rose by 167 ns. See the [Linux comparison](#avoiding-simultaneous-transforms)
-  and the [hosted results](#last-boundary-and-ooura) for other machines.
+  and the [hosted results](#native-windows-arm64-msvc-after-fft-11) for other machines.
 - Many instances on one host thread (PERF-55, 7 December 2026): with each
   living instance's schedule started at its own point, the 99th-percentile
   callback of eight to 32 instances fell by 35–53% in 64-frame callbacks,
@@ -2108,7 +2108,7 @@ choices matter when reproducing this result.
 - Windows ARM64 with MSVC 19.52 and PFFFT 1.3.2
   [failed 34 of 70 engine cases](https://github.com/jrp2014/convolver/actions/runs/49814556585/job/153480258701)
   in the small test layouts. The stress test passed. The Windows ARM64
-  timings use ClangCL, which passed all three tests. The same failures
+  timings in those runs used ClangCL, which passed all three tests. The same failures
   [recurred without PERF-68](https://github.com/jrp2014/convolver/actions/runs/49823073207/job/153510549542).
   [PR #691](https://github.com/jrp2014/convolver/pull/691) fixed the [short transforms](fft-backends.md#windows-arm64-and-msvc-1952).
 - On Linux ARM64, Ubuntu's FFTW 3.3.10 exceeded the 300 s engine test
@@ -2131,7 +2131,7 @@ These trials are separate from the GitHub figures.
 The [expanded run](https://github.com/jrp2014/convolver/actions/runs/49822498793)
 on 16 December 2026 at `6843bd8` adds VS 2026 x64 and Win32 beside
 the two VS 2022 builds used for the Windows packages. Each Windows job
-builds PFFFT 1.3.2. Windows ARM64 still uses ClangCL. See the
+builds PFFFT 1.3.2. This run used ClangCL on Windows ARM64. See the
 [raw trials](../benchmarks/2026-12-16-perf68-vs.csv) for the CPU,
 compiler and all four trials of each workload on all platforms.
 
@@ -2693,6 +2693,148 @@ work assigned to each callback on this machine. The hosted
 percentages measure the effect of enabling moves in each build.
 Differences between runs cannot be attributed to the code change alone.
 
+#### Native Windows ARM64 MSVC after FFT-11
+
+[Run 50124834052](https://github.com/jrp2014/convolver/actions/runs/50124834052)
+at [c07a01b](https://github.com/jrp2014/convolver/commit/c07a01b45c8a3691f4f2b109c2fc2bebfe25f8ba)
+compares with the [last 13 jobs](https://github.com/jrp2014/convolver/actions/runs/50060751047)
+at `e37642a`. The matrix now includes native Windows ARM64 MSVC
+beside ClangCL. [#691](https://github.com/jrp2014/convolver/pull/691)
+[fixed short inverses](fft-backends.md#windows-arm64-and-msvc-1952)
+by applying `/fp:strict` to Ooura on MSVC ARM64. PFFFT uses Ooura
+for short transforms. [#698](https://github.com/jrp2014/convolver/pull/698)
+changed the AVX2 direct sum. The scheduling rule stayed the same.
+
+The table gives the percentage change with early transforms on versus
+off, **previous / latest**. Negative is faster. Each workload contributes
+the median of four 384-cycle trials (64 frames at 48 kHz). Each job
+summarises 12 workloads. The matched row covers the same 13 jobs in
+both runs, pairing the old Windows ARM64 row with ClangCL. The last
+row includes MSVC too. A dagger marks a different CPU or compiler.
+[Previous trials](../benchmarks/2026-12-17-perf68-boundary.csv) ·
+[Latest trials](../benchmarks/2026-12-17-perf68-arm64.csv)
+
+| Runner | Backend | Recurring peak | Mean | p99 | p99.9 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Linux ARM64 | FFTW | −13.45% / −13.30% | 0.00% / 0.00% | −6.60% / −6.88% | −12.53% / −12.50% |
+| Linux ARM64 | PFFFT | −14.15% / −14.30% | +0.10% / +0.03% | −3.73% / −2.93% | −3.93% / −7.05% |
+| Linux x64 † | FFTW | −12.08% / −8.15% | +0.03% / +0.03% | −3.58% / −13.58% | −7.95% / −3.28% |
+| Linux x64 † | PFFFT | −13.98% / −13.95% | −0.03% / 0.00% | −6.23% / −3.13% | −8.48% / −5.70% |
+| Virtual M1 | Accelerate | −11.75% / −13.28% | −0.13% / +0.55% | −3.10% / −4.05% | +2.50% / −5.75% |
+| Virtual M1 | PFFFT | −12.15% / −11.75% | +0.05% / +0.10% | −3.23% / −4.85% | −4.48% / −7.63% |
+| Intel Mac | Accelerate | −12.60% / −12.23% | −0.03% / +0.08% | −6.88% / −1.58% | −8.75% / −0.60% |
+| Intel Mac | PFFFT | −12.23% / −13.65% | +1.15% / +0.85% | −6.25% / −6.60% | +8.08% / +2.90% |
+| Windows ARM64 ClangCL † | PFFFT | −11.58% / −13.70% | 0.00% / −0.03% | −7.33% / −8.38% | −9.65% / −11.73% |
+| Windows ARM64 MSVC | PFFFT | — / −6.23% | — / +0.03% | — / −9.70% | — / −5.68% |
+| VS 2022 Win32 † | PFFFT | −9.28% / −10.40% | 0.00% / +0.08% | −8.15% / −5.35% | −10.13% / −3.73% |
+| VS 2022 x64 † | PFFFT | −8.90% / −8.10% | −0.03% / −0.13% | −8.00% / −7.53% | −6.83% / −7.75% |
+| VS 2026 Win32 † | PFFFT | −12.63% / −13.70% | +0.10% / +0.03% | −5.18% / −4.93% | −7.20% / −5.05% |
+| VS 2026 x64 † | PFFFT | −6.13% / −5.50% | 0.00% / +0.03% | −5.83% / −5.50% | −5.25% / −5.65% |
+| Matched jobs | All | −11.20% / −11.83% | 0.00% / +0.03% | −6.00% / −5.68% | −6.18% / −4.88% |
+| All jobs | All | — / −10.78% | — / +0.03% | — / −6.05% | — / −4.88% |
+
+All 14 jobs passed, including sample equality. The 672 trials
+reproduce the 168 workload summaries. Among the 156 comparisons
+common to both runs, 123 peaks fell by more than 1.5% (128 before)
+and none rose by that much in either run. Nine means rose by more
+than 1.5% (eight before), all on Macs. The number of p99 reductions
+over 1.5% rose from 112 to 119, and increases from nine to eleven.
+
+Seven of the 13 jobs changed CPU model. For the 72 comparisons with
+the same CPU and compiler labels, the median peak reduction went
+from 12.85% to 12.83% and the p99 reduction from 5.43% to 4.60%.
+These figures measure scheduler gains within a build. They cannot
+isolate the effect of a code change across shared runners.
+
+**Two earlier runs during integration.** All 14 jobs [passed at
+acbad18](https://github.com/jrp2014/convolver/actions/runs/50119933745)
+before #698. At [c1ca3ee](https://github.com/jrp2014/convolver/actions/runs/50122271331)
+after #698, all tests and timings completed, but the
+[Intel Mac Accelerate job](https://github.com/jrp2014/convolver/actions/runs/50122271331/job/154547301427)
+failed to upload its artifact (`ENOTFOUND`). Its log supplied all 48
+trials, which reproduced the 12 summaries. The final run at `c07a01b`
+uses the same engine as `c1ca3ee`, with stricter cycle argument checks
+and a stress test comparing equal-sized calls.
+
+| Run and trials | Jobs | Recurring peak | Mean | p99 | p99.9 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [acbad18](../benchmarks/2026-12-17-perf68-fft11.csv) | 14 | −11.03% | +0.05% | −5.85% | −4.78% |
+| [c1ca3ee](../benchmarks/2026-12-17-perf68-perf81.csv) | 14 | −10.90% | 0.00% | −5.80% | −6.45% |
+
+**Windows ARM64.** [MSVC 19.52.37032](https://github.com/jrp2014/convolver/actions/runs/50124834052/job/154556314025)
+and [ClangCL 22.1.3](https://github.com/jrp2014/convolver/actions/runs/50124834052/job/154556314101)
+both passed the FFT, engine and stress tests and the output bit check.
+The jobs used PFFFT 1.3.2 with Visual Studio 2026. MSVC ran on a
+Cobalt 100 and ClangCL on a Cobalt 200. With MSVC, ten peaks fell,
+one was unchanged and the full 8×8 peak rose 0.30%. Its p99.9 rose
+4.70%. No mean rose by more than 0.20%.
+
+MSVC's median peak reductions over the three runs were 5.53%, 5.50%
+and 6.23%. Its p99 reductions were 9.60%, 9.45% and 9.70%. There is
+no native MSVC timing for the original 13 jobs.
+
+**Absolute times on Cobalt 100.** In both earlier runs both compilers
+ran on Cobalt 100 CPUs. With moves enabled, ClangCL recorded lower
+peak, mean and p99 times on all 12 workloads each time. For each
+workload, divide MSVC's median time over four trials by ClangCL's.
+The table gives the median percentage difference over the 12 workloads.
+
+| MSVC relative to ClangCL | Recurring peak | Mean | p99 |
+| --- | ---: | ---: | ---: |
+| acbad18, moves off | +47.56% | +24.70% | +41.20% |
+| acbad18, moves on | +54.86% | +24.46% | +37.38% |
+| c1ca3ee, moves off | +50.20% | +25.63% | +44.00% |
+| c1ca3ee, moves on | +59.33% | +25.67% | +39.77% |
+
+The gap also appears with early moves disabled. The jobs ran on
+separate VMs. A comparison on one machine would be needed to
+isolate the compiler's contribution.
+
+The figures below give **ClangCL / MSVC** for the percentage change
+when enabling moves within each build at `c07a01b`. Latency is zero
+unless shown.
+
+| Workload | Recurring peak | Mean | p99 | p99.9 |
+| --- | ---: | ---: | ---: | ---: |
+| Short stereo | 0.00% / 0.00% | +0.05% / 0.00% | 0.00% / 0.00% | +0.90% / +2.65% |
+| Stereo correction | −16.70% / −0.90% | +0.15% / +0.15% | −16.45% / −1.25% | −13.15% / −1.35% |
+| Stereo correction at Latency 256 | −8.70% / −8.80% | +0.10% / +0.20% | −8.40% / −9.50% | −10.30% / −13.95% |
+| 2-to-6 crossover | −8.40% / −1.20% | 0.00% / 0.00% | −8.35% / −1.30% | −3.70% / −1.25% |
+| Six channels | −6.15% / −10.60% | +0.05% / +0.05% | −5.60% / −9.90% | −4.85% / −3.05% |
+| Eight channels | −13.95% / −10.95% | 0.00% / +0.10% | −13.75% / −7.40% | −4.00% / −12.10% |
+| Full 8×8 | −0.15% / +0.30% | −0.05% / +0.10% | +0.15% / +0.25% | −2.10% / +4.70% |
+| 10 s stereo | −18.95% / −2.75% | −0.10% / −0.15% | −2.55% / −17.65% | −18.50% / −2.95% |
+| 10 s 2-to-6 | −13.45% / −12.20% | −0.20% / +0.10% | −11.10% / −12.60% | −13.35% / −8.65% |
+| 30 s stereo | −20.95% / −17.60% | −0.15% / −0.05% | −19.10% / −32.50% | −21.55% / −17.05% |
+| 30 s stereo at Latency 256 | −21.90% / −18.10% | −0.10% / −0.05% | −19.55% / −33.65% | −22.90% / −17.75% |
+| 30 s true stereo | −17.25% / −3.65% | −0.15% / −0.10% | −1.70% / −13.90% | −15.60% / −8.30% |
+| Median | −13.70% / −6.23% | −0.03% / +0.03% | −8.38% / −9.70% | −11.73% / −5.68% |
+
+**Intel Mac PFFFT.** The short filter mean fell this time. Its p99
+and the eight-channel mean rose again. Both have varied in sign.
+The eight-channel mean changed by +5.4%, −0.1%, +5.1% and −0.1%
+across the latest trials. Its recurring peak fell 20.85% and its
+p99 fell 3.95%. Repeat on a quiet Intel Mac to settle these cases.
+The [M5 Max decision](#m5-max-scheduler-results) stands.
+
+| Latency 0 | e37642a | acbad18 | c1ca3ee | c07a01b |
+| --- | ---: | ---: | ---: | ---: |
+| 2,048 taps, mean | +4.60% | −0.65% | −0.90% | −0.75% |
+| 2,048 taps, p99 | +4.60% | −0.80% | −2.00% | +1.70% |
+| Eight channels, mean | +1.90% | +1.80% | −0.50% | +2.50% |
+
+On the virtual M1 with PFFFT, mean times for six and eight channels
+rose 2.85% and 3.05% at Latency 0. In the preceding `c1ca3ee` run
+they fell 3.20% and 1.40%. On the physical M5 Max at that revision
+they fell 0.10% and 0.45%. The two revisions use the same engine.
+
+**Output across revisions.** In Release builds on a Linux x64 EPYC
+9V74 (GCC 14.2), PFFFT 1.3.2, FFTW 3.3.10 with estimate planning and
+standalone Ooura passed the FFT, engine and stress tests. Using the
+[byte check](#writing-early-inverses-directly) with four model cycles
+plus warm-up, all 19,955,712 samples per backend matched between
+`e37642a` and `c07a01b`.
+
 #### M5 Max scheduler results
 
 On 17 December 2026 jrp accepted a small increase for the 2-to-6
@@ -2761,7 +2903,7 @@ before timing either one. Each has its own `results` directory.
   set -eo pipefail
   test "$(uname -m)" = arm64
   git fetch origin perf/68-peaks
-  rev=$(git rev-parse --verify 'e37642a7fe7afe740f2371aca6d5c63d3a6bbc95^{commit}')
+  rev=$(git rev-parse --verify 'c07a01b45c8a3691f4f2b109c2fc2bebfe25f8ba^{commit}')
   out=$(mktemp -d "$HOME/perf68.XXXXXX")
   echo "Saving results in $out"
   mkdir "$out/src"

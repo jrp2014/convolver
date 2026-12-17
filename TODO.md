@@ -530,8 +530,15 @@ relevant to a convolver unless the product changes.
 - [ ] **PERF-68 — Check the remaining Intel Mac timings.** jrp accepted
   the scheduler on 17 December after the
   [M5 Max comparison](docs/develop/fft-measurements.md#m5-max-scheduler-results).
-  On the [hosted Intel Mac](docs/develop/fft-measurements.md#last-boundary-and-ooura)
-  the short filter's p99 and the eight-channel mean rose with PFFFT.
+  The [14-job rerun](docs/develop/fft-measurements.md#native-windows-arm64-msvc-after-fft-11)
+  passed, including native Windows ARM64 MSVC after
+  [#691](https://github.com/jrp2014/convolver/pull/691). On MSVC the
+  median recurring peak fell 6.23% and p99 fell 9.70%, with mean time
+  up 0.03%. Across the original 13 jobs the peak fell 11.83%
+  (previously 11.20%) and p99 fell 5.68% (6.00%).
+  On hosted Intel Mac PFFFT the short filter mean fell 0.75%, but
+  p99 rose 1.70% and the eight-channel mean rose 2.50%. All three
+  changed direction across runs.
   **Done when** the 2,048-tap filter's mean and p99 and the eight-channel
   correction's mean have been checked on a quiet Intel Mac with moves
   on and off, and any repeatable increase recorded.
