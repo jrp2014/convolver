@@ -234,11 +234,11 @@ class HostInstance {
     // Latency. Once the load is accepted, `offer(processor, installed)`
     // applies the adapter's settings from `installed` (its HostChange) and
     // then hands the processor to the audio thread, so that its first block
-    // already plays the restored Gain, Mix and Bypass, never the old ones
-    // with the new filter (jrp's review of PR 696); the line that the Latency
-    // changed is logged and the result says so (Installed::restarted). If
-    // that processor cannot be
-    // built, the processor playing prepares the filter as install() does,
+    // already plays the restored Gain, Gain mode, Mix and bypass, never the
+    // old ones with the new filter (jrp's review of PR 696); the line that
+    // the Latency changed is logged and the result says so
+    // (Installed::restarted). If that processor cannot be built, the
+    // processor playing prepares the filter as install() does,
     // and the adapter's Latency change then tries the new Latency again and
     // says why it cannot be applied.
     template <class Offer>

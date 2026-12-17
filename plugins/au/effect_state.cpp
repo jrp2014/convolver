@@ -331,7 +331,8 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
         accepted = installed.has_value();
         if (accepted) {
             if (const auto& applied = installed->change.settings) {
-                store(*applied);
+                if (!installed->restarted) // Restarted: stored before the offer.
+                    store(*applied);
                 // The restored mode is in place: the "Restored settings"
                 // below say so, not the Latency queue.
                 applied_gain_mode_ = applied->gain_mode;

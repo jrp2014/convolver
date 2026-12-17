@@ -793,7 +793,8 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
     // VST3-26: the controller takes these settings and bypass.
     if (change.bypass || change.settings)
         ++generation_;
-    take(installed);
+    if (!installed.restarted) // Restarted: taken before the processor was offered.
+        take(installed);
     if (const auto& saved = change.settings) {
         if (mode_before != saved->gain_mode)
             core_.lines.add(

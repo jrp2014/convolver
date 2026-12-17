@@ -282,7 +282,8 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // install()'s settings and bypass, stored where process() reads them at
     // every block; with a processor built for a restored Latency
     // (PERF-72), before that processor is offered, so it plays them from
-    // its first block. Storing them again changes nothing.
+    // its first block, and not again after, which could undo an automation
+    // value the audio thread applied meanwhile.
     void take(const HostInstance::Installed&) noexcept;
     // Under the control lock, after a refused request: a failed first load
     // plays silence, and the log says why (HostInstance::refuse()).
