@@ -164,6 +164,12 @@ clear. Both controls passed dry audio in the stereo test. To return to
 the filtered sound, clear the control you used and check **Mix** is
 **100% wet**.
 
+With **Engine › Run** off, VSTHost can queue changes until the engine
+starts again. If the queue fills, Convolver puts a refused Bypass, Mix
+or Gain change back to its previous setting. Start the engine and try
+the change again. **Copy Diagnostics** shows a refused Bypass or Mix
+edit as **failed**.
+
 For a test with the built-in Wave Player, tick **Engine › Wave Recorder ›
 Add to Input**. Otherwise the player can feed the output directly. With
 a matching stereo filter active, play a new note after each change.

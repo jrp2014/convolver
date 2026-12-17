@@ -143,6 +143,17 @@ Bypass command ticked both controls. With and without an input signal,
 the processor received the edits in both directions. See the
 [VSTHost guide](../use/plugin-hosts.md#vsthost).
 
+In the [stopped-engine test](https://github.com/jrp2014/convolver/actions/runs/50026455853)
+on 17 December 2026, VSTHost accepted 1,000 edits with **Engine › Run**
+off and refused the next one. Bypass in position 1,000 took effect on
+restart. With Mix at 100% in position 1,000, VSTHost rejected Bypass on
+and Mix 0%. Before the fix the window showed both refused values while
+the recording contained six complete wet notes. Host bypass and retrying
+the edits during playback both restored dry output. This limit was
+observed with the engine stopped in this version. Ordinary queued edits
+also arrived after restart in the
+[dedicated 32-bit bridge](https://github.com/jrp2014/convolver/actions/runs/50025843791).
+
 ## Steinberg's SDK hosts
 
 These are tools for developers, not evidence that a DAW works.

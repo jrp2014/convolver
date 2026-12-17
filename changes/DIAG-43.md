@@ -13,6 +13,13 @@
 - The [VSTHost guide](../docs/use/plugin-hosts.md#vsthost) explains why
   the host's Bypass menu can stay clear when Convolver passes dry audio.
 
+## Fixed
+
+- VST3 (DIAG-43) restores Bypass, Mix and Gain in the window when the
+  host refuses an edit. A full queue in VSTHost could leave Bypass ticked
+  and Mix at 0% while the filter still played. See
+  [VSTHost](../docs/use/plugin-hosts.md#vsthost).
+
 ## For contributors
 
 - VST3 (DIAG-43) tests a host that delays, omits or rejects an edit and

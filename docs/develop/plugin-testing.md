@@ -299,8 +299,10 @@ and processor. The test host can accept an edit and withhold it from
 quarter-level echo 300 frames later distinguishes filtered from dry audio.
 The test compares the samples, saved bypass and Copy Diagnostics, including
 a flush without audio, a block-end change, automation and state restore.
-The Windows editor test checks the actual checkbox edit. Neither test
-establishes how any particular host returns edits.
+On rejection it checks the previous control value, including an edit that
+is still queued, and a host update during the call. The Windows editor
+test checks the checkbox, Mix box and slider after refusal. For the
+host measurements see [VSTHost](host-testing.md#vsthost-158-on-windows-32-bit).
 
 `vst3.adapter` also checks the settings (VST3-4): the parameters' order,
 flags, ranges, value text and `kDryWetMix`, Gain and Mix in the audio,

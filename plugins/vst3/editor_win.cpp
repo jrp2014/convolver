@@ -516,9 +516,7 @@ SettingEdits::Host Editor::host_edits() {
                 Parameter* p = i < settings_.size() ? parameter(settings_[i].tag) : nullptr;
                 if (!p)
                     return;
-                const ParamValue normalized = p->toNormalized(value);
-                owner().setParamNormalized(settings_[i].tag, normalized);
-                controller->performEdit(settings_[i].tag, normalized);
+                owner().edit_from_window(settings_[i].tag, p->toNormalized(value));
             }};
 }
 
@@ -2034,8 +2032,7 @@ void Editor::command(int id, int code, HWND control) {
             // One click is one edit, so the host records it as one change.
             const bool on = SendMessageW(bypass_, BM_GETCHECK, 0, 0) == BST_CHECKED;
             controller->beginEdit(bypass_id);
-            owner().setParamNormalized(bypass_id, on ? 1.0 : 0.0);
-            controller->performEdit(bypass_id, on ? 1.0 : 0.0);
+            owner().edit_from_window(bypass_id, on ? 1.0 : 0.0);
             controller->endEdit(bypass_id);
         }
         refresh();

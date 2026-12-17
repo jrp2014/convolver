@@ -465,6 +465,8 @@ class Controller final : public Steinberg::Vst::EditController,
     Steinberg::tresult PLUGIN_API setParamNormalized(Steinberg::Vst::ParamID,
                                                      Steinberg::Vst::ParamValue) override;
     Steinberg::tresult performEdit(Steinberg::Vst::ParamID, Steinberg::Vst::ParamValue) override;
+    // The window's part of a gesture, between beginEdit and endEdit.
+    Steinberg::tresult edit_from_window(Steinberg::Vst::ParamID, Steinberg::Vst::ParamValue);
     // The Status parameter's current value reads as the processor's line; other
     // values (a host asking how a value would read) as their status name.
     Steinberg::tresult PLUGIN_API getParamStringByValue(Steinberg::Vst::ParamID,

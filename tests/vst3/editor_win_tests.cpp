@@ -534,6 +534,13 @@ void window(const fs::path& picture) {
     c.setParamNormalized(mix_id, 0.5);
     tick(shown, win::refresh_timer);
     reads(setting(shown, 2, win::control), L"50% wet", "Mix from the host");
+    handler.edit_result = kResultFalse;
+    handler.edits.clear();
+    type(setting(shown, 2, win::value), L"0");
+    require(handler.kinds(mix_id) == "bpe" && text(setting(shown, 2, win::value)) == L"50" &&
+                SendMessageW(setting(shown, 2, win::control), TBM_GETPOS, 0, 0) == 500,
+            "rejected Mix changed the box or slider");
+    handler.edit_result = kResultOk;
     // PLUG-52: Ctrl-click puts the default back, as Option-click does on
     // the Mac: one edit, and the trackbar does not take the click. PLUG-67:
     // also while a value typed in the box was not set with Return: the
@@ -631,6 +638,13 @@ void window(const fs::path& picture) {
     HWND bypass = item(shown, win::bypass);
     require(IsWindowVisible(bypass) && !checked(bypass) && text(bypass) == L"Bypass",
             "Bypass checkbox");
+    handler.edit_result = kResultFalse;
+    handler.edits.clear();
+    click(bypass);
+    require(!checked(bypass) && handler.kinds(bypass_id) == "bpe" &&
+                c.diagnostics().find("Bypass: last edit on (failed)") != std::string::npos,
+            "rejected Bypass click");
+    handler.edit_result = kResultOk;
     handler.edits.clear();
     click(bypass);
     require(handler.kinds(bypass_id) == "bpe" && c.getParamNormalized(bypass_id) == 1.0 &&

@@ -4583,9 +4583,9 @@ void bypass_handoff() {
     };
     auto edit = [&](ParamID id, double value) {
         handler.edits.clear();
-        require(c.beginEdit(id) == kResultOk && c.setParamNormalized(id, value) == kResultOk &&
-                    c.performEdit(id, value) == handler.edit_result && c.endEdit(id) == kResultOk &&
-                    handler.kinds(id) == "bpe",
+        require(c.beginEdit(id) == kResultOk &&
+                    c.edit_from_window(id, value) == handler.edit_result &&
+                    c.endEdit(id) == kResultOk && handler.kinds(id) == "bpe",
                 "window edit");
         return handler.edits.at(1);
     };
@@ -4611,8 +4611,27 @@ void bypass_handoff() {
     play();
     check("audio segments rendered: 1)");
     impulse(false);
+    // The host can reject an edit when its input queue is full.
+    handler.edit_result = kResultFalse;
+    edit(bypass_id, 1);
+    require(c.getParamNormalized(bypass_id) == 0 && shown(c.report()).status_name == "Active",
+            "rejected Bypass left the window bypassed");
+    check("Bypass: last edit on (failed), received none, last audio off, window off");
+    const auto gain = c.getParamNormalized(gain_id);
+    edit(gain_id, .25);
+    require(c.getParamNormalized(gain_id) == gain, "rejected Gain still displayed");
+    handler.edit_result = kResultOk;
     const auto on = edit(bypass_id, 1);
     require(shown(c.report()).status_name == "Bypassed", "window bypass");
+    // A previous accepted edit can still be queued with the engine stopped.
+    // A refusal must keep that value even though the last render was wet.
+    handler.edit_result = kResultFalse;
+    edit(bypass_id, 0);
+    require(c.getParamNormalized(bypass_id) == 1 && shown(c.report()).status_name == "Bypassed",
+            "lost pending Bypass on refusal");
+    check("Bypass: last edit off (failed), received none, last audio off, window on");
+    handler.edit_result = kResultOk;
+    edit(bypass_id, 1);
     for (int i = 0; i < 100; ++i)
         play();
     impulse(false);
@@ -4668,7 +4687,17 @@ void bypass_handoff() {
     handler.edit_result = kResultFalse;
     edit(mix_id, 0);
     impulse(false);
-    check("Mix: last edit 0% (failed), received none, last audio 100%");
+    check("Mix: last edit 0% (failed), received none, last audio 100%, window 100%");
+    require(c.getParamNormalized(mix_id) == 1, "rejected Mix still displayed");
+    handler.edit_result = kResultOk;
+    edit(mix_id, .19);
+    handler.edit_result = kResultFalse;
+    edit(mix_id, 0);
+    check("Mix: last edit 0% (failed), received none, last audio 100%, window 19%");
+    handler.on_edit = [&] { c.setParamNormalized(mix_id, .75); };
+    edit(mix_id, 0);
+    handler.on_edit = nullptr;
+    require(c.getParamNormalized(mix_id) == .75, "undid a host update during refusal");
     handler.edit_result = kResultOk;
     deliver(edit(mix_id, 0), false);
     impulse(true);

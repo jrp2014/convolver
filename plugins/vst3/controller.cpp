@@ -795,6 +795,21 @@ std::optional<HostReport> Controller::report() {
     std::lock_guard lock(status_lock_);
     return report_;
 }
+tresult Controller::edit_from_window(ParamID id, ParamValue value) {
+    const auto before = getParamNormalized(id);
+    const auto set = setParamNormalized(id, value);
+    if (set != kResultOk)
+        return set;
+    const auto result = performEdit(id, value);
+    // These three reach audio through the host. If its queue was full,
+    // restore the previous control (itself possibly queued). Keep a newer
+    // value supplied by the host during the call. Latency and Gain mode
+    // already apply directly, as do the settings from a loaded preset.
+    if (result != kResultOk && (id == bypass_id || id == mix_id || id == gain_id) &&
+        getParamNormalized(id) == value)
+        setParamNormalized(id, before);
+    return result;
+}
 tresult Controller::performEdit(ParamID id, ParamValue value) {
     const auto result = EditController::performEdit(id, value);
     if (id == bypass_id || id == mix_id)

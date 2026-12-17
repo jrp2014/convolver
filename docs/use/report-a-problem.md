@@ -57,7 +57,10 @@ Bypass off, try the host's bypass and copy once more.
 
 Compare the **VST3 parameter changes** lines in the same instance.
 **Last edit** gives the last value Convolver sent to the host. **OK**
-means the host accepted that call. **Received** gives the last value the
+means the host accepted that call. **Failed** means the call did not
+succeed. In that case, the checkbox or Mix control goes back to its
+previous value unless the host supplied a newer one. Try the edit again
+during playback. **Received** gives the last value the
 host sent to audio processing and a running count in brackets. **Last
 audio** gives the target used for the last piece of audio Convolver
 processed. **Window** gives the current control value. A difference can

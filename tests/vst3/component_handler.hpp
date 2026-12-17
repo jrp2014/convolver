@@ -19,6 +19,8 @@ class Handler final : public IComponentHandler, public IComponentHandler2 {
     }
     tresult PLUGIN_API performEdit(ParamID id, ParamValue value) override {
         edits.push_back({'p', id, value});
+        if (on_edit)
+            on_edit();
         return edit_result;
     }
     tresult PLUGIN_API endEdit(ParamID id) override {
@@ -63,6 +65,7 @@ class Handler final : public IComponentHandler, public IComponentHandler2 {
     // Set before setComponentHandler, which asks for it once.
     bool offers_dirty = true;
     tresult edit_result = kResultOk;
+    std::function<void()> on_edit;
     tresult dirty_result = kResultOk; // What setDirty answers.
     struct Edit {
         char kind;
