@@ -24,6 +24,10 @@ name: Workload measurements
         description: Only the everyday budget's workloads (before a preview)
         type: boolean
         default: false
+      arm_check:
+        description: Scratch FFT-11 check of PR 691's head on Windows ARM64 (not for main)
+        type: boolean
+        default: false
       flags:
         description: Instead, compare Release compiler flags on Linux and Windows
         type: boolean
@@ -38,7 +42,7 @@ env:
 
 jobs:
   measure:
-    if: ${{ !inputs.flags }}
+    if: ${{ !inputs.flags && !inputs.arm_check }}
     name: ${{ matrix.os }} / ${{ matrix.fft }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -201,3 +205,41 @@ jobs:
             compiler-flags.md
             compiler-flags.csv
           if-no-files-found: ignore
+
+  arm-check:
+    if: inputs.arm_check
+    name: FFT-11 / ${{ matrix.compiler }} / ${{ matrix.fft }}
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: MSVC
+            fft: PFFFT
+          - compiler: MSVC
+            fft: OOURA
+          - compiler: ClangCL
+            fft: PFFFT
+          - compiler: ClangCL
+            fft: OOURA
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Build the FFT, engine, denormal and host tests
+        shell: bash
+        run: |
+          options=()
+          if [[ "${{ matrix.compiler }}" == ClangCL ]]; then options+=(-T ClangCL); fi
+          cmake -S . -B build -A ARM64 "${options[@]}" -DCONVOLVER_FFT_BACKEND=${{ matrix.fft }} \
+            -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_LEGACY_TESTS=OFF
+          grep -m1 -E 'CMAKE_CXX_COMPILER_VERSION|CMAKE_CXX_COMPILER:' build/CMakeCache.txt || true
+          cmake --build build --config Release --parallel --target \
+            convolver_fft_tests convolver_engine_tests convolver_engine_stress convolver_denormal_tests \
+            convolver_host_tests convolver_transition_stress
+      - name: Run them
+        run: >-
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error
+          -R '^native\.(fft|engine(_stress)?|denormals|host(\.exit)?|transition_stress)$'
