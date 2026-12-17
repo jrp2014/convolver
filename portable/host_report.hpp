@@ -272,12 +272,13 @@ std::string loudest_words(const HostMeters&);
 // "12 s", "3 min 5 s", "2 h 4 min"; empty without a rate.
 std::string measured_time(const HostMeters&);
 // EDGE-23: the Processing time line's value (HostMeters::processing), for
-// Technical details and Copy Diagnostics: the host's largest block and the
-// time it allows, Convolver's average and longest time per block, the
-// average as a share of the audio's time and the longest as a share of the
-// time allowed, the overruns, how much audio it covers, and what it cannot
-// see. Suggests a larger Latency when the longest block used more than half
-// the time allowed. Empty without a rate or a block size.
+// Technical details and Copy Diagnostics: the host's largest block and its
+// time, Convolver's average and longest time per block, the average as a
+// share of the audio's time and the longest as a share of the largest
+// block's, the blocks that took longer than that, how much audio it covers,
+// and what it cannot see. Suggests a larger Latency when the longest took
+// more than half the largest block's time. Empty without a rate or a block
+// size.
 std::string processing_time_text(const HostMeters&);
 // PLUG-10: the output meters as Copy Diagnostics gives them: a heading that
 // says what they cover, the loudest output's peak and the samples over full

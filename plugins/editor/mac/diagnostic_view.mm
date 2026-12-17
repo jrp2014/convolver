@@ -1000,12 +1000,17 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const bool newTime = !metersShown_ || metersShown_->processing_time != c.processing_time;
     metersShown_ = c;
     // EDGE-23: the Processing time line in Technical details, which the
-    // reader changes at most every processing_time_ms.
-    if (newTime) {
-        [self showDetails];
-        if (!detailsScroll_.hidden)
-            [self fit];
-    }
+    // reader changes at most every processing_time_ms. It waits while the
+    // reader is selecting text there (the field editor is active), as a new
+    // text would drop the selection, and the details keep the place the
+    // reader scrolled to (only a new report or opening them shows the first
+    // line, showFirstDetail).
+    if (newTime && !_referenceField.currentEditor)
+        [self keepingDetailsPlace:^{
+          [self showDetails];
+          if (!self->detailsScroll_.hidden)
+              [self fit];
+        }];
     // Samples over full scale: a warning sign before the summary, which
     // says how many in words too.
     _outputSummaryField.stringValue =
@@ -1022,6 +1027,22 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         @"Starts the peaks and the counts of samples over full scale afresh.";
     if (ceil(output_.fittingSize.height) != before)
         [self fit];
+}
+
+// EDGE-23: makes `change` to Technical details, then scrolls them back to
+// the same distance from their top.
+- (void)keepingDetailsPlace:(void (^)(void))change {
+    NSClipView* clip = detailsScroll_.contentView;
+    const BOOL flipped = clip.isFlipped; // As the field, its document view.
+    const CGFloat fromTop =
+        flipped ? NSMinY(clip.bounds) : NSHeight(_referenceField.frame) - NSMaxY(clip.bounds);
+    change();
+    const CGFloat y =
+        flipped ? fromTop : NSHeight(_referenceField.frame) - NSHeight(clip.bounds) - fromTop;
+    const NSRect wanted =
+        NSMakeRect(NSMinX(clip.bounds), y, NSWidth(clip.bounds), NSHeight(clip.bounds));
+    [clip scrollToPoint:[clip constrainBoundsRect:wanted].origin];
+    [detailsScroll_ reflectScrolledClipView:clip];
 }
 
 // Technical details: the report's reference lines and, from the meters,

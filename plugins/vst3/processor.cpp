@@ -1076,9 +1076,10 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
     }
     signal_faults(host, d);
     // EDGE-23: a call that played audio in real time; an offline render
-    // runs at the host's own speed, so it is noted, not timed.
+    // (kOffline, or kPrefetch, which renders ahead of playback) runs at the
+    // host's own speed, so it is noted, not timed.
     if (rendered && d.numSamples) {
-        if (d.processMode == kOffline)
+        if (d.processMode != kRealtime)
             host->offline_call();
         else
             host->count_time(std::chrono::steady_clock::now() - began,

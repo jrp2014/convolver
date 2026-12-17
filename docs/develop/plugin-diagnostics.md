@@ -510,7 +510,7 @@ format.
   `maxSamplesPerBlock`, the Audio Unit's maximum frames per slice), so the
   small piece of a block the host split is judged by the whole block's
   time. A call with no frames is not timed; an offline render (VST3's
-  `kOffline` mode, the Audio Unit's `kAudioUnitProperty_OfflineRender`)
+  `kOffline` and `kPrefetch` modes, the Audio Unit's `kAudioUnitProperty_OfflineRender`)
   only sets a flag through `offline_call()`. They reset with the meters'
   generation: Reset Peaks and an accepted load ask, and the next call
   starts them afresh; until then `meters()` gives them as reset; a new
@@ -520,7 +520,9 @@ format.
   that call in one figure and not yet in another. `processing_time_text()`
   words them for Technical details (`view::technical_details()`, before
   the Software line, changed at most every `processing_time_ms`, 2
-  seconds, by `OutputMeterReader`, so the window's report stays cached)
+  seconds, by `OutputMeterReader`, so the window's report stays cached;
+  both windows hold it while the reader has a selection in the details,
+  and keep the place they scrolled to)
   and Copy Diagnostics (`meters_text()`). LV2 does not measure them: it has
   no window and no offline flag. Tests: `native.host` `processing_time`,
   `native.host_report` `processing_time_words`, `native.window_model`,

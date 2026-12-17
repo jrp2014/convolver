@@ -405,19 +405,22 @@ From the top, the window has:
     kernels, the plug-in SDK, and what reads the sound files), and where
     the log is.
   - **Processing time:** whether the computer keeps up, as figures: the
-    host's largest block and the time it allows, how long Convolver took
-    for a block on average and at most, the average as a share of the
-    audio's time, the longest as a share of the time allowed, and how many
-    blocks took longer than that. They start afresh when the Output
-    measurements do. When the longest block used more than half the time
-    allowed, the line suggests a larger
-    [Latency](plugin-settings.md#latency-and-tail), which uses less processor time
-    per block. It measures only Convolver's own processing, by the clock,
-    so it includes any time the system took the processor away; the host,
-    other plug-ins and the audio device can still cause dropouts that it
-    cannot see. An offline render (a host's export or bounce faster than
-    real time) is not measured, and the line says so. The line changes at
-    most every 2 seconds.
+    largest block the host said it would send and that block's time, how
+    long Convolver took for a block on average and at most, the average as
+    a share of the audio's time, the longest as a share of the largest
+    block's time, and how many blocks took longer than that. Many hosts
+    name a largest block bigger than the blocks they send, so a block can
+    be late for the audio device while its share here stays below 100%.
+    The figures start afresh when the Output measurements do. When the
+    longest time is more than half the largest block's, the line suggests
+    a larger [Latency](plugin-settings.md#latency-and-tail), which uses
+    less processor time per block. It measures only Convolver's own
+    processing, by the clock, so it includes any time the system took the
+    processor away; the host, other plug-ins and the audio device can
+    still cause dropouts that it cannot see. An offline render (a host's
+    export or bounce faster than real time) is not measured, and the line
+    says so. The line changes at most every 2 seconds, and not while you
+    are selecting text in the details.
 
   On the same row:
   - **Copy Diagnostics** puts all of this, with the settings, each

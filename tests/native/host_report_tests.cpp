@@ -2681,21 +2681,21 @@ void processing_time_words() {
     require(processing_time_text(m).empty() && !contains(meters_text(m), "Processing time"),
             "processing time without a block: " + processing_time_text(m));
     m.processing.block = 512;
-    const std::string since = " since the host started the plug-in, a filter was loaded or "
-                              "Reset Peaks was pressed.";
+    const std::string since = " since the host last started the plug-in, a filter was loaded "
+                              "or Reset Peaks was pressed.";
     const std::string plainly =
         " This is the time spent inside Convolver's processing, measured by the clock, so it "
         "includes any time the system took the processor away; the host, other plug-ins and the "
         "audio device can still cause dropouts.";
     require(processing_time_text(m) ==
-                "Blocks of up to 512 frames, 10.67 ms each. None measured yet: no audio has "
-                "played" +
+                "The host's largest block is 512 frames (10.67 ms of audio). None measured yet: "
+                "no audio has played" +
                     since,
             "none measured: " + processing_time_text(m));
     m.processing.offline = true;
     require(processing_time_text(m) ==
-                "Blocks of up to 512 frames, 10.67 ms each. An offline render is not measured: "
-                "it runs at whatever speed the host chooses.",
+                "The host's largest block is 512 frames (10.67 ms of audio). An offline render "
+                "is not measured: it runs at whatever speed the host chooses.",
             "offline only: " + processing_time_text(m));
     m.processing = {.calls = 1000,
                     .nanoseconds = 800'000'000,
@@ -2704,12 +2704,12 @@ void processing_time_words() {
                     .frames = 512'000,
                     .block = 512};
     const auto busy = processing_time_text(m);
-    require(busy == "Blocks of up to 512 frames, 10.67 ms each. Convolver took 0.80 ms a block "
-                    "on average (7.5% of the audio's time) and 6.00 ms at most (56% of the time "
-                    "allowed); no block was slower than the time allowed, over 11 s of audio "
-                    "(1000 blocks)" +
+    require(busy == "The host's largest block is 512 frames (10.67 ms of audio). Convolver took "
+                    "0.80 ms a block on average (7.5% of the audio's time) and 6.00 ms at most "
+                    "(56% of the largest block's time); no block took longer than the largest "
+                    "block's time, over 11 s of audio (1000 blocks)" +
                         since +
-                        " The longest block used more than half the time allowed: a larger "
+                        " That longest time is more than half the largest block's time: a larger "
                         "Latency uses less processor time per block." +
                         plainly,
             "processing time:\n" + busy);
@@ -2725,19 +2725,19 @@ void processing_time_words() {
                     .offline = true};
     m.sample_rate = 1'000'000; // 64 µs allowed: 42 µs is 66% of it.
     require(contains(processing_time_text(m),
-                     "0.042 ms a block on average (66% of the audio's "
-                     "time) and 0.042 ms at most (66% of the time "
-                     "allowed); 1 block was slower than the time allowed") &&
+                     "0.042 ms a block on average (66% of the audio's time) and 0.042 ms at most "
+                     "(66% of the largest block's time); 1 block took longer than the largest "
+                     "block's time") &&
                 contains(processing_time_text(m), "(1 block)") &&
-                contains(processing_time_text(m), "Reset Peaks was pressed. The longest block") &&
+                contains(processing_time_text(m), "Reset Peaks was pressed. That longest time") &&
                 contains(processing_time_text(m), "per block. An offline render is not measured"),
             "one block: " + processing_time_text(m));
     m.processing.overruns = 2;
     m.processing.longest = 20'000;
     m.processing.nanoseconds = 9'000;
-    require(contains(processing_time_text(m), "2 blocks were slower") &&
+    require(contains(processing_time_text(m), "2 blocks took longer") &&
                 contains(processing_time_text(m), "(14% of the audio's time)") &&
-                contains(processing_time_text(m), "(31% of the time allowed)") &&
+                contains(processing_time_text(m), "(31% of the largest block's time)") &&
                 !contains(processing_time_text(m), "Latency"),
             "two overruns: " + processing_time_text(m));
     // Through the Audio Unit's encoding, whole or not at all.

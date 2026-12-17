@@ -1437,14 +1437,15 @@ std::string processing_time_text(const HostMeters& m) {
     if (m.sample_rate <= 0 || !p.block) // No processor has said its block size.
         return {};
     const double allowed_ns = static_cast<double>(p.block) * 1e9 / m.sample_rate;
-    auto text = "Blocks of up to " + std::to_string(p.block) + " frames, " +
-                milliseconds_text(allowed_ns) + " each. ";
+    auto text = "The host's largest block is " + std::to_string(p.block) + " frames (" +
+                milliseconds_text(allowed_ns) + " of audio). ";
     const std::string offline = "An offline render is not measured: it runs at whatever speed "
                                 "the host chooses.";
     if (!p.calls)
         return text + (p.offline ? offline
-                                 : "None measured yet: no audio has played since the host started "
-                                   "the plug-in, a filter was loaded or Reset Peaks was pressed.");
+                                 : "None measured yet: no audio has played since the host last "
+                                   "started the plug-in, a filter was loaded or Reset Peaks was "
+                                   "pressed.");
     const double audio_ns = static_cast<double>(p.frames) * 1e9 / m.sample_rate;
     const double longest = static_cast<double>(p.longest);
     text += "Convolver took " +
@@ -1455,18 +1456,17 @@ std::string processing_time_text(const HostMeters& m) {
                 " of the audio's time)";
     text += " and " + milliseconds_text(longest) + " at most";
     if (allowed_ns > 0)
-        text += " (" + percent_text(longest / allowed_ns) + " of the time allowed)";
+        text += " (" + percent_text(longest / allowed_ns) + " of the largest block's time)";
     text += "; " +
-            (p.overruns ? blocks_words(p.overruns) + (p.overruns == 1 ? " was" : " were") +
-                              " slower than the time allowed"
-                        : std::string("no block was slower than the time allowed")) +
+            (p.overruns ? blocks_words(p.overruns) + " took longer than the largest block's time"
+                        : std::string("no block took longer than the largest block's time")) +
             ", over " + audio_time(p.frames, m.sample_rate) + " of audio (" +
             blocks_words(p.calls) +
-            ") since the host started the plug-in, a filter was loaded or Reset Peaks was "
-            "pressed.";
+            ") since the host last started the plug-in, a filter was loaded or Reset Peaks "
+            "was pressed.";
     if (allowed_ns > 0 && longest > allowed_ns / 2)
-        text += " The longest block used more than half the time allowed: a larger Latency uses "
-                "less processor time per block.";
+        text += " That longest time is more than half the largest block's time: a larger "
+                "Latency uses less processor time per block.";
     if (p.offline)
         text += " " + offline;
     // jrp's design of 12 December 2026, said plainly.

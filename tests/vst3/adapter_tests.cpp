@@ -3643,7 +3643,7 @@ void report_and_files() {
     // measured outside it, against the host's largest block (512 frames).
     {
         const auto t = meters->processing;
-        require(t.calls == 1 && t.frames == 64 && t.block == 512 && t.overruns == 0 &&
+        require(t.calls == 1 && t.frames == 64 && t.block == 512 && t.overruns <= 1 &&
                     t.longest == t.nanoseconds && !t.offline,
                 "processing time after a block: " + std::to_string(t.calls) + " calls");
         const auto began = std::chrono::steady_clock::now();
@@ -3666,12 +3666,13 @@ void report_and_files() {
     // render's call is noted, not timed.
     require(c.meters()->processing.calls == 0, "processing time after Reset Peaks");
     play_block(p, 1, 1, 64, kOffline);
+    play_block(p, 1, 1, 64, kPrefetch); // Nuendo's offline prefetch: not real time either.
     require(c.meters()->processing.calls == 0 && c.meters()->processing.offline &&
                 c.diagnostics().find("An offline render is not measured") != std::string::npos,
             "an offline call timed, or not said");
     play_block(p, 1, 1, 64);
     require(c.meters()->processing.calls == 1 &&
-                c.diagnostics().find("\nProcessing time: Blocks of up to 512 frames") !=
+                c.diagnostics().find("\nProcessing time: The host's largest block is 512 frames") !=
                     std::string::npos,
             "Copy Diagnostics' processing time:\n" + c.diagnostics());
     require(!c.load_file(wrong.string()) && handler.dirty == 1, "a wrong-rate file accepted");

@@ -1682,20 +1682,32 @@ void Editor::show_meters() {
         return;
     const bool new_time = !meters_ || meters_->processing_time != c.processing_time;
     meters_ = c;
-    // EDGE-23: the processing time changes at most every 2 seconds; the
-    // window is laid out again only if Technical details now wrap to
-    // another height.
+    // EDGE-23: the processing time changes at most every 2 seconds. While
+    // the reader has text selected in Technical details it waits, as a new
+    // text would drop the selection; otherwise the details stay at the line
+    // the reader scrolled to, and the window is laid out again only if they
+    // now wrap to another height (at the width arrange() measures).
     bool details_moved = false;
     if (new_time) {
+        DWORD from = 0, to = 0;
+        SendMessageW(reference_, EM_GETSEL, reinterpret_cast<WPARAM>(&from),
+                     reinterpret_cast<LPARAM>(&to));
         const std::wstring before = window_text(reference_), after = details_text();
-        if (reference_shown_) {
-            RECT r{};
-            GetWindowRect(reference_, &r);
-            const int width = r.right - r.left;
-            details_moved =
-                wrapped_height(small_, before, width) != wrapped_height(small_, after, width);
+        if (from == to && before != after) {
+            if (reference_shown_) {
+                RECT r{};
+                GetWindowRect(reference_, &r);
+                const auto dpi = static_cast<UINT>(px(96));
+                const int width =
+                    r.right - r.left - px(4) - GetSystemMetricsForDpi(SM_CXVSCROLL, dpi);
+                details_moved =
+                    wrapped_height(small_, before, width) != wrapped_height(small_, after, width);
+            }
+            const auto first = SendMessageW(reference_, EM_GETFIRSTVISIBLELINE, 0, 0);
+            set_text(reference_, after);
+            if (first > 0)
+                SendMessageW(reference_, EM_LINESCROLL, 0, first);
         }
-        set_text(reference_, after);
     }
     // Samples over full scale: in red after a warning sign; the summary
     // says how many in words too.

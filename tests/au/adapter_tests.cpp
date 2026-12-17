@@ -1894,7 +1894,8 @@ void meters_property() {
         const auto text = diagnostics();
         require(text.find("Output meters, since") != std::string::npos &&
                     text.find("Out 2: peak ") != std::string::npos &&
-                    text.find("\nProcessing time: Blocks of up to 512 frames") != std::string::npos,
+                    text.find("\nProcessing time: The host's largest block is 512 frames") !=
+                        std::string::npos,
                 "Copy Diagnostics without the meters:\n" + text);
     }
     const UInt32 any = 1;
