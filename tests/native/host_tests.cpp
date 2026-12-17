@@ -3872,6 +3872,39 @@ void processing_time() {
     require(host.meters().processing == HostProcessingTime{.block = 480},
             "processing time after a load");
 }
+// EDGE-23 (jrp's audit of PR 697, 17 December 2026): a reading while the
+// audio thread counts, and while Reset Peaks starts the figures afresh, is
+// always of one moment: every call here takes 1000 ns for 10 frames, so
+// any reading has nanoseconds and frames in step with calls, never one call
+// counted in one figure and not yet in another, nor figures from both sides
+// of a reset. The audio thread allocates nothing.
+void processing_time_while_playing() {
+    HostProcessor host(filter_playback(mono(1)), 480, HostProcessor::AnyLatency{32});
+    std::atomic<bool> stop{false};
+    std::thread audio([&] {
+        audio_thread = true;
+        while (!stop.load(std::memory_order_relaxed))
+            host.count_time(std::chrono::nanoseconds(1000), 10);
+        audio_thread = false;
+    });
+    std::uint64_t readings = 0, counted = 0;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+    std::string torn;
+    while (torn.empty() && std::chrono::steady_clock::now() < until) {
+        if (++readings % 64 == 0)
+            host.reset_meters();
+        const auto t = host.meters().processing;
+        if (t.nanoseconds != t.calls * 1000 || t.frames != t.calls * 10 ||
+            t.longest != (t.calls ? 1000U : 0U) || t.overruns != 0 || t.block != 480)
+            torn = std::to_string(t.calls) + " calls, " + std::to_string(t.nanoseconds) + " ns, " +
+                   std::to_string(t.frames) + " frames, longest " + std::to_string(t.longest);
+        counted += t.calls != 0;
+    }
+    stop.store(true);
+    audio.join();
+    require(torn.empty(), "a torn reading of the processing time: " + torn);
+    require(counted > 0, "no reading saw a call counted");
+}
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--exit-with-a-filter-to-free")
         return exit_with_a_filter_to_free();
@@ -3915,6 +3948,7 @@ int main(int argc, char** argv) {
             {"meters_reset_by_load", meters_reset_by_load},
             {"meters_reset_while_playing", meters_reset_while_playing},
             {"processing_time", processing_time},
+            {"processing_time_while_playing", processing_time_while_playing},
         },
         [] {
             audio_thread = false;

@@ -503,21 +503,24 @@ format.
   returns (which runs the host's graph before the unit, not Convolver) and
   at its end: two clock reads a callback, and no other system call. The
   adapter passes the time and the frames to
-  `HostProcessor::count_time()`, which adds them to relaxed atomics only
-  the audio thread writes (calls, total, longest, overruns, frames), apart
-  from the meters' sequence lock; a call is an overrun when it takes longer
+  `HostProcessor::count_time()`, which adds them to atomics only the audio
+  thread writes (calls, total, longest, overruns, frames), inside a
+  sequence lock of their own (`timing_writes`, as the meters' is) so that
+  `meters()` reads every figure of one moment (jrp's audit, 17 December
+  2026; `native.host` `processing_time_while_playing` reads them while
+  another thread counts and Reset Peaks resets them); a call is an overrun when it takes longer
   than the time of the processor's largest block (VST3's
   `maxSamplesPerBlock`, the Audio Unit's maximum frames per slice), so the
   small piece of a block the host split is judged by the whole block's
-  time. A call with no frames is not timed; an offline render (VST3's
+  time. A call with no frames is not timed, and VST3 reads no clock for it
+  or for an offline call; an offline render (VST3's
   `kOffline` and `kPrefetch` modes, the Audio Unit's `kAudioUnitProperty_OfflineRender`)
   only sets a flag through `offline_call()`. They reset with the meters'
   generation: Reset Peaks and an accepted load ask, and the next call
   starts them afresh; until then `meters()` gives them as reset; a new
   processor starts at zero. `meters()` carries them in
   `HostMeters::processing` (in the Audio Unit's meters property, encoding
-  2), each figure read on its own, so a reading during a call may count
-  that call in one figure and not yet in another. `processing_time_lines()`
+  2). `processing_time_lines()`
   words them as short labelled lines with their explanation under them
   (jrp's review of PR 697) for Technical details
   (`view::technical_details()`, before the Software line, changed at most

@@ -985,8 +985,12 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
     return processed;
 }
 tresult PLUGIN_API Processor::process(ProcessData& d) {
-    // EDGE-23: the call's time, from here to its end (HostMeters::processing).
-    const auto began = std::chrono::steady_clock::now();
+    // EDGE-23: the call's time, from here to its end (HostMeters::processing);
+    // only a real-time call with frames is timed, so no other reads the
+    // clock (jrp's audit, 17 December 2026).
+    const bool timed = d.numSamples > 0 && d.processMode == kRealtime;
+    const auto began =
+        timed ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     // VST3-16: the processor this call plays, which a new Latency may
     // replace on another thread meanwhile (choose_latency()). Held before
     // the call is checked, so that a refusal is counted as one while active
@@ -1079,7 +1083,7 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
     // (kOffline, or kPrefetch, which renders ahead of playback) runs at the
     // host's own speed, so it is noted, not timed.
     if (rendered && d.numSamples) {
-        if (d.processMode != kRealtime)
+        if (!timed)
             host->offline_call();
         else
             host->count_time(std::chrono::steady_clock::now() - began,
