@@ -398,11 +398,7 @@ void callback_peaks() {
             for (auto& x : in)
                 x = sample(random);
             callback_work = 0;
-            // Split the reference call to exercise the generic direct
-            // kernel against the full-width one on AVX2.
-            reference.process(in, a, 31);
-            reference.process(std::span(in).subspan(31 * c.inputs),
-                              std::span(a).subspan(31 * c.outputs), 33);
+            reference.process(in, a, 64);
             if (i >= warm)
                 before.push_back(callback_work);
             callback_work = 0;

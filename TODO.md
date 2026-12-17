@@ -89,8 +89,8 @@ request unless it says otherwise, with one commit and fragment for each
 item ([full CI runs](docs/develop/workflow.md#full-ci-runs), rule 3).
 Step 1, EDGE-1's part 2 with HOST-17's list checks and IO-2's documented
 route, is done: merged in #581, and jrp's REAPER check of a list passed in
-the 1.2.7 smoke test. Step 2, PERF-68, resumed on 15 December 2026 and
-awaits confirmation on jrp's M5 Max after the hosted runs (see the item).
+the 1.2.7 smoke test. For step 2, PERF-68, jrp accepted the scheduler
+after the [M5 Max comparison](docs/develop/fft-measurements.md#m5-max-scheduler-results).
 Step 3 goes one item at a time, and step 4
 fits into free CI slots beside any step. A correctness regression still
 goes first whenever one is found.
@@ -116,7 +116,7 @@ goes first whenever one is found.
 | **VST3-13**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
 | **HOST-17** | A host's exported tail (the deadlines at 64 and 128 frames passed on jrp's Mac, 13 December 2026) | jrp's Mac session after the checks left |
-| **PERF-68** | [Repeat the 12 workloads](docs/develop/fft-measurements.md#repeat-on-the-m5-max) with Accelerate and PFFFT on the M5 Max | jrp's Mac |
+| **PERF-68** | Recheck the PFFFT short filter and eight-channel timings | A quiet Intel Mac |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
 | **PERF-29** | A quicker start for long filters in Audacity: Audacity's start timed again on the current release (the restore benchmark on jrp's Mac, 13 December 2026, put Convolver's part of a 120 s restore at 53 ms), then, if preparation still dominates, shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76** | The new window layout, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
@@ -527,35 +527,14 @@ relevant to a convolver unless the product changes.
   whose L1 data cache is larger, or another CPU shows a gain. **Done
   when** a measured gain, bit-identical output and the kernel divergence
   tests.
-- [ ] **PERF-68 — Smoother callbacks for a lone instance.** One instance's
-  costliest callback is the one where several stages' transforms meet. The
-  engine now moves one of the largest stage's transforms a callback early
-  only when that lowers the busier callback, in host calls of at most 64
-  frames, with bit-identical output. The
-  [Linux Xeon comparison](docs/develop/fft-measurements.md#avoiding-simultaneous-transforms)
-  found 3.8–22% lower recurring peaks in nine of twelve workloads.
-  [PR #686](https://github.com/jrp2014/convolver/pull/686) writes early
-  inverses over the spent sum.
-  The [last boundary and Ooura rerun](docs/develop/fft-measurements.md#last-boundary-and-ooura)
-  passed all 13 jobs. Across 156 comparisons the median recurring
-  peak fell 11.20% (previously 10.95%) and p99 fell 6.00% (6.10%).
-  The median change in mean time stayed at zero. No recurring peak rose
-  by more than 1.5%. Eight means did, all on Macs. Linux output and stage
-  work matched the previous revision with PFFFT, FFTW and Ooura.
-  The earlier [Zita comparison](docs/develop/fft-measurements.md#callback-comparison-after-fft-10)
-  found lower offline CPU on all eight workloads and higher throughput
-  on seven. The paced p99 gap remains.
-  **Remains:** [run both backends on jrp's M5 Max](docs/develop/fft-measurements.md#repeat-on-the-m5-max).
-  Check the 2-to-6 crossover (Accelerate peak −2.15% on virtual M1,
-  PFFFT mean +6.75%), PFFFT six- and eight-channel means (+1.85% and
-  +2.30%) and 10 s stereo reverb on both at Latency 0. On Intel Mac
-  PFFFT the short filter peak increase did not repeat, but p99 rose
-  again. Check its mean and p99 and the eight-channel mean.
-  [PR #691](https://github.com/jrp2014/convolver/pull/691) tracks the
-  Windows ARM64 MSVC failures separately from the ClangCL timings.
-  **Done when** most workloads improve on the M5 Max and none has a
-  repeatably worse recurring peak or mean. Otherwise take out the
-  scheduler change (jrp, 15 December 2026).
+- [ ] **PERF-68 — Check the remaining Intel Mac timings.** jrp accepted
+  the scheduler on 17 December after the
+  [M5 Max comparison](docs/develop/fft-measurements.md#m5-max-scheduler-results).
+  On the [hosted Intel Mac](docs/develop/fft-measurements.md#last-boundary-and-ooura)
+  the short filter's p99 and the eight-channel mean rose with PFFFT.
+  **Done when** the 2,048-tap filter's mean and p99 and the eight-channel
+  correction's mean have been checked on a quiet Intel Mac with moves
+  on and off, and any repeatable increase recorded.
 
 ### Kernel rounding
 

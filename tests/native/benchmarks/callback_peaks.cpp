@@ -15,10 +15,10 @@
 #include "partitions.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <optional>
 #include <stdexcept>
@@ -137,15 +137,21 @@ int main(int argc, char** argv) {
         const std::string_view arg = argv[i];
         if (arg == "--model")
             model = true;
-        else if (arg == "--cycles" && i + 1 < argc)
-            cycles = std::strtoul(argv[++i], nullptr, 10);
-        else {
+        else if (arg == "--cycles" && i + 1 < argc) {
+            const std::string_view value = argv[++i];
+            const auto end = value.data() + value.size();
+            const auto result = std::from_chars(value.data(), end, cycles);
+            // Keep equal sample counts and at most 64 MiB per schedule at 256 calls/cycle.
+            if (result.ec != std::errc{} || result.ptr != end || cycles < 2 || cycles > 65536 ||
+                cycles % 2 != 0) {
+                std::fprintf(stderr, "--cycles requires an even number from 2 to 65536\n");
+                return 2;
+            }
+        } else {
             std::fprintf(stderr, "usage: %s [--model] [--cycles N]\n", argv[0]);
             return 2;
         }
     }
-    if (cycles < 2)
-        cycles = 2;
     constexpr Case cases[] = {
         {2048, 2, 2, 0, false},    {65536, 2, 2, 0, false},     {65536, 2, 2, 256, false},
         {65536, 2, 6, 0, false},   {65536, 6, 6, 0, false},     {65536, 8, 8, 0, false},

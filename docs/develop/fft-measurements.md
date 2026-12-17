@@ -57,16 +57,12 @@
   prepared in about half the time and held 43% less memory, with output
   the same bit for bit
   ([one filter shared](#one-filter-shared-by-several-paths)).
-- A lone instance's busiest callback (PERF-68, 16 December 2026): moving
-  one large transform a 64-frame callback early, only when that lowers the
-  busier callback, lowered it by 3.8–22% in nine of twelve workloads with PFFFT and
-  FFTW on the Linux Xeon VM, with the mean nearly unchanged and the same
-  output bits ([avoiding simultaneous transforms](#avoiding-simultaneous-transforms)).
-  The [hosted comparison](#hosted-callback-comparisons) also found lower
-  peaks, with some increases in mean time and p99. See the
-  [rerun with direct inverse writes](#writing-early-inverses-directly),
-  the [comparison after FFT-10](#callback-comparison-after-fft-10)
-  and the [last boundary check](#last-boundary-and-ooura).
+- A lone instance's busiest recurring callback (PERF-68, 17 December 2026):
+  moving a transform one boundary early when the model predicts a lower
+  peak reduced the median peak by 7.29% with Accelerate and 10.95% with
+  PFFFT on the [M5 Max](#m5-max-scheduler-results). The Accelerate
+  crossover peak rose by 167 ns. See the [Linux comparison](#avoiding-simultaneous-transforms)
+  and the [hosted results](#last-boundary-and-ooura) for other machines.
 - Many instances on one host thread (PERF-55, 7 December 2026): with each
   living instance's schedule started at its own point, the 99th-percentile
   callback of eight to 32 instances fell by 35–53% in 64-frame callbacks,
@@ -1934,7 +1930,7 @@ output bit for bit, is:
 ## Avoiding simultaneous transforms
 
 **Result:** letting the largest stage do a transform one 64-frame boundary
-early, only when that lowers the busier of the two boundaries (PERF-68),
+early when the model predicts a lower peak (PERF-68)
 lowered a lone instance's busiest recurring 64-frame callback by 3.8–22% in nine of
 twelve workloads with PFFFT and with FFTW on Linux, left the other three
 within 1.5% (medians of four trials), kept the mean time per callback within −0.2% to +1.0%, and
@@ -2099,9 +2095,8 @@ crossover peak regression did not recur there. However, the crossover's
 **mean** with Accelerate rose in 9 of 12 individual trials. The three
 runs' median changes were +0.2%, +1.8% and +4.8%. For the 30 s stereo
 reverb at Latency 0 with PFFFT the mean changed by +2.4%, +2.2% and
-−1.1%, while the peak and p99 fell in all three runs. Repeat both
-workloads on the M5 Max with both backends before deciding on the
-scheduler. This experiment compares schedules within Convolver.
+−1.1%, while the peak and p99 fell in all three runs. Both workloads are in the
+[M5 Max comparison](#m5-max-scheduler-results). This experiment compares schedules within Convolver.
 It does not measure the remaining p99 gap against Zita.
 
 The [first run](https://github.com/jrp2014/convolver/actions/runs/49814556585)
@@ -2115,7 +2110,7 @@ choices matter when reproducing this result.
   in the small test layouts. The stress test passed. The Windows ARM64
   timings use ClangCL, which passed all three tests. The same failures
   [recurred without PERF-68](https://github.com/jrp2014/convolver/actions/runs/49823073207/job/153510549542).
-  [PR #691](https://github.com/jrp2014/convolver/pull/691) tracks them separately.
+  [PR #691](https://github.com/jrp2014/convolver/pull/691) fixed the [short transforms](fft-backends.md#windows-arm64-and-msvc-1952).
 - On Linux ARM64, Ubuntu's FFTW 3.3.10 exceeded the 300 s engine test
   limit [twice](https://github.com/jrp2014/convolver/actions/runs/49815703036/job/153484294099).
   The second run's stress and FFT tests passed. For the 11-job run we
@@ -2333,8 +2328,8 @@ done
 In each `timings.csv`, `order` is the variant number described above.
 The component run emits four successive sets of 12 rows to `model.csv`
 in variant order. The measured rows rotate the variant order from one
-trial to the next. Repeat any workload whose peak or mean rises on the
-physical M5 Max before deciding whether to keep the scheduler.
+trial to the next. The [M5 Max comparison](#m5-max-scheduler-results) repeats
+the cases flagged on the virtual M1.
 
 #### Writing early inverses directly
 
@@ -2407,13 +2402,12 @@ Typical time is the average of the 256 position medians.
 The smaller typical increases are consistent with removing the copy.
 The crossover peak rose in three of four balanced trials, by roughly
 0.3 µs in each. Its median change in the regular matrix was −0.05%.
-Check this first on the physical M5 Max. The VM cannot settle it.
+See the [physical M5 Max results](#m5-max-scheduler-results).
 
 On M1 PFFFT, eight-channel correction's mean rose 1.85% in the
 matrix and 4.75% in balanced order, with a 17.05% lower balanced peak.
 The balanced typical time rose 0.09%, capped time rose 0.60%, and mean
-time fell in the two fixed orders (−1.62% and −0.90%). Include this
-case in the physical check.
+time fell in the two fixed orders (−1.62% and −0.90%).
 
 Intel PFFFT's crossover and six-channel mean increases (+4.25%, +5.85%)
 did not recur in balanced order (−0.13%, −0.91%). Across the 24 balanced
@@ -2557,8 +2551,8 @@ On M1 PFFFT the eight-channel mean increase disappeared in balanced
 order, but recurred in the main matrix (+1.85%, +1.70%). The 10 s
 stereo reverb also had higher means in both matrices (+2.20%, +2.50%),
 in seven of eight trials. Its peak and p99 fell in all eight. The
-order controls omit this reverb. Check all three cases on a physical
-M5 Max before deciding whether to keep the scheduler.
+order controls omit this reverb. The [M5 Max controls](#m5-max-scheduler-results)
+cover all three cases.
 
 Across the 24 balanced comparisons the median peak fell 10.36%
 (previously 10.17%) and p99 fell 3.24% (previously 3.97%). Mean time
@@ -2655,8 +2649,8 @@ patch version. For the six jobs with unchanged CPU and compiler
 labels, the median peak reduction went from 12.70% to 12.35% and
 p99 from 4.90% to 5.43% across 72 comparisons.
 
-**Virtual M1.** All figures below are for Latency 0. Check both
-backends on the physical M5 Max. The Accelerate crossover peak fell
+**Virtual M1.** All figures below are for Latency 0. See also the
+[physical M5 Max](#m5-max-scheduler-results). The Accelerate crossover peak fell
 in all four trials this time, but rose 1.10% in the previous
 [balanced comparison](#callback-comparison-after-fft-10).
 
@@ -2698,6 +2692,61 @@ schedules and warm-up. These 12 workloads showed no change in the
 work assigned to each callback on this machine. The hosted
 percentages measure the effect of enabling moves in each build.
 Differences between runs cannot be attributed to the code change alone.
+
+#### M5 Max scheduler results
+
+On 17 December 2026 jrp accepted a small increase for the 2-to-6
+crossover to keep the gains elsewhere. The same scheduling rule applies
+on all machines. On the M5 Max the 65,536-tap crossover's recurring peak
+with Accelerate rose in 29 of 36 paired comparisons. The median increase
+was **167 ns (+1.27%)**, about 0.013% of a 64-frame period at 48 kHz.
+With moves disabled on both sides the median difference was 0.5 ns.
+The model predicted an 8.6% reduction for this crossover.
+
+**Method.** At `8f19001`, macOS 27.3 arm64, Apple Clang 21 Release,
+Accelerate and PFFFT 1.3.2, one engine alternated schedules at 48 kHz
+in 64-frame calls. The recurring peak is the highest median time at
+any of 256 positions in the cycle. For each metric take the median
+paired percentage change over four 384-cycle trials for each workload,
+then the median over all 12 workloads. Times in the [two sets of 96 trials](../benchmarks/2026-12-17-perf68-m5.csv)
+are in ns. Compute changes from the times before rounding. Negative
+is faster. Both schedules returned identical sample bits in all 24
+model comparisons. These are back-to-back engine calls. They do not
+measure glitches in a live host.
+
+| Backend | Recurring peak | Mean | p99 | p99.9 |
+| --- | ---: | ---: | ---: | ---: |
+| Accelerate | −7.29% | +0.08% | −6.86% | −2.73% |
+| PFFFT | −10.95% | −0.04% | −8.82% | −9.87% |
+
+**Focused repeats at `8f19001`.** Link the [order driver at `84e6ee3`](https://github.com/jrp2014/convolver/blob/84e6ee3ca802537d07f4a9766d15f66fabd11e28/tests/native/benchmarks/callback_peaks.cpp)
+to the same engine. In its diagnostic loop use 12 trials, case index
+3 for Accelerate and indices 5 and 7 for PFFFT. Run `--diagnose --cycles 384`.
+In the [144 comparisons](../benchmarks/2026-12-17-perf68-m5-orders.csv),
+orders 0 and 1 alternate in opposite directions, 2 disables moves
+on both sides and 3 balances the order with one output buffer. The
+167 ns figure pools orders 0, 1 and 3. The table shows order 3 alone.
+The PFFFT mean increases on the virtual M1 did not recur here.
+
+| Workload at Latency 0 | Recurring peak | Mean | p99 |
+| --- | ---: | ---: | ---: |
+| Accelerate 2-to-6 crossover | +1.26% | +0.23% | −0.62% |
+| PFFFT eight channels | −17.29% | −0.47% | −15.11% |
+| PFFFT 10 s stereo reverb | −15.07% | −0.09% | −2.36% |
+
+**After integration.** With the engine at `c1ca3ee8` (including the
+last-boundary fix and the separate AVX2 change from #698), the same
+four-trial comparison gave the following results. All 24 cost summaries
+matched the earlier run and the two schedules again gave identical samples. The Accelerate crossover
+peak rose 1.26%. With PFFFT at Latency 0, mean time fell 0.24% for
+the crossover, 0.10% for six channels, 0.45% for eight channels and
+0.13% for the 10 s stereo reverb. These are within-build comparisons.
+AVX2 does not run on Apple silicon.
+
+| Backend | Recurring peak | Mean | p99 | p99.9 |
+| --- | ---: | ---: | ---: | ---: |
+| Accelerate | −8.34% | +0.11% | −6.23% | −5.61% |
+| PFFFT | −11.24% | −0.10% | −9.81% | −8.68% |
 
 #### Repeat on the M5 Max
 
@@ -2742,8 +2791,7 @@ Keep the archive printed at the end. Each summary gives the median
 percentage change with moves enabled. Check the individual trials in
 `results/trials.csv` for any increase in recurring peak or mean. Repeat
 those measurements on an idle machine to see whether the increase
-persists. The acceptance rule in [PERF-68](../../TODO.md) uses measured
-times. The model run checks that the output bits match.
+persists. The model run checks that the output bits match.
 
 ## Supported workloads
 
