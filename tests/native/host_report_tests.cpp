@@ -2671,6 +2671,82 @@ void meters_words() {
             "meters not read:\n" + busy);
 }
 
+// EDGE-23: the Processing time line, in Technical details and Copy
+// Diagnostics, and through the Audio Unit's encoding.
+void processing_time_words() {
+    HostMeters m;
+    m.sample_rate = 48000;
+    m.outputs = {{}};
+    // No block size (no processor has said it): no line.
+    require(processing_time_text(m).empty() && !contains(meters_text(m), "Processing time"),
+            "processing time without a block: " + processing_time_text(m));
+    m.processing.block = 512;
+    const std::string since = " since the host started the plug-in, a filter was loaded or "
+                              "Reset Peaks was pressed.";
+    const std::string plainly =
+        " This is the time spent inside Convolver's processing, measured by the clock, so it "
+        "includes any time the system took the processor away; the host, other plug-ins and the "
+        "audio device can still cause dropouts.";
+    require(processing_time_text(m) ==
+                "Blocks of up to 512 frames, 10.67 ms each. None measured yet: no audio has "
+                "played" +
+                    since,
+            "none measured: " + processing_time_text(m));
+    m.processing.offline = true;
+    require(processing_time_text(m) ==
+                "Blocks of up to 512 frames, 10.67 ms each. An offline render is not measured: "
+                "it runs at whatever speed the host chooses.",
+            "offline only: " + processing_time_text(m));
+    m.processing = {.calls = 1000,
+                    .nanoseconds = 800'000'000,
+                    .longest = 6'000'000,
+                    .overruns = 0,
+                    .frames = 512'000,
+                    .block = 512};
+    const auto busy = processing_time_text(m);
+    require(busy == "Blocks of up to 512 frames, 10.67 ms each. Convolver took 0.80 ms a block "
+                    "on average (7.5% of the audio's time) and 6.00 ms at most (56% of the time "
+                    "allowed); no block was slower than the time allowed, over 11 s of audio "
+                    "(1000 blocks)" +
+                        since +
+                        " The longest block used more than half the time allowed: a larger "
+                        "Latency uses less processor time per block." +
+                        plainly,
+            "processing time:\n" + busy);
+    require(contains(meters_text(m), "\nProcessing time: " + busy + "\n"),
+            "Copy Diagnostics' line:\n" + meters_text(m));
+    // Light work, overruns and an offline render too.
+    m.processing = {.calls = 1,
+                    .nanoseconds = 42'000,
+                    .longest = 42'000,
+                    .overruns = 1,
+                    .frames = 64,
+                    .block = 64,
+                    .offline = true};
+    m.sample_rate = 1'000'000; // 64 µs allowed: 42 µs is 66% of it.
+    require(contains(processing_time_text(m),
+                     "0.042 ms a block on average (66% of the audio's "
+                     "time) and 0.042 ms at most (66% of the time "
+                     "allowed); 1 block was slower than the time allowed") &&
+                contains(processing_time_text(m), "(1 block)") &&
+                contains(processing_time_text(m), "Reset Peaks was pressed. The longest block") &&
+                contains(processing_time_text(m), "per block. An offline render is not measured"),
+            "one block: " + processing_time_text(m));
+    m.processing.overruns = 2;
+    m.processing.longest = 20'000;
+    m.processing.nanoseconds = 9'000;
+    require(contains(processing_time_text(m), "2 blocks were slower") &&
+                contains(processing_time_text(m), "(14% of the audio's time)") &&
+                contains(processing_time_text(m), "(31% of the time allowed)") &&
+                !contains(processing_time_text(m), "Latency"),
+            "two overruns: " + processing_time_text(m));
+    // Through the Audio Unit's encoding, whole or not at all.
+    require(decode_meters(encode_meters(m)) == m, "processing time through the encoding");
+    auto huge = m;
+    huge.processing.block = max_block_frames + 1;
+    require(!decode_meters(encode_meters(huge)), "an impossible block decoded");
+}
+
 // DIAG-39 (an outside walkthrough of the window, 13 December 2026): a
 // problem while a filter plays is never boxed in green, and a Gain mode with
 // no gain for the filter says why it is silent and what to do.
@@ -2803,6 +2879,9 @@ int main() {
             {"log_agrees", log_agrees},
             {"diagnostics", diagnostics},
             {"meters_words", meters_words},
+            {"processing_time_words", processing_time_words},
+            {"processing_time_words_in_comma_locale",
+             [] { convolver::test::in_comma_locale("processing time", processing_time_words); }},
             {"meters_words_in_comma_locale",
              [] { convolver::test::in_comma_locale("meters", meters_words); }},
             {"wider_inputs", wider_inputs},

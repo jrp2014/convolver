@@ -983,7 +983,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const BOOL was_hidden = output_.hidden;
     output_.hidden = hidden;
     if (hidden) {
+        const bool timed = metersShown_ && !metersShown_->processing_time.empty();
         metersShown_.reset();
+        if (timed)
+            [self showDetails]; // EDGE-23: no Processing time line without meters.
         if (!was_hidden)
             [self fit];
         return;
@@ -994,7 +997,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // Fitted again only when the section now needs another height (more
     // rows, advice shown or gone, or a summary that wraps differently).
     const CGFloat before = was_hidden ? -1 : ceil(output_.fittingSize.height);
+    const bool newTime = !metersShown_ || metersShown_->processing_time != c.processing_time;
     metersShown_ = c;
+    // EDGE-23: the Processing time line in Technical details, which the
+    // reader changes at most every processing_time_ms.
+    if (newTime) {
+        [self showDetails];
+        if (!detailsScroll_.hidden)
+            [self fit];
+    }
     // Samples over full scale: a warning sign before the summary, which
     // says how many in words too.
     _outputSummaryField.stringValue =
@@ -1011,6 +1022,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         @"Starts the peaks and the counts of samples over full scale afresh.";
     if (ceil(output_.fittingSize.height) != before)
         [self fit];
+}
+
+// Technical details: the report's reference lines and, from the meters,
+// the Processing time line (EDGE-23).
+- (void)showDetails {
+    if (!shown_)
+        return;
+    _referenceField.attributedStringValue = reference_text(technical_details(
+        shown_->reference, metersShown_ ? metersShown_->processing_time : std::string()));
 }
 
 - (void)resetPeaks:(id)sender {
@@ -1082,7 +1102,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _filterNameField.toolTip = c.filter_name.empty() ? nil : ns(c.filter_name);
     [self showGlance:c];
     if (newDetails)
-        _referenceField.attributedStringValue = reference_text(c.reference);
+        [self showDetails];
     [self fit];
     if (newDetails && !detailsScroll_.hidden)
         [self showFirstDetail];

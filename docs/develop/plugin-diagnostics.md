@@ -497,6 +497,38 @@ format.
   with the `lv2:minorVersion` step of release 1.3.0 (jrp, 11 and 12
   December 2026).
 
+- **Processing time** (EDGE-23, jrp's design of 12 December 2026). VST3's
+  `process()` reads the monotonic clock (`std::chrono::steady_clock`) at
+  its start and end, the Audio Unit's `Render()` after `PullInput()`
+  returns (which runs the host's graph before the unit, not Convolver) and
+  at its end: two clock reads a callback, and no other system call. The
+  adapter passes the time and the frames to
+  `HostProcessor::count_time()`, which adds them to relaxed atomics only
+  the audio thread writes (calls, total, longest, overruns, frames), apart
+  from the meters' sequence lock; a call is an overrun when it takes longer
+  than the time of the processor's largest block (VST3's
+  `maxSamplesPerBlock`, the Audio Unit's maximum frames per slice), so the
+  small piece of a block the host split is judged by the whole block's
+  time. A call with no frames is not timed; an offline render (VST3's
+  `kOffline` mode, the Audio Unit's `kAudioUnitProperty_OfflineRender`)
+  only sets a flag through `offline_call()`. They reset with the meters'
+  generation: Reset Peaks and an accepted load ask, and the next call
+  starts them afresh; until then `meters()` gives them as reset; a new
+  processor starts at zero. `meters()` carries them in
+  `HostMeters::processing` (in the Audio Unit's meters property, encoding
+  2), each figure read on its own, so a reading during a call may count
+  that call in one figure and not yet in another. `processing_time_text()`
+  words them for Technical details (`view::technical_details()`, before
+  the Software line, changed at most every `processing_time_ms`, 2
+  seconds, by `OutputMeterReader`, so the window's report stays cached)
+  and Copy Diagnostics (`meters_text()`). LV2 does not measure them: it has
+  no window and no offline flag. Tests: `native.host` `processing_time`,
+  `native.host_report` `processing_time_words`, `native.window_model`,
+  `vst3.adapter` `report_and_files` (split blocks, a call with no frames,
+  offline, Reset Peaks, against a clock read outside the call) and
+  `au.adapter` `meters_property` (the input's time excluded, the offline
+  property).
+
 LV2 keeps its own routes (the `status` port, whose values are Active, No
 filter, Load failed, Loading and Audio fault, and `log:log`) and does not write
 the file. An editor (HOST-2) would show the same text.

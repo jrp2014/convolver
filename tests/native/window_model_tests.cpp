@@ -854,6 +854,52 @@ void meter_tests() {
     // The help never claims to be the theoretical figure.
     require(many.help.find("theoretical peak") != std::string::npos, "help: " + many.help);
 }
+
+// EDGE-23: the Processing time line changes at once when timing starts or
+// starts again, otherwise every processing_time_ms at most, and Technical
+// details list it before the Software line.
+void processing_time_tests() {
+    OutputMeterReader reader;
+    require(reader.read(std::nullopt).processing_time.empty(), "processing time before a start");
+    HostMeters m;
+    m.sample_rate = 48000;
+    m.outputs = {{}};
+    m.processing.block = 480;
+    auto now = OutputMeterReader::Clock::now();
+    const auto none = reader.read(m, now).processing_time;
+    require(none.find("None measured yet") != std::string::npos, "none measured: " + none);
+    m.processing = {
+        .calls = 1, .nanoseconds = 1'000'000, .longest = 1'000'000, .frames = 480, .block = 480};
+    const auto first = reader.read(m, now).processing_time;
+    require(first == processing_time_text(m), "the first call shown at once: " + first);
+    m.processing.calls = 2;
+    m.processing.frames = 960;
+    m.processing.nanoseconds = 3'000'000;
+    m.processing.longest = 2'000'000;
+    const auto soon = now + std::chrono::milliseconds(processing_time_ms - 1);
+    require(reader.read(m, soon).processing_time == first, "changed before processing_time_ms");
+    const auto later = now + std::chrono::milliseconds(processing_time_ms);
+    require(reader.read(m, later).processing_time == processing_time_text(m),
+            "not changed after processing_time_ms");
+    // Reset Peaks (fewer calls): at once.
+    m.processing = {
+        .calls = 1, .nanoseconds = 500'000, .longest = 500'000, .frames = 480, .block = 480};
+    require(reader.read(m, later).processing_time == processing_time_text(m), "a reset shown late");
+    // Without meters: gone, and shown at once when they return.
+    require(reader.read(std::nullopt, later).processing_time.empty(), "kept without meters");
+    require(reader.read(m, later).processing_time == processing_time_text(m),
+            "shown late after a start");
+    const std::vector<HostReference> reference{
+        {"File", "room.wav"}, {"Software", "Convolver 1"}, {"Log", "convolver.log"}};
+    const auto details = technical_details(reference, "fast");
+    require(details.size() == 4 && details[1] == HostReference{"Processing time", "fast"} &&
+                details[2].first == "Software",
+            "the line before Software");
+    require(technical_details(reference, "") == reference, "an empty line listed");
+    const auto no_software = technical_details({{"File", "room.wav"}}, "fast");
+    require(no_software.size() == 2 && no_software[1].first == "Processing time",
+            "the line at the end without Software");
+}
 } // namespace
 
 int main() {
@@ -866,6 +912,7 @@ int main() {
         latency_tests();
         meter_tests();
         convolver::test::in_comma_locale("meters", meter_tests);
+        processing_time_tests();
         convolver::test::in_comma_locale("window content", content_tests);
         convolver::test::in_comma_locale("latency notes", latency_tests);
         convolver::test::in_comma_locale("output routes", output_route_tests);

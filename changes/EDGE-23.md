@@ -8,9 +8,9 @@
   the host's largest block and the time it allows, Convolver's average and
   longest time per block, the longest as a share of the time allowed, and
   how many blocks took longer. It measures Convolver's own processing
-  only. See [the plug-in window](../docs/use/plugin-status.md).
+  only. See [the plug-in window](../docs/use/plugin-window.md#what-the-window-shows).
 
 ## Done
 
 - [x] **EDGE-23 — Show whether the computer keeps up.** 17 December 2026
-  ([the plug-in window](../docs/use/plugin-status.md)).
+  ([the plug-in window](../docs/use/plugin-window.md#what-the-window-shows)).

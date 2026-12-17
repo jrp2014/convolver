@@ -271,10 +271,19 @@ std::string loudest_words(const HostMeters&);
 // PLUG-10: how long the meters measured, from their frames and rate: "0.5 s",
 // "12 s", "3 min 5 s", "2 h 4 min"; empty without a rate.
 std::string measured_time(const HostMeters&);
+// EDGE-23: the Processing time line's value (HostMeters::processing), for
+// Technical details and Copy Diagnostics: the host's largest block and the
+// time it allows, Convolver's average and longest time per block, the
+// average as a share of the audio's time and the longest as a share of the
+// time allowed, the overruns, how much audio it covers, and what it cannot
+// see. Suggests a larger Latency when the longest block used more than half
+// the time allowed. Empty without a rate or a block size.
+std::string processing_time_text(const HostMeters&);
 // PLUG-10: the output meters as Copy Diagnostics gives them: a heading that
 // says what they cover, the loudest output's peak and the samples over full
 // scale, then one line for each output ("Out 2: peak −3.2 dBFS, 14 samples
-// over full scale, level −10.1 dBFS when copied"). Without meters (no
+// over full scale, level −10.1 dBFS when copied"), then the Processing time
+// line (EDGE-23). Without meters (no
 // processor plays: the host has not started the plug-in), one line saying so;
 // `busy` (the Audio Unit could not read them while a load or the Latency
 // work held its lock), one line saying that and to copy again.

@@ -463,8 +463,20 @@ struct OutputMeterContent {
     std::vector<OutputMeterRow> rows;
     // The section's tooltip: what the meters measure and since when.
     std::string help;
+    // EDGE-23: the Processing time line's value (processing_time_text()),
+    // which Technical details show (technical_details()); empty while no
+    // processor plays. Changed at most every processing_time_ms while
+    // audio plays, so the text does not flicker as it is read.
+    std::string processing_time;
     bool operator==(const OutputMeterContent&) const = default;
 };
+inline constexpr int processing_time_ms = 2000;
+inline constexpr const char* processing_time = "Processing time"; // EDGE-23: the line's label.
+// EDGE-23: what Technical details list: the report's reference lines, with
+// the Processing time line from the meters before the Software line (at the
+// end without one); the report's lines alone without it.
+std::vector<HostReference> technical_details(const std::vector<HostReference>& reference,
+                                             const std::string& processing_time);
 // Reads the meters each time the window refreshes, and remembers how many
 // frames they had measured and when that count last changed, so a host that
 // has stopped calling the plug-in (the count stays the same for
@@ -480,5 +492,10 @@ class OutputMeterReader {
   private:
     std::optional<std::uint64_t> frames_;
     Clock::time_point changed_;
+    // EDGE-23: the Processing time text shown, the calls it counted and when
+    // it was made.
+    std::string time_text_;
+    std::uint64_t time_calls_ = 0;
+    Clock::time_point time_at_;
 };
 } // namespace convolver::view

@@ -404,10 +404,25 @@ From the top, the window has:
     delay Convolver adds`), the software (version, FFT library, CPU
     kernels, the plug-in SDK, and what reads the sound files), and where
     the log is.
+  - **Processing time:** whether the computer keeps up, as figures: the
+    host's largest block and the time it allows, how long Convolver took
+    for a block on average and at most, the average as a share of the
+    audio's time, the longest as a share of the time allowed, and how many
+    blocks took longer than that. They start afresh when the Output
+    measurements do. When the longest block used more than half the time
+    allowed, the line suggests a larger
+    [Latency](plugin-settings.md#latency-and-tail), which uses less processor time
+    per block. It measures only Convolver's own processing, by the clock,
+    so it includes any time the system took the processor away; the host,
+    other plug-ins and the audio device can still cause dropouts that it
+    cannot see. An offline render (a host's export or bounce faster than
+    real time) is not measured, and the line says so. The line changes at
+    most every 2 seconds.
 
   On the same row:
   - **Copy Diagnostics** puts all of this, with the settings, each
-    output's peak, samples over full scale and level when copied, and this
+    output's peak, samples over full scale and level when copied, the
+    processing time, and this
     instance's recent lines from the Convolver log, on the clipboard as plain
     text, ready to paste into a report. Wait for **Copied**. If the button
     says **Copy failed**, try again. If Convolver cannot read the log, the

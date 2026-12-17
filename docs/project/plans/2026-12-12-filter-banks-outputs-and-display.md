@@ -1104,6 +1104,15 @@ numbers with no gauge, bar or coloured indicator (jrp, 12 December 2026):
   Latency, which uses less processor time per block.
 - **Bit-identical audio**; the cost is two clock reads a callback.
 
+**Built** (EDGE-23, 17 December 2026; [the window](../../use/plugin-window.md#what-the-window-shows),
+[diagnostics contract](../../develop/plugin-diagnostics.md)) as above, except
+that the counters live once in the shared `HostProcessor` that VST3 and the
+Audio Unit both play through (`count_time()`, apart from the meters'
+publication), reset with the Output measurements (Reset Peaks, an accepted
+load, a new start) so both cover the same audio, and an offline render is
+said as "An offline render is not measured: it runs at whatever speed the
+host chooses."
+
 ## The window
 
 jrp's principle (12 and 13 December 2026): **one window that gains
@@ -1435,7 +1444,7 @@ and covers the macOS and Windows windows unless it says otherwise.
 | 5. Analysis on the command line (EDGE-2) | `analyse_response()`, `response_summaries()`, `--inspect --response` with paths and routing | None | M | The direct-DFT oracle; plain `--inspect` no slower; the cost for PERF-3's workloads |
 | 6. The display on macOS (EDGE-2) | Five views of the effective response and Filter only, the selected speaker, paths, annotations, findings, the cursor on demand, the decay-times disclosure, the large-bass-boost advisory, Audio Graph, Copy Data, the overlay, remembered preferences, the 760 and 960 sizes and resizing | None | M | `vst3.editor` and `au.editor`; `vst3.unload` with an analysis running; Light and Dark screenshots; jrp's check with VoiceOver |
 | 7. The display on Windows (EDGE-2) | The same from the shared model | None | M | The Windows editor tests; `vst3.unload` on Windows; a tester's Narrator or NVDA check |
-| 8. Processing time (EDGE-23) | The adapters' timing counters and the Technical details line | Two clock reads a callback (VST3 and the Audio Unit; LV2 not measured) | S | Counts and resets in `native.host_report`; split blocks against the largest block; the Audio Unit's time excludes `PullInput()`; the line's wording |
+| 8. Processing time (EDGE-23), built 17 December 2026 | The adapters' timing counters and the Technical details line | Two clock reads a callback (VST3 and the Audio Unit; LV2 not measured) | S | Counts and resets in `native.host_report`; split blocks against the largest block; the Audio Unit's time excludes `PullInput()`; the line's wording |
 
 The window steps build on #633's keyboard access and #634's background
 file checks, both merged. jrp's other ranked items stay separate designs: the

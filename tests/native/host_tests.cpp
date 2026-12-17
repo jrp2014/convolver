@@ -3816,6 +3816,62 @@ void meters_reset_by_load() {
     require(m.outputs[0].peak == 0 && m.outputs[0].overs == 0 && m.frames == 0,
             "an accepted load kept the meters");
 }
+// EDGE-23: count_time() and offline_call() on the audio thread, without
+// allocating: calls, total, longest, frames and overruns judged against the
+// time of the largest block the processor was built for (480 frames at
+// 48 kHz: 10 ms), so a split block's small piece is not an overrun; Reset
+// Peaks and an accepted load start them afresh; an offline call is noted.
+void processing_time() {
+    using namespace std::chrono_literals;
+    const HostLayout layout{48000, 1, 1};
+    HostProcessor host(filter_playback(mono(1)), 480, HostProcessor::AnyLatency{32});
+    {
+        const auto t = host.meters().processing;
+        require(t == HostProcessingTime{.block = 480}, "fresh processing time");
+    }
+    audio_thread = true;
+    host.count_time(2ms, 480);
+    host.count_time(9ms, 3); // A split block's piece: within the largest block's time.
+    host.count_time(11ms, 477);
+    host.count_time(-1ns, 480); // Never negative.
+    audio_thread = false;
+    {
+        const auto t = host.meters().processing;
+        require(t == HostProcessingTime{.calls = 4,
+                                        .nanoseconds = 22'000'000,
+                                        .longest = 11'000'000,
+                                        .overruns = 1,
+                                        .frames = 1440,
+                                        .block = 480},
+                "counted: " + std::to_string(t.calls) + " calls, " + std::to_string(t.nanoseconds) +
+                    " ns, " + std::to_string(t.overruns) + " overruns");
+    }
+    // The budget is exactly 10 ms: a call that takes it is not an overrun.
+    audio_thread = true;
+    host.count_time(10ms, 480);
+    host.offline_call();
+    audio_thread = false;
+    require(host.meters().processing.overruns == 1 && host.meters().processing.offline,
+            "a call within the time allowed, or an offline call");
+    // Reset Peaks: shown as reset at once, started afresh at the next call.
+    host.reset_meters();
+    require(host.meters().processing == HostProcessingTime{.block = 480},
+            "processing time after Reset Peaks");
+    audio_thread = true;
+    host.count_time(1ms, 100);
+    audio_thread = false;
+    require(host.meters().processing == HostProcessingTime{.calls = 1,
+                                                           .nanoseconds = 1'000'000,
+                                                           .longest = 1'000'000,
+                                                           .frames = 100,
+                                                           .block = 480},
+            "counted afresh after Reset Peaks");
+    // An accepted load starts them afresh too (HostFilter::load resets the meters).
+    HostFilter f(8);
+    f.load(HostState{mono(2)}, layout, [&](const HostPlayback& p) { host.play(p); }, {}, &host);
+    require(host.meters().processing == HostProcessingTime{.block = 480},
+            "processing time after a load");
+}
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--exit-with-a-filter-to-free")
         return exit_with_a_filter_to_free();
@@ -3858,6 +3914,7 @@ int main(int argc, char** argv) {
             {"output_meters<double>", output_meters<double>},
             {"meters_reset_by_load", meters_reset_by_load},
             {"meters_reset_while_playing", meters_reset_while_playing},
+            {"processing_time", processing_time},
         },
         [] {
             audio_thread = false;

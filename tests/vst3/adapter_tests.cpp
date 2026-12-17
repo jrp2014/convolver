@@ -163,7 +163,7 @@ convolver::HostReport shown(const std::optional<convolver::HostReport>& report) 
 // audio with its configuration has settled it, so restored state that does
 // not suit it is refused from then on (until then REAPER may still change
 // the buses it started the plug-in with).
-void play_block(Processor& p, int inputs, int outputs, int frames) {
+void play_block(Processor& p, int inputs, int outputs, int frames, int32 mode = kRealtime) {
     const auto length = static_cast<std::size_t>(frames);
     std::vector<std::vector<float>> in(static_cast<std::size_t>(inputs),
                                        std::vector<float>(length)),
@@ -180,6 +180,7 @@ void play_block(Processor& p, int inputs, int outputs, int frames) {
     output.channelBuffers32 = outs.data();
     auto d = process_data(input, output);
     d.numSamples = frames;
+    d.processMode = mode;
     require(p.process(d) == kResultOk, "a block of silence");
 }
 // The default Latency, the delay these tests expect unless they choose another.
@@ -3638,8 +3639,41 @@ void report_and_files() {
     require(meters && meters->frames == 64 &&
                 c.diagnostics().find("Output meters, since") != std::string::npos,
             "meters after a block");
+    // EDGE-23: the block was timed, within the time the whole call took
+    // measured outside it, against the host's largest block (512 frames).
+    {
+        const auto t = meters->processing;
+        require(t.calls == 1 && t.frames == 64 && t.block == 512 && t.overruns == 0 &&
+                    t.longest == t.nanoseconds && !t.offline,
+                "processing time after a block: " + std::to_string(t.calls) + " calls");
+        const auto began = std::chrono::steady_clock::now();
+        play_block(p, 1, 1, 3); // A block the host split: two calls, both timed.
+        play_block(p, 1, 1, 509);
+        const auto outside = std::chrono::steady_clock::now() - began;
+        const auto split = c.meters()->processing;
+        require(split.calls == 3 && split.frames == 576 &&
+                    split.nanoseconds - t.nanoseconds <=
+                        static_cast<std::uint64_t>(
+                            std::chrono::duration_cast<std::chrono::nanoseconds>(outside).count()),
+                "a split block's time: " + std::to_string(split.nanoseconds - t.nanoseconds) +
+                    " ns");
+        play_block(p, 1, 1, 0); // A call with no frames (parameters only): not timed.
+        require(c.meters()->processing.calls == 3, "a call with no frames was timed");
+    }
     c.reset_meters();
     require(c.meters()->frames == 0, "Reset Peaks through the controller");
+    // EDGE-23: Reset Peaks starts the processing time afresh too; an offline
+    // render's call is noted, not timed.
+    require(c.meters()->processing.calls == 0, "processing time after Reset Peaks");
+    play_block(p, 1, 1, 64, kOffline);
+    require(c.meters()->processing.calls == 0 && c.meters()->processing.offline &&
+                c.diagnostics().find("An offline render is not measured") != std::string::npos,
+            "an offline call timed, or not said");
+    play_block(p, 1, 1, 64);
+    require(c.meters()->processing.calls == 1 &&
+                c.diagnostics().find("\nProcessing time: Blocks of up to 512 frames") !=
+                    std::string::npos,
+            "Copy Diagnostics' processing time:\n" + c.diagnostics());
     require(!c.load_file(wrong.string()) && handler.dirty == 1, "a wrong-rate file accepted");
     f = p.failure();
     require(f && f->request.source == convolver::HostFilterSource::file &&

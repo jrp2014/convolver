@@ -390,6 +390,11 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     OutputMeterContent meter_content() const {
         return meters_ ? *meters_ : OutputMeterReader().read(std::nullopt);
     }
+    // EDGE-23: Technical details, with the processing time from the meters.
+    std::wstring details_text() const {
+        return reference_text(technical_details(
+            content_.reference, meters_ ? meters_->processing_time : std::string()));
+    }
     std::vector<Setting> settings_;
     std::size_t mix_ = SIZE_MAX;
     std::size_t gain_mode_ = SIZE_MAX; // PLUG-50: in the Gain row (the setting before it).
@@ -1592,7 +1597,7 @@ int Editor::arrange(bool place_controls, bool defer) {
         const auto dpi = static_cast<UINT>(px(96));
         const int h = reference_shown_
                           ? std::min(px(most_text),
-                                     wrapped_height(small_, reference_text(c.reference),
+                                     wrapped_height(small_, details_text(),
                                                     full - px(4) -
                                                         GetSystemMetricsForDpi(SM_CXVSCROLL, dpi)) +
                                          px(4))
@@ -1675,7 +1680,23 @@ void Editor::show_meters() {
     const auto c = meter_reader_.read(controller ? owner().meters() : std::nullopt);
     if (meters_ && c == *meters_)
         return;
+    const bool new_time = !meters_ || meters_->processing_time != c.processing_time;
     meters_ = c;
+    // EDGE-23: the processing time changes at most every 2 seconds; the
+    // window is laid out again only if Technical details now wrap to
+    // another height.
+    bool details_moved = false;
+    if (new_time) {
+        const std::wstring before = window_text(reference_), after = details_text();
+        if (reference_shown_) {
+            RECT r{};
+            GetWindowRect(reference_, &r);
+            const int width = r.right - r.left;
+            details_moved =
+                wrapped_height(small_, before, width) != wrapped_height(small_, after, width);
+        }
+        set_text(reference_, after);
+    }
     // Samples over full scale: in red after a warning sign; the summary
     // says how many in words too.
     set_text(output_summary_, meter_summary_text(c));
@@ -1700,7 +1721,7 @@ void Editor::show_meters() {
         return shown ? height != r.bottom - r.top : height > 0;
     };
     if (needs(output_summary_, body_) || needs(output_advice_, small_) ||
-        needs(output_rows_, small_)) {
+        needs(output_rows_, small_) || details_moved) {
         arrange(true);
         follow_size();
     }
@@ -1769,7 +1790,7 @@ void Editor::show(const WindowContent& c) {
         else
             colours_[mix.label] = grey_;
     }
-    set_text(reference_, reference_text(c.reference));
+    set_text(reference_, details_text());
     rebuild_audio(c.audio);
     read_settings(); // The Latency row's note uses the rate.
     arrange(true);
