@@ -328,11 +328,15 @@ tools() {
         return
     fi
     # Older tools' uninstallers also remove examples/try, which a later
-    # plug-in-only install may have updated. Keep a newer or unreadable set.
+    # plug-in-only install may have updated. Keep a newer or unreadable set,
+    # and one from the examples package whose receipt is gone, as
+    # remove_examples does. A set with neither belongs to pre-REL-46 tools.
     examples=$(home_receipt "$2") || examples=
-    if [ -f "$support/examples/try/examples.json" ] && [ -n "$examples" ] &&
+    if [ -f "$support/examples/try/examples.json" ] &&
+        { [ -n "$examples" ] || [ -f "$support/uninstall-examples.sh" ]; } &&
         { ! numbered "$examples" || newer "$examples" "$3"; }; then
-        say "left the tools in $support: their uninstaller would also remove the newer examples there ($examples)"
+        examples=${examples:-version unrecorded}
+        say "left the tools in $support: their uninstaller would also remove examples that may be newer ($examples)"
         return
     fi
     if ! as_user /bin/sh "$support/uninstall.sh"; then
