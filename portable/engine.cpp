@@ -675,7 +675,10 @@ struct Engine::Impl {
         if (s + 1 != stages.size() || s == 0 || stage.done != before || !look_ahead ||
             !short_call || recorded < 2 * other_work.size())
             return false;
-        if (stage.done + stage.transform_cost > stage.due(stage.boundary + 1))
+        // Only a unit due on the next boundary may move. On the last one
+        // all the rest is due, so rounding in due() must not refuse it.
+        if (stage.boundary + 1 != stage.boundaries &&
+            stage.done + stage.transform_cost > stage.due(stage.boundary + 1))
             return false;
         const auto next = static_cast<std::size_t>((time / first + 1) % other_work.size());
         return other_now + stage.transform_cost < other_work[next] + next_share(stage, s);
