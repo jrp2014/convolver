@@ -326,8 +326,18 @@ def run():
 
     def mix(value, *, quiet=False):
         buf = ct.create_unicode_buffer(str(value))
-        send(item(222), 12, 0, ct.addressof(buf))
-        send(item(222), 0x100, 13)
+        # The unfocused test field can refresh between WM_SETTEXT and Enter.
+        # Count only a verified move of the separate Mix slider when filling the queue.
+        field = item(222)
+        slider = item(221)
+        for _ in range(3):
+            send(field, 12, 0, ct.addressof(buf))
+            send(field, 0x100, 13)
+            if not quiet or send(slider, 0x400) == value * 10:
+                break
+            print('Mix slider did not move to', value)
+        else:
+            raise RuntimeError('Could not set Mix for the queue test')
         if not quiet:
             print('Mix box', label(item(222)))
 
@@ -423,7 +433,7 @@ def run():
         engine(32789)
         for i in range(999):
             mix(i % 98 + 1, quiet=True)
-        mix(100)
+        mix(100, quiet=True)
         gain(-12)
         sample('08-refused', 0.2)
         check_box(want=True)
@@ -431,7 +441,7 @@ def run():
         resume('09-recovered')
 
     # Allow the recorder to start before timing the control sequence.
-    # Check the capture covers it all, using the synchronous stop as the common clock.
+    # Check the capture covers it all, using the stop request as the common clock.
     send(main, command, 32826)
     time.sleep(5)
     started = time.monotonic()
@@ -470,7 +480,7 @@ def run():
     check_box(want=False)
     mark('20-restored')
     sections.append(('stop', time.monotonic() - started))
-    send(main, command, 32827)
+    post(main, 32827)  # Stop opens a modal Save prompt. Let the recorder close its file.
     path = work / 'recording-gain.wav'
     time.sleep(0.8)
     capture(path)
@@ -507,6 +517,8 @@ def run():
                 raise RuntimeError(f'{tag} did not distinguish manual gain')
         expect('manual', -6.5, '-6.5 dB (OK)')
     else:
+        if 'received 19% (999)' not in report('06-resumed') or 'received 100% (2000)' not in report('09-recovered'):
+            raise RuntimeError('Unexpected number of Mix changes in the queue test')
         expect('04-edit-1000', -6.5, '-6.5 dB (OK)', '-3.5 dB (1)', pending=True)
         expect('05-edit-1001', -6.5, '3 dB (failed)', '-3.5 dB (1)', pending=True)
         expect('06-resumed', -6.5, '3 dB (failed)', '-6.5 dB (2)')
