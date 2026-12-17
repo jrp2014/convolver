@@ -136,11 +136,13 @@ void accumulate(float* CONVOLVER_RESTRICT re, float* CONVOLVER_RESTRICT im,
         slot = slot == 0 ? ring_size - 1 : slot - 1;
     }
 }
-// PERF-81: direct() below for a full 64-frame chunk. The eight AVX vectors
-// of partial sums fit in registers, so the compiler need not reload and
-// store the output for every tap. The same loop with a fixed count: the
-// same order and rounding, so the same bits. Never inlined, so that the
-// array's stack frame is not set up for chunks of other lengths.
+// PERF-81, PERF-82: direct() below for a full 64-frame chunk, in every set.
+// With a fixed count the compiler keeps the partial sums in registers (eight
+// AVX vectors; sixteen SSE or NEON vectors, AArch64 having 32 registers)
+// instead of reloading and storing the output for every tap. The same loop
+// with a fixed count: the same order and rounding, so the same bits. Never
+// inlined, so that the array's stack frame is not set up for chunks of other
+// lengths.
 #if defined(_MSC_VER) && !defined(__clang__)
 __declspec(noinline)
 #else

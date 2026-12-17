@@ -219,13 +219,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {label: linux-arm64-gcc, os: ubuntu-24.04-arm, set: '', cmake: '-DCMAKE_CXX_COMPILER=g++'}
-          - {label: linux-arm64-clang, os: ubuntu-24.04-arm, set: '', cmake: '-DCMAKE_CXX_COMPILER=clang++'}
-          - {label: mac-arm64-appleclang, os: macos-latest, set: '', cmake: ''}
-          - {label: windows-arm64-msvc, os: windows-11-arm, set: '', cmake: '-A ARM64'}
-          - {label: windows-arm64-clangcl, os: windows-11-arm, set: '', cmake: '-A ARM64 -T ClangCL'}
-          - {label: windows-x64-msvc-baseline, os: windows-latest, set: '--baseline', cmake: '-A x64'}
-          - {label: windows-x64-msvc-avx2, os: windows-latest, set: '', cmake: '-A x64'}
+          - {label: windows-x86-msvc, os: windows-latest, set: '', cmake: '-A Win32'}
+          - {label: windows-x86-msvc2022, os: windows-2022, set: '', cmake: '-A Win32'}
+          - {label: windows-x64-msvc2022-avx2, os: windows-2022, set: '', cmake: '-A x64'}
+          - {label: windows-x64-msvc2022-baseline, os: windows-2022, set: '--baseline', cmake: '-A x64'}
+          - {label: mac-x64-appleclang-avx2, os: macos-15-intel, set: '', cmake: ''}
+          - {label: mac-x64-appleclang-baseline, os: macos-15-intel, set: '--baseline', cmake: ''}
     steps:
       - uses: actions/checkout@v7
         with:
