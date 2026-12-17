@@ -210,7 +210,7 @@ jobs:
   # 32-bit plug-in on 64-bit Windows. Never gate on shared-runner timings.
   peaks:
     if: inputs.peaks
-    name: peaks / ${{ matrix.os }} / ${{ matrix.arch }} / ${{ matrix.fft }}
+    name: peaks / ${{ matrix.os }} / ${{ matrix.target || matrix.arch }} / ${{ matrix.fft }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -230,7 +230,9 @@ jobs:
           - {os: windows-2022, arch: Win32, fft: PFFFT}
           - {os: windows-2025-vs2026, arch: x64, fft: PFFFT}
           - {os: windows-2025-vs2026, arch: Win32, fft: PFFFT}
-          - {os: windows-11-arm, arch: ARM64, fft: PFFFT}
+          # FFT-11 fixed the MSVC short inverses. Keep ClangCL for comparison.
+          - {os: windows-11-arm, arch: ARM64, target: ARM64-ClangCL, toolset: ClangCL, fft: PFFFT}
+          - {os: windows-11-arm, arch: ARM64, target: ARM64-MSVC, fft: PFFFT}
     env:
       FFT: ${{ matrix.fft }}
       ARCH: ${{ matrix.arch }}
@@ -270,9 +272,7 @@ jobs:
               if [ "${{ matrix.os }}" = windows-2025-vs2026 ]; then
                 options+=(-G "Visual Studio 18 2026")
               fi
-              # The MSVC 19.52 ARM64 build failed the small-layout oracle
-              # (run 49814556585). Keep the same tests with native ClangCL.
-              if [ "$ARCH" = ARM64 ]; then options+=(-T ClangCL); fi
+              if [ "${{ matrix.toolset }}" = ClangCL ]; then options+=(-T ClangCL); fi
               ;;
             Linux) lscpu ;;
           esac
@@ -295,6 +295,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: peaks-${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.fft }}
+          name: peaks-${{ matrix.os }}-${{ matrix.target || matrix.arch }}-${{ matrix.fft }}
           path: results/
           if-no-files-found: warn

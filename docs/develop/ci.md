@@ -170,6 +170,8 @@ tag for [the everyday budget](fft-measurements.md#the-everyday-budget)
 ([supported workloads](fft-measurements.md#supported-workloads)). Its
 `peaks` option compares the two PERF-68 schedules on the
 [hosted runners](fft-measurements.md#hosted-callback-comparisons).
+Windows ARM64 runs PFFFT with native MSVC and ClangCL in separate
+jobs. Each checks the same FFT, engine and stress tests before timing.
 After code changed on `main`, the overnight workflow runs every building workflow
 in full on it each night, and its watchdog checks that it did
 ([below](#overnight-full-ci)). A commit pushed to a branch that has a pull request runs
