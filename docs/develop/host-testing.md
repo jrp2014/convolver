@@ -118,6 +118,42 @@ The Win32 VST3 job also checks that x86 VSTHost loads the current module
 and starts it in stereo, skipping the check with a warning when no verified
 copy of VSTHost can be had ([VST3 tests](plugin-testing.md#vst3-tests)).
 
+### VSTHost 1.58 on Windows, 32-bit
+
+In a separate [stereo run](https://github.com/jrp2014/convolver/actions/runs/49929545851)
+on 16 December 2026, the Wave Player fed Convolver at 44.1 kHz with
+**Add to Input** checked. A 440 Hz note played for half a second each
+second. The filter had taps of 12/32, 4/32, 2/32 and 1/32 at 0, 100,
+200 and 300 ms. Gain was 0 dB and latency was zero.
+
+The Wave Recorder gave these peak magnitudes on both channels in 16-bit
+PCM units. Each window lasted 50 ms, starting 350 ms into the note and
+25, 125, 225 and 325 ms after release.
+
+| Setting | Held | +25 ms | +125 ms | +225 ms | +325 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100% wet, active | 9728 | 3584 | 1536 | 512 | 0 |
+| 100% wet, checkbox ticked | 16384 | 0 | 0 | 0 | 0 |
+| 0% wet, checkbox clear or ticked | 16384 | 0 | 0 | 0 | 0 |
+| 100% wet, host bypass | 16384 | 0 | 0 | 0 | 0 |
+| 100% wet, active again | 9728 | 3584 | 1536 | 512 | 0 |
+
+The host menu stayed clear when the editor set Bypass. The host's
+Bypass command ticked both controls. With and without an input signal,
+the processor received the edits in both directions. See the
+[VSTHost guide](../use/plugin-hosts.md#vsthost).
+
+In the [stopped-engine test](https://github.com/jrp2014/convolver/actions/runs/50026455853)
+on 17 December 2026, VSTHost accepted 1,000 edits with **Engine › Run**
+off and refused the next one. Bypass in position 1,000 took effect on
+restart. With Mix at 100% in position 1,000, VSTHost rejected Bypass on
+and Mix 0%. Before the fix the window showed both refused values while
+the recording contained six complete wet notes. Host bypass and retrying
+the edits during playback both restored dry output. This limit was
+observed with the engine stopped in this version. Ordinary queued edits
+also arrived after restart in the
+[dedicated 32-bit bridge](https://github.com/jrp2014/convolver/actions/runs/50025843791).
+
 ## Steinberg's SDK hosts
 
 These are tools for developers, not evidence that a DAW works.

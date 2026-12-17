@@ -281,10 +281,10 @@ def subnormal_tail_tests(exe, d):
     render(exe, ir, source, out)
     *_, y = read_wave(out)
     # Processing flushes subnormal numbers only where denormals.hpp has a
-    # control for it: x86-64, and AArch64 except with MSVC. Elsewhere it keeps
+    # control for it on x86-64 and AArch64. Elsewhere it keeps
     # IEEE gradual underflow, as native.denormals expects.
     machine = platform.machine().lower()
-    flushes = machine in ('x86_64', 'amd64') or (machine in ('arm64', 'aarch64') and sys.platform != 'win32')
+    flushes = machine in ('x86_64', 'amd64', 'arm64', 'aarch64')
     subnormal = [i for i, v in enumerate(y) if v and abs(v) < FLT_MIN]
     assert not flushes or not subnormal, (
         'no output sample is subnormal',

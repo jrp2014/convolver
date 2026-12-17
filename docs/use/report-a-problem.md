@@ -49,6 +49,33 @@ Convolver explains every failure in the
 one line for each load and failure. Each line of the file names the
 Convolver version, so it also says which version you ran.
 
+If **Bypass**, **Mix** or **Gain** in the VST® 3 window seems to have no effect,
+keep playback running. Press **Copy Diagnostics** before changing the
+control, then change it, play a new note and copy again. Paste each
+report separately. If the host has its own bypass, switch Convolver's
+Bypass off, try the host's bypass and copy once more.
+
+Compare the **VST3 parameter changes** lines in the same instance.
+**Last edit** gives the last value Convolver sent to the host. **OK**
+means the host accepted that call. **Failed** means the call did not
+succeed. In that case, the control goes back to its
+previous value unless the host supplied a newer one. Try the edit again
+during playback. **Received** gives the last value the
+host sent to audio processing and a running count in brackets. **Last
+audio** gives the target used for the last piece of audio Convolver
+processed. **Window** gives the current control value. A difference can
+be temporary during an edit. If it persists while playing, include both
+reports. If the segment count stops advancing, the host may have
+stopped calling Convolver. If it keeps advancing while Bypass says
+`last edit on (OK), received none, last audio off`, the processor has
+yet to receive a Bypass change. The host can also send automation or
+restore settings independently of an edit.
+
+**Gain** tracks the Manual setting in dB. In Estimated or Clip-safe
+mode the plug-in keeps that setting for when you return to Manual.
+Look under **Settings** for the gain the current mode uses. Gain
+applies only to the filtered part of the signal.
+
 ### macOS
 
 In Convolver's window, press **Copy Diagnostics**, on the **Technical
@@ -138,3 +165,11 @@ Keep levels low when you try unfamiliar IRs.
 form's answers. jrp, the maintainer, may ask for more details there, so keep
 notifications on for it. If the form will not take the log file, paste its
 last lines into **Messages** instead.
+
+<!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
+
+<img src="images/VST_Compatible_Logo_Steinberg.png" alt="VST Compatible logo" width="120">
+
+Convolver supports VST® 3. VST is a registered trademark of Steinberg Media Technologies GmbH.
+
+<!-- End of the VST trademark notice -->

@@ -489,6 +489,91 @@ above are local measurements; platform CI results are recorded separately in
 [GitHub Actions](https://github.com/jrp2014/convolver/actions/workflows/regression.yml).
 The preceding FFTW implementation passed all platforms at `f78c22b`.
 
+### Windows ARM64 and MSVC 19.52
+
+On 16 December 2026 we repeated the
+[PERF-68 failure](https://github.com/jrp2014/convolver/actions/runs/49814556585/job/153480258701)
+on the engine from `8c42749`, before the scheduler change. On
+`windows-11-arm` with MSVC 19.52.37029 in Release,
+[PFFFT](https://github.com/jrp2014/convolver/actions/runs/49823073207/job/153510549542)
+failed 34 of 70 engine cases and
+[Ooura](https://github.com/jrp2014/convolver/actions/runs/49823073207/job/153510549620)
+failed 36. Both failed `native.fft` and passed `native.engine_stress`.
+[ClangCL 22.1.3](https://github.com/jrp2014/convolver/actions/runs/49823073207/job/153510549442)
+passed all three with PFFFT.
+
+**Short inverse transforms.** PFFFT 1.3.2's NEON and scalar C transforms
+passed 33 independent impulse checks each from 32 to 32,768 points.
+The NEON backend delegates shorter lengths to Ooura.
+[Testing Ooura directly](https://github.com/jrp2014/convolver/actions/runs/49824667195/job/153516262702)
+with one test driver and separate builds of `fftsg.cpp` exposed 16
+failures in 90 cases, all inverse transforms at 16 or 32 points.
+For example, the spectrum of an impulse at sample 2 in a 16-point
+block produced a spurious 1 at sample 8. These are large errors.
+The forward transforms passed. With either `/fp:strict` or `/Od` the
+same driver passed every case. `/Ob0`, `/O1` and `/Oi-` still failed.
+The result depends on how MSVC optimises Ooura. The particular
+compiler pass responsible remains unknown.
+
+**Subnormal samples.** With
+[`/fp:strict` on Ooura alone](https://github.com/jrp2014/convolver/actions/runs/49824667195/job/153516262345),
+`native.fft` passed and six engine cases still failed. Each was the
+same one-tap cancellation check in `idle_after_tail` across three
+layouts and two kernel selections. The check requires the bits of
+positive zero. Native MSVC defines `_M_ARM64` and had missed the
+GNU-style AArch64 branch in `denormals.hpp`, so the scope never set
+the flush-to-zero bit. The MSVC intrinsics now set and restore FPCR.FZ
+on the calling thread. `native.denormals` checks the effect on
+arithmetic and restoration of the caller's mode.
+
+[Changing only flush control](https://github.com/jrp2014/convolver/actions/runs/49826376327/job/153522382992)
+left 28 of 70 engine cases failing. With both changes the FFT, engine
+and stress suites passed on [MSVC with PFFFT](https://github.com/jrp2014/convolver/actions/runs/49826376327/job/153522382952)
+and [MSVC with Ooura](https://github.com/jrp2014/convolver/actions/runs/49826376327/job/153522383401).
+[ClangCL with PFFFT](https://github.com/jrp2014/convolver/actions/runs/49826376327/job/153522383228)
+and [ClangCL with Ooura](https://github.com/jrp2014/convolver/actions/runs/49826376327/job/153522382178)
+passed those three suites and the additional denormal test.
+
+**Host shutdown.** The additional `native.denormals` test exposed
+a separate failure in MSVC builds. [Running each case on its own](https://github.com/jrp2014/convolver/actions/runs/49827687694/job/153526997355)
+passed all six checks outside the host replacement cases. In
+[the traced build](https://github.com/jrp2014/convolver/actions/runs/49828953705/job/153531461449)
+both iterations of the float host test finished and then
+`std::terminate` ran during teardown. Changing the runtime did not
+help. [Disabling inlining in the host](https://github.com/jrp2014/convolver/actions/runs/49828953705/job/153531461330)
+passed the test.
+
+The [control with the original thread move](https://github.com/jrp2014/convolver/actions/runs/49830135665/job/153535614533)
+also failed `native.host` and `native.transition_stress`. Swapping
+the worker into an empty thread before unlocking and joining it kept
+the same ownership and lock order. That change alone passed all seven
+tests with [MSVC 19.52.37029 and PFFFT](https://github.com/jrp2014/convolver/actions/runs/49830135665/job/153535614383),
+[MSVC 19.52.37032 and Ooura](https://github.com/jrp2014/convolver/actions/runs/49830135665/job/153535613820)
+and [ClangCL 22.1.3 and PFFFT](https://github.com/jrp2014/convolver/actions/runs/49830135665/job/153535614396).
+These were separate jobs in a diagnostic run that included failing
+controls. All used the original Release optimisation level.
+
+To repeat on Windows ARM64 with Visual Studio 2026, use a separate
+build directory per backend and compiler. In PowerShell, from the
+source root, run
+
+```powershell
+foreach ($fft in 'PFFFT', 'OOURA') {
+    foreach ($tool in 'MSVC', 'ClangCL') {
+        $dir = "build-$fft-$tool"
+        $options = @()
+        if ($tool -eq 'ClangCL') { $options = @('-T', 'ClangCL') }
+        cmake -S . -B $dir -G "Visual Studio 18 2026" -A ARM64 @options "-DCONVOLVER_FFT_BACKEND=$fft" -DCONVOLVER_BUILD_IO=OFF
+        cmake --build $dir --config Release --parallel --target convolver_fft_tests convolver_engine_tests convolver_engine_stress convolver_denormal_tests convolver_host_tests convolver_transition_stress
+        ctest --test-dir $dir -C Release --no-tests=error --output-on-failure -R '^native\.(fft|engine(_stress)?|denormals|host(\.exit)?|transition_stress)$'
+    }
+}
+```
+
+The earlier standalone probes are available at
+[2b3530e for PFFFT](https://github.com/jrp2014/convolver/tree/2b3530e457da04c98c20d75a6b7e9cf9848f701d/tests/native/pffft_arm)
+and [10c639c for Ooura](https://github.com/jrp2014/convolver/tree/10c639c6027a5cd7e686cc7f961b424beaca5a17/tests/native/ooura_arm).
+
 ## Measurements
 
 The dated measurements behind these choices, with their machines, builds and

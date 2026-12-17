@@ -82,7 +82,9 @@ still stop at their first failure, which goes when one is next split into
 cases.
 
 - `native.fft`: independent direct DFT, canonical spectrum layout, DC/Nyquist,
-  forward/inverse normalization and padded lengths.
+  forward/inverse normalization and padded lengths. At lengths 16 and 32
+  it also inverts the exact spectrum of a delayed impulse, independently
+  of the forward FFT ([Windows ARM64](fft-backends.md#windows-arm64-and-msvc-1952)).
 - `native.pffft_allocation` (PFFFT builds): fails each of PFFFT's
   allocations in turn while a transform is prepared, through a copy of PFFFT
   whose `malloc` the test controls, and checks that each throws
@@ -308,7 +310,7 @@ cases.
   scale, any overshoot reported as rounding rather than as input beyond full
   scale, and clips nothing in 24- or 16-bit output. A tail decaying through
   the subnormal range gives no subnormal output where processing flushes
-  (x86-64, and AArch64 except with MSVC) and matches its normal part. Speed
+  (x86-64 and AArch64) and matches its normal part. Speed
   with subnormal coefficients is not timed here: `native.denormals` checks
   that flushing is in force, by its effect on arithmetic.
 - `native.ffmpeg_pipe`: the [FFmpeg pipe](../use/command-line.md#with-ffmpeg)
