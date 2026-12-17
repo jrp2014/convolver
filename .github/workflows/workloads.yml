@@ -28,6 +28,10 @@ name: Workload measurements
         description: Instead, compare PERF-68 schedules on each CPU architecture
         type: boolean
         default: false
+      arm_check:
+        description: Scratch Windows ARM64 check (not for main)
+        type: boolean
+        default: false
       flags:
         description: Instead, compare Release compiler flags on Linux and Windows
         type: boolean
@@ -42,7 +46,7 @@ env:
 
 jobs:
   measure:
-    if: ${{ !inputs.flags && !inputs.peaks }}
+    if: ${{ !inputs.flags && !inputs.peaks && !inputs.arm_check }}
     name: ${{ matrix.os }} / ${{ matrix.fft }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -144,7 +148,7 @@ jobs:
   # 2026 (docs/develop/fft-backends.md#compiler-flags-and-avx2-kernels). A
   # job fails when a build's oracle tests fail.
   flags:
-    if: inputs.flags && !inputs.peaks
+    if: inputs.flags && !inputs.peaks && !inputs.arm_check
     name: flags / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -209,7 +213,7 @@ jobs:
   # PERF-68. Run native binaries on each runner. Win32 also covers the
   # 32-bit plug-in on 64-bit Windows. Never gate on shared-runner timings.
   peaks:
-    if: inputs.peaks
+    if: inputs.peaks && !inputs.arm_check
     name: peaks / ${{ matrix.os }} / ${{ matrix.arch }} / ${{ matrix.fft }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -298,3 +302,41 @@ jobs:
           name: peaks-${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.fft }}
           path: results/
           if-no-files-found: warn
+
+  arm-check:
+    if: inputs.arm_check
+    name: ARM64 / ${{ matrix.compiler }} / ${{ matrix.fft }}
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: MSVC
+            fft: PFFFT
+          - compiler: MSVC
+            fft: OOURA
+          - compiler: ClangCL
+            fft: PFFFT
+          - compiler: ClangCL
+            fft: OOURA
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Build the FFT, engine, denormal and host tests
+        shell: bash
+        run: |
+          options=()
+          if [[ "${{ matrix.compiler }}" == ClangCL ]]; then options+=(-T ClangCL); fi
+          cmake -S . -B build -A ARM64 "${options[@]}" -DCONVOLVER_FFT_BACKEND=${{ matrix.fft }} \
+            -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_LEGACY_TESTS=OFF
+          grep -m1 -E 'CMAKE_CXX_COMPILER_VERSION|CMAKE_CXX_COMPILER:' build/CMakeCache.txt || true
+          cmake --build build --config Release --parallel --target \
+            convolver_fft_tests convolver_engine_tests convolver_engine_stress convolver_denormal_tests \
+            convolver_host_tests convolver_transition_stress
+      - name: Run them
+        run: >-
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error
+          -R '^native\.(fft|engine(_stress)?|denormals|host(\.exit)?|transition_stress)$'
