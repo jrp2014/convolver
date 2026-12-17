@@ -405,6 +405,11 @@ GainModeChange change_gain_mode(const HostFilter& filter, const HostSettings& ch
     return change;
 }
 
+std::string latency_changed_line(std::size_t before, std::size_t after) {
+    return "Latency changed from " + std::to_string(before) + " to " + std::to_string(after) +
+           " frames; the sound paused briefly while the filter engine restarted.";
+}
+
 LatencyChange change_latency(HostFilter& filter, const HostLayout& host, std::size_t max_frames,
                              const HostSettings& chosen, bool bypassed, std::size_t before,
                              void (*prepare)(), ProcessorOffer offer,
@@ -431,15 +436,11 @@ LatencyChange change_latency(HostFilter& filter, const HostLayout& host, std::si
     change.problem = !change.changed;
     try { // Best effort: out of memory for the line changes nothing else.
         const auto frames = chosen.latency;
-        change.line = change.changed
-                          ? "Latency changed from " + std::to_string(before) + " to " +
-                                std::to_string(frames) +
-                                " frames; the sound paused briefly while the filter engine "
-                                "restarted."
-                          : "Latency " + std::to_string(frames) +
-                                " frames could not be applied, so the plug-in keeps " +
-                                std::to_string(before) + " frames" +
-                                (why.empty() ? std::string(".") : ": " + why);
+        change.line = change.changed ? latency_changed_line(before, frames)
+                                     : "Latency " + std::to_string(frames) +
+                                           " frames could not be applied, so the plug-in keeps " +
+                                           std::to_string(before) + " frames" +
+                                           (why.empty() ? std::string(".") : ": " + why);
     } catch (...) {
     }
     return change;

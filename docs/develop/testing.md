@@ -110,7 +110,9 @@ cases.
   each set's multiply-accumulate against the standard floating-point error bound
   of a double-precision sum, requires the layout functions to agree bit for bit,
   and requires a whole engine's output with the two sets to differ by at most
-  1e-6 of its peak (PERF-4).
+  1e-6 of its peak (PERF-4). The two sets' direct sums of a filter's first
+  taps must agree bit for bit, and a full 64-frame chunk, which every set
+  sums in registers, must match two 32-frame chunks (PERF-81, PERF-82).
   At the end it prints, for each group of oracle cases and each kernel set,
   the worst error relative to that case's output peak (also in float
   epsilons, 1.19e-7), with its absolute size, the peak and B; then the

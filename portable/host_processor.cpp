@@ -266,6 +266,8 @@ struct HostProcessor::Impl {
         Prepared(const Configuration& c, bool dry_, std::size_t block, const FilterGains& gains,
                  std::uint64_t instance)
             : engine(c, block), dry(dry_) {
+            if (const auto hook = preparing_filter_for_tests)
+                hook();
             detail::EngineAccess::stagger_schedule(engine, instance);
             set_gains(gains);
         }

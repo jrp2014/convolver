@@ -306,14 +306,36 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
         const auto now = layout();
         std::optional<HostInstance::Installed> installed;
         try {
-            installed.emplace(core_.install(std::move(next), request, now));
+            // PERF-72: settings that bring another Latency while a processor
+            // plays are played by a processor built for it, so the filter is
+            // prepared once and the Latency queue finds nothing to change.
+            // The restored parameters are stored first, so Render plays them
+            // from that processor's first slice (jrp's review of PR 696).
+            installed.emplace(
+                core_.install(std::move(next), request, now,
+                              {.max_frames = GetMaxFramesPerSlice(),
+                               .bypassed = bypass_.load(),
+                               .host_bypass = true,
+                               .prepare = latency_preparation_for_tests},
+                              [this, &latency](std::unique_ptr<HostProcessor> built,
+                                               const HostInstance::Installed& accepted) noexcept {
+                                  if (const auto& applied = accepted.change.settings)
+                                      store(*applied);
+                                  core_.playing.offer(std::move(built));
+                                  // GetLatency() gives the new latency at once
+                                  // (jrp's audit, 17 December 2026).
+                                  latency = publish_timing();
+                                  if (const auto hook = offered_for_tests)
+                                      hook();
+                              }));
         } catch (...) {
             core_.refuse(bypass_.load()); // Why this request failed.
         }
         accepted = installed.has_value();
         if (accepted) {
             if (const auto& applied = installed->change.settings) {
-                store(*applied);
+                if (!installed->restarted) // Restarted: stored before the offer.
+                    store(*applied);
                 // The restored mode is in place: the "Restored settings"
                 // below say so, not the Latency queue.
                 applied_gain_mode_ = applied->gain_mode;
@@ -321,7 +343,7 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
         }
         // ROBUST-21: after the restored settings, so that uninitialized the
         // restored Latency is what the host reads at once.
-        latency = publish_timing();
+        latency = publish_timing() || latency; // Either here or at the offer.
         if (accepted) {
             // PLUG-62: as every format says it, with the saved failure it
             // restored, not an older failure found at initialization. Hosts

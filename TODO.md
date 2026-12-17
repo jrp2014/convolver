@@ -153,7 +153,6 @@ Media Foundation items are parked by owner decision instead.
 | --- | --- |
 | **PERF-17** | Profiling and measurement-only work |
 | **PERF-68** | A lone instance's costliest callbacks: neither measured design helps every supported workload, and both change output by float rounding (jrp, 13 December 2026) |
-| **PERF-72** | One preparation for a restore that changes Latency, found by the external review of 1.2.24: optimisation, so parked until jrp places it |
 | **PERF-75** | Why loads broke the hold limit in REL-44's macOS qualification runs before passing on a retry, cold and warm, first loads and a replacement: for later investigation (jrp, 13 December 2026) |
 | **PERF-80** | Compare partition choices at different routing densities |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
@@ -546,12 +545,15 @@ relevant to a convolver unless the product changes.
 
 ### Kernel rounding
 
-Guidance, not an item (jrp, 5 November 2026): when
-[`kernels.inc`](portable/kernels.inc) next changes, try whether ordinary
-compiler arithmetic can replace its special rounding while staying within
+Guidance (jrp, 5 November 2026): try whether ordinary compiler arithmetic
+can replace [`kernels.inc`](portable/kernels.inc)'s special rounding within
 the oracle and `native.kernel_divergence` bounds and the performance
-targets. The AVX2 kernels stay; routing, gain, delay and scaling stay exact;
-nothing changes before then. The reasoning is in the
+targets. Tried on 17 December 2026: plain loops kept accuracy but gained no
+speed (0–7% slower with several compilers, up to 20% with ClangCL), and jrp
+kept the fused multiply-add intrinsics
+([measurements](docs/develop/fft-measurements.md#plain-arithmetic-in-the-avx2-kernels)).
+Try again only with a compiler or target that changes that picture. The
+reasoning is in the
 [archived text](docs/archive/todo/2026-11-20-open-item-history.md#kernel-rounding).
 
 ### Loading responsiveness
@@ -562,18 +564,6 @@ was set and the measurements behind it are in the
 the test in [load timing](docs/develop/load-timing.md) and the procedure in
 [responsiveness qualification](docs/develop/releasing.md#responsiveness-qualification).
 
-- [ ] **PERF-72 — One preparation for a restore that changes Latency.**
-  While audio plays, restored state whose Latency differs from the one
-  playing prepares its filter twice: at the old Latency, as any restore
-  does, then again for the new one (VST3's `Processor::install()` then
-  `choose_latency()`; the Audio Unit's `install()` then its Latency queue,
-  which also leaves the old Latency playing, and reported, until the queue
-  has built the new processor). Found by the external review of 1.2.24
-  and verified in ROBUST-21, which left it for its own change: the fix
-  passes the filter to the new Latency's processor only, and must fall
-  back to preparing it at the old Latency when that processor cannot be
-  built. **Done when** such a restore prepares the filter once in each
-  format, with a test that counts the preparations.
 - [ ] **PERF-75 — Find why a load sometimes holds the host's thread far
   longer on the qualification's Mac.** For later investigation (jrp, 13 December 2026). In
   both test runs of the release's macOS qualification (REL-44; candidate

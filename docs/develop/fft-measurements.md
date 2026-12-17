@@ -26,6 +26,15 @@
     10–28% less processing time than Accelerate, and saved wisdom a further
     3.7% (median); for one stereo 30 s instance that is 0.75% against 0.90%
     of a core ([backend and wisdom](#backend-and-wisdom-comparison)).
+- The direct sum of a filter's first taps (PERF-81 for the AVX2 kernels,
+  PERF-82 for the others, 17 December 2026) takes less time for a full
+  64-frame chunk, with the same output bits: 29–47% less with the AVX2
+  kernels on Linux x86-64 (GCC and Clang), 67–68% less on hosted Apple
+  silicon, 17–52% less on other ARM64 machines with GCC and Clang, and
+  30–50% less with the SSE2 kernels with GCC and Clang. With MSVC it
+  changed by −12% to +8%. At Latency 0 the median 64-frame callback fell
+  3.6–7.7% on Linux x86-64
+  ([the direct sum](#the-direct-sum-of-full-chunks)).
 - These are dated records, each with its machine, build, workload and raw
   data; they explain the choices in the [FFT guide](fft-backends.md), which
   states the conclusions.
@@ -695,6 +704,169 @@ To repeat the transform timing, configure a Release build with
 cmake --build build --target convolver_fft_order_benchmark
 taskset -c 1 build/convolver_fft_order_benchmark
 ```
+
+## The direct sum of full chunks
+
+**Result:** summing a full 64-frame chunk in a loop of fixed length
+made the direct sum of a filter's first taps take 29–47% less time for the
+AVX2 kernels on Linux x86-64 with GCC 13.3 and Clang 23 (PERF-81). With
+the other kernel sets taking the same path (PERF-82), it took 67–68% less
+on hosted Apple silicon (the Mac's arm64 slice), 17–52% less on other
+ARM64 machines with GCC and Clang, and 30–50% less for the SSE2 baseline
+with GCC and Clang. The output was the same bit for bit. With MSVC the
+SSE2 and NEON sums changed by −12% to +8%, and +25% for 16 taps with the
+ARM64 compiler, which no package uses. At Latency 0, where that sum gives
+each 64-frame callback its first block of taps, the median callback took
+3.6–7.7% less time on Linux x86-64.
+
+PERF-81 was measured on 17 December 2026 on a 4-core Intel Xeon cloud VM
+at 2.10 GHz, Release builds with Ooura and AVX2+FMA kernels, one built with
+GCC 13.3 and one with Clang 23, each against `main` at `396a1c3` with only
+`kernels.inc` changed back, pinned to one core. MSVC and Apple Clang were
+not measured for PERF-81. The other sets' figures are
+[below](#every-kernel-set).
+
+**Why.** The direct sum adds each tap's contribution to the whole chunk
+before the next tap. With a fixed count of 64 the compiler keeps the
+chunk's eight AVX vectors of partial sums in registers for every tap and
+writes them out once; with a variable count it loads and stores the output
+for each tap. The multiplications and additions are the same, in the same
+order. The full chunk is a function of its own that is never inlined:
+inlined, GCC set up its 256-byte array's stack frame on every call, and
+33-frame chunks took up to 10% longer. SSE and NEON need sixteen vectors
+for the chunk: AArch64 has 32 vector registers, x86-64 sixteen and 32-bit
+x86 eight, so there the compiler keeps only some of them in registers.
+
+**The sum alone.** `convolver_kernel_benchmark --direct TAPS FRAMES SECONDS`
+times one chunk's sum while walking through a 16,384-frame input. The old
+and new builds took turns, seven rounds of 0.15 s each; the figures are the
+best of the seven ([raw](../benchmarks/2026-12-17-perf81-direct.csv)).
+
+| Taps | 64 frames, GCC 13.3 | 64 frames, Clang 23 | 33 frames, GCC 13.3 | 33 frames, Clang 23 |
+| ---: | --- | --- | --- | --- |
+| 16 | 68 → 49 ns (−29%) | 80 → 44 ns (−45%) | −1.5% | −0.1% |
+| 32 | 132 → 89 ns (−33%) | 156 → 84 ns (−46%) | −1.0% | −1.9% |
+| 64 | 275 → 174 ns (−37%) | 310 → 164 ns (−47%) | −1.1% | +0.4% |
+| 128 | 530 → 336 ns (−37%) | 614 → 326 ns (−47%) | −2.1% | +1.6% |
+
+Full chunks are the common case: a host that calls with a multiple of
+64 frames sees only those.
+
+**Whole callbacks.** `convolver_long_reverb_benchmark --mode measure
+--candidate engine --ir-seconds 1 --paths P --callback 64 --seconds 2
+--block 0` played P independent mono 1 s filters at Latency 0, unpaced.
+Median of seven alternating runs:
+
+| Paths | Compiler | Median callback | Mean callback |
+| ---: | --- | --- | --- |
+| 2 | Clang 23 | 6.04 → 5.59 µs (−7.5%) | 10.02 → 9.54 µs (−4.8%) |
+| 8 | Clang 23 | 25.16 → 23.22 µs (−7.7%) | 43.66 → 41.40 µs (−5.2%) |
+| 2 | GCC 13.3 | 6.39 → 6.16 µs (−3.6%) | 10.59 → 10.48 µs (−1.0%) |
+| 8 | GCC 13.3 | 26.46 → 25.25 µs (−4.6%) | 46.71 → 43.28 µs (−7.3%) |
+
+The mean includes each filter's large transforms, whose callbacks vary
+between runs by more than this change. A latency above 0 leaves fewer
+taps, or none, to the direct sum, so it gains less.
+
+To repeat, build both revisions with `-DCONVOLVER_BUILD_BENCHMARKS=ON` and
+run, for each, alternating:
+
+```sh
+build/convolver_kernel_benchmark --direct 64 64 0.15
+build/convolver_long_reverb_benchmark --mode measure --candidate engine \
+  --ir-seconds 1 --paths 2 --callback 64 --seconds 2 --block 0
+```
+
+### Every kernel set
+
+PERF-82 (17 December 2026) gave the baseline set, which is NEON on ARM64
+and SSE2 on x86 CPUs without AVX2 and FMA, the same full-chunk path. Each
+GitHub-hosted runner (shared virtual machines; their CPUs were not
+recorded) built `main` at `1f91b8d` and the change (Release, Ooura) and ran
+both builds' `convolver_kernel_benchmark --direct TAPS FRAMES 0.1`
+alternately, seven rounds; the figures are the best of the seven
+([raw](../benchmarks/2026-12-17-perf82-direct.csv)). The Linux x64 rows
+are the cloud VM above, with 0.15 s rounds, `--baseline`, and 33 and 63
+frames only. The AVX2+FMA rows run the same code in both builds (PERF-81
+is on `main`), so they show how much two builds of the same code differ.
+The Windows packages are built with Visual Studio 2022 (`windows-2022`).
+
+| Machine and runner | Compiler | Set | 16 taps, 64 frames | 32 taps | 64 taps | 128 taps | 33, 63 and 1 frames |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| macOS ARM64, macos-latest | Apple Clang 21 | NEON | 101 → 33 ns (−67%) | 210 → 67 ns (−68%) | 411 → 133 ns (−68%) | 816 → 269 ns (−67%) | −1 to +1% |
+| Linux ARM64, ubuntu-24.04-arm | Clang 18 | NEON | 92 → 56 ns (−39%) | 185 → 111 ns (−40%) | 372 → 222 ns (−40%) | 744 → 443 ns (−40%) | 0% |
+| Linux ARM64, ubuntu-24.04-arm | GCC 13.3 | NEON | 72 → 60 ns (−17%) | 143 → 116 ns (−19%) | 285 → 227 ns (−20%) | 566 → 449 ns (−21%) | −14 to 0% |
+| Windows ARM64, windows-11-arm | ClangCL | NEON | 100 → 51 ns (−50%) | 206 → 99 ns (−52%) | 403 → 197 ns (−51%) | 815 → 393 ns (−52%) | −3 to 0% |
+| Windows ARM64, windows-11-arm | MSVC 19.52 | NEON | 119 → 150 ns (+25%) | 289 → 293 ns (+1%) | 567 → 581 ns (+2%) | 1133 → 1134 ns (0%) | −12 to +5% |
+| Linux x64, cloud VM | GCC 13.3 | SSE2 | 119 → 76 ns (−36%) | 255 → 150 ns (−41%) | 489 → 277 ns (−43%) | 990 → 546 ns (−45%) | −11 to −2% |
+| Linux x64, cloud VM | Clang 23 | SSE2 | 115 → 73 ns (−37%) | 232 → 140 ns (−40%) | 465 → 280 ns (−40%) | 969 → 581 ns (−40%) | +4 to +31% |
+| macOS x64, macos-15-intel | Apple Clang 17 | SSE2 | 154 → 107 ns (−30%) | 304 → 183 ns (−40%) | 548 → 373 ns (−32%) | 1438 → 724 ns (−50%) | −14 to +21% |
+| Windows x64, windows-2022 | Visual Studio 2022 | SSE2 | 88 → 95 ns (+8%) | 178 → 184 ns (+3%) | 354 → 358 ns (+1%) | 703 → 710 ns (+1%) | −1 to +1% |
+| Windows x64, windows-latest | MSVC 19.52 | SSE2 | 124 → 122 ns (−1%) | 243 → 235 ns (−3%) | 486 → 466 ns (−4%) | 952 → 918 ns (−4%) | −1 to +4% |
+| Windows x86 (32-bit), windows-2022 | Visual Studio 2022 | SSE2 | 109 → 102 ns (−7%) | 210 → 195 ns (−7%) | 388 → 383 ns (−1%) | 784 → 750 ns (−4%) | −8 to +2% |
+| Windows x86 (32-bit), windows-latest | MSVC 19.52 | SSE2 | 118 → 114 ns (−3%) | 245 → 215 ns (−12%) | 446 → 410 ns (−8%) | 890 → 812 ns (−9%) | −1 to +6% |
+| macOS x64, macos-15-intel | Apple Clang 17 | AVX2+FMA, same code | 35 → 37 ns (+4%) | 69 → 70 ns (+2%) | 136 → 133 ns (−2%) | 272 → 273 ns (0%) | −4 to +9% |
+| Windows x64, windows-2022 | Visual Studio 2022 | AVX2+FMA, same code | 81 → 82 ns (0%) | 156 → 157 ns (0%) | 309 → 308 ns (0%) | 608 → 606 ns (0%) | 0 to +5% |
+| Windows x64, windows-latest | MSVC 19.52 | AVX2+FMA, same code | 81 → 81 ns (0%) | 157 → 157 ns (0%) | 313 → 313 ns (0%) | 617 → 617 ns (0%) | −8 to +1% |
+
+Which packages this reaches: the Mac's arm64 slice (Apple Clang), and the
+32-bit Windows package and x86-64 machines without AVX2 and FMA (SSE2).
+Every Mac that runs the x86-64 slice has AVX2, and Windows on Arm runs the
+x64 package, so the macOS x64 SSE2 and Windows ARM64 rows describe builds
+that no user runs. The other lengths' changes, in both directions, are of
+the size the AVX2+FMA rows show between two builds of the same code: the
+Clang SSE2 build's 33- and 63-frame chunks, for example, run the same loop
+code as before at new addresses.
+
+## Plain arithmetic in the AVX2 kernels
+
+**Result:** replacing the AVX2 kernels' fused multiply-add intrinsics with
+the baseline set's plain C++ loops kept accuracy but gained no speed: the
+partition sums took from 3% less to 7% more time with the compilers that
+build the packages, and up to 20% more with ClangCL. jrp kept the
+intrinsics on 17 December 2026 (TODO's
+[kernel rounding](../../TODO.md#kernel-rounding) guidance, tried when PERF-81
+and PERF-82 changed `kernels.inc`).
+
+**Variants.** Main's AVX2 set; the same loops as the baseline set, compiled
+for AVX2 with contraction still off (plain); and those loops with
+contraction allowed (`-ffp-contract=fast`, MSVC `/fp:contract`), so the
+compiler fuses where it chooses (plain, contracted). The direct sum was not
+part of the trial.
+
+**Accuracy.** On the Linux cloud VM (Release, PFFFT, GCC 13.3 and Clang 23)
+both variants kept every oracle and error-bound test within its bound and
+passed `native.kernel_divergence`. The worst oracle error over all groups
+was 3.46 float epsilons with main, 2.94 plain, and 2.94 (Clang) or 3.46
+(GCC) contracted. Plain arithmetic without contraction gave
+exactly the baseline set's output, so two of `native.engine`'s checks
+would have changed with it: "FMA kernels gave the baseline's results bit
+for bit" failed, and contraction made the AVX2 direct sum differ from the
+baseline's. The largest full-scale divergence from the baseline was 4.82e-7
+of peak with main, 0 plain and 5.43e-7 contracted.
+
+**Speed.** One program held all three versions of `kernels.inc`, each in
+its own namespace, and timed `accumulate()` over 129 to 4097 bins and 8 to
+64 partitions, best of 31 alternating rounds, twice per runner
+([raw](../benchmarks/2026-12-17-kernel-rounding.csv)). Change against
+main's intrinsics:
+
+| Machine and runner | Compiler | Plain | Plain, contracted |
+| --- | --- | --- | --- |
+| Linux x64, ubuntu-22.04 | GCC 12.3 (Linux packages) | −2% to +2% | −1% to +4% |
+| Windows x64, windows-latest | MSVC 19.52 | −1% to +2% | −6% to 0% |
+| macOS x64, macos-15-intel | Apple Clang 17 (Intel slice) | 0% to +5% | −4% to +6% |
+| Linux x64, cloud VM | GCC 13.3 | 0% to +7% | 0% to +3% |
+| Linux x64, cloud VM | Clang 23 | 0% to +2% | −4% to +2% |
+| Linux x64, ubuntu-24.04 | GCC 14.2 | −3% to +3% | −3% to +10% |
+| Windows x64, windows-latest | ClangCL 22.1 | +3% to +20% | +2% to +17% |
+| macOS ARM64 under Rosetta, macos-latest | Apple Clang 21 | −51% to −45% | −14% to +6% |
+
+Under Rosetta, which runs the Intel slice on Apple silicon only when a user
+asks for it, the plain loops were about twice as fast, presumably because
+Rosetta translates fused multiply-adds slowly; the arm64 slice runs
+natively and uses neither. Visual Studio 2022, which builds the Windows
+packages, was not measured.
 
 ## PFFFT, Accelerate and Ooura on Apple silicon
 
