@@ -327,6 +327,14 @@ tools() {
         say "kept the newer tools in $support ($found)"
         return
     fi
+    # Older tools' uninstallers also remove examples/try, which a later
+    # plug-in-only install may have updated. Keep a newer or unreadable set.
+    examples=$(home_receipt "$2") || examples=
+    if [ -f "$support/examples/try/examples.json" ] && [ -n "$examples" ] &&
+        { ! numbered "$examples" || newer "$examples" "$3"; }; then
+        say "left the tools in $support: their uninstaller would also remove the newer examples there ($examples)"
+        return
+    fi
     if ! as_user /bin/sh "$support/uninstall.sh"; then
         say "the uninstaller in $support failed; left the rest"
         return

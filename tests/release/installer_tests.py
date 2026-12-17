@@ -393,6 +393,31 @@ class InstallerTests(unittest.TestCase):
                 self.assertEqual(receipt.exists(), version is not None and not remove)
                 self.assertEqual(custom.read_bytes(), b'user')
 
+    def test_tidy_keeps_tools_whose_uninstaller_would_remove_newer_examples(self):
+        # REL-46: older account tools own examples/try, and a later
+        # plug-in-only install updated the set. Their uninstaller must not
+        # run when the set is newer than this package or its version unreadable.
+        for version, remove in (('1.2.4', False), ('unknown', False), ('1.2.3', True), (None, True)):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                support = self.home_tools(
+                    root / 'home', 'set -eu\ncd "$(dirname "$0")"\nrm -f bin/convolver examples/try/examples.json\n'
+                )
+                (support / 'examples/try').mkdir(parents=True)
+                (support / 'examples/try/examples.json').write_bytes(b'owned')
+                system = root / 'system/Library/Application Support/Convolver/examples/try'
+                system.mkdir(parents=True)
+                (system / 'examples.json').write_bytes(b'owned')
+                if version:
+                    (root / 'home/receipts').mkdir(parents=True)
+                    write_lf(root / 'home/receipts/org.example.pkg.examples', version)
+                _, log = self.tidy(root, {}, {}, '1.2.2', '1.2.3')
+                self.assertEqual((support / 'examples/try/examples.json').exists(), not remove, log)
+                self.assertEqual((support / 'bin/convolver').exists(), not remove, log)
+                self.assertEqual((support / 'presets/mine.vstpreset').read_bytes(), b'user preset')
+                if not remove:
+                    self.assertIn(f'would also remove the newer examples there ({version})', log)
+
     def test_tidy_keeps_newer_unreplaced_and_foreign_copies(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
