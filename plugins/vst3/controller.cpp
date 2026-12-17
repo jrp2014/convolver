@@ -470,6 +470,7 @@ void Controller::apply_view(PairView view, bool adopt_all, Announce announce) {
     if (gain_mode(EditController::getParamNormalized(gain_mode_id)) != view.settings.gain_mode)
         set(gain_mode_id, normalized_gain_mode(view.settings.gain_mode));
     if (adopt_all || view.generation != paired_.generation) {
+        ++control_restores_;
         // Automation the host set while unpaired, after the processor's last
         // accepted restore, is newer: the host passes it in process(). Only
         // if set on this connection or on none (VST3-29, as VST3-28 keeps a
@@ -550,6 +551,11 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID id, ParamValue value) 
         return kInvalidArgument;
     // The host's value goes over what the processor said before it.
     refresh_if_changed();
+    return set_after_refresh(id, value);
+} catch (...) {
+    return kInternalError;
+}
+tresult Controller::set_after_refresh(ParamID id, ParamValue value) {
     if (const auto bridge = this->bridge();
         (id == gain_id || id == mix_id || id == bypass_id) && !(bridge && bridge->attached())) {
         // Unpaired, or the processor has gone (its terminate reached only a
@@ -622,8 +628,6 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID id, ParamValue value) 
     if (on_ui_thread())
         refresh(false);
     return result;
-} catch (...) {
-    return kInternalError;
 }
 namespace {
 // VST3-34: the parameter's default for a value that is not a number (or,
@@ -758,6 +762,7 @@ tresult PLUGIN_API Controller::setComponentState(IBStream* stream) try {
     return kInternalError;
 }
 tresult Controller::adopt_restore(const RestoredSettings& restored) {
+    ++control_restores_;
     // A choice or an edit made before pairing is older than this restore,
     // whose values the parameters now take; once paired, the processor's
     // replace them unless it refused the restore.
@@ -795,9 +800,13 @@ std::optional<HostReport> Controller::report() {
     std::lock_guard lock(status_lock_);
     return report_;
 }
-tresult Controller::edit_from_window(ParamID id, ParamValue value) {
-    const auto before = getParamNormalized(id);
-    const auto set = setParamNormalized(id, value);
+tresult Controller::edit_from_window(ParamID id, ParamValue value) try {
+    if (!std::isfinite(value))
+        return kInvalidArgument;
+    refresh_if_changed();
+    const auto restores = control_restores_;
+    const auto before = EditController::getParamNormalized(id);
+    const auto set = set_after_refresh(id, value);
     if (set != kResultOk)
         return set;
     const auto result = performEdit(id, value);
@@ -805,10 +814,14 @@ tresult Controller::edit_from_window(ParamID id, ParamValue value) {
     // restore the previous control (itself possibly queued). Keep a newer
     // value supplied by the host during the call. Latency and Gain mode
     // already apply directly, as do the settings from a loaded preset.
-    if (result != kResultOk && (id == bypass_id || id == mix_id || id == gain_id) &&
-        getParamNormalized(id) == value)
-        setParamNormalized(id, before);
+    if (result != kResultOk && (id == bypass_id || id == mix_id || id == gain_id)) {
+        refresh_if_changed();
+        if (control_restores_ == restores && EditController::getParamNormalized(id) == value)
+            set_after_refresh(id, before);
+    }
     return result;
+} catch (...) {
+    return kInternalError;
 }
 tresult Controller::performEdit(ParamID id, ParamValue value) {
     const auto result = EditController::performEdit(id, value);

@@ -300,8 +300,12 @@ quarter-level echo 300 frames later distinguishes filtered from dry audio.
 The test compares the samples, saved bypass and Copy Diagnostics, including
 a flush without audio, a block-end change, automation and state restore.
 On rejection it checks the previous control value, including an edit that
-is still queued, and a host update during the call. The Windows editor
-test checks the checkbox, Mix box and slider after refusal and the Gain
+is still queued, and a host update during the call. It also checks refusal
+when the host sets no component handler. In `component_state_off_ui_thread`,
+the host restores Bypass, Mix or Gain to the same value as an edit it
+refuses. The restore must survive, on either thread, with the controller
+paired or unpaired. The Windows editor test checks the checkbox, Mix box
+and slider after refusal and the Gain
 trace after accepted and rejected edits. The adapter also checks Gain
 against the impulse amplitude and distinguishes the stored Manual value
 from the gain applied in Clip-safe mode. For the

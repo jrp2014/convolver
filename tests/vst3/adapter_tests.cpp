@@ -4617,6 +4617,17 @@ void bypass_handoff() {
     play();
     check("audio segments rendered: 1)");
     impulse(false);
+    // Without a component handler the SDK itself refuses window edits.
+    const auto initial_gain = c.getParamNormalized(gain_id);
+    require(c.setComponentHandler(nullptr) == kResultOk &&
+                c.edit_from_window(bypass_id, 1) == kResultFalse &&
+                c.edit_from_window(mix_id, 0) == kResultFalse &&
+                c.edit_from_window(gain_id, normalized_gain(-6)) == kResultFalse &&
+                c.getParamNormalized(bypass_id) == 0 && c.getParamNormalized(mix_id) == 1 &&
+                c.getParamNormalized(gain_id) == initial_gain,
+            "window kept an edit without a component handler");
+    check("Gain: last edit -6 dB (failed), received none, last audio 0 dB, window 0 dB");
+    require(c.setComponentHandler(&handler) == kResultOk, "restore component handler");
     // The host can reject an edit when its input queue is full.
     handler.edit_result = kResultFalse;
     edit(bypass_id, 1);
@@ -5997,6 +6008,26 @@ void component_state_off_ui_thread() {
         require(
             shows_last(),
             ("the UI thread does not show the last restore made on another thread" + how).c_str());
+        // DIAG-43: a host can restore the same value as a window edit it
+        // refuses. A value comparison alone cannot identify the older edit.
+        handler.edit_result = kResultFalse;
+        const auto refused = [&](ParamID id, ParamValue value, bool elsewhere) {
+            restore(first, false);
+            handler.on_edit = [&] {
+                if (elsewhere)
+                    std::thread([&] { restore(last, true); }).join();
+                else
+                    restore(last, true);
+            };
+            require(c.edit_from_window(id, value) == kResultFalse, "expected a refused edit");
+            require(shows_last(), ("refused edit undid a newer restore" + how).c_str());
+            handler.on_edit = {};
+        };
+        for (const bool elsewhere : {false, true}) {
+            refused(bypass_id, 1, elsewhere);
+            refused(mix_id, last.mix, elsewhere);
+            refused(gain_id, normalized_gain(last.gain_db), elsewhere);
+        }
         if (paired) {
             c.disconnect(&p);
             p.disconnect(&c);

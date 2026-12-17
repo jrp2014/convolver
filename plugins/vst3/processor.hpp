@@ -533,6 +533,11 @@ class Controller final : public Steinberg::Vst::EditController,
     // On the UI thread: adopts a restore made on another thread, then reads
     // the processor if it said it changed or a read left something untold.
     void refresh_if_changed();
+    // The caller has refreshed and checked the value is finite. In particular,
+    // don't take another restore between checking and undoing a refused edit.
+    Steinberg::tresult set_after_refresh(Steinberg::Vst::ParamID, Steinberg::Vst::ParamValue);
+    // UI thread only. Even a restore to the value just refused supersedes it.
+    std::uint64_t control_restores_ = 0;
     // VST3-29: what a restore sets while unpaired.
     struct RestoredSettings {
         HostSettings settings;
