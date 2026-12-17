@@ -1580,6 +1580,59 @@ void restore_latency_prepared_once() {
     unit.uninitialize();
 }
 
+// PERF-72 (jrp's review of PR 696): a restore that brings another Latency
+// offers its new processor to Render only once the restored Gain is stored.
+// A slice rendered on another thread the moment it is offered
+// (au::offered_for_tests) plays the new filter at the restored −20 dB, never
+// at the old 0 dB.
+namespace offered {
+Unit* unit = nullptr;
+float heard = -1;
+void render_now() {
+    std::thread audio([] {
+        Buffers b(2, 2, 512);
+        b.in[0][100] = 1; // Past any gain ramp at the processor's start.
+        bool silent = false;
+        if (render(*unit, b, 512, false, silent) == noErr)
+            heard = b.out[0][100];
+    });
+    audio.join();
+}
+} // namespace offered
+void restored_settings_before_handover() {
+    Configuration one{48000, 2, 2, 0, {}, {}, {}};
+    for (std::size_t ch = 0; ch < 2; ++ch)
+        one.paths.push_back({{1.f}, {{ch, 1}}, {{ch, 1}}});
+    // The state to restore: the same filter at −20 dB and Latency 0.
+    Unit source;
+    check(source.configure(48000, 2, 2, 512), "handover source formats");
+    check(source.load(state_of(one)), "handover source filter");
+    set_parameter(source, au::gain_parameter, -20);
+    set_parameter(source, au::latency_parameter, 0);
+    require(latency_settled(source), "the source's Latency work did not finish");
+    const auto quieter = source.class_info_now();
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "handover formats");
+    check(unit.load(state_of(one)), "handover filter");
+    set_parameter(unit, au::latency_parameter, 3);
+    require(latency_settled(unit), "the Latency work for 256 frames did not finish");
+    check(unit.initialize(), "handover initialization");
+    require(impulse_delay(unit) == 256, "the first filter does not play at 256 frames");
+    offered::unit = &unit;
+    offered::heard = -1;
+    au::offered_for_tests = offered::render_now;
+    const auto restored = unit.restore(quieter);
+    au::offered_for_tests = nullptr;
+    const bool settled = latency_settled(unit);
+    CFRelease(quieter);
+    check(restored, "restore the quieter state at Latency 0");
+    require(settled, "the restore's Latency work did not finish");
+    require(std::abs(offered::heard - .1f) < 1e-4,
+            "the slice rendered as the processor was offered heard " +
+                std::to_string(offered::heard) + ", not the restored Gain's 0.1");
+    unit.uninitialize();
+}
+
 // The text a host shows for the Status parameter's current value.
 std::string status_text(Unit& unit) {
     AudioUnitParameterStringFromValue request{au::status_parameter, nullptr, nullptr};
@@ -2903,6 +2956,7 @@ int main(int argc, char** argv) {
             {"settings_parameters", settings_parameters},
             {"latency_parameter", latency_parameter},
             {"restore_latency_prepared_once", restore_latency_prepared_once},
+            {"restored_settings_before_handover", restored_settings_before_handover},
             {"listeners_on_main_thread", listeners_on_main_thread},
             {"latency_queue_lifetime", latency_queue_lifetime},
             {"latency_witness_per_unit", latency_witness_per_unit},

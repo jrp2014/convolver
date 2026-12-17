@@ -3463,6 +3463,67 @@ void restore_latency_prepared_once() {
     c.terminate();
     p.terminate();
 }
+// PERF-72 (jrp's review of PR 696): a restore that brings another Latency
+// hands its new processor to process() only once the restored Gain is where
+// process() reads it. An audio block played on another thread the moment the
+// processor is offered (offered_for_tests) plays the new filter at the
+// restored −20 dB, never at the old 0 dB.
+namespace offered {
+Processor* processor = nullptr;
+float heard = -1;
+void play_now() {
+    std::thread audio([] {
+        std::array<float, 512> in{}, out{};
+        in[100] = 1; // Past any gain ramp at the processor's start.
+        FloatBlock<1> buffers({in.data()}, {out.data()}, 512);
+        if (processor->process(buffers.data) == kResultOk)
+            heard = out[100];
+    });
+    audio.join();
+}
+} // namespace offered
+void restored_settings_before_handover() {
+    HostApplication context;
+    Handler handler;
+    Processor p;
+    Controller c;
+    require(initialize_connected(context, handler, p, c), "handover initialize");
+    SpeakerArrangement mono = SpeakerArr::kMono;
+    require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "handover buses");
+    activate_audio_buses(p);
+    const auto state = [](double gain_db, std::size_t latency) {
+        convolver::HostState s;
+        s.configuration =
+            convolver::Configuration{48000, 1, 1, 0, {}, {}, {{{1.f}, {{0, 1}}, {{0, 1}}}}};
+        s.settings = convolver::HostSettings{gain_db, 1, latency};
+        auto stream = std::make_unique<MemoryStream>();
+        require(write_state(stream.get(), s), "encode handover state");
+        stream->seek(0, IBStream::kIBSeekSet, nullptr);
+        return stream;
+    };
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    const auto first = state(0, 512);
+    require(p.setState(first.get()) == kResultOk && p.setupProcessing(setup) == kResultOk &&
+                p.setActive(true) == kResultOk && p.setProcessing(true) == kResultOk,
+            "handover activate");
+    play_block(p, 1, 1, 512);
+    offered::processor = &p;
+    offered::heard = -1;
+    offered_for_tests = offered::play_now;
+    const auto quieter = state(-20, 0);
+    const auto restored = p.setState(quieter.get());
+    offered_for_tests = nullptr;
+    require(restored == kResultOk && p.settings().latency == 0, "the quieter state not restored");
+    require(std::abs(offered::heard - .1f) < 1e-4,
+            "the block played as the processor was offered heard " +
+                std::to_string(offered::heard) + ", not the restored Gain's 0.1");
+    p.setProcessing(false);
+    p.setActive(false);
+    p.disconnect(&c);
+    c.disconnect(&p);
+    c.terminate();
+    p.terminate();
+}
 // VST3-16 and PLUG-39 step 3: the same handover, step by step. process() is
 // held inside a block (holding_for_tests) while another thread chooses a new
 // Latency. The choice returns while process() still holds the old
@@ -7006,6 +7067,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"save_overlapping_replacement", save_overlapping_replacement},
         {"latency_while_playing", latency_while_playing},
         {"restore_latency_prepared_once", restore_latency_prepared_once},
+        {"restored_settings_before_handover", restored_settings_before_handover},
         {"latency_handover_does_not_wait", latency_handover_does_not_wait},
         {"bypassed_log_lines", bypassed_log_lines},
         {"report_and_files", report_and_files},

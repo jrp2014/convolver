@@ -771,14 +771,20 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
     // (HostSettling::check()).
     const auto now = layout();
     // PERF-72: settings that bring another Latency while a processor plays
-    // are played by a processor built for it, so the filter is prepared once.
+    // are played by a processor built for it, so the filter is prepared
+    // once; the settings are in place before process() can play it.
+    const auto mode_before = gain_mode_.load();
     const auto installed =
         core_.install(std::move(next), request, now,
                       {.max_frames = static_cast<std::size_t>(processSetup.maxSamplesPerBlock),
                        .bypassed = bypass_.load(),
                        .prepare = latency_preparation_for_tests},
-                      [this](std::unique_ptr<HostProcessor> built) noexcept {
+                      [this](std::unique_ptr<HostProcessor> built,
+                             const HostInstance::Installed& accepted) noexcept {
+                          take(accepted);
                           core_.playing.offer(std::move(built));
+                          if (const auto hook = offered_for_tests)
+                              hook();
                       });
     // Nothing from here on can throw: the request is accepted, and load()
     // has held the fault signal to match.
@@ -787,6 +793,23 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
     // VST3-26: the controller takes these settings and bypass.
     if (change.bypass || change.settings)
         ++generation_;
+    take(installed);
+    if (const auto& saved = change.settings) {
+        if (mode_before != saved->gain_mode)
+            core_.lines.add(
+                [&] {
+                    return gain_mode_line(settings(), core_.filter.gains(),
+                                          core_.filter.filter() != nullptr);
+                },
+                false);
+        if (!installed.restarted) // Restarted: plays already, and logged.
+            choose_latency(saved->latency);
+    }
+    core_.log_accepted(installed, now, request.kind, settings(), bypass_.load());
+    return change.settings;
+}
+void Processor::take(const HostInstance::Installed& installed) noexcept {
+    const auto& change = installed.change;
     if (change.bypass) {
         bypass_.store(*change.bypass);
         shown_bypass_.store(*change.bypass);
@@ -795,20 +818,10 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
         gain_db_.store(saved->gain_db);
         mix_.store(saved->mix);
         shown_mix_.store(saved->mix);
-        if (gain_mode_.exchange(saved->gain_mode) != saved->gain_mode)
-            core_.lines.add(
-                [&] {
-                    return gain_mode_line(settings(), core_.filter.gains(),
-                                          core_.filter.filter() != nullptr);
-                },
-                false);
+        gain_mode_.store(saved->gain_mode);
         if (installed.restarted)
-            latency_.store(saved->latency); // Plays already, and logged.
-        else
-            choose_latency(saved->latency);
+            latency_.store(saved->latency);
     }
-    core_.log_accepted(installed, now, request.kind, settings(), bypass_.load());
-    return change.settings;
 }
 void Processor::refused() noexcept {
     core_.refuse(bypass_.load());

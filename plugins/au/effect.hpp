@@ -128,6 +128,11 @@ inline void (*latency_locked_for_tests)(AudioComponentInstance unit) noexcept = 
 // as if memory ran out. Null in the component; change it only while no unit's
 // Latency work is running.
 inline void (*latency_preparation_for_tests)() = nullptr;
+// For the tests only (PERF-72, jrp's review of PR 696): a restore calls it
+// just after it offers the processor built for its Latency, holding the
+// control lock, while Render may already play that processor. Null in the
+// component.
+inline void (*offered_for_tests)() = nullptr;
 
 // One input bus and one output bus, 1 to 16 channels each (counts may differ),
 // following the shared adapter contract

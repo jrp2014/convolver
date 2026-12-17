@@ -309,14 +309,22 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
             // PERF-72: settings that bring another Latency while a processor
             // plays are played by a processor built for it, so the filter is
             // prepared once and the Latency queue finds nothing to change.
-            installed.emplace(core_.install(std::move(next), request, now,
-                                            {.max_frames = GetMaxFramesPerSlice(),
-                                             .bypassed = bypass_.load(),
-                                             .host_bypass = true,
-                                             .prepare = latency_preparation_for_tests},
-                                            [this](std::unique_ptr<HostProcessor> built) noexcept {
-                                                core_.playing.offer(std::move(built));
-                                            }));
+            // The restored parameters are stored first, so Render plays them
+            // from that processor's first slice (jrp's review of PR 696).
+            installed.emplace(
+                core_.install(std::move(next), request, now,
+                              {.max_frames = GetMaxFramesPerSlice(),
+                               .bypassed = bypass_.load(),
+                               .host_bypass = true,
+                               .prepare = latency_preparation_for_tests},
+                              [this](std::unique_ptr<HostProcessor> built,
+                                     const HostInstance::Installed& accepted) noexcept {
+                                  if (const auto& applied = accepted.change.settings)
+                                      store(*applied);
+                                  core_.playing.offer(std::move(built));
+                                  if (const auto hook = offered_for_tests)
+                                      hook();
+                              }));
         } catch (...) {
             core_.refuse(bypass_.load()); // Why this request failed.
         }

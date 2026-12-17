@@ -282,8 +282,14 @@ void restored_latency_prepared_once() {
     require(first && first->latency_frames() == 256, "the start did not play its Latency");
     (void)core.lines.take();
     int offered = 0;
-    const auto offer = [&](std::unique_ptr<HostProcessor> built) noexcept {
+    bool settings_offered = false;
+    // The adapter applies the accepted settings from here, before the
+    // processor goes to the audio thread (jrp's review of PR 696).
+    const auto offer = [&](std::unique_ptr<HostProcessor> built,
+                           const HostInstance::Installed& accepted) noexcept {
         ++offered;
+        settings_offered = accepted.restarted && accepted.change.settings &&
+                           accepted.change.settings->latency == 1024;
         core.playing.offer(std::move(built));
     };
     // A fault the processor playing counts while the filter is prepared
@@ -297,6 +303,7 @@ void restored_latency_prepared_once() {
                                         {.max_frames = 256, .bypassed = false}, offer);
     const int once = preparations;
     preparing_filter_for_tests = nullptr;
+    require(settings_offered, "the processor was offered without the accepted settings");
     require(installed.restarted && once == 1 && offered == 1,
             "a restore that changes Latency prepared its filter " + std::to_string(once) +
                 " times, or offered " + std::to_string(offered) + " processors");
@@ -319,7 +326,8 @@ void restored_latency_prepared_once() {
 void restored_latency_unchanged() {
     HostInstance core(8, "Test #7");
     const HostInstance::Locked lock(core);
-    const auto offer = [&](std::unique_ptr<HostProcessor> built) noexcept {
+    const auto offer = [&](std::unique_ptr<HostProcessor> built,
+                           const HostInstance::Installed&) noexcept {
         core.playing.offer(std::move(built));
     };
     const HostInstance::Restart restart{.max_frames = 256, .bypassed = false};
@@ -351,7 +359,8 @@ void restored_latency_unbuildable() {
     const auto* first = core.host();
     (void)core.lines.take();
     int offered = 0;
-    const auto offer = [&](std::unique_ptr<HostProcessor> built) noexcept {
+    // For install() and change_latency(), which pass no installed request.
+    const auto offer = [&](std::unique_ptr<HostProcessor> built, const auto&...) noexcept {
         ++offered;
         core.playing.offer(std::move(built));
     };

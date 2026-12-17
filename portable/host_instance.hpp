@@ -231,21 +231,26 @@ class HostInstance {
     // Latency while a processor plays, for the configuration of its last
     // start, prepares the filter once, in a processor built for the new
     // Latency, rather than in the one playing and then again for the
-    // Latency. `offer` hands that processor to the audio thread once the
-    // load is accepted, and the line that the Latency changed is logged; the
-    // result says so (Installed::restarted). If that processor cannot be
+    // Latency. Once the load is accepted, `offer(processor, installed)`
+    // applies the adapter's settings from `installed` (its HostChange) and
+    // then hands the processor to the audio thread, so that its first block
+    // already plays the restored Gain, Mix and Bypass, never the old ones
+    // with the new filter (jrp's review of PR 696); the line that the Latency
+    // changed is logged and the result says so (Installed::restarted). If
+    // that processor cannot be
     // built, the processor playing prepares the filter as install() does,
     // and the adapter's Latency change then tries the new Latency again and
     // says why it cannot be applied.
     template <class Offer>
     Installed install(HostState next, const HostRequest& request, const HostLayout& now,
                       const Restart& restart, const Offer& offer) {
-        static_assert(std::is_nothrow_invocable_v<const Offer&, std::unique_ptr<HostProcessor>>,
+        static_assert(std::is_nothrow_invocable_v<const Offer&, std::unique_ptr<HostProcessor>,
+                                                  const Installed&>,
                       "handing the processor over must not fail (ROBUST-8)");
         std::unique_ptr<HostProcessor> built;
         auto installed = install(std::move(next), request, now, &restart, &built);
         if (built)
-            offer(std::move(built));
+            offer(std::move(built), std::as_const(installed));
         return installed;
     }
     // After install() and the adapter's settings: the line that says what
