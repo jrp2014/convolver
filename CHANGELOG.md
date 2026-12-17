@@ -24,6 +24,8 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [1.3.32] - 2026-12-17
+
 ### Added
 
 - Plug-ins (EDGE-8): the VST3 and Audio Unit plug-ins take up to 16 inputs
@@ -9132,7 +9134,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.3.22...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.3.32...HEAD
+[1.3.32]: https://github.com/jrp2014/convolver/compare/v1.3.22...v1.3.32
 [1.3.22]: https://github.com/jrp2014/convolver/compare/v1.2.19...v1.3.22
 [1.2.19]: https://github.com/jrp2014/convolver/compare/v1.2.7...v1.2.19
 [1.2.7]: https://github.com/jrp2014/convolver/compare/v1.0.0...v1.2.7
