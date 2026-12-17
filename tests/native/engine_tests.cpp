@@ -1729,8 +1729,8 @@ void kernels_agree() {
         }
     }
     // The direct sum rounds alike in both sets, and a full 64-frame chunk,
-    // which the AVX2 set sums in registers (PERF-81), gives the same bits as
-    // two 32-frame chunks and as the baseline set.
+    // which every set sums in registers (PERF-81, PERF-82), gives the same
+    // bits as two 32-frame chunks and as the baseline set.
     for (std::size_t taps : {std::size_t(1), std::size_t(2), std::size_t(7), std::size_t(16),
                              std::size_t(64), std::size_t(65), std::size_t(200)}) {
         std::vector<float> h(taps), x(taps + 256);
