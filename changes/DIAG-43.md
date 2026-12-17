@@ -12,6 +12,9 @@
 
 - The [VSTHost guide](../docs/use/plugin-hosts.md#vsthost) explains why
   the host's Bypass menu can stay clear when Convolver passes dry audio.
+- The [Carla notes](../docs/use/plugin-hosts.md#carla) say that Carla
+  2.5.10 gives the VST3 window no way to change Bypass, Mix or Gain, which
+  the window now shows by putting the control back.
 
 ## Fixed
 

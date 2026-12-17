@@ -155,6 +155,12 @@ window, in CI.
 - **Latency.** Carla tells JACK no latency for the plug-in, so programs
   connected after it are not delayed to match: keep Latency at 0 when
   Carla's outputs meet other JACK programs.
+- **VST3 window.** Not tried. Carla 2.5.10's source gives the plug-in's
+  window no way to send a change to the audio, so Convolver puts
+  **Bypass**, **Mix** and **Gain** back to their previous settings when you
+  change them in its window, and **Copy Diagnostics** shows the change as
+  **failed**. Change Gain and Mix with Carla's own controls for the
+  plug-in's parameters. Carla does not list Convolver's Bypass among them.
 
 ## VSTHost
 
