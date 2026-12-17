@@ -73,6 +73,18 @@ struct LoadAnswer {
     std::optional<HostSettings> settings; // A chosen preset's (PLUG-26).
 };
 
+// DIAG-43: sampled only for Copy Diagnostics. A parameter flush may set
+// the next target without rendering any audio.
+struct ParameterTrace {
+    std::uint64_t received;
+    double last_received;
+    double last_audio;
+};
+struct AudioTrace {
+    std::uint64_t segments;
+    ParameterTrace bypass, mix, gain; // Gain is the Manual setting in dB.
+};
+
 // What the controller may ask of the processor; each call is made on the
 // controller's thread and takes the processor's lock itself.
 class ProcessorLink {
@@ -91,6 +103,8 @@ class ProcessorLink {
     virtual void show_bypass(bool) = 0;
     // DIAG-40: likewise Mix, on which Silent and the line's words depend.
     virtual void show_mix(double) = 0;
+    // DIAG-43: reads the audio thread's atomics only, without the lock.
+    virtual AudioTrace audio_trace() const noexcept = 0;
     // PLUG-22: the controller state's name, shown while that filter plays.
     virtual void offer_name(const std::string& name, const std::string& identity) = 0;
     // DIAG-1: explain processing faults; `only_if_due`: at most every ten

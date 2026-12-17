@@ -2708,6 +2708,11 @@ void gain_modes() {
                 "Clip-safe does not play the filter's no-clipping figure");
         require(contains(log.text(), "Gain mode set to Clip-safe: gain 0 dB (Clip-safe)."),
                 "Clip-safe not logged");
+        const auto report = c.diagnostics();
+        require(contains(report, "Gain tracks the stored Manual value") &&
+                    contains(report, "last audio -6 dB, window -6 dB") &&
+                    contains(report, "Settings: gain 0 dB (Clip-safe)"),
+                "diagnostics confused Manual Gain with Clip-safe");
     }
     {
         const convolver::test_log::LogSince log(process_log);
@@ -4544,6 +4549,218 @@ struct NamedInstance {
         p.terminate();
     }
 };
+// DIAG-43: a host may acknowledge the window edit but delay or omit the
+// corresponding process() point. Measure an impulse and its echo independently
+// of what either the controller or the saved state says.
+void bypass_handoff() {
+    NamedInstance pair;
+    auto& [context, handler, p, c] = pair;
+    activate_audio_buses(p);
+    convolver::HostState state;
+    std::vector<float> taps(301, 0);
+    taps.front() = .5f;
+    taps.back() = .25f;
+    state.configuration =
+        convolver::Configuration{48000, 1, 1, 0, {}, {}, {{taps, {{0, 1}}, {{0, 1}}}}};
+    MemoryStream stream;
+    write_rewound_state(stream, state, "handoff state");
+    require(p.setState(&stream) == kResultOk && p.setProcessing(true) == kResultOk,
+            "handoff start");
+    std::array<float, 512> in{}, out{};
+    FloatBlock<1> buffers({in.data()}, {out.data()}, 512);
+    auto play = [&](ParameterChanges* changes = nullptr) {
+        buffers.data.inputParameterChanges = changes;
+        require(p.process(buffers.data) == kResultOk, "handoff render");
+        buffers.data.inputParameterChanges = nullptr;
+    };
+    auto impulse = [&](bool dry, float scale = 1.f) {
+        std::vector<float> samples;
+        const auto delay = p.getLatencySamples();
+        in[0] = 1;
+        do {
+            play();
+            samples.insert(samples.end(), out.begin(), out.end());
+            in[0] = 0;
+        } while (samples.size() <= delay + 300);
+        require(std::abs(samples[delay] - (dry ? 1.f : .5f * scale)) < 1e-5f &&
+                    std::abs(samples[delay + 300] - (dry ? 0.f : .25f * scale)) < 1e-5f,
+                dry ? "bypassed impulse or echo" : "filtered impulse or echo");
+    };
+    auto edit = [&](ParamID id, double value) {
+        handler.edits.clear();
+        require(c.beginEdit(id) == kResultOk &&
+                    c.edit_from_window(id, value) == handler.edit_result &&
+                    c.endEdit(id) == kResultOk && handler.kinds(id) == "bpe",
+                "window edit");
+        return handler.edits.at(1);
+    };
+    auto deliver = [&](Handler::Edit e, bool flush) {
+        ParameterChanges changes;
+        int32 index = 0;
+        changes.addParameterData(e.id, index)->addPoint(0, e.value, index);
+        if (flush) {
+            ProcessData empty{};
+            empty.inputParameterChanges = &changes;
+            require(p.process(empty) == kResultOk, "handoff flush");
+        } else {
+            play(&changes);
+        }
+    };
+    auto check = [&](const char* expected) {
+        const auto text = c.diagnostics();
+        require(text.find(expected) != std::string::npos,
+                std::string("missing ") + expected + "\n" + text);
+    };
+    check("Bypass: last edit none, received none, last audio none");
+    check("Gain: last edit none, received none, last audio none, window 0 dB");
+    check("audio segments rendered: 0)");
+    play();
+    check("audio segments rendered: 1)");
+    impulse(false);
+    // Without a component handler the SDK itself refuses window edits.
+    const auto initial_gain = c.getParamNormalized(gain_id);
+    require(c.setComponentHandler(nullptr) == kResultOk &&
+                c.edit_from_window(bypass_id, 1) == kResultFalse &&
+                c.edit_from_window(mix_id, 0) == kResultFalse &&
+                c.edit_from_window(gain_id, normalized_gain(-6)) == kResultFalse &&
+                c.getParamNormalized(bypass_id) == 0 && c.getParamNormalized(mix_id) == 1 &&
+                c.getParamNormalized(gain_id) == initial_gain,
+            "window kept an edit without a component handler");
+    check("Gain: last edit -6 dB (failed), received none, last audio 0 dB, window 0 dB");
+    require(c.setComponentHandler(&handler) == kResultOk, "restore component handler");
+    // The host can reject an edit when its input queue is full.
+    handler.edit_result = kResultFalse;
+    edit(bypass_id, 1);
+    require(c.getParamNormalized(bypass_id) == 0 && shown(c.report()).status_name == "Active",
+            "rejected Bypass left the window bypassed");
+    check("Bypass: last edit on (failed), received none, last audio off, window off");
+    const auto gain = c.getParamNormalized(gain_id);
+    edit(gain_id, normalized_gain(-6));
+    require(c.getParamNormalized(gain_id) == gain, "rejected Gain still displayed");
+    check("Gain: last edit -6 dB (failed), received none, last audio 0 dB, window 0 dB");
+    require(c.diagnostics().find("Gain differs") == std::string::npos, "stale Gain warning");
+    handler.edit_result = kResultOk;
+    const auto cut = edit(gain_id, normalized_gain(-6.5));
+    impulse(false);
+    check("Gain: last edit -6.5 dB (OK), received none, last audio 0 dB, window -6.5 dB");
+    check("Gain differs");
+    deliver(cut, true);
+    check("Gain: last edit -6.5 dB (OK), received -6.5 dB (1), last audio 0 dB");
+    play();
+    impulse(false, static_cast<float>(std::pow(10., -6.5 / 20.)));
+    check("received -6.5 dB (1), last audio -6.5 dB, window -6.5 dB");
+    require(c.diagnostics().find("Gain differs") == std::string::npos,
+            "Gain warning after delivery");
+    // Host automation can supersede a window edit. Only the final usable
+    // point per queue is applied. A non-finite final point is ignored.
+    ParameterChanges gains;
+    int32 at = 0;
+    auto* levels = gains.addParameterData(gain_id, at);
+    levels->addPoint(0, normalized_gain(-12), at);
+    levels->addPoint(64, normalized_gain(3), at);
+    play(&gains);
+    check("Gain: last edit -6.5 dB (OK), received 3 dB (2), last audio 3 dB, window -6.5 dB");
+    check("Gain differs");
+    levels->addPoint(128, std::numeric_limits<double>::quiet_NaN(), at);
+    play(&gains);
+    c.setParamNormalized(gain_id, normalized_gain(3));
+    check("received 3 dB (2), last audio 3 dB, window 3 dB");
+    deliver(edit(gain_id, normalized_gain(0)), false);
+    check("Gain: last edit 0 dB (OK), received 0 dB (3), last audio 0 dB, window 0 dB");
+    impulse(false);
+    const auto on = edit(bypass_id, 1);
+    require(shown(c.report()).status_name == "Bypassed", "window bypass");
+    // A previous accepted edit can still be queued with the engine stopped.
+    // A refusal must keep that value even though the last render was wet.
+    handler.edit_result = kResultFalse;
+    edit(bypass_id, 0);
+    require(c.getParamNormalized(bypass_id) == 1 && shown(c.report()).status_name == "Bypassed",
+            "lost pending Bypass on refusal");
+    check("Bypass: last edit off (failed), received none, last audio off, window on");
+    handler.edit_result = kResultOk;
+    edit(bypass_id, 1);
+    for (int i = 0; i < 100; ++i)
+        play();
+    impulse(false);
+    require(!saved_state(p, "undelivered").bypass, "saved the unreceived edit");
+    check("Bypass: last edit on (OK), received none, last audio off, window on");
+    check("Bypass differs");
+    // Withhold both editor parameters. Even with the window set to dry
+    // the echo survives, whether Bypass is clear or checked. A host
+    // bypass sent through the queue below removes the echo.
+    edit(bypass_id, 0);
+    edit(mix_id, 0);
+    impulse(false);
+    check("Mix: last edit 0% (OK), received none, last audio 100%, window 0%");
+    check("Mix differs");
+    edit(bypass_id, 1);
+    impulse(false);
+    edit(mix_id, 1);
+    deliver(on, true);
+    require(saved_state(p, "delivered").bypass, "missed bypass flush");
+    check("Bypass: last edit on (OK), received on (1), last audio off");
+    play();
+    impulse(true);
+    check("Bypass: last edit on (OK), received on (1), last audio on, window on");
+    require(c.diagnostics().find("differs between the window and the last audio") ==
+                std::string::npos,
+            "reported a discrepancy after bypass arrived");
+    const auto off = edit(bypass_id, 0);
+    impulse(true);
+    deliver(off, false);
+    impulse(false);
+    check("Bypass: last edit off (OK), received off (2), last audio off");
+    // Host automation without an editor gesture. Ignore a malformed
+    // point. A change exactly at the end affects only the next block.
+    ParameterChanges automation;
+    int32 index = 0;
+    auto* queue = automation.addParameterData(bypass_id, index);
+    queue->addPoint(16, std::numeric_limits<double>::quiet_NaN(), index);
+    queue->addPoint(512, 1, index);
+    play(&automation);
+    check("Bypass: last edit off (OK), received on (3), last audio off");
+    play();
+    impulse(true);
+    check("Bypass: last edit off (OK), received on (3), last audio on, window off");
+    // A host that mirrors the change to the controller reconciles the
+    // two even though the last editor request still says off.
+    c.setParamNormalized(bypass_id, 1);
+    check("Bypass: last edit off (OK), received on (3), last audio on, window on");
+    require(c.diagnostics().find("Bypass differs") == std::string::npos,
+            "compared audio with a historical edit");
+    c.setParamNormalized(bypass_id, 0);
+    deliver(off, false);
+    impulse(false);
+    handler.edit_result = kResultFalse;
+    edit(mix_id, 0);
+    impulse(false);
+    check("Mix: last edit 0% (failed), received none, last audio 100%, window 100%");
+    require(c.getParamNormalized(mix_id) == 1, "rejected Mix still displayed");
+    handler.edit_result = kResultOk;
+    edit(mix_id, .19);
+    handler.edit_result = kResultFalse;
+    edit(mix_id, 0);
+    check("Mix: last edit 0% (failed), received none, last audio 100%, window 19%");
+    handler.on_edit = [&] { c.setParamNormalized(mix_id, .75); };
+    edit(mix_id, 0);
+    handler.on_edit = nullptr;
+    require(c.getParamNormalized(mix_id) == .75, "undid a host update during refusal");
+    handler.edit_result = kResultOk;
+    deliver(edit(mix_id, 0), false);
+    impulse(true);
+    check("Mix: last edit 0% (OK), received 0% (1), last audio 0%");
+    // State can also change all three targets without a host parameter point.
+    state.bypass = true;
+    state.settings.emplace().gain_db = -12;
+    MemoryStream restored;
+    write_rewound_state(restored, state, "handoff restore");
+    require(p.setState(&restored) == kResultOk, "restore bypass");
+    play();
+    check("Bypass: last edit off (OK), received off (4), last audio on");
+    check("Mix: last edit 0% (OK), received 0% (1), last audio 100%");
+    check("Gain: last edit 0 dB (OK), received 0 dB (3), last audio -12 dB");
+    p.setProcessing(false);
+}
 // PLUG-22: the controller state keeps the chosen file's name, which the
 // window shows again after the project is reopened, but only while the
 // filter it belongs to plays; and Bypass from the controller reads as
@@ -5791,6 +6008,26 @@ void component_state_off_ui_thread() {
         require(
             shows_last(),
             ("the UI thread does not show the last restore made on another thread" + how).c_str());
+        // DIAG-43: a host can restore the same value as a window edit it
+        // refuses. A value comparison alone cannot identify the older edit.
+        handler.edit_result = kResultFalse;
+        const auto refused = [&](ParamID id, ParamValue value, bool elsewhere) {
+            restore(first, false);
+            handler.on_edit = [&] {
+                if (elsewhere)
+                    std::thread([&] { restore(last, true); }).join();
+                else
+                    restore(last, true);
+            };
+            require(c.edit_from_window(id, value) == kResultFalse, "expected a refused edit");
+            require(shows_last(), ("refused edit undid a newer restore" + how).c_str());
+            handler.on_edit = {};
+        };
+        for (const bool elsewhere : {false, true}) {
+            refused(bypass_id, 1, elsewhere);
+            refused(mix_id, last.mix, elsewhere);
+            refused(gain_id, normalized_gain(last.gain_db), elsewhere);
+        }
         if (paired) {
             c.disconnect(&p);
             p.disconnect(&c);
@@ -6691,6 +6928,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"refused_state_keeps_parameters", refused_state_keeps_parameters},
         {"load_without_set_dirty", [] { load_without_set_dirty(false); }},
         {"load_with_failing_set_dirty", [] { load_without_set_dirty(true); }},
+        {"bypass_handoff", bypass_handoff},
         {"saved_filter_name", saved_filter_name},
         {"messages_through_proxies", messages_through_proxies},
         {"pairing_follows_connection", pairing_follows_connection},
