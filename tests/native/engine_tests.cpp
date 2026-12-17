@@ -1745,11 +1745,13 @@ void kernels_agree() {
             base.direct(b.data(), chunk, h.data(), taps, frames);
             require(same(a, b), "direct sum kernels differ");
         }
-        std::vector<float> whole(64, 1e30f), halves(64, 1e30f);
-        fast.direct(whole.data(), chunk, h.data(), taps, 64);
-        fast.direct(halves.data(), chunk, h.data(), taps, 32);
-        fast.direct(halves.data() + 32, chunk + 32, h.data(), taps, 32);
-        require(same(whole, halves), "a full direct-sum chunk differs from two halves");
+        for (const auto* set : {&fast, &base}) {
+            std::vector<float> whole(64, 1e30f), halves(64, 1e30f);
+            set->direct(whole.data(), chunk, h.data(), taps, 64);
+            set->direct(halves.data(), chunk, h.data(), taps, 32);
+            set->direct(halves.data() + 32, chunk + 32, h.data(), taps, 32);
+            require(same(whole, halves), "a full direct-sum chunk differs from two halves");
+        }
     }
     // The bound must not be vacuous: with FMA some results do differ.
     if (std::string(fast.name) != base.name)

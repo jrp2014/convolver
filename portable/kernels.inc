@@ -138,8 +138,9 @@ void accumulate(float* CONVOLVER_RESTRICT re, float* CONVOLVER_RESTRICT im,
 }
 // PERF-81, PERF-82: direct() below for a full 64-frame chunk, in every set.
 // With a fixed count the compiler keeps the partial sums in registers (eight
-// AVX vectors; sixteen SSE or NEON vectors, AArch64 having 32 registers)
-// instead of reloading and storing the output for every tap. The same loop
+// AVX vectors; sixteen SSE or NEON vectors, of which x86-64 has sixteen
+// registers, AArch64 32 and 32-bit x86 eight) instead of reloading and
+// storing the output for every tap. The same loop
 // with a fixed count: the same order and rounding, so the same bits. Never
 // inlined, so that the array's stack frame is not set up for chunks of other
 // lengths.
