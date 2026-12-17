@@ -134,6 +134,12 @@ jobs:
       github.event_name == 'workflow_dispatch' && github.ref_name == 'diag-43-vsthost-probe'
     runs-on: windows-2022
     timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [native, bridge, restart]
+    env:
+      PROBE_CASE: ${{ matrix.scenario }}
     permissions:
       contents: read
       actions: read
@@ -144,7 +150,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: candidate-windows-x86
-          run-id: 49921616970
+          run-id: 50030790163
           github-token: ${{ github.token }}
           path: package
       - uses: actions/cache/restore@v6
@@ -163,7 +169,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: bypass-observations
+          name: bypass-observations-${{ matrix.scenario }}
           path: |
             ${{ runner.temp }}/vsthost-x86/Convolver.log
             ${{ runner.temp }}/vsthost-x86/report*.txt

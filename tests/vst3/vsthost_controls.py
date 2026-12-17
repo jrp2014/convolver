@@ -3,6 +3,7 @@
 
 import ctypes as ct
 import math
+import os
 import re
 import struct
 import sys
@@ -12,6 +13,7 @@ from ctypes import wintypes as wt
 from pathlib import Path
 
 pid = int(sys.argv[1])
+bridge = int(sys.argv[3])
 work = Path(sys.argv[2])
 user = ct.windll.user32
 kernel = ct.windll.kernel32
@@ -26,10 +28,14 @@ command = 0x111
 click = 0xF5
 
 
-def ours(hwnd):
+def owner_pid(hwnd):
     owner = wt.DWORD()
     user.GetWindowThreadProcessId(hwnd, ct.byref(owner))
-    return owner.value == pid
+    return owner.value
+
+
+def ours(hwnd):
+    return owner_pid(hwnd) in (pid, bridge)
 
 
 def windows(parent=None):
@@ -231,7 +237,7 @@ def capture(destination):
         if other.suffix.lower() in ('.dll', '.exe', '.pdb', '.pdf', '.zip'):
             continue
         try:
-            if not 100000 <= other.stat().st_size <= 24000000:
+            if not 100000 <= other.stat().st_size <= 8000000:
                 continue
             with other.open('rb') as f:
                 header = f.read(12)
@@ -255,9 +261,10 @@ def bypass_menu(main):
 
 
 def run():
-    time.sleep(2)
+    time.sleep(3)
+    dialog()
     describe()
-    main = next(h for h in windows() if user.GetMenu(h) and user.IsWindowVisible(h))
+    main = next(h for h in windows() if owner_pid(h) == pid and user.GetMenu(h) and user.IsWindowVisible(h))
     print('VSTHost', main, label(main))
     view = editor()
     if not view:
@@ -273,10 +280,12 @@ def run():
                     break
     if not view:
         raise RuntimeError('No Convolver window')
-    print('Editor', view)
+    print('Editor', view, 'process', owner_pid(view), 'bridge', bridge, 'host', pid)
 
     def item(n):
         return user.GetDlgItem(view, n)
+
+    observations = {}
 
     def sample(tag, seconds=1.2):
         send(item(361), click)
@@ -298,7 +307,9 @@ def run():
                 or 'peak' in line.lower()
             ):
                 print(line[:220])
-        print('Displayed Mix', tag, label(item(222)))
+        position = send(item(221), 0x400)
+        observations[tag] = (send(item(101), 0xF0), label(item(103)), label(item(222)), position, label(item(202)))
+        print('Controls', tag, *observations[tag])
         return int(re.search(r'audio segments rendered: (\d+)', report)[1])
 
     def mix(value, *, quiet=False):
@@ -356,32 +367,86 @@ def run():
         time.sleep(0.4)
         sample(tag)
 
-    # First put Bypass in the last slot and try another Mix edit.
-    engine(32789)
-    sample('00-stop', 0.15)
-    for i in range(999):
-        mix(1 + i % 98, quiet=True)
-    sample('01-mix-999', 0.15)
-    check_box(want=True)
-    sample('02-bypass-1000', 0.15)
-    mix(0)
-    sample('03-mix-1001', 0.15)
-    resume('04-resume')
-    baseline()
-    sample('05-wet')
+    restart = os.environ['PROBE_CASE'] == 'restart'
+    if restart:
+        engine(32789)  # Engine > Run off
+        sample('01-stopped', 0.25)
+        check_box(want=True)
+        sample('02-stop-bypass')
+        resume('03-resume-bypass')
+        baseline()
+        sample('04-active')
+        engine(32789)
+        mix(0)
+        sample('05-stop-mix')
+        resume('06-resume-mix')
+        baseline()
+        engine(32789)
+        check_box(want=True)
+        mix(0)
+        sample('07-stop-both')
+        resume('08-resume-both')
+        baseline()
+        sample('09-restored')
 
-    # End the burst at 100% wet. Then request 0% Mix and Bypass.
-    engine(32789)
-    sample('06-stop', 0.15)
-    for i in range(999):
-        mix(1 + i % 98, quiet=True)
-    mix(100)
-    sample('07-mix-1000', 0.15)
-    check_box(want=True)
-    sample('08-bypass-1001', 0.15)
-    mix(0)
-    sample('09-mix-1002', 0.15)
-    resume('10-resume')
+        # Restart the engine immediately after the edit, before a 40 ms callback is due.
+        for i in range(5):
+            check_box(want=True)
+            engine(32792)
+            post(main, 32823)
+            sample(f'10-restart-{i}')
+            baseline()
+        mix(0)
+        engine(32792)
+        post(main, 32823)
+        sample('11-restart-mix')
+        baseline()
+
+        engine(32851)
+        mix(0)
+        sample('restart-host-bypass')
+        engine(32851)
+        sample('restart-host-unbypass')
+        baseline()
+        engine(32819)
+        mix(0)
+        sample('restart-muted')
+        engine(32819)
+        sample('restart-unmuted')
+        baseline()
+    else:
+        # First put Bypass in the last slot and try another Mix edit.
+        engine(32789)
+        sample('00-stop', 0.15)
+        for i in range(999):
+            mix(1 + i % 98, quiet=True)
+        sample('01-mix-999', 0.15)
+        check_box(want=True)
+        sample('02-bypass-1000', 0.15)
+        mix(0)
+        sample('03-mix-1001', 0.15)
+        check_box(want=False)
+        sample('03-rejected-off', 0.15)
+        resume('04-resume')
+        baseline()
+        sample('05-wet')
+
+        # End the burst at 100% wet. Then request 0% Mix and Bypass.
+        engine(32789)
+        sample('06-stop', 0.15)
+        for i in range(999):
+            mix(1 + i % 98, quiet=True)
+        mix(100)
+        sample('07-mix-1000', 0.15)
+        check_box(want=True)
+        sample('08-bypass-1001', 0.15)
+        mix(0)
+        sample('09-mix-1002', 0.15)
+        gain = ct.create_unicode_buffer('-6')
+        send(item(202), 12, 0, ct.addressof(gain))
+        send(item(202), 0x100, 13)
+        sample('09-gain', 0.2)
+        resume('10-resume')
     started = time.monotonic()
     post(main, 32826)
     sections = []
@@ -413,6 +478,36 @@ def run():
     time.sleep(0.8)
     capture(path)
     measure(path, sections)
+
+    def expect(tag, bypass, mix, diagnostics):
+        actual = observations[tag]
+        expected = (bypass, 'Bypassed' if bypass else 'Active', str(mix), 10 * mix, '0')
+        report = (work / f'report-{tag}.txt').read_text(encoding='utf-8')
+        if actual != expected or diagnostics not in report:
+            raise RuntimeError(f'{tag}: {actual} expected {expected} and {diagnostics}')
+
+    if not restart:
+        expect('03-mix-1001', 1, 19, 'Mix: last edit 0% (failed)')
+        expect('03-rejected-off', 1, 19, 'Bypass: last edit off (failed)')
+        expect('04-resume', 1, 19, 'last audio on, window on')
+        for tag in ['09-gain', '10-resume', '12-still-playing']:
+            expect(tag, 0, 100, 'Bypass: last edit on (failed)')
+            expect(tag, 0, 100, 'Mix: last edit 0% (failed)')
+    else:
+        expect('03-resume-bypass', 1, 100, 'last audio on, window on')
+        expect('06-resume-mix', 0, 0, 'last audio 0%, window 0%')
+        expect('08-resume-both', 1, 0, 'last audio on, window on')
+        for i in range(5):
+            expect(f'10-restart-{i}', 1, 100, 'last audio on, window on')
+        expect('11-restart-mix', 0, 0, 'last audio 0%, window 0%')
+        expect('restart-host-unbypass', 0, 0, 'last audio 0%, window 0%')
+        expect('restart-unmuted', 0, 0, 'last audio 0%, window 0%')
+    expect('13-host-bypass', 1, 100, 'last audio on, window on')
+    expect('14-host-back', 0, 100, 'last audio off, window off')
+    expect('15-checkbox-retry', 1, 100, 'Bypass: last edit on (OK)')
+    expect('16-mix-retry', 0, 0, 'Mix: last edit 0% (OK)')
+    expect('17-restored', 0, 100, 'last audio 100%, window 100%')
+    print('Control assertions passed')
 
 
 try:
