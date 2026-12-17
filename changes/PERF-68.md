@@ -39,7 +39,8 @@
   schedules. The [rerun](../docs/develop/fft-measurements.md#writing-early-inverses-directly)
   covers the direct write and the comparison with Zita. See also
   [the same matrix after FFT-10](../docs/develop/fft-measurements.md#callback-comparison-after-fft-10)
-  with the merged Zita benchmark.
+  with the merged Zita benchmark and the
+  [last boundary and Ooura checks](../docs/develop/fft-measurements.md#last-boundary-and-ooura).
 
 ## Decisions: Direction
 
