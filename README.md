@@ -397,7 +397,10 @@ playing for hours with the window closed. Convolver is built for that:
 ## Status
 
 [1.3.22](https://github.com/jrp2014/convolver/releases/tag/v1.3.22) is the latest release,
-after 1.2.19; treat it as a beta. Installed from its signed Mac
+after 1.2.19; treat it as a beta. A
+[1.3.32 preview](https://github.com/jrp2014/convolver/releases/tag/v1.3.32)
+(17 December 2026) adds up to 16 channels in VST3 and the Audio Unit; it was
+checked only automatically, without the Mac smoke test. Installed from its signed Mac
 installers, the VST3 rendered, saved and reopened the stereo example as
 expected in REAPER, natively and under Rosetta on Apple silicon, reopened a
 project saved with 1.2.19, played a configuration list's filter for each
