@@ -66,10 +66,15 @@ inline long status_index(Steinberg::Vst::ParamValue value) {
 // AudioToolbox on macOS, as the Audio Unit does; libsndfile on Windows and
 // Linux, as the command-line tool and the LV2 plug-in do (VST3-12).
 // VST3-16, for tests: called before the processor for a new Latency is
-// built while active; throwing from it makes that preparation fail.
+// built while active, for a choice or a restore that brings one (PERF-72);
+// throwing from it makes that preparation fail.
 inline void (*latency_preparation_for_tests)() = nullptr;
 // VST3-16, for tests: process() calls it once it holds its processor.
 inline void (*holding_for_tests)() = nullptr;
+// PERF-72 (jrp's review of PR 696): called on the control thread just after
+// a restore offers the processor built for its Latency, while process() may
+// already play it.
+inline void (*offered_for_tests)() = nullptr;
 // PERF-26, for tests: getState() calls it after taking its snapshot and
 // releasing the lock, before encoding.
 inline void (*saving_for_tests)() = nullptr;
@@ -274,6 +279,12 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // Returns the settings it applied. Throws if it is refused, which
     // HostFilter has recorded.
     std::optional<HostSettings> install(HostState next, const HostRequest&);
+    // install()'s settings and bypass, stored where process() reads them at
+    // every block; with a processor built for a restored Latency
+    // (PERF-72), before that processor is offered, so it plays them from
+    // its first block, and not again after, which could undo an automation
+    // value the audio thread applied meanwhile.
+    void take(const HostInstance::Installed&) noexcept;
     // Under the control lock, after a refused request: a failed first load
     // plays silence, and the log says why (HostInstance::refuse()).
     void refused() noexcept;

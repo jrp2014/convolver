@@ -1509,6 +1509,130 @@ void latency_parameter() {
     unit.uninitialize();
 }
 
+// PERF-72: restored state with another filter and another Latency, while
+// the unit renders, prepares its filter once, for the new Latency (it used
+// to be prepared at the old Latency, then again by the Latency queue), and
+// the new Latency is reported as soon as the restore returns.
+int preparations = 0;
+void count_preparation() {
+    ++preparations;
+}
+void restore_latency_prepared_once() {
+    Configuration one{48000, 2, 2, 0, {}, {}, {}}, other = one;
+    for (std::size_t ch = 0; ch < 2; ++ch) {
+        one.paths.push_back({{1.f}, {{ch, 1}}, {{ch, 1}}});
+        other.paths.push_back({{.75f}, {{ch, 1}}, {{ch, 1}}});
+    }
+    // The state to restore: `other` at Latency 1024 frames (position 5).
+    Unit source;
+    check(source.configure(48000, 2, 2, 512), "prepared-once source formats");
+    check(source.load(state_of(other)), "prepared-once source filter");
+    set_parameter(source, au::latency_parameter, 5);
+    require(latency_settled(source), "the source's Latency work did not finish");
+    const auto saved = source.class_info_now();
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "prepared-once formats");
+    check(unit.load(state_of(one)), "prepared-once filter");
+    set_parameter(unit, au::latency_parameter, 3);
+    require(latency_settled(unit), "the Latency work for 256 frames did not finish");
+    check(unit.initialize(), "prepared-once initialization");
+    require(impulse_delay(unit) == 256, "the first filter does not play at 256 frames");
+    preparing_filter_for_tests = count_preparation;
+    preparations = 0;
+    const auto restored = unit.restore(saved);
+    const double reported = unit.seconds(kAudioUnitProperty_Latency);
+    const bool settled = latency_settled(unit); // The queue's run, which finds nothing to build.
+    const int prepared = preparations;
+    preparing_filter_for_tests = nullptr;
+    CFRelease(saved);
+    check(restored, "restore another filter at 1024 frames");
+    require(settled, "the restore's Latency work did not finish");
+    require(prepared == 1, "a restore that changes Latency prepared its filter " +
+                               std::to_string(prepared) + " times");
+    require(reported == 1024.0 / 48000,
+            "the restored Latency was not reported as soon as the restore returned");
+    require(impulse_delay(unit) == 1024 && unit.saved().configuration &&
+                unit.saved().configuration->paths[0].impulse[0] == .75f,
+            "the restored filter does not play at 1024 frames");
+    // The new Latency's processor cannot be built: the filter is prepared
+    // at the Latency playing, which stays reported and played.
+    check(source.load(state_of(one)), "prepared-once second source filter");
+    set_parameter(source, au::latency_parameter, 6);
+    require(latency_settled(source), "the second source's Latency work did not finish");
+    const auto failing = source.class_info_now();
+    au::latency_preparation_for_tests = [] { throw std::runtime_error("no memory for the test"); };
+    preparing_filter_for_tests = count_preparation;
+    preparations = 0;
+    const auto kept = unit.restore(failing);
+    const bool kept_settled = latency_settled(unit);
+    const int kept_prepared = preparations;
+    preparing_filter_for_tests = nullptr;
+    au::latency_preparation_for_tests = nullptr;
+    CFRelease(failing);
+    check(kept, "restore another filter at 2048 frames");
+    require(kept_settled, "the failed Latency's work did not finish");
+    require(kept_prepared == 1, "a restore whose Latency could not be built prepared its filter " +
+                                    std::to_string(kept_prepared) + " times");
+    require(unit.seconds(kAudioUnitProperty_Latency) == 1024.0 / 48000 &&
+                impulse_delay(unit) == 1024 && unit.saved().configuration &&
+                unit.saved().configuration->paths[0].impulse[0] == 1.f,
+            "a Latency that could not be built did not leave the filter playing at 1024 frames");
+    unit.uninitialize();
+}
+
+// PERF-72 (jrp's review of PR 696): a restore that brings another Latency
+// offers its new processor to Render only once the restored Gain is stored.
+// A slice rendered on another thread the moment it is offered
+// (au::offered_for_tests) plays the new filter at the restored −20 dB, never
+// at the old 0 dB.
+namespace offered {
+Unit* unit = nullptr;
+float heard = -1;
+void render_now() {
+    std::thread audio([] {
+        Buffers b(2, 2, 512);
+        b.in[0][100] = 1; // Past any gain ramp at the processor's start.
+        bool silent = false;
+        if (render(*unit, b, 512, false, silent) == noErr)
+            heard = b.out[0][100];
+    });
+    audio.join();
+}
+} // namespace offered
+void restored_settings_before_handover() {
+    Configuration one{48000, 2, 2, 0, {}, {}, {}};
+    for (std::size_t ch = 0; ch < 2; ++ch)
+        one.paths.push_back({{1.f}, {{ch, 1}}, {{ch, 1}}});
+    // The state to restore: the same filter at −20 dB and Latency 0.
+    Unit source;
+    check(source.configure(48000, 2, 2, 512), "handover source formats");
+    check(source.load(state_of(one)), "handover source filter");
+    set_parameter(source, au::gain_parameter, -20);
+    set_parameter(source, au::latency_parameter, 0);
+    require(latency_settled(source), "the source's Latency work did not finish");
+    const auto quieter = source.class_info_now();
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "handover formats");
+    check(unit.load(state_of(one)), "handover filter");
+    set_parameter(unit, au::latency_parameter, 3);
+    require(latency_settled(unit), "the Latency work for 256 frames did not finish");
+    check(unit.initialize(), "handover initialization");
+    require(impulse_delay(unit) == 256, "the first filter does not play at 256 frames");
+    offered::unit = &unit;
+    offered::heard = -1;
+    au::offered_for_tests = offered::render_now;
+    const auto restored = unit.restore(quieter);
+    au::offered_for_tests = nullptr;
+    const bool settled = latency_settled(unit);
+    CFRelease(quieter);
+    check(restored, "restore the quieter state at Latency 0");
+    require(settled, "the restore's Latency work did not finish");
+    require(std::abs(offered::heard - .1f) < 1e-4,
+            "the slice rendered as the processor was offered heard " +
+                std::to_string(offered::heard) + ", not the restored Gain's 0.1");
+    unit.uninitialize();
+}
+
 // The text a host shows for the Status parameter's current value.
 std::string status_text(Unit& unit) {
     AudioUnitParameterStringFromValue request{au::status_parameter, nullptr, nullptr};
@@ -2831,6 +2955,8 @@ int main(int argc, char** argv) {
             {"status_parameter", status_parameter},
             {"settings_parameters", settings_parameters},
             {"latency_parameter", latency_parameter},
+            {"restore_latency_prepared_once", restore_latency_prepared_once},
+            {"restored_settings_before_handover", restored_settings_before_handover},
             {"listeners_on_main_thread", listeners_on_main_thread},
             {"latency_queue_lifetime", latency_queue_lifetime},
             {"latency_witness_per_unit", latency_witness_per_unit},

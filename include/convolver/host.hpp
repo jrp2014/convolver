@@ -994,6 +994,12 @@ class HostFilter {
     // counts from 0. Takes `failure` and `notice`, leaving `playback`.
     // Allocates nothing, so it cannot fail.
     void activate(HostActivation&&) noexcept;
+    // PERF-72: after a load whose playback went to a new processor built for
+    // its Latency (HostInstance::install()) rather than to the one playing.
+    // load() has recorded what activate() would for the same host, the
+    // failure and the notice, so only the fault count starts again, for the
+    // new processor, which counts from 0. Allocates nothing.
+    void restarted() noexcept;
     // EDGE-1: before a start, makes filter() the entry of list() that a start
     // under `host` plays, with its figures, before start(), which chooses the
     // same entry. Changes nothing without a list or when no entry fits. May
@@ -1299,6 +1305,11 @@ inline bool dry_signal(const HostFilter& filter, const HostLayout& host) noexcep
 // Why there is no dry signal, in words completing "..., so there is no dry
 // signal" ("the filter's inputs and outputs differ"); empty when there is one.
 const char* no_dry_reason(HostDrySignal) noexcept;
+
+// PERF-72: tests count the filters HostProcessor prepares (each engine it
+// builds, for a new processor or a replacement) by setting this; called on
+// the thread that prepares, never on the audio thread.
+inline void (*preparing_filter_for_tests)() = nullptr;
 
 // Prepared planar host boundary. Float DSP with float/double host buffers.
 // Input and output channel counts follow the configuration and may differ.
