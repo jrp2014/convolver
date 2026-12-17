@@ -136,6 +136,32 @@ void accumulate(float* CONVOLVER_RESTRICT re, float* CONVOLVER_RESTRICT im,
         slot = slot == 0 ? ring_size - 1 : slot - 1;
     }
 }
+#if defined(CONVOLVER_KERNEL_FMA)
+// PERF-81: direct() below for a full 64-frame chunk. The eight AVX vectors
+// of partial sums fit in registers, so the compiler need not reload and
+// store the output for every tap. The same loop with a fixed count: the
+// same order and rounding, so the same bits. Never inlined, so that the
+// array's stack frame is not set up for chunks of other lengths.
+#if defined(_MSC_VER) && !defined(__clang__)
+__declspec(noinline)
+#else
+__attribute__((noinline))
+#endif
+static void direct_64(float* CONVOLVER_RESTRICT out, const float* CONVOLVER_RESTRICT x,
+                      const float* CONVOLVER_RESTRICT h, std::size_t taps) noexcept {
+    alignas(32) float partial[64];
+    for (std::size_t t = 0; t < 64; ++t)
+        partial[t] = h[0] * x[t];
+    for (std::size_t j = 1; j < taps; ++j) {
+        const float tap = h[j];
+        const float* CONVOLVER_RESTRICT from = x - j;
+        for (std::size_t t = 0; t < 64; ++t)
+            partial[t] += tap * from[t];
+    }
+    for (std::size_t t = 0; t < 64; ++t)
+        out[t] = partial[t];
+}
+#endif
 // PERF-2: the direct sum of a filter's first taps, out[t] = sum over j of
 // h[j] x[t - j] for t < frames, where x points at the chunk's first frame and
 // the taps - 1 frames before it are readable. A tap at a time over the chunk,
@@ -143,22 +169,8 @@ void accumulate(float* CONVOLVER_RESTRICT re, float* CONVOLVER_RESTRICT im,
 void direct(float* CONVOLVER_RESTRICT out, const float* CONVOLVER_RESTRICT x,
             const float* CONVOLVER_RESTRICT h, std::size_t taps, std::size_t frames) noexcept {
 #if defined(CONVOLVER_KERNEL_FMA)
-    // PERF-81: for a full 64-frame chunk the eight AVX vectors of partial
-    // sums fit in registers, so the compiler need not reload and store the
-    // output for every tap. The same loop with a fixed count: the same
-    // order and rounding, so the same bits.
     if (frames == 64) {
-        alignas(32) float partial[64];
-        for (std::size_t t = 0; t < 64; ++t)
-            partial[t] = h[0] * x[t];
-        for (std::size_t j = 1; j < taps; ++j) {
-            const float tap = h[j];
-            const float* CONVOLVER_RESTRICT from = x - j;
-            for (std::size_t t = 0; t < 64; ++t)
-                partial[t] += tap * from[t];
-        }
-        for (std::size_t t = 0; t < 64; ++t)
-            out[t] = partial[t];
+        direct_64(out, x, h, taps);
         return;
     }
 #endif

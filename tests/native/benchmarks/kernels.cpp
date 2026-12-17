@@ -69,7 +69,8 @@ int main(int argc, char** argv) {
             convolver::detail::force_baseline_kernels(true);
         else if (argc != 4)
             throw std::invalid_argument(
-                "usage: convolver_kernel_benchmark BINS PARTITIONS SECONDS [--baseline]");
+                "usage: convolver_kernel_benchmark BINS PARTITIONS SECONDS [--baseline]\n"
+                "   or: convolver_kernel_benchmark --direct TAPS FRAMES SECONDS [--baseline]");
         const auto bins = std::stoul(argv[1]), parts = std::stoul(argv[2]);
         const double seconds = std::stod(argv[3]);
         if (!bins || bins > 65537 || !parts || parts > 4096 || !std::isfinite(seconds) ||
