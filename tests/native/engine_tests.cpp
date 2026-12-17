@@ -1729,8 +1729,8 @@ void kernels_agree() {
         }
     }
     // The direct sum rounds alike in both sets, and a full 64-frame chunk,
-    // which the AVX2 set sums in registers (PERF-81), gives the same bits as
-    // two 32-frame chunks and as the baseline set.
+    // which every set sums in registers (PERF-81, PERF-82), gives the same
+    // bits as two 32-frame chunks and as the baseline set.
     for (std::size_t taps : {std::size_t(1), std::size_t(2), std::size_t(7), std::size_t(16),
                              std::size_t(64), std::size_t(65), std::size_t(200)}) {
         std::vector<float> h(taps), x(taps + 256);
@@ -1745,11 +1745,13 @@ void kernels_agree() {
             base.direct(b.data(), chunk, h.data(), taps, frames);
             require(same(a, b), "direct sum kernels differ");
         }
-        std::vector<float> whole(64, 1e30f), halves(64, 1e30f);
-        fast.direct(whole.data(), chunk, h.data(), taps, 64);
-        fast.direct(halves.data(), chunk, h.data(), taps, 32);
-        fast.direct(halves.data() + 32, chunk + 32, h.data(), taps, 32);
-        require(same(whole, halves), "a full direct-sum chunk differs from two halves");
+        for (const auto* set : {&fast, &base}) {
+            std::vector<float> whole(64, 1e30f), halves(64, 1e30f);
+            set->direct(whole.data(), chunk, h.data(), taps, 64);
+            set->direct(halves.data(), chunk, h.data(), taps, 32);
+            set->direct(halves.data() + 32, chunk + 32, h.data(), taps, 32);
+            require(same(whole, halves), "a full direct-sum chunk differs from two halves");
+        }
     }
     // The bound must not be vacuous: with FMA some results do differ.
     if (std::string(fast.name) != base.name)
