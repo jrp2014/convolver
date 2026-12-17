@@ -33,6 +33,33 @@ void check_round_trip(convolver::detail::RealFft& fft, const std::vector<float>&
             throw std::runtime_error("FFT round trip mismatch at sample " + std::to_string(i) +
                                      " of " + std::to_string(n));
 }
+// FFT-10: multiplying in the backend's own bin order must give exactly
+// the canonical convolution, including DC and Nyquist. Use two different
+// signals with both alternating and constant components.
+void check_product_order(std::size_t n, const convolver::detail::Kernels& kernels) {
+    convolver::detail::RealFft fft(n);
+    const auto bins = n / 2 + 1;
+    std::vector<float> x(2 * bins), h(2 * bins), re(bins), im(bins);
+    const auto render = [&] {
+        for (std::size_t i = 0; i < n; ++i)
+            fft.time()[i] = float(std::sin(double(i) * .19)) + (i % 2 ? .25f : -.125f);
+        fft.forward_split(x.data(), 1.f);
+        for (std::size_t i = 0; i < n; ++i)
+            fft.time()[i] = float(std::cos(double(i) * .07)) + (i % 2 ? -.125f : .5f);
+        fft.forward_split(h.data(), 1.f / float(n));
+        kernels.multiply(re.data(), im.data(), x.data(), h.data(), bins);
+        kernels.multiply_accumulate(re.data(), im.data(), x.data(), x.data(), bins);
+        fft.inverse_split(re.data(), im.data());
+        return std::vector<float>(fft.time(), fft.time() + n);
+    };
+    const auto ordered = render();
+    fft.allow_permuted_bins();
+    const auto permuted = render();
+    if (std::memcmp(ordered.data(), permuted.data(), n * sizeof(float)))
+        throw std::runtime_error("spectrum order changed convolution at length " +
+                                 std::to_string(n));
+}
+
 int main() {
     try {
         // FFT-11: a unit impulse halfway through the block has the exact
@@ -204,6 +231,11 @@ int main() {
                         throw std::runtime_error("inverse_split differs from inverse()");
                 }
             }
+        }
+        for (std::size_t n = 4; n <= 131072; n *= 2) {
+            check_product_order(n, convolver::detail::kernels());
+            if (&convolver::detail::kernels() != &convolver::detail::baseline_kernels())
+                check_product_order(n, convolver::detail::baseline_kernels());
         }
         std::cout << "FFT layout, DC/Nyquist, direct DFT and normalization passed\n";
     } catch (const std::exception& e) {

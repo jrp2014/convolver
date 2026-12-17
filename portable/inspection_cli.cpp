@@ -509,12 +509,11 @@ std::string checked_report(InspectionReport& r, bool json, bool validate, bool w
         if (!report.replaced_invalid_utf8)
             return std::move(report.out);
     }
-    r.diagnostics.push_back({"invalid-utf8",
-                             DiagnosticSeverity::warning,
-                             "reported text is not valid UTF-8; invalid bytes are shown as "
-                             "U+FFFD. Use UTF-8 for file names and configuration text",
-                             {},
-                             {}});
+    r.diagnostics.push_back({.code = "invalid-utf8",
+                             .severity = DiagnosticSeverity::warning,
+                             .message =
+                                 "reported text is not valid UTF-8; invalid bytes are shown as "
+                                 "U+FFFD. Use UTF-8 for file names and configuration text"});
     if (!json)
         return {};
     return serialize_report(r, validate, warnings_as_errors).out;
@@ -605,9 +604,8 @@ const identity::Layout* pipewire_layout(std::size_t inputs, std::size_t outputs)
     };
     const identity::Layout* best = nullptr;
     for (const auto& layout : identity::fixed_layouts)
-        if (static_cast<std::size_t>(layout.outputs) == outputs &&
-            static_cast<std::size_t>(layout.inputs) >= inputs &&
-            (!best || rank(layout) < rank(*best)))
+        if (std::cmp_equal(layout.outputs, outputs) &&
+            std::cmp_greater_equal(layout.inputs, inputs) && (!best || rank(layout) < rank(*best)))
             best = &layout;
     return best;
 }
@@ -716,8 +714,8 @@ int print_pipewire_config(const std::filesystem::path& named, InspectionOptions 
         }
         auto mask = chosen->channel_mask;
         std::string played_text = detail::utf8_string(path.filename());
-        if (std::any_of(report.traversal.begin(), report.traversal.end(),
-                        [](const SelectionStep& s) { return s.outcome == "list"; })) {
+        if (std::ranges::any_of(report.traversal,
+                                [](const SelectionStep& s) { return s.outcome == "list"; })) {
             // EDGE-1: the LV2 plug-in keeps the whole list (any entry it
             // cannot read refuses the list) and chooses its entry for the
             // layout at each start, which may not be the entry inspection

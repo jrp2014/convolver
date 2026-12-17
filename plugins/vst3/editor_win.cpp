@@ -966,7 +966,7 @@ void Editor::tell_screen_readers(HWND control, const MSAAPROPID& property,
     // bypass help), so a control is recorded once, to be cleared with the rest.
     if (SUCCEEDED(
             service->SetHwndPropStr(control, client_object, self_child, property, text.c_str())) &&
-        std::find(named_.begin(), named_.end(), control) == named_.end())
+        std::ranges::find(named_, control) == named_.end())
         named_.push_back(control);
 }
 
@@ -2068,8 +2068,7 @@ void Editor::command(int id, int code, HWND control) {
         // heading does nothing, as before. ROBUST-12: so does a command sent
         // with no control.
         if (control && control != status_ &&
-            std::find(fact_headings_.begin(), fact_headings_.end(), control) ==
-                fact_headings_.end())
+            std::ranges::find(fact_headings_, control) == fact_headings_.end())
             SetFocus(hwnd_);
         break;
     }

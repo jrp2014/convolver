@@ -20,6 +20,7 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -129,7 +130,7 @@ class HostProcessor::Reclaimer {
         const std::lock_guard lock(mutex_);
         if (closed_) // At exit: collect() still frees it.
             return;
-        if (std::find(watched_.begin(), watched_.end(), impl) == watched_.end()) {
+        if (std::ranges::find(watched_, impl) == watched_.end()) {
             try {
                 watched_.push_back(impl);
             } catch (...) { // Out of memory: collect() still frees it.
@@ -492,7 +493,7 @@ struct HostProcessor::Impl {
         meters = std::make_unique<OutputMeter[]>(outputs);
         chunk_peak.resize(outputs);
         chunk_overs.resize(outputs);
-        meter_fall = output_meter_fall_db / 20 * std::log(10.0) / rate;
+        meter_fall = output_meter_fall_db / 20 * std::numbers::ln10 / rate;
         tail.store(prepared->engine.tail_frames());
         current = latest = prepared.release();
         set_db = clamp_gain_db(settings.gain_db);
@@ -603,7 +604,7 @@ struct HostProcessor::Impl {
         level_frames = muted ? 0 : setting_ramp;
         previous_level_frames = setting_ramp;
         previous_muted = false;
-        std::fill(dry.begin(), dry.end(), 0.f);
+        std::ranges::fill(dry, 0.f);
         dry_position = 0;
         warm = 0;
         fade = 0;
@@ -946,7 +947,7 @@ void HostProcessor::Reclaimer::run() noexcept {
 }
 namespace {
 std::size_t offered_latency(std::size_t frames) {
-    if (std::find(host_latencies.begin(), host_latencies.end(), frames) == host_latencies.end())
+    if (std::ranges::find(host_latencies, frames) == host_latencies.end())
         throw std::invalid_argument("the latency " + std::to_string(frames) +
                                     " frames is not one the plug-ins offer (0, or 64 to 4096 "
                                     "frames in powers of two)");

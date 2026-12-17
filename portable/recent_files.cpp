@@ -139,7 +139,7 @@ std::vector<std::string> read_list(const std::filesystem::path& path, std::error
             throw std::runtime_error("cannot read Recent Filters" + detail::system_detail(failure));
         if (!line.empty() && line.back() == '\r')
             line.pop_back();
-        if (valid_entry(line) && std::find(files.begin(), files.end(), line) == files.end())
+        if (valid_entry(line) && std::ranges::find(files, line) == files.end())
             files.push_back(line);
         if (ch == EOF)
             break;
@@ -209,7 +209,7 @@ bool remember_recent_file(const std::string& path) noexcept {
         return false;
     try {
         auto files = read_recent();
-        files.erase(std::remove(files.begin(), files.end(), path), files.end());
+        std::erase(files, path);
         files.insert(files.begin(), path);
         if (files.size() > recent_files_kept)
             files.resize(recent_files_kept);

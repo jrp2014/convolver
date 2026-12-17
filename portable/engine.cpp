@@ -46,7 +46,7 @@ struct Delay {
         return samples[position];
     }
     void reset() noexcept {
-        std::fill(samples.begin(), samples.end(), 0.f);
+        std::ranges::fill(samples, 0.f);
         position = 0;
     }
 };
@@ -72,8 +72,7 @@ ActivePlan active_plan(const Configuration& c, std::size_t latency,
     plan.taps.reserve(c.paths.size());
     for (const auto& path : c.paths)
         plan.taps.push_back(active_taps(path.impulse));
-    plan.layout =
-        detail::partition(*std::max_element(plan.taps.begin(), plan.taps.end()), latency, sizes);
+    plan.layout = detail::partition(*std::ranges::max_element(plan.taps), latency, sizes);
     return plan;
 }
 struct DeclaredResources {
@@ -142,9 +141,8 @@ DeclaredResources validate(const Configuration& c, std::size_t latency,
     }
     for (std::size_t index = 0; index < c.paths.size(); ++index) {
         const auto& p = c.paths[index];
-        if (nonfinite_path == read_taps
-                ? !std::all_of(p.impulse.begin(), p.impulse.end(), detail::finite_sample)
-                : index == nonfinite_path)
+        if (nonfinite_path == read_taps ? !std::ranges::all_of(p.impulse, detail::finite_sample)
+                                        : index == nonfinite_path)
             throw std::invalid_argument("impulse contains nonfinite samples");
         auto routes = [&](const std::vector<Route>& values, std::size_t channels) {
             if (values.empty() || values.size() > max_routes)
@@ -289,7 +287,7 @@ void validate_configuration(const Configuration& c, std::size_t latency) {
 // Paths whose ordered input routes are identical (channel and gain bits) produce
 // the same mixed signal, so they share its forward transforms and spectrum history.
 bool same_mix(const std::vector<Route>& a, const std::vector<Route>& b) noexcept {
-    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const Route& x, const Route& y) {
+    return std::ranges::equal(a, b, [](const Route& x, const Route& y) {
         return x.channel == y.channel &&
                std::bit_cast<std::uint32_t>(x.gain) == std::bit_cast<std::uint32_t>(y.gain);
     });
@@ -432,6 +430,7 @@ struct Engine::Impl {
             stage.re.assign(stage.bins, 0.f);
             stage.im.assign(stage.bins, 0.f);
             stage.fft = std::make_unique<detail::RealFft>(2 * s.block, options, &fft_scratch);
+            stage.fft->allow_permuted_bins();
         }
         paths.reserve(c.paths.size());
         bool finite = true; // Every filter spectrum (EDGE-11).
@@ -543,8 +542,7 @@ struct Engine::Impl {
             reach =
                 std::max<std::uint64_t>(reach, stage.offset + (stage.partitions + 2) * stage.block);
         const auto longest = [](const std::vector<std::size_t>& delays) {
-            return delays.empty() ? std::size_t(0)
-                                  : *std::max_element(delays.begin(), delays.end());
+            return delays.empty() ? std::size_t(0) : *std::ranges::max_element(delays);
         };
         return longest(c.input_delays) + 1 + reach + longest(c.output_delays) + layout.extra + 1 +
                first;
@@ -729,7 +727,7 @@ struct Engine::Impl {
             return output[c][t];
         }
         bool silent(std::size_t at, std::size_t count) const noexcept {
-            return std::all_of(input.begin(), input.end(), [&](const float* channel) {
+            return std::ranges::all_of(input, [&](const float* channel) {
                 return !channel || std::all_of(channel + at, channel + at + count,
                                                [](float v) { return v == 0; });
             });
@@ -832,7 +830,7 @@ struct Engine::Impl {
     void reset() noexcept {
         time = start;
         silent_run = 0;
-        std::fill(output_rings.begin(), output_rings.end(), 0.f);
+        std::ranges::fill(output_rings, 0.f);
         for (auto& d : input_delays)
             d.reset();
         for (auto& d : output_delays)
@@ -840,8 +838,8 @@ struct Engine::Impl {
         // Invalidating the history instead of clearing it keeps the cost of a
         // reset independent of the filter length.
         for (auto& m : mixes) {
-            std::fill(m.recent.begin(), m.recent.end(), 0.f);
-            std::fill(m.head_history.begin(), m.head_history.end(), 0.f);
+            std::ranges::fill(m.recent, 0.f);
+            std::ranges::fill(m.head_history, 0.f);
             for (auto& s : m.stages)
                 s.valid = 0;
         }
