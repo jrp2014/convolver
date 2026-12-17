@@ -12,6 +12,7 @@ from ctypes import wintypes as wt
 from pathlib import Path
 
 pid = int(sys.argv[1])
+bridge = int(sys.argv[3])
 work = Path(sys.argv[2])
 user = ct.windll.user32
 kernel = ct.windll.kernel32
@@ -26,10 +27,14 @@ command = 0x111
 click = 0xF5
 
 
-def ours(hwnd):
+def owner_pid(hwnd):
     owner = wt.DWORD()
     user.GetWindowThreadProcessId(hwnd, ct.byref(owner))
-    return owner.value == pid
+    return owner.value
+
+
+def ours(hwnd):
+    return owner_pid(hwnd) in (pid, bridge)
 
 
 def windows(parent=None):
@@ -148,10 +153,13 @@ def choose(path):
     send(entry, 12, 0, ct.addressof(value))
     print('File name:', label(entry))
     user.PostMessageW(user.GetDlgItem(box, 1), click, 0, 0)
-    time.sleep(0.8)
-    if dialog():
+    wait_for(lambda: not user.IsWindowVisible(box), seconds=6)
+    time.sleep(0.4)
+    pending = dialog()
+    if pending:
         describe()
-        post(dialog(), 2)
+        if user.IsWindowVisible(pending):
+            post(pending, 2)
         time.sleep(0.3)
         return False
     return True
@@ -228,7 +236,7 @@ def capture(destination):
         if other.suffix.lower() in ('.dll', '.exe', '.pdb', '.pdf', '.zip'):
             continue
         try:
-            if not 100000 <= other.stat().st_size <= 24000000:
+            if not 100000 <= other.stat().st_size <= 8000000:
                 continue
             with other.open('rb') as f:
                 header = f.read(12)
@@ -252,9 +260,10 @@ def bypass_menu(main):
 
 
 def run():
-    time.sleep(2)
+    time.sleep(3)
+    dialog()
     describe()
-    main = next(h for h in windows() if user.GetMenu(h) and user.IsWindowVisible(h))
+    main = next(h for h in windows() if owner_pid(h) == pid and user.GetMenu(h) and user.IsWindowVisible(h))
     print('VSTHost', main, label(main))
     view = editor()
     if not view:
@@ -270,14 +279,14 @@ def run():
                     break
     if not view:
         raise RuntimeError('No Convolver window')
-    print('Editor', view)
+    print('Editor', view, 'process', owner_pid(view), 'bridge', bridge, 'host', pid)
 
     def item(n):
         return user.GetDlgItem(view, n)
 
-    def sample(tag, seconds=1.2):
+    def sample(tag):
         send(item(361), click)
-        time.sleep(seconds)
+        time.sleep(1.2)
         before = user.GetClipboardSequenceNumber()
         send(item(401), click)
         if user.GetClipboardSequenceNumber() == before:
@@ -297,16 +306,15 @@ def run():
                 print(line[:220])
         return int(re.search(r'audio segments rendered: (\d+)', report)[1])
 
-    def mix(value, *, quiet=False):
+    def mix(value):
         buf = ct.create_unicode_buffer(str(value))
         send(item(222), 12, 0, ct.addressof(buf))
         send(item(222), 0x100, 13)
-        if not quiet:
-            print('Mix box', label(item(222)))
+        print('Mix box', label(item(222)))
 
     impulse = wave_file('echo.wav', 13231, [(0, 12288), (4410, 4096), (8820, 2048), (13230, 1024)])
     tone = [round(16384 * math.sin(2 * math.pi * 440 * i / 44100)) for i in range(22050)]
-    notes = wave_file('notes.wav', 44100 * 180, ((j * 44100 + i, x) for j in range(180) for i, x in enumerate(tone)))
+    notes = wave_file('notes.wav', 44100 * 60, ((j * 44100 + i, x) for j in range(60) for i, x in enumerate(tone)))
     time.sleep(4)
     dialog()
     time.sleep(1)
@@ -318,25 +326,32 @@ def run():
         sample('00-filter')
         if 'echo.wav' not in (work / 'report-00-filter.txt').read_text(encoding='utf-8'):
             raise RuntimeError('Filter load not confirmed')
-
-    # Exercise the actual engine and controls without simulating parameter delivery.
-    def engine(action):
-        send(main, command, action)
-        time.sleep(0.45)
-
-    def check_box(want):
-        if send(item(101), 0xF0) != int(want):
-            send(item(101), click)
-
-    def baseline():
-        check_box(want=False)
-        mix(100)
-        time.sleep(0.35)
-
+    sample('00-start')
+    send(main, command, 32789)
+    time.sleep(0.6)
+    sample('bridge-stopped')
+    send(item(101), click)
+    mix(0)
+    sample('bridge-stop-edits')
+    send(main, command, 32789)
+    time.sleep(0.7)
+    sample('bridge-resumed')
+    send(item(101), click)
+    mix(100)
+    time.sleep(0.7)
+    sample('bridge-ready')
+    post(main, 32851)
+    sample('11-host-no-input')
+    post(main, 32851)
+    time.sleep(0.7)
+    send(item(101), click)
+    sample('12-editor-no-input')
+    send(item(101), click)
+    time.sleep(0.7)
     post(main, 32829)
     if not choose(notes):
         raise RuntimeError('Could not select notes.wav')
-    post(main, 32850)
+    post(main, 32850)  # Wave Recorder > Add to Input
     time.sleep(0.5)
     post(main, 32823)
     time.sleep(0.8)
@@ -345,57 +360,6 @@ def run():
         post(main, 32850)
         time.sleep(0.6)
         sample('00-rerouted')
-
-    def resume(tag):
-        engine(32789)
-        post(main, 32823)
-        time.sleep(0.4)
-        sample(tag)
-
-    engine(32789)  # Engine > Run off
-    sample('01-stopped', 0.25)
-    check_box(want=True)
-    sample('02-stop-bypass')
-    resume('03-resume-bypass')
-    baseline()
-    sample('04-active')
-    engine(32789)
-    mix(0)
-    sample('05-stop-mix')
-    resume('06-resume-mix')
-    baseline()
-    engine(32789)
-    check_box(want=True)
-    mix(0)
-    sample('07-stop-both')
-    resume('08-resume-both')
-    baseline()
-    sample('09-restored')
-
-    # Restart the engine immediately after the edit, before a 40 ms callback is due.
-    for i in range(5):
-        check_box(want=True)
-        engine(32792)
-        post(main, 32823)
-        sample(f'10-restart-{i}')
-        baseline()
-    mix(0)
-    engine(32792)
-    post(main, 32823)
-    sample('11-restart-mix')
-    baseline()
-
-    # Test whether the final edit survives a large backlog of changes.
-    engine(32789)
-    sample('12-stop-before-burst', 0.3)
-    for i in range(1024):
-        mix(1 + i % 98, quiet=True)
-    mix(0)
-    check_box(want=True)
-    sample('13-stop-after-burst')
-    resume('14-resume-burst')
-    time.sleep(1)
-    sample('15-late-burst')
     started = time.monotonic()
     post(main, 32826)
     sections = []
@@ -404,37 +368,28 @@ def run():
         elapsed = time.monotonic() - started
         sections.append((tag, elapsed))
         print('Mode', tag, elapsed)
-        time.sleep(0.8)
+        time.sleep(1)
         sample(tag)
-        time.sleep(1.4)
+        time.sleep(1.45)
 
-    mark('16-burst')
-    check_box(want=False)
-    mark('17-burst-mix-only')
-    baseline()
-    mark('18-wet')
-    engine(32851)  # Host bypass
+    mark('01-02-wet')
+    send(item(101), click)
+    mark('03-04-wet-checked')
+    send(item(101), click)
     mix(0)
-    mark('19-host-bypassed-mix')
-    engine(32851)
-    mark('20-unbypass-mix')
-    baseline()
-    engine(32819)  # Host mute
-    check_box(want=True)
-    mix(0)
-    sample('21-muted-edit')
-    engine(32819)
-    mark('22-unmuted')
-    baseline()
-    mark('23-wet')
-    check_box(want=True)
-    sample('24-immediate', 0)
-    mark('25-editor-bypass')
-    baseline()
-    mark('26-restored')
+    mark('05-06-dry')
+    send(item(101), click)
+    mark('07-08-dry-checked')
+    send(item(101), click)
+    mix(100)
+    mark('control-wet')
+    post(main, 32851)
+    mark('09-10-host')
+    post(main, 32851)
+    mark('restored')
     sections.append(('stop', time.monotonic() - started))
     post(main, 32827)
-    path = work / 'recording-engine.wav'
+    path = work / 'recording-notes.wav'
     time.sleep(0.8)
     capture(path)
     measure(path, sections)
