@@ -818,6 +818,56 @@ the size the AVX2+FMA rows show between two builds of the same code: the
 Clang SSE2 build's 33- and 63-frame chunks, for example, run the same loop
 code as before at new addresses.
 
+## Plain arithmetic in the AVX2 kernels
+
+**Result:** replacing the AVX2 kernels' fused multiply-add intrinsics with
+the baseline set's plain C++ loops kept accuracy but gained no speed: the
+partition sums took from 3% less to 7% more time with the compilers that
+build the packages, and up to 20% more with ClangCL. jrp kept the
+intrinsics on 17 December 2026 (TODO's
+[kernel rounding](../../TODO.md#kernel-rounding) guidance, tried when PERF-81
+and PERF-82 changed `kernels.inc`).
+
+**Variants.** Main's AVX2 set; the same loops as the baseline set, compiled
+for AVX2 with contraction still off (plain); and those loops with
+contraction allowed (`-ffp-contract=fast`, MSVC `/fp:contract`), so the
+compiler fuses where it chooses (plain, contracted). The direct sum was not
+part of the trial.
+
+**Accuracy.** On the Linux cloud VM (Release, PFFFT, GCC 13.3 and Clang 23)
+both variants kept every oracle and error-bound test within its bound and
+passed `native.kernel_divergence`. The worst oracle error over all groups
+was 3.46 float epsilons with main, 2.94 plain, and 2.94 (Clang) or 3.46
+(GCC) contracted. Plain arithmetic without contraction gave
+exactly the baseline set's output, so two of `native.engine`'s checks
+would have changed with it: "FMA kernels gave the baseline's results bit
+for bit" failed, and contraction made the AVX2 direct sum differ from the
+baseline's. The largest full-scale divergence from the baseline was 4.82e-7
+of peak with main, 0 plain and 5.43e-7 contracted.
+
+**Speed.** One program held all three versions of `kernels.inc`, each in
+its own namespace, and timed `accumulate()` over 129 to 4097 bins and 8 to
+64 partitions, best of 31 alternating rounds, twice per runner
+([raw](../benchmarks/2026-12-17-kernel-rounding.csv)). Change against
+main's intrinsics:
+
+| Machine and runner | Compiler | Plain | Plain, contracted |
+| --- | --- | --- | --- |
+| Linux x64, ubuntu-22.04 | GCC 12.3 (Linux packages) | −2% to +2% | −1% to +4% |
+| Windows x64, windows-latest | MSVC 19.52 | −1% to +2% | −6% to 0% |
+| macOS x64, macos-15-intel | Apple Clang 17 (Intel slice) | 0% to +5% | −4% to +6% |
+| Linux x64, cloud VM | GCC 13.3 | 0% to +7% | 0% to +3% |
+| Linux x64, cloud VM | Clang 23 | 0% to +2% | −4% to +2% |
+| Linux x64, ubuntu-24.04 | GCC 14.2 | −3% to +3% | −3% to +10% |
+| Windows x64, windows-latest | ClangCL 22.1 | +3% to +20% | +2% to +17% |
+| macOS ARM64 under Rosetta, macos-latest | Apple Clang 21 | −51% to −45% | −14% to +6% |
+
+Under Rosetta, which runs the Intel slice on Apple silicon only when a user
+asks for it, the plain loops were about twice as fast, presumably because
+Rosetta translates fused multiply-adds slowly; the arm64 slice runs
+natively and uses neither. Visual Studio 2022, which builds the Windows
+packages, was not measured.
+
 ## PFFFT, Accelerate and Ooura on Apple silicon
 
 **Result:** PFFFT cost 10–28% less CPU than Accelerate on every real-time
