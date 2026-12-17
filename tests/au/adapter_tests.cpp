@@ -1554,6 +1554,29 @@ void restore_latency_prepared_once() {
     require(impulse_delay(unit) == 1024 && unit.saved().configuration &&
                 unit.saved().configuration->paths[0].impulse[0] == .75f,
             "the restored filter does not play at 1024 frames");
+    // The new Latency's processor cannot be built: the filter is prepared
+    // at the Latency playing, which stays reported and played.
+    check(source.load(state_of(one)), "prepared-once second source filter");
+    set_parameter(source, au::latency_parameter, 6);
+    require(latency_settled(source), "the second source's Latency work did not finish");
+    const auto failing = source.class_info_now();
+    au::latency_preparation_for_tests = [] { throw std::runtime_error("no memory for the test"); };
+    preparing_filter_for_tests = count_preparation;
+    preparations = 0;
+    const auto kept = unit.restore(failing);
+    const bool kept_settled = latency_settled(unit);
+    const int kept_prepared = preparations;
+    preparing_filter_for_tests = nullptr;
+    au::latency_preparation_for_tests = nullptr;
+    CFRelease(failing);
+    check(kept, "restore another filter at 2048 frames");
+    require(kept_settled, "the failed Latency's work did not finish");
+    require(kept_prepared == 1, "a restore whose Latency could not be built prepared its filter " +
+                                    std::to_string(kept_prepared) + " times");
+    require(unit.seconds(kAudioUnitProperty_Latency) == 1024.0 / 48000 &&
+                impulse_delay(unit) == 1024 && unit.saved().configuration &&
+                unit.saved().configuration->paths[0].impulse[0] == 1.f,
+            "a Latency that could not be built did not leave the filter playing at 1024 frames");
     unit.uninitialize();
 }
 

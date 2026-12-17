@@ -312,6 +312,7 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
             installed.emplace(core_.install(std::move(next), request, now,
                                             {.max_frames = GetMaxFramesPerSlice(),
                                              .bypassed = bypass_.load(),
+                                             .host_bypass = true,
                                              .prepare = latency_preparation_for_tests},
                                             [this](std::unique_ptr<HostProcessor> built) noexcept {
                                                 core_.playing.offer(std::move(built));

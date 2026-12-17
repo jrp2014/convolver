@@ -185,8 +185,13 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
         // starts a processor, and the fault count starts again for it.
         auto& p = **built;
         const auto before = playing_now->latency_frames();
-        p.set_bypass(installed.change.bypass.value_or(restart->bypassed));
+        p.set_bypass(restart->host_bypass ? restart->bypassed
+                                          : installed.change.bypass.value_or(restart->bypassed));
         p.reset();
+        // Faults the processor playing counted while the filter was
+        // prepared are explained before the count starts again, as an
+        // adapter does before its Latency change replaces that processor.
+        observe_faults();
         filter.restarted();
         p.hold_fault_signal(filter.failure_shown());
         installed.restarted = true;

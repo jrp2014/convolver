@@ -217,11 +217,14 @@ class HostInstance {
     }
     // PERF-72: what install() needs to build a new processor when the
     // request's settings bring another Latency than the processor playing:
-    // the host's largest block, the bypass when the request brings none, and
-    // the adapter's test hook for a preparation that fails (prepare).
+    // the host's largest block, the adapter's bypass, used when the request
+    // brings none or the host owns bypass (host_bypass: the Audio Unit, which
+    // ignores a state's bypass, HostChange::bypass), and the adapter's test
+    // hook for a preparation that fails (prepare).
     struct Restart {
         std::size_t max_frames = 0;
         bool bypassed = false;
+        bool host_bypass = false;
         void (*prepare)() = nullptr;
     };
     // PERF-72: as install(), but a request whose settings bring another

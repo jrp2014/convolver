@@ -286,6 +286,10 @@ void restored_latency_prepared_once() {
         ++offered;
         core.playing.offer(std::move(built));
     };
+    // A fault the processor playing counts while the filter is prepared
+    // (here, before the request) is explained before that processor goes.
+    (void)core.observe_faults();
+    core.host()->refuse_call();
     preparing_filter_for_tests = count_preparation;
     preparations = 0;
     HostRequest request; // A restore.
@@ -302,6 +306,10 @@ void restored_latency_prepared_once() {
     const auto lines = core.lines.take();
     require(has(lines, "Latency changed from 256 to 1024 frames"),
             "the Latency change was not logged");
+    require(has(lines, "the host passed audio that does not match its setup"),
+            "a fault the replaced processor counted was not logged");
+    require(!core.observe_faults().any() && !core.filter.faults().any(),
+            "the new processor did not start counting faults afresh");
     core.stop(true);
 }
 
