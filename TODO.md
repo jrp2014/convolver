@@ -753,17 +753,6 @@ and the owner's decision its row names, and keeps its
   N + M − 1 taps and their channel routing. **Done when** the result
   matches the series computed independently in double precision within
   the engine oracle tests' bound. Effort M.
-- [ ] **EDGE-23 — Show whether the computer keeps up.** Rank 8
-  ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#18-show-whether-the-computer-keeps-up)):
-  the buffer's time, average and longest processing time, peak share and
-  overruns of Convolver's own processing under Technical details, saying
-  that it cannot see the host or the device; complements PERF-2's planned
-  indication beside the Latency menu. **Done when** the figures match an
-  external timing within a stated margin and measuring them neither
-  allocates nor locks
-  ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#processing-time),
-  step 8: a Processing time line of figures, no gauge, jrp,
-  12 December 2026). Effort S to M.
 - [ ] **EDGE-24 — Volume-dependent correction.** Beside the ranks
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#19-volume-dependent-correction)):
   loudness filters for quiet listening, chosen first as filter banks
