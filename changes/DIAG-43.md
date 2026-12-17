@@ -3,7 +3,7 @@
 
 ## Added
 
-- VST3 (DIAG-43) reports the last Bypass and Mix edits, the changes the
+- VST3 (DIAG-43) reports the last Bypass, Mix and Gain edits, the changes the
   host delivered to the processor and the targets used for the last audio
   in **Copy Diagnostics**. It flags differences between the controls and
   the last audio. See [Report a problem](../docs/use/report-a-problem.md).
@@ -28,6 +28,6 @@
 
 ## Done
 
-- [x] **DIAG-43 — Trace VST3 Bypass and Mix from editor to audio in Copy
+- [x] **DIAG-43 — Trace VST3 Bypass, Mix and Gain from editor to audio in Copy
   Diagnostics.** 16 December 2026, PR #694
   ([VST3 tests](../docs/develop/plugin-testing.md#vst3-tests)).

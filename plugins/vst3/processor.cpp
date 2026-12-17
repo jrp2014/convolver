@@ -619,7 +619,8 @@ void Processor::reset_meters() {
     core_.reset_meters();
 }
 AudioTrace Processor::audio_trace() const noexcept {
-    return {segments_.load(std::memory_order_relaxed), bypass_trace_.read(), mix_trace_.read()};
+    return {segments_.load(std::memory_order_relaxed), bypass_trace_.read(), mix_trace_.read(),
+            gain_trace_.read()};
 }
 void Processor::show_bypass(bool bypass) {
     shown_bypass_.store(bypass);
@@ -963,7 +964,8 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
     }
     const bool bypass = bypass_.load();
     host.set_bypass(bypass);
-    host.set_gain_db(gain_db_.load());
+    const double gain = gain_db_.load();
+    host.set_gain_db(gain);
     host.set_gain_mode(gain_mode_.load());
     const double mix = mix_.load();
     host.set_mix(mix);
@@ -974,6 +976,7 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
         constexpr auto relaxed = std::memory_order_relaxed;
         bypass_trace_.last_audio.store(bypass ? 1 : 0, relaxed);
         mix_trace_.last_audio.store(mix, relaxed);
+        gain_trace_.last_audio.store(gain, relaxed);
         segments_.store(segments_.load(relaxed) + 1, relaxed);
     }
     silent_outputs_ &= host.silent_outputs(); // PERF-7: for mark_silence().
@@ -1030,9 +1033,11 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
             if (points <= 0 || queue->getPoint(points - 1, offset, value) != kResultOk ||
                 !std::isfinite(value))
                 continue;
-            if (id == gain_id)
-                gain_db_.store(gain_db(value));
-            else {
+            if (id == gain_id) {
+                const double gain = gain_db(value);
+                gain_trace_.receive(gain);
+                gain_db_.store(gain);
+            } else {
                 mix_trace_.receive(std::clamp(value, 0.0, 1.0));
                 mix_.store(std::clamp(value, 0.0, 1.0));
                 shown_mix_.store(std::clamp(value, 0.0, 1.0));

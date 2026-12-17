@@ -2708,6 +2708,11 @@ void gain_modes() {
                 "Clip-safe does not play the filter's no-clipping figure");
         require(contains(log.text(), "Gain mode set to Clip-safe: gain 0 dB (Clip-safe)."),
                 "Clip-safe not logged");
+        const auto report = c.diagnostics();
+        require(contains(report, "Gain tracks the stored Manual value") &&
+                    contains(report, "last audio -6 dB, window -6 dB") &&
+                    contains(report, "Settings: gain 0 dB (Clip-safe)"),
+                "diagnostics confused Manual Gain with Clip-safe");
     }
     {
         const convolver::test_log::LogSince log(process_log);
@@ -4568,7 +4573,7 @@ void bypass_handoff() {
         require(p.process(buffers.data) == kResultOk, "handoff render");
         buffers.data.inputParameterChanges = nullptr;
     };
-    auto impulse = [&](bool dry) {
+    auto impulse = [&](bool dry, float scale = 1.f) {
         std::vector<float> samples;
         const auto delay = p.getLatencySamples();
         in[0] = 1;
@@ -4577,8 +4582,8 @@ void bypass_handoff() {
             samples.insert(samples.end(), out.begin(), out.end());
             in[0] = 0;
         } while (samples.size() <= delay + 300);
-        require(std::abs(samples[delay] - (dry ? 1.f : .5f)) < 1e-5f &&
-                    std::abs(samples[delay + 300] - (dry ? 0.f : .25f)) < 1e-5f,
+        require(std::abs(samples[delay] - (dry ? 1.f : .5f * scale)) < 1e-5f &&
+                    std::abs(samples[delay + 300] - (dry ? 0.f : .25f * scale)) < 1e-5f,
                 dry ? "bypassed impulse or echo" : "filtered impulse or echo");
     };
     auto edit = [&](ParamID id, double value) {
@@ -4607,6 +4612,7 @@ void bypass_handoff() {
                 std::string("missing ") + expected + "\n" + text);
     };
     check("Bypass: last edit none, received none, last audio none");
+    check("Gain: last edit none, received none, last audio none, window 0 dB");
     check("audio segments rendered: 0)");
     play();
     check("audio segments rendered: 1)");
@@ -4618,9 +4624,39 @@ void bypass_handoff() {
             "rejected Bypass left the window bypassed");
     check("Bypass: last edit on (failed), received none, last audio off, window off");
     const auto gain = c.getParamNormalized(gain_id);
-    edit(gain_id, .25);
+    edit(gain_id, normalized_gain(-6));
     require(c.getParamNormalized(gain_id) == gain, "rejected Gain still displayed");
+    check("Gain: last edit -6 dB (failed), received none, last audio 0 dB, window 0 dB");
+    require(c.diagnostics().find("Gain differs") == std::string::npos, "stale Gain warning");
     handler.edit_result = kResultOk;
+    const auto cut = edit(gain_id, normalized_gain(-6.5));
+    impulse(false);
+    check("Gain: last edit -6.5 dB (OK), received none, last audio 0 dB, window -6.5 dB");
+    check("Gain differs");
+    deliver(cut, true);
+    check("Gain: last edit -6.5 dB (OK), received -6.5 dB (1), last audio 0 dB");
+    play();
+    impulse(false, static_cast<float>(std::pow(10., -6.5 / 20.)));
+    check("received -6.5 dB (1), last audio -6.5 dB, window -6.5 dB");
+    require(c.diagnostics().find("Gain differs") == std::string::npos,
+            "Gain warning after delivery");
+    // Host automation can supersede a window edit. Only the final usable
+    // point per queue is applied. A non-finite final point is ignored.
+    ParameterChanges gains;
+    int32 at = 0;
+    auto* levels = gains.addParameterData(gain_id, at);
+    levels->addPoint(0, normalized_gain(-12), at);
+    levels->addPoint(64, normalized_gain(3), at);
+    play(&gains);
+    check("Gain: last edit -6.5 dB (OK), received 3 dB (2), last audio 3 dB, window -6.5 dB");
+    check("Gain differs");
+    levels->addPoint(128, std::numeric_limits<double>::quiet_NaN(), at);
+    play(&gains);
+    c.setParamNormalized(gain_id, normalized_gain(3));
+    check("received 3 dB (2), last audio 3 dB, window 3 dB");
+    deliver(edit(gain_id, normalized_gain(0)), false);
+    check("Gain: last edit 0 dB (OK), received 0 dB (3), last audio 0 dB, window 0 dB");
+    impulse(false);
     const auto on = edit(bypass_id, 1);
     require(shown(c.report()).status_name == "Bypassed", "window bypass");
     // A previous accepted edit can still be queued with the engine stopped.
@@ -4702,14 +4738,16 @@ void bypass_handoff() {
     deliver(edit(mix_id, 0), false);
     impulse(true);
     check("Mix: last edit 0% (OK), received 0% (1), last audio 0%");
-    // State can also change both targets, without a host parameter point.
+    // State can also change all three targets without a host parameter point.
     state.bypass = true;
+    state.settings.emplace().gain_db = -12;
     MemoryStream restored;
     write_rewound_state(restored, state, "handoff restore");
     require(p.setState(&restored) == kResultOk, "restore bypass");
     play();
     check("Bypass: last edit off (OK), received off (4), last audio on");
     check("Mix: last edit 0% (OK), received 0% (1), last audio 100%");
+    check("Gain: last edit 0 dB (OK), received 0 dB (3), last audio -12 dB");
     p.setProcessing(false);
 }
 // PLUG-22: the controller state keeps the chosen file's name, which the

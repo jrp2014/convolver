@@ -49,7 +49,7 @@ Convolver explains every failure in the
 one line for each load and failure. Each line of the file names the
 Convolver version, so it also says which version you ran.
 
-If **Bypass** or **Mix** in the VST® 3 window seems to have no effect,
+If **Bypass**, **Mix** or **Gain** in the VST® 3 window seems to have no effect,
 keep playback running. Press **Copy Diagnostics** before changing the
 control, then change it, play a new note and copy again. Paste each
 report separately. If the host has its own bypass, switch Convolver's
@@ -58,7 +58,7 @@ Bypass off, try the host's bypass and copy once more.
 Compare the **VST3 parameter changes** lines in the same instance.
 **Last edit** gives the last value Convolver sent to the host. **OK**
 means the host accepted that call. **Failed** means the call did not
-succeed. In that case, the checkbox or Mix control goes back to its
+succeed. In that case, the control goes back to its
 previous value unless the host supplied a newer one. Try the edit again
 during playback. **Received** gives the last value the
 host sent to audio processing and a running count in brackets. **Last
@@ -70,6 +70,11 @@ stopped calling Convolver. If it keeps advancing while Bypass says
 `last edit on (OK), received none, last audio off`, the processor has
 yet to receive a Bypass change. The host can also send automation or
 restore settings independently of an edit.
+
+**Gain** tracks the Manual setting in dB. In Estimated or Clip-safe
+mode the plug-in keeps that setting for when you return to Manual.
+Look under **Settings** for the gain the current mode uses. Gain
+applies only to the filtered part of the signal.
 
 ### macOS
 

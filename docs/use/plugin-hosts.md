@@ -167,7 +167,7 @@ the filtered sound, clear the control you used and check **Mix** is
 With **Engine › Run** off, VSTHost can queue changes until the engine
 starts again. If the queue fills, Convolver puts a refused Bypass, Mix
 or Gain change back to its previous setting. Start the engine and try
-the change again. **Copy Diagnostics** shows a refused Bypass or Mix
+the change again. **Copy Diagnostics** shows a refused Bypass, Mix or Gain
 edit as **failed**.
 
 For a test with the built-in Wave Player, tick **Engine › Wave Recorder ›

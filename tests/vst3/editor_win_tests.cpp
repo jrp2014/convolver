@@ -518,6 +518,17 @@ void window(const fs::path& picture) {
                 text(gain_box) == L"-3.5",
             "typed Gain: " + handler.kinds(gain_id) + ", " + utf8(text(gain_box)));
     reads(gain, L"-3.5 dB", "typed Gain");
+    require(c.diagnostics().find("Gain: last edit -3.5 dB (OK), received none, last audio none, "
+                                 "window -3.5 dB") != std::string::npos,
+            "typed Gain missing from diagnostics");
+    handler.edit_result = kResultFalse;
+    type(gain_box, L"-6");
+    require(
+        text(gain_box) == L"-3.5" &&
+            c.diagnostics().find("Gain: last edit -6 dB (failed), received none, last audio none, "
+                                 "window -3.5 dB") != std::string::npos,
+        "rejected Gain missing from diagnostics");
+    handler.edit_result = kResultOk;
     // A key on the trackbar: one edit, 1% of its travel.
     handler.edits.clear();
     SetFocus(gain);

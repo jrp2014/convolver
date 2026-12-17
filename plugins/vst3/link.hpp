@@ -82,7 +82,7 @@ struct ParameterTrace {
 };
 struct AudioTrace {
     std::uint64_t segments;
-    ParameterTrace bypass, mix;
+    ParameterTrace bypass, mix, gain; // Gain is the Manual setting in dB.
 };
 
 // What the controller may ask of the processor; each call is made on the

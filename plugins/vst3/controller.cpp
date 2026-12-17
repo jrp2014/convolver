@@ -812,8 +812,13 @@ tresult Controller::edit_from_window(ParamID id, ParamValue value) {
 }
 tresult Controller::performEdit(ParamID id, ParamValue value) {
     const auto result = EditController::performEdit(id, value);
-    if (id == bypass_id || id == mix_id)
-        (id == bypass_id ? last_bypass_ : last_mix_) = EditResult{value, result == kResultOk};
+    const EditResult edit{value, result == kResultOk};
+    if (id == bypass_id)
+        last_bypass_ = edit;
+    else if (id == mix_id)
+        last_mix_ = edit;
+    else if (id == gain_id)
+        last_gain_ = edit;
     return result;
 }
 std::string Controller::diagnostics() {
@@ -832,15 +837,21 @@ std::string Controller::diagnostics() {
         text +=
             "\nVST3 parameter changes (audio segments rendered: " + std::to_string(audio.segments) +
             ")\n";
-        auto line = [&](ParamID id, const std::optional<EditResult>& edit, ParameterTrace trace) {
+        auto line = [&](ParamID id, const char* name, const std::optional<EditResult>& edit,
+                        ParameterTrace trace) {
             auto value = [id](double v) -> std::string {
                 if (id == bypass_id)
                     return v >= .5 ? "on" : "off";
+                if (id == gain_id)
+                    return setting_text(v, min_gain_db, max_gain_db) + " dB";
                 return std::to_string(std::lround(v * 100)) + "%";
             };
-            text += id == bypass_id ? "Bypass: " : "Mix: ";
-            text += "last edit ";
-            text += edit ? value(edit->value) + (edit->ok ? " (OK)" : " (failed)") : "none";
+            // Editor and controller values are normalized. Processor traces
+            // already use the units passed to HostProcessor.
+            auto control_value = [&](double v) { return value(id == gain_id ? gain_db(v) : v); };
+            text += name;
+            text += ": last edit ";
+            text += edit ? control_value(edit->value) + (edit->ok ? " (OK)" : " (failed)") : "none";
             text += ", received ";
             text += trace.received
                         ? value(trace.last_received) + " (" + std::to_string(trace.received) + ")"
@@ -849,16 +860,19 @@ std::string Controller::diagnostics() {
             // The last edit may predate an automation change or restore.
             // Compare what the controls and the last render say now.
             const auto last = audio.segments ? value(trace.last_audio) : "none";
-            const auto control = value(EditController::getParamNormalized(id));
+            const auto control = control_value(EditController::getParamNormalized(id));
             text += last + ", window " + control + "\n";
             if (audio.segments && control != last) {
-                text += id == bypass_id ? "Bypass" : "Mix";
+                text += name;
                 text += " differs between the window and the last audio. "
                         "Check again during playback.\n";
             }
         };
-        line(bypass_id, last_bypass_, audio.bypass);
-        line(mix_id, last_mix_, audio.mix);
+        line(bypass_id, "Bypass", last_bypass_, audio.bypass);
+        line(mix_id, "Mix", last_mix_, audio.mix);
+        line(gain_id, "Gain", last_gain_, audio.gain);
+        if (gain_mode(EditController::getParamNormalized(gain_mode_id)) != GainMode::set)
+            text += "Gain tracks the stored Manual value. See Settings for the active gain mode.\n";
     });
     return text;
 }

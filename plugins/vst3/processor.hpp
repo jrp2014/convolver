@@ -328,7 +328,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
                     last_audio.load(std::memory_order_relaxed)};
         }
     };
-    Trace bypass_trace_, mix_trace_;
+    Trace bypass_trace_, mix_trace_, gain_trace_;
     std::atomic<std::uint64_t> segments_{0};
     std::atomic<bool> bypass_{false};
     // PLUG-22: Bypass as the Status and the report show it: the audio
@@ -639,7 +639,7 @@ class Controller final : public Steinberg::Vst::EditController,
         double value;
         bool ok;
     };
-    std::optional<EditResult> last_bypass_, last_mix_;
+    std::optional<EditResult> last_bypass_, last_mix_, last_gain_;
     std::string format_;
     std::uint64_t report_count_ = 0; // PERF-64: PairView::report_count for report_.
     // PLUG-22, under status_lock_: the name and filter identity the last
