@@ -503,7 +503,17 @@ place.
 | Saving | Encodes the state | Playback |
 
 A request can hold several changes (restored state holds a filter and the
-settings), and each part takes its own row.
+settings), and each part takes its own row. A different filter and a
+different Latency together, while a processor plays, take both rows in one
+step (PERF-72): VST3 and the Audio Unit pass `HostInstance::install()` a
+`Restart`, so the new Latency's processor is built with the new filter and
+the filter is prepared once, not for the old processor and then again. The
+new processor is offered only once the load is accepted, and the Latency
+line is logged then. If it cannot be built, the processor playing prepares
+the filter as before, and the Latency row then fails as a Latency choice
+that cannot be built does. `native.host_instance`,
+`vst3.adapter`'s `restore_latency_prepared_once` and `au.adapter`'s case of
+the same name count the preparations.
 
 The rows are the specification of `HostChange` (PLUG-39 step 1b): one
 decision for each accepted request, made in `HostFilter::load()` inside its

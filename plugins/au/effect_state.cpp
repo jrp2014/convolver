@@ -306,7 +306,16 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
         const auto now = layout();
         std::optional<HostInstance::Installed> installed;
         try {
-            installed.emplace(core_.install(std::move(next), request, now));
+            // PERF-72: settings that bring another Latency while a processor
+            // plays are played by a processor built for it, so the filter is
+            // prepared once and the Latency queue finds nothing to change.
+            installed.emplace(core_.install(std::move(next), request, now,
+                                            {.max_frames = GetMaxFramesPerSlice(),
+                                             .bypassed = bypass_.load(),
+                                             .prepare = latency_preparation_for_tests},
+                                            [this](std::unique_ptr<HostProcessor> built) noexcept {
+                                                core_.playing.offer(std::move(built));
+                                            }));
         } catch (...) {
             core_.refuse(bypass_.load()); // Why this request failed.
         }

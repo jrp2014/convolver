@@ -189,6 +189,10 @@ struct LatencyChange {
     bool problem = false;
 };
 using ProcessorOffer = void (*)(const void* offer, std::unique_ptr<HostProcessor>) noexcept;
+// The line for a Latency that changed while a processor played: by
+// change_latency(), or by a restore that brought it (PERF-72,
+// HostInstance::install()).
+std::string latency_changed_line(std::size_t before, std::size_t after);
 LatencyChange change_latency(HostFilter&, const HostLayout& host, std::size_t max_frames,
                              const HostSettings& chosen, bool bypassed, std::size_t before,
                              void (*prepare)(), ProcessorOffer, const void* offer) noexcept;

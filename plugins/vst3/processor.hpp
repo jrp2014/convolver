@@ -66,7 +66,8 @@ inline long status_index(Steinberg::Vst::ParamValue value) {
 // AudioToolbox on macOS, as the Audio Unit does; libsndfile on Windows and
 // Linux, as the command-line tool and the LV2 plug-in do (VST3-12).
 // VST3-16, for tests: called before the processor for a new Latency is
-// built while active; throwing from it makes that preparation fail.
+// built while active, for a choice or a restore that brings one (PERF-72);
+// throwing from it makes that preparation fail.
 inline void (*latency_preparation_for_tests)() = nullptr;
 // VST3-16, for tests: process() calls it once it holds its processor.
 inline void (*holding_for_tests)() = nullptr;

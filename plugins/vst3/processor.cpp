@@ -770,7 +770,16 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
     // does not suit, and judged again at each activation
     // (HostSettling::check()).
     const auto now = layout();
-    const auto installed = core_.install(std::move(next), request, now);
+    // PERF-72: settings that bring another Latency while a processor plays
+    // are played by a processor built for it, so the filter is prepared once.
+    const auto installed =
+        core_.install(std::move(next), request, now,
+                      {.max_frames = static_cast<std::size_t>(processSetup.maxSamplesPerBlock),
+                       .bypassed = bypass_.load(),
+                       .prepare = latency_preparation_for_tests},
+                      [this](std::unique_ptr<HostProcessor> built) noexcept {
+                          core_.playing.offer(std::move(built));
+                      });
     // Nothing from here on can throw: the request is accepted, and load()
     // has held the fault signal to match.
     publish_timing();
@@ -793,7 +802,10 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
                                           core_.filter.filter() != nullptr);
                 },
                 false);
-        choose_latency(saved->latency);
+        if (installed.restarted)
+            latency_.store(saved->latency); // Plays already, and logged.
+        else
+            choose_latency(saved->latency);
     }
     core_.log_accepted(installed, now, request.kind, settings(), bypass_.load());
     return change.settings;

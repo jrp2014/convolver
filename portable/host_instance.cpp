@@ -139,20 +139,59 @@ void HostInstance::fail_activation(const std::exception* error) noexcept {
 }
 
 HostInstance::Installed HostInstance::install(HostState next, const HostRequest& request,
-                                              const HostLayout& now) {
+                                              const HostLayout& now, const Restart* restart,
+                                              std::unique_ptr<HostProcessor>* built) {
     Installed installed;
     installed.check = settling.check(request.kind);
     installed.known = settling.known(now);
+    // PERF-72: settings that bring another Latency while a processor plays,
+    // for the configuration the request is checked against (that of the
+    // processor's start), are played by a processor built for the new
+    // Latency, so the filter is prepared once. Otherwise the processor
+    // playing prepares it, as before.
+    const auto* playing_now = host();
+    const auto& started = settling.last_start();
+    const auto settings = next.settings;
+    const bool for_latency = restart && built && playing_now && settings && started &&
+                             installed.known && *installed.known == *started &&
+                             settings->latency != playing_now->latency_frames();
     // PLUG-38: state or a preset holding the filter that plays keeps it and
     // its history, and the settings ramp to theirs; a project the host says
     // it is opening starts clean (HostFilter::load() decides both).
     installed.change = filter.load(
         std::move(next), installed.known,
-        [this](const HostPlayback& c) {
-            if (host())
-                host()->play(c);
+        [&](const HostPlayback& c) {
+            auto* p = host();
+            if (!p)
+                return;
+            if (for_latency) {
+                try {
+                    if (restart->prepare)
+                        restart->prepare();
+                    *built = std::make_unique<HostProcessor>(c, restart->max_frames, *settings,
+                                                             started->inputs);
+                    return;
+                } catch (...) {
+                    // Prepared below for the Latency playing; the adapter's
+                    // Latency change says why the new one is not in use.
+                    built->reset();
+                }
+            }
+            p->play(c);
         },
         request, host(), installed.check);
+    if (built && *built) {
+        // Accepted: nothing from here on can fail. As HostFilter::start()
+        // starts a processor, and the fault count starts again for it.
+        auto& p = **built;
+        const auto before = playing_now->latency_frames();
+        p.set_bypass(installed.change.bypass.value_or(restart->bypassed));
+        p.reset();
+        filter.restarted();
+        p.hold_fault_signal(filter.failure_shown());
+        installed.restarted = true;
+        lines.add([&] { return latency_changed_line(before, settings->latency); }, false);
+    }
     return installed;
 }
 

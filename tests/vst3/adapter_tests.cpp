@@ -3373,6 +3373,96 @@ void latency_while_playing() {
     c.terminate();
     p.terminate();
 }
+// PERF-72: a restored state with another filter and another Latency, while
+// playing, prepares its filter once, for the new Latency (it used to be
+// prepared at the old Latency and then again), plays it at once and asks the
+// host to read the Latency again. If the new Latency's processor cannot be
+// built, the filter plays at the old Latency and the log says why.
+namespace prepared_once {
+int preparations = 0;
+void count() {
+    ++preparations;
+}
+} // namespace prepared_once
+void restore_latency_prepared_once() {
+    HostApplication context;
+    Handler handler;
+    Processor p;
+    Controller c;
+    require(initialize_connected(context, handler, p, c), "prepared-once initialize");
+    SpeakerArrangement mono = SpeakerArr::kMono;
+    require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "prepared-once buses");
+    activate_audio_buses(p);
+    const auto one_tap = [](float gain, std::size_t latency) {
+        convolver::HostState state;
+        state.configuration =
+            convolver::Configuration{48000, 1, 1, 0, {}, {}, {{{gain}, {{0, 1}}, {{0, 1}}}}};
+        state.settings = convolver::HostSettings{0, 1, latency};
+        auto stream = std::make_unique<MemoryStream>();
+        require(write_state(stream.get(), state), "encode prepared-once state");
+        stream->seek(0, IBStream::kIBSeekSet, nullptr);
+        return stream;
+    };
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    const auto first = one_tap(.5f, 512);
+    require(p.setState(first.get()) == kResultOk && p.setupProcessing(setup) == kResultOk &&
+                p.setActive(true) == kResultOk && p.setProcessing(true) == kResultOk,
+            "prepared-once activate");
+    std::vector<uint32> read_at_restart;
+    handler.on_restart = [&](int32 flags) {
+        if (flags & kLatencyChanged)
+            read_at_restart.push_back(p.getLatencySamples());
+    };
+    std::array<float, 512> in{}, out{};
+    FloatBlock<1> buffers({in.data()}, {out.data()}, 512);
+    auto& d = buffers.data;
+    require(measure_impulse(p, d, in, out).frame == 512, "the first filter at 512 frames");
+    {
+        const convolver::test_log::LogSince log(process_log);
+        const auto next = one_tap(.25f, 2048);
+        convolver::preparing_filter_for_tests = prepared_once::count;
+        prepared_once::preparations = 0;
+        const auto restored = p.setState(next.get());
+        convolver::preparing_filter_for_tests = nullptr;
+        require(restored == kResultOk && prepared_once::preparations == 1,
+                "a restore that changes Latency prepared its filter " +
+                    std::to_string(prepared_once::preparations) + " times");
+        require(p.settings().latency == 2048 && p.getLatencySamples() == 2048 &&
+                    read_at_restart == std::vector<uint32>{2048},
+                "the restored Latency is not the one the host reads, or was not read once");
+        require(log.text().find("Latency changed from 512 to 2048 frames") != std::string::npos,
+                "the restored Latency's change was not logged");
+        const auto [at, value] = measure_impulse(p, d, in, out);
+        require(at == 2048 && std::abs(value - .25f) < 1e-6,
+                "the restored filter did not play at the restored Latency");
+    }
+    // The new Latency's processor cannot be built: the filter is prepared
+    // at the Latency playing, and the log says why the new one is not used.
+    {
+        const convolver::test_log::LogSince log(process_log);
+        read_at_restart.clear();
+        const auto next = one_tap(.5f, 1024);
+        latency_preparation_for_tests = [] { throw std::runtime_error("no memory for the test"); };
+        const auto restored = p.setState(next.get());
+        latency_preparation_for_tests = nullptr;
+        require(restored == kResultOk && p.settings().latency == 1024 &&
+                    p.getLatencySamples() == 2048 && read_at_restart.empty(),
+                "a Latency that could not be built changed the latency the host reads");
+        require(log.text().find("Latency 1024 frames could not be applied, so the plug-in keeps "
+                                "2048 frames: no memory for the test") != std::string::npos,
+                "a restored Latency that could not be built was not explained");
+        const auto [at, value] = measure_impulse(p, d, in, out);
+        require(at == 2048 && std::abs(value - .5f) < 1e-6,
+                "the restored filter did not play at the Latency in use");
+    }
+    handler.on_restart = nullptr;
+    p.setProcessing(false);
+    p.setActive(false);
+    p.disconnect(&c);
+    c.disconnect(&p);
+    c.terminate();
+    p.terminate();
+}
 // VST3-16 and PLUG-39 step 3: the same handover, step by step. process() is
 // held inside a block (holding_for_tests) while another thread chooses a new
 // Latency. The choice returns while process() still holds the old
@@ -6915,6 +7005,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"same_filter_as_project_starts_clean", [] { same_filter_restore(true); }},
         {"save_overlapping_replacement", save_overlapping_replacement},
         {"latency_while_playing", latency_while_playing},
+        {"restore_latency_prepared_once", restore_latency_prepared_once},
         {"latency_handover_does_not_wait", latency_handover_does_not_wait},
         {"bypassed_log_lines", bypassed_log_lines},
         {"report_and_files", report_and_files},
