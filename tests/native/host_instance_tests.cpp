@@ -253,6 +253,138 @@ void faults_explained_once() {
     require(core.faults_due(false), "a look asked for now was held back");
     core.stop(true);
 }
+
+// PERF-72: the filters HostProcessor prepares, counted through its test hook.
+int preparations = 0;
+void count_preparation() {
+    ++preparations;
+}
+HostSettings at_latency(std::size_t frames) {
+    HostSettings s;
+    s.latency = frames;
+    return s;
+}
+HostState restored(float gain, std::size_t latency) {
+    HostState state{mono(gain)};
+    state.settings = at_latency(latency);
+    return state;
+}
+
+// PERF-72: a restore whose Latency differs from the one playing prepares its
+// filter once, in a processor built for the new Latency, which is offered
+// once the load is accepted; the line says the Latency changed.
+void restored_latency_prepared_once() {
+    HostInstance core(8, "Test #6");
+    const HostInstance::Locked lock(core);
+    require(core.start(mono_host, 256, at_latency(256), false), "the start failed");
+    core.settling.played();
+    const auto* first = core.host();
+    require(first && first->latency_frames() == 256, "the start did not play its Latency");
+    (void)core.lines.take();
+    int offered = 0;
+    bool settings_offered = false;
+    // The adapter applies the accepted settings from here, before the
+    // processor goes to the audio thread (jrp's review of PR 696).
+    const auto offer = [&](std::unique_ptr<HostProcessor> built,
+                           const HostInstance::Installed& accepted) noexcept {
+        ++offered;
+        settings_offered = accepted.restarted && accepted.change.settings &&
+                           accepted.change.settings->latency == 1024;
+        core.playing.offer(std::move(built));
+    };
+    // A fault the processor playing counts while the filter is prepared
+    // (here, before the request) is explained before that processor goes.
+    (void)core.observe_faults();
+    core.host()->refuse_call();
+    preparing_filter_for_tests = count_preparation;
+    preparations = 0;
+    HostRequest request; // A restore.
+    const auto installed = core.install(restored(.5f, 1024), request, mono_host,
+                                        {.max_frames = 256, .bypassed = false}, offer);
+    const int once = preparations;
+    preparing_filter_for_tests = nullptr;
+    require(settings_offered, "the processor was offered without the accepted settings");
+    require(installed.restarted && once == 1 && offered == 1,
+            "a restore that changes Latency prepared its filter " + std::to_string(once) +
+                " times, or offered " + std::to_string(offered) + " processors");
+    require(core.host() != first && core.host()->latency_frames() == 1024 && core.filter.filter() &&
+                core.filter.filter()->paths[0].impulse[0] == .5f,
+            "the new Latency's processor does not play the restored filter");
+    const auto lines = core.lines.take();
+    require(has(lines, "Latency changed from 256 to 1024 frames"),
+            "the Latency change was not logged");
+    require(has(lines, "the host passed audio that does not match its setup"),
+            "a fault the replaced processor counted was not logged");
+    require(!core.observe_faults().any() && !core.filter.faults().any(),
+            "the new processor did not start counting faults afresh");
+    core.stop(true);
+}
+
+// PERF-72: the same Latency, no processor playing, or a request without the
+// adapter's Restart: the processor playing, if any, prepares the filter, as
+// before.
+void restored_latency_unchanged() {
+    HostInstance core(8, "Test #7");
+    const HostInstance::Locked lock(core);
+    const auto offer = [&](std::unique_ptr<HostProcessor> built,
+                           const HostInstance::Installed&) noexcept {
+        core.playing.offer(std::move(built));
+    };
+    const HostInstance::Restart restart{.max_frames = 256, .bypassed = false};
+    // Not started: no processor is built; the next start builds it.
+    auto installed = core.install(restored(.5f, 1024), {}, mono_host, restart, offer);
+    require(!installed.restarted && !core.host(), "a restore before any start built a processor");
+    require(core.start(mono_host, 256, at_latency(256), false), "the start failed");
+    core.settling.played();
+    const auto* first = core.host();
+    preparing_filter_for_tests = count_preparation;
+    preparations = 0;
+    installed = core.install(restored(.25f, 256), {}, mono_host, restart, offer);
+    const int same = preparations;
+    preparing_filter_for_tests = nullptr;
+    require(!installed.restarted && same == 1 && core.host() == first &&
+                first->latency_frames() == 256,
+            "a restore at the Latency playing did not replace the filter in place");
+    core.stop(true);
+}
+
+// PERF-72: a new Latency whose processor cannot be built: the processor
+// playing prepares the filter at its own Latency, and the adapter's Latency
+// change then says why the new one is not in use.
+void restored_latency_unbuildable() {
+    HostInstance core(8, "Test #8");
+    const HostInstance::Locked lock(core);
+    require(core.start(mono_host, 256, at_latency(256), false), "the start failed");
+    core.settling.played();
+    const auto* first = core.host();
+    (void)core.lines.take();
+    int offered = 0;
+    // For install() and change_latency(), which pass no installed request.
+    const auto offer = [&](std::unique_ptr<HostProcessor> built, const auto&...) noexcept {
+        ++offered;
+        core.playing.offer(std::move(built));
+    };
+    void (*fail)() = [] { throw std::runtime_error("no memory for the test"); };
+    preparing_filter_for_tests = count_preparation;
+    preparations = 0;
+    const auto installed =
+        core.install(restored(.5f, 1024), {}, mono_host,
+                     {.max_frames = 256, .bypassed = false, .prepare = fail}, offer);
+    const int prepared = preparations;
+    preparing_filter_for_tests = nullptr;
+    require(!installed.restarted && offered == 0 && prepared == 1 && core.host() == first &&
+                first->latency_frames() == 256 && core.filter.filter() &&
+                core.filter.filter()->paths[0].impulse[0] == .5f,
+            "a Latency that could not be built did not leave the restored filter playing at "
+            "the old Latency");
+    require(!core.change_latency(256, at_latency(1024), false, fail, offer) && offered == 0,
+            "the Latency change succeeded with its preparation failing");
+    const auto lines = core.lines.take();
+    require(has(lines, "Latency 1024 frames could not be applied, so the plug-in keeps 256 "
+                       "frames: no memory for the test"),
+            "the Latency that could not be applied was not explained");
+    core.stop(true);
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -264,6 +396,9 @@ int main(int argc, char** argv) {
         {"loaded_and_refused", loaded_and_refused},
         {"failed_start", failed_start},
         {"faults_explained_once", faults_explained_once},
+        {"restored_latency_prepared_once", restored_latency_prepared_once},
+        {"restored_latency_unchanged", restored_latency_unchanged},
+        {"restored_latency_unbuildable", restored_latency_unbuildable},
     };
     try {
         // A failed case may leave allocations failing: the next one starts afresh.

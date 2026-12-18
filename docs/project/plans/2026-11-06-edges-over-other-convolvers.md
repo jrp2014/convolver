@@ -406,7 +406,7 @@ the acceptance criteria.
 | 5 | [Publish the evidence](#10-publish-the-evidence), with real-world comparisons including BruteFIR | Turns technical claims into something users can verify | S–M | EDGE-5 |
 | 6 | [Control from other applications](#16-control-from-other-applications) | Convolution as a component of a larger system | M–L | EDGE-21 |
 | 7 | [Combine filters offline](#17-combine-filters-offline) | Filters in series without a more complex real-time engine | M | EDGE-22 |
-| 8 | [Show whether the computer keeps up](#18-show-whether-the-computer-keeps-up) | Tells a user when to raise Latency | S–M | EDGE-23 |
+| 8 | [Show whether the computer keeps up](#18-show-whether-the-computer-keeps-up) | Tells a user when to raise Latency | S–M | EDGE-23, built 17 December 2026 |
 | 9 | [Filters larger than the saved-state limit](#6-filters-larger-than-the-saved-state-limit) and [layouts beyond 8 channels](#13-layouts-beyond-8-channels) | Larger filters and specialist channel layouts | M; M–L | EDGE-12, EDGE-8 |
 | 10 | [Pre-delay, start, length and fades](#11-pre-delay-start-length-and-fades) | Conventional reverb editing | M | EDGE-6 |
 
@@ -917,6 +917,9 @@ overruns), with no gauge or coloured indicator; the timing must not
 allocate or lock on the audio thread. The
 [design](2026-12-12-filter-banks-outputs-and-display.md#processing-time) is step 8 of
 that plan.
+
+**Built** 17 December 2026 (EDGE-23): the
+[Processing time](../../use/plugin-window.md#what-the-window-shows) line.
 
 ### 19. Volume-dependent correction
 

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <dispatch/dispatch.h>
 #include <exception>
@@ -527,6 +528,11 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
     flags &= ~kAudioUnitRenderAction_OutputIsSilence;
     if (const auto result = input.PullInput(flags, time, 0, frames); result != noErr)
         return refuse_render(host, refused_pull, frames, 0, 0, result), result;
+    // EDGE-23: Convolver's own time starts once the input is pulled, which
+    // runs the host's graph before this unit, not Convolver.
+    AUSDK_RT_UNSAFE_BEGIN("the monotonic clock is read without locking or allocating")
+    const auto began = std::chrono::steady_clock::now();
+    AUSDK_RT_UNSAFE_END
     // The source may mark its buffers silent instead of zeroing them.
     const bool silent_input = (flags & kAudioUnitRenderAction_OutputIsSilence) != 0;
     const auto in_list = input.GetBufferListOrError();
@@ -596,6 +602,16 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
         flags |= kAudioUnitRenderAction_OutputIsSilence;
     else
         flags &= ~kAudioUnitRenderAction_OutputIsSilence;
+    // EDGE-23: a render with frames is timed, unless the host said it renders
+    // offline (kAudioUnitProperty_OfflineRender), at its own speed.
+    if (frames) {
+        AUSDK_RT_UNSAFE_BEGIN("HostProcessor's audio functions are real-time safe, unannotated")
+        if (offline_.load(std::memory_order_relaxed))
+            host->offline_call();
+        else
+            host->count_time(std::chrono::steady_clock::now() - began, frames);
+        AUSDK_RT_UNSAFE_END
+    }
     return noErr;
 }
 

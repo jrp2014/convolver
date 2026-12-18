@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -770,7 +771,23 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
     // does not suit, and judged again at each activation
     // (HostSettling::check()).
     const auto now = layout();
-    const auto installed = core_.install(std::move(next), request, now);
+    // PERF-72: settings that bring another Latency while a processor plays
+    // are played by a processor built for it, so the filter is prepared
+    // once; the settings are in place before process() can play it.
+    const auto mode_before = gain_mode_.load();
+    const auto installed =
+        core_.install(std::move(next), request, now,
+                      {.max_frames = static_cast<std::size_t>(processSetup.maxSamplesPerBlock),
+                       .bypassed = bypass_.load(),
+                       .prepare = latency_preparation_for_tests},
+                      [this](std::unique_ptr<HostProcessor> built,
+                             const HostInstance::Installed& accepted) noexcept {
+                          take(accepted);
+                          core_.playing.offer(std::move(built));
+                          publish_timing(); // As choose_latency() does: the new latency at once.
+                          if (const auto hook = offered_for_tests)
+                              hook();
+                      });
     // Nothing from here on can throw: the request is accepted, and load()
     // has held the fault signal to match.
     publish_timing();
@@ -778,6 +795,24 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
     // VST3-26: the controller takes these settings and bypass.
     if (change.bypass || change.settings)
         ++generation_;
+    if (!installed.restarted) // Restarted: taken before the processor was offered.
+        take(installed);
+    if (const auto& saved = change.settings) {
+        if (mode_before != saved->gain_mode)
+            core_.lines.add(
+                [&] {
+                    return gain_mode_line(settings(), core_.filter.gains(),
+                                          core_.filter.filter() != nullptr);
+                },
+                false);
+        if (!installed.restarted) // Restarted: plays already, and logged.
+            choose_latency(saved->latency);
+    }
+    core_.log_accepted(installed, now, request.kind, settings(), bypass_.load());
+    return change.settings;
+}
+void Processor::take(const HostInstance::Installed& installed) noexcept {
+    const auto& change = installed.change;
     if (change.bypass) {
         bypass_.store(*change.bypass);
         shown_bypass_.store(*change.bypass);
@@ -786,17 +821,10 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
         gain_db_.store(saved->gain_db);
         mix_.store(saved->mix);
         shown_mix_.store(saved->mix);
-        if (gain_mode_.exchange(saved->gain_mode) != saved->gain_mode)
-            core_.lines.add(
-                [&] {
-                    return gain_mode_line(settings(), core_.filter.gains(),
-                                          core_.filter.filter() != nullptr);
-                },
-                false);
-        choose_latency(saved->latency);
+        gain_mode_.store(saved->gain_mode);
+        if (installed.restarted)
+            latency_.store(saved->latency);
     }
-    core_.log_accepted(installed, now, request.kind, settings(), bypass_.load());
-    return change.settings;
 }
 void Processor::refused() noexcept {
     core_.refuse(bypass_.load());
@@ -984,6 +1012,12 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
     return processed;
 }
 tresult PLUGIN_API Processor::process(ProcessData& d) {
+    // EDGE-23: the call's time, from here to its end (HostMeters::processing);
+    // only a real-time call with frames is timed, so no other reads the
+    // clock (jrp's audit, 17 December 2026).
+    const bool timed = d.numSamples > 0 && d.processMode == kRealtime;
+    const auto began =
+        timed ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     // VST3-16: the processor this call plays, which a new Latency may
     // replace on another thread meanwhile (choose_latency()). Held before
     // the call is checked, so that a refusal is counted as one while active
@@ -1072,6 +1106,16 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
             count_missing_buffers(d);
     }
     signal_faults(host, d);
+    // EDGE-23: a call that played audio in real time; an offline render
+    // (kOffline, or kPrefetch, which renders ahead of playback) runs at the
+    // host's own speed, so it is noted, not timed.
+    if (rendered && d.numSamples) {
+        if (!timed)
+            host->offline_call();
+        else
+            host->count_time(std::chrono::steady_clock::now() - began,
+                             static_cast<std::size_t>(d.numSamples));
+    }
     return rendered ? kResultOk : kInvalidArgument;
 }
 void Processor::refuse_block(HostProcessor* host, const ProcessData& d, Refusal why) noexcept {

@@ -2671,6 +2671,106 @@ void meters_words() {
             "meters not read:\n" + busy);
 }
 
+// EDGE-23: the Processing time lines, in Technical details and Copy
+// Diagnostics, short labelled figures with the explanation under them
+// (jrp's review of PR 697), and through the Audio Unit's encoding.
+void processing_time_words() {
+    HostMeters m;
+    m.sample_rate = 48000;
+    m.outputs = {{}};
+    // No block size (no processor has said it): no lines.
+    require(processing_time_lines(m).empty() && !contains(meters_text(m), "Processing time"),
+            "processing time without a block");
+    m.processing.block = 512;
+    const std::string since = "since the host last started the plug-in, a filter was loaded or "
+                              "Reset Peaks was pressed";
+    const HostReference about{
+        "About these figures",
+        "Convolver's own processing time, measured by the clock, so it includes any time the "
+        "system took the processor away; the host, other plug-ins and the audio device can still "
+        "cause dropouts. The average percentage uses the duration of the audio processed. "
+        "The longest block and the overrun count use the host's largest block ("
+        "512 frames, 10.67 ms). Many hosts send smaller blocks, which allow less time each."};
+    const auto text = [](const std::vector<HostReference>& lines) {
+        std::string t;
+        for (const auto& [label, value] : lines)
+            t += label + ": " + value + "\n";
+        return t;
+    };
+    require(processing_time_lines(m) ==
+                std::vector<HostReference>{
+                    {"Processing time", "no real-time blocks measured " + since}, about},
+            "none measured:\n" + text(processing_time_lines(m)));
+    m.processing.offline = true;
+    require(processing_time_lines(m) ==
+                std::vector<HostReference>{
+                    {"Processing time", "no real-time blocks measured " + since},
+                    {"Offline render", "not measured: it runs at whatever speed the host chooses."},
+                    about},
+            "offline only:\n" + text(processing_time_lines(m)));
+    m.processing = {.calls = 1000,
+                    .nanoseconds = 800'000'000,
+                    .longest = 6'000'000,
+                    .overruns = 0,
+                    .frames = 512'000,
+                    .block = 512};
+    const auto busy = processing_time_lines(m);
+    require(busy ==
+                std::vector<HostReference>{
+                    {"Processing time", "1000 blocks, 11 s of audio, " + since},
+                    {"Average block", "0.80 ms (7.5% of the audio's time)"},
+                    {"Longest block", "6.00 ms (56% of 10.67 ms, the host's largest block)"},
+                    {"Blocks over 10.67 ms", "none"},
+                    {"Suggestion", "the longest block took more than half of 10.67 ms: a "
+                                   "larger Latency uses less processor time per block."},
+                    about},
+            "processing time:\n" + text(busy));
+    require(contains(meters_text(m), "\n" + text(busy)),
+            "Copy Diagnostics' lines:\n" + meters_text(m));
+    // A host may send less than its maximum. At 48 kHz, 240 frames take
+    // 5 ms, but the host allows up to 480 frames (10 ms).
+    m.processing = {
+        .calls = 1, .nanoseconds = 1'000'000, .longest = 1'000'000, .frames = 240, .block = 480};
+    const auto small = meters_text(m);
+    require(
+        contains(small, "Average block: 1.00 ms (20% of the audio's time)") &&
+            contains(small, "Longest block: 1.00 ms (10% of 10.00 ms, the host's largest block)") &&
+            contains(small, "Blocks over 10.00 ms: none"),
+        "short block percentages:\n" + small);
+    // Light work, overruns and an offline render too.
+    m.processing = {.calls = 1,
+                    .nanoseconds = 42'000,
+                    .longest = 42'000,
+                    .overruns = 1,
+                    .frames = 64,
+                    .block = 64,
+                    .offline = true};
+    m.sample_rate = 1'000'000; // 64 µs allowed: 42 µs is 66% of it.
+    auto one = text(processing_time_lines(m));
+    require(
+        contains(one, "Processing time: 1 block, ") &&
+            contains(one, "Average block: 0.042 ms (66% of the audio's time)\n") &&
+            contains(one, "Longest block: 0.042 ms (66% of 0.064 ms, the host's largest block)") &&
+            contains(one, "Blocks over 0.064 ms: 1 of 1\n") && contains(one, "Suggestion: ") &&
+            contains(one, "Offline render: not measured"),
+        "one block:\n" + one);
+    m.processing.overruns = 2;
+    m.processing.calls = 3;
+    m.processing.longest = 20'000;
+    m.processing.nanoseconds = 27'000;
+    m.processing.frames = 192;
+    const auto two = text(processing_time_lines(m));
+    require(contains(two, "Blocks over 0.064 ms: 2 of 3\n") &&
+                contains(two, "(14% of the audio's time)") && contains(two, "(31% of 0.064 ms") &&
+                !contains(two, "Suggestion"),
+            "two overruns:\n" + two);
+    // Through the Audio Unit's encoding, whole or not at all.
+    require(decode_meters(encode_meters(m)) == m, "processing time through the encoding");
+    auto huge = m;
+    huge.processing.block = max_block_frames + 1;
+    require(!decode_meters(encode_meters(huge)), "an impossible block decoded");
+}
+
 // DIAG-39 (an outside walkthrough of the window, 13 December 2026): a
 // problem while a filter plays is never boxed in green, and a Gain mode with
 // no gain for the filter says why it is silent and what to do.
@@ -2803,6 +2903,9 @@ int main() {
             {"log_agrees", log_agrees},
             {"diagnostics", diagnostics},
             {"meters_words", meters_words},
+            {"processing_time_words", processing_time_words},
+            {"processing_time_words_in_comma_locale",
+             [] { convolver::test::in_comma_locale("processing time", processing_time_words); }},
             {"meters_words_in_comma_locale",
              [] { convolver::test::in_comma_locale("meters", meters_words); }},
             {"wider_inputs", wider_inputs},

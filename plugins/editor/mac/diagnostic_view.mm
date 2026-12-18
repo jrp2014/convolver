@@ -291,6 +291,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* output_; // PLUG-10: the Output section, hidden without a meter source.
     OutputMeterReader meterReader_;
     std::optional<OutputMeterContent> metersShown_;
+    std::vector<convolver::HostReference> timeShown_; // EDGE-23: in Technical details.
     BOOL resetWanted_;           // Reset Peaks pressed and not yet taken (meterReset).
     NSBox* message_;             // The message, in a box when it is a problem; hidden when empty.
     NSStackView* factsRow_;      // The facts under the name, clear while they are not known.
@@ -984,11 +985,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     output_.hidden = hidden;
     if (hidden) {
         metersShown_.reset();
+        [self showTime:std::vector<convolver::HostReference>()]; // EDGE-23: none without meters.
         if (!was_hidden)
             [self fit];
         return;
     }
     const auto c = meterReader_.read(_meterSource());
+    // EDGE-23: before the check below, so figures held back while text was
+    // selected are shown once it is not, even if playback has stopped.
+    [self showTime:c.processing_time];
     if (metersShown_ && *metersShown_ == c)
         return;
     // Fitted again only when the section now needs another height (more
@@ -1011,6 +1016,50 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         @"Starts the peaks and the counts of samples over full scale afresh.";
     if (ceil(output_.fittingSize.height) != before)
         [self fit];
+}
+
+// EDGE-23: the Processing time lines in Technical details, which the meter
+// reader changes at most every processing_time_ms. Remembered as shown
+// (timeShown_), not as read: while the reader has text selected there they
+// wait, as a new text would drop the selection, and are tried again at the
+// next refresh. Otherwise the details keep the place the reader scrolled to
+// (only a new report or opening them shows the first line, showFirstDetail).
+- (void)showTime:(const std::vector<convolver::HostReference>&)lines {
+    if (lines == timeShown_)
+        return;
+    if (NSText* editor = _referenceField.currentEditor; editor && editor.selectedRange.length > 0)
+        return;
+    timeShown_ = lines;
+    [self keepingDetailsPlace:^{
+      [self showDetails];
+      if (!self->detailsScroll_.hidden)
+          [self fit];
+    }];
+}
+
+// EDGE-23: makes `change` to Technical details, then scrolls them back to
+// the same distance from their top.
+- (void)keepingDetailsPlace:(void (^)(void))change {
+    NSClipView* clip = detailsScroll_.contentView;
+    const BOOL flipped = clip.isFlipped; // As the field, its document view.
+    const CGFloat fromTop =
+        flipped ? NSMinY(clip.bounds) : NSHeight(_referenceField.frame) - NSMaxY(clip.bounds);
+    change();
+    const CGFloat y =
+        flipped ? fromTop : NSHeight(_referenceField.frame) - NSHeight(clip.bounds) - fromTop;
+    const NSRect wanted =
+        NSMakeRect(NSMinX(clip.bounds), y, NSWidth(clip.bounds), NSHeight(clip.bounds));
+    [clip scrollToPoint:[clip constrainBoundsRect:wanted].origin];
+    [detailsScroll_ reflectScrolledClipView:clip];
+}
+
+// Technical details: the report's reference lines and the Processing time
+// lines shown (EDGE-23).
+- (void)showDetails {
+    if (!shown_)
+        return;
+    _referenceField.attributedStringValue =
+        reference_text(technical_details(shown_->reference, timeShown_));
 }
 
 - (void)resetPeaks:(id)sender {
@@ -1082,7 +1131,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _filterNameField.toolTip = c.filter_name.empty() ? nil : ns(c.filter_name);
     [self showGlance:c];
     if (newDetails)
-        _referenceField.attributedStringValue = reference_text(c.reference);
+        [self showDetails];
     [self fit];
     if (newDetails && !detailsScroll_.hidden)
         [self showFirstDetail];
