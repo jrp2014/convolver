@@ -102,6 +102,12 @@ pre-commit runs it whenever the file changes.
   transforms are now right, and closing the last instance after a filter
   change no longer ends the host; the published Windows packages, which
   run under emulation there, were not affected.
+- **Also new since the last full release, 1.3.22**, from the 1.3.32
+  preview: up to 16 inputs and outputs in VST3 and the Audio Unit, for a
+  7.1.4 or 9.1.6 filter on one track; a refused filter's red box that
+  follows the host's current settings; command-line renders without
+  `--block-size` 1.2 to 3.1 times faster; and quicker preparation of large
+  matrix filters ([1.3.32's notes]({base}/releases/tag/v1.3.32)).
 
 ## Known limitations
 
