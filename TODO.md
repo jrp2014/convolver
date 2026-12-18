@@ -879,6 +879,16 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **ROBUST-23 — Find why one audio file took over 2 s to open.** 18
+  December 2026, PR #705: the time was spent in the fuzz harness's `open()`
+  of its scratch file, before libsndfile read anything, most likely a disk
+  stall; the input itself reads in under a millisecond
+  ([overnight fuzzing](docs/develop/testing.md#overnight-fuzzing)).
+- [x] **REL-46 — Ship the Try an Example filters once per download.**
+  15 December 2026 ([where to find them](docs/use/first-sound-in-a-host.md#where-the-examples-are)).
+- [x] **DOC-98 — Document Bypass and Mix in 32-bit VSTHost.**
+  18 December 2026, PR #704
+  ([waveforms and traces](docs/archive/test-results/2026-12-18-vsthost-parameters/README.md)).
 - [x] **EDGE-23 — Show whether the computer keeps up.** 17 December 2026
   ([the plug-in window](docs/use/plugin-window.md#what-the-window-shows)).
 - [x] **PERF-72 — One preparation for a restore that changes Latency.**
