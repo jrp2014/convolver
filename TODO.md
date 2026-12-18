@@ -89,7 +89,8 @@ request unless it says otherwise, with one commit and fragment for each
 item ([full CI runs](docs/develop/workflow.md#full-ci-runs), rule 3).
 Step 1, EDGE-1's part 2 with HOST-17's list checks and IO-2's documented
 route, is done: merged in #581, and jrp's REAPER check of a list passed in
-the 1.2.7 smoke test. Step 2, PERF-68, is parked (see [parked](#parked)).
+the 1.2.7 smoke test. For step 2, PERF-68, jrp accepted the scheduler
+after the [M5 Max comparison](docs/develop/fft-measurements.md#m5-max-scheduler-results).
 Step 3 goes one item at a time, and step 4
 fits into free CI slots beside any step. A correctness regression still
 goes first whenever one is found.
@@ -115,6 +116,7 @@ goes first whenever one is found.
 | **VST3-13**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
 | **HOST-17** | A host's exported tail (the deadlines at 64 and 128 frames passed on jrp's Mac, 13 December 2026) | jrp's Mac session after the checks left |
+| **PERF-68** | Recheck the PFFFT short filter and eight-channel timings | A quiet Intel Mac |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
 | **PERF-29** | A quicker start for long filters in Audacity: Audacity's start timed again on the current release (the restore benchmark on jrp's Mac, 13 December 2026, put Convolver's part of a 120 s restore at 53 ms), then, if preparation still dominates, shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76** | The new window layout, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
@@ -152,7 +154,6 @@ Media Foundation items are parked by owner decision instead.
 | Items | Note |
 | --- | --- |
 | **PERF-17** | Profiling and measurement-only work |
-| **PERF-68** | A lone instance's costliest callbacks: neither measured design helps every supported workload, and both change output by float rounding (jrp, 13 December 2026) |
 | **PERF-75** | Why loads broke the hold limit in REL-44's macOS qualification runs before passing on a retry, cold and warm, first loads and a replacement: for later investigation (jrp, 13 December 2026) |
 | **PERF-80** | Compare partition choices at different routing densities |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
@@ -525,23 +526,21 @@ relevant to a convolver unless the product changes.
   whose L1 data cache is larger, or another CPU shows a gain. **Done
   when** a measured gain, bit-identical output and the kernel divergence
   tests.
-- [ ] **PERF-68 — Smoother callbacks for a lone instance.** One instance's
-  costliest callback is still the one before each largest-block boundary,
-  with its inverse transforms
-  ([staggered instances](docs/develop/fft-measurements.md#staggered-instances)).
-  Two designs are measured: finishing each block size's work early (7
-  December 2026), and doing each spread unit once half its cost is due
-  (13 December 2026), which lowered long reverbs' costliest callback by
-  12–18% but left a stereo room correction's unchanged or up to 17% worse
-  ([measurements](docs/develop/fft-measurements.md#staggered-instances)).
-  A lone instance's p99 is set by the largest transforms, which no
-  placement splits. Either changes output by float rounding, the command
-  line's too. Parked. **Worth doing when** dropouts at small buffers are
-  reported for a lone instance, or a design that keeps different stages'
-  transforms off the same callback lowers the costliest callback for
-  every supported workload. **Done when** that design does so at
-  64-frame callbacks, measured with PFFFT and Accelerate, with the oracle
-  tests passing and jrp's choice on rounding recorded.
+- [ ] **PERF-68 — Check the remaining Intel Mac timings.** jrp accepted
+  the scheduler on 17 December after the
+  [M5 Max comparison](docs/develop/fft-measurements.md#m5-max-scheduler-results).
+  The [14-job rerun](docs/develop/fft-measurements.md#native-windows-arm64-msvc-after-fft-11)
+  passed, including native Windows ARM64 MSVC after
+  [#691](https://github.com/jrp2014/convolver/pull/691). On MSVC the
+  median recurring peak fell 6.23% and p99 fell 9.70%, with mean time
+  up 0.03%. Across the original 13 jobs the peak fell 11.83%
+  (previously 11.20%) and p99 fell 5.68% (6.00%).
+  On hosted Intel Mac PFFFT the short filter mean fell 0.75%, but
+  p99 rose 1.70% and the eight-channel mean rose 2.50%. All three
+  changed direction across runs.
+  **Done when** the 2,048-tap filter's mean and p99 and the eight-channel
+  correction's mean have been checked on a quiet Intel Mac with moves
+  on and off, and any repeatable increase recorded.
 
 ### Kernel rounding
 
