@@ -896,6 +896,60 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **EDGE-23 — Show whether the computer keeps up.** 17 December 2026
+  ([the plug-in window](docs/use/plugin-window.md#what-the-window-shows)).
+- [x] **PERF-72 — One preparation for a restore that changes Latency.**
+  17 December 2026 ([Latency and tail](docs/use/plugin-settings.md#latency-and-tail)).
+- [x] **PERF-83 — Try plain arithmetic in the AVX2 kernels.** 17 December
+  2026, on jrp's request to try TODO's kernel rounding guidance
+  ([measurements](docs/develop/fft-measurements.md#plain-arithmetic-in-the-avx2-kernels)).
+- [x] **PERF-82 — The direct sum's full-chunk path for every kernel set.**
+  17 December 2026, PR #701, on jrp's request to try NEON after PERF-81
+  ([measurement](docs/develop/fft-measurements.md#every-kernel-set)).
+- [x] **PERF-81 — Sum full 64-frame chunks of the direct sum in
+  registers.** 17 December 2026, PR #698, split from PR #686 on jrp's
+  request
+  ([measurement](docs/develop/fft-measurements.md#the-direct-sum-of-full-chunks)).
+- [x] **FFT-11 — Investigate Windows ARM64 MSVC output mismatches.**
+  16 December 2026, PR #691
+  ([results and reproduction](docs/develop/fft-backends.md#windows-arm64-and-msvc-1952)).
+- [x] **DIAG-43 — Trace VST3 Bypass, Mix and Gain from editor to audio in Copy
+  Diagnostics.** 16 December 2026, PR #694
+  ([VST3 tests](docs/develop/plugin-testing.md#vst3-tests)).
+- [x] **PERF-79 — Compare the engine with Zita.** 15 December 2026
+  ([method and results](docs/develop/fft-measurements.md#comparison-with-zita-convolver)).
+- [x] **FFT-10 — Keep PFFFT's own bin order for the engine's products.**
+  15 December 2026, split from PR #686
+  ([PFFFT adapter](docs/develop/fft-backends.md#pffft-on-linux-and-windows),
+  [measurement](docs/develop/fft-measurements.md#pffft-bin-order)).
+- [x] **API-3 — Use the C++20 library where it reads better.** 16 December
+  2026, PR #692, from jrp's question whether Convolver makes full use of
+  newer standard library features
+  ([dependency choices](docs/develop/architecture.md#dependency-choices)).
+- [x] **CI-111 — Build with the newest GCC release and the next Clang
+  overnight.** 16 December 2026, PR #688
+  ([compilers](docs/develop/build.md#compilers-and-ci-machines)).
+- [x] **CI-110 — Run the night's packages on the release's clean
+  machines.** 16 December 2026, PR #688
+  ([overnight full CI](docs/develop/ci.md#overnight-full-ci)).
+- [x] **CI-109 — Fuzz for longer overnight and keep the corpus between
+  nights.** 16 December 2026, PR #688
+  ([overnight fuzzing](docs/develop/testing.md#overnight-fuzzing)).
+- [x] **CI-108 — Run the stress and soak tests overnight, under ASan and
+  ThreadSanitizer, with a new seed each night.** 16 December 2026, PR #688
+  ([overnight soaks](docs/develop/testing.md#overnight-soaks)).
+- [x] **LV2-16 — Port groups and wider LV2 layouts.** 15 December 2026:
+  port groups on every fixed layout, and 4→4, 9→9, 12→12, 16→16 and
+  Ambisonic 4→4, 9→9 and 16→16
+  ([plug-in identities](docs/develop/plugin-identities.md#channel-layouts)).
+- [x] **DOC-97 — Mention ZestBay in the user guides.** 15 December 2026,
+  PR #678 ([ZestBay](docs/use/plugin-hosts.md#zestbay)).
+- [x] **HOST-23 — Play every LV2 layout in headless Jalv, and the LV2 and
+  VST3 plug-ins in headless Carla, in the overnight CI.** 15 December 2026,
+  PR #677 ([Jalv, headless](docs/develop/plugin-testing.md#jalv-headless),
+  [Carla, headless](docs/develop/plugin-testing.md#carla-headless)).
+- [x] **CI-107 — Maximise compiler warnings and fix them.** 15 December
+  2026, PR #679 ([build](docs/develop/build.md#compilers-and-ci-machines)).
 - [x] **TEST-2 — A faster sanitizer test run.** From jrp's request of 13
   December 2026 for a codebase review that removes redundancy and
   verbosity and sets speed targets. 13 December 2026.

@@ -24,6 +24,197 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Added
+
+- Plug-ins (EDGE-23): the VST3 and Audio Unit windows show **Processing
+  time** figures under Technical details, and Copy Diagnostics includes
+  them: Convolver's average and longest time per block, the longest as a
+  share of the host's largest block's time, and how many blocks took
+  longer, with a note on what they cannot see. It measures Convolver's own processing
+  only, and not offline renders. The Audio Unit now takes the host's
+  offline render property. See [the plug-in window](docs/use/plugin-window.md#what-the-window-shows).
+- VST3 (DIAG-43) reports the last Bypass, Mix and Gain edits, the changes the
+  host delivered to the processor and the targets used for the last audio
+  in **Copy Diagnostics**. It flags differences between the controls and
+  the last audio. See [Report a problem](docs/use/report-a-problem.md).
+- LV2 plug-ins (LV2-16): each plug-in now groups its inputs and its outputs
+  as LV2 port groups, so a host can tell a stereo pair from separate
+  channels. One channel is a mono group, two a stereo group (left, right),
+  and any other count a discrete group that names no speakers. Port
+  numbers, symbols, names and plug-in URIs are unchanged. See
+  [LV2 channel layouts](docs/use/plugin-lv2.md#lv2-channel-layouts).
+- LV2 plug-ins (LV2-16): seven new layouts: 4→4, 9→9, 12→12 and 16→16,
+  and Ambisonic 4→4, 9→9 and 16→16 (Ambisonic BH1P1, BH2P2 and BH3P3, the
+  LV2 names) for streams of order 1 to 3 in ACN order. `convolver-preset`
+  and `convolver --pipewire-config` now accept filters with those counts,
+  choosing the discrete plug-in. See
+  [LV2 channel layouts](docs/use/plugin-lv2.md#lv2-channel-layouts).
+
+### Changed
+
+- Plug-ins (PERF-72): a project or preset whose Latency differs from the
+  one playing prepares its filter once, for the new Latency, instead of
+  first for the old one. In the Audio Unit the new Latency also plays and
+  is reported as soon as the restore returns, rather than after a second
+  preparation. See [Latency and tail](docs/use/plugin-settings.md#latency-and-tail).
+- Performance (PERF-82): the direct sum of a filter's first taps now takes
+  the full-chunk path of PERF-81 with every kernel set, not only AVX2, with
+  the same output bit for bit. A full 64-frame chunk takes 67–68% less time
+  in the Mac's arm64 build (measured on a hosted runner) and 1–12% less in
+  the 32-bit Windows package, measured with both Visual Studio 2022 and
+  the newer MSVC on hosted runners; with GCC and Clang it takes 17–52%
+  less on ARM64 and 30–50% less with the SSE2 kernels of x86-64 CPUs
+  without AVX2. See
+  [every kernel set](docs/develop/fft-measurements.md#every-kernel-set).
+- Performance (PERF-81): with the AVX2 kernels on x86-64, the direct sum
+  of a filter's first taps takes 29–47% less time for each full 64-frame
+  chunk, with the same output bit for bit (measured on Linux with GCC 13.3
+  and Clang 23; MSVC and Apple Clang not measured). At Latency 0 in
+  64-frame callbacks the median callback took 3.6–7.7% less time. See
+  [the direct sum of full chunks](docs/develop/fft-measurements.md#the-direct-sum-of-full-chunks).
+- The [VSTHost guide](docs/use/plugin-hosts.md#vsthost) explains why
+  the host's Bypass menu can stay clear when Convolver passes dry audio.
+- The [Carla notes](docs/use/plugin-hosts.md#carla) explain where to
+  find Gain and Mix on Linux. Carla 2.5.10's native VST3 host leaves
+  Bypass out of its parameter list.
+- Performance (FFT-10): the Linux and Windows plug-ins' FFT (PFFFT) no
+  longer puts each spectrum into frequency order before the engine's
+  products, which only need every spectrum in the same order. A forward
+  and inverse transform pair took 2–9% less time on Linux x86-64 (GCC
+  and Clang; Windows and ARM not measured, and the whole engine's
+  difference was within the test machine's noise); the output is the
+  same bit for bit. See
+  [PFFFT bin order](docs/develop/fft-measurements.md#pffft-bin-order).
+- Documentation (DOC-97): the host notes say what ZestBay, a PipeWire
+  patchbay for Linux that hosts plug-ins, does with Convolver: version 1.5.2
+  cannot give it a filter, so use it to link programs to the Room correction
+  device. See [ZestBay](docs/use/plugin-hosts.md#zestbay).
+- Plug-in guide (HOST-23): Jalv 1.8 and 1.10 crash when given a filter file
+  for Convolver (1 in, 2 out), a fault in Jalv; the guide says to start Jalv
+  with a preset for that layout, and that Jalv 1.8.0, Ubuntu 26.04's
+  package, plays. See [Jalv](docs/use/plugin-lv2.md).
+- Plug-in hosts (HOST-23): a Carla section. Carla 2.5.10 runs the VST3
+  plug-in with 2 inputs and 2 outputs, so a crossover needs the LV2
+  plug-in there, and it tells JACK no latency. See
+  [Carla](docs/use/plugin-hosts.md#carla).
+
+### Fixed
+
+- Windows ARM64 (FFT-11). Native MSVC builds now compute the 16- and
+  32-point Ooura inverse transforms correctly and flush subnormal audio
+  samples while processing. This also fixes the short-transform fallback
+  in PFFFT. The caller's floating-point mode is restored on return.
+  See the [Windows ARM64 tests](docs/develop/fft-backends.md#windows-arm64-and-msvc-1952).
+- Host (FFT-11). Closing the last processor after a filter change could
+  terminate a native MSVC ARM64 host. The processor now swaps the cleanup
+  thread into an empty thread before joining it.
+- VST3 (DIAG-43) restores Bypass, Mix and Gain in the window when the
+  host refuses an edit. A full queue in VSTHost could leave Bypass ticked
+  and Mix at 0% while the filter still played. See
+  [VSTHost](docs/use/plugin-hosts.md#vsthost).
+
+### For contributors
+
+- Measurements (PERF-83): plain C++ arithmetic in place of the AVX2
+  kernels' fused multiply-add intrinsics kept accuracy but gained no speed,
+  so the intrinsics stay. See
+  [plain arithmetic in the AVX2 kernels](docs/develop/fft-measurements.md#plain-arithmetic-in-the-avx2-kernels).
+- Releases (REL-3): 1.3.32 was published on 17 December 2026 as a preview
+  (a pre-release), so 1.3.22 stays the latest full release. The changelog
+  gives it a heading; the README, the status page and the signing guide
+  name it. jrp skipped its Mac smoke test, so the status page says its
+  packages were checked only automatically. It changes no saved state, so
+  no files are kept for the upgrade tests (COMPAT-1).
+- Benchmarks (PERF-81): `convolver_kernel_benchmark --direct TAPS FRAMES
+  SECONDS [--baseline]` times the direct sum of one chunk.
+- Tests (PERF-81): `native.engine` checks that both kernel sets give the
+  same direct sum bit for bit for chunks of 1, 33, 63, 64, 65 and 128
+  frames, and that a full 64-frame chunk matches two 32-frame chunks.
+- VST3 (DIAG-43) tests a host that delays, omits or rejects an edit and
+  compares the diagnostics with an impulse and its echo. See
+  [VST3 tests](docs/develop/plugin-testing.md#vst3-tests).
+- Added a [Linux comparison with Zita](docs/develop/fft-measurements.md#comparison-with-zita-convolver)
+  for the FFTW and PFFFT builds, with impulse checks, paced callbacks and
+  offline renders. Only the optional benchmark needs zita-convolver,
+  which is GPL-3.0-or-later, so that benchmark binary is too; it is never
+  installed or packaged.
+- Benchmarks (FFT-10): `convolver_fft_order_benchmark` times a transform
+  pair in frequency order and in the backend's own order, taking turns in
+  one process. `native.fft` checks that both orders give the same product
+  bit for bit.
+- Code (API-3): diagnostics, in the code and its tests, name their parts
+  (`Advice{.problem = ..., .cause = ..., .fix = ...}`), so a swapped cause
+  and fix no longer compiles; algorithms take whole ranges (`std::ranges::find(list, x)`);
+  integer range checks use `std::in_range` and `std::cmp_equal`, prefix
+  checks `starts_with`, and pi, the square root of 2 and the natural
+  logarithm of 10 come from `std::numbers`. Audio, saved state and every
+  diagnostic's text are unchanged. Why the code stays on C++20 is in
+  [dependency choices](docs/develop/architecture.md#dependency-choices).
+- Build (CI-111): the overnight full CI builds every native target and runs
+  the tests with the newest GCC release, from GCC's official container image,
+  which Ubuntu's images reach only with a later Ubuntu (GCC 16.2 where the
+  image has 15.2, 15 December 2026), and with the next Clang from
+  apt.llvm.org, as advice only. The check of known false warnings moves to
+  the newest GCC. See
+  [compilers and CI machines](docs/develop/build.md#compilers-and-ci-machines).
+- CI (CI-110): the overnight full CI runs the night's own unsigned packages
+  on the nine clean machines a release's draft uses (stock Linux images,
+  Windows Server 2025 and Windows 11 on Arm with the installers, macOS 15 on
+  both architectures with the .pkg), so a package that will not install or
+  run shows the next morning rather than on release day. Both workflows read
+  the list from `tests/release/clean_machines.json`. See
+  [overnight full CI](docs/develop/ci.md#overnight-full-ci).
+- CI (CI-109): the overnight full CI fuzzes each target for 15 minutes on
+  three runners, beside the 60-second smoke run, starting from the corpus
+  earlier nights kept; each night merges the corpus to the smallest set
+  with the same coverage and bounds it at 8 MiB per target
+  (`scripts/fuzz_keep_corpus.sh`), and a finding is kept with the command
+  that replays it. See [overnight fuzzing](docs/develop/testing.md#overnight-fuzzing).
+- CI (CI-108): the overnight full CI runs the stress programs far longer
+  than CTest does, with a new seed each night that the job summary gives
+  with the commands that replay it: 60 engine trials with filters up to
+  400,000 taps and a three-minute soak, and 15 minutes of filter changes
+  while playing, under ASan and UBSan, and the filter changes again under
+  ThreadSanitizer, which no other native job used. The allocation guard of
+  the native tests steps aside under ThreadSanitizer, whose runtime defines
+  `operator new`. See [overnight soaks](docs/develop/testing.md#overnight-soaks).
+- Tests (LV2-16): `lv2.adapter` reads each plug-in's groups through lilv:
+  the main input and output, the output's source, each group's classes and
+  symbol, and every audio port's group and designation. The registry test
+  checks Ambisonic layouts (4, 9 or 16 channels, N to N, `ambisonic-N-N`).
+  Tests that used a 16-channel entry as wider than every LV2 layout use 17
+  channels. The release package check (`tests/release/lv2_bundle.py`) lets a
+  package older than the checkout, which a publish dry run checks, list only
+  the layouts released by then. The overnight Jalv check (HOST-23) plays
+  the seven new layouts too, the Ambisonic ones on their own URIs, and
+  checks that each preset names its case's plug-in.
+- Tests (HOST-23): the LV2 workflow plays every LV2 layout in headless
+  Jalv, the LV2 reference host, on JACK's dummy driver, the filter given by
+  path and as a preset, against the oracle; on Jalv's newest release, built
+  from source with the newest lilv, and on Ubuntu's package. Jalv's known
+  bugs are named and accepted only in the form seen. It runs on the
+  overnight, release tag, weekly and manual runs, never for pull requests
+  or pushes to `main`. `resolve.py checkout --releases` takes releases only,
+  for a formal test. See
+  [Jalv, headless](docs/develop/plugin-testing.md#jalv-headless).
+- Tests (HOST-23): the LV2 job and a new job of the VST3 workflow load the
+  first-use examples in headless Carla, Ubuntu's 2.5.10, check Status and
+  Latency, play them against the oracle, save the project with Carla,
+  reopen it and play again; on the same runs as the Jalv test. See
+  [Carla, headless](docs/develop/plugin-testing.md#carla-headless).
+- Build (CI-107): Convolver's own sources build with stricter warnings
+  (`-Wshadow`, `-Wconversion`, `-Wsign-conversion`, `-Wold-style-cast` and
+  more on GCC and Clang, and extra MSVC warnings), with each warning they
+  gave fixed in the code where the fix is simple, or else silenced at that
+  function with a pragma and the reason, and every workflow that
+  compiles treats a warning in them as an error. An overnight check reports
+  when the newest GCC stops giving a warning that a pragma silences. See
+  [compilers and CI machines](docs/develop/build.md#compilers-and-ci-machines).
+- Plug-ins (CI-107): the output meters' sequence lock orders each figure
+  with release and acquire operations instead of fences, which
+  ThreadSanitizer cannot follow; meters read the same, and audio is
+  unchanged.
+
 ## [1.3.32] - 2026-12-17
 
 ### Added
