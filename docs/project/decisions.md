@@ -546,6 +546,21 @@ Contents: [direction](#direction) · [releases](#releases) ·
   engine's pointwise products, behind `RealFft`; every other caller keeps
   the ordered transform chosen on 28 November 2026. See the
   [PFFFT adapter](../develop/fft-backends.md#pffft-on-linux-and-windows).
+- **15 December 2026.** PERF-68 resumes, split from the combined PR #686:
+  the PFFFT bin order and the Zita benchmark go in their own pull
+  requests (#690, #689). jrp makes measured performance the acceptance
+  test, not the engine's cost model: repeatable improvements across
+  representative workloads on both FFT backends, the average kept, the
+  same numerical results and a regression test for the crossover. If that
+  needs substantial complexity or machine-specific tuning, the scheduler
+  change is abandoned and the other two pull requests stay. See
+  [avoiding simultaneous transforms](../develop/fft-measurements.md#avoiding-simultaneous-transforms).
+- **17 December 2026.** jrp accepted the [M5 Max crossover
+  regression](../develop/fft-measurements.md#m5-max-scheduler-results)
+  of 167 ns (+1.27%) in return for lower recurring peaks across the
+  other workloads with little change in average time and identical
+  samples. Keep the portable scheduler without a machine-specific
+  exception. The AVX2 direct sum landed separately in PERF-81 (#698).
 
 ## Releases
 

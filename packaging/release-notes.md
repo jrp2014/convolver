@@ -70,7 +70,13 @@ pre-commit runs it whenever the file changes.
   without it; and 1–7% less in the 32-bit Windows package. The 64-bit
   Windows package showed no clear change, and Intel Macs were not
   measured. On Linux and Windows a transform pair takes 2–9% less,
-  measured on Linux x86-64.
+  measured on Linux x86-64. In host calls of up to 64 frames, Convolver
+  can now start a transform one block early when that makes the slowest
+  calls quicker: across 12 workloads on an Apple M5 Max, the time of the
+  recurring slowest call fell by a median 7.29% with Accelerate, the Mac's
+  FFT, and 10.95% with PFFFT, the one Linux and Windows use, measured on
+  the same Mac. The average changed little, and with Accelerate the 2-in,
+  6-out crossover's slowest call took 167 ns (1.27%) longer.
 - The host notes gain Carla (its VST3 host gives Convolver two channels,
   so use the LV2 plug-in for a crossover) and ZestBay (version 1.5.2
   cannot give Convolver a filter), and say that Jalv 1.8 and 1.10 crash
