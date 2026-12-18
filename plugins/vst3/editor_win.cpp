@@ -1697,8 +1697,8 @@ bool Editor::show_time(const std::vector<HostReference>& lines) {
         RECT r{};
         GetWindowRect(reference_, &r);
         const auto dpi = static_cast<UINT>(px(96));
-        const int width = r.right - r.left - px(4) - GetSystemMetricsForDpi(SM_CXVSCROLL, dpi);
-        moved = wrapped_height(small_, before, width) != wrapped_height(small_, after, width);
+        const int wrap = r.right - r.left - px(4) - GetSystemMetricsForDpi(SM_CXVSCROLL, dpi);
+        moved = wrapped_height(small_, before, wrap) != wrapped_height(small_, after, wrap);
     }
     const auto first = SendMessageW(reference_, EM_GETFIRSTVISIBLELINE, 0, 0);
     set_text(reference_, after);
