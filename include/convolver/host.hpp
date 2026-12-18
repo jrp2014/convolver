@@ -3,6 +3,7 @@
 #include "convolver/advice.hpp"
 #include "convolver/engine.hpp"
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -640,8 +641,26 @@ struct HostOutputMeter {
     bool operator==(const HostOutputMeter&) const = default;
 };
 inline constexpr double output_meter_fall_db = 20;
+// EDGE-23: Convolver's own time per host callback since the meters were
+// last reset, measured by the adapter (VST3's process(), the Audio Unit's
+// render after it has pulled its input) with the monotonic clock and
+// counted by HostProcessor::count_time() on the audio thread. A call that
+// is not real time (an offline render) or that has no frames is not
+// timed. LV2 does not measure it.
+struct HostProcessingTime {
+    std::uint64_t calls = 0;       // Host callbacks timed.
+    std::uint64_t nanoseconds = 0; // Their time in all.
+    std::uint64_t longest = 0;     // The longest one's, in nanoseconds.
+    // Calls that took longer than the time of the host's largest block.
+    std::uint64_t overruns = 0;
+    std::uint64_t frames = 0; // The audio they processed.
+    std::size_t block = 0;    // The host's largest block (the time allowed).
+    bool offline = false;     // An offline render's call came, and was not timed.
+    bool operator==(const HostProcessingTime&) const = default;
+};
 struct HostMeters {
     std::vector<HostOutputMeter> outputs; // One for each output the processor writes.
+    HostProcessingTime processing;        // EDGE-23.
     // Frames measured since the reset, so a reader can say how long the
     // peak was held and tell that the host has stopped calling process():
     // the count stays the same for a while (view::meter_stop_ms).
@@ -994,6 +1013,12 @@ class HostFilter {
     // counts from 0. Takes `failure` and `notice`, leaving `playback`.
     // Allocates nothing, so it cannot fail.
     void activate(HostActivation&&) noexcept;
+    // PERF-72: after a load whose playback went to a new processor built for
+    // its Latency (HostInstance::install()) rather than to the one playing.
+    // load() has recorded what activate() would for the same host, the
+    // failure and the notice, so only the fault count starts again, for the
+    // new processor, which counts from 0. Allocates nothing.
+    void restarted() noexcept;
     // EDGE-1: before a start, makes filter() the entry of list() that a start
     // under `host` plays, with its figures, before start(), which chooses the
     // same entry. Changes nothing without a list or when no entry fits. May
@@ -1300,6 +1325,11 @@ inline bool dry_signal(const HostFilter& filter, const HostLayout& host) noexcep
 // signal" ("the filter's inputs and outputs differ"); empty when there is one.
 const char* no_dry_reason(HostDrySignal) noexcept;
 
+// PERF-72: tests count the filters HostProcessor prepares (each engine it
+// builds, for a new processor or a replacement) by setting this; called on
+// the thread that prepares, never on the audio thread.
+inline void (*preparing_filter_for_tests)() = nullptr;
+
 // Prepared planar host boundary. Float DSP with float/double host buffers.
 // Input and output channel counts follow the configuration and may differ.
 // PLUG-23: the processor may take more inputs than the configuration has
@@ -1473,6 +1503,14 @@ class HostProcessor {
     // until then meters() and output_overs() give them as reset. The level
     // now carries on.
     void reset_meters() noexcept;
+    // EDGE-23, on the audio thread, without locking or allocating: one host
+    // callback took `spent` of Convolver's own processing for `frames`
+    // frames (HostMeters::processing). A call over the time of the largest
+    // block the processor was built for is an overrun. reset_meters() starts
+    // the counts afresh at the next call. offline_call(): a call of an
+    // offline render came and was not timed.
+    void count_time(std::chrono::nanoseconds spent, std::size_t frames) noexcept;
+    void offline_call() noexcept;
     // DIAG-1: the faults process() has counted since construction. Any thread,
     // also while audio runs: each count is read on its own, so a snapshot
     // taken during a call may show one count of it and not another.

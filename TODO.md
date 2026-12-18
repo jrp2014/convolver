@@ -89,14 +89,15 @@ request unless it says otherwise, with one commit and fragment for each
 item ([full CI runs](docs/develop/workflow.md#full-ci-runs), rule 3).
 Step 1, EDGE-1's part 2 with HOST-17's list checks and IO-2's documented
 route, is done: merged in #581, and jrp's REAPER check of a list passed in
-the 1.2.7 smoke test. Step 2, PERF-68, is parked (see [parked](#parked)).
+the 1.2.7 smoke test. For step 2, PERF-68, jrp accepted the scheduler
+after the [M5 Max comparison](docs/develop/fft-measurements.md#m5-max-scheduler-results).
 Step 3 goes one item at a time, and step 4
 fits into free CI slots beside any step. A correctness regression still
 goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23; EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
+| 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 
 ### Depends on
@@ -115,6 +116,7 @@ goes first whenever one is found.
 | **VST3-13**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
 | **HOST-17** | A host's exported tail (the deadlines at 64 and 128 frames passed on jrp's Mac, 13 December 2026) | jrp's Mac session after the checks left |
+| **PERF-68** | Recheck the PFFFT short filter and eight-channel timings | A quiet Intel Mac |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
 | **PERF-29** | A quicker start for long filters in Audacity: Audacity's start timed again on the current release (the restore benchmark on jrp's Mac, 13 December 2026, put Convolver's part of a 120 s restore at 53 ms), then, if preparation still dominates, shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76** | The new window layout, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
@@ -152,8 +154,6 @@ Media Foundation items are parked by owner decision instead.
 | Items | Note |
 | --- | --- |
 | **PERF-17** | Profiling and measurement-only work |
-| **PERF-68** | A lone instance's costliest callbacks: neither measured design helps every supported workload, and both change output by float rounding (jrp, 13 December 2026) |
-| **PERF-72** | One preparation for a restore that changes Latency, found by the external review of 1.2.24: optimisation, so parked until jrp places it |
 | **PERF-75** | Why loads broke the hold limit in REL-44's macOS qualification runs before passing on a retry, cold and warm, first loads and a replacement: for later investigation (jrp, 13 December 2026) |
 | **PERF-80** | Compare partition choices at different routing densities |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
@@ -526,32 +526,33 @@ relevant to a convolver unless the product changes.
   whose L1 data cache is larger, or another CPU shows a gain. **Done
   when** a measured gain, bit-identical output and the kernel divergence
   tests.
-- [ ] **PERF-68 — Smoother callbacks for a lone instance.** One instance's
-  costliest callback is still the one before each largest-block boundary,
-  with its inverse transforms
-  ([staggered instances](docs/develop/fft-measurements.md#staggered-instances)).
-  Two designs are measured: finishing each block size's work early (7
-  December 2026), and doing each spread unit once half its cost is due
-  (13 December 2026), which lowered long reverbs' costliest callback by
-  12–18% but left a stereo room correction's unchanged or up to 17% worse
-  ([measurements](docs/develop/fft-measurements.md#staggered-instances)).
-  A lone instance's p99 is set by the largest transforms, which no
-  placement splits. Either changes output by float rounding, the command
-  line's too. Parked. **Worth doing when** dropouts at small buffers are
-  reported for a lone instance, or a design that keeps different stages'
-  transforms off the same callback lowers the costliest callback for
-  every supported workload. **Done when** that design does so at
-  64-frame callbacks, measured with PFFFT and Accelerate, with the oracle
-  tests passing and jrp's choice on rounding recorded.
+- [ ] **PERF-68 — Check the remaining Intel Mac timings.** jrp accepted
+  the scheduler on 17 December after the
+  [M5 Max comparison](docs/develop/fft-measurements.md#m5-max-scheduler-results).
+  The [14-job rerun](docs/develop/fft-measurements.md#native-windows-arm64-msvc-after-fft-11)
+  passed, including native Windows ARM64 MSVC after
+  [#691](https://github.com/jrp2014/convolver/pull/691). On MSVC the
+  median recurring peak fell 6.23% and p99 fell 9.70%, with mean time
+  up 0.03%. Across the original 13 jobs the peak fell 11.83%
+  (previously 11.20%) and p99 fell 5.68% (6.00%).
+  On hosted Intel Mac PFFFT the short filter mean fell 0.75%, but
+  p99 rose 1.70% and the eight-channel mean rose 2.50%. All three
+  changed direction across runs.
+  **Done when** the 2,048-tap filter's mean and p99 and the eight-channel
+  correction's mean have been checked on a quiet Intel Mac with moves
+  on and off, and any repeatable increase recorded.
 
 ### Kernel rounding
 
-Guidance, not an item (jrp, 5 November 2026): when
-[`kernels.inc`](portable/kernels.inc) next changes, try whether ordinary
-compiler arithmetic can replace its special rounding while staying within
+Guidance (jrp, 5 November 2026): try whether ordinary compiler arithmetic
+can replace [`kernels.inc`](portable/kernels.inc)'s special rounding within
 the oracle and `native.kernel_divergence` bounds and the performance
-targets. The AVX2 kernels stay; routing, gain, delay and scaling stay exact;
-nothing changes before then. The reasoning is in the
+targets. Tried on 17 December 2026: plain loops kept accuracy but gained no
+speed (0–7% slower with several compilers, up to 20% with ClangCL), and jrp
+kept the fused multiply-add intrinsics
+([measurements](docs/develop/fft-measurements.md#plain-arithmetic-in-the-avx2-kernels)).
+Try again only with a compiler or target that changes that picture. The
+reasoning is in the
 [archived text](docs/archive/todo/2026-11-20-open-item-history.md#kernel-rounding).
 
 ### Loading responsiveness
@@ -562,18 +563,6 @@ was set and the measurements behind it are in the
 the test in [load timing](docs/develop/load-timing.md) and the procedure in
 [responsiveness qualification](docs/develop/releasing.md#responsiveness-qualification).
 
-- [ ] **PERF-72 — One preparation for a restore that changes Latency.**
-  While audio plays, restored state whose Latency differs from the one
-  playing prepares its filter twice: at the old Latency, as any restore
-  does, then again for the new one (VST3's `Processor::install()` then
-  `choose_latency()`; the Audio Unit's `install()` then its Latency queue,
-  which also leaves the old Latency playing, and reported, until the queue
-  has built the new processor). Found by the external review of 1.2.24
-  and verified in ROBUST-21, which left it for its own change: the fix
-  passes the filter to the new Latency's processor only, and must fall
-  back to preparing it at the old Latency when that processor cannot be
-  built. **Done when** such a restore prepares the filter once in each
-  format, with a test that counts the preparations.
 - [ ] **PERF-75 — Find why a load sometimes holds the host's thread far
   longer on the qualification's Mac.** For later investigation (jrp, 13 December 2026). In
   both test runs of the release's macOS qualification (REL-44; candidate
@@ -753,17 +742,6 @@ and the owner's decision its row names, and keeps its
   N + M − 1 taps and their channel routing. **Done when** the result
   matches the series computed independently in double precision within
   the engine oracle tests' bound. Effort M.
-- [ ] **EDGE-23 — Show whether the computer keeps up.** Rank 8
-  ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#18-show-whether-the-computer-keeps-up)):
-  the buffer's time, average and longest processing time, peak share and
-  overruns of Convolver's own processing under Technical details, saying
-  that it cannot see the host or the device; complements PERF-2's planned
-  indication beside the Latency menu. **Done when** the figures match an
-  external timing within a stated margin and measuring them neither
-  allocates nor locks
-  ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#processing-time),
-  step 8: a Processing time line of figures, no gauge, jrp,
-  12 December 2026). Effort S to M.
 - [ ] **EDGE-24 — Volume-dependent correction.** Beside the ranks
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#19-volume-dependent-correction)):
   loudness filters for quiet listening, chosen first as filter banks
@@ -917,6 +895,60 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **EDGE-23 — Show whether the computer keeps up.** 17 December 2026
+  ([the plug-in window](docs/use/plugin-window.md#what-the-window-shows)).
+- [x] **PERF-72 — One preparation for a restore that changes Latency.**
+  17 December 2026 ([Latency and tail](docs/use/plugin-settings.md#latency-and-tail)).
+- [x] **PERF-83 — Try plain arithmetic in the AVX2 kernels.** 17 December
+  2026, on jrp's request to try TODO's kernel rounding guidance
+  ([measurements](docs/develop/fft-measurements.md#plain-arithmetic-in-the-avx2-kernels)).
+- [x] **PERF-82 — The direct sum's full-chunk path for every kernel set.**
+  17 December 2026, PR #701, on jrp's request to try NEON after PERF-81
+  ([measurement](docs/develop/fft-measurements.md#every-kernel-set)).
+- [x] **PERF-81 — Sum full 64-frame chunks of the direct sum in
+  registers.** 17 December 2026, PR #698, split from PR #686 on jrp's
+  request
+  ([measurement](docs/develop/fft-measurements.md#the-direct-sum-of-full-chunks)).
+- [x] **FFT-11 — Investigate Windows ARM64 MSVC output mismatches.**
+  16 December 2026, PR #691
+  ([results and reproduction](docs/develop/fft-backends.md#windows-arm64-and-msvc-1952)).
+- [x] **DIAG-43 — Trace VST3 Bypass, Mix and Gain from editor to audio in Copy
+  Diagnostics.** 16 December 2026, PR #694
+  ([VST3 tests](docs/develop/plugin-testing.md#vst3-tests)).
+- [x] **PERF-79 — Compare the engine with Zita.** 15 December 2026
+  ([method and results](docs/develop/fft-measurements.md#comparison-with-zita-convolver)).
+- [x] **FFT-10 — Keep PFFFT's own bin order for the engine's products.**
+  15 December 2026, split from PR #686
+  ([PFFFT adapter](docs/develop/fft-backends.md#pffft-on-linux-and-windows),
+  [measurement](docs/develop/fft-measurements.md#pffft-bin-order)).
+- [x] **API-3 — Use the C++20 library where it reads better.** 16 December
+  2026, PR #692, from jrp's question whether Convolver makes full use of
+  newer standard library features
+  ([dependency choices](docs/develop/architecture.md#dependency-choices)).
+- [x] **CI-111 — Build with the newest GCC release and the next Clang
+  overnight.** 16 December 2026, PR #688
+  ([compilers](docs/develop/build.md#compilers-and-ci-machines)).
+- [x] **CI-110 — Run the night's packages on the release's clean
+  machines.** 16 December 2026, PR #688
+  ([overnight full CI](docs/develop/ci.md#overnight-full-ci)).
+- [x] **CI-109 — Fuzz for longer overnight and keep the corpus between
+  nights.** 16 December 2026, PR #688
+  ([overnight fuzzing](docs/develop/testing.md#overnight-fuzzing)).
+- [x] **CI-108 — Run the stress and soak tests overnight, under ASan and
+  ThreadSanitizer, with a new seed each night.** 16 December 2026, PR #688
+  ([overnight soaks](docs/develop/testing.md#overnight-soaks)).
+- [x] **LV2-16 — Port groups and wider LV2 layouts.** 15 December 2026:
+  port groups on every fixed layout, and 4→4, 9→9, 12→12, 16→16 and
+  Ambisonic 4→4, 9→9 and 16→16
+  ([plug-in identities](docs/develop/plugin-identities.md#channel-layouts)).
+- [x] **DOC-97 — Mention ZestBay in the user guides.** 15 December 2026,
+  PR #678 ([ZestBay](docs/use/plugin-hosts.md#zestbay)).
+- [x] **HOST-23 — Play every LV2 layout in headless Jalv, and the LV2 and
+  VST3 plug-ins in headless Carla, in the overnight CI.** 15 December 2026,
+  PR #677 ([Jalv, headless](docs/develop/plugin-testing.md#jalv-headless),
+  [Carla, headless](docs/develop/plugin-testing.md#carla-headless)).
+- [x] **CI-107 — Maximise compiler warnings and fix them.** 15 December
+  2026, PR #679 ([build](docs/develop/build.md#compilers-and-ci-machines)).
 - [x] **TEST-2 — A faster sanitizer test run.** From jrp's request of 13
   December 2026 for a codebase review that removes redundancy and
   verbosity and sets speed targets. 13 December 2026.

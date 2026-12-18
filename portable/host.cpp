@@ -1227,6 +1227,12 @@ void HostFilter::activate(HostActivation&& a) noexcept {
     changed_ = false;
 }
 
+void HostFilter::restarted() noexcept {
+    touch();
+    faults_ = cleared_ = observed_ = {};
+    changed_ = false;
+}
+
 void HostFilter::choose_entry(const HostLayout& host) {
     if (!list_)
         return;

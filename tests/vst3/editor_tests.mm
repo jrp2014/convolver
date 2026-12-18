@@ -647,7 +647,7 @@ void output_section_follows_meters() {
     view.meterReset = ^BOOL {
       if (++resets == 1)
           return NO;
-      *meters = {{{}, {}}, 0, 48000};
+      *meters = {.outputs = {{}, {}}, .processing = {}, .frames = 0, .sample_rate = 48000};
       return YES;
     };
     [view refresh];

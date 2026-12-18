@@ -522,9 +522,53 @@ Contents: [direction](#direction) · [releases](#releases) ·
   The panel is called Speakers, or Outputs where the filter names no
   speakers. A filter's purpose is never inferred from its length. See
   [the outputs panel](plans/2026-12-12-filter-banks-outputs-and-display.md#the-outputs-panel).
+- **15 December 2026.** jrp agreed to add Jalv, the LV2 reference host, as
+  a standing headless CI check, then Carla, and chose to run such host checks in the
+  overnight CI rather than for every pull request ("This sounds like the
+  sort of thing to run on the overnight tests"). See
+  [Jalv, headless](../develop/plugin-testing.md#jalv-headless).
+- **15 December 2026.** Asked whether the overnight CI was as comprehensive
+  as it could be, jrp chose four additions in one pull request: long soaks
+  under the sanitizers (CI-108), deeper fuzzing that keeps its corpus
+  (CI-109), the night's packages on the release's clean machines (CI-110)
+  and the newest GCC release and next Clang (CI-111). His conditions: keep
+  the existing pull request, post-merge and release coverage; keep the night
+  under an hour, verified by measurement; reuse the existing incident
+  reporting and watchdog; bound the kept fuzz corpus and keep failures
+  reproducible; and test the exact packages built that night. He deferred
+  speed budgets and Mac loading responsiveness until their measurements are
+  repeatable (CI-112), as timing noise could raise misleading failures, and
+  saw little value in running Lint overnight. See
+  [overnight full CI](../develop/ci.md#overnight-full-ci).
+- **15 December 2026.** jrp split the combined PR #686: the PFFFT bin
+  order becomes its own pull request, as an independent, bit-identical
+  optimisation. PFFFT's unordered transform is used only for the
+  engine's pointwise products, behind `RealFft`; every other caller keeps
+  the ordered transform chosen on 28 November 2026. See the
+  [PFFFT adapter](../develop/fft-backends.md#pffft-on-linux-and-windows).
+- **15 December 2026.** PERF-68 resumes, split from the combined PR #686:
+  the PFFFT bin order and the Zita benchmark go in their own pull
+  requests (#690, #689). jrp makes measured performance the acceptance
+  test, not the engine's cost model: repeatable improvements across
+  representative workloads on both FFT backends, the average kept, the
+  same numerical results and a regression test for the crossover. If that
+  needs substantial complexity or machine-specific tuning, the scheduler
+  change is abandoned and the other two pull requests stay. See
+  [avoiding simultaneous transforms](../develop/fft-measurements.md#avoiding-simultaneous-transforms).
+- **17 December 2026.** jrp accepted the [M5 Max crossover
+  regression](../develop/fft-measurements.md#m5-max-scheduler-results)
+  of 167 ns (+1.27%) in return for lower recurring peaks across the
+  other workloads with little change in average time and identical
+  samples. Keep the portable scheduler without a machine-specific
+  exception. The AVX2 direct sum landed separately in PERF-81 (#698).
 
 ## Releases
 
+- **17 December 2026.** jrp published 1.3.32 without the Mac smoke test
+  ("Skip the smoke test and publish. I want to get on with the next
+  release"), as a preview rather than a full release, since the production
+  gate requires the Mac host test. See
+  [releasing](../develop/releasing.md#publishing-a-preview).
 - **13 December 2026.** The REL-4 announcements are not tied to a specific
   release: they announce Convolver, and their links land on the README,
   whose Download line names the latest release ("I don't want to tie the
@@ -1616,6 +1660,14 @@ Contents: [direction](#direction) · [releases](#releases) ·
   is built. jrp accepted these, with the rest of an outside review's
   recommendations, on 13 December 2026. See the
   [filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#jrps-decisions).
+- **15 December 2026.** The fixed LV2 layouts declare port groups, as the
+  LV2 port-groups extension describes them ("Follow the LV2
+  documentation"), with no change to their URIs or ports. jrp also chose
+  seven new LV2 plug-ins: `discrete-4-4`, `discrete-9-9`, `discrete-12-12`,
+  `discrete-16-16`, `ambisonic-4-4`, `ambisonic-9-9` and
+  `ambisonic-16-16`; the Ambisonic ones are named with the port-groups
+  extension's labels ("use the names in the LV2 reference
+  documentation"). The pull request is a `version:minor` step. See [plug-in identities](../develop/plugin-identities.md#channel-layouts).
 
 ## Configuration and sound
 
@@ -1785,6 +1837,13 @@ were recorded in the repository; this log is their first written record.
   "Yes, faster renders" over keeping default renders sample-identical to
   the plug-ins. `--block-size 0` keeps that identity. See
   [file rendering](../use/command-line.md#file-rendering).
+- **17 December 2026.** The AVX2 kernels keep their fused multiply-add
+  intrinsics: jrp chose "Keep the FMA intrinsics" over plain arithmetic
+  without contraction, which matched the baseline set's output bit for bit
+  and kept accuracy but ran 0–7% slower with GCC 13, Clang and Apple Clang
+  and up to 20% slower with ClangCL. See
+  [plain arithmetic in the AVX2 kernels](../develop/fft-measurements.md#plain-arithmetic-in-the-avx2-kernels)
+  (PERF-83).
 
 ## Diagnostics
 
@@ -2041,6 +2100,32 @@ were recorded in the repository; this log is their first written record.
   decision, follows the same rule; its 1.3.2 minimum (FFT-2) is a lower
   bound, not a pin. See
   [supporting libraries](../develop/build.md#supporting-libraries).
+- **15 December 2026.** Compiler warnings in Convolver's own sources fail
+  CI: every workflow that compiles builds with warnings as errors, while
+  builds outside CI only warn and warnings in SDKs and libraries stay
+  theirs. jrp chose this on being shown that CI printed about 40 warnings
+  nobody had fixed. He also asked that the known false warnings be checked
+  periodically against the newest compilers, which the overnight full CI
+  now does, and that code not be bent out of shape to avoid a false or
+  unhelpful warning: unless the fix is simple and plain to read, the code
+  stays and a pragma with the reason silences the warning there. See
+  [compilers and CI machines](../develop/build.md#compilers-and-ci-machines).
+- **16 December 2026.** The newest stable GCC release is a mandatory
+  overnight check: a new GCC that warns or fails opens an overnight
+  incident, while the development Clang stays advice until it is formally
+  released, and pull request and merge CI are unchanged. jrp: "A new stable
+  GCC warning is precisely the sort of problem overnight CI should catch
+  before runner images adopt it. The existing incident reporting gives it
+  an owner and ensures follow-through." A compiler update alone does not
+  start a night: nights without a new commit stay skipped (CI-103). See
+  [compilers and CI machines](../develop/build.md#compilers-and-ci-machines).
+- **15 December 2026.** The optional Linux benchmark may link
+  zita-convolver (GPL-3.0-or-later), with the licence documented, as
+  jrp asked when he split PR #686 ("PERF-79 — Zita benchmark, with the
+  GPL-3.0-or-later dependency documented"). It is off by default, builds
+  only on Linux, and is never installed, packaged or built by CI, so no
+  shipped file is GPL-3.0-or-later on its account. See
+  [comparison with Zita](../develop/fft-measurements.md#comparison-with-zita-convolver).
 
 ## Documentation
 

@@ -18,10 +18,14 @@ name: Workload measurements
   workflow_dispatch:
     inputs:
       rounds:
-        description: Rounds of every workload (empty for 3, 5 with budget, 6 with flags)
+        description: Rounds of every workload (empty for 3, 5 with budget, 6 with flags, 4 with peaks)
         default: ''
       budget:
         description: Only the everyday budget's workloads (before a preview)
+        type: boolean
+        default: false
+      peaks:
+        description: Instead, compare PERF-68 schedules on each CPU architecture
         type: boolean
         default: false
       flags:
@@ -38,7 +42,7 @@ env:
 
 jobs:
   measure:
-    if: ${{ !inputs.flags }}
+    if: ${{ !inputs.flags && !inputs.peaks }}
     name: ${{ matrix.os }} / ${{ matrix.fft }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -140,7 +144,7 @@ jobs:
   # 2026 (docs/develop/fft-backends.md#compiler-flags-and-avx2-kernels). A
   # job fails when a build's oracle tests fail.
   flags:
-    if: inputs.flags
+    if: inputs.flags && !inputs.peaks
     name: flags / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -201,3 +205,96 @@ jobs:
             compiler-flags.md
             compiler-flags.csv
           if-no-files-found: ignore
+
+  # PERF-68. Run native binaries on each runner. Win32 also covers the
+  # 32-bit plug-in on 64-bit Windows. Never gate on shared-runner timings.
+  peaks:
+    if: inputs.peaks
+    name: peaks / ${{ matrix.os }} / ${{ matrix.target || matrix.arch }} / ${{ matrix.fft }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, arch: x64, fft: PFFFT}
+          - {os: ubuntu-24.04, arch: x64, fft: FFTW}
+          - {os: ubuntu-24.04-arm, arch: ARM64, fft: PFFFT}
+          - {os: ubuntu-24.04-arm, arch: ARM64, fft: FFTW}
+          - {os: macos-26, arch: ARM64, fft: ACCELERATE}
+          - {os: macos-26, arch: ARM64, fft: PFFFT}
+          - {os: macos-26-intel, arch: x64, fft: ACCELERATE}
+          - {os: macos-26-intel, arch: x64, fft: PFFFT}
+          # Compare the shipping toolchain (VS 2022, CI-43) and VS 2026.
+          - {os: windows-2022, arch: x64, fft: PFFFT}
+          - {os: windows-2022, arch: Win32, fft: PFFFT}
+          - {os: windows-2025-vs2026, arch: x64, fft: PFFFT}
+          - {os: windows-2025-vs2026, arch: Win32, fft: PFFFT}
+          # FFT-11 fixed the MSVC short inverses. Keep ClangCL for comparison.
+          - {os: windows-11-arm, arch: ARM64, target: ARM64-ClangCL, toolset: ClangCL, fft: PFFFT}
+          - {os: windows-11-arm, arch: ARM64, target: ARM64-MSVC, fft: PFFFT}
+    env:
+      FFT: ${{ matrix.fft }}
+      ARCH: ${{ matrix.arch }}
+      ROUNDS: ${{ inputs.rounds }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - if: matrix.fft == 'FFTW' && matrix.arch == 'x64'
+        run: scripts/apt_install.sh libfftw3-dev
+      - uses: ./.github/actions/newest-compiler
+        if: runner.os != 'Windows'
+        with:
+          compiler: ${{ runner.os == 'macOS' && 'xcode' || 'gcc' }}
+      # With Ubuntu's arm64 FFTW package native.engine exceeded its
+      # five-minute limit. Keep the full test and use FFTW's ARMv8 timer
+      # for planning. Only this job uses the local FFTW build.
+      - name: Build FFTW with NEON and the ARMv8 timer
+        if: matrix.fft == 'FFTW' && matrix.arch == 'ARM64'
+        run: |
+          python3 scripts/release/sources.py --latest --fetch --cache archives --destination deps fftw
+          cd deps/fftw
+          ./configure --prefix="$RUNNER_TEMP/fftw" --disable-fortran --enable-float \
+            --enable-neon --enable-armv8-cntvct-el0
+          make -j"$(nproc)" --silent
+          make install --silent
+          echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/fftw" >> "$GITHUB_ENV"
+      - name: Build and check the engine
+        shell: bash
+        run: |
+          mkdir results
+          options=()
+          case "$RUNNER_OS" in
+            Windows)
+              options+=(-A "$ARCH")
+              if [ "${{ matrix.os }}" = windows-2025-vs2026 ]; then
+                options+=(-G "Visual Studio 18 2026")
+              fi
+              if [ "${{ matrix.toolset }}" = ClangCL ]; then options+=(-T ClangCL); fi
+              ;;
+            Linux) lscpu ;;
+          esac
+          cmake -S . -B build "${options[@]}" -DCMAKE_BUILD_TYPE=Release \
+            -DCONVOLVER_BUILD_BENCHMARKS=ON -DCONVOLVER_FFT_BACKEND="$FFT" \
+            -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_LEGACY_TESTS=OFF | tee results/configure.txt
+          cmake --build build --config Release --parallel --target \
+            convolver_callback_peaks_benchmark convolver_engine_tests convolver_engine_stress convolver_fft_tests
+          ctest --test-dir build -C Release --no-tests=error --output-on-failure \
+            -R '^native\.(engine(_stress)?|fft)$' | tee results/tests.txt
+      - name: Check the output bits and compare schedules
+        shell: bash
+        run: |
+          exe=build/convolver_callback_peaks_benchmark
+          if [ "$RUNNER_OS" = Windows ]; then exe=build/Release/convolver_callback_peaks_benchmark.exe; fi
+          python tests/native/benchmarks/callback_peaks.py "$exe" "$FFT" --rounds "${ROUNDS:-4}" \
+            | tee results/summary.md >> "$GITHUB_STEP_SUMMARY"
+          cat results/summary.md
+          cat results/trials.csv
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: peaks-${{ matrix.os }}-${{ matrix.target || matrix.arch }}-${{ matrix.fft }}
+          path: results/
+          if-no-files-found: warn

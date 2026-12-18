@@ -1308,7 +1308,7 @@ std::optional<HostReport> decode_report(std::string_view bytes) {
 }
 
 namespace {
-constexpr std::uint64_t meters_encoding = 1; // The first number; bump on any change.
+constexpr std::uint64_t meters_encoding = 2; // The first number; bump on any change.
 } // namespace
 
 std::string encode_meters(const HostMeters& m) {
@@ -1322,6 +1322,11 @@ std::string encode_meters(const HostMeters& m) {
         w.number(std::bit_cast<std::uint32_t>(o.level));
         w.number(o.overs);
     }
+    const auto& p = m.processing; // EDGE-23, encoding 2.
+    for (const auto n : {p.calls, p.nanoseconds, p.longest, p.overruns, p.frames,
+                         static_cast<std::uint64_t>(p.block)})
+        w.number(n);
+    w.number(p.offline ? 1 : 0);
     return std::move(w.bytes);
 }
 
@@ -1343,6 +1348,14 @@ std::optional<HostMeters> decode_meters(std::string_view bytes) {
     for (auto& o : m.outputs)
         if (!magnitude(o.peak) || !magnitude(o.level) || !reader.number(o.overs))
             return std::nullopt;
+    auto& p = m.processing;
+    std::uint64_t block = 0, offline = 0;
+    if (!reader.number(p.calls) || !reader.number(p.nanoseconds) || !reader.number(p.longest) ||
+        !reader.number(p.overruns) || !reader.number(p.frames) || !reader.number(block) ||
+        block > max_block_frames || !reader.number(offline) || offline > 1)
+        return std::nullopt;
+    p.block = static_cast<std::size_t>(block);
+    p.offline = offline != 0;
     if (!reader.done())
         return std::nullopt;
     return m;
@@ -1383,12 +1396,11 @@ std::string dbfs_text(float magnitude) {
     return out;
 }
 
-std::string measured_time(const HostMeters& m) {
-    if (m.sample_rate <= 0)
-        return {};
+namespace {
+// measured_time()'s words for `frames` at `rate` (> 0).
+std::string audio_time(std::uint64_t frames, int rate) {
     // At most a year, so the rounding below cannot overflow.
-    const double seconds =
-        std::min(static_cast<double>(m.frames) / m.sample_rate, 366.0 * 24 * 3600);
+    const double seconds = std::min(static_cast<double>(frames) / rate, 366.0 * 24 * 3600);
     if (std::round(seconds * 10) < 100) // Not "10.0 s" for 9.95 s.
         return detail::fixed_text(seconds, 1) + " s";
     const auto whole = static_cast<std::uint64_t>(std::llround(seconds));
@@ -1397,6 +1409,78 @@ std::string measured_time(const HostMeters& m) {
     if (whole < 3600)
         return std::to_string(whole / 60) + " min " + std::to_string(whole % 60) + " s";
     return std::to_string(whole / 3600) + " h " + std::to_string(whole / 60 % 60) + " min";
+}
+
+// EDGE-23: a time in milliseconds, to a microsecond below 0.1 ms.
+std::string milliseconds_text(double ns) {
+    const double ms = ns / 1e6;
+    return detail::fixed_text(ms, ms < 0.0995 ? 3 : 2) + " ms";
+}
+// A share as a percentage, to a tenth below 10%.
+std::string percent_text(double share) {
+    const double percent = share * 100;
+    return detail::fixed_text(percent, percent < 9.95 ? 1 : 0) + "%";
+}
+std::string blocks_words(std::uint64_t n) {
+    return std::to_string(n) + (n == 1 ? " block" : " blocks");
+}
+} // namespace
+
+std::string measured_time(const HostMeters& m) {
+    if (m.sample_rate <= 0)
+        return {};
+    return audio_time(m.frames, m.sample_rate);
+}
+
+std::vector<HostReference> processing_time_lines(const HostMeters& m) {
+    const auto& p = m.processing;
+    if (m.sample_rate <= 0 || !p.block) // No processor has said its block size.
+        return {};
+    const double allowed_ns = static_cast<double>(p.block) * 1e9 / m.sample_rate;
+    const auto allowed = milliseconds_text(allowed_ns);
+    std::vector<HostReference> lines;
+    const std::string since = "since the host last started the plug-in, a filter was loaded or "
+                              "Reset Peaks was pressed";
+    if (!p.calls) {
+        lines.emplace_back(processing_time_label, "no real-time blocks measured " + since);
+    } else {
+        const double audio_ns = static_cast<double>(p.frames) * 1e9 / m.sample_rate;
+        const double longest = static_cast<double>(p.longest);
+        lines.emplace_back(processing_time_label, blocks_words(p.calls) + ", " +
+                                                      audio_time(p.frames, m.sample_rate) +
+                                                      " of audio, " + since);
+        auto average =
+            milliseconds_text(static_cast<double>(p.nanoseconds) / static_cast<double>(p.calls));
+        if (audio_ns > 0)
+            average += " (" + percent_text(static_cast<double>(p.nanoseconds) / audio_ns) +
+                       " of the audio's time)";
+        lines.emplace_back("Average block", average);
+        lines.emplace_back("Longest block", milliseconds_text(longest) + " (" +
+                                                percent_text(longest / allowed_ns) + " of " +
+                                                allowed + ", the host's largest block)");
+        lines.emplace_back("Blocks over " + allowed,
+                           p.overruns
+                               ? std::to_string(p.overruns) + " of " + std::to_string(p.calls)
+                               : std::string("none"));
+        if (longest > allowed_ns / 2)
+            lines.emplace_back("Suggestion", "the longest block took more than half of " + allowed +
+                                                 ": a larger Latency uses less processor time "
+                                                 "per block.");
+    }
+    if (p.offline)
+        lines.emplace_back("Offline render",
+                           "not measured: it runs at whatever speed the host chooses.");
+    // jrp's design of 12 December 2026, said plainly, and what the largest
+    // block means (jrp's review of PR 697).
+    lines.emplace_back(
+        "About these figures",
+        "Convolver's own processing time, measured by the clock, so it includes any time the "
+        "system took the processor away; the host, other plug-ins and the audio device can still "
+        "cause dropouts. The average percentage uses the duration of the audio processed. "
+        "The longest block and the overrun count use the host's largest block (" +
+            std::to_string(p.block) + " frames, " + allowed +
+            "). Many hosts send smaller blocks, which allow less time each.");
+    return lines;
 }
 
 std::string overs_words(std::uint64_t overs) {
@@ -1438,6 +1522,8 @@ std::string meters_text(const std::optional<HostMeters>& meters, bool busy) {
         text += ", level " + (o.level > 0 ? dbfs_text(o.level) : std::string("silent")) +
                 " when copied\n";
     }
+    for (const auto& [label, value] : processing_time_lines(m)) // EDGE-23.
+        text += label + ": " + value + "\n";
     return text;
 }
 
