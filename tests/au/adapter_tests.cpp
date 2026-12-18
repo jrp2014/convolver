@@ -2016,13 +2016,11 @@ void meters_property() {
     };
     {
         const auto text = diagnostics();
-        require(
-            text.find("Output meters, since") != std::string::npos &&
-                text.find("Out 2: peak ") != std::string::npos &&
-                text.find(
-                    "Shares are of the largest block the host said it would send (512 frames") !=
-                    std::string::npos,
-            "Copy Diagnostics without the meters:\n" + text);
+        require(text.find("Output meters, since") != std::string::npos &&
+                    text.find("Out 2: peak ") != std::string::npos &&
+                    text.find("overrun count use the host's largest block (512 frames") !=
+                        std::string::npos,
+                "Copy Diagnostics without the meters:\n" + text);
     }
     const UInt32 any = 1;
     check(AudioUnitSetProperty(unit.get(), au::reset_meters_property, kAudioUnitScope_Global, 0,

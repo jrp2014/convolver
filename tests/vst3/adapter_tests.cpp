@@ -3824,12 +3824,12 @@ void report_and_files() {
     play_block(p, 1, 1, 64, kOffline);
     play_block(p, 1, 1, 64, kPrefetch); // Nuendo's offline prefetch: not real time either.
     require(c.meters()->processing.calls == 0 && c.meters()->processing.offline &&
+                c.diagnostics().find("no real-time blocks measured") != std::string::npos &&
                 c.diagnostics().find("\nOffline render: not measured") != std::string::npos,
             "an offline call timed, or not said");
     play_block(p, 1, 1, 64);
     require(c.meters()->processing.calls == 1 &&
-                c.diagnostics().find(
-                    "Shares are of the largest block the host said it would send (512 frames") !=
+                c.diagnostics().find("overrun count use the host's largest block (512 frames") !=
                     std::string::npos,
             "Copy Diagnostics' processing time:\n" + c.diagnostics());
     require(!c.load_file(wrong.string()) && handler.dirty == 1, "a wrong-rate file accepted");

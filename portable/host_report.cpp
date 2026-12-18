@@ -1442,8 +1442,7 @@ std::vector<HostReference> processing_time_lines(const HostMeters& m) {
     const std::string since = "since the host last started the plug-in, a filter was loaded or "
                               "Reset Peaks was pressed";
     if (!p.calls) {
-        lines.emplace_back(processing_time_label,
-                           "none measured yet: no audio has played " + since);
+        lines.emplace_back(processing_time_label, "no real-time blocks measured " + since);
     } else {
         const double audio_ns = static_cast<double>(p.frames) * 1e9 / m.sample_rate;
         const double longest = static_cast<double>(p.longest);
@@ -1477,9 +1476,10 @@ std::vector<HostReference> processing_time_lines(const HostMeters& m) {
         "About these figures",
         "Convolver's own processing time, measured by the clock, so it includes any time the "
         "system took the processor away; the host, other plug-ins and the audio device can still "
-        "cause dropouts. Shares are of the largest block the host said it would send (" +
+        "cause dropouts. The average percentage uses the duration of the audio processed. "
+        "The longest block and the overrun count use the host's largest block (" +
             std::to_string(p.block) + " frames, " + allowed +
-            "); many hosts send smaller blocks, which allow less time each.");
+            "). Many hosts send smaller blocks, which allow less time each.");
     return lines;
 }
 

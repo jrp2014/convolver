@@ -867,7 +867,7 @@ void processing_time_tests() {
     m.processing.block = 480;
     auto now = OutputMeterReader::Clock::now();
     const auto none = reader.read(m, now).processing_time;
-    require(!none.empty() && none[0].second.starts_with("none measured yet"),
+    require(!none.empty() && none[0].second.starts_with("no real-time blocks measured"),
             "none measured: " + (none.empty() ? std::string() : none[0].second));
     m.processing = {
         .calls = 1, .nanoseconds = 1'000'000, .longest = 1'000'000, .frames = 480, .block = 480};

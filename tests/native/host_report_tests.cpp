@@ -2688,8 +2688,9 @@ void processing_time_words() {
         "About these figures",
         "Convolver's own processing time, measured by the clock, so it includes any time the "
         "system took the processor away; the host, other plug-ins and the audio device can still "
-        "cause dropouts. Shares are of the largest block the host said it would send (512 "
-        "frames, 10.67 ms); many hosts send smaller blocks, which allow less time each."};
+        "cause dropouts. The average percentage uses the duration of the audio processed. "
+        "The longest block and the overrun count use the host's largest block ("
+        "512 frames, 10.67 ms). Many hosts send smaller blocks, which allow less time each."};
     const auto text = [](const std::vector<HostReference>& lines) {
         std::string t;
         for (const auto& [label, value] : lines)
@@ -2698,12 +2699,12 @@ void processing_time_words() {
     };
     require(processing_time_lines(m) ==
                 std::vector<HostReference>{
-                    {"Processing time", "none measured yet: no audio has played " + since}, about},
+                    {"Processing time", "no real-time blocks measured " + since}, about},
             "none measured:\n" + text(processing_time_lines(m)));
     m.processing.offline = true;
     require(processing_time_lines(m) ==
                 std::vector<HostReference>{
-                    {"Processing time", "none measured yet: no audio has played " + since},
+                    {"Processing time", "no real-time blocks measured " + since},
                     {"Offline render", "not measured: it runs at whatever speed the host chooses."},
                     about},
             "offline only:\n" + text(processing_time_lines(m)));
@@ -2726,6 +2727,16 @@ void processing_time_words() {
             "processing time:\n" + text(busy));
     require(contains(meters_text(m), "\n" + text(busy)),
             "Copy Diagnostics' lines:\n" + meters_text(m));
+    // A host may send less than its maximum. At 48 kHz, 240 frames take
+    // 5 ms, but the host allows up to 480 frames (10 ms).
+    m.processing = {
+        .calls = 1, .nanoseconds = 1'000'000, .longest = 1'000'000, .frames = 240, .block = 480};
+    const auto small = meters_text(m);
+    require(
+        contains(small, "Average block: 1.00 ms (20% of the audio's time)") &&
+            contains(small, "Longest block: 1.00 ms (10% of 10.00 ms, the host's largest block)") &&
+            contains(small, "Blocks over 10.00 ms: none"),
+        "short block percentages:\n" + small);
     // Light work, overruns and an offline render too.
     m.processing = {.calls = 1,
                     .nanoseconds = 42'000,
