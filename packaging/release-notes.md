@@ -77,7 +77,8 @@ pre-commit runs it whenever the file changes.
   FFT, and 10.95% with PFFFT, the one Linux and Windows use, measured on
   the same Mac. The average changed little, and with Accelerate the 2-in,
   6-out crossover's slowest call took 167 ns (1.27%) longer.
-- Each download now carries one copy of the nine Try an Example filters.
+- **One shared copy of the Try an Example filters**: each download now
+  carries one copy of the nine Try an Example filters.
   On macOS the VST3 and Audio Unit plug-ins share it, and the installer
   adds it whenever you install or update either plug-in, even without the
   tools; on Windows it stays inside the VST3 plug-in. If you install a Mac
