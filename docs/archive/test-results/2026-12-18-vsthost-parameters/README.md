@@ -85,9 +85,9 @@ to the controller and `IN` a point arriving at the processor.
 Each run accounted for all 46 values in order, including all 40 Mix
 steps. The IDs returned by 1.57 followed the new positions. Even Gain
 stopped working when it moved away from position zero. Convolver has
-no parameters with IDs 2 and 4, so those changes left the audio settings
-untouched. This explains why the window changed while the sound stayed
-wet. The engine kept running and the host accepted every edit.
+no parameters with IDs 1, 2, 4 or 5, so those changes left the audio
+settings untouched. This explains why the window changed while the sound
+stayed wet. The engine kept running and the host accepted every edit.
 
 ## Files tested
 

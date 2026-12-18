@@ -23,8 +23,9 @@ tried, and with which version, are on the
   Linux, use the LV2 plug-in for a crossover.
 - Carla runs the VST3 plug-in with 2 inputs and 2 outputs, so use the LV2
   plug-in there for a crossover, and Carla tells JACK no latency.
-- In [32-bit VSTHost 1.57](#vsthost), use the host's **PlugIn › Bypass**.
-  Switch to 1.58 to use Convolver's **Bypass** and **Mix**.
+- In [32-bit VSTHost 1.57](#vsthost), Convolver's own **Bypass** and **Mix**
+  don't change the sound: use the host's **PlugIn › Bypass**, or switch
+  to 1.58.
 - ZestBay 1.5.2, a PipeWire patchbay for Linux, can host the plug-in but
   cannot give it a filter. Use it to link programs to the Room correction
   device instead.
@@ -163,9 +164,9 @@ window, in CI.
 ## VSTHost
 
 **In 32-bit VSTHost 1.57 on Windows, the filter can stay audible even
-when Convolver shows Bypassed or Mix at 0%.** For a stereo reverb,
-use VSTHost's **PlugIn › Bypass** to hear the dry signal. To use
-Convolver's own **Bypass** and **Mix**, switch to 32-bit VSTHost 1.58.
+when Convolver shows Bypassed or Mix at 0%.** To hear the dry signal,
+use VSTHost's **PlugIn › Bypass**. To use Convolver's own **Bypass**
+and **Mix**, switch to 32-bit VSTHost 1.58.
 Play a new note at 0% wet and release it. You should hear no reverb tail.
 
 In VSTHost 1.58 (32-bit), **PlugIn › Bypass** also ticks Convolver's
