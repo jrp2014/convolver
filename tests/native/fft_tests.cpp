@@ -39,22 +39,30 @@ void check_round_trip(convolver::detail::RealFft& fft, const std::vector<float>&
 void check_product_order(std::size_t n, const convolver::detail::Kernels& kernels) {
     convolver::detail::RealFft fft(n);
     const auto bins = n / 2 + 1;
-    std::vector<float> x(2 * bins), h(2 * bins), re(bins), im(bins);
-    const auto render = [&] {
+    std::vector<float> x(2 * bins), h(2 * bins);
+    convolver::detail::AlignedFloats sum(2 * bins);
+    const auto render = [&](bool early) {
         for (std::size_t i = 0; i < n; ++i)
             fft.time()[i] = float(std::sin(double(i) * .19)) + (i % 2 ? .25f : -.125f);
         fft.forward_split(x.data(), 1.f);
         for (std::size_t i = 0; i < n; ++i)
             fft.time()[i] = float(std::cos(double(i) * .07)) + (i % 2 ? -.125f : .5f);
         fft.forward_split(h.data(), 1.f / float(n));
-        kernels.multiply(re.data(), im.data(), x.data(), h.data(), bins);
-        kernels.multiply_accumulate(re.data(), im.data(), x.data(), x.data(), bins);
-        fft.inverse_split(re.data(), im.data());
-        return std::vector<float>(fft.time(), fft.time() + n);
+        auto* re = sum.data();
+        auto* im = re + bins;
+        kernels.multiply(re, im, x.data(), h.data(), bins);
+        kernels.multiply_accumulate(re, im, x.data(), x.data(), bins);
+        auto* output = early ? re : fft.time();
+        fft.inverse_split(re, im, output);
+        return std::vector<float>(output, output + n);
     };
-    const auto ordered = render();
+    const auto ordered = render(false);
     fft.allow_permuted_bins();
-    const auto permuted = render();
+    const auto permuted = render(false);
+    // PERF-68: an early inverse must also honour the destination in FFT-10 order.
+    const auto saved = render(true);
+    if (std::memcmp(ordered.data(), saved.data(), n * sizeof(float)))
+        throw std::runtime_error("saved product differs at length " + std::to_string(n));
     if (std::memcmp(ordered.data(), permuted.data(), n * sizeof(float)))
         throw std::runtime_error("spectrum order changed convolution at length " +
                                  std::to_string(n));
@@ -205,8 +213,8 @@ int main() {
                 return a.size() == b.size() &&
                        std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0;
             };
-            for (std::size_t n : {std::size_t(4), std::size_t(8), std::size_t(32), std::size_t(128),
-                                  std::size_t(2048), std::size_t(32768)}) {
+            for (std::size_t n : {std::size_t(4), std::size_t(8), std::size_t(16), std::size_t(32),
+                                  std::size_t(128), std::size_t(2048), std::size_t(32768)}) {
                 convolver::detail::RealFft fft(n);
                 const auto bins = n / 2 + 1;
                 std::vector<float> input(n);
@@ -229,6 +237,15 @@ int main() {
                     fft.inverse_split(re.data(), im.data());
                     if (!same(std::vector<float>(fft.time(), fft.time() + n), back))
                         throw std::runtime_error("inverse_split differs from inverse()");
+
+                    // An early inverse must survive reuse of the shared FFT scratch.
+                    convolver::detail::AlignedFloats sum(2 * bins);
+                    std::copy(expected.begin(), expected.end(), sum.data());
+                    fft.inverse_split(sum.data(), sum.data() + bins, sum.data());
+                    std::fill_n(fft.time(), n, 0.f);
+                    fft.forward();
+                    if (std::memcmp(sum.data(), back.data(), n * sizeof(float)) != 0)
+                        throw std::runtime_error("saved inverse differs from inverse()");
                 }
             }
         }

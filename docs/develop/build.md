@@ -372,6 +372,7 @@ off too, or use the `core-only` preset.
 | `convolver_host` | The plug-ins' host layer, a static library used inside the source build only |
 | `convolver_cli` | The `convolver` executable |
 | `convolver_preset_tool`, `convolver_equalizer_apo` | The `convolver-preset` and `convolver-equalizer-apo` tools; built with the CLI |
+| `convolver_callback_peaks_benchmark` | [Compare callback schedules](fft-measurements.md#avoiding-simultaneous-transforms) (PERF-68) with `CONVOLVER_BUILD_BENCHMARKS=ON` |
 | `check` | The native tests, then runs CTest |
 
 `cmake --install build --prefix /desired/prefix` installs the three tools,

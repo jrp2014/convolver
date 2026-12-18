@@ -140,9 +140,12 @@ void RealFft::forward_split(float* to, float scale) noexcept {
     forward();
     split_spectrum(impl_->spectrum, to, impl_->n / 2 + 1, scale);
 }
-void RealFft::inverse_split(float* re, float* im) noexcept {
+void RealFft::inverse_split(float* re, float* im, float* output) noexcept {
     join_spectrum(re, im, impl_->spectrum, impl_->n / 2 + 1);
-    inverse();
+    // New-array execution keeps the original out-of-place plan. Both
+    // destinations have the same SIMD alignment as the planning buffer.
+    fftwf_execute_dft_c2r(impl_->inverse.value, reinterpret_cast<fftwf_complex*>(impl_->spectrum),
+                          output);
 }
 } // namespace detail
 } // namespace convolver
