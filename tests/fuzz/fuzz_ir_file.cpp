@@ -9,9 +9,18 @@
 #include <fstream>
 
 namespace {
+// ROBUST-23: in memory where the system offers it. Rewriting a file on a
+// runner's disk hundreds of times a second once stalled in open() for over
+// the 2-second limit, which libFuzzer reported as a slow input.
+std::filesystem::path scratch_parent() {
+    std::error_code ec;
+    if (std::filesystem::is_directory("/dev/shm", ec))
+        return "/dev/shm";
+    return std::filesystem::temp_directory_path();
+}
 struct Scratch {
     std::filesystem::path dir =
-        std::filesystem::temp_directory_path() /
+        scratch_parent() /
         ("convolver-fuzz-ir-" +
          std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     Scratch() {
