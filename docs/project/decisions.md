@@ -1668,6 +1668,10 @@ Contents: [direction](#direction) · [releases](#releases) ·
   `ambisonic-16-16`; the Ambisonic ones are named with the port-groups
   extension's labels ("use the names in the LV2 reference
   documentation"). The pull request is a `version:minor` step. See [plug-in identities](../develop/plugin-identities.md#channel-layouts).
+- **15 December 2026.** The Mac installer's shared Try an Example filters
+  package has the receipt `….pkg.examples`, beside
+  `….pkg.vst3`, `….pkg.au` and `….pkg.tools` (approved on the decision card,
+  REL-46). See [Plug-in identities](../develop/plugin-identities.md).
 
 ## Configuration and sound
 

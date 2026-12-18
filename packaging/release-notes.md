@@ -34,6 +34,12 @@ pre-commit runs it whenever the file changes.
 
 ## What changed
 
+- **Smaller Mac and Windows downloads.** Each download includes all nine
+  **Try an Example** filters once. On Mac, the VST3 plug-in and Audio Unit
+  share the filters. The installer includes them even if you install just
+  one plug-in. If you [install by hand]({docs}/install.md#copy-a-plug-in-by-hand),
+  copy the ZIP's `examples/try` folder once. On Windows the
+  [filters are inside the VST3 bundle]({docs}/first-sound-in-a-host.md#where-the-examples-are).
 - **More LV2 layouts, up to 16 channels**: on Linux, the LV2 plug-in now
   also comes as 4→4, 9→9, 12→12 and 16→16, and as Ambisonic 4→4, 9→9 and
   16→16 for a stream of order 1 to 3 in ACN order, so a 7.1.4 or 9.1.6
@@ -50,13 +56,11 @@ pre-commit runs it whenever the file changes.
   Latency when the longest takes more than half. They measure Convolver's
   own processing only, not the host's or other plug-ins'
   ([the window]({docs}/plugin-window.md#what-the-window-shows)).
-- In VST3, when the host refuses a change to Bypass, Mix or Gain, the
-  window goes back to the setting that plays: in VSTHost a full queue
-  could leave Bypass ticked and Mix at 0% while the filter still played.
-  Copy Diagnostics now traces those three controls from the window to the
-  last audio and says when they differ
-  ([VSTHost]({docs}/plugin-hosts.md#vsthost),
-  [report a problem]({docs}/report-a-problem.md)).
+- When a VST3 host refuses a Bypass, Mix or Gain change, Convolver's
+  window now restores the previous setting. This can happen when
+  VSTHost's queue fills with the engine stopped.
+  [Copy Diagnostics]({docs}/report-a-problem.md) now shows when the
+  window and the last audio block disagree about these controls.
 - A project or preset whose Latency differs from the one playing now
   prepares its filter once, for the new Latency, rather than twice; in the
   Audio Unit the new Latency plays, and the host is told it, as soon as
@@ -90,6 +94,12 @@ pre-commit runs it whenever the file changes.
 
 ## Known limitations
 
+- **32-bit VSTHost 1.57 on Windows** can leave the filter audible even
+  when Convolver shows **Bypassed** or **Mix** at 0%. With the engine
+  running, this host accepts the change but sends the wrong control
+  number. For dry stereo playback, use VSTHost's **PlugIn › Bypass**.
+  To use Convolver's own **Bypass** and **Mix**, switch to
+  [32-bit VSTHost 1.58]({docs}/plugin-hosts.md#vsthost).
 - On Linux the VST3 plug-in has no window yet. Load a filter from the host's
   preset menu (each example comes with a `.vstpreset`, and
   `convolver-preset` makes one from your own filter) and set Gain, Mix and
