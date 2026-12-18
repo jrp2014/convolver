@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+VSTHost 1.57
+2026-12-18 17:00:21 Convolver 0.22.87 VST3 #1 in vsthost (process 3912): Session: Convolver 0.22.87, FFT backend PFFFT (1.3.2, SSE1), CPU kernels baseline, built with VST3 SDK 3.8.1_build_84, commit 3cdf9ca5d1f5, process 3912, host program vsthost.
+2026-12-18 17:00:21 Convolver 0.22.87 VST3 #1 in vsthost (process 3912): Started at 44100 Hz, 2 in, 2 out, blocks of up to 11025 frames. No filter. Audio passes unchanged. Settings: gain 0 dB, mix 100% wet, latency 0 frames.
+2026-12-18 17:00:21 Convolver 0.22.87 VST3 #1 in vsthost (process 3912): Started at 44100 Hz, 2 in, 2 out, blocks of up to 1764 frames. No filter. Audio passes unchanged. Settings: gain 0 dB, mix 100% wet, latency 0 frames.
+2026-12-18 17:00:29 Convolver 0.22.87 VST3 #1 in vsthost (process 3912): Request 1: Loaded a filter for 44100 Hz, 2 in, 2 out.
+Controls gain bypass 0 status Active mix 100 slider 1000 gain 3.5 host bypass clear
+Controls wet bypass 0 status Active mix 100 slider 1000 gain 3.5 host bypass clear
+Controls checkbox bypass 1 status Bypassed mix 100 slider 1000 gain 3.5 host bypass clear
+Controls restore bypass 0 status Active mix 100 slider 1000 gain 3.5 host bypass clear
+Controls slider0 bypass 0 status Active mix 0 slider 0 gain 3.5 host bypass clear
+Controls host bypass 1 status Bypassed mix 100 slider 1000 gain 3.5 host bypass checked
+Controls return bypass 0 status Active mix 100 slider 1000 gain 3.5 host bypass clear
+
+VSTHost 1.58
+2026-12-18 17:02:24 Convolver 0.22.87 VST3 #1 in vsthost (process 5748): Session: Convolver 0.22.87, FFT backend PFFFT (1.3.2, SSE1), CPU kernels baseline, built with VST3 SDK 3.8.1_build_84, commit 3cdf9ca5d1f5, process 5748, host program vsthost.
+2026-12-18 17:02:24 Convolver 0.22.87 VST3 #1 in vsthost (process 5748): Started at 44100 Hz, 2 in, 2 out, blocks of up to 11025 frames. No filter. Audio passes unchanged. Settings: gain 0 dB, mix 100% wet, latency 0 frames.
+2026-12-18 17:02:24 Convolver 0.22.87 VST3 #1 in vsthost (process 5748): Started at 44100 Hz, 2 in, 2 out, blocks of up to 1764 frames. No filter. Audio passes unchanged. Settings: gain 0 dB, mix 100% wet, latency 0 frames.
+2026-12-18 17:02:32 Convolver 0.22.87 VST3 #1 in vsthost (process 5748): Request 1: Loaded a filter for 44100 Hz, 2 in, 2 out.
+Controls gain bypass 0 status Active mix 100 slider 1000 gain 3.5 host bypass clear
+Controls wet bypass 0 status Active mix 100 slider 1000 gain 3.5 host bypass clear
+Controls checkbox bypass 1 status Bypassed mix 100 slider 1000 gain 3.5 host bypass clear
+Controls restore bypass 0 status Active mix 100 slider 1000 gain 3.5 host bypass clear
+Controls slider0 bypass 0 status Active mix 0 slider 0 gain 3.5 host bypass clear
+Controls host bypass 1 status Bypassed mix 100 slider 1000 gain 3.5 host bypass checked
+Controls return bypass 0 status Active mix 100 slider 1000 gain 3.5 host bypass clear
+
+VSTHost 1.57
+2026-12-18 17:03:58 Convolver 1.4.10 VST3 #1 in vsthost (process 11796): Session: Convolver 1.4.10, FFT backend PFFFT (1.3.2, SSE1), CPU kernels baseline, built with VST3 SDK 3.8.1_build_84, commit 3cdf9ca5d1f5, process 11796, host program vsthost.
+2026-12-18 17:03:58 Convolver 1.4.10 VST3 #1 in vsthost (process 11796): Started at 44100 Hz, 2 in, 2 out, blocks of up to 11025 frames. No filter. Audio passes unchanged. Settings: gain 0 dB, mix 100% wet, latency 0 frames.
+2026-12-18 17:03:58 Convolver 1.4.10 VST3 #1 in vsthost (process 11796): Started at 44100 Hz, 2 in, 2 out, blocks of up to 1764 frames. No filter. Audio passes unchanged. Settings: gain 0 dB, mix 100% wet, latency 0 frames.
+2026-12-18 17:04:06 Convolver 1.4.10 VST3 #1 in vsthost (process 11796): Request 1: Loaded a filter for 44100 Hz, 2 in, 2 out. Preparing it took 38.3 ms (checks 3.9 ms, gain figures 26.1 ms, building the playback 8.3 ms).
+Controls gain bypass 0 status Active mix 100 slider 1000 gain 3.5 host bypass clear
+Controls wet bypass 0 status Active mix 100 slider 1000 gain 3.5 host bypass clear
+Controls checkbox bypass 1 status Bypassed mix 100 slider 1000 gain 3.5 host bypass clear
+Controls restore bypass 0 status Active mix 100 slider 1000 gain 3.5 host bypass clear
+Controls slider0 bypass 0 status Active mix 0 slider 0 gain 3.5 host bypass clear
+Controls host bypass 1 status Bypassed mix 100 slider 1000 gain 3.5 host bypass checked
+Controls return bypass 0 status Active mix 100 slider 1000 gain 3.5 host bypass clear

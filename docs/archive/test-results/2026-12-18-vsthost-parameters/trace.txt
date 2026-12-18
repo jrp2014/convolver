@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+VSTHost 1.57 tracing edition, Convolver 0.22.87, selected gestures
+00:00:07.141 0x137C PlugIn 2: CVST3Host::beginEdit(1000/4) OK
+00:00:07.141 0x137C PlugIn 2: CVST3Host::performEdit(4, 1.00000) OK
+00:00:07.141 0x137C PlugIn 2: CVST3Host::endEdit(1000/4) OK
+00:00:09.229 0x137C PlugIn 2: CVST3Host::beginEdit(1003/2) OK
+00:00:09.229 0x137C PlugIn 2: CVST3Host::performEdit(2, 0.95000) OK
+00:00:09.779 0x137C PlugIn 2: CVST3Host::performEdit(2, 0.00000) OK
+00:00:09.807 0x137C PlugIn 2: CVST3Host::endEdit(1003/2) OK
+
+Parameter comparisons for the two orders in each host
+regular157 all 46 values accounted for
+Gain 2 sent 0 received 0
+Editor Bypass 2 sent 1000 received 4
+Mix 40 sent 1003 received 2
+Host Bypass 2 sent 1000 received 1000
+regular158 all 46 values accounted for
+Gain 2 sent 0 received 0
+Editor Bypass 2 sent 1000 received 1000
+Mix 40 sent 1003 received 1003
+Host Bypass 2 sent 1000 received 1000
+shuffle157 all 46 values accounted for
+Gain 2 sent 0 received 2
+Editor Bypass 2 sent 1000 received 1
+Mix 40 sent 1003 received 5
+Host Bypass 2 sent 1000 received 1000
+shuffle158 all 46 values accounted for
+Gain 2 sent 0 received 0
+Editor Bypass 2 sent 1000 received 1000
+Mix 40 sent 1003 received 1003
+Host Bypass 2 sent 1000 received 1000
+VSTHost 1.57 tracing edition, original Convolver 0.22.87, confirmed 2 bypass and 40 Mix edits
+
+regular157 (selected events, in order)
+EDIT block=155 id=0 v=0.834677 rc=0
+IN block=156 frames=1764 id=0 n=1 offset=247 rc=0 v=0.834677
+EDIT block=176 id=1000 v=1.000000 rc=0
+IN block=177 frames=1764 id=4 n=1 offset=1599 rc=0 v=1.000000
+EDIT block=207 id=1000 v=0.000000 rc=0
+IN block=208 frames=1764 id=4 n=1 offset=1170 rc=0 v=0.000000
+EDIT block=243 id=1003 v=0.000000 rc=0
+IN block=244 frames=1764 id=2 n=1 offset=1680 rc=0 v=0.000000
+EDIT block=288 id=1003 v=1.000000 rc=0
+IN block=289 frames=1764 id=2 n=1 offset=1194 rc=0 v=1.000000
+SET block=310 id=1000 v=1.000000 rc=0
+IN block=311 frames=1764 id=1000 n=1 offset=1559 rc=0 v=1.000000
+SET block=343 id=1000 v=0.000000 rc=0
+IN block=344 frames=1764 id=1000 n=1 offset=1578 rc=0 v=0.000000
+EDIT block=376 id=0 v=0.725806 rc=0
+IN block=377 frames=1764 id=0 n=1 offset=1500 rc=0 v=0.725806
+
+regular158 (selected events, in order)
+EDIT block=155 id=0 v=0.834677 rc=0
+IN block=156 frames=1764 id=0 n=1 offset=1367 rc=0 v=0.834677
+EDIT block=177 id=1000 v=1.000000 rc=0
+IN block=178 frames=1764 id=1000 n=1 offset=619 rc=0 v=1.000000
+EDIT block=207 id=1000 v=0.000000 rc=0
+IN block=208 frames=1764 id=1000 n=1 offset=1457 rc=0 v=0.000000
+EDIT block=244 id=1003 v=0.000000 rc=0
+IN block=245 frames=1764 id=1003 n=1 offset=42 rc=0 v=0.000000
+EDIT block=289 id=1003 v=1.000000 rc=0
+IN block=290 frames=1764 id=1003 n=1 offset=765 rc=0 v=1.000000
+SET block=311 id=1000 v=1.000000 rc=0
+IN block=312 frames=1764 id=1000 n=1 offset=1261 rc=0 v=1.000000
+SET block=344 id=1000 v=0.000000 rc=0
+IN block=345 frames=1764 id=1000 n=1 offset=1183 rc=0 v=0.000000
+EDIT block=377 id=0 v=0.725806 rc=0
+IN block=378 frames=1764 id=0 n=1 offset=1241 rc=0 v=0.725806
+
+shuffle157 (selected events, in order)
+EDIT block=154 id=0 v=0.834677 rc=0
+IN block=155 frames=1764 id=2 n=1 offset=264 rc=0 v=0.834677
+EDIT block=175 id=1000 v=1.000000 rc=0
+IN block=176 frames=1764 id=1 n=1 offset=1569 rc=0 v=1.000000
+EDIT block=206 id=1000 v=0.000000 rc=0
+IN block=207 frames=1764 id=1 n=1 offset=1278 rc=0 v=0.000000
+EDIT block=242 id=1003 v=0.000000 rc=0
+IN block=243 frames=1764 id=5 n=1 offset=871 rc=0 v=0.000000
+EDIT block=288 id=1003 v=1.000000 rc=0
+IN block=289 frames=1764 id=5 n=1 offset=29 rc=0 v=1.000000
+SET block=310 id=1000 v=1.000000 rc=0
+IN block=311 frames=1764 id=1000 n=1 offset=316 rc=0 v=1.000000
+SET block=343 id=1000 v=0.000000 rc=0
+IN block=344 frames=1764 id=1000 n=1 offset=59 rc=0 v=0.000000
+EDIT block=375 id=0 v=0.725806 rc=0
+IN block=376 frames=1764 id=2 n=1 offset=1514 rc=0 v=0.725806
+
+shuffle158 (selected events, in order)
+EDIT block=155 id=0 v=0.834677 rc=0
+IN block=156 frames=1764 id=0 n=1 offset=1154 rc=0 v=0.834677
+EDIT block=177 id=1000 v=1.000000 rc=0
+IN block=178 frames=1764 id=1000 n=1 offset=471 rc=0 v=1.000000
+EDIT block=208 id=1000 v=0.000000 rc=0
+IN block=209 frames=1764 id=1000 n=1 offset=302 rc=0 v=0.000000
+EDIT block=244 id=1003 v=0.000000 rc=0
+IN block=245 frames=1764 id=1003 n=1 offset=1401 rc=0 v=0.000000
+EDIT block=290 id=1003 v=1.000000 rc=0
+IN block=291 frames=1764 id=1003 n=1 offset=19 rc=0 v=1.000000
+SET block=312 id=1000 v=1.000000 rc=0
+IN block=313 frames=1764 id=1000 n=1 offset=579 rc=0 v=1.000000
+SET block=345 id=1000 v=0.000000 rc=0
+IN block=346 frames=1764 id=1000 n=1 offset=564 rc=0 v=0.000000
+EDIT block=378 id=0 v=0.725806 rc=0
+IN block=379 frames=1764 id=0 n=1 offset=253 rc=0 v=0.725806

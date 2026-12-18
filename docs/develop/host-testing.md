@@ -120,6 +120,10 @@ copy of VSTHost can be had ([VST3 tests](plugin-testing.md#vst3-tests)).
 
 ### VSTHost 1.58 on Windows, 32-bit
 
+The [comparison with 1.57](../archive/test-results/2026-12-18-vsthost-parameters/README.md)
+shows how VSTHost delivered Bypass and Mix changes with the engine
+running. It includes the recorded waveforms and parameter traces.
+
 In a separate [stereo run](https://github.com/jrp2014/convolver/actions/runs/49929545851)
 on 16 December 2026, the Wave Player fed Convolver at 44.1 kHz with
 **Add to Input** checked. A 440 Hz note played for half a second each
