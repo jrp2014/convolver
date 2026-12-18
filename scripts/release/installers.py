@@ -331,8 +331,9 @@ tools() {
     # plug-in-only install may have updated. Keep a newer or unreadable set,
     # and one from the examples package whose receipt is gone, as
     # remove_examples does. A set with neither belongs to pre-REL-46 tools.
+    # The tools uninstaller can remove filters even if examples.json is missing.
     examples=$(home_receipt "$2") || examples=
-    if [ -f "$support/examples/try/examples.json" ] &&
+    if [ -d "$support/examples/try" ] &&
         { [ -n "$examples" ] || [ -f "$support/uninstall-examples.sh" ]; } &&
         { ! numbered "$examples" || newer "$examples" "$3"; }; then
         examples=${examples:-version unrecorded}

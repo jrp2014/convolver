@@ -434,6 +434,25 @@ class InstallerTests(unittest.TestCase):
                         f'would also remove examples that may be newer ({version or "version unrecorded"})', log
                     )
 
+    def test_tidy_keeps_newer_examples_without_manifest(self):
+        # The tools uninstaller lists the files it owns even if examples.json is gone.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            support = self.home_tools(root / 'home', '')
+            example = support / 'examples/try/echo.wav'
+            example.parent.mkdir(parents=True)
+            example.write_bytes(b'newer')
+            files = ['bin/convolver', 'examples/try/examples.json', 'examples/try/echo.wav']
+            self.installers.write_uninstaller(self.installers.destinations(files, 'Darwin'), support / 'uninstall.sh')
+            receipts = root / 'home/receipts'
+            receipts.mkdir()
+            write_lf(receipts / 'org.example.pkg.examples', '1.2.4')
+            _, log = self.tidy(root, {}, {}, '1.2.2', '1.2.3')
+            self.assertTrue(example.is_file(), log)
+            self.assertEqual(example.read_bytes(), b'newer')
+            self.assertTrue((support / 'bin/convolver').is_file(), log)
+            self.assertIn('would also remove examples that may be newer (1.2.4)', log)
+
     def test_tidy_keeps_newer_unreplaced_and_foreign_copies(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
