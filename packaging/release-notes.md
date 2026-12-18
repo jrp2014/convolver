@@ -64,10 +64,13 @@ pre-commit runs it whenever the file changes.
   tail]({docs}/plugin-settings.md#latency-and-tail)).
 - **Less processor time, with the same output bit for bit.** The start of
   a filter, which Convolver sums directly so that Latency 0 adds no delay,
-  takes 17–68% less time for each full 64-frame block in the measured
-  64-bit builds and 1–12% less in the 32-bit Windows package; with AVX2
-  the median 64-frame callback at Latency 0 took 3.6–7.7% less. On Linux
-  and Windows a transform pair takes 2–9% less, measured on Linux x86-64.
+  takes less time for each full 64-frame block: 67–68% less on Apple
+  silicon Macs; on Linux x86-64, 29–47% less with AVX2, where the median
+  64-frame callback at Latency 0 took 3.6–7.7% less, and 36–45% less
+  without it; and 1–7% less in the 32-bit Windows package. The 64-bit
+  Windows package showed no clear change, and Intel Macs were not
+  measured. On Linux and Windows a transform pair takes 2–9% less,
+  measured on Linux x86-64.
 - The host notes gain Carla (its VST3 host gives Convolver two channels,
   so use the LV2 plug-in for a crossover) and ZestBay (version 1.5.2
   cannot give Convolver a filter), and say that Jalv 1.8 and 1.10 crash
@@ -112,7 +115,7 @@ pre-commit runs it whenever the file changes.
   Carla 2.5.10; nobody has used it on a Linux desktop yet (a test in a
   desktop host, when the release has one, is named above). In Jalv keep
   Latency at 0, as Jalv 1.6 and 1.8 report a plug-in's latency to JACK on
-  the wrong ports; Jalv 1.8.2 crashes as it starts Convolver, and Jalv 1.8
+  the wrong ports and 1.10 reports none; Jalv 1.8.2 crashes as it starts Convolver, and Jalv 1.8
   and 1.10 crash when given a filter file for the 1-in, 2-out layout,
   which starting Jalv with a preset avoids ([LV2]({docs}/plugin-lv2.md)). In
   hosts built on JUCE, pluginval among them, closing the plug-in waits up to
@@ -158,7 +161,7 @@ pre-commit runs it whenever the file changes.
 - Checks of the changes since 1.3.32 include automated tests, on GitHub's
   test machines for macOS, Windows and Linux: each LV2 plug-in's groups
   read through lilv, and, in the overnight tests, every LV2 layout played
-  in headless Jalv, by file and by preset, and the first-use examples in
+  in headless Jalv, by file or by preset, and the first-use examples in
   headless Carla, saved and reopened, against their expected output; a
   VST3 host that delays, leaves out or refuses a Bypass, Mix or Gain edit;
   the Processing time figures for split blocks, calls with no audio and
