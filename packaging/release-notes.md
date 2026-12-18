@@ -30,40 +30,54 @@ pre-commit runs it whenever the file changes.
 
 ## Previous preview
 
-1.3.22
+1.3.32
 
 ## What changed
 
-- **Up to 16 channels in VST3 and the Audio Unit**: each plug-in now takes
-  1 to 16 inputs and 1 to 16 outputs, so a filter for 7.1.4 (12 channels)
-  or 9.1.6 (16) plays on one track. Channels follow the host's order;
-  check that the host gives the plug-in all of them, and each output at low
-  level, before playing the mix ([channels]({docs}/plugins.md#channels)).
-  Earlier versions take at most eight. In these two formats, a
-  configuration list chosen or reloaded from disk now also brings in its
-  entries for 9 to 16 channels, so it can need their IR files, and their
-  size counts towards the 64 MiB a saved project can hold, even on a
-  stereo track. LV2 and `--pipewire-config` keep their limit of eight.
-- After a refused filter, the window's red box no longer describes host
-  settings that have gone. If the track's channels or the project's rate
-  change after the refusal, the reason says what the host had at the time,
-  and the fix answers the settings it has now. The Status text for a
-  filter that the Gain mode has no gain for says "gain", as the window
-  does, rather than "gain figure" ([the window]({docs}/plugin-window.md),
-  [status]({docs}/plugin-status.md)).
-- **For the command line:** a file render without `--block-size` is 1.2 to
-  3.1 times faster in the measured renders. It differs from the plug-ins'
-  output at Latency 0 only by float rounding, about 127 to 130 dB below the
-  output's peak for the measured reverbs (less for a filter that makes its
-  output much quieter than its input), and has the same length and
-  alignment; `--block-size 0` still gives the plug-ins' output sample for
-  sample ([file rendering]({docs}/command-line.md#file-rendering)).
-  `--compare` stops, rather than explain a difference, if a file's rate,
-  channels or length changed while it was being compared.
-- Preparing a large matrix filter is quicker: a 32-input, 32-output
-  Eigenmike matrix took 12% less time on an Apple M5 Max, with the output
-  unchanged. The page on [other programs]({docs}/other-programs.md#what-other-programs-read)
-  says what JRiver's `.cfg` reading leaves out.
+- **More LV2 layouts, up to 16 channels**: on Linux, the LV2 plug-in now
+  also comes as 4→4, 9→9, 12→12 and 16→16, and as Ambisonic 4→4, 9→9 and
+  16→16 for a stream of order 1 to 3 in ACN order, so a 7.1.4 or 9.1.6
+  filter plays in LV2 too. `convolver-preset` and `convolver
+  --pipewire-config` accept filters with those counts and choose the
+  discrete plug-in. Every layout now groups its inputs and its outputs, so
+  a host can tell a stereo pair from separate channels; the plug-ins' names,
+  ports and addresses are unchanged, so saved sessions open as before
+  ([LV2 channel layouts]({docs}/plugin-lv2.md#lv2-channel-layouts)).
+- **Processing time** in the VST3 and Audio Unit windows: Technical details,
+  and Copy Diagnostics, show Convolver's average and longest time per
+  block, the longest as a share of the time of the largest block the host
+  sends, and how many blocks took longer, with a suggestion of a larger
+  Latency when the longest takes more than half. They measure Convolver's
+  own processing only, not the host's or other plug-ins'
+  ([the window]({docs}/plugin-window.md#what-the-window-shows)).
+- In VST3, when the host refuses a change to Bypass, Mix or Gain, the
+  window goes back to the setting that plays: in VSTHost a full queue
+  could leave Bypass ticked and Mix at 0% while the filter still played.
+  Copy Diagnostics now traces those three controls from the window to the
+  last audio and says when they differ
+  ([VSTHost]({docs}/plugin-hosts.md#vsthost),
+  [report a problem]({docs}/report-a-problem.md)).
+- A project or preset whose Latency differs from the one playing now
+  prepares its filter once, for the new Latency, rather than twice; in the
+  Audio Unit the new Latency plays, and the host is told it, as soon as
+  the project has loaded ([Latency and
+  tail]({docs}/plugin-settings.md#latency-and-tail)).
+- **Less processor time, with the same output bit for bit.** The start of
+  a filter, which Convolver sums directly so that Latency 0 adds no delay,
+  takes 17–68% less time for each full 64-frame block in the measured
+  64-bit builds and 1–12% less in the 32-bit Windows package; with AVX2
+  the median 64-frame callback at Latency 0 took 3.6–7.7% less. On Linux
+  and Windows a transform pair takes 2–9% less, measured on Linux x86-64.
+- The host notes gain Carla (its VST3 host gives Convolver two channels,
+  so use the LV2 plug-in for a crossover) and ZestBay (version 1.5.2
+  cannot give Convolver a filter), and say that Jalv 1.8 and 1.10 crash
+  when given a filter file for the 1-in, 2-out layout, a fault in Jalv
+  that starting Jalv with a preset avoids ([Carla]({docs}/plugin-hosts.md#carla),
+  [ZestBay]({docs}/plugin-hosts.md#zestbay), [LV2]({docs}/plugin-lv2.md)).
+- Built from source on Windows on Arm with Microsoft's compiler, short
+  transforms are now right, and closing the last instance after a filter
+  change no longer ends the host; the published Windows packages, which
+  run under emulation there, were not affected.
 
 ## Known limitations
 
@@ -78,8 +92,9 @@ pre-commit runs it whenever the file changes.
   presets]({docs}/presets.md)), and set Gain, Mix and Latency with the
   host's own controls. Each channel layout is its own plug-in. It was
   checked automatically, with lilv, lv2lint, pluginval and headless Ardour 9
-  sessions, and from a source build in PipeWire 1.6.8 on virtual devices;
-  nobody has used it in a desktop host yet. In hosts built on JUCE,
+  sessions, from a source build in PipeWire 1.6.8 on virtual devices, and
+  in GitHub's overnight tests in headless Jalv and Carla; nobody has used
+  it in a desktop host yet. In hosts built on JUCE,
   pluginval among them, closing the plug-in waits up to 100 ms for a queued
   Latency, Gain mode or fault report. Since 0.13.24 this mitigates a host
   crash rather than ruling it out: a file request the host works after
@@ -91,12 +106,15 @@ pre-commit runs it whenever the file changes.
   presets]({docs}/presets.md)), and set Gain, Mix and Latency with the
   host's own controls. Each channel layout is its own plug-in. It was
   checked automatically, with lilv, lv2lint, pluginval and headless Ardour 9
-  sessions, and on a test machine with no sound card in Jalv 1.6.8 and
-  1.10.0 (Jalv 1.8 crashes as it starts the plug-in, a Jalv fault fixed in
-  1.10), Carla 2.5.8 and PipeWire 1.6.11; nobody has used it on a Linux
-  desktop yet (a test in a desktop host, when the release has one, is
-  named above). In Jalv keep Latency at 0, as Jalv 1.6 reports a plug-in's
-  latency to JACK on the wrong ports and 1.10 reports none ([LV2]({docs}/plugin-lv2.md)). In
+  sessions, on a test machine with no sound card in Jalv 1.6.8 and
+  1.10.0, Carla 2.5.8 and PipeWire 1.6.11, and in GitHub's overnight tests,
+  every layout in headless Jalv and the first-use examples in headless
+  Carla 2.5.10; nobody has used it on a Linux desktop yet (a test in a
+  desktop host, when the release has one, is named above). In Jalv keep
+  Latency at 0, as Jalv 1.6 and 1.8 report a plug-in's latency to JACK on
+  the wrong ports; Jalv 1.8.2 crashes as it starts Convolver, and Jalv 1.8
+  and 1.10 crash when given a filter file for the 1-in, 2-out layout,
+  which starting Jalv with a preset avoids ([LV2]({docs}/plugin-lv2.md)). In
   hosts built on JUCE, pluginval among them, closing the plug-in waits up to
   100 ms for a queued Latency, Gain mode or fault report. Since 0.13.24 this
   mitigates a host crash rather than ruling it out: a file request the host
@@ -110,7 +128,7 @@ pre-commit runs it whenever the file changes.
   project; listening in any host;
   VoiceOver on macOS and a screen reader on Windows; Audacity; the stereo and crossover journeys in a host;
   a 7.1.4 or 9.1.6 track in a host (12 or 16 channels, checked only by
-  automated tests);
+  automated tests); the window's Processing time figures in a host;
   and GarageBand's Latency changes and recent files ([checks
   left]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication)).
 - <!-- generated -->
@@ -137,32 +155,34 @@ pre-commit runs it whenever the file changes.
 
 ## Checks and earlier versions
 
-- Checks of the changes since 1.3.22 include automated tests, on GitHub's
-  test machines for macOS, Windows and Linux:
-  filters of 12 and 16 channels in VST3 and the Audio Unit, and 8 in
-  VST3, each output compared with its expected echo, saved and restored in
-  another instance, and 17 channels refused; Apple's `auval` in strict
-  mode, which accepts the Audio Unit's every count from 1 to 16 each way,
-  though its own channel tests stop at eight; a refusal's
-  reason after the track's channels or rate change; command-line renders
-  at the new default against an exact reference, and the plug-ins against
-  a render with `--block-size 0` sample for sample; and the files kept
-  from 1.3.22, restored and rendered as that version did. The
-  release's smoke test reopens, in REAPER, a project saved with 1.3.22.
-- <!-- full releases --> Opening a project in an earlier version: a project
+- Checks of the changes since 1.3.32 include automated tests, on GitHub's
+  test machines for macOS, Windows and Linux: each LV2 plug-in's groups
+  read through lilv, and, in the overnight tests, every LV2 layout played
+  in headless Jalv, by file and by preset, and the first-use examples in
+  headless Carla, saved and reopened, against their expected output; a
+  VST3 host that delays, leaves out or refuses a Bypass, Mix or Gain edit;
+  the Processing time figures for split blocks, calls with no audio and
+  offline renders; a restore that changes Latency preparing its filter
+  once; and the faster direct sum giving the same output bit for bit as
+  before, with the engine against an exact reference.
+- Opening a project in an earlier version: a project
   or preset that holds a configuration list of two or more entries, saved
   with this version, is refused by 1.0.0 and earlier as saved by a newer
   version; one holding a single filter opens there as before
   ([configuration lists]({docs}/plugin-filters.md#configuration-lists));
-  1.2.7, 1.2.19 and 1.3.22 open it too. No earlier version opens a project
+  1.2.7 and later open it too. No version before 1.3.32 opens a project
   whose filter, or any entry of whose list, has more than eight inputs or
-  outputs, which this version can save in VST3 and the Audio Unit even on
-  a stereo track. A project saved in Estimated with 1.0.0 or earlier plays at the
+  outputs, which 1.3.32 and this version can save in VST3 and the Audio
+  Unit even on a stereo track. An LV2 session that uses one of this
+  version's new layouts (4→4, 9→9, 12→12, 16→16 or an Ambisonic one)
+  needs this version or later, as earlier versions do not have that
+  plug-in. A project saved in Estimated with 1.0.0 or earlier plays at the
   figure 1.2.7 introduced ([projects from earlier
   versions]({docs}/plugins.md#projects-from-earlier-versions)).
-- <!-- full releases --> Coming from an earlier version: what was checked
+- Coming from an earlier version: what was checked
   on which version, and what changes for projects saved with earlier
-  versions, is in [1.3.22's notes]({base}/releases/tag/v1.3.22),
+  versions, is in [1.3.32's notes]({base}/releases/tag/v1.3.32),
+  [1.3.22's notes]({base}/releases/tag/v1.3.22),
   [1.2.19's notes]({base}/releases/tag/v1.2.19), [1.2.7's
   notes]({base}/releases/tag/v1.2.7), [1.0.0's
   notes]({base}/releases/tag/v1.0.0), [0.23.2's
