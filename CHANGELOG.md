@@ -52,6 +52,10 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Changed
 
+- Documentation (REL-3, LV2-16): projects from earlier versions says that
+  versions up to 1.3.32 have only the eight earlier LV2 layouts, so an LV2
+  session that uses a newer one cannot find its plug-in there
+  ([plug-ins](docs/use/plugins.md#projects-from-earlier-versions)).
 - Performance (PERF-68): in calls of up to 64 frames, the engine can
   move a transform one boundary earlier when it predicts a smaller peak.
   Larger calls keep the original schedule. Across 12 workloads on the
