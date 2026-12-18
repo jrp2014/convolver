@@ -1990,8 +1990,13 @@ void meters_property() {
     require(m && m->outputs.size() == 2 && m->frames == 8 * 512 && m->sample_rate == 48000 &&
                 m->outputs[0].peak > 0 && m->outputs[1].peak > 0,
             "meters after rendering");
+    // EDGE-23: each render was timed, against the largest slice (512 frames).
+    require(m->processing.calls == 8 && m->processing.frames == 8 * 512 &&
+                m->processing.block == 512 && !m->processing.offline &&
+                m->processing.longest <= m->processing.nanoseconds,
+            "processing time after rendering: " + std::to_string(m->processing.calls) + " calls");
     // Copy Diagnostics carries them, between the report and the log lines.
-    {
+    const auto diagnostics = [&] {
         CFTypeRef value = nullptr;
         UInt32 size = sizeof value;
         check(AudioUnitGetProperty(unit.get(), au::diagnostics_property, kAudioUnitScope_Global, 0,
@@ -2007,8 +2012,14 @@ void meters_property() {
                            kCFStringEncodingUTF8);
         CFRelease(value);
         text.resize(std::strlen(text.c_str()));
+        return text;
+    };
+    {
+        const auto text = diagnostics();
         require(text.find("Output meters, since") != std::string::npos &&
-                    text.find("Out 2: peak ") != std::string::npos,
+                    text.find("Out 2: peak ") != std::string::npos &&
+                    text.find("overrun count use the host's largest block (512 frames") !=
+                        std::string::npos,
                 "Copy Diagnostics without the meters:\n" + text);
     }
     const UInt32 any = 1;
@@ -2016,8 +2027,42 @@ void meters_property() {
                                &any, sizeof any),
           "Reset Peaks");
     m = read();
-    require(m && m->frames == 0 && m->outputs[0].peak == 0 && m->outputs[1].overs == 0,
+    require(m && m->frames == 0 && m->outputs[0].peak == 0 && m->outputs[1].overs == 0 &&
+                m->processing.calls == 0,
             "meters after Reset Peaks");
+    // EDGE-23: the time spent pulling the input (the host's graph before the
+    // unit) is not Convolver's.
+    unit.while_pulling = [] { std::this_thread::sleep_for(std::chrono::milliseconds(50)); };
+    check(render(unit, b, 512, false, silent), "render with a slow input");
+    unit.while_pulling = nullptr;
+    m = read();
+    require(m && m->processing.calls == 1 && m->processing.longest < 50'000'000,
+            "the input's time counted as Convolver's: " +
+                std::to_string(m ? m->processing.longest : 0) + " ns");
+    // An offline render (the host's kAudioUnitProperty_OfflineRender) is
+    // noted, not timed.
+    UInt32 offline = 1;
+    check(AudioUnitSetProperty(unit.get(), kAudioUnitProperty_OfflineRender, kAudioUnitScope_Global,
+                               0, &offline, sizeof offline),
+          "offline render on");
+    offline = 0;
+    UInt32 size = sizeof offline;
+    check(AudioUnitGetProperty(unit.get(), kAudioUnitProperty_OfflineRender, kAudioUnitScope_Global,
+                               0, &offline, &size),
+          "offline render property");
+    require(offline == 1, "the offline render property was not kept");
+    check(render(unit, b, 512, false, silent), "offline render");
+    m = read();
+    require(m && m->processing.calls == 1 && m->processing.offline &&
+                diagnostics().find("\nOffline render: not measured") != std::string::npos,
+            "an offline render timed, or not said");
+    offline = 0;
+    check(AudioUnitSetProperty(unit.get(), kAudioUnitProperty_OfflineRender, kAudioUnitScope_Global,
+                               0, &offline, sizeof offline),
+          "offline render off");
+    check(render(unit, b, 512, false, silent), "real-time render");
+    m = read();
+    require(m && m->processing.calls == 2, "a real-time render after an offline one not timed");
 }
 // PLUG-53 (jrp, 26 November 2026): a named preset's own name heads the
 // window, from the host's preset menu or Choose Filter, and survives saving

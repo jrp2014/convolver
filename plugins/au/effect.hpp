@@ -459,6 +459,9 @@ class Effect final : public ausdk::AUBase {
     // failure holds the signal (HostProcessor::fault_to_signal()).
     void signal_fault(HostProcessor& host) noexcept AUSDK_RTSAFE;
     std::atomic<bool> bypass_{false};
+    // EDGE-23: the host's kAudioUnitProperty_OfflineRender: Render notes an
+    // offline render instead of timing it.
+    std::atomic<bool> offline_{false};
     // The host's Reset, which it may call from any thread, even while
     // rendering: Render performs it before its next block, as it applies
     // bypass (VST3's setProcessing does the same since ROBUST-18).

@@ -73,7 +73,7 @@ of their own.
 | `output-format` | [Output formats](command-line-formats.md#output-formats) |
 | Paths in a `.cfg` | [File layout](configuration.md#file-layout) |
 | Paths to files | [Paths and configuration lists](configuration.md#paths-and-configuration-lists) |
-| Performance, processor load | [What costs processor time](processing.md#what-costs-processor-time), [measured load](limits.md#filter-length-channels-and-processor-load) |
+| Performance, processor load | [What costs processor time](processing.md#what-costs-processor-time), [measured load](limits.md#filter-length-channels-and-processor-load), [the window's Processing time](plugin-window.md#what-the-window-shows) |
 | PipeWire | [System-wide filtering with PipeWire](pipewire.md) |
 | Polarity | [Route numbers](configuration.md#route-numbers-combine-a-channel-and-a-gain), [invert one channel's polarity](configuration-examples.md#invert-one-channels-polarity) |
 | Precision | [Precision](processing.md#precision) |

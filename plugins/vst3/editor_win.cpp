@@ -331,6 +331,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void show(const WindowContent& c);
     void rebuild_audio(const std::vector<convolver::HostFact>& facts);
     void show_meters(); // PLUG-10: the Output section, read at every refresh.
+    bool show_time(const std::vector<HostReference>&); // EDGE-23.
     void read_settings();
     void read_bypass();
     double plain(const Setting& s);
@@ -389,6 +390,12 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     std::optional<OutputMeterContent> meters_;
     OutputMeterContent meter_content() const {
         return meters_ ? *meters_ : OutputMeterReader().read(std::nullopt);
+    }
+    // EDGE-23: the Processing time lines Technical details show, and the
+    // details with them.
+    std::vector<HostReference> shown_time_;
+    std::wstring details_text() const {
+        return reference_text(technical_details(content_.reference, shown_time_));
     }
     std::vector<Setting> settings_;
     std::size_t mix_ = SIZE_MAX;
@@ -645,6 +652,7 @@ void Editor::forget_controls() {
     reference_shown_ = false;
     shown_.reset();
     meters_.reset();
+    shown_time_.clear();
     meter_reader_ = {};
     // The tooltips belong to the host's top-level window, not the view (a
     // child window cannot own one), so the view going leaves them unless
@@ -1592,7 +1600,7 @@ int Editor::arrange(bool place_controls, bool defer) {
         const auto dpi = static_cast<UINT>(px(96));
         const int h = reference_shown_
                           ? std::min(px(most_text),
-                                     wrapped_height(small_, reference_text(c.reference),
+                                     wrapped_height(small_, details_text(),
                                                     full - px(4) -
                                                         GetSystemMetricsForDpi(SM_CXVSCROLL, dpi)) +
                                          px(4))
@@ -1666,6 +1674,39 @@ void Editor::refresh() {
     read_ = std::move(report);
 }
 
+// EDGE-23: the Processing time lines in Technical details, which the meter
+// reader changes at most every 2 seconds. Remembered as shown (shown_time_),
+// not as read: while the reader has text selected there they wait, as a new
+// text would drop the selection, and are tried again at the next refresh.
+// Otherwise the details stay at the line the reader scrolled to. True when
+// the details now wrap to another height, at the width arrange() measures,
+// so the window must be laid out again.
+bool Editor::show_time(const std::vector<HostReference>& lines) {
+    if (lines == shown_time_)
+        return false;
+    DWORD from = 0, to = 0;
+    SendMessageW(reference_, EM_GETSEL, reinterpret_cast<WPARAM>(&from),
+                 reinterpret_cast<LPARAM>(&to));
+    if (from != to)
+        return false;
+    const std::wstring before = window_text(reference_);
+    shown_time_ = lines;
+    const std::wstring after = details_text();
+    bool moved = false;
+    if (reference_shown_) {
+        RECT r{};
+        GetWindowRect(reference_, &r);
+        const auto dpi = static_cast<UINT>(px(96));
+        const int wrap = r.right - r.left - px(4) - GetSystemMetricsForDpi(SM_CXVSCROLL, dpi);
+        moved = wrapped_height(small_, before, wrap) != wrapped_height(small_, after, wrap);
+    }
+    const auto first = SendMessageW(reference_, EM_GETFIRSTVISIBLELINE, 0, 0);
+    set_text(reference_, after);
+    if (first > 0)
+        SendMessageW(reference_, EM_LINESCROLL, 0, first);
+    return moved;
+}
+
 // PLUG-10: the Output section from the meters as they are now, read at
 // every refresh since they change while audio plays; the window is laid out
 // again only when a text needs another wrapped height.
@@ -1673,6 +1714,12 @@ void Editor::show_meters() {
     if (!hwnd_)
         return;
     const auto c = meter_reader_.read(controller ? owner().meters() : std::nullopt);
+    // EDGE-23: before the check below, so figures held back while text
+    // was selected are shown once it is not, even if playback has stopped.
+    if (show_time(c.processing_time)) {
+        arrange(true);
+        follow_size();
+    }
     if (meters_ && c == *meters_)
         return;
     meters_ = c;
@@ -1769,7 +1816,7 @@ void Editor::show(const WindowContent& c) {
         else
             colours_[mix.label] = grey_;
     }
-    set_text(reference_, reference_text(c.reference));
+    set_text(reference_, details_text());
     rebuild_audio(c.audio);
     read_settings(); // The Latency row's note uses the rate.
     arrange(true);

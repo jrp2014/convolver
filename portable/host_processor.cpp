@@ -354,6 +354,39 @@ struct HostProcessor::Impl {
     std::atomic<std::uint64_t> metered{0}; // Frames since the last reset.
     std::atomic<std::uint64_t> meter_writes{0};
     std::atomic<std::uint64_t> meter_resets{0}, meter_resets_done{0};
+    // EDGE-23: HostMeters::processing, written only by the audio thread
+    // (count_time(), offline_call()) between two writes of `timing_writes`,
+    // a sequence lock as `meter_writes` is (and with the same release and
+    // acquire orders, without fences), so meters() reads every figure of
+    // one moment: never a call counted in one figure and not yet in
+    // another, or figures from both sides of a reset (jrp's audit of PR 697,
+    // 17 December 2026). A reset that reset_meters() asked for
+    // (`meter_resets`) is honoured at the next call and recorded in
+    // `timing_resets_done`; until then a reader shows the figures as reset.
+    std::atomic<std::uint64_t> timed_calls{0}, timed_ns{0}, longest_ns{0}, overruns{0},
+        timed_frames{0}, timing_resets_done{0}, timing_writes{0};
+    std::uint64_t budget_ns = 0; // The time of `maximum` frames at `rate`.
+    bool timing_reset_pending() const noexcept {
+        return meter_resets.load(std::memory_order_acquire) !=
+               timing_resets_done.load(std::memory_order_acquire);
+    }
+    // Audio thread: `change` to the figures, inside the sequence lock,
+    // after starting them afresh if a reset was asked for.
+    template <class Change> void write_timing(const Change& change) noexcept {
+        constexpr auto relaxed = std::memory_order_relaxed;
+        constexpr auto release = std::memory_order_release;
+        const auto sequence = timing_writes.load(relaxed);
+        timing_writes.store(sequence + 1, relaxed);
+        const auto asked = meter_resets.load(std::memory_order_acquire);
+        if (asked != timing_resets_done.load(relaxed)) {
+            for (auto* n : {&timed_calls, &timed_ns, &longest_ns, &overruns, &timed_frames})
+                n->store(0, release);
+            offline_seen.store(false, release);
+            timing_resets_done.store(asked, release);
+        }
+        change();
+        timing_writes.store(sequence + 2, release);
+    }
     // Audio thread: what each channel played in the chunk being made.
     std::vector<float> chunk_peak;
     std::vector<std::uint64_t> chunk_overs;
@@ -451,6 +484,9 @@ struct HostProcessor::Impl {
     // it replaces then, so only one published while audio plays is retired
     // later (after its crossfade) and needs the reclaimer.
     std::atomic<bool> playing{false};
+    // EDGE-23: an offline render's call came (offline_call()), with the
+    // timing figures above; here, beside `playing`, to keep the padding low.
+    std::atomic<bool> offline_seen{false};
     // PERF-50: counted among the living processors from here until the
     // destructor's first line; declared last, so a constructor that throws
     // leaves too.
@@ -496,6 +532,8 @@ struct HostProcessor::Impl {
         chunk_peak.resize(outputs);
         chunk_overs.resize(outputs);
         meter_fall = output_meter_fall_db / 20 * std::numbers::ln10 / rate;
+        budget_ns = static_cast<std::uint64_t>(
+            std::llround(static_cast<double>(maximum) * 1e9 / static_cast<double>(rate)));
         tail.store(prepared->engine.tail_frames());
         current = latest = prepared.release();
         set_db = clamp_gain_db(settings.gain_db);
@@ -1140,6 +1178,29 @@ HostMeters HostProcessor::meters() const {
         if (impl_->meter_writes.load(std::memory_order_relaxed) == before)
             break;
     }
+    // EDGE-23: the processing time, all of one moment in the same way.
+    auto& time = m.processing;
+    for (;;) {
+        const auto before = impl_->timing_writes.load(std::memory_order_acquire);
+        if (before % 2) {
+            std::this_thread::yield();
+            continue;
+        }
+        constexpr auto acquire = std::memory_order_acquire;
+        time = {.calls = impl_->timed_calls.load(acquire),
+                .nanoseconds = impl_->timed_ns.load(acquire),
+                .longest = impl_->longest_ns.load(acquire),
+                .overruns = impl_->overruns.load(acquire),
+                .frames = impl_->timed_frames.load(acquire),
+                .offline = impl_->offline_seen.load(acquire)};
+        const bool reset = impl_->timing_reset_pending();
+        if (impl_->timing_writes.load(std::memory_order_relaxed) != before)
+            continue;
+        if (reset) // Asked for and not yet honoured: shown as reset.
+            time = {};
+        break;
+    }
+    time.block = impl_->maximum;
     // Reset Peaks was pressed and no audio has come since: as the audio
     // thread will start them, keeping only the level now.
     if (pending) {
@@ -1169,6 +1230,26 @@ std::uint64_t HostProcessor::output_overs() const noexcept {
 }
 void HostProcessor::reset_meters() noexcept {
     impl_->meter_resets.fetch_add(1, std::memory_order_release);
+}
+void HostProcessor::count_time(std::chrono::nanoseconds spent, std::size_t frames) noexcept {
+    auto& i = *impl_;
+    const auto ns = static_cast<std::uint64_t>(std::max<std::chrono::nanoseconds::rep>(
+        spent.count(), 0)); // The clock is monotonic; never negative.
+    i.write_timing([&] {
+        // One writer, so a load and a store suffice.
+        constexpr auto relaxed = std::memory_order_relaxed;
+        constexpr auto release = std::memory_order_release;
+        i.timed_calls.store(i.timed_calls.load(relaxed) + 1, release);
+        i.timed_ns.store(i.timed_ns.load(relaxed) + ns, release);
+        i.timed_frames.store(i.timed_frames.load(relaxed) + frames, release);
+        if (ns > i.longest_ns.load(relaxed))
+            i.longest_ns.store(ns, release);
+        if (ns > i.budget_ns)
+            i.overruns.store(i.overruns.load(relaxed) + 1, release);
+    });
+}
+void HostProcessor::offline_call() noexcept {
+    impl_->write_timing([&] { impl_->offline_seen.store(true, std::memory_order_release); });
 }
 std::uint64_t HostProcessor::silent_outputs() const noexcept {
     return impl_->silent;
