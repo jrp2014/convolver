@@ -1047,8 +1047,10 @@ starts from `main`'s and keeps nothing. A night whose campaign fails keeps
 the corpus it started from, its findings and logs as the
 `overnight-fuzz-findings-GROUP` artifact for 30 days, and lists in the job
 summary the command that replays each finding from its input, which needs
-nothing else. Keep each finding as a committed regression input once it is
-investigated. [`scheduler_tests.py`](../../tests/fuzz/scheduler_tests.py)
+nothing else. Before treating a timeout as a slow input, read its stack:
+one whose top frames are in the harness's own file writing, as ROBUST-23's
+were, is a stall of the runner, not a finding. Keep each finding as a
+committed regression input once it is investigated. [`scheduler_tests.py`](../../tests/fuzz/scheduler_tests.py)
 runs the merge and the bound with stand-in fuzzers.
 
 ## Overnight soaks
