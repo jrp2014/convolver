@@ -196,6 +196,10 @@ A project saved by this version may not open in an earlier one:
   stereo project that holds such a list opens only in this version or
   later. To open it in an earlier version, choose the list again there,
   which keeps only the entries it can play.
+- Versions up to 1.3.32 have only the LV2 layouts 1→1, 2→2, 1→2, 2→4,
+  2→6, 2→8, 6→6 and 8→8, so an LV2 session that uses one of the
+  [newer layouts](plugin-lv2.md#lv2-channel-layouts) (4→4, 9→9, 12→12,
+  16→16 or an Ambisonic one) cannot find that plug-in there.
 - A project or preset that holds a preset's own name opens only in this
   version of Convolver or later: the previews up to 0.18.29 refuse it as
   saved by a newer version. Projects and presets without one still open in
