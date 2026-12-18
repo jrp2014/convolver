@@ -564,6 +564,12 @@ Contents: [direction](#direction) · [releases](#releases) ·
 
 ## Releases
 
+- **18 December 2026.** jrp left v1.4.12 unpublished, as it was tagged
+  before #704 (DOC-98), #687 (REL-46) and #705 (ROBUST-23) merged, and
+  chose new notes and the tag runs on the tag after them instead ("Skip
+  1.4.12. Leave it unpublished, then cut new notes and run the tag CI on
+  current main"). See
+  [releasing](../develop/releasing.md#publishing-a-preview).
 - **17 December 2026.** jrp published 1.3.32 without the Mac smoke test
   ("Skip the smoke test and publish. I want to get on with the next
   release"), as a preview rather than a full release, since the production
@@ -1668,6 +1674,10 @@ Contents: [direction](#direction) · [releases](#releases) ·
   `ambisonic-16-16`; the Ambisonic ones are named with the port-groups
   extension's labels ("use the names in the LV2 reference
   documentation"). The pull request is a `version:minor` step. See [plug-in identities](../develop/plugin-identities.md#channel-layouts).
+- **15 December 2026.** The Mac installer's shared Try an Example filters
+  package has the receipt `….pkg.examples`, beside
+  `….pkg.vst3`, `….pkg.au` and `….pkg.tools` (approved on the decision card,
+  REL-46). See [Plug-in identities](../develop/plugin-identities.md).
 
 ## Configuration and sound
 

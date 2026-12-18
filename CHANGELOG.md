@@ -52,6 +52,22 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Changed
 
+- Documentation (REL-3, LV2-16): projects from earlier versions and
+  configuration lists say that LV2 now also keeps a list's entries for 9
+  to 16 channels, so LV2 versions up to 1.3.32 refuse a session that holds
+  them, as VST3 and the Audio Unit up to 1.3.22 do
+  ([plug-ins](docs/use/plugins.md#projects-from-earlier-versions)).
+  The plug-in pages' table names VSTHost among the host notes.
+- Downloads (REL-46) carry one set of all nine Try an Example filters.
+  The Windows plug-in carries the files. On macOS both plug-ins share
+  one copy. The Mac installer includes it when you install or update
+  either plug-in, even without the tools. [Copy the folder once](docs/use/install.md#copy-a-plug-in-by-hand)
+  when installing by hand. If a plug-in finds no examples, the Mac
+  menu dims Try an Example and shows the folder it checked when known.
+- The [VSTHost guide](docs/use/plugin-hosts.md#vsthost) (DOC-98)
+  warns that 32-bit VSTHost 1.57 can leave a reverb audible when
+  Convolver shows Bypassed or Mix at 0%. Use the host's **PlugIn › Bypass**
+  or switch to 32-bit VSTHost 1.58.
 - Documentation (REL-3, LV2-16): projects from earlier versions says that
   versions up to 1.3.32 have only the eight earlier LV2 layouts, so an LV2
   session that uses a newer one cannot find its plug-in there
@@ -126,6 +142,21 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Releases (REL-3): the notes for the release after 1.3.32 add the shared
+  Try an Example filters (REL-46) and the VSTHost 1.57 warning (DOC-98).
+  The v1.4.12 tag, made by the first notes pull request (#703), is left
+  unpublished.
+- Tests (ROBUST-23): `fuzz_ir_file` writes each input to a file in memory
+  (`/dev/shm`) where the system has one, instead of the temporary folder on
+  disk. The overnight campaign's one slow input (run 49683993494) was not
+  slow to read: with ASan, writing, opening and decoding it takes about
+  0.6 ms (20,000 runs on a Linux cloud VM). Its report shows the harness
+  still opening its scratch file to write the input after 3 seconds, before
+  libsndfile read a byte, most likely a stall of the runner's disk. Memory
+  makes another such stall less likely, though it cannot be shown to
+  prevent one. The input is kept as the regression case
+  `tests/fuzz/regressions/ir_file/corrupt-riff-id.wav`
+  ([the fuzz guide](tests/fuzz/README.md)).
 - DSP (PERF-68): an early inverse now writes directly into its stage's
   spent sum. This saves a copy without increasing the buffer size.
   `native.fft` checks the result bit for bit after reusing FFT scratch
