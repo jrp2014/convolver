@@ -51,7 +51,7 @@ Installing is in [install](install.md); making presets is in
 | [Settings, latency and bypass](plugin-settings.md) | Gain, Gain mode, Mix and Latency, which Gain mode suits a filter, the tail, and what bypass plays |
 | [Status and the Convolver log](plugin-status.md) | What each Status means, what the log records and where to find it |
 | [Convolver's window](plugin-window.md) | Each part of the window of the Audio Unit and of the VST3 plug-in on macOS and Windows |
-| [Notes for particular hosts](plugin-hosts.md) | What sets Audacity, GarageBand, REAPER, Ardour, Carla and ZestBay apart |
+| [Notes for particular hosts](plugin-hosts.md) | What sets Audacity, GarageBand, REAPER, Ardour, Carla, VSTHost and ZestBay apart |
 | [The LV2 plug-in](plugin-lv2.md) | Its channel layouts, ports and Filter parameter |
 
 Contents: [formats](#formats) · [channels](#channels) · [audio](#audio) ·
@@ -189,12 +189,12 @@ differences and the one exception below:
 
 A project saved by this version may not open in an earlier one:
 
-- Versions up to 1.3.22 take at most eight inputs and eight outputs, so
-  they refuse a project or preset whose filter, or any entry of whose
-  configuration list, has more. In VST3 and the Audio Unit this version
-  keeps a list's entries for 9 to 16 channels even on a stereo track, so a
-  stereo project that holds such a list opens only in this version or
-  later. To open it in an earlier version, choose the list again there,
+- VST3 and the Audio Unit up to 1.3.22, and LV2 up to 1.3.32, take at
+  most eight inputs and eight outputs, so they refuse a project or preset
+  whose filter, or any entry of whose configuration list, has more. Later
+  versions keep a list's entries for 9 to 16 channels even on a stereo
+  track, so a stereo project that holds such a list opens only in a later
+  version. To open it in an earlier version, choose the list again there,
   which keeps only the entries it can play.
 - Versions up to 1.3.32 have only the LV2 layouts 1→1, 2→2, 1→2, 2→4,
   2→6, 2→8, 6→6 and 8→8, so an LV2 session that uses one of the

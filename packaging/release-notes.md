@@ -77,19 +77,21 @@ pre-commit runs it whenever the file changes.
   FFT, and 10.95% with PFFFT, the one Linux and Windows use, measured on
   the same Mac. The average changed little, and with Accelerate the 2-in,
   6-out crossover's slowest call took 167 ns (1.27%) longer.
-- **One shared copy of the Try an Example filters**: each download now
-  carries one copy of the nine Try an Example filters.
-  On macOS the VST3 and Audio Unit plug-ins share it, and the installer
-  adds it whenever you install or update either plug-in, even without the
-  tools; on Windows it stays inside the VST3 plug-in. If you install a Mac
-  plug-in by hand from the ZIP, copy its `examples/try` folder once as
-  well ([copy a plug-in by hand]({docs}/install.md#copy-a-plug-in-by-hand)).
-  When a Mac plug-in finds no examples, **Try an Example** is dimmed and
-  shows the folder it checked.
+- **One shared copy of the Try an Example filters**: the Mac and Windows
+  downloads now carry one copy of the nine Try an Example filters rather
+  than one beside each plug-in. On macOS the VST3 and Audio Unit plug-ins
+  share it, and the installer adds it whenever you install or update
+  either plug-in, even without the tools. If you install a Mac plug-in by
+  hand from the ZIP, copy the ZIP's `examples/try` folder once to
+  Application Support/Convolver in the same Library ([copy a plug-in by
+  hand]({docs}/install.md#copy-a-plug-in-by-hand)). On Windows the filters
+  are only inside the VST3 plug-in, and the tools' `examples/try` holds a
+  note that points there. When a Mac plug-in finds no examples, **Try an
+  Example** is dimmed and shows the folder it checked, when it knows it.
 - The host notes gain Carla (its VST3 host gives Convolver two channels,
   so use the LV2 plug-in for a crossover) and ZestBay (version 1.5.2
-  cannot give Convolver a filter); they warn that in 32-bit VSTHost 1.57
-  the filter can stay audible while Convolver shows Bypassed or Mix at 0%
+  cannot give Convolver a filter); they warn that in 32-bit VSTHost 1.57,
+  through a fault in VSTHost, the filter can stay audible while Convolver shows Bypassed or Mix at 0%
   (use VSTHost's own PlugIn › Bypass, or 32-bit VSTHost 1.58); and they
   say that Jalv 1.8 and 1.10 crash when given a filter file for the 1-in,
   2-out layout, a fault in Jalv that starting Jalv with a preset avoids
@@ -185,7 +187,7 @@ pre-commit runs it whenever the file changes.
   VST3 host that delays, leaves out or refuses a Bypass, Mix or Gain edit;
   the Processing time figures for split blocks, calls with no audio and
   offline renders; a restore that changes Latency preparing its filter
-  once; the faster direct sum and the moved transforms giving the same
+  once; the faster direct sum and the transforms started a block early giving the same
   output bit for bit as before, with the engine against an exact
   reference; and the Mac installers' shared examples, in upgrades of
   either plug-in alone, with and without earlier shared examples, on Apple
@@ -198,10 +200,10 @@ pre-commit runs it whenever the file changes.
   with this version, is refused by 1.0.0 and earlier as saved by a newer
   version; one holding a single filter opens there as before
   ([configuration lists]({docs}/plugin-filters.md#configuration-lists));
-  1.2.7 and later open it too. No version before 1.3.32 opens a project
-  whose filter, or any entry of whose list, has more than eight inputs or
-  outputs, which 1.3.32 and this version can save in VST3 and the Audio
-  Unit even on a stereo track. An LV2 session that uses one of this
+  1.2.7 and later open it too. VST3 and the Audio Unit before 1.3.32, and
+  LV2 before this version, do not open a project whose filter, or any
+  entry of whose list, has more than eight inputs or outputs, which this
+  version can save in every format even on a stereo track. An LV2 session that uses one of this
   version's new layouts (4→4, 9→9, 12→12, 16→16 or an Ambisonic one)
   needs this version or later, as earlier versions do not have that
   plug-in. A project saved in Estimated with 1.0.0 or earlier plays at the

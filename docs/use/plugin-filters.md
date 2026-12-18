@@ -146,9 +146,9 @@ which entry plays. It does not matter whether the host has played yet when you
 choose the list: the entry is chosen when it starts.
 
 **Reopening a project and reloading a list.** A saved project keeps the entries
-it already holds. In VST3 and the Audio Unit, choosing the source list
-again or using Auto-Reload can now include entries with 9 to 16 channels,
-even on a stereo track. Supply the IR files those entries need.
+it already holds. In every format, choosing the source list again, or
+using Auto-Reload in VST3 and the Audio Unit, can now include entries
+with 9 to 16 channels, even on a stereo track. Supply the IR files those entries need.
 If the whole list exceeds the 64 MiB
 [limit](#when-a-filter-does-not-fit), make a shorter list or choose just
 the filter you need.
