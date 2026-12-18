@@ -77,12 +77,24 @@ pre-commit runs it whenever the file changes.
   FFT, and 10.95% with PFFFT, the one Linux and Windows use, measured on
   the same Mac. The average changed little, and with Accelerate the 2-in,
   6-out crossover's slowest call took 167 ns (1.27%) longer.
+- Each download now carries one copy of the nine Try an Example filters.
+  On macOS the VST3 and Audio Unit plug-ins share it, and the installer
+  adds it whenever you install or update either plug-in, even without the
+  tools; on Windows it stays inside the VST3 plug-in. If you install a Mac
+  plug-in by hand from the ZIP, copy its `examples/try` folder once as
+  well ([copy a plug-in by hand]({docs}/install.md#copy-a-plug-in-by-hand)).
+  When a Mac plug-in finds no examples, **Try an Example** is dimmed and
+  shows the folder it checked.
 - The host notes gain Carla (its VST3 host gives Convolver two channels,
   so use the LV2 plug-in for a crossover) and ZestBay (version 1.5.2
-  cannot give Convolver a filter), and say that Jalv 1.8 and 1.10 crash
-  when given a filter file for the 1-in, 2-out layout, a fault in Jalv
-  that starting Jalv with a preset avoids ([Carla]({docs}/plugin-hosts.md#carla),
-  [ZestBay]({docs}/plugin-hosts.md#zestbay), [LV2]({docs}/plugin-lv2.md)).
+  cannot give Convolver a filter); they warn that in 32-bit VSTHost 1.57
+  the filter can stay audible while Convolver shows Bypassed or Mix at 0%
+  (use VSTHost's own PlugIn › Bypass, or 32-bit VSTHost 1.58); and they
+  say that Jalv 1.8 and 1.10 crash when given a filter file for the 1-in,
+  2-out layout, a fault in Jalv that starting Jalv with a preset avoids
+  ([Carla]({docs}/plugin-hosts.md#carla),
+  [ZestBay]({docs}/plugin-hosts.md#zestbay),
+  [VSTHost]({docs}/plugin-hosts.md#vsthost), [LV2]({docs}/plugin-lv2.md)).
 - Built from source on Windows on Arm with Microsoft's compiler, short
   transforms are now right, and closing the last instance after a filter
   change no longer ends the host; the published Windows packages, which
@@ -172,8 +184,14 @@ pre-commit runs it whenever the file changes.
   VST3 host that delays, leaves out or refuses a Bypass, Mix or Gain edit;
   the Processing time figures for split blocks, calls with no audio and
   offline renders; a restore that changes Latency preparing its filter
-  once; and the faster direct sum giving the same output bit for bit as
-  before, with the engine against an exact reference.
+  once; the faster direct sum and the moved transforms giving the same
+  output bit for bit as before, with the engine against an exact
+  reference; and the Mac installers' shared examples, in upgrades of
+  either plug-in alone, with and without earlier shared examples, on Apple
+  silicon and Intel, and each Windows installer's upgrade from the earlier
+  file lists. Before this release's packages were built, a test build
+  played Try an Example's Reservoir in GarageBand 10.4.15 from the shared
+  examples installed for one user, and saved and reopened the project.
 - Opening a project in an earlier version: a project
   or preset that holds a configuration list of two or more entries, saved
   with this version, is refused by 1.0.0 and earlier as saved by a newer
