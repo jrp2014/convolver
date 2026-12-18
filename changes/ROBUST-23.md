@@ -16,6 +16,6 @@
 ## Done
 
 - [x] **ROBUST-23 — Find why one audio file took over 2 s to open.** 18
-  December 2026, PR #NNN: the time was the fuzz harness's write to the
+  December 2026, PR #705: the time was the fuzz harness's write to the
   runner's disk, not Convolver's reading or libsndfile
   ([overnight fuzzing](../docs/develop/testing.md#overnight-fuzzing)).
