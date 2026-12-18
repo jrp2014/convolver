@@ -564,6 +564,12 @@ Contents: [direction](#direction) · [releases](#releases) ·
 
 ## Releases
 
+- **18 December 2026.** jrp left v1.4.12 unpublished, as it was tagged
+  before #704 (DOC-98), #687 (REL-46) and #705 (ROBUST-23) merged, and
+  chose new notes and the tag runs on the tag after them instead ("Skip
+  1.4.12. Leave it unpublished, then cut new notes and run the tag CI on
+  current main"). See
+  [releasing](../develop/releasing.md#publishing-a-preview).
 - **17 December 2026.** jrp published 1.3.32 without the Mac smoke test
   ("Skip the smoke test and publish. I want to get on with the next
   release"), as a preview rather than a full release, since the production

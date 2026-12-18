@@ -136,6 +136,10 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Releases (REL-3): the notes for the release after 1.3.32 add the shared
+  Try an Example filters (REL-46) and the VSTHost 1.57 warning (DOC-98).
+  The v1.4.12 tag, made by the first notes pull request (#703), is left
+  unpublished.
 - Tests (ROBUST-23): `fuzz_ir_file` writes each input to a file in memory
   (`/dev/shm`) where the system has one, instead of the temporary folder on
   disk. The overnight campaign's one slow input (run 49683993494) was not
