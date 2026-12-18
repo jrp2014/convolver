@@ -79,7 +79,8 @@ pre-commit runs it whenever the file changes.
   6-out crossover's slowest call took 167 ns (1.27%) longer.
 - **One shared copy of the Try an Example filters**: the Mac and Windows
   downloads now carry one copy of the nine Try an Example filters rather
-  than one beside each plug-in. On macOS the VST3 and Audio Unit plug-ins
+  than one beside each plug-in, so a Mac download shrinks from about 92 MB
+  to 34 MB and a Windows one from 62 MB to 33 MB. On macOS the VST3 and Audio Unit plug-ins
   share it, and the installer adds it whenever you install or update
   either plug-in, even without the tools. If you install a Mac plug-in by
   hand from the ZIP, copy the ZIP's `examples/try` folder once to
@@ -90,9 +91,11 @@ pre-commit runs it whenever the file changes.
   Example** is dimmed and shows the folder it checked, when it knows it.
 - The host notes gain Carla (its VST3 host gives Convolver two channels,
   so use the LV2 plug-in for a crossover) and ZestBay (version 1.5.2
-  cannot give Convolver a filter); they warn that in 32-bit VSTHost 1.57,
-  through a fault in VSTHost, the filter can stay audible while Convolver shows Bypassed or Mix at 0%
-  (use VSTHost's own PlugIn › Bypass, or 32-bit VSTHost 1.58); and they
+  cannot give Convolver a filter); they warn that 32-bit VSTHost 1.57 passes on edits from
+  Convolver's window under each control's position in a list rather than
+  its parameter number, so the filter can stay audible while Convolver
+  shows Bypassed or Mix at 0% (use VSTHost's own PlugIn › Bypass, which
+  sends the right number, or 32-bit VSTHost 1.58, where both work); and they
   say that Jalv 1.8 and 1.10 crash when given a filter file for the 1-in,
   2-out layout, a fault in Jalv that starting Jalv with a preset avoids
   ([Carla]({docs}/plugin-hosts.md#carla),
