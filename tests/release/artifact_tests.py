@@ -86,6 +86,29 @@ class ArtifactTests(unittest.TestCase):
                     Path(temporary), {**manifest, 'channel': self.policy['channel']}, self.policy, missing
                 )
 
+    def test_one_set_of_try_examples(self):
+        shared = Path('examples/try')
+        vst = Path('VST3/Convolver.vst3/Contents/Resources/Examples')
+        au = Path('Components/Convolver.component/Contents/Resources/Examples')
+        for windows, owner in ((False, shared), (True, vst)):
+            with self.subTest(windows=windows), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                (root / shared).mkdir(parents=True)
+                (root / shared / 'README.md').touch()
+                (root / owner).mkdir(parents=True, exist_ok=True)
+                with self.assertRaisesRegex(ValueError, 'missing'):
+                    self.verifier.check_try_examples(root, windows=windows)
+                for name in ('examples.json', 'echo.txt', 'reservoir.txt'):
+                    (root / owner / name).touch()
+                self.verifier.check_try_examples(root, windows=windows)
+                for other in {shared, vst, au} - {owner}:
+                    extra = root / other / 'reservoir' / 'extra.wav'
+                    extra.parent.mkdir(parents=True)
+                    extra.touch()
+                    with self.assertRaisesRegex(ValueError, 'duplicate'):
+                        self.verifier.check_try_examples(root, windows=windows)
+                    extra.unlink()
+
     def test_licence_materials_for_libsndfile(self):
         # REL-1 (jrp, 5 December 2026): libsndfile's Apple ALAC code is
         # Apache-2.0, so every package holds the GPLv3 and Apache-2.0 texts and

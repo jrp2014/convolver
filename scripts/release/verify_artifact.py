@@ -378,6 +378,24 @@ def inspect(root, candidate, policy):
     return records
 
 
+def check_try_examples(root, *, windows):
+    """REL-46: only the Windows VST3 needs a private copy. Check new stages
+    when sealing, so previously published packages still verify unchanged."""
+    shared = root / 'examples/try'
+    vst = root / 'VST3/Convolver.vst3/Contents/Resources/Examples'
+    au = root / 'Components/Convolver.component/Contents/Resources/Examples'
+    owner = vst if windows else shared
+    for name in ('examples.json', 'echo.txt', 'reservoir.txt'):
+        if not (owner / name).is_file():
+            raise ValueError(f'missing Try an Example file: {owner / name}')
+    for folder in (shared, vst, au):
+        if folder != owner:
+            for path in folder.rglob('*'):
+                if path.is_file() and path != shared / 'README.md':
+                    raise ValueError(f'duplicate Try an Example content: {path}')
+    return owner
+
+
 def check_version_text(root, version, channel):
     """REL-26: VERSION.txt is exactly what its version and channel give."""
     lines = (root / 'VERSION.txt').read_text(encoding='utf-8').splitlines()
@@ -476,8 +494,6 @@ def main():
                 component + 'Resources/licenses/GPL-3.0.txt',
                 component + 'Resources/licenses/AudioUnitSDK-LICENSE.txt',
                 component + '_CodeSignature/CodeResources',
-                # PLUG-45: the Try an Example filters its window lists.
-                component + 'Resources/Examples/examples.json',
             )
         if 'lv2' in candidate['formats']:
             # LV2-5: the lv2 headers' ISC notice, and the bundle's Turtle files.
@@ -486,10 +502,7 @@ def main():
                 'LV2/convolver.lv2/manifest.ttl',
                 'LV2/convolver.lv2/convolver.ttl',
             )
-        # PLUG-45: the Try an Example filters inside the VST3 bundle where its
-        # window lists them (macOS and Windows), and beside the other examples.
-        if args.platform.startswith(('macos', 'windows')):
-            notices += ('VST3/Convolver.vst3/Contents/Resources/Examples/examples.json',)
+        check_try_examples(root, windows=args.platform.startswith('windows'))
         for required in (
             'licenses/Convolver.txt',
             'licenses/DEPENDENCIES.json',
@@ -515,8 +528,6 @@ def main():
             'examples/first-use/formats/expected.wav',
             'examples/first-use/formats/first-use-formats.vstpreset',
             'examples/try/README.md',
-            'examples/try/examples.json',
-            'examples/try/echo.txt',
             # REL-41: the listening clip at both rates.
             'examples/host-audio/transients-48000-stereo.wav',
             'examples/host-audio/transients-44100-stereo.wav',

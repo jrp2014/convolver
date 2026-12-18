@@ -54,6 +54,8 @@ FROZEN = {
     ('macos_installer', 'tools_package_id'): 'io.github.jrp2014.convolver.pkg.tools',
     # The Audio Unit's installer receipt (PLUG-5, AU-5), approved by jrp 5 November 2026.
     ('macos_installer', 'au_package_id'): 'io.github.jrp2014.convolver.pkg.au',
+    # The shared Try an Example filters' installer receipt (REL-46), approved by jrp 15 December 2026.
+    ('macos_installer', 'examples_package_id'): 'io.github.jrp2014.convolver.pkg.examples',
     ('windows_installer', 'registry_key'): 'Software\\Convolver',
     ('windows_installer', 'uninstall_key'): 'Convolver',
     ('host_state', 'magic'): 'CNVS',

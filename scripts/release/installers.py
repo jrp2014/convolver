@@ -95,7 +95,7 @@ def write_uninstaller(mapping, output):
     """Target the Library containing this installed script, even when invoked with sudo."""
     support = PurePosixPath('Library/Application Support/Convolver')
     owned = [PurePosixPath(path).relative_to('/') for path in mapping.values()]
-    owned.append(support / 'uninstall.sh')
+    owned.append(support / output.name)
     directories = set()
     for path in owned:
         for parent in path.parents:
@@ -271,7 +271,21 @@ plugin() {
         say "could not move $path; hosts may keep loading it instead of $system ($installed)"
     fi
 }
-# tools RECEIPT: remove the account's tools with their own uninstaller when
+# REL-46: a plug-in-only install, or one whose older tools did not
+# know about these filters. Never remove a newer or unrecorded set.
+remove_examples() {
+    recorded=$(home_receipt "$1") || recorded=
+    if [ -e "$support/bin/convolver" ] || [ ! -f "$system/examples/try/examples.json" ] ||
+        ! numbered "$recorded" || newer "$recorded" "$2"; then
+        say "kept the examples in $support"
+    elif as_user /bin/sh "$support/uninstall-examples.sh"; then
+        forget "$1"
+        say "removed the examples ($recorded) from $support"
+    else
+        say "the examples uninstaller in $support failed"
+    fi
+}
+# tools TOOLS_RECEIPT EXAMPLES_RECEIPT VERSION: remove the account's tools with their own uninstaller when
 # the all-users tools are at least as new and no plug-in of the account's is
 # left for that uninstaller to remove. Files the account added stay.
 tools() {
@@ -281,7 +295,7 @@ tools() {
         return
     fi
     [ -e "$support" ] || return 0
-    if [ ! -f "$support/uninstall.sh" ]; then
+    if [ ! -f "$support/uninstall.sh" ] && [ ! -f "$support/uninstall-examples.sh" ]; then
         say "left $support: it holds no uninstaller"
         return
     fi
@@ -291,9 +305,12 @@ tools() {
             return
         fi
     done
-    # The replacement must be there: the all-users tools themselves, with
-    # the version their VERSION.txt gives, not only a receipt for them.
     system="$system_root/Library/Application Support/Convolver"
+    if [ ! -f "$support/uninstall.sh" ]; then
+        remove_examples "$2" "$3"
+        return
+    fi
+    # Check the all-users tools themselves, including their VERSION.txt.
     installed=$(packaged "$system")
     if [ ! -x "$system/bin/convolver" ] || ! numbered "$installed"; then
         say "left the tools in $support: no all-users tools in $system to use instead"
@@ -310,6 +327,19 @@ tools() {
         say "kept the newer tools in $support ($found)"
         return
     fi
+    # Older tools' uninstallers also remove examples/try, which a later
+    # plug-in-only install may have updated. Keep a newer or unreadable set,
+    # and one from the examples package whose receipt is gone, as
+    # remove_examples does. A set with neither belongs to pre-REL-46 tools.
+    # The tools uninstaller can remove filters even if examples.json is missing.
+    examples=$(home_receipt "$2") || examples=
+    if [ -d "$support/examples/try" ] &&
+        { [ -n "$examples" ] || [ -f "$support/uninstall-examples.sh" ]; } &&
+        { ! numbered "$examples" || newer "$examples" "$3"; }; then
+        examples=${examples:-version unrecorded}
+        say "left the tools in $support: their uninstaller would also remove examples that may be newer ($examples)"
+        return
+    fi
     if ! as_user /bin/sh "$support/uninstall.sh"; then
         say "the uninstaller in $support failed; left the rest"
         return
@@ -318,6 +348,11 @@ tools() {
     as_user /bin/rm -f -- "$support/uninstall.sh"
     as_user /usr/bin/find "$support" -depth -type d -empty -delete 2>/dev/null || :
     forget "$1"
+    if [ -f "$support/uninstall-examples.sh" ]; then
+        remove_examples "$2" "$3"
+    elif [ ! -e "$support/examples/try/examples.json" ]; then
+        forget "$2"
+    fi
     if [ -e "$support" ]; then
         say "removed the tools ($found) from $support and kept your own files there"
     else
@@ -327,7 +362,7 @@ tools() {
 """.strip().splitlines()
 
 
-def write_tidy_script(output, version, bundles, tools_receipt, account=None):
+def write_tidy_script(output, version, bundles, tools_receipt, examples_receipt, account=None):
     """REL-30: the postinstall of the macOS installer's choice that moves older
     copies. After an installation for all users, for each Convolver plug-in in
     the installing account's own Library: when the all-users copy is at least as
@@ -356,7 +391,7 @@ def write_tidy_script(output, version, bundles, tools_receipt, account=None):
         *TIDY_BODY,
     ]
     lines += [f'plugin {" ".join(shlex.quote(part) for part in bundle)}' for bundle in bundles]
-    lines += [f'tools {shlex.quote(tools_receipt)}', 'exit 0']
+    lines += [f'tools {shlex.quote(tools_receipt)} {shlex.quote(examples_receipt)} {shlex.quote(version)}', 'exit 0']
     output.parent.mkdir(parents=True, exist_ok=True)
     # REL-35: Path.write_text takes newline only from Python 3.10.
     with output.open('w', encoding='utf-8', newline='\n') as stream:
@@ -462,11 +497,19 @@ def prepare(stage, output, system, policy, architecture='x86_64', reader=None):
                 target = output / 'plugin-payload' / name[len('VST3/') :]
             elif name.startswith('Components/'):
                 target = output / 'au-payload' / name[len('Components/') :]
+            elif name.startswith('examples/try/'):
+                target = output / 'examples-payload' / name
             else:
                 target = output / 'tools-payload' / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(stage / name, target)
-        write_uninstaller(mapping, output / 'uninstall.sh')
+        # A plug-in-only install must not overwrite an older tools uninstaller.
+        examples = {key: path for key, path in mapping.items() if key.startswith('examples/try/')}
+        uninstall = mapping.copy()
+        if examples:
+            write_uninstaller(examples, output / 'examples-payload/uninstall-examples.sh')
+            uninstall['uninstall-examples.sh'] = '/Library/Application Support/Convolver/uninstall-examples.sh'
+        write_uninstaller(uninstall, output / 'uninstall.sh')
         shutil.copy2(output / 'uninstall.sh', output / 'tools-payload/uninstall.sh')
         scripts = output / 'tools-scripts'
         scripts.mkdir()
@@ -481,7 +524,13 @@ def prepare(stage, output, system, policy, architecture='x86_64', reader=None):
             for folder, bundle, key in (('VST3', 'Convolver.vst3', 'vst3'), ('Components', 'Convolver.component', 'au'))
             if any(name.startswith(f'{folder}/{bundle}/') for name in files)
         ]
-        write_tidy_script(output / 'tidy-scripts/postinstall', policy['version'], bundles, receipts['tools_package_id'])
+        write_tidy_script(
+            output / 'tidy-scripts/postinstall',
+            policy['version'],
+            bundles,
+            receipts['tools_package_id'],
+            receipts['examples_package_id'],
+        )
         # Prevent macOS Installer relocating the bundle to an old test build.
         import plistlib  # noqa: PLC0415 (only macOS packages need it)
 

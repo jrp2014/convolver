@@ -10,8 +10,8 @@ how to play each one.
 **In short:**
 
 - Convolver includes a few short example reverbs, under **Choose Filter** >
-  **Try an Example** in its window and in the package's `examples/try/`
-  folder. For real halls, rooms and spaces, the collections below are free
+  **Try an Example** in its window and among the
+  [example files](first-sound-in-a-host.md#where-the-examples-are). For real halls, rooms and spaces, the collections below are free
   to download; each sets its own licence, so read it before using the IRs
   in work you publish or sell.
 - Check a file before you play it: `convolver --inspect file.wav` prints its

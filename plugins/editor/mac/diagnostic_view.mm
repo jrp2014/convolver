@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #import "diagnostic_view.h"
+#include "example_paths.hpp"
 #include "recent_files.hpp"
 #import "view_layout.h"
 #include "window_model.hpp"
@@ -480,9 +481,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _tryItem = [_chooseButton.menu addItemWithTitle:@(words::try_an_example)
                                              action:nil
                                       keyEquivalent:@""];
-    _tryItem.submenu = [[NSMenu alloc] initWithTitle:@(words::try_an_example)];
-    _examplesFolder = [[NSBundle bundleForClass:[self class]].resourcePath
-        stringByAppendingPathComponent:@(try_examples_folder)];
+    NSString* bundle = [NSBundle bundleForClass:[self class]].bundlePath;
+    if (bundle.length > 0) {
+        const auto examples = mac_examples_folder(bundle.fileSystemRepresentation);
+        if (!examples.empty())
+            _examplesFolder = @(examples.c_str());
+    }
     _reloadItem = [_chooseButton.menu addItemWithTitle:@"Reload"
                                                 action:@selector(reloadFilter:)
                                          keyEquivalent:@""];
@@ -1282,17 +1286,29 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // file's name and its folder's, since several folders often hold a
 // filter.cfg; the full path is the item's tooltip.
 - (void)updateFilterMenu {
-    // PLUG-45: Try an Example lists the examples that are there.
-    NSMenu* examples = _tryItem.submenu;
-    [examples removeAllItems];
-    for (const auto& entry : try_entries([self examplesFolderPath])) {
-        NSMenuItem* item = [examples addItemWithTitle:ns(entry.title)
-                                               action:@selector(exampleChosen:)
-                                        keyEquivalent:@""];
-        item.target = self;
-        item.representedObject = ns(entry.path);
+    // REL-46: the shared folder can be missing or unreadable by this host.
+    // Name it in the menu itself and check again whenever the menu opens.
+    const auto entries = try_entries([self examplesFolderPath]);
+    NSString* title = @(words::try_an_example);
+    _tryItem.enabled = !entries.empty();
+    if (entries.empty()) {
+        _tryItem.submenu = nil;
+        _tryItem.title = self.examplesFolder.length > 0
+                             ? [NSString stringWithFormat:@"%@ — No examples found in %@", title,
+                                                          self.examplesFolder]
+                             : [title stringByAppendingString:@" — Folder unavailable"];
+    } else {
+        _tryItem.title = title;
+        NSMenu* examples = [[NSMenu alloc] initWithTitle:title];
+        for (const auto& entry : entries) {
+            NSMenuItem* item = [examples addItemWithTitle:ns(entry.title)
+                                                   action:@selector(exampleChosen:)
+                                            keyEquivalent:@""];
+            item.target = self;
+            item.representedObject = ns(entry.path);
+        }
+        _tryItem.submenu = examples;
     }
-    _tryItem.hidden = examples.numberOfItems == 0;
     NSMenu* menu = _chooseButton.menu;
     const NSInteger fixed = [menu indexOfItem:_watchItem] + 1; // The title and the file actions.
     while (menu.numberOfItems > fixed)

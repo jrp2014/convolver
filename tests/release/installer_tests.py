@@ -168,6 +168,7 @@ class InstallerTests(unittest.TestCase):
                 'VST3/Convolver.vst3/Contents/MacOS/Convolver',
                 'Components/Convolver.component/Contents/MacOS/Convolver',
                 'bin/convolver',
+                'examples/try/echo.txt',
             ):
                 (stage / name).parent.mkdir(parents=True, exist_ok=True)
                 (stage / name).write_bytes(b'owned')
@@ -175,6 +176,8 @@ class InstallerTests(unittest.TestCase):
             self.assertTrue((output / 'plugin-payload/Convolver.vst3/Contents/MacOS/Convolver').is_file())
             self.assertTrue((output / 'au-payload/Convolver.component/Contents/MacOS/Convolver').is_file())
             self.assertTrue((output / 'tools-payload/bin/convolver').is_file())
+            self.assertEqual((output / 'examples-payload/examples/try/echo.txt').read_bytes(), b'owned')
+            self.assertFalse((output / 'tools-payload/examples/try').exists())
             import plistlib
 
             for plist, bundle in (('component.plist', 'Convolver.vst3'), ('au-component.plist', 'Convolver.component')):
@@ -291,7 +294,9 @@ class InstallerTests(unittest.TestCase):
             (home / 'receipts').mkdir(exist_ok=True)
             write_lf(home / 'receipts/org.example.pkg.tools', tools)
         script = root / 'postinstall'
-        self.installers.write_tidy_script(script, '1.2.3', self.BUNDLES, 'org.example.pkg.tools', self.TIDY_ACCOUNT)
+        self.installers.write_tidy_script(
+            script, '1.2.3', self.BUNDLES, 'org.example.pkg.tools', 'org.example.pkg.examples', self.TIDY_ACCOUNT
+        )
         result = subprocess.run(
             ['sh', script],
             capture_output=True,
@@ -355,6 +360,99 @@ class InstallerTests(unittest.TestCase):
             self.assertIn('removed the tools (1.2.2) and ', log)
             self.assertTrue(log.rstrip().endswith('Library/Application Support/Convolver'), log)
 
+    def test_tidy_plugin_only_examples(self):
+        for version, old_tools, remove in (
+            ('1.2.2', False, True),
+            ('1.2.2', True, True),
+            ('1.2.4', False, False),
+            (None, False, False),
+        ):
+            with self.subTest(version=version, old_tools=old_tools), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                relative = 'Library/Application Support/Convolver'
+                support = root / 'home' / relative
+                for folder in (support, root / 'system' / relative):
+                    (folder / 'examples/try').mkdir(parents=True)
+                    (folder / 'examples/try/examples.json').write_bytes(b'owned')
+                custom = support / 'examples/try/my-filter.cfg'
+                custom.write_bytes(b'user')
+                receipt = root / 'home/receipts/org.example.pkg.examples'
+                if version:
+                    receipt.parent.mkdir()
+                    write_lf(receipt, version)
+                script = support / 'uninstall-examples.sh'
+                self.installers.write_uninstaller(
+                    self.installers.destinations(['examples/try/examples.json'], 'Darwin'), script
+                )
+                if old_tools:
+                    # An earlier tools uninstaller has never owned these files.
+                    self.home_tools(root / 'home', 'set -eu\ncd "$(dirname "$0")"\nrm -f bin/convolver\n')
+                self.tidy(root, {'VST3': '1.2.2'}, {'VST3': '1.2.3'}, '1.2.1' if old_tools else None, '1.2.3')
+                self.assertEqual(script.exists(), not remove)
+                self.assertEqual((support / 'examples/try/examples.json').exists(), not remove)
+                self.assertEqual(receipt.exists(), version is not None and not remove)
+                self.assertEqual(custom.read_bytes(), b'user')
+
+    def test_tidy_keeps_tools_whose_uninstaller_would_remove_newer_examples(self):
+        # REL-46: older account tools own examples/try, and a later
+        # plug-in-only install updated the set. Their uninstaller must not
+        # run when the set is newer than this package, its version is
+        # unreadable, or the examples package installed it and its receipt is
+        # gone. A set with neither receipt nor examples uninstaller is the
+        # pre-REL-46 tools' own.
+        for version, packaged, remove in (
+            ('1.2.4', True, False),
+            ('unknown', True, False),
+            (None, True, False),
+            ('1.2.3', True, True),
+            (None, False, True),
+        ):
+            with self.subTest(version=version, packaged=packaged), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                support = self.home_tools(
+                    root / 'home', 'set -eu\ncd "$(dirname "$0")"\nrm -f bin/convolver examples/try/examples.json\n'
+                )
+                (support / 'examples/try').mkdir(parents=True)
+                (support / 'examples/try/examples.json').write_bytes(b'owned')
+                if packaged:
+                    self.installers.write_uninstaller(
+                        self.installers.destinations(['examples/try/examples.json'], 'Darwin'),
+                        support / 'uninstall-examples.sh',
+                    )
+                system = root / 'system/Library/Application Support/Convolver/examples/try'
+                system.mkdir(parents=True)
+                (system / 'examples.json').write_bytes(b'owned')
+                if version:
+                    (root / 'home/receipts').mkdir(parents=True)
+                    write_lf(root / 'home/receipts/org.example.pkg.examples', version)
+                _, log = self.tidy(root, {}, {}, '1.2.2', '1.2.3')
+                self.assertEqual((support / 'examples/try/examples.json').exists(), not remove, log)
+                self.assertEqual((support / 'bin/convolver').exists(), not remove, log)
+                self.assertEqual((support / 'presets/mine.vstpreset').read_bytes(), b'user preset')
+                if not remove:
+                    self.assertIn(
+                        f'would also remove examples that may be newer ({version or "version unrecorded"})', log
+                    )
+
+    def test_tidy_keeps_newer_examples_without_manifest(self):
+        # The tools uninstaller lists the files it owns even if examples.json is gone.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            support = self.home_tools(root / 'home', '')
+            example = support / 'examples/try/echo.wav'
+            example.parent.mkdir(parents=True)
+            example.write_bytes(b'newer')
+            files = ['bin/convolver', 'examples/try/examples.json', 'examples/try/echo.wav']
+            self.installers.write_uninstaller(self.installers.destinations(files, 'Darwin'), support / 'uninstall.sh')
+            receipts = root / 'home/receipts'
+            receipts.mkdir()
+            write_lf(receipts / 'org.example.pkg.examples', '1.2.4')
+            _, log = self.tidy(root, {}, {}, '1.2.2', '1.2.3')
+            self.assertTrue(example.is_file(), log)
+            self.assertEqual(example.read_bytes(), b'newer')
+            self.assertTrue((support / 'bin/convolver').is_file(), log)
+            self.assertIn('would also remove examples that may be newer (1.2.4)', log)
+
     def test_tidy_keeps_newer_unreplaced_and_foreign_copies(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -417,7 +515,9 @@ class InstallerTests(unittest.TestCase):
         # someone else during a remote or managed installation.
         with tempfile.TemporaryDirectory() as temporary:
             script = Path(temporary) / 'postinstall'
-            self.installers.write_tidy_script(script, '1.2.3', self.BUNDLES, 'org.example.pkg.tools')
+            self.installers.write_tidy_script(
+                script, '1.2.3', self.BUNDLES, 'org.example.pkg.tools', 'org.example.pkg.examples'
+            )
             text = script.read_text(encoding='utf-8')
             self.assertNotIn('/dev/console', text)
             if getattr(os, 'geteuid', lambda: 1)() != 0:

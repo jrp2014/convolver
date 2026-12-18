@@ -7,9 +7,10 @@ in the source repository,
 authored by jrp, licensed GPL-2.0-or-later. No recorded or third-party audio is used.
 
 The plug-in window's **Choose Filter** > **Try an Example** menu lists
-these nine filters, from a copy inside the plug-in, and this folder holds
-the same files for the command-line tool, for inspection and for hosts
-without Convolver's window:
+these nine filters. On macOS and Linux the files are in this folder.
+On Windows they are in `Convolver.vst3/Contents/Resources/Examples/`
+under the shared VST3 folder or the ZIP's `VST3/` folder. The command-line
+tool can read the same files. Copy the folder before editing a filter.
 
 | List | What you hear |
 | --- | --- |
@@ -59,7 +60,8 @@ steady noise. Their worst-case peak is far above that, as for any reverb,
 and the window says so. `examples.json` lists the files, names and
 descriptions in the menu's order.
 
-Try one with the command-line tool, from the package's folder:
+Try one with the command-line tool from the package's folder. On Windows
+replace `examples/try` with the path to `Examples` given above.
 
 ```sh
 ./bin/convolver --filter examples/try/cathedral.txt --input music.wav --output cathedral.wav

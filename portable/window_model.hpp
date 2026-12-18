@@ -331,9 +331,9 @@ std::vector<RecentEntry> recent_entries(const std::vector<std::string>& files);
 // Each example is a configuration list of generated FIR files
 // (examples/try/generate.py, whose examples.json holds the
 // same names and descriptions, in this order), so the plug-in plays the
-// entry for the host's rate and channels. The files are in the folder
-// try_examples_folder inside the plug-in bundle's Contents/Resources, and in
-// the package's examples/try.
+// entry for the host's rate and channels. A standalone bundle or the
+// Windows VST3 carries its own resources. Packaged Mac plug-ins share
+// examples/try with the command-line tools.
 struct TryExample {
     const char* file;        // The list, in that folder.
     const char* name;        // What it is.
