@@ -421,9 +421,17 @@ tresult Processor::setup_while_active(ProcessSetup& setup) {
     observe_skipped(true);
     observe_faults(); // Before the processor that counted them goes.
     core_.settling.stopped();
-    if (!start_locked())
-        if (auto* playing = core_.host())
-            playing->silence(); // Nothing plays at the old rate.
+    if (!start_locked()) {
+        // The host plays on, so it still counts as started (the bus
+        // arrangements stay refused), and nothing plays at the old rate:
+        // the processor that stays is silenced, and its faults, already
+        // reported, are not reported again.
+        core_.settling.started(layout());
+        if (auto* playing = core_.host()) {
+            playing->silence();
+            (void)core_.filter.observe(playing->faults()); // The new baseline.
+        }
+    }
     return result;
 }
 HostLayout Processor::layout() const {

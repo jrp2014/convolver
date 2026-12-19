@@ -582,7 +582,10 @@ Keeping history is for changes made while audio plays. Restoring a session
 after the host has reset or reactivated the plug-in starts from empty
 history, as [initial restoration](#initial-restoration-and-live-replacement)
 says, and keeping stale history there would be wrong (jrp, 12 November
-2026).
+2026). A VST3 host that starts the plug-in again or says processing started
+again without stopping it first has done neither, so the history is kept
+then; a new rate starts from empty history ([format notes](#format-notes),
+VST3-36).
 
 During playback, restored state or a chosen preset whose filter is the one
 already playing keeps it (PLUG-38, 13 November 2026), so a preset change or
@@ -602,7 +605,8 @@ update as for any accepted load. VST3 state that the host marks as a
 project being opened (`kProject`) is a session (`HostRequestKind::session`),
 which `HostFilter::load()` never counts as playing, so it still replaces the
 filter and reopening a project keeps nothing from the session before; a reset or reactivation
-clears history as always. LV2 files chosen through `patch:Set` go through
+clears history as always (a VST3 start or `setProcessing(true)` that repeats
+one without a stop is neither: VST3-36). LV2 files chosen through `patch:Set` go through
 the worker, which keeps the filter only if no newer request has arrived by
 then; until PLUG-39 step 1b they always replaced it (jrp aligned LV2 with
 the other formats on 13 November 2026). `lv2.adapter`'s `rechosen_files`

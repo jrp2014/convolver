@@ -34,7 +34,7 @@ tried, and with which version, are on the
   too short; later versions follow the new rate. Load a configuration list
   with a filter for each rate your music uses.
 - Qtractor 1.5.11 crashes when the VST3 plug-in is inserted. Use the LV2
-  plug-in, or Qtractor 1.6.3 or later.
+  plug-in there.
 
 Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
 [REAPER](#reaper) · [Ardour](#ardour) · [Carla](#carla) ·
@@ -241,12 +241,13 @@ build of Convolver 1.4.14, on 19 December 2026.
   as expected, and the saved session reopened and played the same after the
   filter files were moved away.
 - **Qtractor 1.5.11 crashes when the VST3 plug-in is inserted**, with or
-  without a filter. Qtractor 1.5.11 answers the plug-in's first "parameters
-  changed" notice, which Convolver sends as it starts, using a part of its
-  own plug-in record that it has not filled in yet. Qtractor 1.6.3 changed
-  that order, and later versions act on that notice only for a full
-  reload. Use the LV2 plug-in in Qtractor 1.5, or Qtractor 1.6.3 or later
-  for the VST3 plug-in (not yet tried).
+  without a filter. Use the LV2 plug-in there. The crash traces point into
+  Qtractor's own code: it starts the plug-in before it has finished setting
+  up its own record of it, and the plug-in's first "parameters changed"
+  notice then reaches that unfinished record
+  ([trace reading](../archive/reviews/2026-12-19-qtractor-vst3-crash.md)).
+  Qtractor 1.6.3 changed that order, so newer versions may not crash; this
+  has not been tried.
 
 ## Pedalboard
 

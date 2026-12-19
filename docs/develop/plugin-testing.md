@@ -650,11 +650,6 @@ python3 -m pip install pedalboard numpy
 python3 tests/vst3/pedalboard_tests.py build/VST3/Release/Convolver.vst3 build/convolver-preset
 ```
 
-jrp's fuller Pedalboard kit (every stereo example, settings, state in a new
-process and across systems, 20 instances and the Reservoir tail), run on
-Windows and Ubuntu with 1.4.14, is kept in the project's shared files, not in
-the repository.
-
 ### Audio Unit tests
 
 Five CTest tests run when the adapter is built (label `au`):

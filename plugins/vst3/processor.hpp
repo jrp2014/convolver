@@ -385,7 +385,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // VST3-36: the largest block of the host's accepted setupProcessing
     // (processSetup's, which process() does not read: a host may change it
     // while active).
-    std::atomic<Steinberg::int32> max_block_{0};
+    std::atomic<Steinberg::int32> max_block_{processSetup.maxSamplesPerBlock}; // The SDK's 1024.
     // ROBUST-16: calls process() answered without playing the filter. A
     // call refused for not matching the host's setup is a fault
     // (HostProcessor::refuse_call()), shown as Audio fault; `refusal` keeps

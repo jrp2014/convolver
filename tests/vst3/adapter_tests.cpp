@@ -4454,8 +4454,22 @@ void rate_changed_while_active() {
     impulse[0] = impulse[1000] = 1;
     require(echo_error(impulse, play_mono(p, impulse, {512}), 30) < 1e-6f,
             "rate while active: the 44.1 kHz entry does not play at 44.1 kHz");
-    // The same settings again, while active (foobar2000's converter): kept.
-    require(p.setupProcessing(setup) == kResultOk, "rate while active: the same settings refused");
+    // The same settings again, while active (foobar2000's converter), or
+    // another sample size: kept, with the filter's history (an echo across
+    // the call).
+    std::vector<float> late(1024);
+    late[500] = 1;
+    const auto across = play_mono(p, late, {512}, [&](int) {
+        require(p.setupProcessing(setup) == kResultOk,
+                "rate while active: the same settings refused");
+    });
+    require(echo_error(late, across, 30) < 1e-6f,
+            "rate while active: the same settings cut the echo");
+    ProcessSetup doubles = setup;
+    doubles.symbolicSampleSize = kSample64;
+    require(p.setupProcessing(doubles) == kResultOk &&
+                echo_error(impulse, play_mono(p, impulse, {512}), 30) < 1e-6f,
+            "rate while active: a new sample size refused or interrupted");
     setup.sampleRate = 48000;
     require(p.setupProcessing(setup) == kResultOk, "rate while active: 48 kHz refused");
     auto status = p.status();
@@ -4485,6 +4499,22 @@ void rate_changed_while_active() {
             "rate while active: restart at 48 kHz");
     require(echo_error(impulse, play_mono(p, impulse, {512}), 40) < 1e-6f,
             "rate while active: the 48 kHz entry after a restart");
+    // A start again without a stop (JUCE's) keeps the processor playing,
+    // with its history, including one built for a new Latency: an impulse
+    // before the start is heard after it.
+    require(c.setParamNormalized(latency_id, normalized_latency(256)) == kResultOk,
+            "rate while active: Latency 256");
+    std::vector<float> one(1024);
+    one[300] = 1;
+    bool started = false;
+    const auto delayed = play_mono(p, one, {512}, [&](int) {
+        if (std::exchange(started, true))
+            require(p.setActive(true) == kResultOk && p.getLatencySamples() == 256,
+                    "rate while active: a start again lost the new Latency");
+    });
+    require(std::abs(delayed[300 + 256] - .5f) < 1e-6f &&
+                std::abs(delayed[300 + 256 + 40] - .25f) < 1e-6f,
+            "rate while active: a start again cut the filter's history");
     // New buses while active are still refused: process() reads them.
     SpeakerArrangement stereo = SpeakerArr::kStereo;
     require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultFalse,
