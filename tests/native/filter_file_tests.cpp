@@ -189,7 +189,8 @@ void run(const fs::path& dir) {
                                           "configuration made for 1 input channel and 1 output "
                                           "channel",
                                           0) == 0 &&
-                    has(why.message.note, "in its track or routing settings"),
+                    has(why.message.note, "GarageBand uses one channel on a mono track.") &&
+                    has(why.message.note, "track or routing settings for stereo input and output"),
                 "a stereo .cfg on a mono track: " + why.message.fix + " / " + why.message.note);
     }
 

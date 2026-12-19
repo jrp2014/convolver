@@ -501,11 +501,7 @@ Advice explain_one(const std::filesystem::path& filter, const SelectionCandidate
             c.output_channels == 2) {
             append(a.fix, "Put Convolver on a stereo track, or load a configuration made for " +
                               counts(w.input_channels, w.output_channels) + other);
-            append(a.note, "Hosts run an effect with one channel on a mono track (GarageBand "
-                           "does). A host that can give the plug-in " +
-                               counts(c.input_channels, c.output_channels) +
-                               " in its track or routing settings plays the configuration that "
-                               "way too.");
+            append(a.note, detail::mono_track_note);
         } else {
             append(a.fix, "Give the plug-in " + counts(c.input_channels, c.output_channels) +
                               " in the host's track or routing settings, or load a configuration "
@@ -714,10 +710,15 @@ Configuration configuration_graph(const ParsedConfiguration& parsed) {
     return cfg;
 }
 
-bool raw_filter_name(const std::filesystem::path& path) {
+static std::string lower_extension(const std::filesystem::path& path) {
     auto extension = utf8_string(path.extension());
     std::ranges::transform(extension, extension.begin(),
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return extension;
+}
+
+bool raw_filter_name(const std::filesystem::path& path) {
+    const auto extension = lower_extension(path);
     return extension == ".pcm" || extension == ".raw";
 }
 // sound_file_header decides whether the content is a sound file, so a .pcm or
@@ -986,6 +987,7 @@ ConfigurationError refused_sound_file(const std::filesystem::path& path, Advice 
 Resolver::Sources Resolver::from(const SoundFiles& reader) {
     Sources files;
     files.before_read = reader.before_read;
+    files.probe_text_first = reader.probe_text_first;
     files.open_audio = [&reader](const std::filesystem::path& p) -> std::unique_ptr<SoundFile> {
         try {
             return reader.open(p);
@@ -1090,6 +1092,16 @@ const std::vector<std::filesystem::path>& Resolver::sources() {
     return sources_;
 }
 
+// PERF-75: a failed AudioToolbox open can spend hundreds of milliseconds
+// looking for audio formats. Try bounded text first only for ordinary
+// configuration and list files. Leave streams and sound headers alone.
+static bool text_candidate(const std::filesystem::path& path) {
+    const auto extension = lower_extension(path);
+    std::error_code ec;
+    return (extension == ".cfg" || extension == ".txt") &&
+           std::filesystem::is_regular_file(path, ec) && header_marker(path) == HeaderMarker::none;
+}
+
 bool Resolver::visit(const std::filesystem::path& path) {
     if (++visits_ > max_list_visits || active_.size() >= max_list_depth)
         throw ConfigurationError("limit", {path, 0, 0},
@@ -1127,16 +1139,21 @@ bool Resolver::visit(const std::filesystem::path& path) {
             active.erase(path);
         }
     } pop{active_, resolved};
-    std::unique_ptr<SoundFile> audio;
+    std::optional<std::string> document;
+    if (files_.probe_text_first && text_candidate(path))
+        document = files_.read_text(path);
     std::optional<Advice> refused;
-    try {
-        audio = files_.open_audio(path);
-    } catch (const RefusedSoundFile& e) {
-        refused = e.advice();
+    if (!document || not_configuration_text(*document) || !valid_utf8(*document)) {
+        std::unique_ptr<SoundFile> audio;
+        try {
+            audio = files_.open_audio(path);
+        } catch (const RefusedSoundFile& e) {
+            refused = e.advice();
+        }
+        if (audio)
+            return visitor_({path, chain_, nullptr, audio.get()});
     }
-    if (audio)
-        return visitor_({path, chain_, nullptr, audio.get()});
-    const auto text = files_.read_text(path);
+    const auto text = document ? std::move(*document) : files_.read_text(path);
     // DIAG-6: a refused sound file is reported with the reader's reason, not
     // as text that is neither a configuration nor a sound file.
     if (refused && not_configuration_text(text))

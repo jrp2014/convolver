@@ -125,7 +125,8 @@ repository; recording a review's or a host test's results in it is a change.
   when it conflicts, when your change needs something merged since, or when
   jrp asks (DOC-21): each pull request run that builds tests the branch
   merged with the `main` of that moment, the full run after a merge of code
-  is the backstop, and merging `main` changes the branch's code, so every
+  is the backstop (for the candidates, the
+  [overnight full CI](ci.md#overnight-full-ci) is), and merging `main` changes the branch's code, so every
   workflow runs again. A change to something every stream relies on (the
   [shared adapter contract](plugin-contract.md),
   the PLUG-2 harness, the PLUG-4 identity list) goes in its own pull request,

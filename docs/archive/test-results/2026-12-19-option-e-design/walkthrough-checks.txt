@@ -1,0 +1,64 @@
+PASS  Try an Example loads the concert hall reverb
+PASS  Compare with ▸ C leaves B playing
+PASS  with Match levels on, Clip-safe's warning promises the pair stays matched
+PASS  with D playing, Clip-safe's warning says D keeps playing
+PASS  Compare with lists B and leaves out D, which plays
+PASS  Use Clip-safe removes the warning and says the pair is still matched
+PASS  with Clip-safe the cards keep their totals: C still plays 4.0 dB down and D at 0.0 dB
+PASS  Details breaks C's −4.0 dB into level matching and Clip-safe
+PASS  with Match levels off, Clip-safe's warning says how much lower each plays
+PASS  the finding says the same about B and C whichever plays
+PASS  Match levels stays off through a switch and a resize
+PASS  selecting Right mid shows it in the legend, the input, the finding and the speaker row
+PASS  Adjust… opens Speakers with Right mid selected in the table and in Adjust
+PASS  Adjust's trim belongs to the speaker selected
+PASS  trim stops at −24 dB and changes only Right mid
+PASS  trim moves in 0.1 dB steps
+PASS  the trim stepper moves 0.1 dB between −24 and +12 dB
+PASS  the trim survives switching to D
+PASS  the effective response moves Right mid's curve by the trim's change
+PASS  Filter only leaves the trim out
+PASS  changing the delay's unit to ms keeps the time (22 samples = 0.46 ms)
+PASS  and back to samples gives 22 again
+PASS  delay stops at 50 ms (2400 samples at 48 kHz)
+PASS  clicking the plot puts the cursor at 1.2 kHz and reads Right mid there
+PASS  the workspace bar opens Details
+PASS  back in Response: the same speaker, pair, cursor and adjustments
+PASS  each workspace keeps its own scroll position
+PASS  raising Left bass's trim 4 dB: two problems, the playing B's first
+PASS  Review All opens Details with both problems in full
+PASS  comparing, the note says what Reload replaces and what stays
+PASS  Reload before Keep replaces Now with the 19:51 version and keeps Before
+PASS  Before and Now starts with Now playing
+PASS  Keep Before stays under Before when Before plays
+PASS  Before's Left bass curve at 63 Hz is the same playing and kept
+PASS  Keep Before keeps Before and says the 19:51 version waits
+PASS  Reload plays the 19:51 version and keeps the one kept as Before
+PASS  Reload, then Keep Before: the 19:51 version is still offered
+PASS  Reload after Keep Before brings the 19:51 version back
+PASS  Keep Now with the newest version: nothing waits on disk
+PASS  the focus stays in the trim box through an update
+PASS  the workspace stays where it was scrolled through an update
+PASS  controls the mock-up does not model are dimmed
+PASS  at 960, Speakers selects the speaker Adjust changes
+PASS  at 1152, Speakers stays a workspace until the user puts it beside Response
+PASS  Beside Response puts Speakers beside Response, keeping the speaker, and the bar offers Response and Details
+PASS  too narrow: Speakers is a workspace again, where the user was
+PASS  widening again brings Speakers back beside Response: the choice is remembered
+PASS  ⌘4 starts task 3 afresh: C could clip, with the example's trims and Match levels
+PASS  Edit ▸ Select All (⌘A), then typing −2, replaces the typed value
+PASS  Speakers at 560 × 604 (22 points short): the fade shows, the scope line is right under the Adjusting heading, and scrolled to its end every line and control of Adjust shows whole
+PASS  at 560 × 640, ⌘3: the window keeps its height and the fade shows while more is below
+PASS  at 560 × 640, the file comparison continues below: its fade shows
+PASS  at 560 × 640, ⌘3: scrolled to its end, the fade goes
+PASS  at 560 × 640, ⌘4: the window keeps its height and the fade shows while more is below
+PASS  at 560 × 640, ⌘4: scrolled to its end, the fade goes
+PASS  at 960 × 680 with Speakers beside, ⌘3: the window keeps its height and the fade shows while more is below
+PASS  at 960 × 680 with Speakers beside, ⌘3: scrolled to its end, the fade goes
+PASS  at 960 × 680 with Speakers beside, ⌘4: the window keeps its height and the fade shows while more is below
+PASS  at 960 × 680 with Speakers beside, ⌘4: scrolled to its end, the fade goes
+PASS  at 1152 × 680 with Speakers beside, ⌘3: the window keeps its height and the fade shows while more is below
+PASS  at 1152 × 680 with Speakers beside, ⌘3: scrolled to its end, the fade goes
+PASS  at 1152 × 680 with Speakers beside, ⌘4: the window keeps its height and the fade shows while more is below
+PASS  at 1152 × 680 with Speakers beside, ⌘4: scrolled to its end, the fade goes
+0 failed.

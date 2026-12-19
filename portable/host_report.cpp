@@ -70,10 +70,10 @@ std::string short_paths(std::string text, const HostFailure& failure) {
 // examples are, which only the window knows (window_content()).
 std::string load_fix(bool chooses_files) {
     return chooses_files
-               ? "Choose an IR file, .cfg, configuration list or Convolver .vstpreset (or drop "
-                 "one on this window), or load a Convolver preset from the host's preset menu."
-               : "Load a Convolver preset from the host's preset menu (convolver-preset makes "
-                 "one from an IR file, .cfg or configuration list).";
+               ? "Choose an IR file, .cfg, configuration list or Convolver .vstpreset. "
+                 "Drop a file here or load a Convolver preset from the host's preset menu."
+               : "Load a Convolver preset from the host's preset menu. "
+                 "Use convolver-preset to make one from an IR file, .cfg or configuration list.";
 }
 // Failures the window's Choose Filter menu puts right.
 bool chosen_away(HostFailureKind kind) {
@@ -113,35 +113,86 @@ std::string attempted_name(const HostRequest& request) {
                ? file_name(request.path)
                : heading_name(request, "");
 }
-// DIAG-33: how a refused request and the filter kept after it are told
-// apart when the heading would give them the same name: by the folder of
-// each file ("from Downloads"; its whole path when the folders' names are
-// the same too), the kept one as last loaded when both are the same file,
-// and the kept one as saved when it came from a project or preset. Empty
-// when the names differ.
-struct SameNames {
-    std::string refused, kept;
-};
-SameNames same_names(const HostRequest& refused, const HostRequest& kept) {
+// DIAG-33: identify the retained copy in the full explanation, including
+// a reload of the same file or a filter saved with the project.
+std::string kept_origin(const HostRequest& refused, const HostRequest& kept) {
     const auto name = attempted_name(refused);
     if (name.empty() || name != heading_name(kept, ""))
         return {};
-    const auto is_file = [](const HostRequest& r) {
-        return r.source == HostFilterSource::file && !r.path.empty();
-    };
-    if (!is_file(kept))
-        return {.refused = is_file(refused) ? " from " + folder_words(refused.path) : "",
-                .kept = ", saved with the project or preset,"};
-    if (!is_file(refused))
-        return {.refused = "", .kept = " from " + folder_words(kept.path)};
+    if (kept.source != HostFilterSource::file || kept.path.empty())
+        return ", saved with the project or preset,";
     if (refused.path == kept.path)
-        return {.refused = "", .kept = ", as it was last loaded,"};
-    const bool alike = folder_words(refused.path) == folder_words(kept.path);
-    const auto told = [alike](const std::string& path) {
-        return " from " + (alike ? file_name_folder(path) : folder_words(path));
-    };
-    return {.refused = told(refused.path), .kept = told(kept.path)};
+        return ", as it was last loaded,";
+    const auto folder = folder_words(kept.path);
+    return " from " + (folder_words(refused.path) == folder ? file_name_folder(kept.path) : folder);
 }
+
+// DIAG-44: the heading can name a list, or two different files can both
+// be called filter.cfg. Compare the choice with the entry actually in use.
+// Saved entries already carry a label, not the original absolute path.
+std::string refusal_note(const HostRequest& request, const HostFilter& filter, bool playing,
+                         const std::optional<std::string>& denied) {
+    const auto& kept = filter.accepted();
+    const auto* entry = playing ? filter.list_entry() : nullptr;
+    const auto name = heading_name(kept, "");
+    const auto attempted = attempted_name(request);
+    const auto path = [](const HostRequest& r, const std::string& label) {
+        auto text =
+            r.source == HostFilterSource::file && file_name(r.path) == label ? r.path : label;
+        std::ranges::replace(text, '\\', '/');
+        return detail::utf8_path(text);
+    };
+    const auto choice = path(request, attempted);
+    const auto current = entry ? detail::utf8_path(entry->label) : path(kept, name);
+    const auto parts = detail::distinguishing_names({choice, current}, 2);
+    const auto label = [&](const std::filesystem::path& file,
+                           const std::vector<std::string>& names) {
+        if (file.filename() != "filter.cfg" && choice.filename() != current.filename())
+            return detail::utf8_string(file.filename());
+        if (names.size() == 1)
+            return detail::utf8_string(file);
+        auto text = names.front();
+        for (std::size_t i = 1; i < names.size(); ++i)
+            text = names[i] + "/" + text;
+        return text;
+    };
+    auto refused = request.source == HostFilterSource::file ? label(choice, parts[0]) : attempted;
+    // The denied home folder is more useful than an intermediate folder
+    // with a generated name. Keep the distinguishing suffix if both are there.
+    if (denied && std::find(current.begin(), current.end(), *denied) == current.end()) {
+        const auto folder = choice.parent_path();
+        const auto leaf = detail::utf8_string(choice.filename());
+        refused = folder.filename() == *denied
+                      ? *denied + "/" + leaf
+                      : *denied + (folder.parent_path().filename() == *denied ? "/" : "/…/") +
+                            detail::utf8_string(folder.filename()) + "/" + leaf;
+    }
+    const auto one_line = [](std::string text) {
+        for (auto& c : text)
+            if (c == '\n' || c == '\r' || c == '\t')
+                c = ' ';
+        return text;
+    };
+    auto note = refused.empty() ? std::string("Could not load the requested filter.")
+                                : "Could not load “" + one_line(refused) + "”.";
+    if (!playing)
+        return note;
+    auto selected = entry ? entry->label
+                    : !kept.preset.empty() || kept.source != HostFilterSource::file
+                        ? name
+                        : label(current, parts[1]);
+    if (denied && !entry && detail::utf8_string(current).ends_with("/Convolver/" + selected))
+        selected = "Convolver/" + selected;
+    note += "\nStill playing “" + one_line(selected) + "”";
+    if (entry && !name.empty())
+        note += "\nFrom “" + one_line(name) + "”";
+    else if (refused == selected)
+        note += kept.source == HostFilterSource::file ? " (last loaded version)" : " (saved copy)";
+    else if (!entry && kept.source != HostFilterSource::file && name == attempted)
+        note += " (saved copy)";
+    return note + ".";
+}
+
 // Show the shortest way to a working choice at the host's current settings.
 // DIAG-39: and whether it answers the refusal as it was explained: not when
 // the host's settings have changed since, so that another problem (or none)
@@ -232,14 +283,25 @@ std::string refused_then(const HostFailure& f) {
     }
     return filter + ", and " + host + " at the time" + since;
 }
+// Active can also mean that only the dry signal is heard. Mix has no
+// effect where the filter has no dry path (a crossover, for example).
+bool silent_filter(const HostFilter& filter, const HostSettings& settings) {
+    return filter.filter_plays_silence() || !applied_gain_db(settings, filter.gains());
+}
+bool dry_only(const HostFilter& filter, const HostReportFacts& facts) {
+    const auto mix = detail::clamp_mix(facts.settings.mix);
+    return facts.host && dry_signal(filter, *facts.host) && mix < 1 &&
+           (mix == 0 || silent_filter(filter, facts.settings));
+}
+
 // The retained filter has its own sentence after the refusal. Keep its name
 // verbatim, including the capitalization chosen by the user.
 std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
     const auto selected = heading_name(filter.accepted(), "");
     const auto& refusal = filter.rejection();
-    const auto told = refusal ? same_names(refusal->request, filter.accepted()) : SameNames{};
+    const auto origin = refusal ? kept_origin(refusal->request, filter.accepted()) : "";
     const std::string name =
-        selected.empty() ? "The previous filter" : "The filter “" + selected + "”" + told.kept;
+        selected.empty() ? "The previous filter" : "The filter “" + selected + "”" + origin;
     const auto& host = facts.host;
     const bool dry = host && dry_signal(filter, *host);
     if (filter.kept_unsuited()) {
@@ -274,7 +336,13 @@ std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
         return name + " is still selected. Convolver plays silence.";
     if (facts.bypassed && host)
         return name + " is still selected. " + bypass_sentence(true, dry);
-    return name + (host && facts.running ? " keeps playing." : " is still selected.");
+    if (!host || !facts.running)
+        return name + " is still selected.";
+    if (dry_only(filter, facts))
+        return name + " is still selected. Only the dry signal plays.";
+    if (silent_filter(filter, facts.settings))
+        return name + " is still selected. Convolver plays silence.";
+    return name + " keeps playing.";
 }
 
 void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts& facts) {
@@ -327,8 +395,8 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
             // PLUG-42 (jrp, 21 November 2026): a filter kept although it
             // does not suit the host plays at the next start that suits it.
             if (filter.kept_unsuited())
-                m.plays += " The filter is kept and waits for audio settings that suit it: it "
-                           "plays when the host next starts the plug-in with them.";
+                m.plays += " The filter is kept and waits until the host next starts "
+                           "the plug-in with matching settings.";
         }
         // DIAG-28 (jrp, 4 December 2026): a restored failure says first what
         // the user hears, in jrp's words; the log keeps the full message.
@@ -370,7 +438,7 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
         // no dry signal (such as a crossover) or the host layout is unknown.
         const auto& c = *filter.filter();
         if (!host) {
-            m.plays = "No filter is applied while bypassed. Turn bypass off to hear the filter.";
+            m.plays = "No filter is applied. Turn bypass off to hear the filter.";
         } else if (!dry_signal(filter, *host)) {
             m.plays = "The outputs are silent: with " + ports(c.input_channels, c.output_channels) +
                       ", the filter has no unfiltered signal to play. Turn bypass off to hear the "
@@ -384,11 +452,9 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
             m.plays = "Filter selected. Waiting for the host's audio settings. Convolver checks "
                       "the filter when the host plays audio through the plug-in.";
         else if (!host && filter.list()) // EDGE-1.
-            m.plays = "Waiting for audio settings from the host. The list's entry for the host's "
-                      "sample rate and channels then plays.";
+            m.plays = "Waiting for the host's sample rate and channels to select a list entry.";
         else if (!host)
-            m.plays = "Waiting for audio settings from the host. The filter then plays if it fits "
-                      "the host's sample rate and channels.";
+            m.plays = "Waiting for the host's sample rate and channels to check the filter.";
         // DIAG-39: a Gain mode with no gain for the filter silences it,
         // which matters more than a notice; not for a list's provisional
         // entry, which the Gain row does not judge either (`unchosen`).
@@ -399,10 +465,9 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
             take(filter.notice());
         // DIAG-40: a filter that plays no sound, with Mix letting the dry
         // signal through, is Active, not Silent: the message says so.
-        if (status == HostStatus::active && host && filter.filter() &&
-            (filter.filter_plays_silence() || !applied_gain_db(facts.settings, filter.gains())) &&
-            dry_signal(filter, *host) && detail::clamp_mix(facts.settings.mix) < 1)
-            m.plays = "Only the dry signal plays, as Mix lets it through.";
+        if (status == HostStatus::active && filter.filter() &&
+            silent_filter(filter, facts.settings) && dry_only(filter, facts))
+            m.plays = "Only the dry signal plays.";
     } else if (status == HostStatus::load_failed) {
         m.plays = host ? playing_words(filter, *host, facts.settings, facts.bypassed)
                        : std::string("Silent after a failed load.");
@@ -970,12 +1035,18 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     const bool refused_request = refusal && refusal->request.number != accepted.number;
     if (refused_request) {
         const auto& request = refusal->request;
-        const auto attempted = attempted_name(request);
-        r.filter_note = attempted.empty() ? "Could not load the requested filter."
-                                          : "Could not load “" + attempted + "”" +
-                                                same_names(request, accepted).refused + ".";
         r.playback_status =
             detail::playback_status(filter, facts.host, facts.settings, facts.bypassed);
+        const bool playing = facts.running && r.playback_status == HostStatus::active &&
+                             !dry_only(filter, facts) &&
+                             (filter.list_entry() || !heading_name(accepted, "").empty());
+        const auto denied =
+            r.fix == detail::music_folder_fix
+                ? detail::hosting_service_refused_folder(detail::utf8_path(request.path))
+                : std::nullopt;
+        r.filter_note = refusal_note(request, filter, playing, denied);
+        if (playing)
+            r.plays.clear(); // Now beside the refused file. The explanation retains both.
         auto remedy = first_remedy(*refusal, facts.host, r.fix);
         r.refusal_advice = std::move(remedy.fix);
         // DIAG-39: the window shows the refusal's cause beside that remedy
@@ -993,6 +1064,27 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         if (changed &&
             (filter.filter() || (shown && shown->request.number == refusal->request.number)))
             r.problem = refused_then(*refusal);
+        // With both names above the box, give the two rates once. Keep the
+        // detailed cause and any alternatives for lists in Failed load details.
+        // In hertz, as Sample rate and the rest of the window give rates.
+        if (playing && !changed && remedy.answers_refusal && facts.host &&
+            refusal->kind == HostFailureKind::sample_rate && !refusal->list &&
+            refusal->sample_rate > 0 && facts.host->fractional_rate == 0 &&
+            facts.host->sample_rate > 0 && refusal->sample_rate != facts.host->sample_rate) {
+            const auto rate = [](int hz) { return std::to_string(hz) + " Hz"; };
+            const auto now = rate(facts.host->sample_rate);
+            r.problem = "The new filter is for " + rate(refusal->sample_rate) + ". " +
+                        (program.empty() || service ? "The host" : program) + " is running at " +
+                        now + ".";
+            r.cause.clear();
+            r.refusal_advice = "Choose a filter made for " + now + ".";
+        }
+        if (denied) {
+            r.problem = "macOS prevents this Audio Unit from reading " + *denied + ".";
+            r.cause.clear();
+            r.refusal_advice = "Copy the whole filter folder, including its audio files, to "
+                               "Music/Convolver. Then choose the copy.";
+        }
     }
 
     r.audio = audio_facts(filter, facts);

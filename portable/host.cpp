@@ -68,14 +68,12 @@ std::optional<Mismatch> mismatch(const Configuration& c, const HostLayout& host,
                      "so none plays at the host's rate.",
                  .fix = "Set the host's project or audio device to " + made + ". " +
                         std::string(detail::host_playback_rate_fix)}};
-        return Mismatch{
-            HostFailureKind::sample_rate,
-            {.problem = filter + " is for " + made + ", and the host runs at " + runs,
-             .cause =
-                 "Convolver never resamples, so a filter plays only at the rate it was made for.",
-             .fix = "Load a filter made for " + runs +
-                    ", or set the host's project or audio device to " + made + ". " +
-                    std::string(detail::host_playback_rate_fix)}};
+        return Mismatch{HostFailureKind::sample_rate,
+                        {.problem = filter + " is for " + made + ", and the host runs at " + runs,
+                         .cause = "Convolver never resamples.",
+                         .fix = "Load a filter made for " + runs +
+                                ", or set the host's project or audio device to " + made + ". " +
+                                std::string(detail::host_playback_rate_fix)}};
     }
     // PLUG-23: more inputs than the filter's are fine (it reads the first
     // ones); fewer are not, and the outputs must match. EDGE-3: a filter with
@@ -85,8 +83,8 @@ std::optional<Mismatch> mismatch(const Configuration& c, const HostLayout& host,
                    given = counts(host.inputs, host.outputs);
         Advice a{.problem = filter + " has " + made + ", and the host gives the plug-in " + given,
                  .cause =
-                     "A filter plays only with the outputs it was made for, and with at least its "
-                     "inputs: it reads the first ones and ignores any others.",
+                     "The track must match the filter's outputs and provide at least its inputs. "
+                     "Convolver ignores extra inputs.",
                  .fix = "Give the plug-in " + made +
                         " in the host's track or routing settings, or load a filter made for " +
                         given + "."};
@@ -97,9 +95,7 @@ std::optional<Mismatch> mismatch(const Configuration& c, const HostLayout& host,
         if (host.inputs == 1 && host.outputs == 1 && c.input_channels == 2 &&
             c.output_channels == 2) {
             a.fix = "Put Convolver on a stereo track, or load a filter made for " + given + ".";
-            a.note = "Hosts run an effect with one channel on a mono track (GarageBand does). "
-                     "A host that can give the plug-in " +
-                     made + " in its track or routing settings plays the filter that way too.";
+            a.note = detail::mono_track_note;
         }
         // EDGE-3: a four-channel IR file is read as true stereo only for two
         // channels, so one chosen before the host gave the plug-in its
@@ -398,13 +394,9 @@ Advice filter_notice(const Configuration& c, const HostLayout& host, bool plays_
     if (plays_silence)
         // DIAG-39: in a listener's words: 1.2e-38 is the smallest normal
         // float, below which processing reads a tap as zero.
-        return Advice{
-            .problem = "the filter plays as silence: every value in its IR files is zero, or "
-                       "too small to play",
-            .cause = "Convolver plays values below about 1.2e-38 as zero, so the filter's "
-                     "outputs are silent.",
-            .fix = "Check that the right IR files are named, and how they were exported or "
-                   "scaled: an empty recording, or an export scaled far too low, does this."};
+        return Advice{.problem = "the filter produces no sound",
+                      .cause = "Every value in its IR files is zero or too small to play.",
+                      .fix = "Check the IR files and their export levels."};
     return speaker_notice(c, host);
 }
 
@@ -722,8 +714,8 @@ HostRequest HostFilter::numbered(HostRequest request) {
 
 void HostFilter::fail_request(HostProcessor* playing) noexcept {
     touch();
-    if (state_.holds() != State::Holds::filter) {
-        state_.fail_request();
+    if (!current_.filter) {
+        failed_load_ = true;
         // Silencing again, after an earlier failed request, changes nothing.
         if (playing)
             playing->silence();
@@ -735,10 +727,10 @@ void HostFilter::fail_request(HostProcessor* playing) noexcept {
 void HostFilter::confirm(HostProcessor* playing) noexcept {
     // PERF-64: an open window confirms at every read; only a change raises
     // revision().
-    if (!state_.awaiting())
+    if (!awaiting_)
         return;
     touch();
-    state_.confirm();
+    awaiting_ = false;
     if (playing)
         playing->hold_fault_signal(failure_shown());
 }
@@ -1064,7 +1056,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             // then takes over. Only a filter that suits the host, or an
             // empty instance's input, is heard there: a filter kept before,
             // or a failure, already plays silence.
-            const bool heard_before = plays_suiting() || state_.holds() == State::Holds::nothing;
+            const bool heard_before = plays_suiting() || (!current_.filter && !failed_load_);
             const auto before = counting ? counting->publications() : 0;
             const auto install_begun = Clock::now();
             times.installed = true;
@@ -1121,11 +1113,12 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                   std::is_nothrow_move_assignable_v<std::optional<HostFailure>> &&
                   std::is_nothrow_move_assignable_v<Advice> &&
                   std::is_nothrow_move_assignable_v<std::vector<ListFilters>>);
-    // PLUG-72: what is kept and how it plays, as one value; kept_failure is
-    // built only from a filter.
-    state_ = State(accepted.filter != nullptr, state.failed, kept_failure.has_value(),
-                   request.kind == HostRequestKind::chosen_file &&
-                       check == HostLoadCheck::keep_until_suited);
+    // PLUG-72: what is kept and how it plays (kept_failure, below, is built
+    // only from a filter). load() refuses state that records a failed load
+    // and holds a filter, so failed_load_ is never set with one.
+    failed_load_ = !accepted.filter && state.failed;
+    awaiting_ = accepted.filter && request.kind == HostRequestKind::chosen_file &&
+                check == HostLoadCheck::keep_until_suited;
     current_ = std::move(accepted);
     list_ = std::move(state.list);
     entries_ = std::move(entries);
@@ -1220,8 +1213,12 @@ void HostFilter::activate(HostActivation&& a) noexcept {
     // leaves the one chosen before (or the suggested one, from load()).
     if (a.entry)
         take_entry(*a.entry, a.true_stereo);
-    state_.started(a.failure.has_value());
-    start_failure_ = std::move(a.failure);
+    // PLUG-103: only a filter can be kept unsuited (kept_unsuited()), so a
+    // failure without one, which activation() never finds, is not kept.
+    if (current_.filter)
+        start_failure_ = std::move(a.failure);
+    else
+        start_failure_.reset();
     notice_ = std::move(a.notice);
     faults_ = cleared_ = observed_ = {}; // The new processor counts from 0.
     changed_ = false;
@@ -1296,7 +1293,6 @@ void HostFilter::fail_activation_unexplained() noexcept {
     faults_ = cleared_ = observed_ = {};
     changed_ = false;
     HostFailure& f = start_failure_.emplace(); // Empty strings: nothing allocated.
-    state_.not_started();
     f.kind = HostFailureKind::activation;
     f.request.source = accepted_.source;
     f.request.number = accepted_.number;

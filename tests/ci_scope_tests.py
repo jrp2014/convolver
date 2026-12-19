@@ -624,6 +624,9 @@ class Classification(unittest.TestCase):
         self.assertIn('COPYING', named)
         self.assertIn('tests/vst3/package_probe.cpp', named)
         for script in sorted([*ROOT.glob('scripts/release/*.py'), *ROOT.glob('tests/release/*.py')]):
+            # What only publishing reads (CI-62) is no input of the candidates.
+            if str(script.relative_to(ROOT)) in ci_scope.PUBLISH_ONLY:
+                continue
             named |= set(re.findall(r"\bROOT / '([^']+)'", script.read_text(encoding='utf-8')))
         self.assertIn('tests/au/bundle_tests.py', named)
         # SOURCE_COMMIT is written into the source archive. The include
@@ -726,7 +729,9 @@ class Workflows(unittest.TestCase):
     def test_overnight_jobs_run_only_when_asked(self):
         """The overnight full CI's own jobs (CI-108..CI-111) run only when a
         run started by hand sets the overnight input, which each workflow
-        declares as a boolean that is off unless set."""
+        declares as a boolean that is off unless set. The clean machines also
+        run on a release tag's manual candidate run (REL-47), and on nothing
+        else."""
         for workflow_name, job in sorted(OVERNIGHT):
             with self.subTest(workflow=workflow_name, job=job):
                 text = (WORKFLOWS / workflow_name).read_text(encoding='utf-8')
@@ -734,7 +739,14 @@ class Workflows(unittest.TestCase):
                 guard = re.search(r'^    if: (?:>-\n      )?(.*(?:\n      .*)*)$', body, re.MULTILINE)
                 self.assertIsNotNone(guard, job)
                 condition = ' '.join(guard.group(1).split())
-                self.assertIn("github.event_name == 'workflow_dispatch' && inputs.overnight", condition)
+                if (workflow_name, job) == ('release.yml', 'clean-machines'):
+                    self.assertIn(
+                        "github.event_name == 'workflow_dispatch' && "
+                        "(inputs.overnight || startsWith(github.ref, 'refs/tags/v'))",
+                        condition,
+                    )
+                else:
+                    self.assertIn("github.event_name == 'workflow_dispatch' && inputs.overnight", condition)
                 declared = text.split('  workflow_dispatch:\n', 1)[1].split('\n\n', 1)[0]
                 overnight = declared.split('      overnight:\n', 1)[1]
                 self.assertIn('        type: boolean\n        default: false', overnight)
@@ -840,7 +852,7 @@ class Workflows(unittest.TestCase):
         self.assertIn('    types: [opened, synchronize, reopened, ready_for_review]\n    paths:', text)
         workflow = jobs(text)
         prepare, clean = workflow['prepare'], workflow['clean-machines']
-        self.assertIn('machines: ${{ steps.machines.outputs.machines }}', prepare)
+        self.assertIn('machines: ${{ steps.left.outputs.machines || steps.machines.outputs.machines }}', prepare)
         self.assertIn('include: ${{ fromJSON(needs.prepare.outputs.machines) }}', clean)
         # One list for the release's draft and the overnight run (CI-110).
         self.assertIn('jq -c "$filter" tests/release/clean_machines.json', prepare)
@@ -869,6 +881,58 @@ class Workflows(unittest.TestCase):
                 chosen = json.loads(output.read_text(encoding='utf-8').split('=', 1)[1])
                 self.assertEqual(len(chosen), count)
                 self.assertTrue(all(machine['os'] == 'ubuntu-latest' for machine in chosen[:4]))
+
+    def test_publish_reuses_the_candidate_runs_clean_machines(self):
+        """REL-50: a release runs only the clean machines that did not pass
+        in the candidate run, which ran them on the same files; a pull
+        request's dry run runs every one it lists, and asking runs them all.
+        With none left the job is skipped, which does not skip the draft."""
+        text = (WORKFLOWS / 'publish.yml').read_text(encoding='utf-8')
+        workflow = jobs(text)
+        prepare, clean, draft = workflow['prepare'], workflow['clean-machines'], workflow['draft']
+        self.assertIn("if: needs.prepare.outputs.machines != '[]'", clean)
+        self.assertIn("(needs.clean-machines.result == 'success' || needs.clean-machines.result == 'skipped')", draft)
+        self.assertIn("needs.prepare.result == 'success'", draft)
+        self.assertIn('rerun_clean_machines:\n        description:', text)
+        self.assertIn('if: ${{ !inputs.rerun_clean_machines }}', prepare)
+        self.assertIn('      - scripts/release/evidence.py\n', text)
+        left = prepare[prepare.index('id: left') :]
+        step = re.search(r'        run: \|\n((?:          .*\n)+)', left)[1]
+        script = '\n'.join(line[10:] for line in step.splitlines())
+        if not shutil.which('jq'):
+            self.skipTest('jq is not installed')
+        machines = json.loads((ROOT / 'tests/release/clean_machines.json').read_text(encoding='utf-8'))
+        for event, expected in (('workflow_dispatch', [machines[0]]), ('pull_request', None)):
+            with self.subTest(event=event), tempfile.TemporaryDirectory() as temporary:
+                folder = Path(temporary)
+                (folder / 'build').mkdir()
+                # evidence.py, as it answers for a run that passed every
+                # machine but the first.
+                fake = folder / 'bin' / 'python3'
+                fake.parent.mkdir()
+                answer = json.dumps({'run': [machines[0]], 'reused': [m['name'] for m in machines[1:]]})
+                fake.write_text(f"#!/bin/sh\ncat <<'EOF'\n{answer}\nEOF\n", encoding='utf-8')
+                fake.chmod(0o755)
+                output, summary = folder / 'output', folder / 'summary'
+                environment = dict(
+                    CLEAN,
+                    PATH=f'{fake.parent}{os.pathsep}{CLEAN.get("PATH", "")}',
+                    EVENT=event,
+                    RUN_ID='7',
+                    REPO='o/r',
+                    MACHINES=json.dumps(machines),
+                    GITHUB_OUTPUT=str(output),
+                    GITHUB_STEP_SUMMARY=str(summary),
+                )
+                subprocess.run(['bash', '-ec', script], env=environment, check=True, cwd=folder)
+                written = output.read_text(encoding='utf-8') if output.exists() else ''
+                said = summary.read_text(encoding='utf-8')
+                if expected is None:
+                    self.assertEqual(written, '')
+                    self.assertIn('A release would reuse these clean machines from run 7', said)
+                else:
+                    self.assertEqual(json.loads(written.split('=', 1)[1]), expected)
+                    self.assertIn('so not run again (REL-50): Ubuntu 24.04,', said)
 
     def test_every_named_workflow_exists(self):
         for name in ci_scope.WORKFLOWS:
@@ -1775,6 +1839,72 @@ class CarryForward(unittest.TestCase):
                     {'build': 'true', 'package': 'true', 'full': 'true', 'proving': 'true'},
                 )
         self.assertEqual(self.answer('push', None, None)['proving'], 'true')
+
+    def test_main_builds_the_candidates_only_when_a_pull_request_would(self):
+        """CI-101 (jrp, 19 December 2026): after a merge, main builds the
+        candidates only when the files changed since their last full run
+        would build them on a pull request; every other workflow keeps the
+        full post-merge run after code, and the overnight full CI builds the
+        candidates each night that code changed."""
+        skipped = {'build': 'false', 'package': 'false', 'full': 'true', 'proving': 'false'}
+        built = {'build': 'true', 'package': 'true', 'full': 'true', 'proving': 'true'}
+        for since in (
+            ['portable/host.cpp'],
+            ['portable/host.cpp', 'VERSION', 'TODO.md'],
+            ['plugins/au/adapter.mm'],
+            ['tests/native/engine_tests.cpp'],
+            ['.github/workflows/vst3.yml'],
+            ['VERSION'],
+        ):
+            with self.subTest(since=since):
+                self.assertEqual(self.answer('push', None, since, 'release'), skipped)
+                # The other workflows still run in full after code.
+                if any(ci_scope.page_kind(path) != 'documentation' for path in since if path != 'VERSION'):
+                    self.assertEqual(self.answer('push', None, since, 'vst3'), built)
+        for since in (
+            ['portable/host.cpp', 'CMakeLists.txt'],
+            ['packaging/release-policy.json'],
+            ['scripts/release/candidate.py'],
+            ['plugins/editor/mac/window.mm'],
+            ['.github/workflows/release.yml'],
+        ):
+            with self.subTest(since=since):
+                self.assertEqual(self.answer('push', None, since, 'release'), built)
+        # No full run of the candidates on main to compare with (the last
+        # one failed, say): they build.
+        self.assertEqual(self.answer('push', None, None, 'release'), built)
+        # Started by hand (the overnight full CI does so), on a schedule or
+        # on a tag: everything, as before.
+        for event in ('workflow_dispatch', 'schedule'):
+            self.assertEqual(self.answer(event, None, ['portable/host.cpp'], 'release')['package'], 'true')
+        self.assertTrue(ci_scope.main_carries(['portable/host.cpp'], [self.BASE], workflow='release'))
+        self.assertFalse(ci_scope.main_carries(['portable/host.cpp'], [self.BASE]))
+
+    def test_main_says_why_the_candidates_wait_for_the_night(self):
+        """The scope log of a skipped post-merge candidate run says that code
+        changed, why the candidates did not build and how to build them."""
+        run = dict(self.run_record(5, self.BASE), compared=[self.BASE])
+
+        def log(since):
+            printed = io.StringIO()
+            with mock.patch.dict(os.environ, {'GITHUB_EVENT_PATH': '', 'GITHUB_STEP_SUMMARY': ''}), mock.patch.object(
+                ci_scope, 'carried_from', return_value=(since, run)
+            ), mock.patch('sys.stdout', printed):
+                ci_scope.main(['--event', 'push', '--workflow', 'release'])
+            return printed.getvalue()
+
+        text = log(['portable/host.cpp', 'VERSION'])
+        self.assertIn('the result of run 5 stands', text)
+        self.assertIn('Code changed since run 5, but nothing the candidates are built from', text)
+        self.assertIn('builds them on main each night that code changed since its last full pass', text)
+        # Code from an earlier merge, then documentation: the note names the
+        # run it counts from, as the code is not this merge's.
+        self.assertIn('Code changed since run 5', log(['portable/host.cpp', 'docs/develop/ci.md', 'VERSION']))
+        self.assertIn('start "Plug-in distribution candidates" by hand on main', text)
+        # Documentation alone: the result stands as before, with no such note.
+        text = log(['TODO.md', 'VERSION'])
+        self.assertIn('the result of run 5 stands', text)
+        self.assertNotIn('CI-101', text)
 
     def test_a_guide_is_compared_with_the_commits_whose_results_are_carried(self):
         """CI-69: the last full run's guide showed an image, the next commit

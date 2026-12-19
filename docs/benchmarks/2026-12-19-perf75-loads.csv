@@ -1,0 +1,138 @@
+source,run,format,history,entry,seconds,attempt,phase,held_ms,prepared_ms,late_callbacks
+candidate,49006847071,AU,cold,load property,1,1,first load,195.589,,0
+candidate,49006847071,AU,cold,load property,1,1,replacement,2.618,,0
+candidate,49006847071,AU,cold,load property,1,2,first load,2.583,,0
+candidate,49006847071,AU,cold,load property,1,2,replacement,1.812,,0
+candidate,49006847071,AU,warm,load property,1,1,first load,81.173,,0
+candidate,49006847071,AU,warm,load property,1,1,replacement,4.811,,0
+candidate,49006847071,VST3,cold,window file,1,1,first load,84.432,,0
+candidate,49006847071,VST3,cold,window file,1,1,replacement,1.815,,0
+candidate,49006847071,VST3,warm,window file,1,1,first load,110.213,,0
+candidate,49006847071,VST3,warm,window file,1,1,replacement,2.276,,0
+candidate,49006847071,VST3,warm,window file,1,2,first load,2.232,,0
+candidate,49006847071,VST3,warm,window file,1,2,replacement,2.044,,0
+candidate,49008894992,AU,cold,load property,1,1,first load,159.731,,0
+candidate,49008894992,AU,cold,load property,1,1,replacement,2.638,,0
+candidate,49008894992,AU,cold,load property,1,2,first load,2.407,,0
+candidate,49008894992,AU,cold,load property,1,2,replacement,4.812,,0
+candidate,49008894992,AU,warm,load property,1,1,first load,70.865,,0
+candidate,49008894992,AU,warm,load property,1,1,replacement,1.947,,0
+candidate,49008894992,VST3,cold,window file,1,1,first load,122.918,,2
+candidate,49008894992,VST3,cold,window file,1,1,replacement,8.169,,0
+candidate,49008894992,VST3,cold,window file,1,2,first load,2.807,,0
+candidate,49008894992,VST3,cold,window file,1,2,replacement,2.503,,0
+candidate,49008894992,VST3,warm,window file,1,1,first load,33.938,,0
+candidate,49008894992,VST3,warm,window file,1,1,replacement,2.289,,0
+candidate,49138559141,AU,cold,load property,1,1,first load,327.983,,0
+candidate,49138559141,AU,cold,load property,1,1,replacement,2.661,,0
+candidate,49138559141,AU,cold,load property,1,2,first load,2.577,,0
+candidate,49138559141,AU,cold,load property,1,2,replacement,3.790,,0
+candidate,49138559141,AU,warm,load property,1,1,first load,397.445,,0
+candidate,49138559141,AU,warm,load property,1,1,replacement,2.342,,0
+candidate,49138559141,AU,warm,load property,1,2,first load,4.053,,0
+candidate,49138559141,AU,warm,load property,1,2,replacement,3.531,,0
+candidate,49138559141,VST3,cold,window file,1,1,first load,94.200,,0
+candidate,49138559141,VST3,cold,window file,1,1,replacement,2.614,,0
+candidate,49138559141,VST3,warm,window file,1,1,first load,63.559,,0
+candidate,49138559141,VST3,warm,window file,1,1,replacement,17.508,,0
+candidate,49138559141,VST3,warm,window file,10,1,replacement,519.211,,0
+candidate,49138559141,VST3,warm,window file,10,2,replacement,17.780,,0
+candidate,50395253536,AU,cold,load property,1,1,first load,174.637,,0
+candidate,50395253536,AU,cold,load property,1,1,replacement,2.759,,0
+candidate,50395253536,AU,cold,load property,1,2,first load,2.315,,0
+candidate,50395253536,AU,cold,load property,1,2,replacement,2.041,,0
+candidate,50395253536,AU,warm,load property,1,1,first load,95.969,,0
+candidate,50395253536,AU,warm,load property,1,1,replacement,2.200,,0
+candidate,50395253536,VST3,cold,window file,1,1,first load,77.278,,0
+candidate,50395253536,VST3,cold,window file,1,1,replacement,4.569,,0
+candidate,50395253536,VST3,warm,window file,1,1,first load,38.908,,0
+candidate,50395253536,VST3,warm,window file,1,1,replacement,2.078,,0
+candidate,50395253536,VST3,warm,window file,10,1,replacement,121.050,,0
+candidate,50395253536,VST3,warm,window file,10,2,replacement,41.837,,0
+candidate,50408591307,AU,cold,load property,1,1,first load,278.130,,0
+candidate,50408591307,AU,cold,load property,1,1,replacement,1.616,,0
+candidate,50408591307,AU,cold,load property,1,2,first load,1.709,,0
+candidate,50408591307,AU,cold,load property,1,2,replacement,1.877,,0
+candidate,50408591307,AU,warm,load property,1,1,first load,169.153,,0
+candidate,50408591307,AU,warm,load property,1,1,replacement,3.178,,0
+candidate,50408591307,AU,warm,load property,1,2,first load,3.031,,0
+candidate,50408591307,AU,warm,load property,1,2,replacement,2.726,,0
+candidate,50408591307,AU,warm,RestoreState,10,1,first load,115.787,,0
+candidate,50408591307,AU,warm,RestoreState,10,2,first load,14.541,,0
+candidate,50408591307,VST3,cold,window file,1,1,first load,129.790,,0
+candidate,50408591307,VST3,cold,window file,1,1,replacement,6.208,,0
+candidate,50408591307,VST3,cold,window file,1,2,first load,5.382,,0
+candidate,50408591307,VST3,cold,window file,1,2,replacement,4.926,,0
+candidate,50408591307,VST3,warm,window file,1,1,first load,149.223,,0
+candidate,50408591307,VST3,warm,window file,1,1,replacement,4.899,,0
+candidate,50408591307,VST3,warm,window file,1,2,first load,31.333,,0
+candidate,50408591307,VST3,warm,window file,1,2,replacement,1.804,,0
+CTest,50132805997,VST3,cold,window file,1,1,first load,37.629,0.9,0
+CTest,50138622195,VST3,cold,window file,1,1,first load,35.336,0.8,0
+CTest,50183766632,AU,cold,load property,1,1,first load,143.344,1.5,0
+CTest,50183766632,AU,cold,load property,1,2,first load,3.059,1.5,0
+CTest,50183766632,AU,cold,RestoreState,30,1,replacement,324.561,271.7,0
+CTest,50183766632,AU,cold,RestoreState,30,2,replacement,43.509,36.0,0
+CTest,50183776447,VST3,cold,window file,1,1,first load,54.307,1.4,0
+CTest,50183776803,AU,cold,load property,1,1,first load,136.282,1.2,0
+CTest,50183776803,AU,cold,load property,1,2,first load,1.953,0.8,0
+CTest,50184089415,VST3,cold,window file,1,1,first load,38.423,0.7,0
+CTest,50184089609,AU,cold,load property,1,1,first load,792.731,2.3,0
+CTest,50184089609,AU,cold,load property,1,2,first load,3.407,0.9,0
+CTest,50185547534,AU,cold,load property,1,1,first load,263.356,1.2,0
+CTest,50185547534,AU,cold,load property,1,2,first load,9.526,0.8,0
+CTest,50185547534,AU,cold,RestoreState,10,1,first load,224.643,198.5,0
+CTest,50185547534,AU,cold,RestoreState,10,2,first load,15.484,11.0,0
+CTest,50185547534,AU,cold,load property,10,1,first load,664.469,9.3,0
+CTest,50185547534,AU,cold,load property,10,2,first load,27.813,18.8,0
+CTest,50187088296,VST3,cold,window file,1,1,first load,51.683,1.1,0
+CTest,50187088375,AU,cold,load property,1,1,first load,119.316,0.8,0
+CTest,50187088375,AU,cold,load property,1,2,first load,4.172,1.7,0
+CTest,50187088375,AU,cold,RestoreState,30,1,first load,270.542,239.3,0
+CTest,50187088375,AU,cold,RestoreState,30,1,replacement,294.105,263.7,0
+CTest,50187088375,AU,cold,RestoreState,30,2,first load,51.818,35.3,0
+CTest,50187088375,AU,cold,RestoreState,30,2,replacement,34.446,26.2,0
+CTest,50187846780,AU,cold,load property,1,1,first load,421.541,1.4,0
+CTest,50187846780,AU,cold,load property,1,2,first load,2.287,1.0,0
+CTest,50191389941,AU,cold,load property,1,1,first load,216.511,0.8,0
+CTest,50191389941,AU,cold,load property,1,2,first load,2.081,0.8,0
+CTest,50193328746,VST3,cold,window file,1,1,first load,36.038,0.8,0
+CTest,50216882542,VST3,cold,window file,1,1,first load,58.322,0.8,0
+CTest,50216884596,AU,cold,load property,1,1,first load,41.619,0.7,0
+CTest,50286691488,VST3,cold,window file,1,1,first load,22.474,0.7,0
+CTest,50286691614,AU,cold,load property,1,1,first load,118.336,0.8,0
+CTest,50286691614,AU,cold,load property,1,2,first load,2.198,0.7,0
+CTest,50286724796,AU,cold,load property,1,1,first load,261.876,0.7,0
+CTest,50286724796,AU,cold,load property,1,2,first load,1.613,0.7,0
+CTest,50286724829,VST3,cold,window file,1,1,first load,95.774,0.8,0
+CTest,50292477924,AU,cold,load property,1,1,first load,662.248,0.8,0
+CTest,50292477924,AU,cold,load property,1,2,first load,15.187,0.8,0
+CTest,50292477985,VST3,cold,window file,1,1,first load,70.959,2.1,0
+CTest,50353572360,AU,cold,load property,1,1,first load,131.335,0.8,0
+CTest,50353572360,AU,cold,load property,1,2,first load,1.615,0.6,0
+CTest,50353572361,VST3,cold,window file,1,1,first load,20.405,0.7,0
+CTest,50358581406,VST3,cold,window file,1,1,first load,24.763,0.7,0
+CTest,50358581501,AU,cold,load property,1,1,first load,128.538,0.7,0
+CTest,50358581501,AU,cold,load property,1,2,first load,1.732,0.7,0
+CTest,50395261060,VST3,cold,window file,1,1,first load,48.578,1.1,0
+CTest,50395269247,AU,cold,load property,1,1,first load,128.899,0.8,0
+CTest,50395269247,AU,cold,load property,1,2,first load,1.548,0.7,0
+CTest,50395756894,VST3,cold,window file,1,1,first load,28.609,0.9,0
+CTest,50395756897,AU,cold,load property,1,1,first load,241.988,1.0,0
+CTest,50395756897,AU,cold,load property,1,2,first load,3.869,1.5,0
+CTest,50398814829,VST3,cold,window file,1,1,first load,41.961,1.0,0
+CTest,50398814829,VST3,cold,window file,10,1,first load,113.581,102.2,0
+CTest,50398814829,VST3,cold,window file,10,2,first load,14.656,10.1,0
+CTest,50403346985,VST3,cold,window file,1,1,first load,44.037,0.8,0
+CTest,50403347827,AU,cold,load property,1,1,first load,112.097,0.7,0
+CTest,50403347827,AU,cold,load property,1,2,first load,1.504,0.7,0
+CTest,50403391551,VST3,cold,window file,1,1,first load,26.981,0.8,0
+CTest,50403391618,AU,cold,load property,1,1,first load,101.689,0.8,0
+CTest,50403391618,AU,cold,load property,1,2,first load,1.829,0.7,0
+CTest,50405704888,VST3,cold,window file,1,1,first load,39.843,0.9,0
+CTest,50405712206,AU,cold,load property,1,1,first load,72.818,0.7,0
+CTest,50408598020,VST3,cold,window file,1,1,first load,36.781,1.3,0
+CTest,50408604157,AU,cold,load property,1,1,first load,85.872,0.8,0
+CTest,50420116810,AU,cold,load property,1,1,first load,193.895,1.4,0
+CTest,50420116810,AU,cold,load property,1,2,first load,2.076,0.7,0
+CTest,50420116838,VST3,cold,window file,1,1,first load,36.960,0.8,0

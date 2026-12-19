@@ -2958,7 +2958,7 @@ void status_lines() {
     check(host_status(labelled, HostLayout{48000, 2, 6, 0x3, 0x633}), Status::silent,
           "The filter plays as silence", "silent filter notice");
     require(labelled.filter_plays_silence() &&
-                labelled.notice().problem.find("plays as silence") != std::string::npos,
+                labelled.notice().problem.find("produces no sound") != std::string::npos,
             "the silent filter's notice is the one shown");
     {
         // DIAG-34: a long line gives up, in turn, the Latency note, the

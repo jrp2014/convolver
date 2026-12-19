@@ -105,7 +105,8 @@ struct HostWindowFacts {
     // the accepted filter's file name, with its extension (for saved state,
     // the name saved beside it, PLUG-22;
     // "Saved filter (no name)" when none was, PLUG-31, DIAG-28; "No filter loaded"), and a note
-    // about the newest request when it was refused.
+    // about the newest request when it was refused. DIAG-44: the note also
+    // names the playing file or list entry on its own line when known.
     std::string filter_name, filter_note;
     // Under the name, the accepted filter's own values (jrp, 7 November
     // 2026), which the Audio section's host values need not match: its rate
@@ -159,8 +160,8 @@ struct HostReport : HostWindowFacts {
     std::string status_name; // Its value's name, such as "Load failed".
     // DIAG-2: what the window shows under the status word, each part on its
     // own: the problem as a sentence (empty when nothing is wrong), what
-    // plays, then the cause, the fix and a note (each may be empty), and the
-    // window's action for the fix: "choose filter" (Choose Filter), "copy
+    // plays (unless already in filter_note), then the cause, the fix and a note (each may be
+    // empty), and the window's action for the fix: "choose filter" (Choose Filter), "copy
     // diagnostics" (Copy Diagnostics) or empty.
     std::string problem, plays, cause, fix, note, action;
     // All of it as text: the problem and what plays, then "Cause: ", "Fix: "

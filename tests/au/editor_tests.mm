@@ -277,7 +277,7 @@ void properties(const au_test::LogSince& log) {
                                     0) == 0,
             "mono track: " + text(r.status_name) + ": " + text(r.status.text));
     for (const char* part : {"plays silence", "Put Convolver on a stereo track",
-                             "give the plug-in 2 inputs and 2 outputs"})
+                             "routing settings for stereo input and output"})
         require(contains(r.explanation, part), "mono track explanation lacks \"" +
                                                    std::string(part) +
                                                    "\": " + text(r.explanation));
@@ -989,7 +989,8 @@ void files() {
                 contains(reference_text(r), ("Refused file: " + three.string()).c_str()),
             "three-channel file refusal: " + text(r.explanation));
     require([view.filterNameField.stringValue isEqualToString:@"stereo.wav"] &&
-                [view.filterNoteField.stringValue hasPrefix:@"Could not load “three.wav”."] &&
+                [view.filterNoteField.stringValue
+                    isEqualToString:@"Could not load “three.wav”.\nStill playing “stereo.wav”."] &&
                 contains(reference_text(r), "Refused file: "),
             "Filter row after a refused file: " + text(view.filterNameField.stringValue) + " / " +
                 text(view.filterNoteField.stringValue));
@@ -1083,6 +1084,9 @@ void files() {
     const NSRect refusal_frame = in_view(view.filterNoteField);
     const NSRect message_frame = in_view(view.explanationView.enclosingScrollView);
     const NSRect name_now = in_view(view.filterNameField);
+    NSString* expected_note =
+        [NSString stringWithFormat:@"Could not load “three.wav”.\nStill playing “%@”.",
+                                   @(long_named.filename().c_str())];
     require(report(unit).status_name == "Load failed" &&
                 [view.statusField.stringValue isEqualToString:@"Active"] &&
                 // DIAG-28: the reason first, in bold, and the quickest fix in its row.
@@ -1096,7 +1100,7 @@ void files() {
                 std::abs(NSMinY(name_now) - NSMinY(name_then)) <= 1 &&
                 NSEqualRects(in_view(view.chooseButton), chooser_then) &&
                 [view.watchNoteField.stringValue isEqualToString:expected_watch] &&
-                [view.filterNoteField.stringValue isEqualToString:@"Could not load “three.wav”."] &&
+                [view.filterNoteField.stringValue isEqualToString:expected_note] &&
                 !view.filterNoteField.superview.hidden &&
                 NSMinY(refusal_frame) > NSMaxY(chooser_then) &&
                 NSMinY(message_frame) > NSMaxY(refusal_frame),
@@ -1107,6 +1111,35 @@ void files() {
                 text(NSStringFromRect(chooser_then)) + ", refusal " +
                 text(NSStringFromRect(refusal_frame)) + ", message " +
                 text(NSStringFromRect(message_frame)));
+    {
+        // The review of #709: “Could not load” in red, “Still playing” in the
+        // ordinary text colour (system green fails contrast in Light mode).
+        NSAttributedString* styled = view.filterNoteField.attributedStringValue;
+        const NSRange still = [styled.string rangeOfString:@"Still playing"];
+        NSColor* refused_colour = [styled attribute:NSForegroundColorAttributeName
+                                            atIndex:0
+                                     effectiveRange:nullptr];
+        NSColor* playing_colour = still.location == NSNotFound
+                                      ? nil
+                                      : [styled attribute:NSForegroundColorAttributeName
+                                                   atIndex:still.location
+                                            effectiveRange:nullptr];
+        NSFont* strong = [NSFont systemFontOfSize:[NSFont systemFontSize]
+                                           weight:NSFontWeightSemibold];
+        NSFont* refused_font = [styled attribute:NSFontAttributeName
+                                         atIndex:0
+                                  effectiveRange:nullptr];
+        NSFont* playing_font = still.location == NSNotFound ? nil
+                                                            : [styled attribute:NSFontAttributeName
+                                                                         atIndex:still.location
+                                                                  effectiveRange:nullptr];
+        require([refused_colour isEqual:[NSColor systemRedColor]] &&
+                    [playing_colour isEqual:[NSColor labelColor]] &&
+                    [refused_font isEqual:strong] && [playing_font isEqual:strong],
+                "refusal note emphasis: " + text(refused_colour.description) + " / " +
+                    text(playing_colour.description) + ", " + text(refused_font.description) +
+                    " / " + text(playing_font.description));
+    }
     // Recover: the refusal and warning disappear, the window shrinks back to
     // its active height, and Choose Filter and the filter name stay put.
     require([view loadFile:@(long_named.c_str())], "recovery load refused");

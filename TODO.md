@@ -101,7 +101,7 @@ goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-101 and PLUG-102 (the Option E window: its design, then today's window in it), then EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
+| 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 
 ### Depends on
@@ -127,7 +127,6 @@ goes first whenever one is found.
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
 | **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
-| **CI-101** | Candidates after a merge only when the pull request rules would build them | A week of overnight full CI beside the full post-merge runs, and jrp's review of it |
 | **CI-112** | Speed budgets and Mac loading responsiveness in the overnight full CI | Measurements repeatable enough on shared runners that a slow night is not mistaken for a regression (jrp, 15 December 2026) |
 
 ### Needs a decision
@@ -157,7 +156,7 @@ Media Foundation items are parked by owner decision instead.
 | Items | Note |
 | --- | --- |
 | **PERF-17** | Profiling and measurement-only work |
-| **PERF-75** | Why loads broke the hold limit in REL-44's macOS qualification runs before passing on a retry, cold and warm, first loads and a replacement: for later investigation (jrp, 13 December 2026) |
+| **PERF-75** | Compare [caller CPU time and stages](docs/develop/load-timing.md#later-loads) if a warm 10 s hold recurs |
 | **PERF-80** | Compare partition choices at different routing densities |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
@@ -292,15 +291,6 @@ done once for all three formats:
   pairs its halves. **Done when** jrp has the report and has decided, and
   the plan is archived; a plug-in identity or saved state changes only by
   his decision.
-- [ ] **PLUG-101 — Validate the Option E window's design.** Step 0 of
-  the [filter banks plan](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery):
-  native mock-ups of the complete window (`tests/design/`), laid out with
-  each system's own controls on macOS (Light and Dark) and Windows (100% to
-  200%), with today's controls, every everyday state and legitimate
-  extremes, the accessible names the systems read, and a short usability
-  walkthrough; no plug-in code changes. **Done when** jrp has agreed the
-  measured design, the measurements and pictures are archived, and the
-  probes and their CI steps are removed.
 - [ ] **PLUG-102 — Today's window in the Option E layout.** Step 1 of the
   [filter banks plan](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery),
   after PLUG-101: both windows rebuilt to the agreed layout with today's
@@ -309,8 +299,11 @@ done once for all three formats:
   levels, playback with today's controls, Technical details), nothing
   removed and no bank, speaker or display feature yet. **Done when** both
   windows follow the agreed layout at its sizes, with their tests,
-  accessible names, Light and Dark screenshots and host checks in REAPER
-  and GarageBand (VoiceOver included) and a Windows tester's check.
+  accessible names, the keyboard order, Light and Dark screenshots checked against
+  [the agreed design](docs/archive/test-results/2026-12-19-option-e-design/README.md),
+  host checks in REAPER and GarageBand (VoiceOver included), a Windows
+  tester's check and a usability walkthrough with a listener new to
+  Convolver, without coaching.
 - [ ] **PLUG-99 — Make the two diagnostic buttons a little smaller on
   macOS.** In the Technical details row, try one size smaller for the text
   and padding of Copy Diagnostics and Show Log in Finder. Leave the
@@ -369,7 +362,8 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   place and recovered from the menu; with it off, Tab never reaches Choose
   Filter, [record](docs/archive/reviews/2026-12-13-mac-todo-session.md)).
   The guide's `docs/use/images/window-refused-rate.jpg` was retaken on
-  1.3.22, 13 December 2026, with the refusal's current wording. **Done
+  1.3.22, 13 December 2026, before DIAG-44 changed the refusal. Retake it
+  with both file names visible. **Done
   when** loading a valid filter, refusing a replacement and loading a valid
   one again keeps the name and Choose Filter in place, says what is audible
   after the refusal and leaves no empty space; ordinary stereo bypass shows
@@ -570,39 +564,13 @@ was set and the measurements behind it are in the
 the test in [load timing](docs/develop/load-timing.md) and the procedure in
 [responsiveness qualification](docs/develop/releasing.md#responsiveness-qualification).
 
-- [ ] **PERF-75 — Find why a load sometimes holds the host's thread far
-  longer on the qualification's Mac.** For later investigation (jrp, 13 December 2026). In
-  both test runs of the release's macOS qualification (REL-44; candidate
-  runs 49006847071 and 49008894992 on a GitHub-hosted Apple M1), the
-  first attempt of the same two cold cases broke the 100 ms hold limit:
-  VST3 "window file" with the 1 s filter (first load 110 and 123 ms) and
-  the Audio Unit's "load property" with the 1 s filter (160 and 196 ms).
-  The replacement in the same attempt took 2.6 to 8 ms, and each retry
-  passed, so the release still qualified. Both are the second entry of
-  the first workload, the first load by file path in a new process, and
-  neither recurred in the warm runs. It may be a one-time cost on first
-  use, such as reading the first file or a cache filling, that a host
-  would see on the first filter loaded after launch. v1.3.22's candidate
-  run 49138559141 weakens that reading: three cases broke the limit on
-  their first attempt and passed on a retry, the Audio Unit's "load
-  property" with the 1 s filter both cold (first load 328.0 ms) and warm
-  (397.4 ms), and VST3 "window file" with the 10 s filter warm, whose
-  replacement, not its first load, took 519.2 ms. The AU case
-  recurred in all three qualification runs up to 1.3.22; whether the runner or Convolver
-  causes it is not known. Later runs kept the pattern: the unpublished
-  v1.4.12's first attempt broke the limit with the Audio Unit's first load
-  of the 1 s filter (174.6 ms; 2.3 ms on the retry, 42.5 ms on jrp's
-  M5 Max) and a warm VST3 replacement with the 10 s filter (121.1 ms;
-  41.8 ms on the retry), and v1.4.14's candidate run 50408591307 retried
-  six cases: VST3 "window file" with the 1 s filter cold (129.8 ms) and
-  warm (149.2 ms), the Audio Unit's "load property" with the 1 s filter
-  cold (278.1 ms) and warm (169.2 ms), its warm RestoreState with the 10 s
-  filter (115.8 ms), and its warm RestoreState with the 1 s filter, not
-  judged after a late callback. A pause when loading or replacing a filter in
-  jrp's Mac sessions is worth noting against it. **Done when** the
-  cost is found and either removed or kept off the host's thread, or
-  shown to come from the runner, with the evidence in
-  [load timing](docs/develop/load-timing.md).
+- [ ] **PERF-75 — Slow macOS loads.** **Remains:** attribute a warm 10 s
+  hold over 100 ms. The [repeated trials](docs/develop/load-timing.md#later-loads)
+  met the limit. **Worth doing when** a qualification records another slow
+  VST3 window replacement or Audio Unit restore, or a host pauses.
+  **Done when** the stages, caller CPU time and a control distinguish
+  runner delays from repeatable work in Convolver, and any excess work
+  is removed or kept off the host's thread.
 
 ## Edges over other convolvers
 
@@ -844,21 +812,6 @@ and the owner's decision its row names, and keeps its
   Linux-only pull request runs, with warm compiler caches, is compared
   with that baseline over about two weeks, Linux runner waits are checked,
   and jrp has the result to keep or drop the split.
-
-- [ ] **CI-101 — Build the candidates after a merge only when the pull
-  request rules would.** Twelve of the 24 full post-merge runs of 7 to
-  11 December 2026 changed nothing the candidates are built from by the
-  pull request rules ([when pull requests build the candidates](docs/develop/ci.md#when-pull-requests-build-the-candidates));
-  their candidate runs spent 241 macOS and 511 runner-minutes in all. One
-  way: on `main`, decide the candidates from what changed since their last
-  full pass (CI-53's comparison, the version bot's `VERSION` left out),
-  and leave every other workflow's post-merge run in full. **Worth doing
-  when** the [overnight full CI](docs/develop/ci.md#overnight-full-ci) has
-  run for at least a week beside the full post-merge runs and jrp has its
-  reliability, incident reporting and runner-minute figures (jrp,
-  12 December 2026); release-tag CI stays unchanged. **Done when** a
-  merge of code the candidates do not need skips them on `main`, the
-  overnight run still builds them, and `tests/ci_scope_tests.py` covers it.
 
 ## Documented limitations
 

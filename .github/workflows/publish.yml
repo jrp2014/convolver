@@ -6,7 +6,8 @@ name: Draft preview release
 # pre-release, with every platform's files (macOS, Windows and Linux since
 # REL-9), the corresponding source and generated notes. First every
 # platform's files run on machines that never built Convolver
-# (clean-machines; macOS since REL-11).
+# (clean-machines; macOS since REL-11); since REL-50, only those the
+# candidate run, which runs them on the same files, did not pass.
 # A draft is visible only to people with write access; nothing is public
 # until jrp reads it and presses Publish
 # (docs/develop/releasing.md#publishing-an-unsigned-preview).
@@ -26,8 +27,9 @@ name: Draft preview release
         description: >-
           Loading responsiveness from a named reference machine, needed only
           when the candidate run's macOS qualification job did not qualify it
-          (REL-44), for example "Qualified on a MacBook Pro (M1 Pro, 32 GB,
-          macOS 15.1): ..."
+          (REL-44): "Qualified on MACHINE: what passed" or "Not qualified on
+          MACHINE: the entries that did not pass" (REL-48), for example
+          "Qualified on a MacBook Pro (M1 Pro, 32 GB, macOS 15.1): ..."
         required: false
         default: ''
       release:
@@ -37,6 +39,12 @@ name: Draft preview release
         type: choice
         options: [preview, production]
         default: preview
+      rerun_clean_machines:
+        description: >-
+          Run every clean machine again, even those that passed in the
+          candidate run (REL-50), for example after a stock image changed
+        type: boolean
+        default: false
   # A dry run on the newest such run when this workflow or its scripts
   # change: every check and the notes, for a preview and for a production
   # release (listing the production gates not yet met), but no draft. A
@@ -50,6 +58,7 @@ name: Draft preview release
       - packaging/release-notes.md
       - packaging/evidence/**
       - scripts/release/prepare_release.py
+      - scripts/release/evidence.py
       - scripts/release/tag_ci.py
       - scripts/release/promotion_gate.py
       - scripts/release/contract.py
@@ -95,7 +104,8 @@ jobs:
       tag: ${{ steps.run.outputs.tag }}
       sha: ${{ steps.run.outputs.sha }}
       platforms: ${{ steps.built.outputs.platforms }}
-      machines: ${{ steps.machines.outputs.machines }}
+      # REL-50: those the candidate run did not pass, for a release.
+      machines: ${{ steps.left.outputs.machines || steps.machines.outputs.machines }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -192,6 +202,40 @@ jobs:
               "marking it ready runs every clean machine." >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "machines=$(jq -c "$filter" tests/release/clean_machines.json)" >> "$GITHUB_OUTPUT"
+      # REL-50: a manual run on a tag runs the clean machines on the files it
+      # built (REL-47), and the draft publishes those same files from that
+      # run, so a release runs only the machines whose job did not pass there
+      # (none, for a run since REL-47), unless rerun_clean_machines asks for
+      # all. A machine is reused only if the tag's list, which the run read,
+      # holds the same entry as this checkout's. A pull request's dry run,
+      # which tests its own scripts, runs every machine it lists and reports
+      # which a release would reuse.
+      - name: Say that every clean machine runs again
+        if: ${{ inputs.rerun_clean_machines }}
+        run: echo "Every clean machine runs again, as asked (REL-50)." >> "$GITHUB_STEP_SUMMARY"
+      - name: Leave out the clean machines the candidate run passed
+        id: left
+        if: ${{ !inputs.rerun_clean_machines }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ steps.run.outputs.run_id }}
+          EVENT: ${{ github.event_name }}
+          MACHINES: ${{ steps.machines.outputs.machines }}
+        run: |
+          printf '%s\n' "$MACHINES" > build/machines.json
+          python3 scripts/release/evidence.py "$RUN_ID" --repository "$REPO" \
+            --clean-machines-left build/machines.json --ran-from tagged/tests/release/clean_machines.json \
+            > build/machines-left.json
+          reused=$(jq -r '.reused | join(", ")' build/machines-left.json)
+          if [ "$EVENT" = pull_request ]; then
+            echo "A release would reuse these clean machines from run $RUN_ID (REL-50):" \
+              "${reused:-none}. This dry run runs every machine it lists." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "machines=$(jq -c .run build/machines-left.json)" >> "$GITHUB_OUTPUT"
+            echo "Passed in candidate run $RUN_ID, so not run again (REL-50): ${reused:-none}." \
+              >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Download the run's complete candidate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -232,7 +276,7 @@ jobs:
           RELEASE: ${{ inputs.release }}
         run: |
           if [ "$EVENT" = pull_request ]; then
-            QUALIFICATION='Dry run: no qualification result.'
+            QUALIFICATION='Not qualified on any machine: a dry run measures nothing.'
           fi
           # A production release is judged by this checkout's (main's) policy
           # and evidence file, not the tag's (prepare_release.py).
@@ -257,15 +301,24 @@ jobs:
           TAG: ${{ steps.run.outputs.tag }}
         run: |
           python scripts/release/prepare_release.py --run build/run.json --root build/candidate \
-            --tagged tagged --tag "$TAG" --repository "$REPO" --qualification 'Dry run: no qualification result.' \
+            --tagged tagged --tag "$TAG" --repository "$REPO" \
+            --qualification 'Not qualified on any machine: a dry run measures nothing.' \
             --output build/production --production --evidence "packaging/evidence/${TAG#v}.json" --dry-run \
             | tee build/production.log
+          # REL-48: the verdict of this job only; the clean machines are the
+          # rest.
+          unmet=$(sed -n 's/^::warning::Not ready for a production release: /- /p' build/production.log)
           {
             echo "## Dry run: $(cat build/production/title.txt)"
             echo
-            echo "Production gates not yet met:"
-            echo
-            sed -n 's/^::warning::Not ready for a production release: /- /p' build/production.log
+            if [ -n "$unmet" ]; then
+              echo "Production gates not yet met:"
+              echo
+              echo "$unmet"
+            else
+              echo "The candidate and its evidence meet every production gate this job checks."
+              echo "A release also needs every clean machine to have passed, in the candidate run or after this job."
+            fi
             echo
             cat build/production/notes.md
           } >> "$GITHUB_STEP_SUMMARY"
@@ -276,11 +329,13 @@ jobs:
           if-no-files-found: error
 
   # The clean machines listed in the prepare job (REL-9, REL-11, REL-28;
-  # CI-97 keeps a draft's dry run to the Linux ones).
+  # CI-97 keeps a draft's dry run to the Linux ones; REL-50 leaves out those
+  # that passed in the candidate run, which may be all of them).
   # A real run takes the scripts from the tag, as the files are; the dry run
   # for a pull request takes them from the pull request.
   clean-machines:
     needs: prepare
+    if: needs.prepare.outputs.machines != '[]'
     name: Clean machine (${{ matrix.name }})
     strategy:
       fail-fast: false
@@ -333,7 +388,12 @@ jobs:
 
   draft:
     needs: [prepare, clean-machines]
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    # Skipped clean machines (REL-50: all passed in the candidate run) do not
+    # skip the draft; failed or cancelled ones do.
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (needs.clean-machines.result == 'success' || needs.clean-machines.result == 'skipped') &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

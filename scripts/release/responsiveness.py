@@ -286,8 +286,11 @@ def qualify(archive, identifier, work, cmake, output, run_url, jobs=None):
         # Its exit code says passed (0), failed or not qualified (77), and
         # the records say which entries. judge() requires both: a run that
         # wrote passing records and then crashed has not passed.
+        # As in CTest, give each process a private log. The harness reads
+        # the preparation stages from it after each timed call (PERF-75).
+        env = dict(os.environ, CONVOLVER_LOG=str(folder / 'convolver.log'))
         try:
-            code = subprocess.run(command, check=False, timeout=RUN_TIMEOUT).returncode
+            code = subprocess.run(command, check=False, timeout=RUN_TIMEOUT, env=env).returncode
         except subprocess.TimeoutExpired:
             code = None
             print(f'::endgroup::\n{name} {kind}: stopped after {RUN_TIMEOUT} s', flush=True)

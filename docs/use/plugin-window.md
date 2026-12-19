@@ -3,14 +3,14 @@
 
 [Using Convolver](README.md) · [How the plug-ins behave](plugins.md)
 
-For anyone using the Audio Unit, or the VST® 3 plug-in on macOS or Windows,
-who wants to know what each part of Convolver's own window shows and does.
-How the plug-ins load filters, report problems and use their settings, in
-every format, is in [how the plug-ins behave](plugins.md). What has been
-tried by a person in a host, and what only by automated tests, is on the
-[status page](../project/status.md#what-the-tests-do-not-establish):
-the Windows window, above all, has so far been opened only by the automated
-tests' host.
+On macOS and in VST® 3 on Windows, the window shows the active filter,
+its routing and the current [settings](plugin-settings.md). After a failed
+change, check **Still playing** before adjusting the filter. **Fix** tells
+you what to try next. Expand **Technical details** for paths and routing.
+
+On Linux, use the [host's controls](first-sound-in-a-host.md#on-linux).
+On Windows, only the [automated test host](../project/status.md#what-the-tests-do-not-establish)
+has opened the window so far.
 
 Contents: [opening it](#opening-the-window) · [what it shows](#what-the-window-shows) ·
 [in VST3](#in-vst3) · [on Windows](#on-windows)
@@ -227,7 +227,7 @@ From the top, the window has:
 - **Refusal note and message**, immediately under Choose Filter, shown only
   when there is something to say and collapsing again once resolved so
   Choose Filter stays in place and normal playback leaves no empty gap. When
-  the newest file was refused, a small note names it (`Could not load “broken.wav”.`, also while a kept filter waits for settings that suit it),
+  the newest file was refused, a note names it (`Could not load “broken.wav”.`, also while a kept filter waits for settings that suit it),
   distinct from the watched file named beside Choose Filter. A refusal has its own red box, even if the badge is green; another problem
   uses the colour of its status; a plain notice sits in the same
   place (for example, Bypassed's explanation when there is no dry signal, as
@@ -249,42 +249,51 @@ From the top, the window has:
   accent colour: **Choose Filter** when a different filter puts it right, **Copy
   Diagnostics** for a fault in Convolver itself.
 
-  After a refused choice, the note names the attempted file or preset when
-  known. The box gives the reason in bold (`filter.cfg cannot be used with
-  this host: its sample rate is 44100 Hz, not 48000 Hz.`), then what plays now (the previous filter,
-  or silence), its cause, then the quickest fix: on a stereo track, for example,
-  “Choose a mono, stereo or true-stereo filter for this stereo track.”, and
-  on a mono track “Choose a mono filter for this mono track, or put
-  Convolver on a stereo track.” The cause says why, such as a folder that
-  macOS never lets GarageBand read. When the settings the refusal named
+  **Could not load** names the file or preset you chose. **Still playing**
+  names the filter that remains active. If it comes from a list, **From**
+  names the list. For example, after choosing a 44.1 kHz filter in a
+  48 kHz project you might see these three lines.
+
+  > Could not load “echo-44100-stereo/filter.cfg”.\
+  > Still playing “echo-48000-stereo/filter.cfg”\
+  > From “echo-48k-repeat-96k.txt”.
+
+  The folders tell the two files apart. If reloading the same file fails,
+  the last loaded version keeps playing. If the filter is bypassed, silent
+  or waiting for the host, or you hear only the dry signal, the message
+  explains what you hear instead.
+
+  The red box gives the reason in bold (“The new filter is for 44100 Hz.
+  REAPER is running at 48000 Hz.”) and the quickest fix (“Choose a filter
+  made for 48000 Hz.”). For a channel mismatch, the fix depends on the track.
+  A stereo track takes a mono, stereo or true-stereo filter. On a mono
+  track, choose a mono filter or put Convolver on a stereo track. If
+  macOS prevents GarageBand from reading Downloads, the box tells you
+  where to copy the filter folder.
+
+  When the settings the refusal named
   (the rate, the channels, or both) have changed since, the fix answers the
   settings the host has now, so the box leaves the cause out, and its
   reason says what the host had then
   (`The filter has 4 inputs and 4 outputs, and the host gave the plug-in 2
   inputs and 2 outputs at the time; the host's settings have changed
-  since.`). Technical details keep the whole refusal as it was explained. When the refused file and the filter
-  that keeps playing have the same name, each is named with its folder
-  (`Could not load “filter.cfg” from Downloads.`, `The filter “filter.cfg”
-  from Convolver keeps playing.`), or, for the same file, the one that plays
-  “as it was last loaded”. Open
+  since.`). Open
   **Technical details** for the whole explanation (its **Failed load
   details** line) and routing alternatives, or use **Copy Diagnostics**. Accepting another filter clears the refusal in
   that window. Other instances keep their own selection and messages.
 
   <img src="images/window-refused-rate.jpg" alt="Convolver 1.3.22's window in REAPER after choosing a 44100 Hz filter.cfg at 48000 Hz while the configuration list echo-48k-repeat-96k.txt plays: the note reads Could not load filter.cfg, and the red box says filter.cfg cannot be used with this host: its sample rate is 44100 Hz, not 48000 Hz. The filter echo-48k-repeat-96k.txt keeps playing. Cause: filter.cfg is a configuration for 44100 Hz audio with 2 input channels and 2 output channels. Fix: Choose a filter made for 48000 Hz. The badge stays Active, and Host sample rate is flagged: the refused file is for 44100 Hz" width="560">
 
-  Above, a 44100 Hz filter chosen while REAPER runs at 48000 Hz: the
-  configuration list chosen before keeps playing, so the badge stays Active.
+  The picture shows the earlier wording in 1.3.22. The badge stays Active
+  because the list’s 48 kHz entry keeps playing.
 
-  For example, a stereo preset on a GarageBand mono track reads "**The saved
-  filter has 2 inputs and 2 outputs, and the host gives the plug-in 1 input
-  and 1 output.** Convolver plays silence.", then Cause: "A filter plays only with
-  the outputs it was made for, and with at least its inputs…", **Fix**: "Put
-  Convolver on a stereo track, or load a filter made for 1 input and 1
-  output." (with Choose Filter highlighted), and Note: "Hosts run an effect
-  with one channel on a mono track (GarageBand does). A host that can give
-  the plug-in 2 inputs and 2 outputs in its track or routing settings plays
-  the filter that way too." While a filter simply plays,
+  On a mono track in GarageBand, a stereo preset needs two channels but
+  gets one. Convolver stays silent and highlights **Choose Filter**.
+  The **Fix** reads “Put Convolver on a stereo track, or load a filter
+  made for 1 input and 1 output.” In other hosts, check the track or
+  routing settings for stereo input and output.
+
+  While a filter simply plays,
   there is no message: the heading and the Host and signal section say what plays.
   With no filter loaded, Choose Filter is highlighted and the message says
   what plays at the current settings, and where the filters to try are:

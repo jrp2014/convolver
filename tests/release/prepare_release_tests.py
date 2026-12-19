@@ -55,8 +55,9 @@ class TagCiTests(unittest.TestCase):
             'conclusion': 'success',
         }
 
-    def check(self, *pages, rehearsal=False):
-        # Only the native workflow has this history. The other five pass.
+    def check(self, *pages, rehearsal=False, workloads=None):
+        # Only the native workflow has this history. The other five pass, as
+        # does the reported workloads run unless `workloads` gives its history.
         workflows = []
 
         def api(command, *, text):
@@ -74,12 +75,31 @@ class TagCiTests(unittest.TestCase):
             workflow = re.fullmatch(r'repos/owner/repo/actions/workflows/(\w+)\.yml/runs', endpoint.path).group(1)
             workflows.append(workflow)
             history = pages if workflow == 'regression' else [[self.passed]]
+            if workflow == 'workloads' and workloads is not None:
+                history = workloads
             return json.dumps([{'workflow_runs': page} for page in history])
 
         with mock.patch.object(subprocess, 'check_output', side_effect=api), mock.patch('builtins.print') as log:
             result = tag_ci.check_tag_ci('owner/repo', 'v1.2.3', 'abc', rehearsal=rehearsal)
-        self.assertCountEqual(workflows, ['regression', 'vst3', 'lv2', 'au', 'fuzz', 'lint'])
+        self.assertCountEqual(workflows, ['regression', 'vst3', 'lv2', 'au', 'fuzz', 'lint', 'workloads'])
+        self.lines = [call.args[0] for call in log.call_args_list]
         return result, log.call_args.args[0]
+
+    def test_workloads_are_reported_but_do_not_block(self):
+        # REL-48: the release steps run the everyday budget on the tag; a
+        # failed or missing run is a warning for a person to settle, never
+        # a pass and never a refusal by itself.
+        failed = dict(self.passed, id=456, conclusion='failure')
+        for history, expected in [
+            ([[self.passed]], 'workloads: run 123 passed on v1.2.3.'),
+            ([[failed]], '::warning::workloads: run 456 attempt 1 (completed, failure) on v1.2.3.'),
+            ([[]], '::warning::workloads: no manual run on v1.2.3.'),
+        ]:
+            with self.subTest(expected=expected):
+                result, last = self.check([self.passed], workloads=history)
+                self.assertTrue(result)
+                self.assertIn('every required CI workflow passed', last)
+                self.assertTrue(any(line.startswith(expected) for line in self.lines), self.lines)
 
     def test_manual_cli_without_github_event_requires_passing_runs(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -281,7 +301,7 @@ class PrepareReleaseTests(Fixture):
             'tagged': self.tagged,
             'tag': self.tag,
             'repository': 'owner/convolver',
-            'qualification': 'Qualified on a named Mac.',
+            'qualification': 'Qualified on a named Mac: every entry passed.',
             'output': self.output,
         }
         arguments.update(changes)
@@ -399,7 +419,7 @@ class PrepareReleaseTests(Fixture):
         self.assertIn('ran under the x64 emulation built into Windows', text)
         self.assertIn('macOS 15', text)
         self.assertNotIn('macOS only', text)
-        self.assertIn('Qualified on a named Mac.', text)
+        self.assertIn('Qualified on a named Mac: every entry passed.', text)
         self.assertIn(self.commit, text)
         self.assertIn('https://github.com/owner/convolver/actions/runs/42', text)
         self.assertIn(f'https://github.com/owner/convolver/blob/{self.tag}/docs/use/install.md#unsigned-previews', text)
@@ -604,6 +624,26 @@ class PrepareReleaseTests(Fixture):
         with self.assertRaisesRegex(ValueError, 'REL-6.*has no macOS qualification result'):
             self.prepare(qualification='  ')
 
+    def test_the_reference_result_says_which_way_and_where(self):
+        # REL-48: any non-empty sentence passed before, even one that names
+        # neither the machine nor what failed.
+        for sentence in (
+            'Not qualified on the reference Mac.',
+            'Qualified.',
+            'Looks fine on my Mac: no problems',
+            'Qualified on : every entry passed.',
+            # One sentence on one line, naming the machine without padding.
+            'Qualified on  a named Mac: every entry passed.',
+            'Qualified on a named Mac : every entry passed.',
+            'Qualified on a named Mac: every entry passed.\nAU warm was slow.',
+            'Qualified on a named\nMac: every entry passed.',
+            'Qualified on a named Mac: every entry passed.\u2028AU warm was slow.',
+        ):
+            with self.subTest(sentence=sentence), self.assertRaisesRegex(ValueError, 'REL-48'):
+                self.prepare(qualification=sentence)
+        self.prepare(qualification='Not qualified on a MacBook Pro (M1 Pro, macOS 15.1): AU warm, 2 of 5 over.')
+        self.assertIn('Not qualified on a MacBook Pro (M1 Pro, macOS 15.1): AU warm, 2 of 5 over.', self.loading())
+
     def responsiveness(self, *, qualified=True, commit=None):
         return {
             'qualified': qualified,
@@ -636,14 +676,15 @@ class PrepareReleaseTests(Fixture):
         self.assertEqual(
             self.loading(),
             "The release's macOS CI job ([run](https://example.invalid/run/7)) did not qualify this candidate: "
-            'AU warm: 1 not qualified. Qualified on a named Mac.',
+            'AU warm: 1 not qualified. Qualified on a named Mac: every entry passed.',
         )
 
     def test_the_notes_say_when_ci_gave_no_result(self):
         self.prepare()
         self.assertEqual(
             self.loading(),
-            "The release's macOS CI job gave no qualification result for this candidate. Qualified on a named Mac.",
+            "The release's macOS CI job gave no qualification result for this candidate. "
+            'Qualified on a named Mac: every entry passed.',
         )
 
     def test_a_rerun_does_not_override_an_attempt_that_did_not_qualify(self):
@@ -677,7 +718,7 @@ class ProductionTests(Fixture):
             'tagged': self.tagged,
             'tag': self.tag,
             'repository': 'owner/convolver',
-            'qualification': 'Qualified on a named Mac.',
+            'qualification': 'Qualified on a named Mac: every entry passed.',
             'output': self.output,
             'production': True,
         }
@@ -1305,7 +1346,7 @@ class OlderTagTests(Fixture):
             tagged=self.tagged,
             tag=self.tag,
             repository='owner/convolver',
-            qualification='Qualified on a named Mac.',
+            qualification='Qualified on a named Mac: every entry passed.',
             output=self.output,
         )
         self.assertEqual(problems, [])
@@ -1335,7 +1376,7 @@ class OlderTagTests(Fixture):
                 tagged=self.tagged,
                 tag=self.tag,
                 repository='owner/convolver',
-                qualification='Qualified on a named Mac.',
+                qualification='Qualified on a named Mac: every entry passed.',
                 output=self.output,
             )
 

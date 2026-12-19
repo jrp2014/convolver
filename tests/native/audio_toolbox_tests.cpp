@@ -22,6 +22,7 @@
 #include <iostream>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -329,6 +330,58 @@ void run(const fs::path& dir) {
                     detail::load_configuration(dir / "list.txt", {44100, 2, 2}, reader),
                     "list.txt") == 0,
             "list.txt: the readers chose or read differently");
+
+    // PERF-75: the first failed AudioToolbox probe of a text document
+    // can take longer than the whole load budget. Observe calls, not time.
+    fs::copy_file(dir / "left.wav", dir / "audio.cfg");
+    text_file(dir / "chain.TXT", "filter.cfg\naudio.cfg\n");
+    auto sources = detail::Resolver::from(reader);
+    std::vector<fs::path> probes;
+    sources.open_audio = [&, open = sources.open_audio](const fs::path& file) {
+        probes.push_back(file.filename());
+        return open(file);
+    };
+    int documents = 0, sounds = 0;
+    detail::Resolver resolver(
+        [&](const detail::Resolver::Leaf& leaf) {
+            if (leaf.audio)
+                ++sounds;
+            else
+                ++documents;
+            return false;
+        },
+        {}, {}, std::move(sources));
+    resolver.run(dir / "chain.TXT");
+    require(documents == 1 && sounds == 1 && probes == std::vector<fs::path>{"audio.cfg"},
+            "only the disguised WAV reaches the audio reader, not the list or configuration");
+
+    // An unrecognised header does not make binary data a text list.
+    text_file(dir / "binary.txt", "file\0data"s);
+    probes.clear();
+    try {
+        resolver.run(dir / "binary.txt");
+    } catch (const detail::ConfigurationError&) {
+        // Neither reader accepts this file.
+    }
+    require(probes == std::vector<fs::path>{"binary.txt"},
+            "a binary file without a known marker still reaches the audio reader");
+    // Nor does text over the bound (docs/develop/load-timing.md), nor a
+    // configuration that is not UTF-8: each still gets its audio probe.
+    std::string long_list;
+    while (long_list.size() <= detail::max_text_bytes)
+        long_list += "filter.cfg\n";
+    text_file(dir / "long.txt", long_list);
+    text_file(dir / "latin1.cfg", "44100 1 1 0\n0\n0\ncaf\xe9.wav\n0\n0\n0\n");
+    for (const auto* name : {"long.txt", "latin1.cfg"}) {
+        probes.clear();
+        try {
+            resolver.run(dir / name);
+        } catch (const detail::ConfigurationError&) {
+            // long.txt is refused; latin1.cfg may be, here or when its IR is read.
+        }
+        require(probes == std::vector<fs::path>{name},
+                std::string(name) + " still reaches the audio reader");
+    }
 
     // Refusals: the same diagnostic codes from both readers.
     text_file(dir / "missing.cfg", "44100 1 1 0\n0\n0\nnot-there.wav\n0\n0\n0\n");

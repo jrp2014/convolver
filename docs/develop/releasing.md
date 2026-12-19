@@ -288,9 +288,10 @@ runs [`responsiveness.py`](../../scripts/release/responsiveness.py):
    in the baselines.
 4. **The evidence.** The run's `responsiveness` artifact keeps each
    `*-load-timing.json` (version, build, compiler, FFT backend, machine and
-   every run), `qualification.json` (the verdict, the machine and the
-   notes' sentence) and `qualification.md`, which is also the job's
-   summary.
+   every run, including the [load stages](load-timing.md#macos-host-thread-holds)
+   read from each process's own log when available), `qualification.json`
+   (the verdict, the machine and the notes' sentence) and `qualification.md`,
+   which is also the job's summary.
 
 The job does not fail the run, so a candidate CI could not qualify can
 still be published with a reference machine's result. "Draft preview
@@ -342,9 +343,11 @@ whoever he names) runs it from the command line:
    machine. That stays true even if a rerun passes.
 6. **The evidence.** Keep every `*-load-timing.json` file, the printed
    tables and the machine record, with the candidate's run link, in the
-   project's release evidence, and give the result in one sentence to
-   "Draft preview release": qualified, naming the machine, or not
-   qualified, naming the entries that did not pass.
+   project's release evidence, and give the result in one sentence, on one
+   line, to "Draft preview release", in one of two forms: `Qualified on MACHINE:
+   what passed`, or `Not qualified on MACHINE: the entries that did not
+   pass`. The workflow refuses any other sentence (REL-48), such as one that
+   names no machine or, when not qualified, no entry.
 
 ## What blocks a preview
 
@@ -452,14 +455,21 @@ full releases only. Its merge makes the tag.
    version bot's tag push does not start them, because pushes made with the
    workflow token do not trigger other workflows. Wait for every run to pass
    (the candidates take about 25 minutes, most of it waiting for macOS
-   runners); step 4 refuses a tag without them.
+   runners); step 4 refuses a tag without them. On a tag, the candidate run
+   also runs its own files, signed when it signs them, on the
+   [clean machines](#publishing-an-unsigned-preview) of step 4, so that the
+   run holds the release's installation, uninstall and download evidence
+   (REL-47) and step 4 need not run them again (REL-50); a clean-machine
+   job that lost its runner is rerun like any other job of the run, and
+   one that failed is investigated.
 
-   Also run the "Workload measurements" workflow on the tag with "Only the
+   The "Workload measurements" workflow runs on the tag with "Only the
    everyday budget's workloads" ticked
    (`gh workflow run workloads.yml --ref vX.Y.Z -f budget=true`), which
    checks [the everyday budget](fft-measurements.md#the-everyday-budget)
    on the Linux, macOS and Windows runners. Step 4 does not require this
-   run, but a job that failed is investigated before step 5's Publish (the
+   run, but reports it: a failed or missing run is a warning in its log
+   (REL-48). A job that failed is investigated before step 5's Publish (the
    log's last lines say whether a workload was over the budget or the
    build or benchmark failed), and a rerun that passes does not settle it
    alone: runners draw different CPUs from run to run. Compare the job's
@@ -493,7 +503,8 @@ full releases only. Its merge makes the tag.
    `gh workflow run publish.yml -f run_id=<ID>`. The notes take the
    responsiveness sentence from the run's `responsiveness` job. When that
    job did not qualify the candidate, give the reference machine's result
-   in one sentence too (`-f qualification="<result>"`); the draft is refused
+   in one sentence too (`-f qualification="<result>"`), in one of the two
+   forms its [verdict](#a-reference-machine) takes; the draft is refused
    without it, and the notes say first that CI did not qualify it.
    It refuses a run that was not started by hand on a `vX.Y.Z` tag, did not
    pass, or whose tag holds another commit or `VERSION`. For each of the six
@@ -535,7 +546,14 @@ full releases only. Its merge makes the tag.
    computer is not tried. GitHub's Windows images include the Visual C++
    runtime and its macOS images include Xcode, so a computer without them is
    not tried either, and nothing is downloaded with the quarantine mark that
-   Gatekeeper checks. Nothing is drafted unless all pass. The jobs come from
+   Gatekeeper checks. Nothing is drafted unless all pass. The candidate run
+   on the tag ran the same jobs on the same files (step 1), with the tag's
+   list of machines, so the draft runs only the machines whose job did not
+   pass there or whose entry in `main`'s list differs from the tag's; for
+   a run since REL-47 and an unchanged list that is none. Its summary names
+   the machines it reused (REL-50). To run them all again, for example
+   after GitHub has changed a stock image, add
+   `-f rerun_clean_machines=true`. The jobs the draft runs come from
    `main` and the scripts from the tag, so a tag made before REL-11 (whose
    `clean_machine.py` has no macOS check) fails the macOS jobs: draft such a
    tag from a commit of `main` before REL-11, or make a new tag. A tag made
@@ -567,8 +585,13 @@ full releases only. Its merge makes the tag.
    shows the notes and links to the draft. A pull request that changes the
    workflow or its scripts runs a dry run on the newest candidate run on a
    tag: every check, the clean-machine jobs and the notes, but no draft.
+   It runs every clean machine it lists, as it tests its own scripts, and
+   its summary names those a release would reuse from the run.
    While the pull request is a draft, the dry run takes only the four Linux
-   clean machines; marking it ready runs all nine (CI-97).
+   clean machines; marking it ready runs all nine (CI-97). The summary
+   says that the candidate and evidence meet every gate the prepare job
+   checks, never that the release passed: the draft also waits for the
+   clean machines (REL-48).
 5. Read the draft as a user would, and check its notes against the tag and
    the attached files: the version, what changed, the known limitations and
    the download links. The automated tag CI check ends at draft creation.
@@ -578,9 +601,16 @@ full releases only. Its merge makes the tag.
    again, delete the draft and run step 4 again. Never replace or edit an
    asset after publication; a fix gets a new version.
 6. Download one asset from the published page and compare it with its line
-   in the notes, and download the candidate run's `symbols-<platform>`
-   artifacts (all four) and keep them
+   in the notes, and download every one of the candidate run's
+   `symbols-<platform>` artifacts, one for each platform in the
+   [release policy](../../packaging/release-policy.json), and keep them
    ([debugging symbols](#debugging-symbols)): artifacts expire after 90 days.
+   One command fetches them all into a folder named after the version:
+
+   ```sh
+   gh run download RUN_ID -R jrp2014/convolver -p 'symbols-*' -D release-symbols/X.Y.Z
+   ```
+
    Then record the published version in the
    [changelog](../../CHANGELOG.md): a heading for the tag above the entries it
    contains. If `main` holds fragments that the tag holds too (compare
@@ -839,6 +869,45 @@ preview checked is left out; the release-notes pull request for the release
 writes what was checked on it. A pull request's dry run also runs the
 production checks on the same candidate and lists in its summary every gate
 not yet met, with the production notes.
+
+### Drafting the release evidence
+
+[`evidence.py`](../../scripts/release/evidence.py) writes the evidence
+file and a skeleton of its record (REL-47) from the tag's candidate run,
+which prints its candidate record and `SHA256SUMS` in its `collect` job's
+log, the tag's full CI and the smoke log, so nobody copies a hash by hand:
+
+```sh
+python3 scripts/release/evidence.py RUN_ID --smoke smoke-log.txt
+```
+
+It writes `packaging/evidence/X.Y.Z.json` and
+`docs/archive/reviews/DATE-release-evidence-X.Y.Z.md`, each entry bound to
+the candidate's hashes and linked to a section of that page:
+
+- **passed**, only where CI shows it: `automated` and `sanitizers` when
+  the candidate run and the six required workflows passed on the tag;
+  `source_rebuild` when the candidate run passed; `clean_install`,
+  `download` and, for the installers, `uninstall` when every clean machine
+  of the candidate run passed; `upgrade` on macOS when its `check-signed`
+  jobs, which install the signed packages over older installations, passed.
+- **pending**, for a person: each host test from the smoke log (the
+  system build, host versions and the installers' hashes from its
+  `EVIDENCE` lines, and the formats, rates and channels the smoke test
+  covers), only when its part of the smoke test ran, was not skipped and
+  had no failed check; and the licence review. The gate refuses `pending`; whoever
+  reads the guided answers, which the page lists, and the dependency table
+  against the last licence review writes `passed`, and the page's
+  **To write** lines.
+
+A check that did not run or did not pass is left out, so the gate refuses
+it too, and the page's **Missing evidence** section and the script's
+warnings name it, with every failed check in the smoke log and what the
+gate would still refuse once the pending entries are marked. The page also
+lists the workloads run and every attempt of the responsiveness job; add
+its row to the [reviews index](../archive/reviews/README.md). The script
+needs an authenticated `gh`. A candidate run made before REL-47 printed no
+record and ran no clean machine, so its evidence is still written by hand.
 
 ## Licences and corresponding source
 

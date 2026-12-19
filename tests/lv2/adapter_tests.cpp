@@ -971,7 +971,7 @@ void lifecycle(host::World& world, const Fixture& f, unsigned seed,
             p->set_filter((f.source.parent_path() / "missing.cfg").string());
             p->run_empty();
             ++m.requests;
-            // The contract's "From Kept": the record still says why the kept
+            // The contract's refusals: from Kept, the record still says why the kept
             // filter is silent; the log gives the refusal.
             if (m.unsuited)
                 break;
