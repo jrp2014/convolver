@@ -2981,7 +2981,7 @@ int run_try(bool check, NSString* folder) {
     [walk.window center];
     [walk.window makeKeyAndOrderFront:nil];
     [NSApp activate];
-    [walk note:@"Ready. The Walkthrough menu sets each task's start (Command-1, 2, 3)."];
+    [walk note:@"Ready. The Walkthrough menu sets each task's start (Command-1 to Command-4)."];
     [NSApp run];
     return 0;
 }
