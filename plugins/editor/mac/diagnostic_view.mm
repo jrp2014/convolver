@@ -1167,13 +1167,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const BOOL hidden = shown.length == 0;
     if ([_filterNoteField.stringValue isEqualToString:shown] && filterNoteRow_.hidden == hidden)
         return NO;
-    // Keep the words in the accessible string. Emphasise each role, not
-    // the file name, even when a long name wraps onto another line: “Could
-    // not load” in red, as is the box below, and “Still playing” in the
-    // ordinary text colour, as status words are, so that it stays readable
-    // in Light mode (system green is about 2.2:1 on white). A refusal with
-    // no name (“Could not load the requested filter.”) has its role
-    // emphasised too.
+    // Keep the whole note in the system label colour for contrast. Emphasise
+    // “Could not load” and “Still playing” by weight, even if there is no file name.
     NSMutableAttributedString* note = [[NSMutableAttributedString alloc]
         initWithString:shown
             attributes:@{
@@ -1186,14 +1181,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         NSUInteger role = [line rangeOfString:@" “"].location;
         if (role == NSNotFound && start == 0 && [line hasPrefix:@"Could not load "])
             role = @"Could not load".length;
-        if (role != NSNotFound) {
-            NSColor* colour = start == 0 ? [NSColor systemRedColor] : [NSColor labelColor];
-            [note addAttributes:@{
-                NSFontAttributeName : strong,
-                NSForegroundColorAttributeName : colour
-            }
-                          range:NSMakeRange(start, role)];
-        }
+        if (role != NSNotFound)
+            [note addAttribute:NSFontAttributeName value:strong range:NSMakeRange(start, role)];
         if (start != 0)
             break; // The optional third line names the list.
         start += line.length + 1;

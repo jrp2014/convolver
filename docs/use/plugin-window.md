@@ -251,8 +251,9 @@ From the top, the window has:
 
   **Could not load** names the file or preset you chose. **Still playing**
   names the filter that remains active. If it comes from a list, **From**
-  names the list. For example, after choosing a 44.1 kHz filter in a
-  48 kHz project you might see these three lines.
+  names the list. On macOS, **Could not load** and **Still playing** both
+  use the normal text colour in semibold. For example, after choosing a
+  44.1 kHz filter in a 48 kHz project you might see these three lines.
 
   > Could not load “echo-44100-stereo/filter.cfg”.\
   > Still playing “echo-48000-stereo/filter.cfg”\
