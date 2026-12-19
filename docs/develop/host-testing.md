@@ -100,14 +100,16 @@ or later. These host versions were checked on 23 October 2026:
 
 ## Hosts in CI
 
-Three independent hosts play the plug-ins unattended in CI: pluginval
+Five independent hosts play the plug-ins unattended in CI: pluginval
 (JUCE) validates all three formats, AVAudioEngine (Apple's own hosting
-stack) renders the Audio Unit, and a headless Ardour session records,
+stack) renders the Audio Unit, a headless Ardour session records,
 reopens and exports the LV2 and VST3 plug-ins, a session saved at a larger
-Latency included. Each checks its audio against the
-oracle where it renders
+Latency included, and overnight Jalv plays every LV2 layout and Carla
+loads, saves and reopens the LV2 and VST3 plug-ins. Each checks its audio
+against the oracle where it renders
 ([plug-in tests](plugin-testing.md#pluginval), [AVAudioEngine](plugin-testing.md#avaudioengine-render),
-[Ardour](plugin-testing.md#ardour-headless)). They make the named-host tests below
+[Ardour](plugin-testing.md#ardour-headless), [Jalv](plugin-testing.md#jalv-headless),
+[Carla](plugin-testing.md#carla-headless)). They make the named-host tests below
 less likely to find a defect, but do not replace them: none of them is a
 host that users run as they would, with windows, devices and saved
 projects of their own.
@@ -115,6 +117,46 @@ projects of their own.
 The Win32 VST3 job also checks that x86 VSTHost loads the current module
 and starts it in stereo, skipping the check with a warning when no verified
 copy of VSTHost can be had ([VST3 tests](plugin-testing.md#vst3-tests)).
+
+### VSTHost 1.58 on Windows, 32-bit
+
+The [comparison with 1.57](../archive/test-results/2026-12-18-vsthost-parameters/README.md)
+shows how VSTHost delivered Bypass and Mix changes with the engine
+running. It includes the recorded waveforms and parameter traces.
+
+In a separate [stereo run](https://github.com/jrp2014/convolver/actions/runs/49929545851)
+on 16 December 2026, the Wave Player fed Convolver at 44.1 kHz with
+**Add to Input** checked. A 440 Hz note played for half a second each
+second. The filter had taps of 12/32, 4/32, 2/32 and 1/32 at 0, 100,
+200 and 300 ms. Gain was 0 dB and latency was zero.
+
+The Wave Recorder gave these peak magnitudes on both channels in 16-bit
+PCM units. Each window lasted 50 ms, starting 350 ms into the note and
+25, 125, 225 and 325 ms after release.
+
+| Setting | Held | +25 ms | +125 ms | +225 ms | +325 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100% wet, active | 9728 | 3584 | 1536 | 512 | 0 |
+| 100% wet, checkbox ticked | 16384 | 0 | 0 | 0 | 0 |
+| 0% wet, checkbox clear or ticked | 16384 | 0 | 0 | 0 | 0 |
+| 100% wet, host bypass | 16384 | 0 | 0 | 0 | 0 |
+| 100% wet, active again | 9728 | 3584 | 1536 | 512 | 0 |
+
+The host menu stayed clear when the editor set Bypass. The host's
+Bypass command ticked both controls. With and without an input signal,
+the processor received the edits in both directions. See the
+[VSTHost guide](../use/plugin-hosts.md#vsthost).
+
+In the [stopped-engine test](https://github.com/jrp2014/convolver/actions/runs/50026455853)
+on 17 December 2026, VSTHost accepted 1,000 edits with **Engine › Run**
+off and refused the next one. Bypass in position 1,000 took effect on
+restart. With Mix at 100% in position 1,000, VSTHost rejected Bypass on
+and Mix 0%. Before the fix the window showed both refused values while
+the recording contained six complete wet notes. Host bypass and retrying
+the edits during playback both restored dry output. This limit was
+observed with the engine stopped in this version. Ordinary queued edits
+also arrived after restart in the
+[dedicated 32-bit bridge](https://github.com/jrp2014/convolver/actions/runs/50025843791).
 
 ## Steinberg's SDK hosts
 
@@ -162,8 +204,10 @@ LV2-4's host matrix. A result counts only for the host version named.
 | Jalv 1.6.8 (Ubuntu 24.04), console and `jalv.gtk3 -g` | By hand in a cloud session, 12 December 2026, on JACK's dummy driver and under Xvfb ([below](#jalv-and-carla)) | Works: stereo and crossover match `expected.wav`; status, Output peak, Samples over full scale and the Filter chooser work. Jalv tells JACK the plug-in's latency on the wrong ports, so set Latency to 0 |
 | Jalv 1.8.2 | Same session, built from source | Does not work: Jalv crashes in its process callback as the plug-in starts (Jalv's fault, fixed in 1.10.0) |
 | Jalv 1.10.0 | Same session, built from source | Plays correctly, but shows no status or meters and tells JACK no latency: Jalv passes only event outputs back from the audio thread |
+| Jalv 1.10.0 (newest release, built from source) and 1.8.0 (Ubuntu 26.04), console | Headless, in the LV2 workflow's overnight, weekly and manual runs, on JACK's dummy driver ([Jalv](plugin-testing.md#jalv-headless), HOST-23; both run in a cloud session on 15 December 2026) | Every layout plays within 1.3e-7 of the oracle, by path and as a preset, at Latency 0 and 256 and at Gain −6 dB. Both show `?` for Status and Reported latency, and both crash when given a filter by path in 1 in, 2 out (Jalv's control index bug, [below](#jalv-and-carla)); 1.8.0 reports the latency on the wrong JACK ports, 1.10.0 reports none |
 | Carla 2.5.8 (Ubuntu 24.04), headless | Same session, through Carla's Python backend | Works since a linked `.cfg` resolves beside the real file: stereo and crossover match `expected.wav`, and status and Output peak update. Its window was not tried |
 | PipeWire 1.6.11 `filter-chain` | Same session, on virtual devices, with configurations written by `convolver --pipewire-config` | Works: stereo and crossover match `expected.wav` |
+| Carla 2.5.10 (Ubuntu 26.04), headless | In the LV2 and VST3 workflows' overnight, weekly and manual runs, through Carla's engine on JACK's dummy driver ([Carla](plugin-testing.md#carla-headless), HOST-23; run in a cloud session on 15 December 2026) | LV2: mono, stereo and crossover play within 1.3e-7 of the oracle, at Latency 0 and 256, Status Active, also after Carla saves and reopens the project. VST3: stereo and mono play, also after reopening; a crossover plays silence, as Carla runs the VST3 plug-in at 2 in, 2 out. Carla tells JACK no latency |
 | Jalv 1.6.8 through PipeWire 1.6.11's JACK layer (`pw-jack`) | Same session | Works: stereo matches `expected.wav`, in time |
 | REAPER (Linux), Qtractor; any of these on a desktop with a real sound card | Not yet tried | |
 
@@ -239,12 +283,28 @@ outputs from the same cycle, and the recording was compared with
   that plays.
 - **A filter that does not fit** (the crossover in `discrete-2-2`) gave
   status Load failed, silence, and the reason in Jalv's output.
+- **Control index** (found on 15 December 2026 by the headless Jalv job,
+  HOST-23, in 1.8.0 and 1.10.0): Jalv looks a control port's value up by
+  its port index in its list of controls, which holds only the control
+  ports and then the properties, so its console and window show one
+  control's value as another's. In `discrete-1-2` it stores Mix's default
+  (100) as the Filter path, and the next path it is given crashes it
+  (`realloc` of the float's bits as a pointer in `any_value_set`): typing
+  `set filter` at its prompt crashed both versions. Its window's Filter
+  chooser sets the path through the same function, so it presumably
+  crashes too (not tried). A preset plays.
 - **Carla** saves a project's file paths as links in its own project
   folder, so a `.cfg` restored from a project is opened through a link.
   Before a linked `.cfg` resolved its IR names beside the real file, the
   project reopened with "IR file 'room.wav' not found"; afterwards both
   examples matched. Setting the path with Carla's `set_custom_data` alone
   did not reach the plug-in; loading a project did.
+- **Carla in CI** (HOST-23, 15 December 2026, Carla 2.5.10): Carla reads
+  Status, and reopens its own saved projects through its
+  links. It tells JACK no latency for the plug-in, and it runs a VST3
+  plug-in with 2 inputs and 2 outputs whatever JACK ports it shows (16 for
+  Convolver), after first offering a 63-channel input arrangement, so a
+  crossover needs the LV2 plug-in there.
 - **Not checked:** a person using the Jalv window or Carla's window, a real
   sound card, PipeWire on a desktop session, REAPER and Qtractor.
 

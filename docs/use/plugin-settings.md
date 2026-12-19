@@ -36,8 +36,8 @@ defaults Convolver plays the filter as it is, with no added delay.
 | Setting | Values | Default | What it does |
 | --- | --- | --- | --- |
 | **Gain** | −100 to +24 dB | 0 dB | Scales the filtered signal, as the command line's `--gain-db` does. Negative values make room for a filter that boosts some frequencies; positive values make up level. |
-| **Gain mode** | Manual, Auto (Estimated) or Clip-safe (Static) | Manual | Which gain plays: your Gain, or a figure Convolver works out for each filter ([Gain mode](#gain-mode), below). |
-| **Mix** | 0 to 100% | 100% | The share of filtered sound; the rest is the input, delayed by the latency so the two line up. Where bypass plays silence there is no dry signal, so the mix stays at 100%: when the filter's input and output counts differ, and in the cases [bypass](#bypass) lists when no filter plays, a kept filter that does not fit (Mismatch) among them. A filter that is silent only because it has no gain figure (see below) still lets Mix's input share through. |
+| **Gain mode** | Manual, Auto (Estimated) or Clip-safe (Static) | Manual | Which gain plays: your Gain, or one Convolver works out for each filter ([Gain mode](#gain-mode), below). |
+| **Mix** | 0 to 100% | 100% | The share of filtered sound; the rest is the input, delayed by the latency so the two line up. Where bypass plays silence there is no dry signal, so the mix stays at 100%: when the filter's input and output counts differ, and in the cases [bypass](#bypass) lists when no filter plays, a kept filter that does not fit (Mismatch) among them. A filter that is silent only because its Gain mode has no gain for it (see below) still lets Mix's input share through. |
 | **Latency** | 0, 64, 128, 256, 512, 1024, 2048 or 4096 frames | 0 frames | How long Convolver delays the audio, in frames (samples per channel): at 48 kHz, 256 frames is 5.3 ms. At 0 Convolver adds no processing delay; any delay in the filter itself still plays. A larger value uses less processor time, most of all for short filters. It is the command line's `--block-size`. A change during playback leaves a short gap; see [latency and tail](#latency-and-tail). |
 
 ### Gain mode
@@ -53,11 +53,11 @@ defaults Convolver plays the filter as it is, with no added delay.
   than Auto (Estimated), and louder than 0 dB for a filter that can only
   make input quieter.
 
-Each filter gets its own gain (its figure) when it loads, so loading
+Each filter gets its own gain when it loads, so loading
 another filter changes the level to suit it, and Gain keeps its value for
 Manual. A filter that plays
 as silence (every tap zero, or below the smallest normal float) has 0 dB
-for both figures. Neither mode is a limiter: input above full scale, such
+in both modes. Neither mode is a limiter: input above full scale, such
 as floating-point audio another plug-in makes louder than 0 dBFS, can
 still clip.
 
@@ -139,11 +139,11 @@ block boundaries:
 - Hosts may leave settings that cannot be automated out of their own
   controls: Ardour does so for the VST3 plug-in's Gain mode and Latency
   ([Ardour](plugin-hosts.md#ardour)).
-- **Gain mode** plays a change at once: the plug-in works out both figures when it loads a
+- **Gain mode** plays a change at once: the plug-in works out both gains when it loads a
   filter, in under a second even for a two-minute true-stereo one,
-  so an export plays the chosen figure from its first sample, and the log
+  so an export plays the chosen gain from its first sample, and the log
   names it. A filter whose taps add up to more than a floating-point
-  number can hold has no Clip-safe (Static) figure, and often no Auto
+  number can hold has no Clip-safe (Static) gain, and often no Auto
   (Estimated) one either: it plays no filtered sound in a mode without
   one, and the window and log say why (the window names Auto (Estimated)
   and its gain when only Clip-safe has none). An LV2 preset
@@ -212,6 +212,9 @@ any delay is heard. When you only play back recorded tracks and need the
 processor time, a larger Latency can save some. The host's delay
 compensation then keeps the tracks lined up, but it cannot remove the delay
 you hear when you monitor live input through the plug-in.
+The window's [Processing time](plugin-window.md#what-the-window-shows)
+line, under Technical details, shows how much of each block's time
+Convolver takes at the Latency you chose.
 
 A new Latency plays at once (in LV2, a moment later, once the host's worker
 thread has prepared it), and the host is told the new delay. Changing it during playback leaves a gap in the

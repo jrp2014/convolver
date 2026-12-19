@@ -41,14 +41,14 @@ void* operator new(std::size_t bytes) {
 }
 // GCC warns that free() here mismatches the operator new above once this
 // delete is inlined; both use malloc's heap, so the pair matches.
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmismatched-new-delete"
 #endif
 void operator delete(void* p) noexcept {
     std::free(p);
 }
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
 #pragma GCC diagnostic pop
 #endif
 #include "replaced_allocation.hpp"
@@ -216,12 +216,20 @@ void cases() {
         for (auto& x : in)
             x = sample(random);
         scenario(c, b, in);
+        // Measured planning under every layout. Unlimited exhaustive planning
+        // takes seconds a transform above 32 points (10 s at 128 in a Release
+        // build), so it runs only under the smallest layout (to 32 points);
+        // elsewhere it is time-limited, and a time-limited plan is no
+        // exhaustive wisdom, so the wisdom-only exhaustive case runs there
+        // alone. native.fft_planning tunes every size the default layout uses.
         if (trial < 4 && fft_supports_wisdom()) {
+            const bool small = detail::partition_layout().largest <= 16;
             scenario(c, b, in, {FftPlanning::measure, false});
             scenario(c, b, in, {FftPlanning::patient, false});
             scenario(c, b, in, {FftPlanning::patient, true});
-            scenario(c, b, in, {FftPlanning::exhaustive, false});
-            scenario(c, b, in, {FftPlanning::exhaustive, true});
+            scenario(c, b, in, {FftPlanning::exhaustive, false, small ? 0.0 : 0.02});
+            if (small)
+                scenario(c, b, in, {FftPlanning::exhaustive, true});
             scenario(c, b, in, {FftPlanning::patient, false, 0.5});
         }
     }
@@ -455,6 +463,28 @@ void fitting_layout() {
     rejects([&] { Engine refused(c); });
     detail::force_storage_limit(0);
 }
+// PERF-76: the command line's latency for a render that asks for none.
+void offline_latency() {
+    const auto latency_for = [](std::vector<float> taps) {
+        return detail::offline_latency(
+            Configuration{48000, 1, 1, 0, {}, {}, {{std::move(taps), {{0, 1}}, {{0, 1}}}}});
+    };
+    std::vector<float> taps(70000, 0.f);
+    taps[63] = 1;
+    require(latency_for(taps) == 0, "a tap within the direct sum, then zeros, left Latency 0");
+    taps[64] = .5f;
+    require(latency_for(taps) == 16384, "a 65-tap filter did not render at 16384");
+    const Configuration c{
+        48000, 1, 1, 0, {}, {}, {{std::vector<float>(2000, .1f), {{0, 1}}, {{0, 1}}}}};
+    const auto at_zero = analyze_configuration(c, 0).accounted_buffer_bytes;
+    require(analyze_configuration(c, 16384).accounted_buffer_bytes > at_zero,
+            "16384 needs no more storage than 0 for this filter");
+    detail::force_storage_limit(at_zero / sizeof(float));
+    const auto limited = detail::offline_latency(c);
+    detail::force_storage_limit(0);
+    require(limited == 0, "a filter that fits only at Latency 0 was given 16384");
+    require(detail::offline_latency(c) == 16384, "the storage limit's restore left Latency 0");
+}
 // EDGE-11: an engine skips silent input once silence has outlasted
 // everything that reaches its output. Its output must stay bit-identical to
 // processing that silence, so compare it, sign of zero and NaN payloads
@@ -491,7 +521,8 @@ void run_both(Engine& idling, Engine& reference, const Gapped& g, std::size_t re
             n = std::min(n, reset_at - done);
         // An empty span only where every frame of the call is silent.
         const bool empty =
-            random() % 2 && std::all_of(g.silent.begin() + done, g.silent.begin() + done + n,
+            random() % 2 && std::all_of(g.silent.begin() + static_cast<std::ptrdiff_t>(done),
+                                        g.silent.begin() + static_cast<std::ptrdiff_t>(done + n),
                                         [](bool v) { return v; });
         const auto in = empty ? std::span<const float>{}
                               : std::span<const float>(g.input).subspan(done * inputs, n * inputs);
@@ -551,7 +582,7 @@ void idle_after_tail() {
             g.silent.insert(g.silent.end(), frames, !noise);
             g.frames += frames;
         };
-        for (std::size_t segment = 0; segment < (long_blocks ? 4 : 7); ++segment) {
+        for (std::size_t segment = 0; segment < (long_blocks ? 4U : 7U); ++segment) {
             add(1 + random() % (2 * largest), true, 0);
             const auto zero = random() % 3 ? 0.f : -0.f;
             add(random() % 4 ? random() % (3 * reach) : random() % largest, false, zero);
@@ -611,6 +642,17 @@ void shared_filters() {
         detail::disable_filter_sharing(false);
         return e;
     };
+    // Insert shorter filters before earlier keys, then revisit the originals
+    // with different zero padding. Each output must still get its own filter.
+    Configuration matrix{48000, 1, 8, 0, {}, {}, {}};
+    for (std::size_t length : {129U, 65U, 0U, 97U, 129U, 0U, 65U, 97U}) {
+        const auto channel = matrix.paths.size();
+        std::vector<float> taps(129 + channel, -0.f);
+        if (length)
+            taps[length - 1] = .5f;
+        matrix.paths.push_back({std::move(taps), {{0, 1}}, {{channel, 1}}});
+    }
+    scenario(matrix, 0, {1, -.25f});
     const std::size_t trials = long_blocks ? 4 : 18;
     for (std::size_t trial = 0; trial < trials; ++trial) {
         const std::size_t latencies[] = {0, 1, layout.first, layout.first + 3};
@@ -708,7 +750,7 @@ void staggered_schedule() {
     std::uniform_real_distribution<float> sample(-.6f, .6f);
     const auto& layout = detail::partition_layout();
     const bool long_blocks = layout.largest > 1024;
-    for (std::size_t trial = 0; trial < (long_blocks ? 4 : 16); ++trial) {
+    for (std::size_t trial = 0; trial < (long_blocks ? 4U : 16U); ++trial) {
         const std::size_t latencies[] = {0, 1, layout.first, layout.first + 3};
         const auto latency = latencies[trial % std::size(latencies)];
         Configuration c{48000, 1 + random() % 2, 1 + random() % 3, 0, {}, {}, {}};
@@ -743,7 +785,7 @@ void staggered_schedule() {
             expected.erase(expected.begin(), expected.begin() + static_cast<std::ptrdiff_t>(
                                                                     shift * c.output_channels));
             const auto got = run(staggered, in, frames, chunks);
-            const auto finite = [](float sample) { return std::isfinite(sample); };
+            const auto finite = [](float v) { return std::isfinite(v); };
             require(std::all_of(got.begin(), got.end(), finite) &&
                         std::all_of(expected.begin(), expected.end(), finite),
                     "non-finite output in staggered comparison");
@@ -888,14 +930,14 @@ void invalid() {
     // FFT options every backend refuses (a negative time limit) are refused
     // whatever the filter length, including filters short enough for the
     // direct sum alone, which make no transform (jrp's review of f5d460e).
-    for (const std::size_t taps : {1, 64, 65, 5000})
-        for (const std::size_t latency : {0, 256})
+    for (const std::size_t taps : {1U, 64U, 65U, 5000U})
+        for (const std::size_t latency : {0U, 256U})
             rejects([&] {
                 Engine e(mono(std::vector<float>(taps, .1f)), latency,
                          FftOptions{FftPlanning::estimate, false, -1});
             });
     if (!fft_supports_wisdom())
-        for (const std::size_t taps : {1, 65})
+        for (const std::size_t taps : {1U, 65U})
             rejects([&] {
                 Engine e(mono(std::vector<float>(taps, .1f)), 0, FftOptions{FftPlanning::measure});
             });
@@ -1405,21 +1447,21 @@ void attenuation() {
         // transform must still show peaks (65,536 equal taps once had only
         // DC, a zero rate and 0 dB), as 65,535 of them do.
         const auto mono = [](std::vector<float> taps) {
-            Configuration c{48000, 1, 1, 0, {}, {}, {}};
-            c.paths.push_back({std::move(taps), {{0, 1}}, {{0, 1}}});
-            return estimate_attenuation(c);
+            Configuration one{48000, 1, 1, 0, {}, {}, {}};
+            one.paths.push_back({std::move(taps), {{0, 1}}, {{0, 1}}});
+            return estimate_attenuation(one);
         };
         std::vector<float> echoes(8, 1e-6f);
         echoes[0] = 1;
         const auto faint = mono(echoes);
         require(faint.noise_peak > 0.999 && faint.noise_peak <= faint.worst_case_peak,
                 "a tap with faint echoes: noise peak " + std::to_string(faint.noise_peak));
-        for (const double tap : {1e-3, 1e-2, 0.1, 0.5}) {
-            std::fill(echoes.begin() + 1, echoes.end(), static_cast<float>(tap));
-            const auto e = mono(echoes);
-            require(e.noise_peak >= 1 && e.noise_peak <= e.worst_case_peak,
-                    "a tap with echoes of " + std::to_string(tap) + ": noise peak " +
-                        std::to_string(e.noise_peak));
+        for (const double echo : {1e-3, 1e-2, 0.1, 0.5}) {
+            std::fill(echoes.begin() + 1, echoes.end(), static_cast<float>(echo));
+            const auto echoed = mono(echoes);
+            require(echoed.noise_peak >= 1 && echoed.noise_peak <= echoed.worst_case_peak,
+                    "a tap with echoes of " + std::to_string(echo) + ": noise peak " +
+                        std::to_string(echoed.noise_peak));
         }
         const double filled = mono(std::vector<float>(65536, 1.f)).noise_attenuation_db,
                      short_of = mono(std::vector<float>(65535, 1.f)).noise_attenuation_db,
@@ -1448,7 +1490,7 @@ void attenuation() {
             return mono(std::move(taps)).noise_attenuation_db;
         };
         double previous = sinc(32767);
-        for (const std::size_t n : {65535, 65537, 131071}) {
+        for (const std::size_t n : {65535U, 65537U, 131071U}) {
             const double now = sinc(n);
             require(now < previous + 0.01 && now > previous - 0.7,
                     "an 80 Hz low-pass of " + std::to_string(n) + " taps: " + std::to_string(now) +
@@ -1651,7 +1693,8 @@ void kernels_agree() {
         }
         within_bound(a, exact, "multiply-accumulate (selected set) outside the error bound");
         within_bound(b, exact, "multiply-accumulate (baseline) outside the error bound");
-        fused_differs += same(a, b) ? 0 : 1;
+        if (!same(a, b))
+            ++fused_differs;
         // A ring of five spectra, starting at each slot, summed over three partitions.
         std::vector<float> ring(5 * 2 * bins), filters(3 * 2 * bins);
         for (auto* v : {&ring, &filters})
@@ -1683,6 +1726,31 @@ void kernels_agree() {
                         filters.data() + p * 2 * bins, bins);
             within_bound(a, sum, "partition accumulation (selected set) outside the error bound");
             within_bound(b, sum, "partition accumulation (baseline) outside the error bound");
+        }
+    }
+    // The direct sum rounds alike in both sets, and a full 64-frame chunk,
+    // which every set sums in registers (PERF-81, PERF-82), gives the same
+    // bits as two 32-frame chunks and as the baseline set.
+    for (std::size_t taps : {std::size_t(1), std::size_t(2), std::size_t(7), std::size_t(16),
+                             std::size_t(64), std::size_t(65), std::size_t(200)}) {
+        std::vector<float> h(taps), x(taps + 256);
+        for (auto* v : {&h, &x})
+            for (auto& f : *v)
+                f = std::ldexp(value(random), exponent(random) / 4);
+        const float* chunk = x.data() + taps;
+        for (std::size_t frames : {std::size_t(1), std::size_t(33), std::size_t(63),
+                                   std::size_t(64), std::size_t(65), std::size_t(128)}) {
+            std::vector<float> a(frames, 1e30f), b(frames, 1e30f);
+            fast.direct(a.data(), chunk, h.data(), taps, frames);
+            base.direct(b.data(), chunk, h.data(), taps, frames);
+            require(same(a, b), "direct sum kernels differ");
+        }
+        for (const auto* set : {&fast, &base}) {
+            std::vector<float> whole(64, 1e30f), halves(64, 1e30f);
+            set->direct(whole.data(), chunk, h.data(), taps, 64);
+            set->direct(halves.data(), chunk, h.data(), taps, 32);
+            set->direct(halves.data() + 32, chunk + 32, h.data(), taps, 32);
+            require(same(whole, halves), "a full direct-sum chunk differs from two halves");
         }
     }
     // The bound must not be vacuous: with FMA some results do differ.
@@ -1872,6 +1940,7 @@ int main(int argc, char** argv) {
                         invalid();
                     }});
     list.push_back({"no_processing_allocation", with_defaults(no_processing_allocation)});
+    list.push_back({"offline_latency", with_defaults(offline_latency)});
     std::vector<convolver::test::Case> chosen;
     try {
         chosen = convolver::test::select_cases(list, argc, argv);

@@ -90,7 +90,7 @@ merged and #637 had closed unmerged.
   needed. Problems are impossible to overlook." The compared pair is the
   main control under the question "Which correction do you prefer?": the
   playing slot shown as playing, the other with its own Play button and a
-  separate Change D… menu to choose another slot without switching. The
+  separate Compare with… menu to choose another slot without switching. The
   plot takes most of the space and follows the selected speaker; one
   finding and one suggestion sit under it; problems appear as exceptions
   in a bounded area that never hides one, not a permanent checklist; the
@@ -604,8 +604,10 @@ off ("Match levels for the blind comparison? A level difference is the
 easiest tell", **Match** as the default button, **Don't Match**). Then
 **Blind** relabels the slots **1** to **n** (or the pair **1** and **2**)
 in a random order, hides names, times, offsets and every other fact that
-would tell them apart in the window (the heading reads "Blind
-comparison"), sets the Status to "Blind comparison: 1 plays", hides the
+would tell them apart in the window, wherever it would be read: the
+words, tooltips and accessible names, the findings, the problems area and
+Details (the heading reads "Blind comparison"; switching workspaces or
+resizing during the round reveals nothing), sets the Status to "Blind comparison: 1 plays", hides the
 display for the round (**Hide display**, ticked by default, since curves
 can give the answer away) and offers an obvious **Reveal** button. During a
 round the slot parameter's value strings and the VST3 program names read
@@ -1114,6 +1116,18 @@ numbers with no gauge, bar or coloured indicator (jrp, 12 December 2026):
   Latency, which uses less processor time per block.
 - **Bit-identical audio**; the cost is two clock reads a callback.
 
+**Built** (EDGE-23, 17 December 2026; [the window](../../use/plugin-window.md#what-the-window-shows),
+[diagnostics contract](../../develop/plugin-diagnostics.md)) as above, except
+that the counters live once in the shared `HostProcessor` that VST3 and the
+Audio Unit both play through (`count_time()`, apart from the meters'
+publication), reset with the Output measurements (Reset Peaks, an accepted
+load, a new start) so both cover the same audio, and the figures are
+shown, after jrp's review of PR 697, as short labelled lines (Processing
+time, Average block, Longest block, Blocks over the largest block's time,
+Suggestion, Offline render) with an **About these figures** line under
+them that also says many hosts send smaller blocks than the largest they
+name.
+
 ## The window
 
 jrp's principle (12 and 13 December 2026): **one window that gains
@@ -1205,7 +1219,7 @@ outside review).
 | --- | --- |
 | **✓ Playing B · Revised** | **Play D · Reference** |
 | Version 3 · matched −1.6 dB | Uncorrected · matched 0.0 dB |
-| | **Change D…** (a menu of its own) |
+| | **Compare with…** (a menu of its own) |
 
 - **The playing side is a status, not a button**: a check mark, the word
   Playing and the slot, in the label colour inside an outline in the
@@ -1217,14 +1231,16 @@ outside review).
   with the slot's own line under it. Pressing it switches by the ordinary
   switch and crossfade, and each slot **keeps its side**: D's side becomes
   the playing status and B's becomes **Play B · Revised**.
-- **Choosing and playing are different controls.** **Change D…**, a menu
-  beside the Play button and visibly separate from it, names the slot it
-  replaces and chooses the **candidate**; it never plays. The two sides
-  are equal and keep their full words; the menu has its own fixed width
-  (192 + 8 + 192 + 8 + 120 points at 560, jrp's alternative of 13 December
-  2026), and a name too long for its side is cut in the middle, whole in
-  its tooltip and accessible name. The walkthrough checks that a newcomer
-  reads **Change D…** as choosing without playing.
+- **Choosing and playing are different controls.** **Compare with…**, a
+  menu beside the Play button and visibly separate from it, chooses the
+  **candidate** for the other side; it never plays. It replaced **Change
+  D…** in jrp's revision of 13 December 2026, since it says what the
+  listener means to do rather than which slot it replaces. The two sides
+  are equal and keep their full words; the menu takes its own natural
+  width ([layout policy](#layout-policy)), and a name too long for its
+  side is cut in the middle, whole in its tooltip and accessible name.
+  The walkthrough checks that a newcomer reads **Compare with…** as
+  choosing without playing.
 
 - **The question** is neutral, so it never prejudges the result:
   "**Which do you prefer?**", or "**Which correction do you prefer?**"
@@ -1235,7 +1251,7 @@ outside review).
   question are **Match levels** (the one name for it everywhere) and
   **Start Blind Test**.
 - **The playing slot is always in the pair** (jrp, 13 December 2026).
-  Only the other side has **Change D…**, to choose another filled slot as
+  Only the other side has **Compare with…**, to choose another filled slot as
   the **candidate**: the plot overlays it, the findings compare with it and
   any [exception](#exceptions) it raises shows beside it at once, but
   nothing plays until **Play** is pressed.
@@ -1254,7 +1270,7 @@ outside review).
   Choose Reload to hear it."), and keeping one says what plays and what
   waits ("Playing Before (19:42). The 19:51 version is on disk. Choose
   Reload to hear it. Auto-Reload resumes on the next save."). There is no
-  Change D…, since a
+  Compare with…, since a
   version is compared only with its predecessor.
 - **Host switching** (automation, program changes, the LV2 port) changes
   the playing slot. The sides never move: if the new slot was the
@@ -1298,9 +1314,32 @@ a refusal or one about the candidate included, belongs to the
 **problems area** directly under Choose Filter (decision 19), described
 below.
 
+**What was chosen, what plays and what was refused are never confused.**
+A refusal names the choice (**Could not load** and the file or preset),
+then what is heard (**Still playing**, with the slot and the filter's
+name, and **From** the list it came from when a list plays), then the
+reason and the fix, as PR #709 makes today's window say (jrp,
+19 December 2026): where two files share a name, enough of each folder to
+tell them apart; the full paths in Technical details. Where nothing
+plays (bypassed, silent, waiting for the host, only the dry signal), the
+problem says what is heard instead. In a comparison, a refused
+replacement names the slot it was for; that slot keeps its previous
+filter, or is marked empty, and never shows as playing, and **Still
+playing** always names the playing side.
+
+**Each problem is a record, not a string** (the outside review of
+19 December 2026): a stable identity (its kind and what it concerns, so
+an update replaces it in place rather than adding another), what it
+concerns (a slot, a speaker, or the whole plug-in), its kind (below), its
+words, and its fix as an action. The identity keeps the order steady as
+problems arrive, change and clear in any order, keeps a fix button's
+keyboard focus while its problem's words change, and makes VoiceOver and
+Narrator announce a problem once when it arrives, not again when the
+window redraws.
+
 | Exception | Example | Fix offered |
 | --- | --- | --- |
-| A refused filter | "**Couldn't load Living room 96k.cfg.** left_bass_96k.wav is missing. B is still playing." | None |
+| A refused filter | "**Could not load “Living room 96k.cfg”.** Still playing B · “Living room 48k.cfg”. left_bass_96k.wav is missing from its folder." | **Choose File…** where another file puts it right |
 | Clipping | "**Left bass reached clipping at 21:04.** Clip-safe would lower the level 3.0 dB so that full-scale input cannot clip." | **Use Clip-safe** |
 | A candidate that could clip | "**C could clip Left bass by up to 2.5 dB at full input.** Use Clip-safe sets Gain mode to Clip-safe: C plays 2.5 dB lower, B 0.3 dB lower. Nothing has switched." | **Use Clip-safe** |
 | The dry share could clip | "At Mix 70%, Left treble could still clip by up to 1.0 dB because its trim also raises the dry signal. Lower its trim." | None; it suggests a lower trim or input level |
@@ -1334,9 +1373,16 @@ among the findings, not an exception: "C boosts 9.5 dB at 28 Hz, which
 asks much more of the woofers and amplifier there". An exception about a
 slot that is not playing (a candidate or any other loaded slot) says so
 ("Nothing has switched"), so a risk is known before the first switch, not
-after it clips. Exceptions are ordered most serious first: a refusal or a fault, then
-what has happened (clipping, late buffers), then what could happen (a
-candidate that could clip), then notes. **No problem is silently hidden
+after it clips. Exceptions are ordered most serious first, then by when
+each first appeared: a **failure** (a refusal or a fault, saying what
+plays instead), then what **has happened** (clipping, late buffers: kept
+until Reset Peaks starts the measurements afresh or its fix is used,
+never acknowledged away), then what **could happen** (a candidate that
+could clip, naming the slot before any switch), then **notes**. An
+**advisory**, such as the large bass boost, stays with the finding it
+belongs to and in Details, not in the problems area; a plain
+**information** note, such as why Bypass plays silence, takes the quiet
+line's place. **No problem is silently hidden
 or dismissed** (jrp, 15 December 2026, decision 19, which replaces the
 13 December rule that none was ever shortened): the problems area is
 bounded, so that the window stays usable with any number of them.
@@ -1401,10 +1447,14 @@ Top to bottom, at every size (decision 19):
      **Reset Alignment…**, with a line saying that speaker settings apply
      to every filter in the bank.
    - **Details**, for technical and infrequently needed information:
-     **Problems** (every problem whole, when there is one), **Host and
-     signal** (the facts today's window shows), **Processing time**
-     ([step 9](#phased-delivery)), then **Technical details** with **Copy
-     Diagnostics** and **Show Log**.
+     **Problems** (every problem whole, when there is one), **Filter and
+     signal** (the host, the filter, the delay, the peak bound: the facts
+     today's window shows), **Processing time** (today's labelled lines
+     from EDGE-23: the blocks and audio measured, Average block as a share
+     of the audio's time, Longest block as a share of the host's largest
+     block, Blocks over that time, any Suggestion, and About these
+     figures), then **Technical details** with **Copy Diagnostics** and
+     **Show Log**.
 6. **Playback**, always at the bottom in the same place, with today's
    controls as they are: the **Gain** and **Mix** sliders, each with its
    typed value and unit (and Mix's Dry and Wet ends), **Gain mode**,
@@ -1442,6 +1492,18 @@ Before and Now, 773 for the exceptions, 685 at 760 and 651 at 960; on
 Windows at 100 to 150% scaling 631 to 646, 690 to 710, 775 to 778, 660 to
 676 and 627 to 642. jrp's trial with 8 points between sections brought
 the macOS figures to 631, 695, 753, 663 and 631 (decision 18).
+
+**Measured with decision 19** (15 December 2026, macOS 26 and Windows at
+100% to 150%): the workspace bar added about 30 points, so at ad58a23 the
+comparison needed 668 points at 560 × 640 and 687 at 760 × 680 on macOS
+(650 and 671 on Windows, up to 686 at 125%), while Speakers at 960 × 680
+(627) and Speakers beside Analysis at 1,152 × 680 (655) fitted. With
+Bypass beside the Status on the top line and 12-point top and bottom
+margins (577b44f, on trial and not yet decided), the comparison needs 640
+and 659 on macOS and at most 634 and 656 on Windows, so it fits all three
+sizes; Before and Now, several problems, a problem too long for its area,
+long names, Details and every disclosure open grow the window or scroll,
+as the policy allows.
 
 - **State survives resizing**: the selected speaker, the comparison pair,
   the view, the input and the cursor position. Thresholds follow the
@@ -1483,9 +1545,20 @@ rules tuned to fit a set of examples.
   the bounded top, the workspace's least and playback exceed the height
   (a host that refuses to resize a short window), the whole window
   scrolls as one, opening at the top so the problems area is the first
-  thing seen. Words are never cut off: a name is cut short with an
-  ellipsis and read whole by its tooltip and accessible name, and nothing
-  lies past the window's edge.
+  thing seen; the line with **Bypass** never scrolls out of view, so
+  the listener can always stop what they hear. Words are never cut off: a
+  name is cut short with an ellipsis and read whole by its tooltip and
+  accessible name, and nothing lies past the window's edge.
+- **The host decides the size.** A host may refuse a resize, grant part
+  of it, or grant it later. So the window measures its content with the
+  system's own controls, works out the height it would like, asks the
+  host once, and lays itself out for the size the host actually gives,
+  scrolling as above when that is short; it never assumes the request
+  succeeded. The window grows only for something the user did (opening
+  the window, a workspace, a disclosure, a filter); a problem arriving or
+  clearing, or a changing level, never resizes it while audio plays, and
+  it never shrinks by itself: the space a problem needs comes from the
+  workspace, which scrolls.
 - **Responsive width.** Thresholds follow the content's measured needs,
   not fixed sizes: the cursor readout appears where the plot is wide
   enough for it; the Speakers workspace shows beside Analysis only where
@@ -1496,17 +1569,35 @@ rules tuned to fit a set of examples.
 - **More content goes in a workspace.** A new feature joins the workspace
   it belongs to (more outputs in Speakers, processing time in Details);
   it does not add a row to the top or to playback.
-- **Continuity.** Switching workspaces and resizing keep the selected
-  speaker, the comparison pair, adjustments, the view, the input, the
-  cursor position, the keyboard focus where its control remains, and each
-  workspace's scroll position.
+- **Continuity.** Switching workspaces, resizing and a problem arriving
+  or clearing keep the selected speaker, the comparison pair, adjustments,
+  a value the user is still typing, the view, the plot's scale, the
+  input, the cursor position, the keyboard focus where its control
+  remains, and each workspace's scroll position. **Review All…** opens
+  Details at its Problems; the workspace it left keeps its place, so
+  choosing it again returns to where the user was. The windows identify
+  controls by stable identifiers, never by their visible or accessible
+  words, so a change of wording cannot break behaviour or tests.
 - **Permanent tests.** When the probes are retired, the window's tests
   keep their checks on each system at the three sizes and the extremes
   (long names, many outputs, several problems, a long problem, every
   disclosure open, each workspace): every control inside the window,
   no words cut off without an ellipsis, the regions within their bounds,
   every control named, and the policy's decisions tested in shared C++
-  ([step 1](#phased-delivery)).
+  ([step 1](#phased-delivery)). The outside review of 19 December 2026
+  added these, each where its step builds the behaviour:
+
+  | Test | Expected |
+  | --- | --- |
+  | Every width from 560 to 1,600 points | The plot never narrows as the window widens, except where the user has put Speakers beside it; nothing cut off or lost |
+  | Resizing back and forth across the width where Speakers can go beside Analysis | The selection, focus and scroll positions survive |
+  | A host that refuses a resize, or grants part of it | Every control reachable; Bypass in view |
+  | A problem arriving while the user types a value | The typed value survives |
+  | Several problems arriving and clearing in different orders | A stable order and the right problems left |
+  | A replacement refused during a comparison | What plays and what was refused stay unambiguous |
+  | Switching workspaces during a blind round | Nothing reveals a slot |
+  | Windows scaling at 100% to 200% and larger system text | Every control readable and usable |
+  | Moving between displays of different scaling | The layout is worked out again for the new display |
 
 The first rendered mock-up of the display and the comparison bar, in
 Light and Dark mode with synthetic data, was adopted by jrp as the visual
@@ -1619,8 +1710,8 @@ and the Outputs table accessible by themselves; the plot needs more.
   entry selects that speaker, and so do the legend's radio buttons, the
   speaker menu and the table, each announced. The playing side is read
   as a status ("Playing B · Revised, version 3, matched −1.6 dB"), the
-  other side as a button ("Play D · Reference"), and **Change D…** says
-  that choosing does not switch.
+  other side as a button ("Play D · Reference"), and **Compare with…**
+  says that choosing does not switch.
 - **Not colour alone; no motion.** Line style and labels tell curves apart;
   the slot that plays is named by its status ("Playing B · Revised"), with
   a check mark as well as the outline, announced as it changes; nothing
@@ -1680,7 +1771,7 @@ harder to trace.
 | 6. Analysis on the command line (EDGE-2) | `analyse_response()`, `response_summaries()`, `--inspect --response` with paths and routing | None | M | The direct-DFT oracle; plain `--inspect` no slower; the cost for PERF-3's workloads |
 | 7. The display on macOS (EDGE-2) | Five views of the effective response and Filter only, the selected speaker, paths, annotations, findings, the cursor on demand, the decay-times disclosure, the large-bass-boost advisory, Audio Graph, Copy Data, the overlay, remembered preferences, the 760 and 960 sizes and resizing | None | M | `vst3.editor` and `au.editor`; `vst3.unload` with an analysis running; Light and Dark screenshots; jrp's check with VoiceOver |
 | 8. The display on Windows (EDGE-2) | The same from the shared model | None | M | The Windows editor tests; `vst3.unload` on Windows; a tester's Narrator or NVDA check |
-| 9. Processing time (EDGE-23) | The adapters' timing counters and the Technical details line | Two clock reads a callback (VST3 and the Audio Unit; LV2 not measured) | S | Counts and resets in `native.host_report`; split blocks against the largest block; the Audio Unit's time excludes `PullInput()`; the line's wording |
+| 9. Processing time (EDGE-23), built 17 December 2026 | The adapters' timing counters and the Technical details line | Two clock reads a callback (VST3 and the Audio Unit; LV2 not measured) | S | Counts and resets in `native.host_report`; split blocks against the largest block; the Audio Unit's time excludes `PullInput()`; the line's wording |
 
 The window steps build on #633's keyboard access and #634's background
 file checks, both merged. jrp's other ranked items stay separate designs: the

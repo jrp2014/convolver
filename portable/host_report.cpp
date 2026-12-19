@@ -130,17 +130,17 @@ SameNames same_names(const HostRequest& refused, const HostRequest& kept) {
         return r.source == HostFilterSource::file && !r.path.empty();
     };
     if (!is_file(kept))
-        return {is_file(refused) ? " from " + folder_words(refused.path) : "",
-                ", saved with the project or preset,"};
+        return {.refused = is_file(refused) ? " from " + folder_words(refused.path) : "",
+                .kept = ", saved with the project or preset,"};
     if (!is_file(refused))
-        return {"", " from " + folder_words(kept.path)};
+        return {.refused = "", .kept = " from " + folder_words(kept.path)};
     if (refused.path == kept.path)
-        return {"", ", as it was last loaded,"};
+        return {.refused = "", .kept = ", as it was last loaded,"};
     const bool alike = folder_words(refused.path) == folder_words(kept.path);
     const auto told = [alike](const std::string& path) {
         return " from " + (alike ? file_name_folder(path) : folder_words(path));
     };
-    return {told(refused.path), told(kept.path)};
+    return {.refused = told(refused.path), .kept = told(kept.path)};
 }
 // Show the shortest way to a working choice at the host's current settings.
 // DIAG-39: and whether it answers the refusal as it was explained: not when
@@ -181,6 +181,56 @@ Remedy first_remedy(const HostFailure& refusal, const std::optional<HostLayout>&
     }
     return {original_fix.empty() ? "Technical details, below, give the whole reason."
                                  : original_fix};
+}
+// DIAG-41: whether the host has left the settings a refusal's message
+// names (HostFailure::host: the rate, the channels or both, the others 0).
+// A refusal that names none (one no host was known for, or one that holds
+// whatever the host) counts as unchanged.
+bool rate_named(const HostLayout& then) {
+    return then.sample_rate != 0;
+}
+bool channels_named(const HostLayout& then) {
+    return then.inputs != 0 || then.outputs != 0;
+}
+bool settings_changed(const HostFailure& refusal, const HostLayout& now) {
+    if (!refusal.host)
+        return false;
+    const auto& then = *refusal.host;
+    return (rate_named(then) && !same_rate(then, now)) ||
+           (channels_named(then) && (then.inputs != now.inputs || then.outputs != now.outputs));
+}
+std::string inputs_and_outputs(std::size_t inputs, std::size_t outputs) {
+    const auto count = [](std::size_t n, const char* noun) {
+        return std::to_string(n) + " " + noun + (n == 1 ? "" : "s");
+    };
+    return count(inputs, "input") + " and " + count(outputs, "output");
+}
+// DIAG-41: a refusal's problem once settings_changed(), in the past: what
+// the refused filter is for and what the host had then, so the window never
+// puts settings that have gone beside a fix for the present ones.
+std::string refused_then(const HostFailure& f) {
+    const auto& then = *f.host;
+    const std::string since = "; the host's settings have changed since.";
+    if (f.list)
+        return "No entry in the list fitted " + host_rate_text(then) + " with " +
+               inputs_and_outputs(then.inputs, then.outputs) + ", the host's settings at the time" +
+               since;
+    // "The filter", as the refusal's own problem calls it, and each setting
+    // the message named, of the filter and of the host.
+    std::string filter = "The filter", host = "the host";
+    if (rate_named(then)) {
+        filter += f.sample_rate > 0 ? " is for " + std::to_string(f.sample_rate) + " Hz"
+                                    : std::string(" is for another rate");
+        host += " ran at " + host_rate_text(then);
+    }
+    if (channels_named(then)) {
+        const auto* both = rate_named(then) ? " and" : "";
+        filter += both + (f.inputs || f.outputs ? " has " + inputs_and_outputs(f.inputs, f.outputs)
+                                                : std::string(" has other channel counts"));
+        host += both + std::string(" gave the plug-in ") +
+                inputs_and_outputs(then.inputs, then.outputs);
+    }
+    return filter + ", and " + host + " at the time" + since;
 }
 // The retained filter has its own sentence after the refusal. Keep its name
 // verbatim, including the capitalization chosen by the user.
@@ -401,7 +451,7 @@ std::string refused_words(const HostFailure& failure) {
 std::string decibels(double value) {
     // Anything that rounds to 0.0 reads "+0.0 dB", never "−0.0 dB".
     std::string out = detail::fixed_text(std::abs(value) < 0.05 ? 0.0 : value, 1, true) + " dB";
-    if (out.rfind("-", 0) == 0)
+    if (out.starts_with("-"))
         out.replace(0, 1, "−"); // A minus sign, as the controls write it.
     return out;
 }
@@ -464,8 +514,9 @@ void add_output_routes(std::vector<std::pair<std::string, std::string>>& lines,
         if (frames == 0)
             return std::string();
         // Under 0.05 ms in frames only, as Tail, not "(0.0 ms)".
-        const auto time =
-            frames * 20000.0 >= c.sample_rate ? duration(frames, c.sample_rate) : std::string();
+        const auto time = static_cast<double>(frames) * 20000.0 >= c.sample_rate
+                              ? duration(frames, c.sample_rate)
+                              : std::string();
         return " delayed " + std::to_string(frames) + (frames == 1 ? " frame" : " frames") +
                (time.empty() ? "" : " (" + time + ")");
     };
@@ -535,7 +586,7 @@ void add_output_routes(std::vector<std::pair<std::string, std::string>>& lines,
 
 bool delayed(const Configuration& c) {
     const auto any = [](const std::vector<std::size_t>& delays) {
-        return std::any_of(delays.begin(), delays.end(), [](std::size_t d) { return d != 0; });
+        return std::ranges::any_of(delays, [](std::size_t d) { return d != 0; });
     };
     return any(c.input_delays) || any(c.output_delays);
 }
@@ -594,8 +645,8 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         if (failure && failure->kind == HostFailureKind::sample_rate && failure->sample_rate > 0) {
             // DIAG-34: a kept list's entries, every rate it has.
             std::vector<std::string> rates;
-            for (const auto rate : list_choices(filter, *failure, host).rates)
-                rates.push_back(std::to_string(rate));
+            for (const auto choice : list_choices(filter, *failure, host).rates)
+                rates.push_back(std::to_string(choice));
             sample_rate.note =
                 refused_words(*failure) +
                 (rates.empty() ? std::to_string(failure->sample_rate) : either(rates)) + " Hz";
@@ -667,11 +718,12 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
     // PLUG-46: a stopped filter's tail counts at its own rate, so it is
     // shown and compared at that rate.
     const int tail_rate = facts.tail_rate > 0 ? facts.tail_rate : rate;
-    const auto ring_out = facts.tail_frames == 0 ? std::string("none")
-                          // Under 0.05 ms reads as frames, not "0.0 ms".
-                          : tail_rate && facts.tail_frames * 20000.0 >= tail_rate
-                              ? duration(facts.tail_frames, tail_rate)
-                              : frames(facts.tail_frames);
+    const auto ring_out =
+        facts.tail_frames == 0 ? std::string("none")
+        // Under 0.05 ms reads as frames, not "0.0 ms".
+        : tail_rate && static_cast<double>(facts.tail_frames) * 20000.0 >= tail_rate
+            ? duration(facts.tail_frames, tail_rate)
+            : frames(facts.tail_frames);
     // EDGE-1: before a list's entry is chosen, no tail is shown: the one
     // published is the first entry's.
     const bool says_more = unchosen ? false
@@ -834,7 +886,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     const auto program = host_program_name();
     // Out of process (GarageBand, Logic) the program is Apple's hosting
     // service, which names no host; the Software detail still gives it.
-    const bool service = program.rfind("AUHostingService", 0) == 0;
+    const bool service = program.starts_with("AUHostingService");
     // PLUG-44: the release version; the Software line keeps the build's
     // full identity ("0.18.5+gb3b45578b60f").
     std::string version = CONVOLVER_VERSION_STRING;
@@ -861,7 +913,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         for (const auto& e : *filter.list()) {
             const auto& f = *e.filter;
             const auto add = [](std::vector<std::string>& to, std::string text) {
-                if (std::find(to.begin(), to.end(), text) == to.end())
+                if (std::ranges::find(to, text) == to.end())
                     to.push_back(std::move(text));
             };
             add(rates, std::to_string(f.sample_rate) + " Hz");
@@ -928,9 +980,19 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         r.refusal_advice = std::move(remedy.fix);
         // DIAG-39: the window shows the refusal's cause beside that remedy
         // only while it still describes the host; the explanation (Failed
-        // load details) keeps it whole.
-        if (!remedy.answers_refusal)
+        // load details) keeps it whole. DIAG-41: also once the host has left
+        // the settings the refusal was checked against, though they still
+        // refuse the filter, and then the problem, which named them, says
+        // what they were. It is the refusal's own only when the message
+        // explains the refusal: a kept filter, or a failure that is this
+        // refusal.
+        const bool changed = facts.host && settings_changed(*refusal, *facts.host);
+        if (!remedy.answers_refusal || changed)
             r.cause.clear();
+        const auto& shown = filter.shown_failure();
+        if (changed &&
+            (filter.filter() || (shown && shown->request.number == refusal->request.number)))
+            r.problem = refused_then(*refusal);
     }
 
     r.audio = audio_facts(filter, facts);
@@ -1114,7 +1176,7 @@ class ReportReader {
         if (rest_.size() < 8)
             return false;
         n = 0;
-        for (int i = 0; i < 8; ++i)
+        for (std::size_t i = 0; i < 8; ++i)
             n |= static_cast<std::uint64_t>(static_cast<unsigned char>(rest_[i])) << (8 * i);
         rest_.remove_prefix(8);
         return true;
@@ -1154,7 +1216,7 @@ class ReportReader {
     }
     bool rate(int& r) {
         std::uint64_t n = 0;
-        if (!number(n) || n > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+        if (!number(n) || !std::in_range<int>(n))
             return false;
         r = static_cast<int>(n);
         return true;
@@ -1164,7 +1226,7 @@ class ReportReader {
         if (!count(n, 8)) // Its length.
             return false;
         list.assign(static_cast<std::size_t>(n), {});
-        return std::all_of(list.begin(), list.end(), [&](std::string& t) { return text(t); });
+        return std::ranges::all_of(list, [&](std::string& t) { return text(t); });
     }
     bool stamps(std::vector<HostFileStamp>& list) {
         std::uint64_t n = 0;
@@ -1182,7 +1244,7 @@ class ReportReader {
         if (!count(n, 5 * 8)) // Four lengths and a flag.
             return false;
         list.assign(static_cast<std::size_t>(n), {});
-        return std::all_of(list.begin(), list.end(), [&](HostFact& f) {
+        return std::ranges::all_of(list, [&](HostFact& f) {
             return text(f.label) && text(f.value) && text(f.note) && flag(f.problem) &&
                    text(f.help);
         });
@@ -1192,8 +1254,7 @@ class ReportReader {
         if (!count(n, 2 * 8)) // Two lengths.
             return false;
         list.assign(static_cast<std::size_t>(n), {});
-        return std::all_of(list.begin(), list.end(),
-                           [&](auto& p) { return text(p.first) && text(p.second); });
+        return std::ranges::all_of(list, [&](auto& p) { return text(p.first) && text(p.second); });
     }
     bool done() const noexcept {
         return rest_.empty();
@@ -1247,7 +1308,7 @@ std::optional<HostReport> decode_report(std::string_view bytes) {
 }
 
 namespace {
-constexpr std::uint64_t meters_encoding = 1; // The first number; bump on any change.
+constexpr std::uint64_t meters_encoding = 2; // The first number; bump on any change.
 } // namespace
 
 std::string encode_meters(const HostMeters& m) {
@@ -1261,6 +1322,11 @@ std::string encode_meters(const HostMeters& m) {
         w.number(std::bit_cast<std::uint32_t>(o.level));
         w.number(o.overs);
     }
+    const auto& p = m.processing; // EDGE-23, encoding 2.
+    for (const auto n : {p.calls, p.nanoseconds, p.longest, p.overruns, p.frames,
+                         static_cast<std::uint64_t>(p.block)})
+        w.number(n);
+    w.number(p.offline ? 1 : 0);
     return std::move(w.bytes);
 }
 
@@ -1274,7 +1340,7 @@ std::optional<HostMeters> decode_meters(std::string_view bytes) {
     m.outputs.resize(static_cast<std::size_t>(count));
     const auto magnitude = [&](float& to) {
         std::uint64_t bits = 0;
-        if (!reader.number(bits) || bits > std::numeric_limits<std::uint32_t>::max())
+        if (!reader.number(bits) || !std::in_range<std::uint32_t>(bits))
             return false;
         to = std::bit_cast<float>(static_cast<std::uint32_t>(bits));
         return std::isfinite(to) && to >= 0;
@@ -1282,6 +1348,14 @@ std::optional<HostMeters> decode_meters(std::string_view bytes) {
     for (auto& o : m.outputs)
         if (!magnitude(o.peak) || !magnitude(o.level) || !reader.number(o.overs))
             return std::nullopt;
+    auto& p = m.processing;
+    std::uint64_t block = 0, offline = 0;
+    if (!reader.number(p.calls) || !reader.number(p.nanoseconds) || !reader.number(p.longest) ||
+        !reader.number(p.overruns) || !reader.number(p.frames) || !reader.number(block) ||
+        block > max_block_frames || !reader.number(offline) || offline > 1)
+        return std::nullopt;
+    p.block = static_cast<std::size_t>(block);
+    p.offline = offline != 0;
     if (!reader.done())
         return std::nullopt;
     return m;
@@ -1322,12 +1396,11 @@ std::string dbfs_text(float magnitude) {
     return out;
 }
 
-std::string measured_time(const HostMeters& m) {
-    if (m.sample_rate <= 0)
-        return {};
+namespace {
+// measured_time()'s words for `frames` at `rate` (> 0).
+std::string audio_time(std::uint64_t frames, int rate) {
     // At most a year, so the rounding below cannot overflow.
-    const double seconds =
-        std::min(static_cast<double>(m.frames) / m.sample_rate, 366.0 * 24 * 3600);
+    const double seconds = std::min(static_cast<double>(frames) / rate, 366.0 * 24 * 3600);
     if (std::round(seconds * 10) < 100) // Not "10.0 s" for 9.95 s.
         return detail::fixed_text(seconds, 1) + " s";
     const auto whole = static_cast<std::uint64_t>(std::llround(seconds));
@@ -1336,6 +1409,78 @@ std::string measured_time(const HostMeters& m) {
     if (whole < 3600)
         return std::to_string(whole / 60) + " min " + std::to_string(whole % 60) + " s";
     return std::to_string(whole / 3600) + " h " + std::to_string(whole / 60 % 60) + " min";
+}
+
+// EDGE-23: a time in milliseconds, to a microsecond below 0.1 ms.
+std::string milliseconds_text(double ns) {
+    const double ms = ns / 1e6;
+    return detail::fixed_text(ms, ms < 0.0995 ? 3 : 2) + " ms";
+}
+// A share as a percentage, to a tenth below 10%.
+std::string percent_text(double share) {
+    const double percent = share * 100;
+    return detail::fixed_text(percent, percent < 9.95 ? 1 : 0) + "%";
+}
+std::string blocks_words(std::uint64_t n) {
+    return std::to_string(n) + (n == 1 ? " block" : " blocks");
+}
+} // namespace
+
+std::string measured_time(const HostMeters& m) {
+    if (m.sample_rate <= 0)
+        return {};
+    return audio_time(m.frames, m.sample_rate);
+}
+
+std::vector<HostReference> processing_time_lines(const HostMeters& m) {
+    const auto& p = m.processing;
+    if (m.sample_rate <= 0 || !p.block) // No processor has said its block size.
+        return {};
+    const double allowed_ns = static_cast<double>(p.block) * 1e9 / m.sample_rate;
+    const auto allowed = milliseconds_text(allowed_ns);
+    std::vector<HostReference> lines;
+    const std::string since = "since the host last started the plug-in, a filter was loaded or "
+                              "Reset Peaks was pressed";
+    if (!p.calls) {
+        lines.emplace_back(processing_time_label, "no real-time blocks measured " + since);
+    } else {
+        const double audio_ns = static_cast<double>(p.frames) * 1e9 / m.sample_rate;
+        const double longest = static_cast<double>(p.longest);
+        lines.emplace_back(processing_time_label, blocks_words(p.calls) + ", " +
+                                                      audio_time(p.frames, m.sample_rate) +
+                                                      " of audio, " + since);
+        auto average =
+            milliseconds_text(static_cast<double>(p.nanoseconds) / static_cast<double>(p.calls));
+        if (audio_ns > 0)
+            average += " (" + percent_text(static_cast<double>(p.nanoseconds) / audio_ns) +
+                       " of the audio's time)";
+        lines.emplace_back("Average block", average);
+        lines.emplace_back("Longest block", milliseconds_text(longest) + " (" +
+                                                percent_text(longest / allowed_ns) + " of " +
+                                                allowed + ", the host's largest block)");
+        lines.emplace_back("Blocks over " + allowed,
+                           p.overruns
+                               ? std::to_string(p.overruns) + " of " + std::to_string(p.calls)
+                               : std::string("none"));
+        if (longest > allowed_ns / 2)
+            lines.emplace_back("Suggestion", "the longest block took more than half of " + allowed +
+                                                 ": a larger Latency uses less processor time "
+                                                 "per block.");
+    }
+    if (p.offline)
+        lines.emplace_back("Offline render",
+                           "not measured: it runs at whatever speed the host chooses.");
+    // jrp's design of 12 December 2026, said plainly, and what the largest
+    // block means (jrp's review of PR 697).
+    lines.emplace_back(
+        "About these figures",
+        "Convolver's own processing time, measured by the clock, so it includes any time the "
+        "system took the processor away; the host, other plug-ins and the audio device can still "
+        "cause dropouts. The average percentage uses the duration of the audio processed. "
+        "The longest block and the overrun count use the host's largest block (" +
+            std::to_string(p.block) + " frames, " + allowed +
+            "). Many hosts send smaller blocks, which allow less time each.");
+    return lines;
 }
 
 std::string overs_words(std::uint64_t overs) {
@@ -1377,6 +1522,8 @@ std::string meters_text(const std::optional<HostMeters>& meters, bool busy) {
         text += ", level " + (o.level > 0 ? dbfs_text(o.level) : std::string("silent")) +
                 " when copied\n";
     }
+    for (const auto& [label, value] : processing_time_lines(m)) // EDGE-23.
+        text += label + ": " + value + "\n";
     return text;
 }
 

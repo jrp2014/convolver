@@ -155,7 +155,7 @@ can increase processor work. FFTW planning does not choose the latency for you.
 
 The CLI's normal file render removes the initial processing delay and writes the
 complete tail. The output therefore lines up with the input but can be longer.
-`--keep-latency` retains the initial delay. An empty input produces no audio frames.
+`--keep-latency` keeps the delay that `--block-size` asked for. An empty input produces no audio frames.
 
 The plug-ins, and the C++ library's engine, produce one output frame for every
 input frame. They keep history between calls, even when the host's buffer

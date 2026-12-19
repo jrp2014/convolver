@@ -56,6 +56,7 @@ class CaptureLayout(unittest.TestCase):
                             path.rename(package / folder / path.name)
                         (package / 'presets').rmdir()
                         (package / 'examples/host-audio').mkdir()
+                        (package / 'examples/try').mkdir()
                     out = root / folder
                     found = capture.capture_examples(package, out)
                     self.assertEqual(len(found), 21)
@@ -64,6 +65,7 @@ class CaptureLayout(unittest.TestCase):
                             rel = pathlib.Path(case[key]).relative_to('package')
                             self.assertEqual((out / 'package' / rel).read_bytes(), (package / rel).read_bytes())
                     self.assertFalse((out / 'package/examples/host-audio').exists())
+                    self.assertFalse((out / 'package/examples/try').exists())
 
 
 def check_au(case, change=None):

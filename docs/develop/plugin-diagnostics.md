@@ -82,6 +82,24 @@ does not start, and no filter request failed.
 
 ## Status and log
 
+For VST3, **Copy Diagnostics** also samples Bypass, Mix and Gain (DIAG-43).
+The controller records the last `performEdit` and its result. The processor
+counts valid Bypass points and one value per Gain or Mix queue when its
+final point is usable. The Gain trace uses the Manual target in dB, even
+when another mode sets the gain. The Settings line describes that mode.
+A flush or a point at the block end can change the target
+before the next audio segment. Each successful nonempty segment records
+the targets passed to `HostProcessor`, even during a ramp. State restore
+does not increment the parameter counts. These are independent observations
+over the lifetime of each object, sampled while playback may continue.
+They do not pair host automation with individual edits. The warning
+compares the controller's current value with the last rendered target
+(Mix rounded to whole percentages, Gain formatted as in the Manual box).
+A host may have automated the control
+since the last window edit. A difference before the next render can be
+normal, especially with playback stopped. See
+[reporting a problem](../use/report-a-problem.md).
+
 Decided by jrp (DIAG-1, brought forward before the first
 named-host smoke tests): adapters without a host log interface show why they
 are silent or refused a load in two places, with the same words in every
@@ -147,9 +165,9 @@ format.
   the Audio Unit is uninitialized, the choice is selected for the next
   start, so it is never "not in use yet", although for a moment, until the
   Latency queue publishes it, the host may still read the previous
-  latency, AU-19), and, with a filter, no gain figure at all ("Silent: no gain figure for this
-  filter.", or "No gain figure for this filter: only the dry signal
-  plays." where Mix's dry share plays, and nothing beyond Mix's own note at
+  latency, AU-19), and, with a filter, no gain at all ("Silent: the Gain mode has no gain for
+  this filter.", or "The Gain mode has no gain for this filter: only the dry
+  signal plays." where Mix's dry share plays, and nothing beyond Mix's own note at
   Mix 0%); the gain notes come before the speaker-label and Mix 0% notes,
   and the 127-character limit cuts what does not fit
   (`native.host_settings` `status_names_settings`, which also checks that
@@ -478,6 +496,54 @@ format.
   `lv2:connectionOptional`, as ports added under existing URIs must be,
   with the `lv2:minorVersion` step of release 1.3.0 (jrp, 11 and 12
   December 2026).
+
+- **Processing time** (EDGE-23, jrp's design of 12 December 2026). VST3's
+  `process()` reads the monotonic clock (`std::chrono::steady_clock`) at
+  its start and end, the Audio Unit's `Render()` after `PullInput()`
+  returns (which runs the host's graph before the unit, not Convolver) and
+  at its end: two clock reads a callback, and no other system call. The
+  adapter passes the time and the frames to
+  `HostProcessor::count_time()`, which adds them to atomics only the audio
+  thread writes (calls, total, longest, overruns, frames), inside a
+  sequence lock of their own (`timing_writes`, as the meters' is) so that
+  `meters()` reads every figure of one moment (jrp's audit, 17 December
+  2026; `native.host` `processing_time_while_playing` reads them while
+  another thread counts and Reset Peaks resets them); a call is an overrun when it takes longer
+  than the time of the processor's largest block (VST3's
+  `maxSamplesPerBlock`, the Audio Unit's maximum frames per slice), so the
+  small piece of a block the host split is judged by the whole block's
+  time. A call with no frames is not timed, and VST3 reads no clock for it
+  or for an offline call; an offline render (VST3's
+  `kOffline` and `kPrefetch` modes, the Audio Unit's `kAudioUnitProperty_OfflineRender`)
+  only sets a flag through `offline_call()`. They reset with the meters'
+  generation: Reset Peaks and an accepted load ask, and the next call
+  starts them afresh; until then `meters()` gives them as reset; a new
+  processor starts at zero. `meters()` carries them in
+  `HostMeters::processing` (in the Audio Unit's meters property, encoding
+  2). `processing_time_lines()`
+  words them as short labelled lines with their explanation under them
+  (jrp's review of PR 697) for Technical details
+  (`view::technical_details()`, before the Software line, changed at most
+  every `processing_time_ms`, 2 seconds, by `OutputMeterReader`, so the
+  window's report stays cached; each window remembers the lines it shows,
+  holds new ones while the reader has a selection in the details and
+  shows them at the next refresh without one, even after playback stops,
+  and keeps the place the reader scrolled to) and Copy Diagnostics
+  (`meters_text()`). LV2 does not measure them: it has
+  no window and no offline flag. The cost, measured on 17 December 2026 on
+  the Linux cloud VM (Release, FFTW, a scratch loop alternating runs of
+  4096 timed and untimed `HostProcessor::process()` calls of 16, 32 and 64
+  frames, stereo 4096- and 65,536-tap filters): two clock reads and
+  `count_time()` take about 47 ns a callback, 0.014% of the 333 µs a
+  16-frame block allows at 48 kHz; the callbacks' means differed by −3.9%
+  to +8.7% (mostly 2 to 5%, run-to-run noise of the same size), against
+  1.0 to 6.2 µs callbacks. Not measured on macOS or Windows.
+  Tests: `native.host` `processing_time`,
+  `native.host_report` `processing_time_words`, `native.window_model`,
+  `vst3.adapter` `report_and_files` (split blocks, a call with no frames,
+  offline, Reset Peaks, against a clock read outside the call) and
+  `au.adapter` `meters_property` (the input's time excluded, the offline
+  property).
 
 LV2 keeps its own routes (the `status` port, whose values are Active, No
 filter, Load failed, Loading and Audio fault, and `log:log`) and does not write

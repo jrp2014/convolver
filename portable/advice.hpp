@@ -150,11 +150,12 @@ inline std::optional<AccessAdvice> hosting_service_advice(const std::filesystem:
     const auto folder = hosting_service_refused_folder(path);
     if (!folder)
         return std::nullopt;
-    return AccessAdvice{"The host runs plug-ins in Apple's Audio Unit hosting process, which "
-                        "macOS never lets read the " +
+    return AccessAdvice{.cause =
+                            "The host runs plug-ins in Apple's Audio Unit hosting process, which "
+                            "macOS never lets read the " +
                             *folder + " folder, even for a file chosen in the window" +
                             std::string(reason) + ".",
-                        std::string(music_folder_fix)};
+                        .fix = std::string(music_folder_fix)};
 }
 
 // ROBUST-14: why a file that would not open was not read, or nothing when
@@ -172,31 +173,35 @@ inline std::optional<AccessAdvice> open_failure(const std::filesystem::path& pat
     // Fall back to a probe only for APIs which did not supply a reason.
     const auto refusal = original ? original : (there ? open_error(path) : error);
     if (refusal && !access_refused(refusal))
-        return AccessAdvice{"The system could not open the file" + system_detail(refusal) + ".",
-                            "Check the path and the drive, then try again."};
+        return AccessAdvice{.cause =
+                                "The system could not open the file" + system_detail(refusal) + ".",
+                            .fix = "Check the path and the drive, then try again."};
     if (auto advice = hosting_service_advice(path, system_reason(refusal)))
         return advice;
     if (there)
-        return AccessAdvice{"The file is there, but the system did not let this program read it" +
-                                system_reason(refusal) + ".",
-                            std::string(permissions_fix)};
+        return AccessAdvice{
+            .cause = "The file is there, but the system did not let this program read it" +
+                     system_reason(refusal) + ".",
+            .fix = std::string(permissions_fix)};
     // Here the refusal is an access error: every other reason returned
     // above, and with none the file is there.
-    return AccessAdvice{"The system did not let this program look inside a folder that holds "
-                        "it, so it cannot tell whether the file is there" +
+    return AccessAdvice{.cause =
+                            "The system did not let this program look inside a folder that holds "
+                            "it, so it cannot tell whether the file is there" +
                             system_reason(refusal) + ".",
-                        std::string(permissions_fix)};
+                        .fix = std::string(permissions_fix)};
 }
 
 // DIAG-29: a saved project or preset that ends before all of its data, as
 // every reader of the saved state reports it (state_read_message() names
 // what was being read).
 inline Advice state_cut_short() {
-    return {"it ends before all of its data",
+    return {
+        .problem = "it ends before all of its data",
+        .cause =
             "The project or preset was cut short, perhaps while it was saved or copied, or it is "
             "damaged.",
-            "Load the filter again, then save the project.",
-            {}};
+        .fix = "Load the filter again, then save the project."};
 }
 
 // The parts as one text, leaving out empty ones. The problem is a phrase
@@ -255,7 +260,7 @@ class UsageError final : public std::invalid_argument, public Advised {
 inline Advice advice_of(const std::exception& e) {
     if (const auto* advised = dynamic_cast<const Advised*>(&e))
         return advised->advice();
-    return Advice{e.what()};
+    return Advice{.problem = e.what()};
 }
 
 // Whether a sentence or phrase already ends as a sentence does.

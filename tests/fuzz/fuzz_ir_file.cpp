@@ -6,17 +6,36 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 
 namespace {
-struct Scratch {
-    std::filesystem::path dir =
-        std::filesystem::temp_directory_path() /
-        ("convolver-fuzz-ir-" +
-         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    Scratch() {
-        std::filesystem::create_directories(dir);
+// ROBUST-23: in memory where the system offers it, even when TMPDIR names a
+// folder on disk. One overnight campaign stopped with the harness still in
+// open() for this file after 3 seconds, before libsndfile read a byte, most
+// likely a stall of the runner's disk.
+std::filesystem::path make_dir(const std::filesystem::path& parent) {
+    const auto dir =
+        parent / ("convolver-fuzz-ir-" +
+                  std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directory(dir);
+    return dir;
+}
+std::filesystem::path make_scratch_dir() {
+#ifndef _WIN32
+    std::error_code ec;
+    if (std::filesystem::is_directory("/dev/shm", ec)) {
+        try {
+            return make_dir("/dev/shm");
+        } catch (const std::filesystem::filesystem_error&) {
+            // No /dev/shm, or not writable here: the temporary folder.
+        }
     }
+#endif
+    return make_dir(std::filesystem::temp_directory_path());
+}
+struct Scratch {
+    std::filesystem::path dir = make_scratch_dir();
     ~Scratch() {
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);

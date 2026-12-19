@@ -32,8 +32,10 @@ int main() {
         {
             // DIAG-2: the shared message shape: problem, then labelled lines; continuation
             // lines stay with their part.
-            const Advice advice{"route channel out of range: 2", "The header declares 1 channel.",
-                                "Use channel 0.\n    0\n    0", "Letter case counts."};
+            const Advice advice{.problem = "route channel out of range: 2",
+                                .cause = "The header declares 1 channel.",
+                                .fix = "Use channel 0.\n    0\n    0",
+                                .note = "Letter case counts."};
             const auto text = advice_text(advice);
             require(text == "route channel out of range: 2\nCause: The header declares 1 "
                             "channel.\nFix: Use channel 0.\n    0\n    0\nNote: Letter case "
@@ -47,7 +49,7 @@ int main() {
                 require(e.what() == text && advice_of(e) == advice, "advised exception");
             }
             require(advice_of(std::runtime_error("plain\nCause: not a label")) ==
-                        Advice{"plain\nCause: not a label"},
+                        Advice{.problem = "plain\nCause: not a label"},
                     "an exception that is not advised is all problem");
             require(advice_line(advice) == "route channel out of range: 2. Cause: The header "
                                            "declares 1 channel. Fix: Use channel 0. / 0 / 0 "
@@ -55,7 +57,7 @@ int main() {
                     "advice on one log line");
             require(cli_error("convolver", "a\nFix: b") == "convolver: error: a\n  Fix: b\n",
                     "command-line error shape");
-            require(advice_text({"only a problem", {}, {}, {}}) == "only a problem",
+            require(advice_text({.problem = "only a problem"}) == "only a problem",
                     "empty parts are left out");
             require(as_sentence("the filter is for 44100 Hz") == "The filter is for 44100 Hz." &&
                         as_sentence("room.cfg:4:1: bad") == "room.cfg:4:1: bad." &&
@@ -139,9 +141,9 @@ int main() {
                         fix.find('0') == std::string::npos,
                     "no whole rate to suggest");
             // Anything else stays a list entry, as before.
-            for (const auto* text : {"48000.5 2 2 3\nroom.cfg\n", "48000.5 2 2\n0 0\n",
-                                     "48000.5 2 2 G\n0 0\n", "48000.5\n0\n", ".5 1 1 0\n0\n"})
-                require(parse_configuration_text(text, "l").kind == ParsedDocument::Kind::list,
+            for (const auto* entry : {"48000.5 2 2 3\nroom.cfg\n", "48000.5 2 2\n0 0\n",
+                                      "48000.5 2 2 G\n0 0\n", "48000.5\n0\n", ".5 1 1 0\n0\n"})
+                require(parse_configuration_text(entry, "l").kind == ParsedDocument::Kind::list,
                         "a list whose first entry only looks like a header");
         }
         located("48000 1 1 0\n0\n0\nir.wav\n0\n0\n0\nb.wav\n0\n", 8, 1,
@@ -193,9 +195,9 @@ int main() {
                 "include chain is reported innermost first, on the problem line");
         // DIAG-22: a plug-in preset given as a filter is named as one, not
         // read as a list whose first entry is its XML declaration.
-        const auto preset = [](std::string_view text, const char* name) {
+        const auto preset = [](std::string_view content, const char* name) {
             try {
-                parse_configuration_text(text, name);
+                parse_configuration_text(content, name);
             } catch (const ConfigurationError& e) {
                 return advice_of(e);
             }
@@ -232,10 +234,10 @@ int main() {
         // Known by content alone (Codex's review of #538): a list or
         // configuration keeps reading whatever its name, and so does a list
         // whose first entry starts like a preset.
-        for (const auto* list : {"<?xml.wav\n", "bplist00.wav\n", "<plist.wav\n", "VST3.wav\n",
-                                 "<?xml.wav\n<plist.wav\n"})
+        for (const auto* content : {"<?xml.wav\n", "bplist00.wav\n", "<plist.wav\n", "VST3.wav\n",
+                                    "<?xml.wav\n<plist.wav\n"})
             for (const auto* name : {"list.txt", "list.aupreset", "list.vstpreset"})
-                require(parse_configuration_text(list, name).kind == ParsedDocument::Kind::list,
+                require(parse_configuration_text(content, name).kind == ParsedDocument::Kind::list,
                         "a list that starts like a preset is still a list");
         require(parse_configuration_text("48000 1 1 0\n0\n0\nir.wav\n0\n0\n0\n", "room.aupreset")
                         .kind == ParsedDocument::Kind::configuration,

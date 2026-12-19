@@ -1097,7 +1097,7 @@ NSView* speaker_row(Built& b, const e::Scenario& s, CGFloat wide) {
 }
 
 // Playback, with today's controls: the Gain and Mix sliders with their
-// typed values, Gain mode, Latency and Bypass.
+// typed values, Gain mode and Latency (Bypass is beside the status).
 NSView* playback(Built& b, const e::Scenario& s, CGFloat wide) {
     const CGFloat slider_wide = std::clamp(wide - 380, 110.0, 280.0);
     NSSlider* gain = [NSSlider sliderWithValue:0.6 minValue:0 maxValue:1 target:nil action:nil];
@@ -1142,7 +1142,6 @@ NSView* playback(Built& b, const e::Scenario& s, CGFloat wide) {
     NSMutableArray<NSView*>* lines = [NSMutableArray arrayWithArray:@[ rule, grid ]];
     if (s.mix_note)
         [lines addObject:wrapped(s.mix_note, small_font(), secondary_text(), wide)];
-    [lines addObject:check("Bypass", false)];
     return column(lines, 8);
 }
 
@@ -1362,8 +1361,30 @@ NSView* speakers(Built& b, const e::Scenario& s, CGFloat wide, bool beside) {
     return all;
 }
 
-// The Details workspace: every problem in full, Host and signal, then the
-// technical details with Copy Diagnostics and Show Log.
+// Labelled facts in a grid, as today's window shows them.
+template <std::size_t N>
+NSGridView* facts_grid(Built& b, const char* name, const std::array<e::Fact, N>& rows,
+                       CGFloat wide) {
+    NSMutableArray<NSArray<NSView*>*>* facts = [NSMutableArray array];
+    for (const auto& [label, value] : rows) {
+        NSTextField* words = wrapped(value, body_font(), [NSColor labelColor], wide - 158);
+        [facts addObject:@[
+            text([ns(label) stringByAppendingString:@":"], body_font(), secondary_text()), words
+        ]];
+    }
+    NSGridView* grid = [NSGridView gridViewWithViews:facts];
+    grid.columnSpacing = 8;
+    grid.rowSpacing = 4;
+    [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
+    [grid columnAtIndex:0].width = 150;
+    grid.translatesAutoresizingMaskIntoConstraints = NO;
+    width_matters(b, name, grid, wide);
+    return grid;
+}
+
+// The Details workspace: every problem in full, Filter and signal,
+// Processing time, then the technical details with Copy Diagnostics and
+// Show Log.
 void details(Built& b, const e::Scenario& s, CGFloat wide) {
     const std::vector<const e::Problem*> all = e::ordered_problems(s);
     if (!all.empty()) {
@@ -1374,21 +1395,22 @@ void details(Built& b, const e::Scenario& s, CGFloat wide) {
             [parts addObject:problem(b, *p, wide)];
         add(b, "problems in full", 1, column(parts, 6));
     }
-    NSMutableArray<NSArray<NSView*>*>* facts = [NSMutableArray array];
-    for (const auto& [name, value] : e::host_facts) {
-        NSTextField* words = wrapped(value, body_font(), [NSColor labelColor], wide - 130);
-        [facts addObject:@[
-            text([ns(name) stringByAppendingString:@":"], body_font(), secondary_text()), words
-        ]];
-    }
-    NSGridView* grid = [NSGridView gridViewWithViews:facts];
-    grid.columnSpacing = 8;
-    grid.rowSpacing = 4;
-    [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
-    [grid columnAtIndex:0].width = 122;
-    grid.translatesAutoresizingMaskIntoConstraints = NO;
-    width_matters(b, "Host and signal", grid, wide);
-    add(b, "Host and signal", 1, column(@[ heading("Host and signal"), grid ], 6));
+    add(b, "Filter and signal", 1,
+        column(
+            @[
+                heading("Filter and signal"),
+                facts_grid(b, "Filter and signal", e::filter_facts, wide)
+            ],
+            6));
+    NSTextField* about = wrapped(e::processing_about, small_font(), secondary_text(), wide);
+    width_matters(b, "About these figures", about, wide);
+    add(b, "Processing time", 1,
+        column(
+            @[
+                heading("Processing time"),
+                facts_grid(b, "Processing time", e::processing_facts, wide), about
+            ],
+            6));
     NSStackView* top = row(
         @[ heading("Technical details"), spacer(), push("Copy Diagnostics"), push("Show Log") ], 8);
     fixed_width(top, wide);
@@ -1440,9 +1462,11 @@ Built build(const e::Scenario& s) {
             choose, name,
             symbol(active ? @"checkmark.circle.fill" : tone_symbol(s.status_tone),
                    active ? [NSColor systemGreenColor] : tone_colour(s.status_tone), nil),
-            text(s.status, body_font(), [NSColor labelColor])
+            text(s.status, body_font(), [NSColor labelColor]), check("Bypass", false)
         ],
         8);
+    // Bypass beside the status: both say whether the filter is processing.
+    [top setCustomSpacing:16 afterView:top.arrangedSubviews[3]];
     fixed_width(top, wide);
     width_matters(b, "Choose Filter, name, status", top, wide);
     add(b, "Choose Filter, name, status", 0, top);
@@ -2641,7 +2665,8 @@ int check_try(OptionETry* w, NSString* folder) {
                                                                 [NSSegmentedControl class]);
     bar.selectedSegment = 2;
     [w workspaceChose:bar];
-    [w expect:w.workspace == e::Workspace::details && [[w words] containsString:@"Host and signal"]
+    [w expect:w.workspace == e::Workspace::details &&
+              [[w words] containsString:@"Filter and signal"]
          what:@"the workspace bar opens Details"];
     [w picture:folder name:@"6a-details"];
     bar = (NSSegmentedControl*)find_control(w.window.contentView, @"Workspace",

@@ -14,9 +14,11 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
-#include <cstdio>
+#include <cmath>
+#include <concepts>
 #include <cstdlib>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -31,7 +33,7 @@ FILTER is an IR file, a .cfg or a configuration list.
   --input-channels N       Select as rendering would for this input channel count
   --output-channels N      Select as rendering would for this output channel count
   --block-size N           Engine latency in frames for latency/tail/storage, 0
-                           for none (default 0, as rendering)
+                           for none (default 0, the plug-ins' default)
   --all-configurations     Validate every list entry (no rate/channel selectors)
   --syntax-only            Check one configuration's text; do not open IR files
   --profile P              convolver (default) or portable-paths
@@ -69,6 +71,11 @@ std::size_t count(std::string_view s, std::size_t limit, const char* what, std::
 }
 // Shortest decimal that reads back as the same float, in the C locale.
 std::string decimal(float v) {
+    // The usual route gains and delays need no decimal conversion.
+    if (v == 1 || v == -1)
+        return v == 1 ? "1" : "-1";
+    if (v == 0)
+        return std::signbit(v) ? "-0" : "0";
     // %g switches to scientific when the exponent reaches the number of
     // significant digits (so 10 is "1e+01"). Keep that choice in schema 1.
     std::array<char, 32> buffer{};
@@ -93,10 +100,60 @@ const char* profile_name(InspectionProfile p) {
     return p == InspectionProfile::portable_paths ? "portable-paths" : "convolver";
 }
 
-// Writer for the fixed schema only: not a general JSON library.
+// Both formats escape quotes, backslashes and control bytes. SPA uses
+// short escapes for backspace and form feed and passes DEL through.
+enum class Quoting { json, spa };
+bool quote(std::string& out, std::string_view text, Quoting style) {
+    bool replaced = false;
+    constexpr char hex[] = "0123456789abcdef";
+    out += '"';
+    std::size_t start = 0;
+    for (std::size_t i = 0; i < text.size();) {
+        const auto c = static_cast<unsigned char>(text[i]);
+        if (c >= 0x20 && c != '"' && c != '\\' && (c < 0x7f || style == Quoting::spa)) {
+            ++i;
+            continue;
+        }
+        if (c >= 0x80) {
+            const auto length = detail::utf8_character_length(text.substr(i));
+            if (length) {
+                i += length;
+                continue;
+            }
+        }
+        out.append(text.substr(start, i - start));
+        start = ++i;
+        if (c >= 0x80) {
+            out += "\\ufffd";
+            replaced = true;
+        } else if (c == '"' || c == '\\') {
+            out += '\\';
+            out += static_cast<char>(c);
+        } else if (c == '\n')
+            out += "\\n";
+        else if (c == '\r')
+            out += "\\r";
+        else if (c == '\t')
+            out += "\\t";
+        else if (style == Quoting::spa && c == '\b')
+            out += "\\b";
+        else if (style == Quoting::spa && c == '\f')
+            out += "\\f";
+        else {
+            out += "\\u00";
+            out += hex[c >> 4];
+            out += hex[c & 15];
+        }
+    }
+    out.append(text.substr(start));
+    out += '"';
+    return replaced;
+}
+
+// Writer for the fixed schema only.
 class Json {
   public:
-    // PERF-45: only looks for invalid UTF-8, writing nothing.
+    // In check-only mode, look for invalid UTF-8 without building the JSON.
     explicit Json(bool check_only = false) : check_only_(check_only) {}
     std::string out;
     bool replaced_invalid_utf8 = false;
@@ -117,8 +174,9 @@ class Json {
         if (check_only_)
             return; // The schema's own keys are ASCII.
         separator();
-        quoted(k);
-        out += ':';
+        out += '"';
+        out += k;
+        out += "\":";
         comma_ = false;
     }
     void value(std::string_view s) {
@@ -127,7 +185,8 @@ class Json {
             return;
         }
         separator();
-        quoted(s);
+        if (quote(out, s, Quoting::json))
+            replaced_invalid_utf8 = true;
     }
     void raw(std::string_view s) {
         if (check_only_)
@@ -135,7 +194,7 @@ class Json {
         separator();
         out += s;
     }
-    void value(std::size_t n) {
+    void value(std::integral auto n) {
         if (!check_only_)
             raw(std::to_string(n));
     }
@@ -155,10 +214,6 @@ class Json {
             value(*v);
         else
             null();
-    }
-    void value(int n) {
-        if (!check_only_)
-            raw(std::to_string(n));
     }
 
     void field(std::string_view name, const auto& v) {
@@ -188,50 +243,6 @@ class Json {
         if (comma_)
             out += ',';
         comma_ = true;
-    }
-    void quoted(std::string_view s) {
-        out += '"';
-        for (std::size_t i = 0; i < s.size();) {
-            const auto c = static_cast<unsigned char>(s[i]);
-            if (c < 0x80) {
-                switch (c) {
-                case '"':
-                    out += "\\\"";
-                    break;
-                case '\\':
-                    out += "\\\\";
-                    break;
-                case '\n':
-                    out += "\\n";
-                    break;
-                case '\r':
-                    out += "\\r";
-                    break;
-                case '\t':
-                    out += "\\t";
-                    break;
-                default:
-                    if (c < 0x20 || c == 0x7f) {
-                        char escape[8];
-                        std::snprintf(escape, sizeof escape, "\\u%04x", c);
-                        out += escape;
-                    } else
-                        out += static_cast<char>(c);
-                }
-                ++i;
-                continue;
-            }
-            const auto length = detail::utf8_character_length(s.substr(i));
-            if (length) {
-                out.append(s.substr(i, length));
-                i += length;
-            } else {
-                out += "\\ufffd";
-                replaced_invalid_utf8 = true;
-                ++i;
-            }
-        }
-        out += '"';
     }
     bool comma_ = false;
     bool check_only_ = false;
@@ -315,14 +326,11 @@ void configuration(Json& j, const InspectedConfiguration& c) {
     j.close(']');
     j.close('}');
 }
-bool has(const InspectionReport& r, DiagnosticSeverity s) {
-    for (const auto& d : r.diagnostics)
-        if (d.severity == s)
-            return true;
-    return false;
-}
 bool passes(const InspectionReport& r, bool warnings_as_errors) {
-    return r.valid && !(warnings_as_errors && has(r, DiagnosticSeverity::warning));
+    return r.valid &&
+           (!warnings_as_errors || std::ranges::none_of(r.diagnostics, [](const Diagnostic& d) {
+               return d.severity == DiagnosticSeverity::warning;
+           }));
 }
 std::string location(const SourcePosition& p) {
     if (p.file.empty())
@@ -492,20 +500,23 @@ Json serialize_report(const InspectionReport& r, bool validate, bool warnings_as
     return j;
 }
 
-// Adds an invalid-utf8 warning to the report if any text --json would
-// write is not valid UTF-8 (and would be replaced there).
-void check_report_utf8(InspectionReport& r) {
-    // PERF-45: every string the report would hold is checked without
-    // writing the report. Include diagnostic strings in the encoding check.
-    // Record the warning before deciding validity, printing stderr or
-    // choosing the exit status.
-    if (serialize_report(r, false, false, true).replaced_invalid_utf8)
-        r.diagnostics.push_back({"invalid-utf8",
-                                 DiagnosticSeverity::warning,
+// Check human reports without building JSON. For JSON, the writer itself
+// checks the text. Only invalid input needs a second pass to include the
+// warning and apply --warnings-as-errors to the verdict.
+std::string checked_report(InspectionReport& r, bool json, bool validate, bool warnings_as_errors) {
+    {
+        auto report = serialize_report(r, validate, warnings_as_errors, !json);
+        if (!report.replaced_invalid_utf8)
+            return std::move(report.out);
+    }
+    r.diagnostics.push_back({.code = "invalid-utf8",
+                             .severity = DiagnosticSeverity::warning,
+                             .message =
                                  "reported text is not valid UTF-8; invalid bytes are shown as "
-                                 "U+FFFD. Use UTF-8 for file names and configuration text",
-                                 {},
-                                 {}});
+                                 "U+FFFD. Use UTF-8 for file names and configuration text"});
+    if (!json)
+        return {};
+    return serialize_report(r, validate, warnings_as_errors).out;
 }
 // --- PipeWire filter-chain configuration (LV2-15) --------------------------------
 
@@ -563,41 +574,9 @@ std::string comment_text(std::string text) {
 // A quoted SPA JSON string, escaped as PipeWire's spa_json_encode_string()
 // does, so a control character cannot end the string or the line.
 std::string spa_string(std::string_view text) {
-    static constexpr std::string_view hex = "0123456789abcdef";
-    std::string out = "\"";
-    for (const char c : text) {
-        const auto byte = static_cast<unsigned char>(c);
-        switch (c) {
-        case '\n':
-            out += "\\n";
-            break;
-        case '\r':
-            out += "\\r";
-            break;
-        case '\b':
-            out += "\\b";
-            break;
-        case '\t':
-            out += "\\t";
-            break;
-        case '\f':
-            out += "\\f";
-            break;
-        case '"':
-        case '\\':
-            out += '\\';
-            out += c;
-            break;
-        default:
-            if (byte < 0x20) {
-                out += "\\u00";
-                out += hex[byte >> 4];
-                out += hex[byte & 0xf];
-            } else
-                out += c;
-        }
-    }
-    return out + '"';
+    std::string out;
+    quote(out, text, Quoting::spa);
+    return out;
 }
 // A node name: letters, digits and underscores.
 std::string node_name(std::string_view stem) {
@@ -615,15 +594,18 @@ std::string node_name(std::string_view stem) {
 // The LV2 layout that plays a filter with these counts: the same outputs and
 // the fewest inputs at or above the filter's, as the plug-in reads the first
 // ones (docs/use/plugins.md#channels). A mono filter plays on each channel of
-// the stereo layout, which suits system-wide playback.
+// the stereo layout, which suits system-wide playback. A discrete layout comes
+// before an Ambisonic one (LV2-16), which plays the filter alike.
 const identity::Layout* pipewire_layout(std::size_t inputs, std::size_t outputs) {
     if (inputs == 1 && outputs == 1)
         inputs = outputs = 2;
+    const auto rank = [](const identity::Layout& layout) {
+        return std::pair{layout.input != identity::Meaning::discrete, layout.inputs};
+    };
     const identity::Layout* best = nullptr;
     for (const auto& layout : identity::fixed_layouts)
-        if (static_cast<std::size_t>(layout.outputs) == outputs &&
-            static_cast<std::size_t>(layout.inputs) >= inputs &&
-            (!best || layout.inputs < best->inputs))
+        if (std::cmp_equal(layout.outputs, outputs) &&
+            std::cmp_greater_equal(layout.inputs, inputs) && (!best || rank(layout) < rank(*best)))
             best = &layout;
     return best;
 }
@@ -631,7 +613,8 @@ std::string layouts_text() {
     std::string text;
     for (const auto& layout : identity::fixed_layouts)
         text += (text.empty() ? "" : ", ") + std::to_string(layout.inputs) + "->" +
-                std::to_string(layout.outputs);
+                std::to_string(layout.outputs) +
+                (layout.input == identity::Meaning::ambisonic ? " Ambisonic" : "");
     return text;
 }
 struct PipeWireRequest {
@@ -700,7 +683,7 @@ int print_pipewire_config(const std::filesystem::path& named, InspectionOptions 
             throw std::runtime_error("cannot make " + detail::utf8_string(named) +
                                      " an absolute path" + detail::system_detail(ec));
         auto report = inspect_configuration(path, options);
-        check_report_utf8(report);
+        checked_report(report, false, false, false);
         print_diagnostics(report);
         const InspectedConfiguration* chosen = nullptr;
         for (const auto& c : report.configurations)
@@ -708,7 +691,7 @@ int print_pipewire_config(const std::filesystem::path& named, InspectionOptions 
                 chosen = &c;
         if (!chosen && report.configurations.size() == 1)
             chosen = &report.configurations.front();
-        if (!passes(report, false) || !chosen || !chosen->valid) {
+        if (!report.valid || !chosen || !chosen->valid) {
             std::cerr << detail::cli_error(
                 "convolver", detail::utf8_string(path) + " cannot be played at " +
                                  std::to_string(options.expected_rate) +
@@ -731,15 +714,15 @@ int print_pipewire_config(const std::filesystem::path& named, InspectionOptions 
         }
         auto mask = chosen->channel_mask;
         std::string played_text = detail::utf8_string(path.filename());
-        if (std::any_of(report.traversal.begin(), report.traversal.end(),
-                        [](const SelectionStep& s) { return s.outcome == "list"; })) {
+        if (std::ranges::any_of(report.traversal,
+                                [](const SelectionStep& s) { return s.outcome == "list"; })) {
             // EDGE-1: the LV2 plug-in keeps the whole list (any entry it
             // cannot read refuses the list) and chooses its entry for the
             // layout at each start, which may not be the entry inspection
             // chose for the filter's own counts. Check the list as the
             // plug-in reads it, and label the entry it plays.
             const auto entries = detail::import_configuration_list(path, detail::libsndfile_files(),
-                                                                   host_list_channels);
+                                                                   identity::max_fixed_channels);
             std::vector<detail::ListCandidate> candidates;
             for (const auto& e : entries) {
                 const bool as_file = e.sound_file && detail::read_as_is(e.filter);
@@ -806,34 +789,20 @@ int print_pipewire_config(const std::filesystem::path& named, InspectionOptions 
 
 bool is_inspection(int argc, char** argv) {
     // Skip the values of render options, so a file named "--validate" stays a file.
-    constexpr std::array<std::pair<std::string_view, int>, 19> render_values{{
-        {"--filter", 1},
-        {"--input", 1},
-        {"--output", 1},
-        {"--fft-plan", 1},
-        {"--fft-wisdom", 1},
-        {"--tune-fft", 1},
-        {"--block-size", 1},
-        {"--gain-db", 1},
-        {"--output-format", 1},
-        {"--speaker-map", 1},
-        {"--raw-input", 2},
-        {"--raw-format", 1},
-        {"--raw-filter-format", 1},
-        {"--dither", 1},
-        {"--dither-seed", 1},
-        {"--noise-shaping", 1},
-        {"--valid-bits", 1},
-        {"--output-channels", 1},
-        {"--fft-time-limit", 1},
-    }};
+    constexpr std::string_view single_value[] = {
+        "--filter",          "--input",         "--output",        "--fft-plan",
+        "--fft-wisdom",      "--tune-fft",      "--block-size",    "--gain-db",
+        "--output-format",   "--speaker-map",   "--raw-format",    "--raw-filter-format",
+        "--dither",          "--dither-seed",   "--noise-shaping", "--valid-bits",
+        "--output-channels", "--fft-time-limit"};
     for (int i = 1; i < argc; ++i) {
         const std::string_view a = argv[i];
         if (a == "--inspect" || a == "--validate" || a == "--pipewire-config")
             return true;
-        for (const auto& [option, values] : render_values)
-            if (a == option)
-                i += values;
+        if (a == "--raw-input")
+            i += 2;
+        else if (std::ranges::find(single_value, a) != std::end(single_value))
+            ++i;
     }
     return false;
 }
@@ -953,12 +922,10 @@ int run_inspection(int argc, char** argv) {
         return print_pipewire_config(path, options, request);
     try {
         auto report = inspect_configuration(readable_path(path), options);
-        // Use the same encoding check for JSON and human-readable reports;
-        // PERF-45: the JSON is written only when printed.
-        check_report_utf8(report);
+        const auto encoded = checked_report(report, json, validate, warnings_as_errors);
         print_diagnostics(report);
         if (json)
-            std::cout << serialize_report(report, validate, warnings_as_errors).out << '\n';
+            std::cout << encoded << '\n';
         else
             print_report(report, validate, warnings_as_errors);
         if (passes(report, warnings_as_errors))

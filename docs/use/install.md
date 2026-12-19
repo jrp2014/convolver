@@ -44,11 +44,13 @@ computer; the [status page](../project/status.md) says what has.
    installer opens lists the versions in both places and gives the rule
    each choice follows (see [older copies](#older-copies-on-macos)).
 
-   <img src="images/mac-installer-destination.jpg" alt="The Convolver 0.22.87 installer on macOS at Destination Select, asking How do you want to install this software? with Install for all users of this computer selected and Install for me only below it" width="500">
+   <img src="images/mac-installer-destination.jpg" alt="The Convolver 1.3.22 installer on macOS at Destination Select, asking How do you want to install this software? with Install for me only selected under Install for all users of this computer, and the note You have chosen to install this software in your home folder. Only the current user will be able to use this software." width="500">
 
 4. Keep the selected items: both plug-ins, the tools, and **Move older
    copies in your account to the Trash**. **Customize** shows the version
-   and destination of each item and lets you leave items out.
+   and destination of each item and lets you leave items out. Installing
+   or updating either plug-in also installs the shared **Try an Example**
+   filters, even if you leave out the command-line tools.
 5. Open your host and let it rescan its plug-ins.
 
 Inside the selected Library the VST3 goes in `Audio/Plug-Ins/VST3`, the
@@ -224,6 +226,16 @@ these pages together in a separate folder.
 | Audio Unit (`Convolver.component`) | macOS | `~/Library/Audio/Plug-Ins/Components/` | `/Library/Audio/Plug-Ins/Components/` |
 | LV2 (`convolver.lv2`) | Linux | `~/.lv2/` | `/usr/lib/lv2/` |
 
+On macOS, to use **Try an Example** with either plug-in from the ZIP,
+copy the archive's `examples/try` folder once to
+`~/Library/Application Support/Convolver/examples/try` for your account,
+or `/Library/Application Support/Convolver/examples/try` for all accounts.
+Use the same Library as the plug-in. Create the parent folders if needed.
+If the plug-in finds no lists, **Try an Example** is dimmed and shows
+the folder it checked. After copying the files, reopen **Choose Filter**.
+You can still choose your own filters. On Windows the complete VST3 folder
+includes the examples.
+
 Then reopen the host, turn on scanning for that format if needed, and use its
 rescan command. Exact menu names depend on the host. Steinberg lists every
 standard [VST3 location](https://steinbergmedia.github.io/vst3_dev_portal/pages/Technical%2BDocumentation/Locations%2BFormat/Plugin%2BLocations.html).
@@ -277,7 +289,9 @@ name of a 32-bit program.
 `VST3/Convolver.vst3`, on macOS the Audio Unit `Components/Convolver.component`,
 on Linux the LV2 bundle `LV2/convolver.lv2`, the tools in `bin/` (`convolver`, `convolver-preset`
 and `convolver-equalizer-apo`), example filters and their presets in `examples/`, with the first-use
-examples and presets made from them in `examples/first-use/`, a listening
+examples and presets made from them in `examples/first-use/`, the filters
+that [Try an Example](first-sound-in-a-host.md#where-the-examples-are)
+plays, a listening
 clip to play through Convolver in `examples/host-audio/`, these pages in
 `docs/use/` (start with `docs/use/README.md`) and licence notices in
 `licenses/`. [Licences](#licences) says which licence covers each program.
@@ -388,8 +402,18 @@ On macOS, to remove a per-user installation with the tools, close your host and 
 `sh "$HOME/Library/Application Support/Convolver/uninstall.sh"`. For an
 all-users installation run `sudo sh "/Library/Application Support/Convolver/uninstall.sh"`.
 The script removes the shipped files in its own Library and leaves your
-own presets and files. If you installed just a plug-in, remove its bundle
-from the matching Library. On Windows, remove Convolver (or **Convolver
+own presets and files.
+
+If you installed just a Mac plug-in, remove its bundle from the matching
+Library. Once neither plug-in nor the tools remain in that Library, you
+can remove the shared filters with
+`sh "$HOME/Library/Application Support/Convolver/uninstall-examples.sh"`
+for your account or
+`sudo sh "/Library/Application Support/Convolver/uninstall-examples.sh"`
+for all users. For a manual ZIP installation, remove the `examples/try`
+folder you copied, keeping any files you added.
+
+On Windows, remove Convolver (or **Convolver
 (32-bit)**) in **Settings > Apps > Installed apps**.
 
 ## Check it worked

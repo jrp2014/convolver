@@ -99,8 +99,10 @@ The other programs' columns come from their own documentation:
   relative paths and ZIP packaging with the WAV files, and excludes configurations
   that list other configurations.
 - **Audiolense / JRiver**: the Audiolense author credits the format and describes
-  persuading JRiver to implement it; JRiver reads a close variant. Neither the
-  variant's differences nor the supported versions are documented here.
+  persuading JRiver to implement it; JRiver reads a close variant. JRiver's
+  wiki page on convolution lists what it leaves out: input delays, several
+  output channels in one path, output weights and multi-pass convolution
+  (checked 14 December 2026). The versions it applies to are not stated.
 - **Hang Loose Convolver** links the original specification; **CamillaGUI**
   contains a source-confirmed importer. Neither has been tried with Convolver's
   test configurations.

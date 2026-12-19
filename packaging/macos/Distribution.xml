@@ -14,6 +14,7 @@
     <line choice="vst3"/>
     <line choice="au"/>
     <line choice="tools"/>
+    <line choice="examples"/>
     <line choice="tidy"/>
   </choices-outline>
   <choice id="vst3" start_selected="true" title="Convolver VST® 3 plug-in @VERSION@" description="Install or update Convolver.vst3 in Library/Audio/Plug-Ins/VST3 in the selected destination. VST is a registered trademark of Steinberg Media Technologies GmbH.">
@@ -22,8 +23,12 @@
   <choice id="au" start_selected="true" title="Convolver Audio Unit @VERSION@" description="Install or update Convolver.component in Library/Audio/Plug-Ins/Components in the selected destination.">
     <pkg-ref id="io.github.jrp2014.convolver.pkg.au"/>
   </choice>
-  <choice id="tools" start_selected="true" title="Command-line tools, examples and guides @VERSION@" description="Install or update the tools in Library/Application Support/Convolver in the selected destination.">
+  <choice id="tools" start_selected="true" title="Command-line tools, examples and guides @VERSION@" description="Install or update the tools, other examples and guides in Library/Application Support/Convolver. Either plug-in includes the shared Try an Example filters even when you leave out the tools.">
     <pkg-ref id="io.github.jrp2014.convolver.pkg.tools"/>
+  </choice>
+  <!-- REL-46: one set in the selected Library, even on plug-in-only upgrades. -->
+  <choice id="examples" visible="false" selected="choices['vst3'].selected || choices['au'].selected || choices['tools'].selected" title="Try an Example filters">
+    <pkg-ref id="io.github.jrp2014.convolver.pkg.examples"/>
   </choice>
   <!-- REL-30: a script without files, run after the items above. -->
   <choice id="tidy" start_selected="true" title="Move older copies in your account to the Trash" description="With All users: hosts look in your own Library first, so they would keep loading your own copies. This moves each Convolver plug-in in your Library/Audio/Plug-Ins that is no newer than the all-users one to your Trash, named with its version, where you can put it back. Newer copies, and copies whose version is unknown, stay. Then, if none of your own plug-ins is left, your own tools are removed by their uninstaller unless their recorded version is newer; files you added there stay. Does nothing with Only for me. Window &gt; Installer Log lists what moved and what stayed.">
@@ -32,6 +37,7 @@
   <pkg-ref id="io.github.jrp2014.convolver.pkg.vst3">Convolver-vst3.pkg</pkg-ref>
   <pkg-ref id="io.github.jrp2014.convolver.pkg.au">Convolver-au.pkg</pkg-ref>
   <pkg-ref id="io.github.jrp2014.convolver.pkg.tools">Convolver-tools.pkg</pkg-ref>
+  <pkg-ref id="io.github.jrp2014.convolver.pkg.examples">Convolver-examples.pkg</pkg-ref>
   <pkg-ref id="io.github.jrp2014.convolver.pkg.tidy">Convolver-tidy.pkg</pkg-ref>
   <script><![CDATA[
     var foreign = false;

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <memory>
 #include <new>
+#include <stdexcept>
 #include <utility>
 
 namespace convolver::detail {
@@ -95,6 +96,18 @@ class FftScratch {
     AlignedFloats time_, spectrum_, work_;
 };
 
+// The scratch a transform of `length` uses: `borrowed`, or else `owned`,
+// made to fit.
+inline FftScratch& scratch_for(std::size_t length, FftScratch* borrowed, FftScratch& owned) {
+    if (!borrowed) {
+        owned = FftScratch(length);
+        borrowed = &owned;
+    }
+    if (borrowed->capacity() < length)
+        throw std::invalid_argument("FFT scratch is smaller than transform length");
+    return *borrowed;
+}
+
 // PERF-8: an interleaved spectrum of `bins` bins split into real parts then
 // imaginary parts, each times `scale`, and the reverse: the arithmetic of
 // kernels' deinterleave and interleave (one rounding per value in every
@@ -117,33 +130,52 @@ inline void join_spectrum(const float* re, const float* im, float* to, std::size
 // Forward is the mathematical DFT; inverse returns N times the real signal.
 // Read-only transform tables are cached across engines (PERF-43); scratch
 // buffers are either owned or borrowed from a caller-owned FftScratch (PERF-51)
-// and never allocated during execution. frequency() and sum() alias the same
-// spectrum buffer because forward() and inverse() never overlap; inverse()
-// reads sum() and may overwrite it, so callers refill it every time.
+// and never allocated during execution. forward() writes frequency() and
+// inverse() reads it, one spectrum for both; inverse() may overwrite it, so
+// callers refill it every time.
 class RealFft {
   public:
     explicit RealFft(std::size_t n, FftOptions = {}, FftScratch* scratch = nullptr);
     ~RealFft();
     RealFft(const RealFft&) = delete;
     RealFft& operator=(const RealFft&) = delete;
-    float* time() noexcept;
-    float* frequency() noexcept;
-    float* sum() noexcept;
+    float* time() noexcept {
+        return time_;
+    }
+    float* frequency() noexcept {
+        return spectrum_;
+    }
     void forward() noexcept;
     void inverse() noexcept;
+    // Pointwise products need matching bin order only. Opt in for all
+    // filter, history and sum transforms of one stage before first use.
+    // Only the split methods may then permute interior bins. DC and
+    // Nyquist stay at the ends. forward() and inverse() never change.
+    void allow_permuted_bins() noexcept {
+        permuted_bins_ = true;
+    }
     // PERF-8: the engine's split form, so a backend that transforms in
     // split form (Accelerate) or in place (Ooura) skips the interleaved
-    // spectrum. forward_split is forward() then kernels' deinterleave into
+    // spectrum. By default forward_split is forward() then deinterleave into
     // `to` (the real parts of bins 0 to n/2, then their imaginary parts,
     // each times `scale`), bit for bit; it may overwrite time(), which the
     // caller fills before every transform. inverse_split is interleaving
-    // re and im (bins 0 to n/2 each) into sum() then inverse(), bit for
+    // re and im (bins 0 to n/2 each) into frequency() then inverse(), bit for
     // bit; it may overwrite re and im, which the caller refills.
     void forward_split(float* to, float scale) noexcept;
-    void inverse_split(float* re, float* im) noexcept;
+    void inverse_split(float* re, float* im) noexcept {
+        inverse_split(re, im, time_);
+    }
+    // PERF-68: output is time() or the start of a 64-byte-aligned split
+    // sum (output == re, im == re + n/2 + 1). Consume both halves before
+    // writing the n time samples so the result can outlive shared scratch.
+    void inverse_split(float* re, float* im, float* output) noexcept;
 
   private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
+    float* time_;
+    float* spectrum_;
+    bool permuted_bins_ = false;
 };
 } // namespace convolver::detail

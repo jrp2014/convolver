@@ -280,7 +280,7 @@ void keep_picture(HWND host, const fs::path& file) {
     std::ofstream out(file, std::ios::binary);
     out.write(reinterpret_cast<const char*>(&header), sizeof header);
     out.write(reinterpret_cast<const char*>(&info.bmiHeader), sizeof info.bmiHeader);
-    out.write(static_cast<const char*>(pixels), size);
+    out.write(static_cast<const char*>(pixels), static_cast<std::streamsize>(size));
     SelectObject(dc, old);
     DeleteObject(bitmap);
     DeleteDC(dc);
@@ -518,6 +518,17 @@ void window(const fs::path& picture) {
                 text(gain_box) == L"-3.5",
             "typed Gain: " + handler.kinds(gain_id) + ", " + utf8(text(gain_box)));
     reads(gain, L"-3.5 dB", "typed Gain");
+    require(c.diagnostics().find("Gain: last edit -3.5 dB (OK), received none, last audio none, "
+                                 "window -3.5 dB") != std::string::npos,
+            "typed Gain missing from diagnostics");
+    handler.edit_result = kResultFalse;
+    type(gain_box, L"-6");
+    require(
+        text(gain_box) == L"-3.5" &&
+            c.diagnostics().find("Gain: last edit -6 dB (failed), received none, last audio none, "
+                                 "window -3.5 dB") != std::string::npos,
+        "rejected Gain missing from diagnostics");
+    handler.edit_result = kResultOk;
     // A key on the trackbar: one edit, 1% of its travel.
     handler.edits.clear();
     SetFocus(gain);
@@ -534,6 +545,13 @@ void window(const fs::path& picture) {
     c.setParamNormalized(mix_id, 0.5);
     tick(shown, win::refresh_timer);
     reads(setting(shown, 2, win::control), L"50% wet", "Mix from the host");
+    handler.edit_result = kResultFalse;
+    handler.edits.clear();
+    type(setting(shown, 2, win::value), L"0");
+    require(handler.kinds(mix_id) == "bpe" && text(setting(shown, 2, win::value)) == L"50" &&
+                SendMessageW(setting(shown, 2, win::control), TBM_GETPOS, 0, 0) == 500,
+            "rejected Mix changed the box or slider");
+    handler.edit_result = kResultOk;
     // PLUG-52: Ctrl-click puts the default back, as Option-click does on
     // the Mac: one edit, and the trackbar does not take the click. PLUG-67:
     // also while a value typed in the box was not set with Return: the
@@ -631,11 +649,21 @@ void window(const fs::path& picture) {
     HWND bypass = item(shown, win::bypass);
     require(IsWindowVisible(bypass) && !checked(bypass) && text(bypass) == L"Bypass",
             "Bypass checkbox");
+    handler.edit_result = kResultFalse;
+    handler.edits.clear();
+    click(bypass);
+    require(!checked(bypass) && handler.kinds(bypass_id) == "bpe" &&
+                c.diagnostics().find("Bypass: last edit on (failed)") != std::string::npos,
+            "rejected Bypass click");
+    handler.edit_result = kResultOk;
     handler.edits.clear();
     click(bypass);
     require(handler.kinds(bypass_id) == "bpe" && c.getParamNormalized(bypass_id) == 1.0 &&
                 checked(bypass),
             "Bypass click edits: " + handler.kinds(bypass_id));
+    require(c.diagnostics().find("Bypass: last edit on (OK), received none, last audio none") !=
+                std::string::npos,
+            "Bypass click missing from diagnostics");
     c.setParamNormalized(bypass_id, 0.0);
     tick(shown, win::refresh_timer);
     require(!checked(bypass), "Bypass from the host");

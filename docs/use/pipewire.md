@@ -82,7 +82,10 @@ set in a terminal.
    profiles also use (for six, `FL FR FC LFE RL RR`; PipeWire's own 5.1 has
    `SL SR` instead of `RL RR`); the file's first lines list which output gets
    which label. PipeWire connects them to the device's channels of the same
-   name, so check that order against your wiring for a crossover.
+   name, so check that order against your wiring for a crossover. Counts
+   with no usual order, such as 9, 12 or 16, are labelled `AUX0` onwards.
+   The device always runs a discrete plug-in: PipeWire has no labels for
+   Ambisonics channels.
 
 2. If you prefer to write the file yourself, this is what the command
    writes for a stereo filter (the path must be absolute):
@@ -120,7 +123,9 @@ set in a terminal.
    ```
 
 4. Choose **Room correction** as the output in your desktop's sound settings,
-   or with `wpctl set-default <id>` (the id from `wpctl status`).
+   or with `wpctl set-default <id>` (the id from `wpctl status`). To filter
+   one program only, link it to Room correction in a PipeWire patchbay such
+   as ZestBay ([notes on ZestBay](plugin-hosts.md#zestbay)).
 
 **How to tell it worked:** play something. With a filter that changes the
 sound clearly (a test configuration that silences one side, for example), the

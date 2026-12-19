@@ -292,12 +292,27 @@ int main() {
                         std::string::npos,
                 "an .aupreset keeps a filter file name with a control character in it");
 
-        // LV2: one preset per fixed layout, chosen by the filter's counts.
+        // LV2: one preset per fixed layout, chosen by the filter's counts; a
+        // discrete layout before an Ambisonic one with the same counts
+        // (LV2-16), which plays the filter alike.
         const auto state_uri = presets::lv2_state_uri();
         for (const auto& layout : identity::fixed_layouts) {
-            const auto preset = presets::lv2_preset(routed(layout.inputs, layout.outputs), "Room");
-            require(preset.plugin_uri ==
-                        std::string(identity::lv2_base_uri) + std::string(layout.id),
+            const auto preset =
+                presets::lv2_preset(routed(static_cast<std::size_t>(layout.inputs),
+                                           static_cast<std::size_t>(layout.outputs)),
+                                    "Room");
+            const bool shadowed =
+                layout.input == identity::Meaning::ambisonic &&
+                std::any_of(identity::fixed_layouts.begin(), identity::fixed_layouts.end(),
+                            [&](const identity::Layout& other) {
+                                return other.input == identity::Meaning::discrete &&
+                                       other.inputs == layout.inputs &&
+                                       other.outputs == layout.outputs;
+                            });
+            const auto expected = shadowed ? "discrete-" + std::to_string(layout.inputs) + "-" +
+                                                 std::to_string(layout.outputs)
+                                           : std::string(layout.id);
+            require(preset.plugin_uri == std::string(identity::lv2_base_uri) + expected,
                     "LV2 plug-in URI");
             require(preset.manifest.find("<" + preset.plugin_uri + ">") != std::string::npos &&
                         preset.preset.find("<" + state_uri + "> \"") != std::string::npos,
@@ -348,9 +363,16 @@ int main() {
         oversized.configuration->paths.front().impulse.pop_back();
         for (auto format : {Format::vst3, Format::au, Format::lv2})
             presets::check_writable(format, oversized, "x");
+        for (auto format : {Format::vst3, Format::au})
+            presets::check_writable(format, routed(16, 12), "x");
+        const auto no_layout =
+            rejects([&] { presets::check_writable(Format::lv2, routed(16, 12), "x"); }, "16x12");
+        require(no_layout.find("no LV2 plug-in takes") != std::string::npos &&
+                    no_layout.find("4->4 Ambisonic") != std::string::npos,
+                "counts with no fixed LV2 layout are refused, naming the layouts");
         for (auto format : {Format::vst3, Format::au, Format::lv2}) {
-            require(rejects([&] { presets::check_writable(format, routed(9, 9), "x"); }, "9x9")
-                            .find("1 to 8") != std::string::npos,
+            require(rejects([&] { presets::check_writable(format, routed(17, 17), "x"); }, "17x17")
+                            .find("1 to 16") != std::string::npos,
                     "channel limit explained");
             // Empty, a tab, invalid UTF-8, an overlong '/', U+FFFE, U+FDD0 and
             // U+10FFFF: none can be stored in XML and Turtle. A .vstpreset stores

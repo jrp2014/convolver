@@ -1,0 +1,97 @@
+machine,compiler,run,bins,partitions,intrinsics_ns,plain_ns,plain_contracted_ns
+"Linux x64, ubuntu-24.04",GCC 14.2,1,129,64,1349,1321,1366
+"Linux x64, ubuntu-24.04",GCC 14.2,1,257,64,2536,2599,2492
+"Linux x64, ubuntu-24.04",GCC 14.2,1,513,32,2230,2200,2216
+"Linux x64, ubuntu-24.04",GCC 14.2,1,1025,16,2282,2312,2499
+"Linux x64, ubuntu-24.04",GCC 14.2,1,2049,16,4820,4820,5124
+"Linux x64, ubuntu-24.04",GCC 14.2,1,4097,8,5060,5065,5290
+"Linux x64, ubuntu-24.04",GCC 14.2,2,129,64,1352,1361,1318
+"Linux x64, ubuntu-24.04",GCC 14.2,2,257,64,2484,2532,2518
+"Linux x64, ubuntu-24.04",GCC 14.2,2,513,32,2226,2154,2218
+"Linux x64, ubuntu-24.04",GCC 14.2,2,1025,16,2313,2311,2489
+"Linux x64, ubuntu-24.04",GCC 14.2,2,2049,16,4822,4762,5134
+"Linux x64, ubuntu-24.04",GCC 14.2,2,4097,8,5085,5078,5276
+"Linux x64, ubuntu-22.04",GCC 12.3,1,129,64,1683,1724,1730
+"Linux x64, ubuntu-22.04",GCC 12.3,1,257,64,3182,3220,3145
+"Linux x64, ubuntu-22.04",GCC 12.3,1,513,32,2921,2913,2980
+"Linux x64, ubuntu-22.04",GCC 12.3,1,1025,16,3234,3231,3238
+"Linux x64, ubuntu-22.04",GCC 12.3,1,2049,16,6630,6503,6630
+"Linux x64, ubuntu-22.04",GCC 12.3,1,4097,8,6830,6830,6872
+"Linux x64, ubuntu-22.04",GCC 12.3,2,129,64,1708,1718,1737
+"Linux x64, ubuntu-22.04",GCC 12.3,2,257,64,3158,3223,3275
+"Linux x64, ubuntu-22.04",GCC 12.3,2,513,32,2855,2866,2855
+"Linux x64, ubuntu-22.04",GCC 12.3,2,1025,16,3166,3136,3171
+"Linux x64, ubuntu-22.04",GCC 12.3,2,2049,16,6480,6382,6518
+"Linux x64, ubuntu-22.04",GCC 12.3,2,4097,8,6884,6845,6891
+"Windows x64, windows-latest",MSVC 19.52,1,129,64,1636,1630,1535
+"Windows x64, windows-latest",MSVC 19.52,1,257,64,3098,3098,2993
+"Windows x64, windows-latest",MSVC 19.52,1,513,32,3151,3209,3137
+"Windows x64, windows-latest",MSVC 19.52,1,1025,16,4341,4431,4257
+"Windows x64, windows-latest",MSVC 19.52,1,2049,16,8087,8216,8041
+"Windows x64, windows-latest",MSVC 19.52,1,4097,8,9124,9151,8989
+"Windows x64, windows-latest",MSVC 19.52,2,129,64,1632,1635,1537
+"Windows x64, windows-latest",MSVC 19.52,2,257,64,3088,3083,2984
+"Windows x64, windows-latest",MSVC 19.52,2,513,32,2794,2773,2731
+"Windows x64, windows-latest",MSVC 19.52,2,1025,16,2956,3013,2941
+"Windows x64, windows-latest",MSVC 19.52,2,2049,16,7900,7996,7863
+"Windows x64, windows-latest",MSVC 19.52,2,4097,8,9310,9285,9191
+"Windows x64, windows-latest",ClangCL 22.1,1,129,64,2307,2380,2356
+"Windows x64, windows-latest",ClangCL 22.1,1,257,64,4499,4731,4598
+"Windows x64, windows-latest",ClangCL 22.1,1,513,32,4537,4979,4851
+"Windows x64, windows-latest",ClangCL 22.1,1,1025,16,5730,6417,6178
+"Windows x64, windows-latest",ClangCL 22.1,1,2049,16,11863,13211,12758
+"Windows x64, windows-latest",ClangCL 22.1,1,4097,8,13659,14937,14642
+"Windows x64, windows-latest",ClangCL 22.1,2,129,64,2387,2524,2474
+"Windows x64, windows-latest",ClangCL 22.1,2,257,64,4757,4945,4856
+"Windows x64, windows-latest",ClangCL 22.1,2,513,32,4608,5010,4907
+"Windows x64, windows-latest",ClangCL 22.1,2,1025,16,6094,7337,7080
+"Windows x64, windows-latest",ClangCL 22.1,2,2049,16,12552,15002,14630
+"Windows x64, windows-latest",ClangCL 22.1,2,4097,8,14605,17030,16803
+"macOS x64, macos-15-intel",Apple Clang 17,1,129,64,3022,3143,3020
+"macOS x64, macos-15-intel",Apple Clang 17,1,257,64,5865,5968,5864
+"macOS x64, macos-15-intel",Apple Clang 17,1,513,32,5615,5890,5789
+"macOS x64, macos-15-intel",Apple Clang 17,1,1025,16,5998,6161,5732
+"macOS x64, macos-15-intel",Apple Clang 17,1,2049,16,13742,14061,14543
+"macOS x64, macos-15-intel",Apple Clang 17,1,4097,8,15255,15267,15062
+"macOS x64, macos-15-intel",Apple Clang 17,2,129,64,2814,2859,2808
+"macOS x64, macos-15-intel",Apple Clang 17,2,257,64,6074,6319,6118
+"macOS x64, macos-15-intel",Apple Clang 17,2,513,32,5685,5757,5621
+"macOS x64, macos-15-intel",Apple Clang 17,2,1025,16,5716,5771,5661
+"macOS x64, macos-15-intel",Apple Clang 17,2,2049,16,14372,14474,14405
+"macOS x64, macos-15-intel",Apple Clang 17,2,4097,8,15186,15352,15214
+"macOS ARM64 under Rosetta, macos-latest",Apple Clang 21,1,129,64,16572,8060,14231
+"macOS ARM64 under Rosetta, macos-latest",Apple Clang 21,1,257,64,28464,14887,29344
+"macOS ARM64 under Rosetta, macos-latest",Apple Clang 21,1,513,32,29067,15904,30669
+"macOS ARM64 under Rosetta, macos-latest",Apple Clang 21,1,1025,16,30250,16191,28972
+"macOS ARM64 under Rosetta, macos-latest",Apple Clang 21,1,2049,16,60820,30476,56566
+"macOS ARM64 under Rosetta, macos-latest",Apple Clang 21,1,4097,8,57245,30665,57191
+"macOS ARM64 under Rosetta, macos-latest",Apple Clang 21,2,129,64,15462,8174,14692
+"macOS ARM64 under Rosetta, macos-latest",Apple Clang 21,2,257,64,29257,15434,28422
+"macOS ARM64 under Rosetta, macos-latest",Apple Clang 21,2,513,32,29118,15361,27939
+"macOS ARM64 under Rosetta, macos-latest",Apple Clang 21,2,1025,16,28510,15017,27960
+"macOS ARM64 under Rosetta, macos-latest",Apple Clang 21,2,2049,16,57514,29842,59337
+"macOS ARM64 under Rosetta, macos-latest",Apple Clang 21,2,4097,8,57915,30590,57488
+"Linux x64, cloud VM",GCC 13.3,1,129,64,3231,3299,3280
+"Linux x64, cloud VM",GCC 13.3,1,257,64,6251,6459,6417
+"Linux x64, cloud VM",GCC 13.3,1,513,32,5938,6054,5997
+"Linux x64, cloud VM",GCC 13.3,1,1025,16,5969,6073,6034
+"Linux x64, cloud VM",GCC 13.3,1,2049,16,12993,13045,12938
+"Linux x64, cloud VM",GCC 13.3,1,4097,8,13886,14610,14249
+"Linux x64, cloud VM",GCC 13.3,2,129,64,3184,3286,3274
+"Linux x64, cloud VM",GCC 13.3,2,257,64,6244,6383,6327
+"Linux x64, cloud VM",GCC 13.3,2,513,32,5930,5984,5975
+"Linux x64, cloud VM",GCC 13.3,2,1025,16,5995,6110,6032
+"Linux x64, cloud VM",GCC 13.3,2,2049,16,13021,13132,13082
+"Linux x64, cloud VM",GCC 13.3,2,4097,8,13830,14811,13927
+"Linux x64, cloud VM",Clang 23,1,129,64,2785,2810,2746
+"Linux x64, cloud VM",Clang 23,1,257,64,5459,5512,5408
+"Linux x64, cloud VM",Clang 23,1,513,32,5190,5202,5170
+"Linux x64, cloud VM",Clang 23,1,1025,16,5172,5292,5259
+"Linux x64, cloud VM",Clang 23,1,2049,16,11436,11471,11604
+"Linux x64, cloud VM",Clang 23,1,4097,8,12795,13086,12376
+"Linux x64, cloud VM",Clang 23,2,129,64,2781,2815,2758
+"Linux x64, cloud VM",Clang 23,2,257,64,5478,5512,5399
+"Linux x64, cloud VM",Clang 23,2,513,32,5171,5199,5157
+"Linux x64, cloud VM",Clang 23,2,1025,16,5179,5247,5187
+"Linux x64, cloud VM",Clang 23,2,2049,16,11256,11317,11292
+"Linux x64, cloud VM",Clang 23,2,4097,8,13001,13147,12500

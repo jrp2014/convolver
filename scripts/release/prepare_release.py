@@ -650,8 +650,8 @@ def notes(
             "Copy Diagnostics from Convolver's window on macOS and Windows, or attach the Convolver log on Linux "
             f'([where it is]({docs}/report-a-problem.md#2-collect-convolvers-messages)). '
             'Say which system, host and version you used, how you loaded the filter '
-            "(on macOS and Windows the Choose Filter menu's Choose File…, a recent file or Reload; in LV2 the "
-            "host's file chooser; anywhere a preset or a "
+            "(on macOS and Windows the Choose Filter menu's Choose File…, Try an Example, a recent file or "
+            "Reload; in LV2 the host's file chooser; anywhere a preset or a "
             'saved project), '
             'and whether the problem is in playback, export or reopening '
             f'([how to report]({docs}/report-a-problem.md)). '

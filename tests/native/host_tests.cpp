@@ -58,7 +58,7 @@ void* operator new(std::size_t n) {
 }
 // GCC warns that free() here mismatches the operator new above once this
 // delete is inlined; both use malloc's heap, so the pair matches.
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmismatched-new-delete"
 #endif
@@ -67,7 +67,7 @@ void operator delete(void* p) noexcept {
         std::abort();
     std::free(p);
 }
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
 #pragma GCC diagnostic pop
 #endif
 #include "replaced_allocation.hpp"
@@ -88,8 +88,8 @@ template <class T> void numeric() {
     std::array<T, 67> data{};
     std::vector<T> result;
     std::size_t position = 0;
-    for (auto count : {3, 0, 17, 1, 67, 29}) {
-        for (int j = 0; j < count; ++j)
+    for (const std::size_t count : {3U, 0U, 17U, 1U, 67U, 29U}) {
+        for (std::size_t j = 0; j < count; ++j)
             data[j] = position + j == 0 ? T(1) : T(0);
         const T* in[] = {data.data()};
         T* out[] = {data.data()};
@@ -97,7 +97,8 @@ template <class T> void numeric() {
         bool ok = host.process(in, out, count);
         audio_thread = false;
         require(ok, "host rejected valid block");
-        result.insert(result.end(), data.begin(), data.begin() + count);
+        result.insert(result.end(), data.begin(),
+                      data.begin() + static_cast<std::ptrdiff_t>(count));
         position += count;
     }
     for (std::size_t i = 0; i < result.size(); ++i)
@@ -346,7 +347,7 @@ void unequal_channels() {
     bool ok = host.process(in, out, 32);
     audio_thread = false;
     require(ok, "unequal layout rejected");
-    for (int i = 0; i < 32; ++i) {
+    for (std::size_t i = 0; i < 32; ++i) {
         require(std::abs(a[i] - (i == 9 ? 2.f : 0.f)) < 1e-6, "unequal route 1->0");
         require(std::abs(b[i] - (i == 9 ? -2.f : 0.f)) < 1e-6, "unequal route 1->1");
         require(std::abs(d[i] - (i == 8 ? .5f : 0.f)) < 1e-6, "unequal route 0->2");
@@ -381,7 +382,7 @@ void unequal_channels() {
     right.fill(3);
     for (int k = 0; k < 4; ++k)
         host.process(in, out, 32);
-    for (int i = 0; i < 32; ++i)
+    for (std::size_t i = 0; i < 32; ++i)
         require(a[i] == 0 && b[i] == 0 && d[i] == 0, "unequal bypass must play silence");
     auto mismatch = c;
     mismatch.output_channels = 2;
@@ -676,7 +677,8 @@ void failure_reasons() {
     // Request 4: preparation fails.
     refused([&] {
         f.load(HostState{a}, stereo, [](const HostPlayback&) {
-            throw detail::AdvisedError<std::runtime_error>({"no room", "Cause.", "Fix.", "Note."});
+            throw detail::AdvisedError<std::runtime_error>(
+                {.problem = "no room", .cause = "Cause.", .fix = "Fix.", .note = "Note."});
         });
     });
     require(f.failure() && f.failure()->message.cause == "Cause." &&
@@ -691,17 +693,17 @@ void failure_reasons() {
                 f.failure()->inputs == 9,
             "channel bound not recorded");
     // Requests that fail before decoding, numbered by the adapter or not.
-    f.reject(Kind::state_newer, {"it was saved by a newer version of Convolver."});
+    f.reject(Kind::state_newer, {.problem = "it was saved by a newer version of Convolver."});
     require(f.failure()->kind == Kind::state_newer && f.failure()->request.number == 6 &&
                 f.failure()->sample_rate == 0 && !f.failure()->silent,
             "newer state not recorded");
-    f.reject(Kind::filter_file, {"room.cfg is missing."},
+    f.reject(Kind::filter_file, {.problem = "room.cfg is missing."},
              {HostFilterSource::file, "/music/room.cfg", 10});
     require(f.failure()->kind == Kind::filter_file && f.failure()->request.number == 10 &&
                 f.failure()->request.source == HostFilterSource::file &&
                 f.failure()->request.path == "/music/room.cfg",
             "adapter-numbered file request not recorded");
-    f.reject(HostFailureKind::state_unreadable, {"damaged"});
+    f.reject(HostFailureKind::state_unreadable, {.problem = "damaged"});
     require(f.failure()->kind == Kind::state_unreadable && f.failure()->request.number == 11,
             "numbering does not continue after an adapter's number");
 
@@ -740,7 +742,7 @@ void failure_reasons() {
     // separate so the editor can show the remedy first.
     early.fail_activation(
         &static_cast<const std::exception&>(convolver::detail::AdvisedError<std::runtime_error>(
-            {"no room", "Cause.", "Fix.", "Note."})));
+            {.problem = "no room", .cause = "Cause.", .fix = "Fix.", .note = "Note."})));
     const auto& message = early.failure()->message;
     require(early.failure()->kind == Kind::activation && contains(message.problem, ": no room") &&
                 !contains(message.problem, "Cause.") && !contains(message.problem, "Fix.") &&
@@ -754,10 +756,10 @@ void failure_reasons() {
     // numbering continues after it.
     early.load(HostState{}, std::nullopt, {}, {HostFilterSource::file, "/x.cfg", 9});
     require(!early.failure() && !early.rejection(), "empty state did not clear the failure");
-    early.reject(Kind::filter_file, {"missing"}, {HostFilterSource::file, "/y.cfg", 12});
+    early.reject(Kind::filter_file, {.problem = "missing"}, {HostFilterSource::file, "/y.cfg", 12});
     require(early.failure()->request.number == 12 && early.failure()->request.path == "/y.cfg",
             "a supplied request number was not kept");
-    early.reject(HostFailureKind::state_unreadable, {"damaged"});
+    early.reject(HostFailureKind::state_unreadable, {.problem = "damaged"});
     require(early.failure()->request.number == 13, "numbering does not continue after 12");
     // A request abandoned by its install callback changes neither the filter
     // nor the failure (its number is used up all the same).
@@ -1202,7 +1204,7 @@ void wider_inputs() {
     // A failed load with no filter kept (here, an unreadable state; a missing
     // file is the same): no dry signal, whatever the counts.
     HostFilter failed(8);
-    failed.reject(HostFailureKind::filter_file, {"The filter file could not be read."});
+    failed.reject(HostFailureKind::filter_file, {.problem = "The filter file could not be read."});
     require(dry_signal_rule(failed, six) == HostDrySignal::failed_load &&
                 !test::started(failed, six).dry && !unfiltered_playback(six, true, false).dry &&
                 unfiltered_playback(six, true, true).dry &&
@@ -1210,7 +1212,8 @@ void wider_inputs() {
             "a failed load with no filter kept has a dry signal");
     // jrp, 7 November 2026 (19:42): the same with one input and one output.
     HostFilter failed_mono(8);
-    failed_mono.reject(HostFailureKind::filter_file, {"The filter file could not be read."});
+    failed_mono.reject(HostFailureKind::filter_file,
+                       {.problem = "The filter file could not be read."});
     const HostLayout mono_host{48000, 1, 1};
     require(dry_signal_rule(failed_mono, mono_host) == HostDrySignal::failed_load &&
                 !test::started(failed_mono, mono_host).dry,
@@ -1552,7 +1555,7 @@ void unrecorded_failures() {
         HostFilter f(8);
         if (kept)
             f.load(HostState{stereo}, host, install);
-        Advice why{"the filter file could not be read, and this sentence is long"};
+        Advice why{.problem = "the filter file could not be read, and this sentence is long"};
         HostRequest request{HostFilterSource::file, "/a/folder/with/a/long/name/filter.wav", 0};
         const auto expected = why;
         allocations_left = 0;
@@ -2053,7 +2056,8 @@ void kept_unless_one_plays() {
         HostFilter f(8);
         auto wrong_rate = Configuration{44100, 2, 6, 0, {}, {}, {{{1}, {{0, 1}}, {{5, 1}}}}};
         f.load(
-            HostState{wrong_rate}, wide, [&](const HostPlayback& c) { p.play(c); }, {}, &p, check);
+            HostState{wrong_rate}, wide, [&](const HostPlayback& playback) { p.play(playback); },
+            {}, &p, check);
         require(f.failure() && f.failure()->silent, "the crossover not kept silent");
         block();
         for (std::size_t i = 64; i < 512; ++i)
@@ -2143,7 +2147,9 @@ void kept_unless_one_plays() {
         HostFilter f(8);
         const auto load = [&](float gain) {
             auto slow = Configuration{44100, 2, 2, 0, {}, {}, {{{gain}, {{0, 1}}, {{0, 1}}}}};
-            f.load(HostState{slow}, pair, [&](const HostPlayback& c) { p.play(c); }, {}, &p, check);
+            f.load(
+                HostState{slow}, pair, [&](const HostPlayback& playback) { p.play(playback); }, {},
+                &p, check);
             require(f.failure() && f.failure()->silent, what + ": the 44.1 kHz filter not kept");
         };
         load(1);
@@ -2191,7 +2197,9 @@ void kept_unless_one_plays() {
         };
         HostFilter f(8);
         const auto load = [&](const Configuration& c) {
-            f.load(HostState{c}, wide, [&](const HostPlayback& c) { p.play(c); }, {}, &p, check);
+            f.load(
+                HostState{c}, wide, [&](const HostPlayback& playback) { p.play(playback); }, {}, &p,
+                check);
             require(f.failure() && f.failure()->silent, "the 44.1 kHz filter not kept");
         };
         std::vector<FilterPath> six_paths;
@@ -2916,7 +2924,7 @@ void status_lines() {
         {HostFailureKind::channels, "the filter has other channel counts."},
     }};
     for (const auto& [kind, part] : kinds) {
-        f.reject(kind, {"why"});
+        f.reject(kind, {.problem = "why"});
         check(host_status(f, std::nullopt), Status::load_failed, part, "failure kind");
         check(host_status(f, std::nullopt), Status::load_failed, "previous filter kept",
               "failure kind keeps the filter");
@@ -3170,7 +3178,7 @@ void status_lines() {
     require(!host_log_written(), "unwritable log not noticed");
     {
         HostFilter h(8);
-        h.reject(HostFailureKind::state_unreadable, {"why"});
+        h.reject(HostFailureKind::state_unreadable, {.problem = "why"});
         require(contains(host_status(h, std::nullopt, host_log_written()).text,
                          "The log could not be written."),
                 "unwritable log not in the status line");
@@ -3330,11 +3338,12 @@ void figures_cached() {
         f.load(HostState{known}, at);
         require(f.filter() && f.filter_tail() == configuration_tail_frames(known),
                 "a finite filter's tail, validated from the hash's pass");
-        for (const auto [path, tap] : {std::pair{1, std::numeric_limits<float>::infinity()},
-                                       std::pair{0, -std::numeric_limits<float>::quiet_NaN()}}) {
+        for (const auto& [path, tap] :
+             {std::pair{std::size_t{1}, std::numeric_limits<float>::infinity()},
+              std::pair{std::size_t{0}, -std::numeric_limits<float>::quiet_NaN()}}) {
             known.paths[path].impulse[1] = tap;
             static_cast<void>(detail::filter_key(known, &first));
-            require(first == static_cast<std::size_t>(path), "the first nonfinite path");
+            require(first == path, "the first nonfinite path");
             bool refused = false;
             try {
                 f.load(HostState{known}, at);
@@ -3807,6 +3816,95 @@ void meters_reset_by_load() {
     require(m.outputs[0].peak == 0 && m.outputs[0].overs == 0 && m.frames == 0,
             "an accepted load kept the meters");
 }
+// EDGE-23: count_time() and offline_call() on the audio thread, without
+// allocating: calls, total, longest, frames and overruns judged against the
+// time of the largest block the processor was built for (480 frames at
+// 48 kHz: 10 ms), so a split block's small piece is not an overrun; Reset
+// Peaks and an accepted load start them afresh; an offline call is noted.
+void processing_time() {
+    using namespace std::chrono_literals;
+    const HostLayout layout{48000, 1, 1};
+    HostProcessor host(filter_playback(mono(1)), 480, HostProcessor::AnyLatency{32});
+    {
+        const auto t = host.meters().processing;
+        require(t == HostProcessingTime{.block = 480}, "fresh processing time");
+    }
+    audio_thread = true;
+    host.count_time(2ms, 480);
+    host.count_time(9ms, 3); // A split block's piece: within the largest block's time.
+    host.count_time(11ms, 477);
+    host.count_time(-1ns, 480); // Never negative.
+    audio_thread = false;
+    {
+        const auto t = host.meters().processing;
+        require(t == HostProcessingTime{.calls = 4,
+                                        .nanoseconds = 22'000'000,
+                                        .longest = 11'000'000,
+                                        .overruns = 1,
+                                        .frames = 1440,
+                                        .block = 480},
+                "counted: " + std::to_string(t.calls) + " calls, " + std::to_string(t.nanoseconds) +
+                    " ns, " + std::to_string(t.overruns) + " overruns");
+    }
+    // The budget is exactly 10 ms: a call that takes it is not an overrun.
+    audio_thread = true;
+    host.count_time(10ms, 480);
+    host.offline_call();
+    audio_thread = false;
+    require(host.meters().processing.overruns == 1 && host.meters().processing.offline,
+            "a call within the time allowed, or an offline call");
+    // Reset Peaks: shown as reset at once, started afresh at the next call.
+    host.reset_meters();
+    require(host.meters().processing == HostProcessingTime{.block = 480},
+            "processing time after Reset Peaks");
+    audio_thread = true;
+    host.count_time(1ms, 100);
+    audio_thread = false;
+    require(host.meters().processing == HostProcessingTime{.calls = 1,
+                                                           .nanoseconds = 1'000'000,
+                                                           .longest = 1'000'000,
+                                                           .frames = 100,
+                                                           .block = 480},
+            "counted afresh after Reset Peaks");
+    // An accepted load starts them afresh too (HostFilter::load resets the meters).
+    HostFilter f(8);
+    f.load(HostState{mono(2)}, layout, [&](const HostPlayback& p) { host.play(p); }, {}, &host);
+    require(host.meters().processing == HostProcessingTime{.block = 480},
+            "processing time after a load");
+}
+// EDGE-23 (jrp's audit of PR 697, 17 December 2026): a reading while the
+// audio thread counts, and while Reset Peaks starts the figures afresh, is
+// always of one moment: every call here takes 1000 ns for 10 frames, so
+// any reading has nanoseconds and frames in step with calls, never one call
+// counted in one figure and not yet in another, nor figures from both sides
+// of a reset. The audio thread allocates nothing.
+void processing_time_while_playing() {
+    HostProcessor host(filter_playback(mono(1)), 480, HostProcessor::AnyLatency{32});
+    std::atomic<bool> stop{false};
+    std::thread audio([&] {
+        audio_thread = true;
+        while (!stop.load(std::memory_order_relaxed))
+            host.count_time(std::chrono::nanoseconds(1000), 10);
+        audio_thread = false;
+    });
+    std::uint64_t readings = 0, counted = 0;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+    std::string torn;
+    while (torn.empty() && std::chrono::steady_clock::now() < until) {
+        if (++readings % 64 == 0)
+            host.reset_meters();
+        const auto t = host.meters().processing;
+        if (t.nanoseconds != t.calls * 1000 || t.frames != t.calls * 10 ||
+            t.longest != (t.calls ? 1000U : 0U) || t.overruns != 0 || t.block != 480)
+            torn = std::to_string(t.calls) + " calls, " + std::to_string(t.nanoseconds) + " ns, " +
+                   std::to_string(t.frames) + " frames, longest " + std::to_string(t.longest);
+        counted += t.calls != 0;
+    }
+    stop.store(true);
+    audio.join();
+    require(torn.empty(), "a torn reading of the processing time: " + torn);
+    require(counted > 0, "no reading saw a call counted");
+}
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--exit-with-a-filter-to-free")
         return exit_with_a_filter_to_free();
@@ -3849,6 +3947,8 @@ int main(int argc, char** argv) {
             {"output_meters<double>", output_meters<double>},
             {"meters_reset_by_load", meters_reset_by_load},
             {"meters_reset_while_playing", meters_reset_while_playing},
+            {"processing_time", processing_time},
+            {"processing_time_while_playing", processing_time_while_playing},
         },
         [] {
             audio_thread = false;

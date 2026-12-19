@@ -27,7 +27,8 @@ Contents: [native tests](#native-production-tests),
 [configuration corpus](#configuration-corpus-cases),
 [historical tests](#historical-tests-run-with-cmakectest) and
 [their coverage](#historical-coverage), [limits](#validation-limits-and-release-work),
-[documentation checks](#documentation-checks), [fuzzing](#fuzz-smoke-tests-and-longer-campaigns),
+[documentation checks](#documentation-checks), [fuzzing](#fuzz-smoke-tests-and-longer-campaigns)
+and [overnight](#overnight-fuzzing), [overnight soaks](#overnight-soaks),
 [plug-in candidate checks](#plug-in-candidate-checks).
 The plug-in comparisons, lifecycle sequences and each format's tests are in
 [plug-in tests](plugin-testing.md); failed and intermittent CI runs and
@@ -81,7 +82,9 @@ still stop at their first failure, which goes when one is next split into
 cases.
 
 - `native.fft`: independent direct DFT, canonical spectrum layout, DC/Nyquist,
-  forward/inverse normalization and padded lengths.
+  forward/inverse normalization and padded lengths. At lengths 16 and 32
+  it also inverts the exact spectrum of a delayed impulse, independently
+  of the forward FFT ([Windows ARM64](fft-backends.md#windows-arm64-and-msvc-1952)).
 - `native.pffft_allocation` (PFFFT builds): fails each of PFFFT's
   allocations in turn while a transform is prepared, through a copy of PFFFT
   whose `malloc` the test controls, and checks that each throws
@@ -107,7 +110,9 @@ cases.
   each set's multiply-accumulate against the standard floating-point error bound
   of a double-precision sum, requires the layout functions to agree bit for bit,
   and requires a whole engine's output with the two sets to differ by at most
-  1e-6 of its peak (PERF-4).
+  1e-6 of its peak (PERF-4). The two sets' direct sums of a filter's first
+  taps must agree bit for bit, and a full 64-frame chunk, which every set
+  sums in registers, must match two 32-frame chunks (PERF-81, PERF-82).
   At the end it prints, for each group of oracle cases and each kernel set,
   the worst error relative to that case's output peak (also in float
   epsilons, 1.19e-7), with its absolute size, the peak and B; then the
@@ -140,7 +145,8 @@ cases.
   from 1 to 16384 frames; each trial also requires two callback patterns to
   give identical samples after a reset part-way through, and a reset engine
   to be silent. CTest runs 12 trials up to 40,000 taps;
-  `convolver_engine_stress --trials N --seed S --longest TAPS` runs more.
+  `convolver_engine_stress --trials N --seed S --longest TAPS` runs more,
+  as the [overnight soaks](#overnight-soaks) do.
   In Linux CI's Debug sanitizer build the CTest run took 63 to 120 seconds
   with Ooura and 45 to 90 with FFTW in the last six runs on `main` on 26
   November 2026; some runners are about twice as slow as others, and the
@@ -176,8 +182,9 @@ cases.
   largest bound times the input's peak, plus the dry share. Each block
   size's callback times (median, 99.9th percentile, worst) are printed,
   not judged. CTest runs it for 4 seconds with seed 1;
-  `convolver_transition_stress --seconds 600 --seed 7` runs longer, and a
-  failure prints the seed and block size that reproduce it.
+  `convolver_transition_stress --seconds 600 --seed 7` runs longer, as the
+  [overnight soaks](#overnight-soaks) do, and a failure prints the seed and
+  block size that reproduce it.
 - `native.kernel_divergence`: the AVX2+FMA kernels against the baseline set and
   against a direct double-precision convolution on room-correction workloads
   at B = 256 (64k stereo with white noise, a full-scale sine, noise at
@@ -305,7 +312,7 @@ cases.
   scale, any overshoot reported as rounding rather than as input beyond full
   scale, and clips nothing in 24- or 16-bit output. A tail decaying through
   the subnormal range gives no subnormal output where processing flushes
-  (x86-64, and AArch64 except with MSVC) and matches its normal part. Speed
+  (x86-64 and AArch64) and matches its normal part. Speed
   with subnormal coefficients is not timed here: `native.denormals` checks
   that flushing is in force, by its effect on arithmetic.
 - `native.ffmpeg_pipe`: the [FFmpeg pipe](../use/command-line.md#with-ffmpeg)
@@ -1021,6 +1028,51 @@ campaign, a missing status file, a missing fuzzer and seed folder, the
 default limit's sources, and that no more campaigns than the limit run at
 once (CI-15); pre-commit runs it
 when either file changes, so Lint runs it on every pull request.
+
+## Overnight fuzzing
+
+The [overnight full CI](ci.md#overnight-full-ci) adds longer campaigns to
+the 60-second smoke run (CI-109, jrp 15 December 2026): each target runs
+for 900 seconds, two to a runner on three runners, so the step takes about
+as long as one campaign. Each campaign starts from the corpus the last night
+kept, as well as the seeds and the regression inputs, so coverage builds up
+from night to night instead of starting again. After a pass,
+[`fuzz_keep_corpus.sh`](../../scripts/fuzz_keep_corpus.sh) merges each
+target's corpus with its own fuzzer (libFuzzer's `-merge=1`, the
+campaigns' limits) into the smallest set that reaches the same coverage,
+and bounds it at 8 MiB: when the set is larger, the largest inputs are
+dropped until it fits, and the job warns. The kept corpus is a cache
+saved only by runs on `main`, one for each pair of targets; a run elsewhere
+starts from `main`'s and keeps nothing. A night whose campaign fails keeps
+the corpus it started from, its findings and logs as the
+`overnight-fuzz-findings-GROUP` artifact for 30 days, and lists in the job
+summary the command that replays each finding from its input, which needs
+nothing else. Before treating a timeout as a slow input, read its stack:
+one whose top frames are in the harness's own file writing, as ROBUST-23's
+were, is a stall of the runner, not a finding. Keep each finding as a
+committed regression input once it is investigated. [`scheduler_tests.py`](../../tests/fuzz/scheduler_tests.py)
+runs the merge and the bound with stand-in fuzzers.
+
+## Overnight soaks
+
+The [overnight full CI](ci.md#overnight-full-ci) runs the stress programs
+for far longer than CTest does (CI-108, jrp 15 December 2026), each in a
+Linux Debug build with Clang and the shipped backend (PFFFT), with a new
+seed each night: the run's ID, modulo 2^32. The job summary gives the seed
+and the commands that replay it, and the step runs every command even
+after one fails.
+
+| Job | Commands | About |
+| --- | --- | --- |
+| Engine (ASan and UBSan) | `convolver_engine_stress --trials 60 --longest 400000`, then `--soak 180` | About 3 minutes of trials and 5.5 of soak (trial run, 15 December 2026) |
+| Filter changes while playing (ASan and UBSan) | `convolver_transition_stress --seconds 900` | 15 minutes |
+| Filter changes while playing (ThreadSanitizer) | `convolver_playing_processor_tests`, `convolver_host_settling_tests`, then `convolver_transition_stress --seconds 900` | 15 minutes |
+
+No other native job uses ThreadSanitizer, which sees races between the
+control and audio threads that the other sanitizers cannot. Its runtime
+defines `operator new` itself, so under it
+[`audio_thread_allocation.hpp`](../../tests/native/audio_thread_allocation.hpp)
+leaves the allocation check to the other builds.
 
 ## Plug-in candidate checks
 

@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert result.returncode != 0 and preset.read_bytes() == original
     print('Preset embeds filters and survives removal of original IR')
 
-    # Configuration lists select by rate and channel counts; layouts up to 8 channels.
+    # Configuration lists select by rate and channel counts; layouts up to 16 channels.
     with wave.open(str(root / 'ir.wav'), 'wb') as wav:
         wav.setnchannels(1)
         wav.setsampwidth(2)
@@ -68,8 +68,8 @@ with tempfile.TemporaryDirectory() as directory:
         wav.writeframes(struct.pack('<h', 16384))
     (root / 'stereo.cfg').write_text('48000 2 2 0\n0 0\n0 0\nir.wav\n0\n0\n0 1\n')
     (root / 'upmix.cfg').write_text('48000 2 6 0\n0 0\n0 0 0 0 0 0\nir.wav\n0\n0\n0 1 2 3 4 5\n')
-    nine = ' '.join(['0'] * 9)
-    (root / 'nine.cfg').write_text(f'48000 9 9 0\n{nine}\n{nine}\nir.wav\n0\n0\n0\n')
+    wide = ' '.join(['0'] * 17)
+    (root / 'wide.cfg').write_text(f'48000 17 17 0\n{wide}\n{wide}\nir.wav\n0\n0\n0\n')
     (root / 'list.txt').write_text('stereo.cfg\nupmix.cfg\n')
 
     def make(name, *options):
@@ -93,9 +93,9 @@ with tempfile.TemporaryDirectory() as directory:
         result, target = make('rejected.vstpreset', *options)
         assert result.returncode != 0 and not target.exists(), options
     result = subprocess.run(
-        [TOOL, str(root / 'nine.cfg'), str(root / 'nine.vstpreset')], capture_output=True, text=True, check=False
+        [TOOL, str(root / 'wide.cfg'), str(root / 'wide.vstpreset')], capture_output=True, text=True, check=False
     )
-    assert result.returncode != 0 and '1 to 8' in result.stderr, result.stderr
+    assert result.returncode != 0 and '1 to 16' in result.stderr, result.stderr
     print('Preset selection by channel counts and multichannel limits')
 
     # PLUG-53: each preset holds its own name, its file's, and PLUG-31 the

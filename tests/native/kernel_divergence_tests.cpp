@@ -218,9 +218,12 @@ int main() {
                 diff = std::max(diff, double(std::abs(a[i] - b[i])));
                 peak = std::max(peak, double(std::abs(b[i])));
                 peak_fast = std::max(peak_fast, double(std::abs(a[i])));
-                differing += a[i] != b[i] ? 1 : 0;
-                subnormal += std::fpclassify(b[i]) == FP_SUBNORMAL ? 1 : 0;
-                subnormal_fast += std::fpclassify(a[i]) == FP_SUBNORMAL ? 1 : 0;
+                if (a[i] != b[i])
+                    ++differing;
+                if (std::fpclassify(b[i]) == FP_SUBNORMAL)
+                    ++subnormal;
+                if (std::fpclassify(a[i]) == FP_SUBNORMAL)
+                    ++subnormal_fast;
             }
             double oracle_fast = 0, oracle_base = 0, oracle_peak = 0;
             const auto first = block + w.taps - 1;

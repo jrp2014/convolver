@@ -95,7 +95,7 @@
 
 namespace convolver::lv2 {
 namespace {
-constexpr std::size_t max_channels = identity::max_channels;
+constexpr std::size_t max_channels = identity::max_fixed_channels;
 constexpr std::size_t layout_count = identity::fixed_layouts.size();
 static_assert(std::atomic<int>::is_always_lock_free && std::atomic<bool>::is_always_lock_free &&
               std::atomic<std::uint64_t>::is_always_lock_free &&
@@ -376,7 +376,8 @@ struct Instance {
         const auto message = detail::log_text(std::forward<Text>(line));
         if (message.empty())
             return;
-        const auto text = detail::log_text([&] { return detail::advice_line(Advice{message}); });
+        const auto text =
+            detail::log_text([&] { return detail::advice_line(Advice{.problem = message}); });
         if (!text.empty())
             lv2_log_error(&logger, "Convolver %s: %s\n", name.c_str(), text.c_str());
     }
@@ -399,16 +400,15 @@ struct Instance {
             filter.reject(
                 HostFailureKind::filter_file,
                 (d & 1) != 0
-                    ? Advice{"this host gives Convolver no worker thread, so it cannot load "
-                             "a filter file",
-                             "Loading a filter file needs the LV2 worker extension.",
-                             "Load a preset or a saved session instead, or use a host that "
-                             "supports the worker.",
-                             {}}
-                    : Advice{"the host could not start loading the filter file",
-                             "Its worker queue was full.",
-                             "Choose the file again.",
-                             {}},
+                    ? Advice{.problem =
+                                 "this host gives Convolver no worker thread, so it cannot load "
+                                 "a filter file",
+                             .cause = "Loading a filter file needs the LV2 worker extension.",
+                             .fix = "Load a preset or a saved session instead, or use a host that "
+                                    "supports the worker."}
+                    : Advice{.problem = "the host could not start loading the filter file",
+                             .cause = "Its worker queue was full.",
+                             .fix = "Choose the file again."},
                 {HostFilterSource::file, "", generation});
         } catch (...) { // Out of memory for the message: failed all the same, below.
         }
@@ -689,6 +689,13 @@ void pause_at(const Instance& p, WorkerPoint point) noexcept {
         p.pause(p.pause_context, point);
 }
 
+// Both worker loads and saved paths import only entries within LV2's port limit.
+std::optional<HostState> read_lv2_filter(const std::string& path, const HostLayout& layout,
+                                         FilterFileFailure& failure, bool keep_unsuited = false) {
+    return read_filter_file(path, layout, detail::libsndfile_files(), failure, nullptr, true,
+                            keep_unsuited, max_channels);
+}
+
 // work()'s part under the lock: the three steps of the plan's "stale requests".
 // `damaged`: the host passed a request whose length does not match.
 Outcome load_request(Instance& p, const Request& r, const std::string& path, bool damaged) {
@@ -711,35 +718,31 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
     };
     if (damaged) {
         p.filter.reject(HostFailureKind::filter_file,
-                        Advice{"the host damaged the filter request on its way to "
-                               "Convolver's worker thread",
-                               {},
-                               "Choose the file again; if this repeats, report it "
-                               "to the host's developers.",
-                               {}},
+                        Advice{.problem = "the host damaged the filter request on its way to "
+                                          "Convolver's worker thread",
+                               .fix = "Choose the file again; if this repeats, report it "
+                                      "to the host's developers."},
                         request);
         return failed();
     }
     if (r.too_long) {
         p.filter.reject(HostFailureKind::filter_file,
-                        Advice{"the filter file's path is longer than " +
-                                   std::to_string(max_path_bytes) + " bytes",
-                               {},
-                               "Move the file to a folder with a shorter path.",
-                               {}},
+                        Advice{.problem = "the filter file's path is longer than " +
+                                          std::to_string(max_path_bytes) + " bytes",
+                               .fix = "Move the file to a folder with a shorter path."},
                         request);
         return failed();
     }
     // The step convolver-preset uses, for this instance's rate and channels
     // (a list chooses its entry as in the CLI; PLUG-9).
     FilterFileFailure why;
-    auto next = read_filter_file(path, p.layout, detail::libsndfile_files(), why);
+    auto next = read_lv2_filter(path, p.layout, why);
     pause_at(p, WorkerPoint::read);
     // 1. Already overtaken: stop before recording a failure or FFT planning.
     if (r.generation < newest())
         return Outcome::superseded;
     if (!next) {
-        p.filter.reject(why.kind, std::move(why.message), request, why.filter());
+        p.filter.reject(why.kind, std::move(why.message), request, why.filter(), why.host);
         return failed();
     }
     try {
@@ -1443,16 +1446,16 @@ std::optional<HostState> read_state(Instance& p, const void* value, std::size_t 
     status = LV2_STATE_ERR_UNKNOWN;
     if (type != p.uris.chunk) {
         status = LV2_STATE_ERR_BAD_TYPE;
-        p.filter.reject(HostFailureKind::state_unreadable,
-                        Advice{"the saved project or preset holds Convolver's data as the "
-                               "wrong type",
-                               "Convolver saves its data as bytes, but this session or preset "
-                               "holds something else there: it was changed by hand or by "
-                               "another program.",
-                               "Load the filter again, then save the session.",
-                               "The LV2 type should be atom:Chunk, or xsd:base64Binary in a "
-                               "preset file."},
-                        request);
+        p.filter.reject(
+            HostFailureKind::state_unreadable,
+            Advice{.problem = "the saved project or preset holds Convolver's data as the "
+                              "wrong type",
+                   .cause = "Convolver saves its data as bytes, but this session or preset holds "
+                            "something else there: it was changed by hand or by another program.",
+                   .fix = "Load the filter again, then save the session.",
+                   .note = "The LV2 type should be atom:Chunk, or xsd:base64Binary in a "
+                           "preset file."},
+            request);
         return std::nullopt;
     }
     try {
@@ -1477,12 +1480,13 @@ std::optional<std::string> read_path(Instance& p, const void* value, std::size_t
                                      const HostRequest& request) {
     if (type != p.uris.path && type != p.uris.string && type != 0) {
         p.filter.reject(HostFailureKind::state_unreadable,
-                        Advice{"the saved filter path has the wrong type",
-                               "Convolver saves the filter's path as text, but this session or "
-                               "preset holds something else there: it was changed by hand or "
-                               "by another program.",
-                               "Choose the filter file again, then save the session.",
-                               "The LV2 type should be atom:Path or atom:String."},
+                        Advice{.problem = "the saved filter path has the wrong type",
+                               .cause =
+                                   "Convolver saves the filter's path as text, but this session or "
+                                   "preset holds something else there: it was changed by hand or "
+                                   "by another program.",
+                               .fix = "Choose the filter file again, then save the session.",
+                               .note = "The LV2 type should be atom:Path or atom:String."},
                         request);
         return std::nullopt;
     }
@@ -1493,12 +1497,10 @@ std::optional<std::string> read_path(Instance& p, const void* value, std::size_t
         path = paths.absolute(path);
     if (path.size() > max_path_bytes) {
         p.filter.reject(HostFailureKind::filter_file,
-                        Advice{"the saved filter path is longer than " +
-                                   std::to_string(max_path_bytes) + " bytes",
-                               {},
-                               "Move the file to a folder with a shorter path, then "
-                               "choose it again.",
-                               {}},
+                        Advice{.problem = "the saved filter path is longer than " +
+                                          std::to_string(max_path_bytes) + " bytes",
+                               .fix = "Move the file to a folder with a shorter path, then "
+                                      "choose it again."},
                         request);
         return std::nullopt;
     }
@@ -1590,8 +1592,7 @@ LV2_State_Status restore_locked(Instance& p, LV2_State_Retrieve_Function retriev
         FilterFileFailure why;
         // With no copy to fall back on, a single filter that does not suit is
         // read as it is and kept, as a list with no entry that suits is.
-        if (auto read = read_filter_file(*path, p.layout, detail::libsndfile_files(), why, nullptr,
-                                         true, !held_back)) {
+        if (auto read = read_lv2_filter(*path, p.layout, why, !held_back)) {
             try {
                 p.filter.load(std::move(*read), p.layout, install, from_file, p.host(),
                               held_back ? HostLoadCheck::refuse_mismatch
@@ -1601,7 +1602,7 @@ LV2_State_Status restore_locked(Instance& p, LV2_State_Retrieve_Function retriev
             } catch (...) {
             }
         } else {
-            p.filter.reject(why.kind, std::move(why.message), from_file, why.filter());
+            p.filter.reject(why.kind, std::move(why.message), from_file, why.filter(), why.host);
         }
         if (!loaded && held_back) {
             // The file's reason, unless it is the copy's own mismatch again.

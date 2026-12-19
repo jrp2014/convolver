@@ -36,7 +36,7 @@ choose a filter.
 
 ## What the window shows
 
-<img src="images/window-reaper-stereo.jpg" alt="Convolver's window in REAPER on macOS playing the stereo echo example: echo-48000-stereo, Active, Sample rate 48000 Hz, Channels 2 in to 2 out, and Host audio settings 48000 Hz, 2 in to 2 out, matching the filter" width="560">
+<img src="images/window-reaper-stereo.jpg" alt="Convolver 1.3.22's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz, whose entry for that rate is the stereo echo: Active, Sample rate 48000 Hz, Channels 2 in to 2 out, Reloads when echo-48k-repeat-96k.txt changes, Host audio settings 48000 Hz, 2 in to 2 out, matching the filter, and in the Output section a peak of −24.1 dBFS on Out 1 with no samples over full scale and each output's level now" width="560">
 
 From the top, the window has:
 
@@ -146,8 +146,7 @@ From the top, the window has:
 
   The rest of the menu:
 
-  - **Try an Example**, a submenu of nine examples held inside the
-    plug-in: Echo, Ping-pong, Small room, Concert hall, Cathedral,
+  - **Try an Example**, a submenu of nine examples: Echo, Ping-pong, Small room, Concert hall, Cathedral,
     Reservoir (stereo only), Reverse swell, Telephone and Identity, each with what it does to the sound
     ([try an example](first-sound-in-a-host.md#try-an-example)). Each is a
     [configuration list](plugin-filters.md#configuration-lists) for 44100
@@ -156,7 +155,11 @@ From the top, the window has:
     the project saves it as any chosen filter, but it is not added to
     Recent Filters, and the file dialog keeps the folder it last showed.
     The examples never change, so Reload and Auto-Reload are dimmed while
-    one plays. The same lists are in the package's `examples/try/`.
+    one plays. See [where the files are](first-sound-in-a-host.md#where-the-examples-are).
+    On macOS, if no lists are available, **Try an Example** is dimmed
+    and names the folder it checked, or says **Folder unavailable** if
+    it cannot locate the folder. After [installing the examples](install.md#copy-a-plug-in-by-hand),
+    reopen **Choose Filter** to check again.
   - **Reload** reads the file again, for example after changing it in DRC,
     REW or a text editor; the item names the file (`Reload room.cfg`). It
     works for a file loaded in the window since the host opened the
@@ -253,10 +256,13 @@ From the top, the window has:
   “Choose a mono, stereo or true-stereo filter for this stereo track.”, and
   on a mono track “Choose a mono filter for this mono track, or put
   Convolver on a stereo track.” The cause says why, such as a folder that
-  macOS never lets GarageBand read. When the host's settings have changed
-  so that the fix answers a different problem (the settings now fit, or a
-  channel refusal now meets another rate), the box leaves the cause out,
-  and Technical details keep it. When the refused file and the filter
+  macOS never lets GarageBand read. When the settings the refusal named
+  (the rate, the channels, or both) have changed since, the fix answers the
+  settings the host has now, so the box leaves the cause out, and its
+  reason says what the host had then
+  (`The filter has 4 inputs and 4 outputs, and the host gave the plug-in 2
+  inputs and 2 outputs at the time; the host's settings have changed
+  since.`). Technical details keep the whole refusal as it was explained. When the refused file and the filter
   that keeps playing have the same name, each is named with its folder
   (`Could not load “filter.cfg” from Downloads.`, `The filter “filter.cfg”
   from Convolver keeps playing.`), or, for the same file, the one that plays
@@ -265,10 +271,10 @@ From the top, the window has:
   details** line) and routing alternatives, or use **Copy Diagnostics**. Accepting another filter clears the refusal in
   that window. Other instances keep their own selection and messages.
 
-  <img src="images/window-refused-rate.jpg" alt="Convolver's window after choosing echo-44100-stereo at 48000 Hz: the note reads Could not load echo-44100-stereo, the red box says The filter is for 44100 Hz, and the host runs at 48000 Hz. The filter echo-48000-stereo keeps playing. Fix: Choose a filter made for 48000 Hz. The badge stays Active, and Host sample rate is flagged: the refused file is for 44100 Hz" width="560">
+  <img src="images/window-refused-rate.jpg" alt="Convolver 1.3.22's window in REAPER after choosing a 44100 Hz filter.cfg at 48000 Hz while the configuration list echo-48k-repeat-96k.txt plays: the note reads Could not load filter.cfg, and the red box says filter.cfg cannot be used with this host: its sample rate is 44100 Hz, not 48000 Hz. The filter echo-48k-repeat-96k.txt keeps playing. Cause: filter.cfg is a configuration for 44100 Hz audio with 2 input channels and 2 output channels. Fix: Choose a filter made for 48000 Hz. The badge stays Active, and Host sample rate is flagged: the refused file is for 44100 Hz" width="560">
 
   Above, a 44100 Hz filter chosen while REAPER runs at 48000 Hz: the
-  previous filter keeps playing, so the badge stays Active.
+  configuration list chosen before keeps playing, so the badge stays Active.
 
   For example, a stereo preset on a GarageBand mono track reads "**The saved
   filter has 2 inputs and 2 outputs, and the host gives the plug-in 1 input
@@ -284,8 +290,8 @@ From the top, the window has:
   what plays at the current settings, and where the filters to try are:
   “For filters to try, click Choose Filter and choose Try an Example.” (on
   Windows, “click the arrow on Choose Filter”, since the button itself opens
-  the file dialog). A build without the examples leaves out both the
-  submenu and the sentence.
+  the file dialog). Without examples, the window leaves out this
+  sentence. Windows also hides the submenu.
 - **Gain** and **Mix**: a slider, the value in a box beside it and its unit.
   Most of the Gain slider's travel is between −30 and +12 dB, where gains
   are set, with the rest of its range (down to −100 dB and up to +24 dB)
@@ -401,10 +407,29 @@ From the top, the window has:
     delay Convolver adds`), the software (version, FFT library, CPU
     kernels, the plug-in SDK, and what reads the sound files), and where
     the log is.
+  - **Processing time:** whether the computer keeps up, as short
+    labelled figures: how many blocks and how much audio they cover, the
+    **Average block** and its share of the audio's time, the **Longest
+    block** and its share of the time of the largest block the host said
+    it would send, and how many blocks took longer than that. When the
+    longest took more than half of it, a **Suggestion** line proposes a
+    larger [Latency](plugin-settings.md#latency-and-tail), which uses less
+    processor time per block. **About these figures** says what they
+    cannot see: they measure only Convolver's own processing, by the clock,
+    so they include any time the system took the processor away, and the
+    host, other plug-ins and the audio device can still cause dropouts;
+    and many hosts send smaller blocks than the largest they name, so a
+    block can be late for the audio device while its share here stays
+    below 100%. The figures start afresh when the Output measurements do.
+    An offline render (a host's export or bounce faster than real time) is
+    not measured, and an **Offline render** line says so. The figures
+    change at most every 2 seconds, and not while you have text selected
+    in the details.
 
   On the same row:
   - **Copy Diagnostics** puts all of this, with the settings, each
-    output's peak, samples over full scale and level when copied, and this
+    output's peak, samples over full scale and level when copied, the
+    processing time, and this
     instance's recent lines from the Convolver log, on the clipboard as plain
     text, ready to paste into a report. Wait for **Copied**. If the button
     says **Copy failed**, try again. If Convolver cannot read the log, the
@@ -426,10 +451,12 @@ above, except:
 - The title line names the instance as the log does (`VST3 #2`).
 - An accepted file is reported to the host as a change to the project;
   hosts differ in what they do with it (see above).
-- A **Bypass** checkbox at the end of the title line is the plug-in's bypass: ticking
-  it is the same as the host's own bypass button, which it follows, and the
-  host's undo and automation record it. The Audio Unit's window has none,
-  since Audio Unit hosts show their own bypass button.
+- The **Bypass** checkbox at the end of the title line edits Convolver's
+  bypass parameter. The plug-in sends the edit to the host for automation
+  and undo. The host may have a separate bypass switch. In
+  [VSTHost](plugin-hosts.md#vsthost), that switch can stay clear while
+  Convolver passes the dry input. Audio Unit hosts provide their own
+  bypass button.
 - The filter's name after reopening comes from the small record of the
   file's name that VST3 keeps with the project and its presets (see the
   title line, above), whether or
@@ -440,8 +467,9 @@ above, except:
   saved project, although the host sends that preset's record too. A
   preset made by `convolver-preset` holds such a record too, naming the
   file it was made from.
-- Bypass changed in the window or by the host shows as Bypassed at once,
-  before audio next runs.
+- **Bypassed** can appear before the next audio block. If the sound seems
+  unchanged, [copy diagnostics](report-a-problem.md#2-collect-convolvers-messages)
+  while playing to compare the window with the last audio processed.
 - The window grows when you show the technical details. You can scroll
   through long reports. The plug-in asks the host to fit the window
   to the contents.

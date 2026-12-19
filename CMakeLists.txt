@@ -43,14 +43,51 @@ option(CONVOLVER_BUILD_LV2 "Build the optional LV2 adapter (requires the lv2 hea
 option(CONVOLVER_BUILD_AU "Build the optional Audio Unit adapter (macOS; requires AudioUnitSDK)" OFF)
 option(CONVOLVER_BUILD_NATIVE "Build the portable FFT/libsndfile core and CLI" ON)
 option(CONVOLVER_SANITIZERS "Instrument native targets with ASan and UBSan" OFF)
+# CI sets CONVOLVER_WARNINGS_AS_ERRORS=ON in the environment of every workflow
+# that compiles (CI-107), so a new warning fails the run; a user's own build,
+# perhaps with a newer compiler, only warns.
+set(convolver_warnings_as_errors_default OFF)
+if("$ENV{CONVOLVER_WARNINGS_AS_ERRORS}")
+    set(convolver_warnings_as_errors_default ON)
+endif()
+option(CONVOLVER_WARNINGS_AS_ERRORS "Treat compiler warnings in Convolver's own sources as errors"
+    ${convolver_warnings_as_errors_default})
+# CI-107: the warnings Convolver's own targets build with, and which are
+# fixed rather than silenced (docs/develop/build.md#compilers-and-ci-machines).
+# Third-party code keeps its own: the SDK headers are included as system
+# headers and PFFFT and Ooura compile with -w.
 function(convolver_warnings target)
     if(MSVC)
         # /permissive- is a C++ option; the language test works with Ninja
         # and Makefiles, while Visual Studio projects give a mixed target's
-        # C files (PFFFT) the C++ options anyway, which is harmless.
-        target_compile_options(${target} PRIVATE /W4 $<$<COMPILE_LANGUAGE:CXX>:/permissive-> /utf-8)
+        # C files (PFFFT) the C++ options anyway, which is harmless. Beyond
+        # /W4, the off-by-default warnings for narrowing (C4242, C4254),
+        # a function that hides a virtual one or a class with virtual
+        # functions and a non-virtual destructor (C4263, C4265), a test that
+        # is always true or false (C4287, C4296), sign extension (C4826)
+        # and casts of string literals (C4905, C4906).
+        target_compile_options(${target} PRIVATE /W4 $<$<COMPILE_LANGUAGE:CXX>:/permissive-> /utf-8
+            /w14242 /w14254 /w14263 /w14265 /w14287 /w14826 /w14905 /w14906)
+        if(CONVOLVER_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE /WX)
+        endif()
     else()
-        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion
+            -Wsign-conversion -Wcast-qual -Wformat=2 -Wimplicit-fallthrough -Wundef
+            $<$<COMPILE_LANGUAGE:CXX>:-Woverloaded-virtual -Wold-style-cast -Wextra-semi
+                -Wzero-as-null-pointer-constant>)
+        if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+            # GCC's -Wnon-virtual-dtor also blames the VST3 SDK's interfaces,
+            # which are released through their reference count and never
+            # deleted through a base pointer; Clang's checks our own classes.
+            target_compile_options(${target} PRIVATE -Wcomma -Wunreachable-code
+                $<$<COMPILE_LANGUAGE:CXX>:-Wnon-virtual-dtor>)
+        else()
+            target_compile_options(${target} PRIVATE -Wduplicated-cond -Wduplicated-branches -Wlogical-op)
+        endif()
+        if(CONVOLVER_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE -Werror)
+        endif()
     endif()
 endfunction()
 # CONVOLVER_SANITIZERS for the targets each plug-in folder adds: the adapter,
@@ -211,6 +248,13 @@ if(CONVOLVER_BUILD_NATIVE)
             COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>")
     else()
         message(FATAL_ERROR "CONVOLVER_FFT_BACKEND must be AUTO, FFTW, ACCELERATE, PFFFT or OOURA.")
+    endif()
+    # FFT-11: MSVC 19.52 on ARM64 produces wrong 16- and 32-point
+    # inverses at /O2. Only Ooura needs strict floating point, including
+    # when it handles PFFFT's short transforms. Keep optimisation enabled.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64"
+       AND (fft_backend STREQUAL "OOURA" OR fft_backend STREQUAL "PFFFT"))
+        set_property(SOURCE ${ooura_source} APPEND PROPERTY COMPILE_OPTIONS /fp:strict)
     endif()
     if(NOT fft_backend STREQUAL "FFTW")
         list(APPEND fft_source portable/fft_estimate_only.cpp)
@@ -386,6 +430,14 @@ if(CONVOLVER_BUILD_NATIVE)
         add_executable(convolver_kernel_benchmark tests/native/benchmarks/kernels.cpp)
         target_include_directories(convolver_kernel_benchmark PRIVATE portable)
         target_link_libraries(convolver_kernel_benchmark PRIVATE convolver_core)
+        # FFT-10: a transform pair in frequency order and in the backend's own.
+        add_executable(convolver_fft_order_benchmark tests/native/benchmarks/fft_order.cpp)
+        target_include_directories(convolver_fft_order_benchmark PRIVATE portable)
+        target_link_libraries(convolver_fft_order_benchmark PRIVATE convolver_core)
+        # PERF-68: callback times with and without early transforms, in one process.
+        add_executable(convolver_callback_peaks_benchmark tests/native/benchmarks/callback_peaks.cpp)
+        target_include_directories(convolver_callback_peaks_benchmark PRIVATE portable)
+        target_link_libraries(convolver_callback_peaks_benchmark PRIVATE convolver_core)
         # PERF-23, PLUG-87: the noise estimate's time, through the public API only.
         add_executable(convolver_estimate_benchmark tests/native/benchmarks/estimate.cpp)
         target_link_libraries(convolver_estimate_benchmark PRIVATE convolver_core)
@@ -393,8 +445,23 @@ if(CONVOLVER_BUILD_NATIVE)
         add_executable(convolver_instances_benchmark tests/native/benchmarks/instances.cpp)
         target_link_libraries(convolver_instances_benchmark PRIVATE Convolver::host
                               Threads::Threads)
-        list(APPEND native_targets convolver_benchmark convolver_kernel_benchmark
+        list(APPEND native_targets convolver_benchmark convolver_kernel_benchmark convolver_fft_order_benchmark
+             convolver_callback_peaks_benchmark
              convolver_estimate_benchmark convolver_instances_benchmark)
+        # PERF-79: zita-convolver is GPL-3.0-or-later, so this benchmark binary is
+        # too. It is never installed or packaged.
+        option(CONVOLVER_BENCHMARK_ZITA "Compare the core with system zita-convolver 4 on Linux" OFF)
+        if(CONVOLVER_BENCHMARK_ZITA)
+            if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+                message(FATAL_ERROR "CONVOLVER_BENCHMARK_ZITA needs Linux, where zita-convolver 4 is packaged")
+            endif()
+            find_path(ZITA_INCLUDE_DIR zita-convolver.h REQUIRED)
+            find_library(ZITA_LIBRARY zita-convolver REQUIRED)
+            add_executable(convolver_zita_benchmark tests/native/benchmarks/zita.cpp)
+            target_include_directories(convolver_zita_benchmark SYSTEM PRIVATE "${ZITA_INCLUDE_DIR}")
+            target_link_libraries(convolver_zita_benchmark PRIVATE convolver_core "${ZITA_LIBRARY}")
+            list(APPEND native_targets convolver_zita_benchmark)
+        endif()
         # PERF-2 experiment: non-uniform partitions and zero latency for long
         # reverbs. CONVOLVER_FFTCONVOLVER_DIR may name a checkout of
         # HiFi-LoFi/FFTConvolver (MIT, KlangFalter's engine) to compare it too;
@@ -495,8 +562,9 @@ if(CONVOLVER_BUILD_NATIVE)
         convolver_native_test(native.engine_stress convolver_engine_stress
             SOURCES tests/native/engine_stress.cpp LIBRARIES convolver_core)
         # CI-55: 63 to over 120 seconds in Linux CI's Debug sanitizer build
-        # with Ooura (45 to 90 with FFTW), slow runners about twice as slow.
-        # It measures no time, so a longer limit leaves it as strict.
+        # with Ooura (45 to 90 with FFTW), slow runners about twice as slow,
+        # before TEST-2 halved the reference's cost. It measures no time, so
+        # a longer limit leaves it as strict.
         set_tests_properties(native.engine_stress PROPERTIES TIMEOUT 300)
         convolver_native_test(native.kernel_divergence convolver_kernel_divergence_tests
             SOURCES tests/native/kernel_divergence_tests.cpp LIBRARIES convolver_core)
@@ -904,6 +972,12 @@ if(CONVOLVER_BUILD_TESTS)
         # at once, so each check counted as two had waited for the end of
         # the run and then run alone.
         set_tests_properties(${consumer_builds} PROPERTIES PROCESSORS 2)
+        # The source-tree build is the longest consumer (18 s in a Linux
+        # sanitizer build): as a two-CPU test it started only at the end of
+        # the run, which then waited for it alone. Counted as one CPU, with a
+        # COST (below), it starts first, and builds with one job to match
+        # (tests/consumer/verify.cmake.in).
+        set_tests_properties(packaging.consumer.source-core PROPERTIES PROCESSORS 1)
     endif()
     # CI-9: ctest --parallel starts the costliest ready tests first, so the
     # long ones do not start late and finish last. Each COST is about the
@@ -920,18 +994,22 @@ if(CONVOLVER_BUILD_TESTS)
     # after PERF-49 in the same way (22.6, 14.7 and 12.2 s in a Linux
     # sanitizer build with Ooura); native.engine was raised to the 76 s it
     # took in Linux CI's Debug build with Ooura after PERF-35 (CI-92, 7
-    # December 2026). Once a run is under way,
-    # CTest fills each CPU that comes free with the costliest ready test
-    # that fits in it, so a test that needs two CPUs (PROCESSORS 2) and
-    # waits for a fixture, as the package consumers do, gains nothing from
-    # a COST. Fixture setups still run before the tests that need them. A name not defined
+    # December 2026). TEST-2 halved native.engine_stress's (14 December
+    # 2026). Once a run is under way, CTest fills each CPU that comes free
+    # with the costliest ready test that fits in it, so a test that needs
+    # two CPUs (PROCESSORS 2) and waits for a fixture, as the package
+    # consumers do, gains nothing from a COST. packaging.consumer.install's
+    # COST is not a time: it starts that fixture setup first, so the
+    # one-CPU source-core consumer can follow at once (TEST-2). Fixture
+    # setups still run before the tests that need them. A name not defined
     # in this build is skipped, so rename tests here too.
-    set(test_costs native.engine_stress 120 upgrade.cli 20 native.journeys.long_reverb_64 79
+    set(test_costs native.engine_stress 60 upgrade.cli 20 native.journeys.long_reverb_64 79
         native.journeys.long_reverb_128 73 native.engine 76 native.engine.idle_baseline 36
         native.engine.idle_selected 30 native.cli 55 native.torture 50
         compatibility.corpus 45 native.fft_planning 36 versioning 36 native.host 35
         native.compare_cli 29 native.limits 28 native.load_timing_harness 27 native.kernel_divergence 25
-        native.host_settings 20 native.host_lifecycle 20 native.fft 19)
+        native.host_settings 20 native.host_lifecycle 20
+        packaging.consumer.install 200 packaging.consumer.source-core 60)
     while(test_costs)
         list(POP_FRONT test_costs test_name test_cost)
         if(TEST ${test_name})

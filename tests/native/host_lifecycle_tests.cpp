@@ -51,16 +51,7 @@ class Reference final : public lc::Driver {
     }
     void create(const lc::Host& host, bool configured) override {
         destroy();
-// GCC 15 warns that emplace() may destroy an uninitialised HostFilter: it
-// loses track of destroy() having emptied filter_ already. A false positive.
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
-#endif
         filter_.emplace(8);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
         host_ = host;
         bound_ = configured ? std::optional(host) : std::nullopt;
         bypass_ = false;
@@ -80,10 +71,10 @@ class Reference final : public lc::Driver {
             try {
                 state = decode_host_state(bytes);
             } catch (const NewerHostState& e) {
-                filter_->reject(HostFailureKind::state_newer, {e.what()});
+                filter_->reject(HostFailureKind::state_newer, {.problem = e.what()});
                 throw;
             } catch (const std::exception& e) {
-                filter_->reject(HostFailureKind::state_unreadable, {e.what()});
+                filter_->reject(HostFailureKind::state_unreadable, {.problem = e.what()});
                 throw;
             }
             // Contract, replacement and threads: while active, a prepared

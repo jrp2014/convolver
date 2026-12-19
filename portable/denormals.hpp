@@ -22,7 +22,7 @@
 //     Only the first Pentium 4s lacked DAZ (setting it there faults), and none
 //     runs a supported Windows, which needs NX (Windows 8 and later); no
 //     32-bit build for other systems is a release target.
-//   - AArch64 (Apple Silicon, Arm Linux): FPCR.FZ (bit 24), which flushes
+//   - AArch64 (Apple Silicon, Arm Linux and Windows): FPCR.FZ (bit 24), which flushes
 //     subnormal inputs and results of single and double precision.
 // Elsewhere the scope changes nothing and processing keeps IEEE gradual
 // underflow, as before. Only the flush bits are touched: the rounding mode,
@@ -39,6 +39,9 @@
 #define CONVOLVER_FLUSH_DENORMALS_X86 1
 #elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
 #define CONVOLVER_FLUSH_DENORMALS_AARCH64 1
+#elif defined(_MSC_VER) && defined(_M_ARM64)
+#include <intrin.h>
+#define CONVOLVER_FLUSH_DENORMALS_AARCH64 1
 #endif
 
 namespace convolver::detail {
@@ -54,6 +57,17 @@ inline void set_floating_point_mode(std::uint64_t mode) noexcept {
 #elif defined(CONVOLVER_FLUSH_DENORMALS_AARCH64)
 inline constexpr bool flush_denormals_supported = true;
 inline constexpr std::uint64_t flush_denormal_bits = std::uint64_t(1) << 24; // FZ
+#if defined(_MSC_VER) && !defined(__clang__)
+// ARM64_FPCR (S3_3_C4_C4_0) in the MSVC status-register intrinsics'
+// encoding. Avoid pulling Windows.h into portable DSP code.
+inline constexpr int fpcr_register = 0x5a20;
+inline std::uint64_t floating_point_mode() noexcept {
+    return static_cast<std::uint64_t>(_ReadStatusReg(fpcr_register));
+}
+inline void set_floating_point_mode(std::uint64_t mode) noexcept {
+    _WriteStatusReg(fpcr_register, static_cast<__int64>(mode));
+}
+#else
 inline std::uint64_t floating_point_mode() noexcept {
     std::uint64_t mode;
     __asm__ __volatile__("mrs %0, fpcr" : "=r"(mode) : : "memory");
@@ -62,6 +76,7 @@ inline std::uint64_t floating_point_mode() noexcept {
 inline void set_floating_point_mode(std::uint64_t mode) noexcept {
     __asm__ __volatile__("msr fpcr, %0" : : "r"(mode) : "memory");
 }
+#endif
 #else
 inline constexpr bool flush_denormals_supported = false;
 inline constexpr std::uint64_t flush_denormal_bits = 0;

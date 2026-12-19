@@ -97,11 +97,12 @@ IAccPropServices* annotations = nullptr;
 
 // What the window procedure draws: secondary text, the plot and the
 // difference strip, the playing side, the legend's swatches.
-enum class Drawn { plot, difference, playing, swatch };
+enum class Drawn { plot, difference, playing, swatch, bounded };
 struct Drawing {
     Drawn kind;
     std::size_t index = 0; // A swatch's legend entry.
     std::wstring first, second;
+    HFONT font = nullptr; // Bounded words' font.
 };
 std::set<HWND> grey;
 // The legend's swatches, which the window draws inside each radio button:
@@ -217,10 +218,15 @@ class Probe {
     // Words wrapped to `wide_px` in at most `lines` lines, the last ending
     // in an ellipsis when they need more; read whole by name.
     Item bounded(const char* words, HFONT font, int wide_px, int lines) {
+        // A Win32 label cannot both wrap and end in an ellipsis, so the
+        // window draws these words itself, whole lines then an ellipsis.
         const std::wstring t = wide(words);
-        HWND h = make(L"STATIC", t, SS_LEFT | SS_NOPREFIX | SS_EDITCONTROL | SS_ENDELLIPSIS, font);
-        name(h, t);
-        return {h, wide_px, std::min(wrapped_height(font, t, wide_px), lines * line_height(font))};
+        std::wstring most = L"X";
+        for (int i = 1; i < lines; ++i)
+            most += L"\nX";
+        const int h =
+            std::min(wrapped_height(font, t, wide_px), wrapped_height(font, most, wide_px));
+        return owner_drawn({Drawn::bounded, 0, t, {}, font}, wide_px, h, t);
     }
     Item button(const std::wstring& t, DWORD style = BS_PUSHBUTTON) {
         HWND h = make(L"BUTTON", t, WS_TABSTOP | style, body);
@@ -664,6 +670,17 @@ LRESULT CALLBACK window_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         case Drawn::playing:
             draw_playing(*d, found->second);
             break;
+        case Drawn::bounded: {
+            RECT r = d->rcItem;
+            FillRect(d->hDC, &r, GetSysColorBrush(COLOR_WINDOW));
+            SetBkMode(d->hDC, TRANSPARENT);
+            SetTextColor(d->hDC, GetSysColor(COLOR_WINDOWTEXT));
+            const HGDIOBJ old = SelectObject(d->hDC, found->second.font);
+            DrawTextW(d->hDC, found->second.first.c_str(), -1, &r,
+                      DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS | DT_NOPREFIX);
+            SelectObject(d->hDC, old);
+            break;
+        }
         case Drawn::swatch: {
             RECT r = d->rcItem;
             FillRect(d->hDC, &r, GetSysColorBrush(COLOR_WINDOW));
@@ -948,10 +965,12 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         Item choose = p.button("Choose Filter", BS_SPLITBUTTON);
         Item status = p.text(s.status, body);
         status.right = true;
-        const int name_most = wide_px - choose.w - status.w - px(16);
+        // Bypass beside the status: both say whether the filter is processing.
+        Item bypass = p.check("Bypass", false);
+        const int name_most = wide_px - choose.w - status.w - bypass.w - px(32);
         Item name = p.clipped(wide(s.filter_name), strong, name_most);
-        p.row("Choose Filter, name, status", 0, "Choose Filter, name, status",
-              {choose, name, status}, 0, px(8));
+        p.row("Choose Filter, name, status", 0, "Choose Filter, name, status, Bypass",
+              {choose, name, status, bypass}, 0, px(8));
     }
     // 2. The problems area.
     problems_area();
@@ -1162,8 +1181,9 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         q.flex_row("Speakers", region, "speaker table", Item{panel, w, least}, least, px(6));
         adjust(q, speakers[s.selected], w, region);
     };
-    // The Details workspace: every problem in full, Host and signal, then
-    // the technical details with Copy Diagnostics and Show Log.
+    // The Details workspace: every problem in full, Filter and signal,
+    // Processing time, then the technical details with Copy Diagnostics and
+    // Show Log.
     const auto details_workspace = [&]() {
         if (!problems.empty()) {
             p.row("problems in full", 1, "Problems heading",
@@ -1173,15 +1193,21 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
             for (const e::Problem* pr : problems)
                 problem("problems in full", 1, *pr, px(10));
         }
-        p.row("Host and signal", 1, "Host and signal heading", {p.text("Host and signal", strong)},
-              gap + px(4));
-        for (const auto& [fact, value] : e::host_facts) {
-            Item words = p.wrapped(value, body, wide_px - px(118));
-            words.at = px(118);
-            p.row("Host and signal", 1, fact,
-                  {p.label((std::string(fact) + ":").c_str(), px(110)), words}, px(4), px(8), 0,
-                  false);
-        }
+        const auto facts = [&](const char* section, const auto& rows) {
+            p.row(section, 1, (std::string(section) + " heading").c_str(),
+                  {p.text(section, strong)}, gap + px(4));
+            for (const auto& [fact, value] : rows) {
+                Item words = p.wrapped(value, body, wide_px - px(148));
+                words.at = px(148);
+                p.row(section, 1, fact,
+                      {p.label((std::string(fact) + ":").c_str(), px(140)), words}, px(4), px(8), 0,
+                      false);
+            }
+        };
+        facts("Filter and signal", e::filter_facts);
+        facts("Processing time", e::processing_facts);
+        p.row("Processing time", 1, "About these figures",
+              {p.wrapped(e::processing_about, small_font, wide_px, true)}, px(6));
         Item copy = p.button("Copy Diagnostics");
         copy.right = true;
         p.row("Technical details", 1, "Technical details heading",
@@ -1305,7 +1331,7 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
             p.row("finding", 1, "finding's headline", {p.wrapped(f.headline, strong, wide_px)},
                   gap);
             p.row("finding", 1, "Try", {p.wrapped(f.try_this, body, wide_px)}, px(2));
-            p.row("finding", 1, "more", {p.check(L"Show " + wide(f.more), s.finding_open)}, px(2));
+            p.row("finding", 1, "more", {p.check(wide(f.more), s.finding_open)}, px(2));
             if (s.finding_open) {
                 p.row("finding", 1, "Might mean", {p.wrapped(f.might_mean, body, wide_px, true)},
                       px(2));
@@ -1379,7 +1405,6 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         if (s.mix_note)
             p.row("playback", 2, "Mix's note", {p.wrapped(s.mix_note, small_font, wide_px, true)},
                   px(4));
-        p.row("playback", 2, "Bypass", {p.check("Bypass", false)}, px(8), px(16));
     }
 
     const int top = px(e::margin_vertical);

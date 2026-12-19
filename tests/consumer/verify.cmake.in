@@ -78,7 +78,13 @@ function(consumer name)
         endif()
         return()
     endif()
-    run("@CMAKE_COMMAND@" --build "${root}/${name}" --config "${CONFIG}" --parallel 2)
+    # source-core counts as one CPU (CMakeLists.txt), so it builds with one
+    # job and does not oversubscribe the runner (CI-22).
+    set(jobs 2)
+    if(name STREQUAL "source-core")
+        set(jobs 1)
+    endif()
+    run("@CMAKE_COMMAND@" --build "${root}/${name}" --config "${CONFIG}" --parallel ${jobs})
     # A consumer that builds must also register and pass consumer.convolution:
     # losing the test fails the case rather than passing it with nothing run.
     run("@CMAKE_CTEST_COMMAND@" --test-dir "${root}/${name}" -C "${CONFIG}" --output-on-failure

@@ -279,6 +279,21 @@ def macos_installer(stage, generated, source, policy, formats, installer):
             generated / 'Convolver-tools.pkg',
         ]
     )
+    # REL-46: either plug-in can upgrade independently of the tools.
+    run(
+        [
+            'pkgbuild',
+            '--root',
+            generated / 'examples-payload',
+            '--identifier',
+            identities['examples_package_id'],
+            '--version',
+            policy['version'],
+            '--install-location',
+            '/Library/Application Support/Convolver',
+            generated / 'Convolver-examples.pkg',
+        ]
+    )
     # REL-30: the choice that moves older copies in the account's own Library
     # is a script without files, run after the plug-ins and tools install.
     run(

@@ -26,6 +26,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace convolver {
@@ -61,19 +62,20 @@ std::optional<Mismatch> mismatch(const Configuration& c, const HostLayout& host,
         if (host.fractional_rate != 0) // VST3-9: no filter can be made for it.
             return Mismatch{
                 HostFailureKind::sample_rate,
-                {filter + " is for " + made + ", and the host runs at " + runs,
-                 "Convolver never resamples, and filters are made for a whole number of hertz, "
-                 "so none plays at the host's rate.",
-                 "Set the host's project or audio device to " + made + ". " +
-                     std::string(detail::host_playback_rate_fix),
-                 {}}};
+                {.problem = filter + " is for " + made + ", and the host runs at " + runs,
+                 .cause =
+                     "Convolver never resamples, and filters are made for a whole number of hertz, "
+                     "so none plays at the host's rate.",
+                 .fix = "Set the host's project or audio device to " + made + ". " +
+                        std::string(detail::host_playback_rate_fix)}};
         return Mismatch{
             HostFailureKind::sample_rate,
-            {filter + " is for " + made + ", and the host runs at " + runs,
-             "Convolver never resamples, so a filter plays only at the rate it was made for.",
-             "Load a filter made for " + runs + ", or set the host's project or audio device to " +
-                 made + ". " + std::string(detail::host_playback_rate_fix),
-             {}}};
+            {.problem = filter + " is for " + made + ", and the host runs at " + runs,
+             .cause =
+                 "Convolver never resamples, so a filter plays only at the rate it was made for.",
+             .fix = "Load a filter made for " + runs +
+                    ", or set the host's project or audio device to " + made + ". " +
+                    std::string(detail::host_playback_rate_fix)}};
     }
     // PLUG-23: more inputs than the filter's are fine (it reads the first
     // ones); fewer are not, and the outputs must match. EDGE-3: a filter with
@@ -81,13 +83,13 @@ std::optional<Mismatch> mismatch(const Configuration& c, const HostLayout& host,
     if (!detail::channels_fit(c.input_channels, c.output_channels, host)) {
         const auto made = counts(c.input_channels, c.output_channels),
                    given = counts(host.inputs, host.outputs);
-        Advice a{filter + " has " + made + ", and the host gives the plug-in " + given,
-                 "A filter plays only with the outputs it was made for, and with at least its "
-                 "inputs: it reads the first ones and ignores any others.",
-                 "Give the plug-in " + made +
-                     " in the host's track or routing settings, or load a filter made for " +
-                     given + ".",
-                 {}};
+        Advice a{.problem = filter + " has " + made + ", and the host gives the plug-in " + given,
+                 .cause =
+                     "A filter plays only with the outputs it was made for, and with at least its "
+                     "inputs: it reads the first ones and ignores any others.",
+                 .fix = "Give the plug-in " + made +
+                        " in the host's track or routing settings, or load a filter made for " +
+                        given + "."};
         // GarageBand runs effects with one channel on a mono track (jrp's
         // first GarageBand run, 25 October 2026). Only a stereo filter is
         // fixed by a stereo track. DIAG-39: that fix first, since GarageBand
@@ -109,6 +111,21 @@ std::optional<Mismatch> mismatch(const Configuration& c, const HostLayout& host,
         return Mismatch{HostFailureKind::channels, std::move(a)};
     }
     return std::nullopt;
+}
+// DIAG-41: the settings of `host` that a mismatch() or list_mismatch()
+// message names (HostFailure::host): a single filter's names the rate or
+// the channels, by its kind; a list's names both.
+HostLayout named_settings(const HostLayout& host, HostFailureKind kind, bool list) {
+    HostLayout named;
+    if (list || kind == HostFailureKind::sample_rate) {
+        named.sample_rate = host.sample_rate;
+        named.fractional_rate = host.fractional_rate;
+    }
+    if (list || kind == HostFailureKind::channels) {
+        named.inputs = host.inputs;
+        named.outputs = host.outputs;
+    }
+    return named;
 }
 // EDGE-1: the entry of `list` a host start plays (detail::pick_entry(), as a
 // chosen list's entry has always been chosen), and whether as true stereo;
@@ -149,10 +166,10 @@ struct ListMismatch {
 };
 ListMismatch list_mismatch(const HostList& list, const HostLayout& host) {
     const auto runs = host_rate_text(host);
-    const auto at_rate = std::find_if(list.begin(), list.end(), [&](const HostListEntry& e) {
+    const auto at_rate = std::ranges::find_if(list, [&](const HostListEntry& e) {
         return host.fractional_rate == 0 && e.filter->sample_rate == host.sample_rate;
     });
-    const auto fits = std::find_if(list.begin(), list.end(), [&](const HostListEntry& e) {
+    const auto fits = std::ranges::find_if(list, [&](const HostListEntry& e) {
         return detail::channels_fit(e.filter->input_channels, e.filter->output_channels, host);
     });
     const auto suggested = at_rate != list.end() ? at_rate
@@ -179,16 +196,17 @@ ListMismatch list_mismatch(const HostList& list, const HostLayout& host) {
               " Hz and give the plug-in " + made + " to play " + suggested->label + ". " +
               std::string(detail::host_playback_rate_fix);
     Advice why{
-        "no entry in the list fits " + runs + " with " + counts(host.inputs, host.outputs),
-        std::string("Convolver chooses a list's entry for the host's sample rate and channel "
-                    "counts at each start, and never resamples") +
+        .problem =
+            "no entry in the list fits " + runs + " with " + counts(host.inputs, host.outputs),
+        .cause =
+            std::string("Convolver chooses a list's entry for the host's sample rate and channel "
+                        "counts at each start, and never resamples") +
             (host.fractional_rate != 0
                  ? "; filters are made for a whole number of hertz, so none plays at the "
                    "host's rate"
                  : "") +
             ". The list keeps " + kept + ".",
-        std::move(fix),
-        {}};
+        .fix = std::move(fix)};
     return {{at_rate != list.end() ? HostFailureKind::channels : HostFailureKind::sample_rate,
              std::move(why)},
             static_cast<std::size_t>(suggested - list.begin())};
@@ -250,7 +268,7 @@ static_assert(identity::max_channels == host_list_channels);
 // channel is never compared: a mono filter suits any single speaker.
 bool names_speakers(std::uint32_t mask, std::size_t channels) {
     return channels > 1 && mask && !(mask & ~shared_speakers) &&
-           static_cast<std::size_t>(std::popcount(mask)) == channels;
+           std::cmp_equal(std::popcount(mask), channels);
 }
 // What each WAV mask bit means, for explanations (abbreviations in the PLUG-4
 // table: FL, FR, FC, ...).
@@ -321,10 +339,9 @@ Advice preparation_message(Advice why) {
 // waited for ever, under the VST3 processor's lock, as if the static were
 // still being built (VST3-20, `vst3.lifecycle` restore_short_of_memory).
 const Advice unrecorded_failure{
-    "the load failed, and memory ran out before Convolver could record why",
-    "Memory had run out.",
-    "Close other projects or programs, then load the filter again.",
-    {}};
+    .problem = "the load failed, and memory ran out before Convolver could record why",
+    .cause = "Memory had run out.",
+    .fix = "Close other projects or programs, then load the filter again."};
 
 const Advice& failure_message(const HostFailure& f) {
     return f.message.empty() ? unrecorded_failure : f.message;
@@ -364,29 +381,30 @@ Advice speaker_notice(const Configuration& c, const HostLayout& host) {
     if (differences.empty())
         return {};
     return Advice{
-        "the filter's speaker labels differ from the host's output bus",
-        "The filter's outputs are labelled for the speakers " + speaker_list(filter) +
-            " (channel mask " + hex(filter) + " in its .cfg), and the host's output bus carries " +
-            speaker_list(bus) + ". Convolver sends output channels to the bus in order, so " +
-            differences + ".",
-        "If the outputs feed speakers, set the host's track or bus to " + speaker_list(filter) +
+        .problem = "the filter's speaker labels differ from the host's output bus",
+        .cause = "The filter's outputs are labelled for the speakers " + speaker_list(filter) +
+                 " (channel mask " + hex(filter) +
+                 " in its .cfg), and the host's output bus carries " + speaker_list(bus) +
+                 ". Convolver sends output channels to the bus in order, so " + differences + ".",
+        .fix =
+            "If the outputs feed speakers, set the host's track or bus to " + speaker_list(filter) +
             ". If they are not speakers (crossover bands, for example), set the channel mask at "
             "the end of the .cfg's first line to 0, then load the .cfg again (or make the preset "
             "again from it) and save the project.",
-        "The filter plays as loaded either way."};
+        .note = "The filter plays as loaded either way."};
 }
 
 Advice filter_notice(const Configuration& c, const HostLayout& host, bool plays_silence) {
     if (plays_silence)
         // DIAG-39: in a listener's words: 1.2e-38 is the smallest normal
         // float, below which processing reads a tap as zero.
-        return Advice{"the filter plays as silence: every value in its IR files is zero, or "
-                      "too small to play",
-                      "Convolver plays values below about 1.2e-38 as zero, so the filter's "
-                      "outputs are silent.",
-                      "Check that the right IR files are named, and how they were exported or "
-                      "scaled: an empty recording, or an export scaled far too low, does this.",
-                      {}};
+        return Advice{
+            .problem = "the filter plays as silence: every value in its IR files is zero, or "
+                       "too small to play",
+            .cause = "Convolver plays values below about 1.2e-38 as zero, so the filter's "
+                     "outputs are silent.",
+            .fix = "Check that the right IR files are named, and how they were exported or "
+                   "scaled: an empty recording, or an export scaled far too low, does this."};
     return speaker_notice(c, host);
 }
 
@@ -737,7 +755,8 @@ bool HostFilter::failure_shown() const noexcept {
 }
 
 HostFailure& HostFilter::record_unexplained(HostFailureKind kind, const HostRequest& request,
-                                            const Configuration* carried) noexcept {
+                                            const Configuration* carried,
+                                            const std::optional<HostLayout>& host) noexcept {
     // ROBUST-7: what needs no memory, so that running out afterwards still
     // leaves the request failed: an instance with no filter fails (plays
     // silence, saves the failure), and the record names the request and the
@@ -753,12 +772,13 @@ HostFailure& HostFilter::record_unexplained(HostFailureKind kind, const HostRequ
         f.outputs = carried->output_channels;
     }
     f.silent = !current_.filter;
+    f.host = host;
     return f;
 }
 
 void HostFilter::record(HostFailureKind kind, Advice why, const HostRequest& request,
-                        const Configuration* carried) {
-    auto& f = record_unexplained(kind, request, carried);
+                        const Configuration* carried, const std::optional<HostLayout>& host) {
+    auto& f = record_unexplained(kind, request, carried, host);
     // DIAG-2: what failed, why and what to do; what plays instead follows
     // from `silent` (failure_consequence() in host_log.hpp).
     f.message = std::move(why);
@@ -786,8 +806,9 @@ class Refused : public std::invalid_argument {
 } // namespace
 
 void HostFilter::refuse(HostFailureKind kind, Advice why, const HostRequest& request,
-                        const Configuration* carried, bool list) {
-    record(kind, std::move(why), request, carried);
+                        const Configuration* carried, const std::optional<HostLayout>& host,
+                        bool list) {
+    record(kind, std::move(why), request, carried, host);
     load_failure_->list = list;
     throw detail::AdvisedError<Refused>(load_failure_->message);
 }
@@ -841,55 +862,55 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     try {
         if ((state.failed && (next || list)) || (next && list))
             refuse(HostFailureKind::state_unreadable,
-                   {"the saved project or preset is inconsistent: it records a failed load and "
-                    "also holds a filter",
-                    "The project or preset is damaged, or was not saved by Convolver.",
-                    "Load the filter again, then save the project.",
-                    {}},
-                   request, carried);
+                   {.problem =
+                        "the saved project or preset is inconsistent: it records a failed load and "
+                        "also holds a filter",
+                    .cause = "The project or preset is damaged, or was not saved by Convolver.",
+                    .fix = "Load the filter again, then save the project."},
+                   request, carried, std::nullopt);
         if (next && (!next->input_channels || !next->output_channels ||
                      next->input_channels > max_channels_ || next->output_channels > max_channels_))
             refuse(HostFailureKind::channels,
-                   {"the filter has " + counts(next->input_channels, next->output_channels) +
-                        ", which this plug-in cannot take",
-                    "This plug-in takes 1 to " + std::to_string(max_channels_) +
-                        " channels on each side.",
-                    "Load a filter with 1 to " + std::to_string(max_channels_) +
-                        " inputs and outputs, or render with the command-line tool, convolver, "
-                        "which takes more.",
-                    {}},
-                   request, carried);
+                   {.problem = "the filter has " +
+                               counts(next->input_channels, next->output_channels) +
+                               ", which this plug-in cannot take",
+                    .cause = "This plug-in takes 1 to " + std::to_string(max_channels_) +
+                             " channels on each side.",
+                    .fix = "Load a filter with 1 to " + std::to_string(max_channels_) +
+                           " inputs and outputs, or render with the command-line tool, convolver, "
+                           "which takes more."},
+                   request, carried, std::nullopt);
         // ROBUST-18: a list a saved state could not hold (an adapter's own
         // mistake, as decoding and importing check the same) is refused
         // before any entry is read.
         if (list && !storable_host_list(*list))
             refuse(HostFailureKind::state_unreadable,
-                   {"the list of filters is damaged: it has too few or too many entries, an "
-                    "entry without a filter, or one that cannot be saved",
-                    "The project or preset is damaged, or was not saved by Convolver.",
-                    "Choose the list again, then save the project.",
-                    {}},
-                   request, nullptr);
+                   {.problem =
+                        "the list of filters is damaged: it has too few or too many entries, an "
+                        "entry without a filter, or one that cannot be saved",
+                    .cause = "The project or preset is damaged, or was not saved by Convolver.",
+                    .fix = "Choose the list again, then save the project."},
+                   request, nullptr, std::nullopt);
         if (list)
             for (const auto& e : *list)
                 if (!e.filter->input_channels || !e.filter->output_channels ||
                     e.filter->input_channels > max_channels_ ||
                     e.filter->output_channels > max_channels_)
-                    refuse(HostFailureKind::channels,
-                           {"the list's entry " + entry_text(e) +
-                                " has more channels than this "
-                                "plug-in takes",
-                            "This plug-in takes 1 to " + std::to_string(max_channels_) +
-                                " channels on each side.",
-                            "Choose the list again in a plug-in format that takes more channels, "
-                            "or remove the entry from the list.",
-                            {}},
-                           request, nullptr);
+                    refuse(
+                        HostFailureKind::channels,
+                        {.problem = "the list's entry " + entry_text(e) +
+                                    " has more channels than this plug-in takes",
+                         .cause = "This plug-in takes 1 to " + std::to_string(max_channels_) +
+                                  " channels on each side.",
+                         .fix =
+                             "Choose the list again in a plug-in format that takes more channels, "
+                             "or remove the entry from the list."},
+                        request, nullptr, std::nullopt);
         // PLUG-12: what is accepted is saved, so a filter the saved state
         // cannot hold is refused here, before it plays.
         if (next || list)
             if (auto why = host_state_size_error(state); !why.empty())
-                refuse(HostFailureKind::too_large, std::move(why), request, carried);
+                refuse(HostFailureKind::too_large, std::move(why), request, carried, std::nullopt);
         // PLUG-53: the preset's own name comes with its state, so a state
         // without one (a filter file chosen directly) clears the last name.
         // Only a name the state can save again is kept, so a name could
@@ -922,7 +943,12 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                                        "host restarts the plug-in, even with settings that suit " +
                                        (list ? "this list" : "this one") +
                                        ": choose this one again after changing them.";
-                    refuse(m->kind, std::move(m->why), request, found.named, found.list);
+                    // DIAG-41: the one refusal checked against the host's
+                    // settings, which its message describes; the others
+                    // (the plug-in's channel limit, damaged state, size,
+                    // preparation) hold whatever the host.
+                    refuse(m->kind, std::move(m->why), request, found.named,
+                           named_settings(*host, m->kind, found.list), found.list);
                 }
                 // Kept, as activation() keeps a filter that does not suit.
                 kept_failure = unsuited_failure(std::move(found), request);
@@ -1001,11 +1027,9 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 // Validation includes the engine's length limits. Keep its reason,
                 // leaving allocation failures to the fallback below.
                 refuse(HostFailureKind::preparation,
-                       {"the filter could not be prepared: " + std::string(e.what()),
-                        {},
-                        "Check the filter and its routing, or choose another filter.",
-                        {}},
-                       request, carried);
+                       {.problem = "the filter could not be prepared: " + std::string(e.what()),
+                        .fix = "Check the filter and its routing, or choose another filter."},
+                       request, carried, std::nullopt);
             }
             times.figures = seconds_since(figures_begun);
         }
@@ -1017,13 +1041,13 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             f.request = request;
             f.silent = true;
             // DIAG-26: what the user has, not the state's failed flag.
-            f.message = {"no filter is stored in this project or preset, because a filter had "
-                         "failed to load when it was saved",
-                         "Convolver had no working filter when the project or preset was saved, "
+            f.message = {
+                .problem = "no filter is stored in this project or preset, because a filter had "
+                           "failed to load when it was saved",
+                .cause = "Convolver had no working filter when the project or preset was saved, "
                          "so there was none to keep with it.",
-                         "Choose a filter made for the host's sample rate and channels, then save "
-                         "the project or preset again.",
-                         {}};
+                .fix = "Choose a filter made for the host's sample rate and channels, then save "
+                       "the project or preset again."};
             saved_failure = std::move(f);
         }
         if (host && install) {
@@ -1066,7 +1090,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 throw; // Abandoned: nothing recorded or changed.
             } catch (const std::exception& e) {
                 refuse(HostFailureKind::preparation, preparation_message(detail::advice_of(e)),
-                       request, carried);
+                       request, carried, std::nullopt);
             }
             times.playback = seconds_since(install_begun);
         }
@@ -1080,14 +1104,15 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         // supply the prebuilt explanation. Building another message here
         // can throw again while handling the original allocation failure.
         if (!load_failure_ || load_failure_->request.number != request.number)
-            record_unexplained(HostFailureKind::preparation, request, carried);
+            record_unexplained(HostFailureKind::preparation, request, carried, std::nullopt);
         throw;
     } catch (...) {
         // Record an unexpected failure before trying to explain it.
         if (load_failure_ && load_failure_->request.number == request.number)
             throw;
-        record_unexplained(HostFailureKind::preparation, request, carried);
-        refuse(HostFailureKind::preparation, preparation_message({}), request, carried);
+        record_unexplained(HostFailureKind::preparation, request, carried, std::nullopt);
+        refuse(HostFailureKind::preparation, preparation_message({}), request, carried,
+               std::nullopt);
     }
     // The commit, which cannot throw.
     static_assert(std::is_nothrow_move_assignable_v<AcceptedFilter> &&
@@ -1136,10 +1161,11 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
 }
 
 void HostFilter::reject(HostFailureKind kind, Advice why, HostRequest request,
-                        const Configuration* carried) noexcept {
+                        const Configuration* carried,
+                        const std::optional<HostLayout>& host) noexcept {
     touch();
     try {
-        record(kind, std::move(why), numbered(std::move(request)), carried);
+        record(kind, std::move(why), numbered(std::move(request)), carried, host);
     } catch (...) { // Out of memory for the path: recorded without it (ROBUST-7).
     }
 }
@@ -1201,6 +1227,12 @@ void HostFilter::activate(HostActivation&& a) noexcept {
     changed_ = false;
 }
 
+void HostFilter::restarted() noexcept {
+    touch();
+    faults_ = cleared_ = observed_ = {};
+    changed_ = false;
+}
+
 void HostFilter::choose_entry(const HostLayout& host) {
     if (!list_)
         return;
@@ -1232,8 +1264,8 @@ void HostFilter::fail_activation(const std::exception* error, HostProcessor* pla
     if (playing)
         playing->hold_fault_signal(failure_shown());
     try {
-        auto reason =
-            error ? detail::advice_of(*error) : Advice{"the processor could not be built."};
+        auto reason = error ? detail::advice_of(*error)
+                            : Advice{.problem = "the processor could not be built."};
         auto request = accepted_;
         reason.problem = "the filter could not be started when the host started the plug-in" +
                          (reason.problem.empty() ? std::string() : ": " + reason.problem);
@@ -1307,30 +1339,29 @@ std::vector<Advice> fault_kinds(const HostFaults& f) {
     std::vector<Advice> kinds;
     if (f.output_overflow)
         kinds.push_back(
-            {"the output became too large to represent (" + times(f.output_overflow) + ")",
-             "The input level or the filter's gain is extreme, so Convolver silenced "
-             "the output and restarted the filter.",
-             "Lower the level going into Convolver, or the filter's gain (Gain, or "
-             "the attenuation in its .cfg), then load the filter again.",
-             {}});
+            {.problem =
+                 "the output became too large to represent (" + times(f.output_overflow) + ")",
+             .cause = "The input level or the filter's gain is extreme, so Convolver silenced "
+                      "the output and restarted the filter.",
+             .fix = "Lower the level going into Convolver, or the filter's gain (Gain, or "
+                    "the attenuation in its .cfg), then load the filter again."});
     if (f.invalid_call)
-        kinds.push_back({"the host passed audio that does not match its setup, such as more "
-                         "frames than its largest block, or more or other channels than it "
-                         "arranged (" +
-                             times(f.invalid_call) + ")",
-                         "Convolver refused those calls and wrote no output for them, so the "
-                         "host may have played whatever its buffers held. This is a fault in "
-                         "the host.",
-                         "Report it to the host's developers, with the diagnostics.",
-                         {}});
+        kinds.push_back(
+            {.problem = "the host passed audio that does not match its setup, such as more "
+                        "frames than its largest block, or more or other channels than it "
+                        "arranged (" +
+                        times(f.invalid_call) + ")",
+             .cause = "Convolver refused those calls and wrote no output for them, so the host may "
+                      "have played whatever its buffers held. This is a fault in the host.",
+             .fix = "Report it to the host's developers, with the diagnostics."});
     if (f.rejected_input)
-        kinds.push_back({"the host sent invalid samples (" + times(f.rejected_input) + ")",
-                         "Samples that are not a number, infinite or beyond the 32-bit float "
-                         "range usually come from a plug-in or source before Convolver. Convolver "
-                         "played them as silence.",
-                         "Bypass the plug-ins before Convolver one at a time to find the one "
-                         "that makes them.",
-                         {}});
+        kinds.push_back(
+            {.problem = "the host sent invalid samples (" + times(f.rejected_input) + ")",
+             .cause = "Samples that are not a number, infinite or beyond the 32-bit float "
+                      "range usually come from a plug-in or source before Convolver. Convolver "
+                      "played them as silence.",
+             .fix = "Bypass the plug-ins before Convolver one at a time to find the one "
+                    "that makes them."});
     return kinds;
 }
 // Each kind on the log's one line.
@@ -1749,13 +1780,15 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
         // DIAG-10: what the window's Gain mode note says, in short, before
         // the notes below; a line too long for the 127-character limit drops
         // it before it cuts a notice (DIAG-34).
-        // Without a figure the filter is silent, but Mix's dry share still
+        // Without a gain the filter is silent, but Mix's dry share still
         // plays where there is one (PLUG-36's rule for "Silent: ").
+        // DIAG-42: "gain", not "figure", as the window says (DIAG-39).
         if (!applied_gain_db(settings, filter.gains())) {
             if (!mix_dry_only)
-                line.text += dry_known && clamp_mix(settings.mix) < 1
-                                 ? " No gain figure for this filter: only the dry signal plays."
-                                 : " Silent: no gain figure for this filter.";
+                line.text +=
+                    dry_known && clamp_mix(settings.mix) < 1
+                        ? " The Gain mode has no gain for this filter: only the dry signal plays."
+                        : " Silent: the Gain mode has no gain for this filter.";
         } else if (settings.gain_mode != GainMode::set && !mix_dry_only) {
             // PLUG-44: the figure the Gain mode plays, which hosts without
             // Convolver's window cannot show beside the Gain setting.

@@ -903,6 +903,55 @@ void policy_tests() {
             "below the workspace's least the whole window scrolls");
 }
 
+
+// EDGE-23: the Processing time line changes at once when timing starts or
+// starts again, otherwise every processing_time_ms at most, and Technical
+// details list it before the Software line.
+void processing_time_tests() {
+    OutputMeterReader reader;
+    require(reader.read(std::nullopt).processing_time.empty(), "processing time before a start");
+    HostMeters m;
+    m.sample_rate = 48000;
+    m.outputs = {{}};
+    m.processing.block = 480;
+    auto now = OutputMeterReader::Clock::now();
+    const auto none = reader.read(m, now).processing_time;
+    require(!none.empty() && none[0].second.starts_with("no real-time blocks measured"),
+            "none measured: " + (none.empty() ? std::string() : none[0].second));
+    m.processing = {
+        .calls = 1, .nanoseconds = 1'000'000, .longest = 1'000'000, .frames = 480, .block = 480};
+    const auto first = reader.read(m, now).processing_time;
+    require(first == processing_time_lines(m), "the first call not shown at once");
+    m.processing.calls = 2;
+    m.processing.frames = 960;
+    m.processing.nanoseconds = 3'000'000;
+    m.processing.longest = 2'000'000;
+    const auto soon = now + std::chrono::milliseconds(processing_time_ms - 1);
+    require(reader.read(m, soon).processing_time == first, "changed before processing_time_ms");
+    const auto later = now + std::chrono::milliseconds(processing_time_ms);
+    require(reader.read(m, later).processing_time == processing_time_lines(m),
+            "not changed after processing_time_ms");
+    // Reset Peaks (fewer calls): at once.
+    m.processing = {
+        .calls = 1, .nanoseconds = 500'000, .longest = 500'000, .frames = 480, .block = 480};
+    require(reader.read(m, later).processing_time == processing_time_lines(m),
+            "a reset shown late");
+    // Without meters: gone, and shown at once when they return.
+    require(reader.read(std::nullopt, later).processing_time.empty(), "kept without meters");
+    require(reader.read(m, later).processing_time == processing_time_lines(m),
+            "shown late after a start");
+    const std::vector<HostReference> reference{
+        {"File", "room.wav"}, {"Software", "Convolver 1"}, {"Log", "convolver.log"}};
+    const std::vector<HostReference> time{{"Processing time", "fast"}, {"About", "why"}};
+    const auto details = technical_details(reference, time);
+    require(details.size() == 5 && details[1] == time[0] && details[2] == time[1] &&
+                details[3].first == "Software",
+            "the lines before Software");
+    require(technical_details(reference, {}) == reference, "no lines listed");
+    const auto no_software = technical_details({{"File", "room.wav"}}, time);
+    require(no_software.size() == 3 && no_software[1].first == "Processing time",
+            "the lines at the end without Software");
+}
 } // namespace
 
 int main() {
@@ -915,6 +964,7 @@ int main() {
         latency_tests();
         meter_tests();
         convolver::test::in_comma_locale("meters", meter_tests);
+        processing_time_tests();
         convolver::test::in_comma_locale("window content", content_tests);
         convolver::test::in_comma_locale("latency notes", latency_tests);
         convolver::test::in_comma_locale("output routes", output_route_tests);
@@ -927,6 +977,7 @@ int main() {
         setting_edit_tests();
         recent_tests(dir);
         watch_tests(dir);
+        processing_time_tests();
         policy_tests();
         std::cout << "window model checks passed\n";
     } catch (const std::exception& e) {

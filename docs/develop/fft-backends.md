@@ -117,14 +117,24 @@ implementations expose interleaved complex bins 0..N/2 with separate DC/Nyquist,
 an unscaled forward DFT, and an inverse scaled by N. The engine uses their
 split entry points (PERF-8): `forward_split` writes the spectrum as all real
 parts, then all imaginary parts, scaled, and `inverse_split` reads it back,
-each bit-identical to the interleaved transform followed by the engine's
-own split (`native.fft` checks every backend bit for bit). Accelerate serves
-them from vDSP's split form and Ooura transforms the time block in place;
-PFFFT and FFTW (whose plans stay as they were, so saved wisdom still
-matches) split their interleaved output. The convolution engine
+in frequency order by default. For pointwise products the engine allows
+an internal permutation, shared by the input, filter and inverse. The
+`native.fft` test checks both the default split and the time-domain
+product against frequency order bit for bit. Accelerate uses vDSP's
+split form and Ooura transforms the time block in place. FFTW splits its
+interleaved output without changing plans or saved wisdom. Four-wide
+PFFFT [keeps its own bin order](#pffft-on-linux-and-windows). The convolution engine
 normalizes filter spectra once by 1/N. Accelerate's adapter handles the packed
 DC/Nyquist and factor-of-two forward scaling described in
 [Apple's real FFT guide](https://developer.apple.com/library/archive/documentation/Performance/Conceptual/vDSP_Programming_Guide/UsingFourierTransforms/UsingFourierTransforms.html).
+
+An early `inverse_split` can write its N samples over the aligned N + 2
+floats of its input sum (PERF-68). Accelerate unpacks the result there
+with `vDSP_ztoc`. PFFFT takes the destination directly. FFTW executes the
+same out-of-place plan with an equally aligned destination. Ooura packs
+input into its time array, so when the arrays overlap it first interleaves
+the input in existing spectrum scratch. All four paths leave the result
+intact when the next transform reuses the shared scratch.
 
 Each transform has N = 2B points for a partition of B frames, and partition
 sizes are powers of two (PERF-2), so every backend gets a power-of-two
@@ -171,8 +181,8 @@ from 18% less to 6% more, within the runner's noise), and the plug-in audio
 path's changes together (PERF-7 and PERF-8) 7.4% less. Two separate
 workload runs on different macOS runners disagreed by far more than that
 (on the slower runner many workloads took 15–70% longer), so only a
-comparison on one machine counts. PFFFT's ordered transform still
-reorders its spectrum once, inside the library, before the engine splits it.
+comparison on one machine counts. At the time PFFFT reordered its
+spectrum inside the library before the engine split it.
 
 FFTW remains the fallback: configure with `-DCONVOLVER_FFT_BACKEND=FFTW` after
 `brew install fftw`. Choose it for the command-line tools when you want what
@@ -240,13 +250,20 @@ library. jrp chose it on 28 November 2026 from the
   ships a PFFFT build for ARM yet.
   `convolver --version` names the instructions, for example
   `FFT backend: PFFFT / 1.3.2, SSE1`.
-- **Adapter:** `portable/fft_pffft.cpp` uses PFFFT's ordered real
-  transforms behind `RealFft`, with aligned buffers and a work buffer of its
-  own for each transform, all made when the engine is prepared. The ordered
-  spectrum carries Nyquist in DC's imaginary slot, which the adapter moves
-  to and from bin N/2. The engine's own multiply-add stays as it is: PFFFT's
-  convolution routine (`pffft_zconvolve_accumulate`) is 4-wide SSE, and
-  made long reverbs 11% slower than the engine's AVX2 multiply-add.
+- **Adapter:** `portable/fft_pffft.cpp` uses PFFFT's unordered real
+  transform for the engine's pointwise products on four-wide SIMD
+  builds (FFT-10). Consecutive groups of four real and four imaginary
+  components go straight into split storage in the library's bin order.
+  The first imaginary lane holds the real Nyquist coefficient. The
+  adapter moves it to the last real bin, zeros both imaginary endpoints
+  and reverses the packing before the inverse. Each bin keeps the same
+  sequence of products and additions, so the output is the same bit for
+  bit, and a transform pair takes 2–9% less time on Linux x86-64
+  ([measurement](fft-measurements.md#pffft-bin-order)). Calls requiring
+  frequency order and other SIMD widths retain the ordered transform. All work buffers are prepared in
+  advance. The engine keeps its own multiply-add kernel. PFFFT's
+  `pffft_zconvolve_accumulate` made long reverbs 11% slower than the
+  engine's AVX2 multiply-add.
 - **Lengths:** PFFFT's SIMD real transform takes multiples of 32 with no
   prime factors but 2, 3 and 5. The engine's transforms are powers of two
   from 128 points (Latency 0's 64-frame first block) to 32,768 in real time
@@ -389,7 +406,7 @@ backends.
 
 | Library | Integration fit | Recommendation |
 | --- | --- | --- |
-| [Maintained PFFFT fork](https://github.com/marton78/pffft/tree/237ffa283b17e5ef88ef8198b465f41b0268011d) | Small C API, CMake, single-precision SSE on x86 and NEON on ARM, explicit workspace, read-only prepared setup. BSD-like FFTPACK licence; retain its notices. | Adopted (v1.3.1 then; builds now take its newest release, 1.3.2 or later) with ordered transforms behind `RealFft` and no new spectrum layout. |
+| [Maintained PFFFT fork](https://github.com/marton78/pffft/tree/237ffa283b17e5ef88ef8198b465f41b0268011d) | Small C API, CMake, single-precision SSE on x86 and NEON on ARM, explicit workspace, read-only prepared setup. BSD-like FFTPACK licence; retain its notices. | Adopted (v1.3.1 then; builds now take its newest release, 1.3.2 or later) with ordered transforms behind `RealFft`. FFT-10 later removed the reorder pass for four-wide products. |
 | [PocketFFT C++](https://github.com/mreineck/pocketfft/tree/4d865cba24359b05b37da4e75aee24498c3b78e7) | Header-only C++11, BSD-3-Clause, broad sizes and multidimensional support. Its normal execution interface allocates temporary storage; optional plan caching takes a mutex. | Not a drop-in real-time backend. Prefer it only for a separate offline need, or after an upstream workspace API makes it a small integration. |
 | [KissFFT](https://github.com/mborgerding/kissfft) | Small C library with CMake/MSVC support and a real-transform half-spectrum close to ours. Choose float, static linkage, no OpenMP, separate input/output and prepared real-transform state. | A simplicity fallback if Ooura becomes unsuitable, not an evidenced speed upgrade. Audit generic-radix and in-place temporary allocation before adopting. |
 
@@ -416,12 +433,10 @@ layouts need an existing Ooura fallback or a deliberately supported policy.
 
 The [isolated Mac trial](fft-measurements.md#pffft-ordered-transform-experiment)
 used 12–36% less processing time than Ooura across the measured cases, with
-ordered transforms, so reordering is included in the measured cost. PFFFT's unordered `pffft_zconvolve_accumulate` could
-avoid that cost, but using it would change the engine's spectrum-storage and
-multiply-accumulate contract. Its separate PFFASTCONV implementation is not
-a replacement for Convolver's routing and nonuniform scheduler. Only pursue
-that broader integration if ordered transforms show a worthwhile target
-platform gain and profiling identifies conversion as significant.
+ordered transforms, so reordering is included in the measured cost. FFT-10
+later avoided that step without adopting PFFFT's multiply-add kernel.
+PFFFT's separate PFFASTCONV implementation lacks Convolver's routing and
+nonuniform scheduler.
 
 This review asked for these checks before shipping PFFFT; FFT-2 answered
 them. GCC and Clang on Linux and MSVC on Windows build and test it in CI.
@@ -473,6 +488,91 @@ The macOS CI workflow builds both and runs the paired comparison. The results
 above are local measurements; platform CI results are recorded separately in
 [GitHub Actions](https://github.com/jrp2014/convolver/actions/workflows/regression.yml).
 The preceding FFTW implementation passed all platforms at `f78c22b`.
+
+### Windows ARM64 and MSVC 19.52
+
+On 16 December 2026 we repeated the
+[PERF-68 failure](https://github.com/jrp2014/convolver/actions/runs/49814556585/job/153480258701)
+on the engine from `8c42749`, before the scheduler change. On
+`windows-11-arm` with MSVC 19.52.37029 in Release,
+[PFFFT](https://github.com/jrp2014/convolver/actions/runs/49823073207/job/153510549542)
+failed 34 of 70 engine cases and
+[Ooura](https://github.com/jrp2014/convolver/actions/runs/49823073207/job/153510549620)
+failed 36. Both failed `native.fft` and passed `native.engine_stress`.
+[ClangCL 22.1.3](https://github.com/jrp2014/convolver/actions/runs/49823073207/job/153510549442)
+passed all three with PFFFT.
+
+**Short inverse transforms.** PFFFT 1.3.2's NEON and scalar C transforms
+passed 33 independent impulse checks each from 32 to 32,768 points.
+The NEON backend delegates shorter lengths to Ooura.
+[Testing Ooura directly](https://github.com/jrp2014/convolver/actions/runs/49824667195/job/153516262702)
+with one test driver and separate builds of `fftsg.cpp` exposed 16
+failures in 90 cases, all inverse transforms at 16 or 32 points.
+For example, the spectrum of an impulse at sample 2 in a 16-point
+block produced a spurious 1 at sample 8. These are large errors.
+The forward transforms passed. With either `/fp:strict` or `/Od` the
+same driver passed every case. `/Ob0`, `/O1` and `/Oi-` still failed.
+The result depends on how MSVC optimises Ooura. The particular
+compiler pass responsible remains unknown.
+
+**Subnormal samples.** With
+[`/fp:strict` on Ooura alone](https://github.com/jrp2014/convolver/actions/runs/49824667195/job/153516262345),
+`native.fft` passed and six engine cases still failed. Each was the
+same one-tap cancellation check in `idle_after_tail` across three
+layouts and two kernel selections. The check requires the bits of
+positive zero. Native MSVC defines `_M_ARM64` and had missed the
+GNU-style AArch64 branch in `denormals.hpp`, so the scope never set
+the flush-to-zero bit. The MSVC intrinsics now set and restore FPCR.FZ
+on the calling thread. `native.denormals` checks the effect on
+arithmetic and restoration of the caller's mode.
+
+[Changing only flush control](https://github.com/jrp2014/convolver/actions/runs/49826376327/job/153522382992)
+left 28 of 70 engine cases failing. With both changes the FFT, engine
+and stress suites passed on [MSVC with PFFFT](https://github.com/jrp2014/convolver/actions/runs/49826376327/job/153522382952)
+and [MSVC with Ooura](https://github.com/jrp2014/convolver/actions/runs/49826376327/job/153522383401).
+[ClangCL with PFFFT](https://github.com/jrp2014/convolver/actions/runs/49826376327/job/153522383228)
+and [ClangCL with Ooura](https://github.com/jrp2014/convolver/actions/runs/49826376327/job/153522382178)
+passed those three suites and the additional denormal test.
+
+**Host shutdown.** The additional `native.denormals` test exposed
+a separate failure in MSVC builds. [Running each case on its own](https://github.com/jrp2014/convolver/actions/runs/49827687694/job/153526997355)
+passed all six checks outside the host replacement cases. In
+[the traced build](https://github.com/jrp2014/convolver/actions/runs/49828953705/job/153531461449)
+both iterations of the float host test finished and then
+`std::terminate` ran during teardown. Changing the runtime did not
+help. [Disabling inlining in the host](https://github.com/jrp2014/convolver/actions/runs/49828953705/job/153531461330)
+passed the test.
+
+The [control with the original thread move](https://github.com/jrp2014/convolver/actions/runs/49830135665/job/153535614533)
+also failed `native.host` and `native.transition_stress`. Swapping
+the worker into an empty thread before unlocking and joining it kept
+the same ownership and lock order. That change alone passed all seven
+tests with [MSVC 19.52.37029 and PFFFT](https://github.com/jrp2014/convolver/actions/runs/49830135665/job/153535614383),
+[MSVC 19.52.37032 and Ooura](https://github.com/jrp2014/convolver/actions/runs/49830135665/job/153535613820)
+and [ClangCL 22.1.3 and PFFFT](https://github.com/jrp2014/convolver/actions/runs/49830135665/job/153535614396).
+These were separate jobs in a diagnostic run that included failing
+controls. All used the original Release optimisation level.
+
+To repeat on Windows ARM64 with Visual Studio 2026, use a separate
+build directory per backend and compiler. In PowerShell, from the
+source root, run
+
+```powershell
+foreach ($fft in 'PFFFT', 'OOURA') {
+    foreach ($tool in 'MSVC', 'ClangCL') {
+        $dir = "build-$fft-$tool"
+        $options = @()
+        if ($tool -eq 'ClangCL') { $options = @('-T', 'ClangCL') }
+        cmake -S . -B $dir -G "Visual Studio 18 2026" -A ARM64 @options "-DCONVOLVER_FFT_BACKEND=$fft" -DCONVOLVER_BUILD_IO=OFF
+        cmake --build $dir --config Release --parallel --target convolver_fft_tests convolver_engine_tests convolver_engine_stress convolver_denormal_tests convolver_host_tests convolver_transition_stress
+        ctest --test-dir $dir -C Release --no-tests=error --output-on-failure -R '^native\.(fft|engine(_stress)?|denormals|host(\.exit)?|transition_stress)$'
+    }
+}
+```
+
+The earlier standalone probes are available at
+[2b3530e for PFFFT](https://github.com/jrp2014/convolver/tree/2b3530e457da04c98c20d75a6b7e9cf9848f701d/tests/native/pffft_arm)
+and [10c639c for Ooura](https://github.com/jrp2014/convolver/tree/10c639c6027a5cd7e686cc7f961b424beaca5a17/tests/native/ooura_arm).
 
 ## Measurements
 

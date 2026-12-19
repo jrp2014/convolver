@@ -20,7 +20,7 @@ namespace option_e {
 // The plan's spacing ("the same 20-point margins and 10-point gaps"),
 // with less above and below, as the mock-ups have.
 inline constexpr double margin = 20;
-inline constexpr double margin_vertical = 14;
+inline constexpr double margin_vertical = 12;
 inline constexpr double gap = 8;
 // The plot never gets less than this height for its curves, at any size;
 // the frequency axis's figures are drawn below it.
@@ -241,15 +241,30 @@ inline std::vector<const Problem*> ordered_problems(const Scenario& s) {
     return all;
 }
 
-// Details: the facts today's window shows under Host and signal, and the
-// technical details text with Copy Diagnostics and Show Log.
-inline constexpr std::array<std::array<const char*, 2>, 5> host_facts{{
+// Details: the facts today's window shows, under Filter and signal; the
+// Processing time lines in today's words (EDGE-23, PR 697: the average is a
+// share of the audio's time, the longest a share of the host's largest
+// block); and the technical details text with Copy Diagnostics and Show Log.
+using Fact = std::array<const char*, 2>;
+inline constexpr std::array<Fact, 4> filter_facts{{
     {"Host", "REAPER 7.27, VST3 · 48 kHz · blocks of up to 512 frames"},
     {"Filter", "Living room 48k.cfg · 2 inputs, 6 outputs · 65,536 taps (1.37 s)"},
     {"Delay", "12.8 ms (Latency 10.7 ms + 2.1 ms in the filter)"},
-    {"Processing time", "3.1% of each block on average, 7.4% at most"},
     {"Peak bound", "3.5 dB below clipping at full input"},
 }};
+inline constexpr std::array<Fact, 4> processing_facts{{
+    {"Processing time", "41250 blocks, 7 min 20 s of audio, since the host last started the "
+                        "plug-in, a filter was loaded or Reset Peaks was pressed"},
+    {"Average block", "0.33 ms (3.1% of the audio's time)"},
+    {"Longest block", "0.79 ms (7.4% of 10.67 ms, the host's largest block)"},
+    {"Blocks over 10.67 ms", "none"},
+}};
+inline constexpr const char* processing_about =
+    "About these figures: Convolver's own processing time, measured by the clock, so it includes "
+    "any time the system took the processor away; the host, other plug-ins and the audio device "
+    "can still cause dropouts. The average percentage uses the duration of the audio processed. "
+    "The longest block and the overrun count use the host's largest block (512 frames, "
+    "10.67 ms). Many hosts send smaller blocks, which allow less time each.";
 inline constexpr const char* technical_text =
     "Convolver 1.3.22 (VST3)\n"
     "FFT: PFFFT · partitions of 512, 4,096 and 32,768 frames\n"
@@ -301,9 +316,11 @@ inline constexpr Finding c_bass{
     "level.",
     "After level matching. 1 more finding: All speakers."};
 
+// A refusal names the choice, then what still plays, then why (DIAG-44).
 inline constexpr std::array<Problem, 1> refused{{
-    {Tone::error, "Couldn’t load Living room 96k.cfg.",
-     "left_bass_96k.wav is missing from its folder. B is still playing."},
+    {Tone::error, "Could not load “Living room 96k.cfg”.",
+     "Still playing B · “Living room 48k.cfg”. left_bass_96k.wav is missing from its folder.",
+     "Choose File…"},
 }};
 inline constexpr Problem c_could_clip{
     Tone::warning, "C could clip Left bass by up to 2.5 dB at full input.",
@@ -312,17 +329,19 @@ inline constexpr Problem c_could_clip{
     "Use Clip-safe"};
 // One problem too long for the problems area (the fallback).
 inline constexpr std::array<Problem, 1> long_refusal{{
-    {Tone::error, "Couldn’t load Living room 96k.cfg: seven of the files it names are missing.",
+    {Tone::error, "Could not load “Living room 96k.cfg”: seven of the files it names are missing.",
+     "Still playing B · “Living room 48k.cfg”: nothing has changed in what you hear. "
      "left_bass_96k.wav, right_bass_96k.wav, left_mid_96k.wav, right_mid_96k.wav, "
      "left_treble_96k.wav, right_treble_96k.wav and sub_96k.wav are not in “Filters/Living "
      "room”, the folder the configuration names. The folder may have moved since the "
      "configuration was written, or the measurement software renamed the files when it "
-     "exported them again at 96 kHz. B is still playing: nothing has changed in what you hear.",
+     "exported them again at 96 kHz.",
      "Choose File…"},
 }};
 inline constexpr std::array<Problem, 2> refused_and_clipped{{
-    {Tone::error, "Couldn’t load Living room 96k.cfg.",
-     "left_bass_96k.wav is missing from its folder. B is still playing."},
+    {Tone::error, "Could not load “Living room 96k.cfg”.",
+     "Still playing B · “Living room 48k.cfg”. left_bass_96k.wav is missing from its folder.",
+     "Choose File…"},
     {Tone::warning, "Left bass reached clipping at 21:04 while B played.",
      "Use Clip-safe, offered with C below, lowers B 0.3 dB and C 2.5 dB so that full-scale input "
      "cannot clip either."},
@@ -334,9 +353,9 @@ inline constexpr std::array<Problem, 1> no_filter{{
      "Choose File…", "Try an Example"},
 }};
 inline constexpr std::array<Problem, 1> first_load_failed{{
-    {Tone::error, "Couldn’t load Living room 48k.cfg.",
-     "left_bass.wav is missing from its folder. Nothing plays: the outputs are silent until a "
-     "filter loads.",
+    {Tone::error, "Could not load “Living room 48k.cfg”.",
+     "Nothing plays: the outputs are silent until a filter loads. left_bass.wav is missing from "
+     "its folder.",
      "Choose File…", nullptr, "Failed load details"},
 }};
 inline constexpr std::array<Problem, 1> mismatch{{

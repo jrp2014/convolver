@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 # PLUG-45: 44.1 to 96 kHz. A plug-in saves the whole list, every rate, in the
-# host's project, and ships the files in each bundle: 176.4 and 192 kHz would
+# host's project. The package ships all rates too. 176.4 and 192 kHz would
 # more than double both.
 RATES = (44100, 48000, 88200, 96000)
 

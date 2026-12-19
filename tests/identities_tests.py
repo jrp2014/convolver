@@ -54,6 +54,8 @@ FROZEN = {
     ('macos_installer', 'tools_package_id'): 'io.github.jrp2014.convolver.pkg.tools',
     # The Audio Unit's installer receipt (PLUG-5, AU-5), approved by jrp 5 November 2026.
     ('macos_installer', 'au_package_id'): 'io.github.jrp2014.convolver.pkg.au',
+    # The shared Try an Example filters' installer receipt (REL-46), approved by jrp 15 December 2026.
+    ('macos_installer', 'examples_package_id'): 'io.github.jrp2014.convolver.pkg.examples',
     ('windows_installer', 'registry_key'): 'Software\\Convolver',
     ('windows_installer', 'uninstall_key'): 'Convolver',
     ('host_state', 'magic'): 'CNVS',
@@ -70,7 +72,18 @@ FROZEN_LAYOUTS = {
     'discrete-2-8': (2, 8),
     'discrete-6-6': (6, 6),
     'discrete-8-8': (8, 8),
+    # LV2-16, jrp 15 December 2026.
+    'discrete-12-12': (12, 12),
+    'discrete-16-16': (16, 16),
+    'discrete-4-4': (4, 4),
+    'discrete-9-9': (9, 9),
+    'ambisonic-4-4': (4, 4),
+    'ambisonic-9-9': (9, 9),
+    'ambisonic-16-16': (16, 16),
 }
+# LV2-16: Ambisonic layouts are full-sphere orders 1 to 3, the port-groups
+# extension's BH1P1, BH2P2 and BH3P3 groups: (order + 1) squared channels.
+AMBISONIC_CHANNELS = (4, 9, 16)
 # WAVE_FORMAT_EXTENSIBLE speaker bits 0-17 (ksmedia.h), the meaning of a channel mask.
 WAV_SPEAKERS = [
     'FL',
@@ -228,8 +241,8 @@ def check_rules(registry, errors):
         errors.append('lv2.base_uri: an https URI ending in # or /')
     channels = registry['channels']
     low, high = channels['minimum'], channels['maximum']
-    if not 1 <= low <= high <= 8:
-        errors.append('channels: 1 <= minimum <= maximum <= 8 (the engine and VST3 limit)')
+    if not 1 <= low <= high <= 16:
+        errors.append('channels: 1 <= minimum <= maximum <= 16 (the plug-in limit)')
     seen = set()
     for layout in registry['fixed_layouts']:
         lid = layout['id']
@@ -242,8 +255,19 @@ def check_rules(registry, errors):
             if not low <= layout[side] <= high:
                 errors.append(f'fixed layout {lid}: {side} outside the channel bounds')
         for side in ('input', 'output'):
-            if layout[side] not in ('discrete', 'named'):
-                errors.append(f'fixed layout {lid}: {side} must be discrete or named')
+            if layout[side] not in ('discrete', 'named', 'ambisonic'):
+                errors.append(f'fixed layout {lid}: {side} must be discrete, named or ambisonic')
+        if 'ambisonic' in (layout['input'], layout['output']):
+            if (layout['input'], layout['output']) != ('ambisonic', 'ambisonic') or layout['inputs'] != layout[
+                'outputs'
+            ]:
+                errors.append(f'fixed layout {lid}: an Ambisonic layout is Ambisonic on both sides, N to N')
+            if layout['inputs'] not in AMBISONIC_CHANNELS:
+                errors.append(f'fixed layout {lid}: Ambisonics has 4, 9 or 16 channels (orders 1 to 3)')
+            if lid != f'ambisonic-{layout["inputs"]}-{layout["outputs"]}':
+                errors.append(f'fixed layout {lid}: an Ambisonic id names its counts')
+        elif lid.startswith('ambisonic-'):
+            errors.append(f'fixed layout {lid}: only an Ambisonic layout has an ambisonic- id')
         if layout['inputs'] != layout['outputs'] and not channels['unequal_counts']:
             errors.append(f'fixed layout {lid}: unequal counts are not supported')
         if lid.startswith('discrete-') and lid != f'discrete-{layout["inputs"]}-{layout["outputs"]}':
@@ -425,7 +449,7 @@ def self_test():
     check_frozen(mutated, errors)
     assert errors, 'changed fixed layout was not caught'
     mutated = json.loads(json.dumps(registry))
-    mutated['fixed_layouts'].append(dict(mutated['fixed_layouts'][0], id='discrete-4-4', inputs=4, outputs=4))
+    mutated['fixed_layouts'].append(dict(mutated['fixed_layouts'][0], id='discrete-3-3', inputs=3, outputs=3))
     errors = []
     check_frozen(mutated, errors)
     assert errors, 'unfrozen new layout was not caught'
@@ -439,6 +463,18 @@ def self_test():
     errors = []
     check_rules(mutated, errors)
     assert errors, 'wrong or duplicated LV2 designation was not caught'
+    for wrong in (
+        {'id': 'ambisonic-6-6', 'inputs': 6, 'outputs': 6, 'input': 'ambisonic', 'output': 'ambisonic'},
+        {'id': 'ambisonic-4-4', 'inputs': 4, 'outputs': 4, 'input': 'ambisonic', 'output': 'discrete'},
+        {'id': 'ambisonic-1-4', 'inputs': 1, 'outputs': 4, 'input': 'ambisonic', 'output': 'ambisonic'},
+        {'id': 'ambisonic-4-4', 'inputs': 4, 'outputs': 4, 'input': 'discrete', 'output': 'discrete'},
+    ):
+        mutated = json.loads(json.dumps(registry))
+        mutated['fixed_layouts'] = [layout for layout in mutated['fixed_layouts'] if layout['id'] != wrong['id']]
+        mutated['fixed_layouts'].append(wrong)
+        errors = []
+        check_rules(mutated, errors)
+        assert errors, f'wrong Ambisonic layout {wrong} was not caught'
 
 
 def main():

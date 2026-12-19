@@ -7,7 +7,7 @@
 //
 // - the independent double-precision oracle (tests/native/oracle.hpp), at most
 //   1e-5 absolute for the fixtures' noise input; it is the authority;
-// - the CLI render of the same fixture, which a fresh adapter must reproduce
+// - the CLI render of the same fixture at --block-size 0, which a fresh adapter must reproduce
 //   exactly once its latency is allowed for (both run the same engine);
 // - exact latency (256 frames), exact tail for a fresh processor, and the
 //   never-shrinking tail bound after live replacements;

@@ -24,7 +24,8 @@ Contents: [plug-in comparisons](#plug-in-comparisons) ·
 [plug-in format tests](#plug-in-format-tests): [VST3](#vst3-tests),
 [pluginval](#pluginval), [Audio Unit](#audio-unit-tests),
 [AVAudioEngine render](#avaudioengine-render), [LV2](#lv2-tests),
-[Ardour, headless](#ardour-headless)
+[Ardour, headless](#ardour-headless), [Jalv, headless](#jalv-headless),
+[Carla, headless](#carla-headless)
 
 <a id="plug-in-comparisons-plug-2"></a>
 
@@ -55,8 +56,11 @@ generator also use.
   built, and compares every render with the `expected.wav` (the oracle)
   beside its input within 1e-5. Every fixture must have a documented render;
   the `formats` list (EDGE-1) one with the stereo, crossover and its own
-  96 kHz input, each giving that fixture's output. The renders of the three
-  filters stay in `BUILD/first-use/` as the CLI reference for the adapters.
+  96 kHz input, each giving that fixture's output. It then renders the three
+  filters again with `--block-size 0`, the plug-ins' default Latency 0, and
+  leaves those in `BUILD/first-use/` as the CLI reference for the adapters: a
+  render without `--block-size` uses a larger internal block, which rounds
+  differently (PERF-76).
 
 **Two references.** The independent double-precision oracle
 ([`tests/native/oracle.hpp`](../../tests/native/oracle.hpp), shared with
@@ -81,7 +85,7 @@ PLUG-2's 1e-5.
 | `live-replacement` | A replacement starts with fresh history; the old filter plays on for 256 frames, then a 5.33 ms linear crossfade (256 frames at 48 kHz, the fixtures' rate); two loads before the next callback coalesce to the newest |
 | `tail-after-replacement` | Replacing long with short keeps reporting the long tail; reactivation reports the short tail exactly and plays the short filter afresh; replacing short with long raises it again |
 | `same-filter-restore` | During playback, state holding the filter already playing (made 2000 frames longer, so the tail outlasts the crossfade) is restored after the input stops: the tail rings on as if nothing arrived, at the same latency ([scope of each change](plugin-contract.md#scope-of-each-change)); after a reset, the same filter arriving again plays silence. A known deviation in every format from 12 to 13 November 2026, until PLUG-38 |
-| `same-filter-new-latency` | During playback, state holding the filter already playing (lengthened as above) with Latency 256 and Gain −6 dB builds a new processor, as the Latency row of the [scope of each change](plugin-contract.md#scope-of-each-change) says: the host is told 256 frames at once, the tail is the filter's, and from the next frame the filter plays at the new latency and the state's Gain with fresh history, nothing of the earlier audio or its tail (PLUG-39 step 0). Skipped where restored settings are not applied within the restore: the Audio Unit applies a restored Latency later, on its own queue (`au.adapter`'s `latency_parameter` checks the reported latency and the delay for this case), and LV2's host sets its ports |
+| `same-filter-new-latency` | During playback, state holding the filter already playing (lengthened as above) with Latency 256 and Gain −6 dB builds a new processor, as the Latency row of the [scope of each change](plugin-contract.md#scope-of-each-change) says: the host is told 256 frames at once, the tail is the filter's, and from the next frame the filter plays at the new latency and the state's Gain with fresh history, nothing of the earlier audio or its tail (PLUG-39 step 0). Skipped where the harness cannot restore settings with a filter: the Audio Unit's are parameters in its ClassInfo's data entry (`au.adapter`'s `latency_parameter` checks the reported latency and the delay for this case, and `restore_latency_prepared_once` a different filter with a new Latency), and LV2's host sets its ports |
 | `failed-replacement` | A filter with more inputs than the format takes is rejected while active; the running filter plays on uninterrupted and stays the saved state. A wrong-rate filter is then kept instead (PLUG-84): it becomes the saved state and plays exact silence |
 | `failed-replacement-inactive` | The same while inactive: rejected at once, and reactivation plays the last valid filter; a wrong-rate filter is then kept, and the next activation plays exact silence |
 | `failed-initial-load` | A first filter that cannot be used (more inputs than the format takes) is rejected, nothing is saved, and the instance plays exact silence, never its input; a valid filter loads afterwards. A wrong-rate first filter is kept instead (PLUG-42, PLUG-84: restored state is always kept), saved as the filter, and plays the same silence |
@@ -353,6 +357,24 @@ removed them).
 compares the render with the audio that release rendered, by the rule
 `upgrade.cli` uses; it does the same with the Convolver state in each REAPER
 project kept from a release. It runs where `vst3.validator` runs.
+
+In `vst3.adapter`, `bypass_handoff` (DIAG-43) drives a connected controller
+and processor. The test host can accept an edit and withhold it from
+`process()`, deliver it later or reject it. A half-level impulse with a
+quarter-level echo 300 frames later distinguishes filtered from dry audio.
+The test compares the samples, saved bypass and Copy Diagnostics, including
+a flush without audio, a block-end change, automation and state restore.
+On rejection it checks the previous control value, including an edit that
+is still queued, and a host update during the call. It also checks refusal
+when the host sets no component handler. In `component_state_off_ui_thread`,
+the host restores Bypass, Mix or Gain to the same value as an edit it
+refuses. The restore must survive, on either thread, with the controller
+paired or unpaired. The Windows editor test checks the checkbox, Mix box
+and slider after refusal and the Gain
+trace after accepted and rejected edits. The adapter also checks Gain
+against the impulse amplitude and distinguishes the stored Manual value
+from the gain applied in Clip-safe mode. For the
+host measurements see [VSTHost](host-testing.md#vsthost-158-on-windows-32-bit).
 
 `vst3.adapter` also checks the settings (VST3-4): the parameters' order,
 flags, ranges, value text and `kDryWetMix`, Gain and Mix in the audio,
@@ -1204,4 +1226,109 @@ bundle of a [VST3 build](build.md#vst3):
 sudo apt-get install --no-install-recommends ardour
 python3 tests/plugins/ardour_tests.py build/lv2/convolver.lv2 build/convolver-preset
 python3 tests/plugins/ardour_tests.py build-vst3/VST3/Release/Convolver.vst3 build-vst3/convolver-preset
+```
+
+### Jalv, headless
+
+A job of the LV2 workflow plays every LV2 plug-in in Jalv, the LV2
+reference host, whose host is its own code on lilv; Linux users run it to
+play one plug-in on JACK or PipeWire without a DAW (HOST-23).
+[`tests/lv2/jalv_tests.py`](../../tests/lv2/jalv_tests.py) starts a private
+JACK server on its dummy driver (48 kHz, 1024 frames, no sound card) and,
+for each case, Jalv's console on one layout. It gives Jalv the filter as a
+user does, by typing `set filter "PATH"` at Jalv's prompt or as a preset
+that `convolver-preset` made; given a path, it waits until the plug-in names
+that file on its notify port (which it does only once the filter plays;
+Jalv restores a preset before the plug-in starts); then it plays the input
+from one JACK client while another records Jalv's outputs in the same
+cycles, freewheeling so that a busy runner cannot drop a cycle. The
+recording must match the oracle within 1e-5, with no offset other than the
+Latency (Jalv does not compensate it) and silence after the filter's tail.
+
+| Layouts | Cases |
+| --- | --- |
+| 1 in, 1 out; 2 in, 2 out; 2 in, 6 out | The mono, stereo and crossover first-use examples, by path, by path and as a preset; the stereo example as a preset at Latency 256 |
+| 1 in, 2 out; 2 in, 4 out; 2 in, 8 out; 4 in, 4 out; 6 in, 6 out; 8 in, 8 out; 9 in, 9 out; 12 in, 12 out; 16 in, 16 out; Ambisonic 4, 9 and 16 | A filter the test writes, every output its own response from its own input plus another input at half gain, and the last output 1 ms late: 1 in, 2 out as a preset (by path, Jalv crashes, below); 2 in, 8 out, 4 in, 4 out and 12 in, 12 out as presets, which must name the case's own plug-in; the others by path, the Ambisonic plug-ins on their own URIs (`convolver-preset` chooses the discrete one), 6 in, 6 out at Gain −6 dB |
+
+The job runs it twice, on Jalv's newest release built from its GitLab
+sources with the newest releases of lilv and the libraries under it
+(`resolve.py checkout --releases`; Ubuntu's lilv is too old for Jalv
+1.10), and on Ubuntu's `jalv` package, which Ubuntu users run (1.8.0 on
+Ubuntu 26.04). Jalv's known bugs are accepted only in the form they were
+seen, and every run lists which it saw in its log and job summary; a fixed
+one passes and says so, and anything else fails:
+
+- **Control outputs:** Jalv's console shows `?` for Status and Reported
+  latency (1.8.0 and 1.10.0); 1.10.0's JACK backend never reads control
+  outputs, so it never learns the plug-in's latency either.
+- **Control index:** Jalv looks a control port's value up by its port index
+  in its list of controls, which holds only the control ports and then the
+  properties (`get_port_control` in its `control.c`), so it shows one
+  control's value as another's (Mix's default, 100, as Samples over full
+  scale in 1 in, 1 out). In 1 in, 2 out it stores Mix's 100 as the Filter
+  path, so the next path it is given makes it free a pointer that was
+  never allocated: `set filter` crashes Jalv (1.8.0 and 1.10.0). The test
+  runs that case under gdb and accepts only a crash in Jalv's own console
+  thread, in `realloc`, so a crash in the plug-in still fails; then it
+  plays that layout from a preset.
+- **Latency in JACK:** Jalv sets the plug-in's latency on its inputs'
+  capture range and outputs' playback range, the reverse of what JACK
+  expects (1.6.8 and 1.8.0; 1.10.0 has the same callback but, never
+  learning the latency, reports none).
+
+The job runs only when the LV2 workflow is started by hand, which the
+[overnight full CI](ci.md#overnight-full-ci) and the release tag runs do,
+and on its Monday run; never for pull requests or pushes to `main` (jrp,
+15 December 2026). The ten cases take about 7 seconds. A pull request that
+changes the test builds nothing for it (`HOST_CHECKS` in
+`scripts/ci_scope.py`); to check such a change before merging, start the
+LV2 workflow by hand on the branch. To
+run it locally on Ubuntu's Jalv, after a build with the LV2 plug-in:
+
+```sh
+sudo apt-get install --no-install-recommends jackd2 jalv gdb
+python3 tests/lv2/jalv_tests.py build/lv2/convolver.lv2 build/convolver-preset
+```
+
+`--jalv PATH` names another Jalv, such as one built from source; it needs
+the JACK backend.
+
+### Carla, headless
+
+The same LV2 job, and a job of the VST3 workflow, then play the plug-in in
+Carla, whose LV2 and VST3 hosts are its own code (HOST-23). Unlike Jalv, it
+reads the plug-in's control outputs, and it keeps a project's file paths as
+links in a folder of its own, which once broke a linked `.cfg` (CFG-5).
+[`tests/plugins/carla_tests.py`](../../tests/plugins/carla_tests.py) loads
+Carla's standalone library in-process through Carla's own Python module,
+from Ubuntu's `carla` package (2.5.10 on Ubuntu 26.04, its newest release),
+with one JACK client per plug-in on the same kind of private JACK server
+([`jack_host.py`](../../tests/plugins/jack_host.py)). For each case it loads
+a Carla project holding the filter, for LV2 the file's path and the
+Latency, for VST3 the state of a preset from `convolver-preset` in the form
+Carla saves a VST3 plug-in's state (JUCE's `VC2!` XML, base 64); checks
+that Carla shows Status Active and the Latency; plays against the oracle
+as the Jalv test does; then saves the project with Carla, empties the
+engine, reopens the saved project and plays again.
+
+| Format | Cases |
+| --- | --- |
+| LV2 | The mono, stereo and crossover first-use examples in their own layouts at Latency 0; the stereo example at Latency 256 |
+| VST3 | The stereo and mono examples (Carla runs the plug-in at 2 in, 2 out, so mono plays on each channel, EDGE-3); the crossover, which plays silence there (below) |
+
+Carla's limits are accepted only in the form seen, and each run lists them:
+Carla tells JACK no latency for the plug-in, and Carla 2.5.10 runs a VST3
+plug-in with 2 inputs and 2 outputs whatever JACK ports it shows (16 of
+each for Convolver; it first offers a 63-channel input arrangement, which
+the plug-in declines), so the crossover's VST3 preset plays silence and its
+Status says why. The jobs run when the workflows are started by hand
+(overnight and on release tags) and on their Monday runs, as the Jalv job
+does. [`host_checks_tests.py`](../../tests/plugins/host_checks_tests.py)
+checks the parts of both tests that need no host in pre-commit. To run it
+locally, after builds with the LV2 and VST3 plug-ins:
+
+```sh
+sudo apt-get install --no-install-recommends jackd2 carla
+python3 tests/plugins/carla_tests.py build/lv2/convolver.lv2 build/convolver-preset
+python3 tests/plugins/carla_tests.py build-vst3/VST3/Release/Convolver.vst3 build-vst3/convolver-preset
 ```

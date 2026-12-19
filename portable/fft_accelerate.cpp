@@ -27,7 +27,8 @@ struct SetupDestroy {
 using SharedSetup = std::shared_ptr<std::remove_pointer_t<FFTSetup>>;
 
 SharedSetup make_setup(std::size_t length) {
-    FFTSetup raw = vDSP_create_fftsetup(std::bit_width(length) - 1, kFFTRadix2);
+    FFTSetup raw =
+        vDSP_create_fftsetup(static_cast<vDSP_Length>(std::bit_width(length) - 1), kFFTRadix2);
     if (!raw)
         throw std::runtime_error("Accelerate FFT setup creation failed");
     return SharedSetup(raw, SetupDestroy{});
@@ -62,34 +63,21 @@ struct RealFft::Impl {
     float* imag = nullptr;
     SharedSetup setup;
     explicit Impl(std::size_t length, FftOptions options, FftScratch* scratch)
-        : n(length), half(n / 2), imag_at(imag_offset(half)), log2(std::bit_width(n) - 1) {
+        : n(length), half(n / 2), imag_at(imag_offset(half)),
+          log2(static_cast<vDSP_Length>(std::bit_width(n) - 1)) {
         check_fft_options(options);
-        FftScratch* active = scratch;
-        if (!active) {
-            owned = FftScratch(length);
-            active = &owned;
-        }
-        if (active->capacity() < length)
-            throw std::invalid_argument("FFT scratch is smaller than transform length");
-        time = active->time();
-        spectrum = active->spectrum();
-        real = active->work();
-        imag = active->work() + imag_at;
+        auto& active = scratch_for(length, scratch, owned);
+        time = active.time();
+        spectrum = active.spectrum();
+        real = active.work();
+        imag = active.work() + imag_at;
         setup = shared_fft_setup<make_setup>(length);
     }
 };
 RealFft::RealFft(std::size_t n, FftOptions options, FftScratch* scratch)
-    : impl_(std::make_unique<Impl>(n, options, scratch)) {}
+    : impl_(std::make_unique<Impl>(n, options, scratch)), time_(impl_->time),
+      spectrum_(impl_->spectrum) {}
 RealFft::~RealFft() = default;
-float* RealFft::time() noexcept {
-    return impl_->time;
-}
-float* RealFft::frequency() noexcept {
-    return impl_->spectrum;
-}
-float* RealFft::sum() noexcept {
-    return impl_->spectrum;
-}
 void RealFft::forward() noexcept {
     auto& s = *impl_;
     DSPSplitComplex z{s.real, s.imag};
@@ -121,7 +109,7 @@ void RealFft::inverse() noexcept {
 // PERF-8: vDSP transforms in split form, so the engine's split spectrum is
 // read and written straight from the aligned work halves, with the same
 // arithmetic as forward() then kernels' deinterleave (each value halved,
-// then scaled), and as interleaving into sum() then inverse().
+// then scaled), and as interleaving into frequency() then inverse().
 void RealFft::forward_split(float* to, float scale) noexcept {
     auto& s = *impl_;
     DSPSplitComplex z{s.real, s.imag};
@@ -138,7 +126,7 @@ void RealFft::forward_split(float* to, float scale) noexcept {
     to[s.half] = (.5f * s.imag[0]) * scale;
     to[bins + s.half] = zero * scale;
 }
-void RealFft::inverse_split(float* re, float* im) noexcept {
+void RealFft::inverse_split(float* re, float* im, float* output) noexcept {
     auto& s = *impl_;
     s.real[0] = re[0];
     s.imag[0] = re[s.half];
@@ -146,7 +134,7 @@ void RealFft::inverse_split(float* re, float* im) noexcept {
     std::copy_n(im + 1, s.half - 1, s.imag + 1);
     DSPSplitComplex z{s.real, s.imag};
     vDSP_fft_zrip(s.setup.get(), &z, 1, s.log2, FFT_INVERSE);
-    vDSP_ztoc(&z, 1, reinterpret_cast<DSPComplex*>(s.time), 2, s.half);
+    vDSP_ztoc(&z, 1, reinterpret_cast<DSPComplex*>(output), 2, s.half);
 }
 } // namespace detail
 } // namespace convolver

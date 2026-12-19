@@ -273,6 +273,17 @@ MANUAL = (
     'scripts/maintenance/signing_secrets.py',
     'tests/signing_secrets_tests.py',
 )
+# The headless Jalv and Carla checks (HOST-23): the LV2 and VST3 workflows
+# run them only when started by hand (overnight, on release tags) and
+# weekly, never for a pull request, so a change to them builds nothing; Lint's
+# pre-commit runs their host-free tests, and the workflows started by hand
+# on the branch run them.
+HOST_CHECKS = (
+    'tests/lv2/jalv_tests.py',
+    'tests/plugins/carla_tests.py',
+    'tests/plugins/jack_host.py',
+    'tests/plugins/host_checks_tests.py',
+)
 # The record checks and the fragment folder (DOC-20), and their tests: only
 # lint's pre-commit runs them, so they build nothing. So does the test of
 # scripts/helpers.py (CI-93); the module itself counts as code, and builds
@@ -464,7 +475,7 @@ def classify(path):
         return 'upgrade'
     if matches(path, ARDOUR):
         return 'ardour'
-    if path in MANUAL:
+    if path in MANUAL or path in HOST_CHECKS:
         return 'manual'
     if path in RECORD_CHECKS:
         return 'records'
