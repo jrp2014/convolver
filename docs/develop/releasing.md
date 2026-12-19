@@ -288,9 +288,10 @@ runs [`responsiveness.py`](../../scripts/release/responsiveness.py):
    in the baselines.
 4. **The evidence.** The run's `responsiveness` artifact keeps each
    `*-load-timing.json` (version, build, compiler, FFT backend, machine and
-   every run), `qualification.json` (the verdict, the machine and the
-   notes' sentence) and `qualification.md`, which is also the job's
-   summary.
+   every run, including the [load stages](load-timing.md#macos-host-thread-holds)
+   read from each process's own log when available), `qualification.json`
+   (the verdict, the machine and the notes' sentence) and `qualification.md`,
+   which is also the job's summary.
 
 The job does not fail the run, so a candidate CI could not qualify can
 still be published with a reference machine's result. "Draft preview

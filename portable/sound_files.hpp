@@ -56,6 +56,8 @@ struct SoundFiles {
     // Optional observation of each resolved source before it is read.
     // Only a window load records stamps for Auto-Reload.
     std::function<void(const std::filesystem::path&)> before_read{};
+    // PERF-75: avoid an expensive audio format search on text documents.
+    bool probe_text_first = false;
 };
 // libsndfile, as the command line reads files (io.cpp, in Convolver::io).
 const SoundFiles& libsndfile_files();
