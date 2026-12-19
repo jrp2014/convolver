@@ -17,6 +17,10 @@ name: Workload measurements
 'on':
   workflow_dispatch:
     inputs:
+      file_open:
+        description: Compare AudioToolbox alone with the two load timing programs
+        type: boolean
+        default: false
       rounds:
         description: Rounds of every workload (empty for 3, 5 with budget, 6 with flags, 4 with peaks)
         default: ''
@@ -41,8 +45,157 @@ env:
   CONVOLVER_WARNINGS_AS_ERRORS: 'ON'
 
 jobs:
+  file-open:
+    if: inputs.file_open
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Two different files per process without Convolver
+        run: |
+          set -eu
+          sw_vers
+          sysctl machdep.cpu.brand_string hw.logicalcpu
+          python3 - <<'PY'
+          import struct
+          for i in (1, 2):
+              size = 48000 * 8
+              with open(f"test{i}.wav", "wb") as f:
+                  f.write(struct.pack("<4sI8sIHHIIHH4sI", b"RIFF", size+36, b"WAVEfmt ", 16, 3, 2,
+                                      48000, 384000, 8, 32, b"data", size))
+                  f.write(struct.pack("<ff", 0.25/i, -0.5/i) * 48000)
+          PY
+          cat > clock75.h <<'CPP'
+          #include <chrono>
+          #include <ctime>
+          #include <cstdio>
+          struct Sample75 {
+              using Clock = std::chrono::steady_clock;
+              Clock::time_point start = Clock::now();
+              uint64_t cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
+              void lap(const char *label) {
+                  auto now = Clock::now();
+                  auto used = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
+                  double ms = std::chrono::duration<double,std::milli>(now-start).count();
+                  if (ms >= 0.2 || *label == 'H')
+                      std::fprintf(stderr,"PERF75 %s wall %.3f cpu %.3f ms\n", label, ms, double(used-cpu)*1e-6);
+                  start = Clock::now();
+                  cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
+              }
+          };
+          CPP
+          cat > read75.cpp <<'CPP'
+          #include <AudioToolbox/AudioToolbox.h>
+          #include "clock75.h"
+          #include <cstring>
+          #include <cstdlib>
+          void check(OSStatus result) { if (result != noErr) std::abort(); }
+          int main(int argc, char** argv) {
+              for (int i=1; i<argc; ++i) {
+                  Sample75 total, t;
+                  auto url=CFURLCreateFromFileSystemRepresentation(nullptr,
+                            (const UInt8*)argv[i], strlen(argv[i]), false);
+                  t.lap("URL");
+                  ExtAudioFileRef ref{};
+                  check(ExtAudioFileOpenURL(url,&ref));
+                  t.lap("open");
+                  CFRelease(url);
+                  AudioStreamBasicDescription f{};
+                  UInt32 n=sizeof f;
+                  check(ExtAudioFileGetProperty(ref,kExtAudioFileProperty_FileDataFormat,&n,&f));
+                  f.mFormatFlags=kAudioFormatFlagsNativeFloatPacked;
+                  check(ExtAudioFileSetProperty(ref,kExtAudioFileProperty_ClientDataFormat,sizeof f,&f));
+                  t.lap("format");
+                  static float data[96000];
+                  UInt32 frames=48000;
+                  AudioBufferList buffers{1,{{2,sizeof data,data}}};
+                  check(ExtAudioFileRead(ref,&frames,&buffers));
+                  if(frames!=48000 || data[0]<=0) std::abort();
+                  t.lap("read");
+                  check(ExtAudioFileDispose(ref));
+                  total.lap("Hold-standalone");
+              }
+          }
+          CPP
+          clang++ -std=c++20 -O3 read75.cpp -framework CoreFoundation -framework AudioToolbox -o read75
+          for _ in {1..10}; do ./read75 "$PWD/test1.wav" "$PWD/test2.wav"; done
+      - name: Time a fixed amount of work without files or locks
+        run: |
+          cat > arithmetic.cpp <<'CPP'
+          #include "clock75.h"
+          int main() {
+              uint64_t x=1;
+              for (int i=0;i<300;++i) {
+                  Sample75 t;
+                  for (int j=0;j<16000000;++j) {
+                      x^=x<<13;
+                      x^=x>>7;
+                      x^=x<<17;
+                  }
+                  t.lap("Hold-arithmetic");
+              }
+              std::printf("%llu\n", (unsigned long long)x);
+          }
+          CPP
+          clang++ -std=c++20 -O3 arithmetic.cpp -o arithmetic
+          ./arithmetic
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Time the same calls inside the adapters in a scratch build
+        run: |
+          brew install libsndfile
+          python3 scripts/release/sources.py --latest --fetch --cache downloads --destination sdks \
+            audiounitsdk vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk
+          python3 - <<'PY'
+          from pathlib import Path
+          for name, points in {
+              "portable/audio_toolbox.cpp":[
+                  ("CFURLRef url =", "Sample75 t; CFURLRef url ="),
+                  ("opened = ExtAudioFileOpenURL(url, &file_.ref);",
+                   't.lap("URL"); opened = ExtAudioFileOpenURL(url, &file_.ref); t.lap("open");'),
+                  ("AudioStreamBasicDescription format{};", "Sample75 setup; AudioStreamBasicDescription format{};"),
+                  ("SInt64 frames = 0;", 'setup.lap("format"); SInt64 frames = 0;'),
+              ],
+              "tests/plugins/load_timing.cpp":[
+                  ("outcome = e.load(*f, audio);", 'Sample75 t; outcome = e.load(*f, audio); t.lap("Hold-plugin");')
+              ]
+          }.items():
+              p = Path(name)
+              s = '#include "' + str(Path('clock75.h').resolve()) + '"\n' + p.read_text()
+              for a,b in points:
+                  assert s.count(a)==1, a
+                  s=s.replace(a,b)
+              p.write_text(s)
+          PY
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_AU=ON \
+            -DCONVOLVER_AU_SDK="$PWD/sdks/AudioUnitSDK" -DCONVOLVER_BUILD_VST3=ON \
+            -DCONVOLVER_VST3_SDK="$PWD/sdks/vst3sdk"
+          cmake --build build --parallel 3 --target convolver_au_lifecycle convolver_vst3_lifecycle
+      - name: Compare calls
+        run: |
+          for kind in cold warm; do
+            for fmt in vst3 au; do
+              echo "$fmt $kind"
+              flags=()
+              if [ "$kind" = warm ]; then flags+=(--warm); fi
+              exe=build/plugins/$fmt/convolver_${fmt}_lifecycle
+              export CONVOLVER_LOG="$PWD/$fmt-$kind.log"
+              "$exe" --load-timing "$PWD/$fmt-$kind" "${flags[@]}" > "$fmt-$kind.txt" 2>&1 ||
+                echo "status $?"
+              grep -E 'PERF75|Preparing it took|first load|replacement|load timing: ' "$fmt-$kind.txt"
+            done
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: measurements
+          path: |
+            *-cold.txt
+            *-warm.txt
+            *-*/*-load-timing.json
   measure:
-    if: ${{ !inputs.flags && !inputs.peaks }}
+    if: ${{ !inputs.flags && !inputs.peaks && !inputs.file_open }}
     name: ${{ matrix.os }} / ${{ matrix.fft }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
