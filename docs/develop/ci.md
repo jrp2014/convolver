@@ -251,7 +251,9 @@ branch failed (jrp, 23 November 2026: CI fetches tools and SDKs as it runs,
 so a failure can be real although no file changed; a cancelled run does not
 count, and the next full pass ends it), when the earlier commit is not an
 ancestor (a rebase), when 300 or more files changed, when the lookup fails,
-for a re-run (attempt 2 or later) and for scheduled and manual runs.
+for a re-run (attempt 2 or later) and for scheduled and manual runs. The
+lookup reads the workflow's newest 10 completed runs on the branch, so after
+ten runs in a row that skipped, the next one runs in full.
 
 A pull request run tests the branch merged into `main` as it was then (jrp,
 23 November 2026, after a docs-only push carried a result tested against an
@@ -331,7 +333,8 @@ which the `User-guide website` workflow publishes from `main`. The workflows tha
 `scope` job on Linux, which runs [`ci_scope.py`](../../scripts/ci_scope.py) on
 the files the pull request changes; their other jobs then show as skipped.
 Manual and scheduled runs always run everything; pushes to `main` run
-everything unless only documentation changed since the last full run
+everything unless only documentation changed since the last full run, and
+the candidates only when the pull request rules would build them
 ([above](#drafts-and-later-pushes)).
 The `scope` jobs add six short Linux jobs to every commit (a full run was 18
 jobs before them); a documentation-only commit starts 7, none on macOS, and one
@@ -503,13 +506,17 @@ Any other change, ordinary code included, can still break a package, so the
 [overnight full CI](#overnight-full-ci) builds the candidates on `main` each
 night that code changed, and they build each Monday, on a release's tag and
 when started by hand. After a merge, `main` builds them by the same rules as
-a pull request, counting every file changed since their last full run on
-`main`, so a file they need is never passed over (CI-101, jrp,
-19 December 2026): in the week of 13 to 19 December 2026, 29 of the 49
-post-merge candidate runs changed nothing they are built from, and those
-runs took about 1,480 runner-minutes, 705 of them on macOS. A skipped run's
-`scope` job says that code changed and that the night builds them; to build
-them sooner, start the workflow by hand on `main`. When a pull request needs them anyway (before jrp tests it
+a pull request, counting every file changed since their last full run after
+a merge, so a file they need is never passed over (CI-101, jrp,
+19 December 2026). In the week of 13 to 19 December 2026, 29 of the 49
+post-merge candidate runs were for merges that changed nothing they are
+built from; with the failed runs that would still have made the next merge
+build them, about 27 would have been skipped, about 1,380 runner-minutes,
+650 of them on macOS. When code changed since that run, a skipped run's
+`scope` job says so and that the night builds them; to build them sooner,
+start the workflow by hand on `main`. The nights' runs do not count here:
+a night whose candidates failed does not make the next merge build them,
+and its [incident](#overnight-full-ci) reports the failure. When a pull request needs them anyway (before jrp tests it
 in a host, or when a change might affect what is packaged in a way the list
 misses), start "Plug-in distribution candidates" by hand on its branch:
 Actions, then "Run workflow", or

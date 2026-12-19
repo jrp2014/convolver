@@ -1831,8 +1831,11 @@ class CarryForward(unittest.TestCase):
 
         text = log(['portable/host.cpp', 'VERSION'])
         self.assertIn('the result of run 5 stands', text)
-        self.assertIn('Code changed, but nothing the candidates are built from', text)
-        self.assertIn('the overnight full CI builds them on main tonight', text)
+        self.assertIn('Code changed since run 5, but nothing the candidates are built from', text)
+        self.assertIn('builds them on main each night that code changed since its last full pass', text)
+        # Code from an earlier merge, then documentation: the note names the
+        # run it counts from, as the code is not this merge's.
+        self.assertIn('Code changed since run 5', log(['portable/host.cpp', 'docs/develop/ci.md', 'VERSION']))
         self.assertIn('start "Plug-in distribution candidates" by hand on main', text)
         # Documentation alone: the result stands as before, with no such note.
         text = log(['TODO.md', 'VERSION'])

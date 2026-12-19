@@ -1141,10 +1141,10 @@ def main(argv=None):
                     and any(kind(path) not in ('documentation', 'packaged') for path in since if path != 'VERSION')
                 ):
                     lines.append(
-                        'Code changed, but nothing the candidates are built from by the pull request rules '
-                        '(CI-101): the overnight full CI builds them on main tonight, and a release tag '
-                        'builds them again. To build them now, start "Plug-in distribution candidates" '
-                        'by hand on main.'
+                        f'Code changed since run {base["id"]}, but nothing the candidates are built from by '
+                        'the pull request rules (CI-101). The overnight full CI builds them on main each night '
+                        'that code changed since its last full pass, and a release tag builds them again. '
+                        'To build them now, start "Plug-in distribution candidates" by hand on main.'
                     )
             else:
                 lines.append(f'This workflow ({args.workflow}) needs them, so it runs.')
