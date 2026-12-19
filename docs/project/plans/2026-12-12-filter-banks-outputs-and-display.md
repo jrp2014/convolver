@@ -321,6 +321,15 @@ the crossfade), with filters of long delay, and render the same automation
 in real time and offline at several callback sizes, comparing the outputs
 sample for sample.
 
+**A repeatable comparison test.** Give A a single tap of 0.25 and B a
+single tap of 0.5, at the same rate, with both gains at unity. With
+matching on, switching to B anywhere in a constant signal must leave
+the output at one quarter of the input throughout the fade. Reverse B's
+polarity to expose the exact start and end of the fade. Ask for A again
+one sample into the fade, then repeat with a different callback size.
+The return to A must start on the same sample both times. A silent third
+slot must leave both adjustments unchanged.
+
 ### Which slot plays: one record
 
 The host's parameter (or LV2 port) is the one record of which slot plays,
