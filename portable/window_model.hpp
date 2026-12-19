@@ -678,14 +678,12 @@ struct TopContent {
     // speakers its outputs are labelled for; empty without a filter.
     std::string description;
     // With neither a problem nor a notice: what the meters say ("Peak −3.2
-    // dBFS on Out 2 in 12 s; no samples over full scale") and the watch note.
+    // dBFS on Out 2 in 12 s; no samples over full scale"). The watch note
+    // goes on the description's line, so it shows whatever else does.
     std::string quiet;
     bool operator==(const TopContent&) const = default;
 };
-// `watch`: the watch note while Auto-Reload While Window Is Open is on
-// (watch_note()), or empty.
-TopContent top_content(const WindowContent& c, const OutputMeterContent& meters,
-                       const std::string& watch);
+TopContent top_content(const WindowContent& c, const OutputMeterContent& meters);
 // The problems area's fixes, by identifier: the window acts on these.
 namespace fixes {
 inline constexpr const char* choose_file = "choose-file";
@@ -699,6 +697,5 @@ inline constexpr const char* response = "Response";
 inline constexpr const char* details = "Details";
 inline constexpr const char* review_all = "Review All…";
 inline constexpr const char* problems = "Problems, the most serious first";
-inline constexpr const char* filter_and_signal = "Filter and signal";
 } // namespace words
 } // namespace convolver::view

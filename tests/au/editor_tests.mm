@@ -401,25 +401,30 @@ void window() {
     const auto r = report(unit);
     require([view.statusField.stringValue isEqualToString:@"Mismatch"],
             "window status " + text(view.statusField.stringValue));
-    // DIAG-2: the problem and what plays, then the cause and the fix as
-    // labelled rows; the note in its own row; and Choose Filter under the
-    // fix, since a filter for the track's channels puts it right.
-    require([view.explanationView.string hasPrefix:@(r.problem.c_str())] && !r.problem.empty() &&
-                contains(view.explanationView.string, text(r.plays).c_str()) &&
-                contains(view.explanationView.string, ("\tCause:\t" + text(r.cause)).c_str()) &&
-                contains(view.explanationView.string, ("\tFix:\t" + text(r.fix)).c_str()) &&
+    // DIAG-2, PLUG-102: the problems area shows the problem, then what
+    // plays, its cause, fix and note, and the button for its fix: a filter
+    // for the track's channels puts it right. Details have it whole.
+    require([view.problemHeadlineField.stringValue isEqualToString:@(r.problem.c_str())] &&
+                !r.problem.empty() && !view.problemsArea.hidden &&
+                contains(view.problemDetailField.stringValue, text(r.plays).c_str()) &&
+                contains(view.problemDetailField.stringValue, text(r.cause).c_str()) &&
+                contains(view.problemDetailField.stringValue, text(r.fix).c_str()) &&
                 // DIAG-39: the stereo track in the Fix, the routing settings in the note.
                 contains(text(r.fix), "Put Convolver on a stereo track") &&
-                contains(view.noteField.stringValue, "track or routing settings") &&
-                !view.noteField.hidden,
-            "window text:\n" + text(view.explanationView.string) +
-                "\nNote: " + text(view.noteField.stringValue));
-    // jrp, 7 November 2026: one Choose Filter button, highlighted, not a
-    // second one in the message.
+                contains(view.problemDetailField.stringValue, "track or routing settings") &&
+                [view.explanationView.string hasPrefix:@(r.problem.c_str())] &&
+                contains(view.explanationView.string, "track or routing settings"),
+            "window text:\n" + text(view.problemHeadlineField.stringValue) + "\n" +
+                text(view.problemDetailField.stringValue) +
+                "\nDetails: " + text(view.explanationView.string));
+    // jrp, 7 November 2026: one button for the fix, in the problems area.
     require(r.action == "choose filter" &&
-                [view.chooseButton.bezelColor isEqual:[NSColor controlAccentColor]] &&
-                view.diagnosticsButton.bezelColor == nil,
-            "fix button: " + text(r.action));
+                [view.problemFixButton.title isEqualToString:@"Choose File…"] &&
+                !view.problemFixButton.hidden && view.problemFixButton.isEnabled,
+            "fix button: " + text(r.action) + " " + text(view.problemFixButton.title));
+    // PLUG-102: one problem that fits needs no summary.
+    require(view.problemsSummaryField.superview.hidden,
+            "summary for one problem: " + text(view.problemsSummaryField.stringValue));
     // The Audio facts in plain words, the mismatch marked in words too. The
     // sign is U+26A0 with its text-style selector U+FE0E: NSString matches
     // whole composed characters, so the sign alone would not be found.
@@ -443,32 +448,49 @@ void window() {
             "\n" +
             text([[view.audioValues valueForKey:@"stringValue"] componentsJoinedByString:@"\n"]));
     require([view.filterNameField.stringValue isEqualToString:@(r.filter_name.c_str())] &&
-                [view.filterNameField.stringValue isEqualToString:@"test"] &&
-                view.filterNoteField.stringValue.length == 0, // PLUG-44: no drop hint.
-            "Filter row: " + text(view.filterNameField.stringValue) + " / " +
-                text(view.filterNoteField.stringValue));
+                [view.filterNameField.stringValue isEqualToString:@"test"],
+            "Filter row: " + text(view.filterNameField.stringValue));
     require(contains(view.titleField.stringValue, "Audio Unit #"),
             "window title " + text(view.titleField.stringValue));
-    // Everything sits inside the view, top to bottom: the explanation, the
-    // Audio facts, and the buttons at the bottom right, the view ending just
-    // under them (the height fits the content). Frames in the view's own
-    // (flipped) coordinates, as the controls sit in stack views.
+    // PLUG-102: the window opens on Speakers (decision 24); Details hold the
+    // problems, the Audio facts and Technical details.
+    require(view.workspaceBar.segmentCount == 2 &&
+                [[view.workspaceBar labelForSegment:0] isEqualToString:@"Speakers"] &&
+                [[view.workspaceBar labelForSegment:1] isEqualToString:@"Details"],
+            "the workspace bar");
+    [view showWorkspace:0];
+    require(view.workspaceBar.selectedSegment == 0 && !view.speakersWorkspace.hidden &&
+                view.detailsWorkspace.hidden,
+            "Speakers shows the outputs");
+    const auto on_speakers = NSHeight(view.frame);
+    [view showWorkspace:1];
+    require(view.detailsWorkspace.superview && !view.detailsWorkspace.hidden &&
+                view.speakersWorkspace.hidden && NSHeight(view.frame) != on_speakers,
+            "Details replace Speakers and the window fits them");
+    // Everything sits inside the view, top to bottom: the top line, the
+    // problems area, then in Details the problems whole, the Audio facts
+    // and Technical details with its buttons, then playback. Frames in the
+    // view's own (flipped) coordinates, as the controls sit in stack views.
     const auto in_view = [&](NSView* v) { return [view convertRect:v.bounds fromView:v]; };
     const NSRect copy = in_view(view.diagnosticsButton), log_button = in_view(view.logButton),
                  explained = in_view(view.explanationView.enclosingScrollView),
-                 audio = in_view(view.audioValues.lastObject), note = in_view(view.noteField),
-                 disclosure = in_view(view.referenceButton);
+                 audio = in_view(view.audioValues.lastObject),
+                 disclosure = in_view(view.referenceButton), area = in_view(view.problemsArea),
+                 name = in_view(view.filterNameField), status = in_view(view.statusField),
+                 gain = in_view(view.settingSliders[0]);
     const auto frames = [&] {
-        return "view " + text(NSStringFromRect(view.frame)) + ", text " +
-               text(NSStringFromRect(explained)) + ", last fact " + text(NSStringFromRect(audio)) +
-               ", Copy Diagnostics " + text(NSStringFromRect(copy)) + ", Show Log " +
-               text(NSStringFromRect(log_button));
+        return "view " + text(NSStringFromRect(view.frame)) + ", area " +
+               text(NSStringFromRect(area)) + ", text " + text(NSStringFromRect(explained)) +
+               ", last fact " + text(NSStringFromRect(audio)) + ", Copy Diagnostics " +
+               text(NSStringFromRect(copy)) + ", Show Log " + text(NSStringFromRect(log_button)) +
+               ", Gain " + text(NSStringFromRect(gain));
     };
     require(view.isFlipped && NSMaxX(log_button) <= NSWidth(view.frame) &&
-                NSMinX(copy) > NSWidth(view.frame) / 3 && NSMaxY(copy) <= NSHeight(view.frame) &&
-                NSHeight(view.frame) - NSMaxY(copy) <= 24 && NSMinY(explained) >= 0 &&
+                NSMinX(copy) > NSWidth(view.frame) / 3 && NSMinY(name) >= 0 &&
+                std::abs(NSMidY(name) - NSMidY(status)) < 6 && NSMinX(status) > NSMaxX(name) &&
+                NSMinY(area) >= NSMaxY(name) && NSMinY(explained) > NSMaxY(area) &&
                 NSMinY(audio) > NSMaxY(explained) && NSMinY(copy) > NSMaxY(audio) &&
-                NSMinY(note) >= NSMaxY(explained) && NSMinY(audio) > NSMaxY(note) &&
+                NSMinY(gain) > NSMaxY(copy) && NSMaxY(gain) <= NSHeight(view.frame) &&
                 std::abs(NSMidY(copy) - NSMidY(disclosure)) < 8,
             "layout: " + frames());
     // The file, software and log lines are folded away, and opening them
@@ -497,7 +519,10 @@ void window() {
             "button titles: " + text(view.diagnosticsButton.title) + ", " +
                 text(view.logButton.title));
     require(view.explanationView.accessibilityLabel.length > 0 && !view.explanationView.editable &&
-                view.explanationView.selectable,
+                view.explanationView.selectable &&
+                view.problemHeadlineField.accessibilityLabel.length > 0 &&
+                view.problemDetailField.accessibilityLabel.length > 0 &&
+                [view.workspaceBar.accessibilityLabel isEqualToString:@"Show"],
             "explanation text");
 
     // PLUG-84 (jrp, 6 December 2026): Mismatch plays silence with no dry
@@ -782,7 +807,8 @@ void window() {
     check(AudioUnitGetParameter(unit.get(), au::latency_parameter, kAudioUnitScope_Global, 0, &now),
           "Latency value");
     require(now == 4, "the Latency menu did not set Latency: " + std::to_string(now));
-    require(shows(@"Adds 11.6 ms") && !contains(view.explanationView.string, "is chosen"),
+    require(shows(@"Adds 11.6 ms") && !contains(view.explanationView.string, "is chosen") &&
+                !contains(view.problemDetailField.stringValue, "is chosen"),
             "the window does not show the new Latency in use:\n" +
                 text(view.explanationView.string) + "\n" + text(view.settingValues[3].stringValue));
     check(AudioUnitSetParameter(unit.get(), au::latency_parameter, kAudioUnitScope_Global, 0, 3, 0),
@@ -892,6 +918,7 @@ void details_scroll() {
         settings:@[]
         bypass:nil
         loader:nil];
+    [view showWorkspace:1]; // PLUG-102: Technical details are in Details.
     [view showReference:YES];
     NSTextField* field = view.referenceField;
     const auto at_top = [&] {
@@ -966,14 +993,12 @@ void files() {
                 [view.filterNameField.stringValue isEqualToString:@"stereo.wav"],
             "the window does not name the file:\n" + text(reference_text(r)) + "\n" +
                 text(view.filterNameField.stringValue));
-    // jrp, 7 November 2026: the filter's own facts under its name, as
-    // labelled columns (here the same as the host's).
-    require(view.glanceValues.count == 4 && !view.glanceValues[0].superview.superview.hidden &&
-                [view.glanceValues[0].stringValue isEqualToString:@"44100 Hz"] &&
-                [view.glanceValues[1].stringValue isEqualToString:@"2 in → 2 out"] &&
-                view.glanceValues[2].stringValue.length > 0,
-            "facts under the name: " + text([[view.glanceValues valueForKey:@"stringValue"]
-                                           componentsJoinedByString:@" | "]));
+    // PLUG-102: the filter described under the top line (here the same as
+    // the host's).
+    require(!view.descriptionField.superview.hidden &&
+                [view.descriptionField.stringValue hasPrefix:@"2 in → 2 out · 44100 Hz · "] &&
+                [view.descriptionField.stringValue hasSuffix:@" long"],
+            "the filter described: " + text(view.descriptionField.stringValue));
     require(loaded_path(unit) == stereo.string(), "filter file property " + loaded_path(unit));
     require(encode_host_state(unit.saved()) ==
                 encode_host_state(filter_file_state(stereo, {44100, 2, 2}, unit_reader())),
@@ -989,11 +1014,13 @@ void files() {
                 contains(reference_text(r), ("Refused file: " + three.string()).c_str()),
             "three-channel file refusal: " + text(r.explanation));
     require([view.filterNameField.stringValue isEqualToString:@"stereo.wav"] &&
-                [view.filterNoteField.stringValue
-                    isEqualToString:@"Could not load “three.wav”.\nStill playing “stereo.wav”."] &&
+                [view.problemHeadlineField.stringValue
+                    isEqualToString:@"Could not load “three.wav”."] &&
+                [view.problemDetailField.stringValue hasPrefix:@"Still playing “stereo.wav”. "] &&
                 contains(reference_text(r), "Refused file: "),
             "Filter row after a refused file: " + text(view.filterNameField.stringValue) + " / " +
-                text(view.filterNoteField.stringValue));
+                text(view.problemHeadlineField.stringValue) + " / " +
+                text(view.problemDetailField.stringValue));
     // The short summary (Status, Copy diagnostics) gives the refused file's
     // own counts (jrp's GarageBand run: it read "0 in, 0 out"), and the
     // explanation speaks of Convolver and the host, not command-line options.
@@ -1037,10 +1064,10 @@ void files() {
     require(contains(report(unit).explanation, "missing.cfg") &&
                 contains(reference_text(report(unit)), missing.c_str()),
             "missing file: " + text(report(unit).explanation));
-    // PLUG-76, PLUG-77: Choose Filter sits directly below the filter facts,
-    // aligned with the filter's name, with the watch note beside it and any
-    // refusal and warning message immediately below it. On recovery the empty
-    // space collapses and Choose Filter stays put.
+    // PLUG-102: Choose Filter, the name, the Status and Bypass share the
+    // top line; the watch note ends the description's line. A refusal opens
+    // the problems area under the top line, and on recovery it closes and
+    // nothing above it moves.
     const auto in_view = [&](NSView* v) { return [view convertRect:v.bounds fromView:v]; };
     const auto long_named =
         folder / "very-long-room-correction-filter-name-for-listening-room-44100.wav";
@@ -1049,24 +1076,29 @@ void files() {
     const CGFloat active_height = NSHeight(view.frame);
     const NSRect name_then = in_view(view.filterNameField);
     const NSRect chooser_then = in_view(view.chooseButton);
-    const NSRect facts_frame = in_view(view.glanceValues[0]);
+    const NSRect status_then = in_view(view.statusField);
+    const NSRect description_frame = in_view(view.descriptionField);
     const NSRect watch_frame = in_view(view.watchNoteField);
     NSString* expected_watch =
         @"Reloads when very-long-room-correction-filter-name-for-listening-room-44100.wav changes.";
-    require(report(unit).status_name == "Active" && NSMinY(chooser_then) > NSMaxY(facts_frame) &&
-                NSMinY(chooser_then) - NSMaxY(facts_frame) <= 20 &&
-                std::abs(NSMinX(chooser_then) - NSMinX(name_then)) <= 2 &&
-                NSMinX(watch_frame) > NSMaxX(chooser_then) &&
-                std::abs(NSMidY(watch_frame) - NSMidY(chooser_then)) <= 4 &&
-                [view.watchNoteField.stringValue isEqualToString:expected_watch] &&
-                [view.watchNoteField.toolTip isEqualToString:expected_watch] &&
-                view.watchNoteField.accessibilityLabel.length == 0 &&
-                view.filterNoteField.superview.hidden &&
-                view.explanationView.enclosingScrollView.superview.superview.superview.hidden,
-            "active layout with long-named watch note: chooser " +
-                text(NSStringFromRect(chooser_then)) + ", name " +
-                text(NSStringFromRect(name_then)) + ", watch " +
-                text(view.watchNoteField.stringValue));
+    require(
+        report(unit).status_name == "Active" &&
+            std::abs(NSMidY(chooser_then) - NSMidY(name_then)) <= 4 &&
+            NSMinX(name_then) > NSMaxX(chooser_then) && NSMinX(status_then) > NSMaxX(name_then) &&
+            NSMaxX(in_view(view.bypassButton)) <= NSWidth(view.frame) &&
+            NSMinY(description_frame) >= NSMaxY(chooser_then) &&
+            NSMinX(watch_frame) > NSMaxX(description_frame) &&
+            std::abs(NSMidY(watch_frame) - NSMidY(description_frame)) <= 4 &&
+            [view.watchNoteField.stringValue isEqualToString:expected_watch] &&
+            [view.watchNoteField.toolTip isEqualToString:expected_watch] &&
+            view.watchNoteField.accessibilityLabel.length == 0 &&
+            // The long name is cut in its middle, whole in its tooltip.
+            [view.filterNameField.toolTip isEqualToString:@(long_named.filename().c_str())] &&
+            view.problemsArea.hidden && !view.quietField.hidden,
+        "active layout with long-named watch note: chooser " +
+            text(NSStringFromRect(chooser_then)) + ", name " + text(NSStringFromRect(name_then)) +
+            ", watch " + text(view.watchNoteField.stringValue) + ", quiet " +
+            text(view.quietField.stringValue));
     // PLUG-77: while Mix's note is hidden, the gap between Mix and Latency
     // matches the 12 pt gap between Gain and Mix (not 4 pt).
     {
@@ -1076,78 +1108,60 @@ void files() {
         require(gap >= 10 && gap <= 14,
                 "Mix to Latency gap with hidden note: " + std::to_string(gap));
     }
-    // Refuse a replacement while watching: Choose Filter and the filter name
-    // stay put, the watch note still names the watched file, and the refusal
-    // note and warning box appear below Choose Filter.
+    // Refuse a replacement while watching: the top line stays put, the watch
+    // note still names the watched file, and the problems area says what was
+    // refused, what still plays, why and the fix.
     require(![view loadFile:@(three.c_str())], "three-channel replacement accepted");
     const CGFloat refused_height = NSHeight(view.frame);
-    const NSRect refusal_frame = in_view(view.filterNoteField);
-    const NSRect message_frame = in_view(view.explanationView.enclosingScrollView);
+    const NSRect area_frame = in_view(view.problemsArea);
     const NSRect name_now = in_view(view.filterNameField);
-    NSString* expected_note =
-        [NSString stringWithFormat:@"Could not load “three.wav”.\nStill playing “%@”.",
-                                   @(long_named.filename().c_str())];
+    NSString* expected_still =
+        [NSString stringWithFormat:@"Still playing “%@”.", @(long_named.filename().c_str())];
     require(report(unit).status_name == "Load failed" &&
                 [view.statusField.stringValue isEqualToString:@"Active"] &&
-                // DIAG-28: the reason first, in bold, and the quickest fix in its row.
                 !report(unit).problem.empty() &&
-                [view.explanationView.string hasPrefix:@(report(unit).problem.c_str())] &&
-                contains(
-                    view.explanationView.string,
-                    "\tFix:\tChoose a mono, stereo or true-stereo filter for this stereo track.") &&
+                [view.problemHeadlineField.stringValue
+                    isEqualToString:@"Could not load “three.wav”."] &&
+                [view.problemDetailField.stringValue hasPrefix:expected_still] &&
+                // DIAG-28: the reason, and the quickest fix.
+                contains(view.problemDetailField.stringValue, report(unit).problem.c_str()) &&
+                contains(view.explanationView.string,
+                         "Choose a mono, stereo or true-stereo filter for this stereo track.") &&
+                [view.problemFixButton.title isEqualToString:@"Choose File…"] &&
                 refused_height > active_height + 20 &&
                 std::abs(NSMinX(name_now) - NSMinX(name_then)) <= 1 &&
                 std::abs(NSMinY(name_now) - NSMinY(name_then)) <= 1 &&
                 NSEqualRects(in_view(view.chooseButton), chooser_then) &&
                 [view.watchNoteField.stringValue isEqualToString:expected_watch] &&
-                [view.filterNoteField.stringValue isEqualToString:expected_note] &&
-                !view.filterNoteField.superview.hidden &&
-                NSMinY(refusal_frame) > NSMaxY(chooser_then) &&
-                NSMinY(message_frame) > NSMaxY(refusal_frame),
+                !view.problemsArea.hidden && NSMinY(area_frame) > NSMaxY(chooser_then) &&
+                view.quietField.hidden,
             "refusal layout: height " + std::to_string(refused_height) + " vs " +
                 std::to_string(active_height) + ", name " + text(NSStringFromRect(name_now)) +
                 " vs " + text(NSStringFromRect(name_then)) + ", chooser " +
                 text(NSStringFromRect(in_view(view.chooseButton))) + " vs " +
-                text(NSStringFromRect(chooser_then)) + ", refusal " +
-                text(NSStringFromRect(refusal_frame)) + ", message " +
-                text(NSStringFromRect(message_frame)));
+                text(NSStringFromRect(chooser_then)) + ", area " +
+                text(NSStringFromRect(area_frame)) + ": " +
+                text(view.problemHeadlineField.stringValue) + " / " +
+                text(view.problemDetailField.stringValue));
     {
-        // The review of #709: “Could not load” in red, “Still playing” in the
-        // ordinary text colour (system green fails contrast in Light mode).
-        NSAttributedString* styled = view.filterNoteField.attributedStringValue;
-        const NSRange still = [styled.string rangeOfString:@"Still playing"];
-        NSColor* refused_colour = [styled attribute:NSForegroundColorAttributeName
-                                            atIndex:0
-                                     effectiveRange:nullptr];
-        NSColor* playing_colour = still.location == NSNotFound
-                                      ? nil
-                                      : [styled attribute:NSForegroundColorAttributeName
-                                                   atIndex:still.location
-                                            effectiveRange:nullptr];
+        // The review of #709: the refusal reads in the ordinary text colour,
+        // in semibold, which keeps its contrast in Light mode; the symbol
+        // carries the red.
         NSFont* strong = [NSFont systemFontOfSize:[NSFont systemFontSize]
                                            weight:NSFontWeightSemibold];
-        NSFont* refused_font = [styled attribute:NSFontAttributeName
-                                         atIndex:0
-                                  effectiveRange:nullptr];
-        NSFont* playing_font = still.location == NSNotFound ? nil
-                                                            : [styled attribute:NSFontAttributeName
-                                                                         atIndex:still.location
-                                                                  effectiveRange:nullptr];
-        require([refused_colour isEqual:[NSColor systemRedColor]] &&
-                    [playing_colour isEqual:[NSColor labelColor]] &&
-                    [refused_font isEqual:strong] && [playing_font isEqual:strong],
-                "refusal note emphasis: " + text(refused_colour.description) + " / " +
-                    text(playing_colour.description) + ", " + text(refused_font.description) +
-                    " / " + text(playing_font.description));
+        require([view.problemHeadlineField.font isEqual:strong] &&
+                    [view.problemHeadlineField.textColor isEqual:[NSColor labelColor]] &&
+                    view.problemHeadlineField.maximumNumberOfLines == 2 &&
+                    view.problemDetailField.maximumNumberOfLines == 3,
+                "refusal emphasis: " + text(view.problemHeadlineField.font.description));
     }
-    // Recover: the refusal and warning disappear, the window shrinks back to
-    // its active height, and Choose Filter and the filter name stay put.
+    // Recover: the problems area closes, the window shrinks back to its
+    // active height, and Choose Filter and the filter name stay put.
     require([view loadFile:@(long_named.c_str())], "recovery load refused");
     require(report(unit).status_name == "Active" && NSHeight(view.frame) == active_height &&
                 NSEqualRects(in_view(view.filterNameField), name_then) &&
                 NSEqualRects(in_view(view.chooseButton), chooser_then) &&
-                view.filterNoteField.superview.hidden &&
-                view.explanationView.enclosingScrollView.superview.superview.superview.hidden,
+                view.problemsArea.hidden && view.explanationView.enclosingScrollView.hidden,
             "recovery did not collapse empty message space: " +
                 std::to_string(NSHeight(view.frame)) + " vs " + std::to_string(active_height));
     // Toggling watching clears and restores the watch note without moving anything.
@@ -1161,12 +1175,12 @@ void files() {
     require([view.watchNoteField.stringValue isEqualToString:expected_watch] &&
                 NSHeight(view.frame) == active_height,
             "watch note back on");
-    // Ordinary stereo bypass keeps the message collapsed and height steady,
-    // while copied diagnostics still say what plays.
+    // Ordinary stereo bypass keeps the problems area closed and the height
+    // steady, while copied diagnostics still say what plays.
     unit.set_bypass(true);
     [view refresh];
     require(report(unit).status_name == "Bypassed" && NSHeight(view.frame) == active_height &&
-                view.explanationView.enclosingScrollView.superview.superview.superview.hidden &&
+                view.problemsArea.hidden &&
                 contains(diagnostics(unit), "Bypassed: the input plays unfiltered."),
             "ordinary stereo bypass: height " + std::to_string(NSHeight(view.frame)) + " vs " +
                 std::to_string(active_height));
@@ -1223,9 +1237,9 @@ void files() {
     [second refresh];
     require([view.statusField.stringValue isEqualToString:@"Active"] &&
                 [second.statusField.stringValue isEqualToString:@"Active"] &&
-                [view.filterNoteField.stringValue containsString:@"three.wav"] &&
-                second.filterNoteField.stringValue.length == 0 &&
-                loaded_path(unit) == again.string() && loaded_path(other) == stereo.string(),
+                [view.problemHeadlineField.stringValue containsString:@"three.wav"] &&
+                second.problemsArea.hidden && loaded_path(unit) == again.string() &&
+                loaded_path(other) == stereo.string(),
             "refusal crossed between windows");
     const auto pending = [view startChoosing];
     [host close]; // The host keeps the closed window and the view in it.
@@ -1320,11 +1334,14 @@ void files() {
                                                            withSize:NSMakeSize(0, 0)];
         wide.set_bypass(true);
         [wide_view refresh];
-        require(report(wide).status_name == "Bypassed" &&
-                    !wide_view.explanationView.enclosingScrollView.superview.superview.superview
-                         .hidden &&
-                    contains(wide_view.explanationView.string, "The outputs are silent"),
-                "crossover bypass message: " + text(wide_view.explanationView.string));
+        // PLUG-102: it is not a problem, so it takes the problems area's
+        // place as a notice.
+        require(
+            report(wide).status_name == "Bypassed" && !wide_view.problemsArea.hidden &&
+                wide_view.problemsSummaryField.superview.hidden &&
+                contains(wide_view.problemHeadlineField.stringValue, "The outputs are silent") &&
+                wide_view.explanationView.enclosingScrollView.hidden,
+            "crossover bypass message: " + text(wide_view.problemHeadlineField.stringValue));
         wide.set_bypass(false);
     }
     require(choose(wide, fewer.string()) != noErr, "a 2-out filter chosen on 6 outputs");

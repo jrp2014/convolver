@@ -286,8 +286,7 @@ void window() {
         c.setParamNormalized(bypass_id, 1.0);
         [shown refresh];
         require([shown.statusField.stringValue isEqualToString:@"Bypassed"] &&
-                    NSHeight(shown.frame) == active_h &&
-                    shown.explanationView.enclosingScrollView.superview.superview.superview.hidden,
+                    NSHeight(shown.frame) == active_h && shown.problemsArea.hidden,
                 "VST3 ordinary stereo bypass moved the window or showed a message");
         c.setParamNormalized(bypass_id, 0.0);
         [shown refresh];
@@ -528,7 +527,9 @@ void window() {
             "diagnostics: " + text(copied));
 
     // Showing the reference lines makes the view taller: it asks the host
-    // for the new size, and the host's onSize keeps it in place.
+    // for the new size, and the host's onSize keeps it in place. PLUG-102:
+    // they are in Details, which the bar shows first.
+    [shown showWorkspace:1];
     frame.asked.clear();
     [shown showReference:YES];
     require(!frame.asked.empty() &&
@@ -662,13 +663,24 @@ void output_section_follows_meters() {
             view.resetPeaksButton.enabled,
         "Output section: " + text(view.outputSummaryField.stringValue) + " | " +
             text(view.outputRowsField.stringValue));
+    // PLUG-102: samples over full scale are a problem that has happened,
+    // with Reset Peaks as its fix, until the peaks are reset.
+    require(
+        !view.problemsArea.hidden &&
+            [view.problemHeadlineField.stringValue
+                isEqualToString:@"Peak +6.0 dBFS on Out 1 in 1.0 s; 3 samples over full scale"] &&
+            [view.problemFixButton.title isEqualToString:@"Reset Peaks"] && view.quietField.hidden,
+        "over full scale in the problems area: " + text(view.problemHeadlineField.stringValue));
     [view.resetPeaksButton performClick:nil];
     require(resets == 1 && !view.outputAdviceField.hidden, "a refused Reset Peaks");
     [view refresh];
     require(resets == 2 && view.outputAdviceField.hidden &&
                 [view.outputSummaryField.stringValue
-                    isEqualToString:@"No audio in 0.0 s; no samples over full scale"],
-            "after Reset Peaks: " + text(view.outputSummaryField.stringValue));
+                    isEqualToString:@"No audio in 0.0 s; no samples over full scale"] &&
+                view.problemsArea.hidden &&
+                [view.quietField.stringValue isEqualToString:view.outputSummaryField.stringValue],
+            "after Reset Peaks: " + text(view.outputSummaryField.stringValue) + " | quiet " +
+                text(view.quietField.stringValue));
     [view refresh];
     require(resets == 2, "Reset Peaks asked again once taken");
 }

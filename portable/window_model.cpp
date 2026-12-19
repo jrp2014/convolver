@@ -989,8 +989,7 @@ policy::Fix fix_for(WindowAction action) {
 }
 } // namespace
 
-TopContent top_content(const WindowContent& c, const OutputMeterContent& meters,
-                       const std::string& watch) {
+TopContent top_content(const WindowContent& c, const OutputMeterContent& meters) {
     using policy::Problem;
     using policy::Severity;
     TopContent top;
@@ -1050,12 +1049,8 @@ TopContent top_content(const WindowContent& c, const OutputMeterContent& meters,
         if (!c.filter_speakers.empty())
             top.description += " · " + c.filter_speakers;
     }
-    if (top.problems.empty() && !top.notice) {
-        std::string summary = meters.summary;
-        if (!summary.empty() && !watch.empty())
-            summary += " · ";
-        top.quiet = summary + watch;
-    }
+    if (top.problems.empty() && !top.notice)
+        top.quiet = meters.summary;
     return top;
 }
 

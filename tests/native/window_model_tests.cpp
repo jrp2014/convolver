@@ -1063,8 +1063,7 @@ void top_tests() {
     OutputMeterContent quiet_meters;
     quiet_meters.available = true;
     quiet_meters.summary = "Peak −3.2 dBFS on Out 2 in 12 s; no samples over full scale";
-    const auto refused = top_content(window_content(&refused_report, true, true), quiet_meters,
-                                     "Reloads when room.cfg changes.");
+    const auto refused = top_content(window_content(&refused_report, true, true), quiet_meters);
     require(refused.problems.size() == 1 && refused.problems[0].id == "refused" &&
                 refused.problems[0].severity == Severity::failure &&
                 refused.problems[0].headline == "Could not load “room-48k.wav”." &&
@@ -1079,10 +1078,10 @@ void top_tests() {
 
     auto kept = sample_report();
     kept.filter_note = "Could not load “room-96k.cfg”.\nStill playing “room-48k.cfg”.";
-    require(top_content(window_content(&kept, false, true), quiet_meters, "")
+    require(top_content(window_content(&kept, false, true), quiet_meters)
                     .problems[0]
                     .detail.starts_with("Still playing “room-48k.cfg”. The file was refused.") &&
-                top_content(window_content(&kept, false, true), quiet_meters, "")
+                top_content(window_content(&kept, false, true), quiet_meters)
                     .problems[0]
                     .fix.id.empty(),
             "DIAG-44: the note's second line says what plays; no Choose File where the window "
@@ -1095,24 +1094,21 @@ void top_tests() {
     active.filter_channels = "2 in → 6 out";
     active.filter_length = "0.68 s";
     active.filter_speakers = "Front left, front right";
-    const auto calm = top_content(window_content(&active, true, true), quiet_meters,
-                                  "Reloads when room.cfg changes.");
-    require(calm.problems.empty() && !calm.notice &&
-                calm.quiet == quiet_meters.summary + " · Reloads when room.cfg changes.",
-            "nothing wrong: the quiet line has the meters and the watch note: " + calm.quiet);
+    const auto calm = top_content(window_content(&active, true, true), quiet_meters);
+    require(calm.problems.empty() && !calm.notice && calm.quiet == quiet_meters.summary,
+            "nothing wrong: the quiet line says what the meters say: " + calm.quiet);
     require(calm.description == "2 in → 6 out · 48000 Hz · 0.68 s long · Front left, front right",
             "the speakers come last");
 
     active.problem = "The four-channel file plays as true stereo.";
-    const auto noted = top_content(window_content(&active, true, true), quiet_meters, "");
+    const auto noted = top_content(window_content(&active, true, true), quiet_meters);
     require(noted.problems.size() == 1 && noted.problems[0].severity == Severity::note &&
                 noted.problems[0].id == "status",
             "a notice about a filter that plays is a note");
     active.status.status = HostStatus::mismatch;
-    require(
-        top_content(window_content(&active, true, true), quiet_meters, "").problems[0].severity ==
-            Severity::failure,
-        "Mismatch is a failure");
+    require(top_content(window_content(&active, true, true), quiet_meters).problems[0].severity ==
+                Severity::failure,
+            "Mismatch is a failure");
     active.problem.clear();
 
     OutputMeterContent over = quiet_meters;
@@ -1120,7 +1116,7 @@ void top_tests() {
     over.summary = "Peak +1.2 dBFS on Out 1 in 12 s; 14 samples over full scale";
     over.advice = "Lower Gain.";
     active.status.status = HostStatus::active;
-    const auto clipped = top_content(window_content(&active, true, true), over, "");
+    const auto clipped = top_content(window_content(&active, true, true), over);
     require(clipped.problems.size() == 1 && clipped.problems[0].id == "over-full-scale" &&
                 clipped.problems[0].severity == Severity::happened &&
                 clipped.problems[0].headline == over.summary &&
@@ -1134,7 +1130,7 @@ void top_tests() {
     empty.plays = "Audio passes unchanged.";
     empty.fix = "Choose a filter.";
     empty.action = "choose filter";
-    const auto start = top_content(window_content(&empty, true, true), quiet_meters, "");
+    const auto start = top_content(window_content(&empty, true, true), quiet_meters);
     require(start.problems.empty() && start.notice &&
                 start.notice->headline == "Audio passes unchanged." &&
                 start.notice->detail == host_examples_hint &&
@@ -1142,7 +1138,7 @@ void top_tests() {
                 start.description.empty(),
             "no filter: a notice in the problems area's place, not a problem");
 
-    const auto none = top_content(window_content(nullptr, true, true), {}, "");
+    const auto none = top_content(window_content(nullptr, true, true), {});
     require(none.problems.size() == 1 &&
                 none.problems[0].headline == "Could not read the plug-in's current status." &&
                 none.problems[0].severity == Severity::failure,
