@@ -30,13 +30,13 @@ inline constexpr double axis_bottom = 16; // The frequency axis's figures.
 // The difference strip under a Frequency comparison (the plan's overlay,
 // on by default): ±6 dB in 50 points.
 inline constexpr double difference_height = 50;
-// The Speakers workspace shows beside Analysis only where Analysis keeps
-// the column it has at 760 points (the plan's layout policy: a wider
-// window never narrows the plot) and the speakers' column has its least
-// width (360 points) beside it.
-inline constexpr double alongside_column = 760;
+// Speakers goes beside Analysis only when the user chooses it and both
+// columns fit (decision 21): Analysis at least 560 points, the speakers'
+// column 360 points, with a divider and 16 points either side. Analysis
+// takes all the width left, so the plot narrows only by the user's choice.
+inline constexpr double analysis_least = 560;
 inline constexpr double speakers_column = 360;
-inline constexpr double alongside_from = alongside_column + 2 * 16 + speakers_column;
+inline constexpr double alongside_from = analysis_least + 2 * 16 + speakers_column;
 // The problems area's bounds (decision 19): a headline of two lines at
 // most and a detail of three, then an ellipsis and Review All.
 inline constexpr int headline_lines = 2;
@@ -204,6 +204,7 @@ struct Scenario {
     std::size_t selected = 0;
     bool strip = true; // The selected speaker's row, in Analysis.
     Workspace workspace = Workspace::analysis;
+    bool beside = false;                           // The user chose Speakers beside Analysis.
     bool plot_options_open = false;                // ▸ Plot options, in Analysis.
     bool delay_in_ms = false;                      // Adjust's Delay unit.
     bool matched = true;                           // Match levels.
@@ -221,9 +222,16 @@ struct Scenario {
     const char* latency = "512 frames";
 };
 
-// Whether the Speakers workspace shows beside Analysis.
-inline bool alongside(const Scenario& s) {
+// Whether the Speakers workspace can go beside Analysis, and whether it does.
+inline bool beside_offered(const Scenario& s) {
     return s.width >= alongside_from;
+}
+inline bool alongside(const Scenario& s) {
+    return s.beside && beside_offered(s);
+}
+// The Analysis column's width, its margins included.
+inline double analysis_column(const Scenario& s) {
+    return alongside(s) ? s.width - 2 * 16 - speakers_column : s.width;
 }
 
 // The problems, most serious first: a refusal or fault, then what has
@@ -387,7 +395,7 @@ inline constexpr Finding long_treble{
     "Might mean: a slightly softer top from B; a difference this small can be hard to hear.",
     "Elsewhere they differ by under 0.3 dB."};
 
-inline constexpr std::array<Scenario, 22> scenarios{{
+inline constexpr std::array<Scenario, 24> scenarios{{
     {.id = "E-560-room-correction",
      .what = "Comparing B and D; Left treble selected, with adjustments",
      .width = 560,
@@ -666,7 +674,7 @@ inline constexpr std::array<Scenario, 22> scenarios{{
      .finding = c_bass,
      .workspace = Workspace::details},
     {.id = "E-1152-alongside",
-     .what = "Speakers beside Analysis, from about 1,150 points",
+     .what = "Speakers beside Analysis, chosen by the user, at 1,152 points",
      .width = 1152,
      .height = 680,
      .question = "Which correction do you prefer?",
@@ -678,7 +686,35 @@ inline constexpr std::array<Scenario, 22> scenarios{{
      .cursor_line = "9.0 kHz · Left treble, dB relative to the input: B −6.1, D −5.1, B − D −1.0",
      .finding = treble,
      .selected = 4,
-     .workspace = Workspace::speakers},
+     .workspace = Workspace::speakers,
+     .beside = true},
+    {.id = "E-960-beside",
+     .what = "Speakers beside Analysis at 960 points, the narrowest Analysis column",
+     .width = 960,
+     .height = 680,
+     .question = "Which correction do you prefer?",
+     .playing = b_revised,
+     .other = d_reference,
+     .quiet = quiet_room,
+     .change = treble_change,
+     .finding = treble,
+     .selected = 4,
+     .workspace = Workspace::speakers,
+     .beside = true},
+    {.id = "E-1152-analysis",
+     .what = "Analysis at 1,152 points, Speakers not beside: the plot takes the width",
+     .width = 1152,
+     .height = 680,
+     .question = "Which correction do you prefer?",
+     .playing = b_revised,
+     .other = d_reference,
+     .quiet = quiet_room,
+     .change = treble_change,
+     .cursor = true,
+     .cursor_line = "9.0 kHz · Left treble, dB relative to the input: B −6.1, D −5.1, B − D −1.0",
+     .finding = treble,
+     .selected = 4,
+     .workspace = Workspace::analysis},
 }};
 
 // The synthetic responses, in dB relative to the input, that both probes

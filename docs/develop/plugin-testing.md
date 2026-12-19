@@ -281,8 +281,9 @@ which lay out the mock-ups' content (`option_e_content.hpp`: today's
 controls, the comparison, the exceptional states, the problems area with
 several problems and with one too long for it, each workspace (Analysis,
 Speakers, Details), the longest speaker names, eight and twelve outputs,
-widths either side of 760 and 960, Speakers beside Analysis at 1,152, and a
-window with every disclosure open) at the target sizes and
+widths either side of 760 and 960, Speakers beside Analysis on the user's
+request at 960 and 1,152 and not at 1,152, and a window with every
+disclosure open) at the target sizes and
 report:
 
 - the height each window needs with its workspace's flexible part at its

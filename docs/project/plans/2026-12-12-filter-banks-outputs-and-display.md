@@ -98,8 +98,9 @@ merged and #637 had closed unmerged.
   workspace (Analysis, Speakers, Details), and the selected speaker keeps
   one row in Analysis; playback controls stay at the bottom. 560 × 640
   points is the complete window; 760 × 680 adds a larger plot and
-  precision controls; 960 × 680 a wider plot, with Speakers beside it
-  only where the plot keeps its width ([the window](#the-window)).
+  precision controls; 960 × 680 a wider plot; where both fit, the user
+  can put Speakers beside Analysis, a remembered choice
+  ([the window](#the-window)).
 - **Look.** A measurement instrument, not a product skin: native controls,
   system colours, a plain plot with a hairline grid and engineering scales
   ([visual style](#visual-style)), adopted throughout the window.
@@ -646,7 +647,7 @@ with the output settings in CNVS 7; without a name a row is "Out 5" and
 the panel is titled **Outputs**. (jrp, 13 December 2026: user names are
 saved in CNVS 7, up to 64 bytes of UTF-8 each.) The table and the
 selected speaker's adjustments are the **Speakers** workspace (decision
-19), beside Analysis where the plot keeps its width; Analysis keeps the
+19), beside Analysis where the user chooses and both fit (decision 21); Analysis keeps the
 **selected speaker's row** (its name in a menu, live level, Mute, Solo and
 **Adjust…**) ([sizes](#layout-and-sizes)).
 Selecting a row, or a speaker in the strip's menu, selects that speaker's
@@ -1478,8 +1479,8 @@ sees the measured sizes.
 | --- | --- |
 | **560 × 640** (working target), the smallest | The complete window: the comparison, the problems area, the three workspaces and playback. In Analysis, **▸ Plot options**, **▸ More about this difference** and **▸ Decay times by band** are disclosures |
 | **760 × 680** (working target) | All of the above, with a larger plot and the cursor readout under it (frequency, the selected speaker, both slots' levels and their difference) with Show Cursor and Copy Data in the caption |
-| **960 × 680** (working target) | All of the above, with a wider plot. Speakers stays a workspace: beside the plot it would leave the plot narrower than at 959 points ([layout policy](#layout-policy)) |
-| **Speakers beside Analysis**, from about 1,150 points wide | Where the plot keeps at least the width it has at 760 points, the Speakers workspace shows beside Analysis, and the bar offers Analysis and Details |
+| **960 × 680** (working target) | All of the above, with a wider plot |
+| **Speakers beside Analysis**, where both columns fit (about 950 points on macOS) and the user chooses it | **Speakers beside Analysis**, a check box at the end of the workspace bar shown only where both fit, puts Speakers in a column of its own width beside Analysis, which takes all the width left; the bar then offers Analysis and Details. The choice is remembered with the display preferences; where the window becomes too narrow, Speakers is a workspace again, the workspace the user was in stays, and widening brings the column back (decision 21) |
 
 **Measured so far** (13 December 2026, macOS 26 and Windows at 96 DPI,
 before the decisions above): at 560 × 640 the everyday comparison needed
@@ -1563,11 +1564,12 @@ rules tuned to fit a set of examples.
   workspace, which scrolls.
 - **Responsive width.** Thresholds follow the content's measured needs,
   not fixed sizes: the cursor readout appears where the plot is wide
-  enough for it; the Speakers workspace shows beside Analysis only where
-  the plot keeps at least the width it has at the 760-point layout. **A
-  wider window never makes the plot narrower and never loses a
-  capability.** A menu takes its own width ("Compare with…" needs 143
-  points on macOS).
+  enough for it; Speakers can go beside Analysis where both columns'
+  measured least widths fit, and only when the user chooses it
+  (decision 21). **A wider window never makes the plot narrower and never
+  loses a capability**: Analysis takes all the width Speakers leaves, so
+  the plot narrows only when the user puts Speakers beside it. A menu
+  takes its own width ("Compare with…" needs 143 points on macOS).
 - **More content goes in a workspace.** A new feature joins the workspace
   it belongs to (more outputs in Speakers, processing time in Details);
   it does not add a row to the top or to playback.
@@ -2046,6 +2048,15 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
     three sizes on both systems (macOS 640 and 659 points, Windows at most
     634 and 656) with "Which correction do you prefer?" kept; jrp preferred
     this to dropping the question, scrolling Analysis or growing the sizes.
+21. **Speakers beside Analysis on request** (jrp, 19 December 2026, after
+    an outside review found that the automatic column from 1,152 points
+    narrowed the plot from 1,151 to 760 points wide, against the rule that
+    a wider window never narrows it). Speakers goes beside Analysis only
+    when the user chooses it and both columns' measured least widths fit;
+    Analysis takes all the width left; the choice is remembered with the
+    display preferences, and where the window becomes too narrow Speakers
+    is a workspace again without moving the user from the workspace they
+    were in. A draggable divider was not chosen.
 
 Also decided: the load figures are called **Processing time** and shown as
 figures only, with no gauge or traffic-light colours; and the mock-up's

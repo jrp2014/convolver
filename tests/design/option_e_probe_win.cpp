@@ -844,7 +844,7 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
     unspoken.clear();
     drawn.clear();
     current = &s;
-    const int column = px(e::alongside(s) ? e::alongside_column : s.width);
+    const int column = px(e::analysis_column(s));
     const int left = px(e::margin), wide_px = column - 2 * left;
     RECT frame{0, 0, px(s.width), px(s.height)};
     const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_CLIPCHILDREN;
@@ -1053,6 +1053,16 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         for (Item& b : bar) {
             b.at = x;
             x += b.w;
+        }
+        // At the bar's end, where both columns fit: the user's choice of
+        // Speakers beside Analysis (decision 21).
+        if (e::beside_offered(s)) {
+            Item choice = p.check(L"Speakers beside Analysis", beside);
+            SetWindowLongW(choice.hwnd, GWL_STYLE,
+                           GetWindowLongW(choice.hwnd, GWL_STYLE) | WS_GROUP);
+            Probe::name(choice.hwnd, L"Show Speakers beside Analysis");
+            choice.at = wide_px - choice.w;
+            bar.push_back(choice);
         }
         p.row("workspace bar", 0, "workspace bar", bar, gap + px(2), 0);
     }
@@ -1409,7 +1419,7 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
 
     const int top = px(e::margin_vertical);
     int least = p.lay_out(top, px(s.height));
-    // Speakers beside Analysis, from about 1,150 points.
+    // Speakers beside Analysis, where the user chose it (decision 21).
     int right_least = 0;
     std::optional<Probe> right;
     if (beside) {

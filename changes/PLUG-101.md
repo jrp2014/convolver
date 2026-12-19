@@ -69,3 +69,13 @@
   question (an outside review's suggestion), letting Analysis scroll, or
   growing the sizes. See the
   [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes).
+- **19 December 2026.** An outside review found that Speakers shown
+  automatically beside Analysis from 1,152 points narrowed the plot from
+  1,151 to 760 points wide, against the rule that a wider window never
+  narrows it. jrp chose to show Speakers beside Analysis only on the
+  user's request, remembered with the display preferences, where both
+  columns' measured least widths fit, with Analysis taking all the width
+  left; where the window becomes too narrow, Speakers is a workspace again
+  and the user stays in their workspace. A draggable divider was not
+  chosen. See the
+  [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-policy).
