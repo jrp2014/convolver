@@ -50,8 +50,10 @@ jobs:
   # A pull request builds the candidates only when it changes what they are
   # built from or hold: release files, packaged pages, the macOS window, the
   # build configuration or shipped dependencies (CI-34). For anything else,
-  # start this workflow by hand on the branch. Pushes to main, the weekly and
-  # manual runs always build them (scripts/ci_scope.py,
+  # start this workflow by hand on the branch. A push to main builds them by
+  # the same rules, from every file changed since their last full run after a
+  # merge (CI-101); the overnight full CI, the weekly, tag and other manual
+  # runs always build them (scripts/ci_scope.py,
   # docs/develop/ci.md#when-pull-requests-build-the-candidates).
   scope:
     runs-on: ubuntu-latest
