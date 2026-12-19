@@ -3040,10 +3040,13 @@ int check_try(OptionETry* w, NSString* folder) {
     [w rebuild:nullptr];
     [w expect:![[w words] containsString:@"is on disk"]
          what:@"Keep Now with the newest version: nothing waits on disk"];
-    // The focus and the scroll position stay through an update.
+    // The focus and the scroll position stay through an update, in a
+    // window short enough for Speakers to scroll 40 points (a position
+    // past the end is now brought within range).
     [w startComparing:nil];
     w.selected = 4;
     w.workspace = e::Workspace::speakers;
+    w.height = 580;
     [w rebuild:nullptr];
     [w->_scroll.contentView scrollToPoint:NSMakePoint(0, 40)];
     [w->_scroll reflectScrolledClipView:w->_scroll.contentView];
@@ -3056,6 +3059,7 @@ int check_try(OptionETry* w, NSString* folder) {
          what:@"the focus stays in the trim box through an update"];
     [w expect:before > 1 && std::fabs(w->_scroll.contentView.bounds.origin.y - before) < 1
          what:@"the workspace stays where it was scrolled through an update"];
+    w.height = 640;
     // Dimmed: what the mock-up does not model.
     NSControl* blind = (NSControl*)find_control(w.window.contentView, @"Start Blind Test");
     [w expect:blind != nil && !blind.enabled
