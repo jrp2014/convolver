@@ -266,9 +266,15 @@ tresult Processor::arrange(SpeakerArrangement* in, int32 ni, SpeakerArrangement*
                 false);
         return kResultFalse;
     };
-    if (core_.settling.active())
+    // VST3-36: a JUCE host offers the layout again when it starts the
+    // plug-in again without stopping it; the same layout changes nothing.
+    if (core_.settling.active()) {
+        if (ni == 1 && no == 1 && in && out && in[0] == input_arrangement_ &&
+            out[0] == output_arrangement_)
+            return kResultOk;
         return refuse(
             [] { return std::string("the host changed it while the plug-in was active."); });
+    }
     if (ni != 1 || no != 1 || !in || !out)
         return decline([&] {
             if (ni == 1 && no == 1) // Counts that fit, without their arrangements.
@@ -333,13 +339,11 @@ tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) try {
         // DIAG-1: say why the host's settings were refused (core_.lines.add() skips a
         // repeat of the same line, as hosts retry).
         std::string why;
-        if (core_.settling.active())
-            why = "the host changed them while the plug-in was active.";
         // VST3-9: a rate that is not a whole number of hertz (a pull-down
         // rate) is accepted; no filter suits it, so the plug-in plays
         // silence and says why, keeping its filter for a matching rate.
-        else if (!std::isfinite(setup.sampleRate) || setup.sampleRate < 1 ||
-                 setup.sampleRate > max_sample_rate)
+        if (!std::isfinite(setup.sampleRate) || setup.sampleRate < 1 ||
+            setup.sampleRate > max_sample_rate)
             why = "the sample rate must be from 1 to " + std::to_string(max_sample_rate) + " Hz.";
         else if (setup.maxSamplesPerBlock < 1 ||
                  std::cmp_greater(setup.maxSamplesPerBlock, max_block_frames))
@@ -358,10 +362,14 @@ tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) try {
                        " samples): " + why +
                        " The host may report the plug-in as unusable, or offer other settings.";
             });
+        } else if (core_.settling.active()) {
+            result = setup_while_active(setup);
         } else {
             result = AudioEffect::setupProcessing(setup);
-            if (result == kResultOk)
+            if (result == kResultOk) {
                 host_rate_.store(setup.sampleRate);
+                max_block_.store(setup.maxSamplesPerBlock);
+            }
         }
     }
     core_.write_log();
@@ -370,6 +378,53 @@ tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) try {
     return result;
 } catch (...) {
     return kInternalError;
+}
+// VST3-36 (jrp's host tests of 1.4.14, 19 December 2026): the SDK has the
+// host stop the plug-in before it changes these settings, but some hosts
+// change them while it is active and carry on. foobar2000 2.26's VST
+// adapter 0.15 starts each track's instance at 44100 Hz and then sets the
+// track's rate without stopping it; refused, the plug-in played the 44.1 kHz
+// filter at 48 and 96 kHz, with every delay too short. JUCE hosts
+// (Pedalboard 0.9.26) set a larger block while active when a call grows,
+// then start the plug-in again without stopping it; refused, the larger
+// calls passed through dry and the filter's history was lost.
+//
+// So the settings are taken as a stop and start would take them. A new rate
+// starts the plug-in again at once, as an activation does: the entry of a
+// configuration list for the new rate, or Mismatch's silence, plays from the
+// next block. Only the block size or the sample size, at the same rate,
+// keeps the processor playing, with its history: process() plays a call
+// longer than the processor was built for in parts.
+tresult Processor::setup_while_active(ProcessSetup& setup) {
+    const auto before = processSetup;
+    const auto result = AudioEffect::setupProcessing(setup);
+    if (result != kResultOk)
+        return result;
+    host_rate_.store(setup.sampleRate);
+    max_block_.store(setup.maxSamplesPerBlock);
+    if (setup.sampleRate == before.sampleRate)
+        return result;
+    // A note, not a problem: the host is followed.
+    core_.lines.add(
+        [&] {
+            const auto rate = [](double hertz) {
+                HostLayout host{};
+                set_host_rate(host, hertz);
+                return host_rate_text(host);
+            };
+            return "The host changed the sample rate from " + rate(before.sampleRate) + " to " +
+                   rate(setup.sampleRate) +
+                   " without stopping the plug-in first, so Convolver started again at the new "
+                   "rate.";
+        },
+        false);
+    observe_skipped(true);
+    observe_faults(); // Before the processor that counted them goes.
+    core_.settling.stopped();
+    if (!start_locked())
+        if (auto* playing = core_.host())
+            playing->silence(); // Nothing plays at the old rate.
+    return result;
 }
 HostLayout Processor::layout() const {
     HostLayout host{0, static_cast<std::size_t>(inputs_), static_cast<std::size_t>(outputs_),
@@ -398,23 +453,35 @@ tresult PLUGIN_API Processor::setActive(TBool state) try {
 tresult Processor::activate(TBool state) {
     const Locked lock(*this);
     observe_skipped(true); // ROBUST-16: all of them, at each start and stop.
-    observe_faults();      // Before the processor that counted them goes.
     if (state) {
+        // VST3-36: a host that starts the plug-in again without stopping it
+        // (JUCE's, after a larger block: setup_while_active()) keeps the
+        // processor playing, with its history, when the rate and buses are
+        // those it was started with.
+        const auto& started = core_.settling.last_start();
+        if (core_.settling.active() && core_.host() && started && *started == layout())
+            return AudioEffect::setActive(state);
+        observe_faults(); // Before the processor that counted them goes.
         // A filter that does not suit the host plays silence, and is kept so
         // that correcting the rate or layout brings it back. The bypass is
         // read once, so the log says the one the processor starts with.
-        reset_requested_.store(false); // A new processor starts reset.
-        const bool started =
-            core_.start(layout(), static_cast<std::size_t>(processSetup.maxSamplesPerBlock),
-                        settings(), bypass_.load());
-        publish_timing();
-        if (!started)
+        if (!start_locked())
             return kResultFalse;
     } else {
+        observe_faults(); // Before the processor that counted them goes.
+        processing_.store(false);
         core_.stop(true); // No audio runs while inactive: every processor is freed.
         publish_timing();
     }
     return AudioEffect::setActive(state);
+}
+bool Processor::start_locked() {
+    reset_requested_.store(false); // A new processor starts reset.
+    const bool started =
+        core_.start(layout(), static_cast<std::size_t>(processSetup.maxSamplesPerBlock), settings(),
+                    bypass_.load());
+    publish_timing();
+    return started;
 }
 bool Processor::observe_faults() noexcept {
     observe_skipped(false);
@@ -704,7 +771,10 @@ tresult PLUGIN_API Processor::setProcessing(TBool state) {
     // Hosts may call this on the audio thread or another one, even while
     // process() runs (ROBUST-18), so it only asks: process() resets the
     // processor it plays before its next block, as the Audio Unit does.
-    if (state)
+    // VST3-36: only when processing starts, not when a host that is already
+    // processing says so again (JUCE's, when it starts the plug-in again
+    // without stopping it), which would drop the filter's history.
+    if (!processing_.exchange(state != 0) && state)
         reset_requested_.store(true);
     return kResultOk;
 }
@@ -1024,8 +1094,10 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
     // or not (ROBUST-16).
     const auto held = core_.playing.hold<0>(); // process() is its one reader.
     auto* host = held.get();
-    if (d.numSamples < 0 || d.numSamples > processSetup.maxSamplesPerBlock || d.numInputs < 0 ||
-        d.numInputs > 1 || d.numOutputs < 0 || d.numOutputs > 1)
+    // VST3-36: the largest block of the host's last accepted settings, which
+    // it may change while this runs (setup_while_active()).
+    if (d.numSamples < 0 || d.numSamples > max_block_.load(std::memory_order_relaxed) ||
+        d.numInputs < 0 || d.numInputs > 1 || d.numOutputs < 0 || d.numOutputs > 1)
         return refuse_block(host, d), signal_faults(host, d), kInvalidArgument;
     if (holding_for_tests)
         holding_for_tests();
@@ -1038,11 +1110,20 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
     if (d.numOutputs && d.outputs)
         d.outputs[0].silenceFlags = 0; // Set again below once the output is known.
     silent_outputs_ = ~uint64(0);
+    // VST3-36: a call longer than the processor was built for (the host
+    // set a larger block at the same rate while active) plays in parts.
+    const auto part = static_cast<int32>(std::min<std::size_t>(
+        host ? host->max_frames() : 1, static_cast<std::size_t>(max_block_frames)));
     auto render = [&](int32 first, int32 count) {
-        if (!count)
-            return true;
-        return d.symbolicSampleSize == kSample32 ? segment<float>(*host, d, first, count)
-                                                 : segment<double>(*host, d, first, count);
+        while (count > 0) {
+            const auto n = std::min(count, part);
+            if (!(d.symbolicSampleSize == kSample32 ? segment<float>(*host, d, first, n)
+                                                    : segment<double>(*host, d, first, n)))
+                return false;
+            first += n;
+            count -= n;
+        }
+        return true;
     };
     int32 position = 0;
     if (d.inputParameterChanges) {
@@ -1125,7 +1206,7 @@ void Processor::refuse_block(HostProcessor* host, const ProcessData& d, Refusal 
     }
     constexpr auto relaxed = std::memory_order_relaxed;
     refused_frames_.store(d.numSamples, relaxed);
-    refused_largest_.store(processSetup.maxSamplesPerBlock, relaxed);
+    refused_largest_.store(max_block_.load(relaxed), relaxed);
     refused_inputs_.store(d.numInputs > 0 && d.inputs ? d.inputs[0].numChannels : 0, relaxed);
     refused_outputs_.store(d.numOutputs > 0 && d.outputs ? d.outputs[0].numChannels : 0, relaxed);
     refusal_.store(why, std::memory_order_release); // Last: observe_faults() reads it first.

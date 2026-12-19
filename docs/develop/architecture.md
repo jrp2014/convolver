@@ -428,7 +428,7 @@ The comments beside each member say the same in the code.
 
 | Adapter | Thread | Calls | Locks |
 | --- | --- | --- | --- |
-| VST3 | Audio | `process()`; `setProcessing()`, which hosts may call on the audio thread or another and which only stores a reset request that `process()` carries out before its next block (ROBUST-18) | None: atomics and `process()`'s mark in `PlayingProcessor` |
+| VST3 | Audio | `process()`; `setProcessing()`, which hosts may call on the audio thread or another and which only stores a reset request that `process()` carries out before its next block (ROBUST-18), when processing starts rather than repeats (VST3-36) | None: atomics and `process()`'s mark in `PlayingProcessor` |
 | VST3 | The host's control threads (hosts may restore off the UI thread) | The processor's other calls: `setActive`, `setupProcessing`, `setBusArrangements`, `setState`, `getState`, `connect`, `notify` | The control lock (`Processor::Locked`, `HostInstance::Locked`), which first frees replaced processors no reader holds |
 | VST3 | The controller's UI thread (the one that initialized it), and any thread a host restores or pairs it on (`setState`, `setComponentState`, `notify`) | Parameters, the window, `refresh()`; the processor through `Bridge::call` | `bridge_lock_` and `status_lock_` briefly, never across a call to the processor; the processor's calls take its control lock |
 | Audio Unit | Render | `Render` | None: atomics and a mark |

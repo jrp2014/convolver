@@ -1200,6 +1200,21 @@ How each adapter meets the contract where its format differs:
   It converts only on the UI thread (`initialize`, `getParamStringByValue`),
   because the SDK's converter is one object for the whole module. The
   Status wording itself stays ASCII.
+  The SDK has the host stop the plug-in before it changes its processing
+  settings, but foobar2000's VST adapter 0.15 sets a track's rate while the
+  plug-in is active, and JUCE hosts (Pedalboard 0.9.26) set a larger block
+  and the same buses then and start it again without stopping it (VST3-36,
+  jrp's host tests of 1.4.14). So `setupProcessing` while active is taken as
+  a stop and start would take it: a new rate starts the plug-in again at
+  once (the list entry for it, or Mismatch's silence, from the next block),
+  and the block or sample size alone keeps the processor and its history,
+  with `process()` playing a call longer than it was built for in parts.
+  `setBusArrangements` while active takes the same buses and refuses others;
+  `setActive(true)` while active keeps the processor when the rate and buses
+  are those it started with; and only a `setProcessing(true)` that follows
+  `false` or a start asks for a reset, not one that repeats it
+  (`vst3.adapter` `rate_changed_while_active`, `larger_blocks_while_active`;
+  `vst3.pedalboard`).
 - **Audio Unit:** latency and tail are reported in seconds, with a property
   change notification when either changes, except while the host
   uninitializes the unit, which reads them again when it next asks; the

@@ -1122,6 +1122,9 @@ void HostProcessor::silence(std::uint64_t through) noexcept {
 std::size_t HostProcessor::latency_frames() const noexcept {
     return impl_->block;
 }
+std::size_t HostProcessor::max_frames() const noexcept {
+    return impl_->maximum;
+}
 std::size_t HostProcessor::tail_frames() const noexcept {
     return impl_->tail.load();
 }

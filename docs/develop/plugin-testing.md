@@ -14,14 +14,14 @@ when CI runs which of them is in [CI](ci.md).
   each with the command-line tool; the lifecycle sequences drive each
   adapter through the host calls that restore, replace and stop it.
 - Each format also has its own tests, validators (pluginval, `auval`,
-  `lv2lint`) and headless hosts (lilv, AVAudioEngine, Ardour). None of them proves
+  `lv2lint`) and headless hosts (lilv, AVAudioEngine, Ardour, Pedalboard). None of them proves
   a named commercial host works; that is [host testing](host-testing.md).
 
 Contents: [plug-in comparisons](#plug-in-comparisons) ·
 [lifecycle sequences](#lifecycle-sequences-plug-7) ·
 [load timing](#load-timing-perf-9) ·
 [plug-in format tests](#plug-in-format-tests): [VST3](#vst3-tests),
-[pluginval](#pluginval), [Audio Unit](#audio-unit-tests),
+[pluginval](#pluginval), [Pedalboard](#pedalboard), [Audio Unit](#audio-unit-tests),
 [AVAudioEngine render](#avaudioengine-render), [LV2](#lv2-tests),
 [Ardour, headless](#ardour-headless), [Jalv, headless](#jalv-headless),
 [Carla, headless](#carla-headless)
@@ -627,6 +627,33 @@ the weekly and manual runs but not for pull requests (CI-38); on macOS the
 pre-release adds `--rtcheck relaxed`. These runs load the plug-ins without a
 filter; audio with a filter loaded is checked by the PLUG-2 harnesses, the
 VST3 acceptance test and the Audio Unit's [AVAudioEngine render](#avaudioengine-render).
+
+### Pedalboard
+
+[Pedalboard](https://github.com/spotify/pedalboard) (Spotify, GPL-3.0) is a
+Python library that runs plug-ins through JUCE, one `process()` call at a
+time, so it reaches host orders the SDK's hosts do not. `vst3.pedalboard`
+([`tests/vst3/pedalboard_tests.py`](../../tests/vst3/pedalboard_tests.py))
+makes a preset with `convolver-preset` from a stereo impulse WAV whose taps
+lie beyond the first call's frames, loads it in the bundle, and compares
+noise played with `reset=False` against a direct double-precision
+convolution (tolerance 1e-5): in calls of 512 frames; in calls of 17, 63,
+127, 257 and 1023 frames, for which Pedalboard sets each larger block while
+the plug-in is active; and across a change to 44.1 kHz and back, which must
+play exact silence at 44.1 kHz (Mismatch) and the filter again at 48 kHz
+(VST3-36). It runs where `vst3.validator` runs, and skips itself (exit code
+77) when the `pedalboard` and `numpy` modules are missing; CI installs their
+newest releases for the Linux VST3 job. To run it locally:
+
+```sh
+python3 -m pip install pedalboard numpy
+python3 tests/vst3/pedalboard_tests.py build/VST3/Release/Convolver.vst3 build/convolver-preset
+```
+
+jrp's fuller Pedalboard kit (every stereo example, settings, state in a new
+process and across systems, 20 instances and the Reservoir tail), run on
+Windows and Ubuntu with 1.4.14, is kept in the project's shared files, not in
+the repository.
 
 ### Audio Unit tests
 

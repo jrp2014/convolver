@@ -318,12 +318,17 @@ void edge_cases() {
     // block's end leaves its echo for the next block, and a reset asked for
     // from another thread in between drops it. Then asked for over and over
     // while blocks play, it resets between blocks, never inside one.
+    // VST3-36: a reset is asked for when processing starts again
+    // (setProcessing(false), then true), not by a repeated true.
     {
         buffers.input.silenceFlags = 0;
         left.fill(0);
         left[511] = 1;
         require(p.process(d) == kResultOk, "impulse before a reset");
-        std::thread starter([&] { p.setProcessing(true); });
+        std::thread starter([&] {
+            p.setProcessing(false);
+            p.setProcessing(true);
+        });
         starter.join();
         left[511] = 0;
         require(p.process(d) == kResultOk, "block after a reset");
@@ -332,8 +337,10 @@ void edge_cases() {
                 "the echo played on after setProcessing(true)");
         std::atomic<bool> playing{true};
         std::thread restarting([&] {
-            while (playing.load())
+            while (playing.load()) {
+                p.setProcessing(false);
                 p.setProcessing(true);
+            }
         });
         bool finite = true;
         for (int block = 0; block < 200; ++block) {
@@ -4355,6 +4362,195 @@ void list_follows_host() {
     p.terminate();
 }
 
+// VST3-36: a mono 16-bit WAV of 0.5 at frame 0 and 0.25 at `echo`.
+void write_echo_wav(const std::filesystem::path& path, int rate, int echo) {
+    std::ofstream out(path, std::ios::binary);
+    const auto put = [&](std::uint32_t value, int bytes) {
+        for (int i = 0; i < bytes; ++i)
+            out.put(static_cast<char>((value >> (8 * i)) & 0xff));
+    };
+    const auto frames = static_cast<std::uint32_t>(echo + 1);
+    out.write("RIFF", 4);
+    put(36 + 2 * frames, 4);
+    out.write("WAVEfmt ", 8);
+    put(16, 4);
+    put(1, 2);
+    put(1, 2);
+    put(static_cast<std::uint32_t>(rate), 4);
+    put(static_cast<std::uint32_t>(rate * 2), 4);
+    put(2, 2);
+    put(16, 2);
+    out.write("data", 4);
+    put(2 * frames, 4);
+    for (std::uint32_t f = 0; f < frames; ++f)
+        put(f == 0 ? 16384 : f == frames - 1 ? 8192 : 0, 2);
+    require(static_cast<bool>(out), "could not write " + path.string());
+}
+// VST3-36: mono audio through process() in calls of `sizes` frames, in
+// order, each after `before` (the host's calls ahead of it); the output.
+std::vector<float> play_mono(Processor& p, const std::vector<float>& input,
+                             const std::vector<int>& sizes,
+                             const std::function<void(int)>& before = {}) {
+    std::vector<float> output(input.size());
+    std::size_t at = 0;
+    for (std::size_t i = 0; at < input.size(); ++i) {
+        const auto n = std::min<std::size_t>(static_cast<std::size_t>(sizes[i % sizes.size()]),
+                                             input.size() - at);
+        if (before)
+            before(static_cast<int>(n));
+        std::vector<float> in(input.begin() + static_cast<std::ptrdiff_t>(at),
+                              input.begin() + static_cast<std::ptrdiff_t>(at + n));
+        FloatBlock<1> block({in.data()}, {output.data() + at}, static_cast<int32>(n));
+        require(p.process(block.data) == kResultOk,
+                "a call of " + std::to_string(n) + " frames refused");
+        at += n;
+    }
+    return output;
+}
+// The worst difference from 0.5 at each impulse of `input` and 0.25 `echo`
+// frames later (after the Latency), and nothing elsewhere.
+float echo_error(const std::vector<float>& input, const std::vector<float>& output, int echo) {
+    std::vector<float> expected(output.size());
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        if (input[i] == 0)
+            continue;
+        for (const auto& [delay, level] : {std::pair{0, .5f}, std::pair{echo, .25f}})
+            if (const auto at = i + static_cast<std::size_t>(L + delay); at < expected.size())
+                expected[at] += input[i] * level;
+    }
+    float worst = 0;
+    for (std::size_t i = 0; i < output.size(); ++i)
+        worst = std::max(worst, std::abs(output[i] - expected[i]));
+    return worst;
+}
+// VST3-36 (jrp's foobar2000 2.26.4 test of 1.4.14, 19 December 2026): its
+// VST adapter starts each track's instance at 44100 Hz, restores the
+// state, then sets the track's rate while the plug-in is active and plays
+// without starting it again. Refused, the 44.1 kHz filter played at 48 and
+// 96 kHz with every delay too short. The new rate now starts the plug-in
+// again: a list's entry for it plays, and with none it is silent.
+void rate_changed_while_active() {
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-rate-while-active");
+    write_echo_wav(folder / "slow.wav", 44100, 30);
+    write_echo_wav(folder / "room.wav", 48000, 40);
+    std::ofstream(folder / "slow.cfg") << "44100 1 1 0\n0\n0\nslow.wav\n0\n0\n0\n";
+    std::ofstream(folder / "room.cfg") << "48000 1 1 0\n0\n0\nroom.wav\n0\n0\n0\n";
+    std::ofstream(folder / "rates.txt") << "slow.cfg\nroom.cfg\n";
+    HostApplication context;
+    Handler handler;
+    Processor p;
+    Controller c;
+    require(initialize_connected(context, handler, p, c), "rate while active: initialize");
+    SpeakerArrangement mono = SpeakerArr::kMono;
+    require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "rate while active: buses");
+    activate_audio_buses(p);
+    ProcessSetup setup{kOffline, kSample32, 512, 44100};
+    require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk &&
+                p.setProcessing(true) == kResultOk,
+            "rate while active: start at 44.1 kHz");
+    require(c.load_file((folder / "rates.txt").string()) && !p.failure(),
+            "rate while active: the list refused");
+    std::vector<float> impulse(2048);
+    impulse[0] = impulse[1000] = 1;
+    require(echo_error(impulse, play_mono(p, impulse, {512}), 30) < 1e-6f,
+            "rate while active: the 44.1 kHz entry does not play at 44.1 kHz");
+    // The same settings again, while active (foobar2000's converter): kept.
+    require(p.setupProcessing(setup) == kResultOk, "rate while active: the same settings refused");
+    setup.sampleRate = 48000;
+    require(p.setupProcessing(setup) == kResultOk, "rate while active: 48 kHz refused");
+    auto status = p.status();
+    require(status.status == convolver::HostStatus::active &&
+                status.text.find("Filter loaded: 48000 Hz") == 0,
+            "rate while active: at 48 kHz, status " + status.text);
+    require(echo_error(impulse, play_mono(p, impulse, {512}), 40) < 1e-6f,
+            "rate while active: the 48 kHz entry does not play at 48 kHz");
+    // A rate the list has no entry for: Mismatch's silence, not the 48 kHz
+    // filter at 96 kHz.
+    setup.sampleRate = 96000;
+    require(p.setupProcessing(setup) == kResultOk, "rate while active: 96 kHz refused");
+    status = p.status();
+    require(status.status == convolver::HostStatus::mismatch,
+            "rate while active: at 96 kHz, status " + status.text);
+    const auto silent = play_mono(p, impulse, {512});
+    require(std::all_of(silent.begin(), silent.end(), [](float x) { return x == 0; }),
+            "rate while active: a filter played at 96 kHz");
+    require(c.diagnostics().find("The host changed the sample rate from 48000 Hz to 96000 Hz "
+                                 "without stopping the plug-in first") != std::string::npos,
+            "rate while active: the log does not say the host changed the rate");
+    // The host stops and starts at 48 kHz, as the SDK says: the entry plays.
+    setup.sampleRate = 48000;
+    require(p.setProcessing(false) == kResultOk && p.setActive(false) == kResultOk &&
+                p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk &&
+                p.setProcessing(true) == kResultOk,
+            "rate while active: restart at 48 kHz");
+    require(echo_error(impulse, play_mono(p, impulse, {512}), 40) < 1e-6f,
+            "rate while active: the 48 kHz entry after a restart");
+    // New buses while active are still refused: process() reads them.
+    SpeakerArrangement stereo = SpeakerArr::kStereo;
+    require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultFalse,
+            "rate while active: new buses accepted while active");
+    p.setActive(false);
+    c.terminate();
+    p.terminate();
+    std::filesystem::remove_all(folder);
+}
+// VST3-36 (jrp's Pedalboard 0.9.26 tests of 1.4.14 on Windows and Ubuntu,
+// 19 December 2026): Pedalboard's JUCE host starts the plug-in for the
+// first call's frames and, when a later call is longer, sets the larger
+// block and the same buses while the plug-in is active, starts it again
+// without stopping it, and says processing started again. Refused, the
+// first 17 frames were filtered, the rest passed through dry and the echo
+// was lost. Now the processor plays on with its history, and plays the
+// longer calls in parts.
+void larger_blocks_while_active() {
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-larger-blocks");
+    write_echo_wav(folder / "room.wav", 48000, 300);
+    std::ofstream(folder / "room.cfg") << "48000 1 1 0\n0\n0\nroom.wav\n0\n0\n0\n";
+    std::vector<float> input(4096);
+    input[0] = 1;
+    input[200] = -.5f;
+    input[1500] = .75f;
+    const std::vector<int> growing{17, 63, 127, 257, 1023};
+    for (const bool juce : {true, false}) {
+        HostApplication context;
+        Handler handler;
+        Processor p;
+        Controller c;
+        require(initialize_connected(context, handler, p, c), "larger blocks: initialize");
+        SpeakerArrangement mono = SpeakerArr::kMono;
+        require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "larger blocks: buses");
+        activate_audio_buses(p);
+        ProcessSetup setup{kRealtime, kSample32, 17, 48000};
+        require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk &&
+                    p.setProcessing(true) == kResultOk,
+                "larger blocks: start with 17 frames");
+        require(c.load_file((folder / "room.cfg").string()) && !p.failure(),
+                "larger blocks: the filter refused");
+        const auto output = play_mono(p, input, growing, [&](int frames) {
+            if (frames <= setup.maxSamplesPerBlock)
+                return;
+            setup.maxSamplesPerBlock = frames;
+            require(p.setupProcessing(setup) == kResultOk,
+                    "larger blocks: " + std::to_string(frames) + " frames refused");
+            if (!juce) // foobar2000's order: the settings alone.
+                return;
+            require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk &&
+                        p.setActive(true) == kResultOk && p.setProcessing(true) == kResultOk,
+                    "larger blocks: JUCE's start again refused");
+        });
+        const auto error = echo_error(input, output, 300);
+        require(error < 1e-6f, std::string("larger blocks") + (juce ? " (JUCE)" : "") +
+                                   ": worst error " + std::to_string(error));
+        const auto status = p.status();
+        require(status.status == convolver::HostStatus::active,
+                "larger blocks: status " + status.text);
+        p.setActive(false);
+        c.terminate();
+        p.terminate();
+    }
+    std::filesystem::remove_all(folder);
+}
+
 // HOST-17 (2), in REAPER's order: the window's List entry line and name
 // for a list chosen while the host plays, after a rate change and after
 // reopening the project, without the list's files, on other channels. Each
@@ -7118,6 +7314,8 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"chosen_preset_before_activation", chosen_preset_before_activation},
         {"chosen_before_host_plays", chosen_before_host_plays},
         {"list_follows_host", list_follows_host},
+        {"rate_changed_while_active", rate_changed_while_active},
+        {"larger_blocks_while_active", larger_blocks_while_active},
         {"list_window_entry", list_window_entry},
         {"refused_state_keeps_parameters", refused_state_keeps_parameters},
         {"load_without_set_dirty", [] { load_without_set_dirty(false); }},

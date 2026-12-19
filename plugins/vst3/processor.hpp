@@ -235,6 +235,11 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     HostStatusLine status_locked() const;
     Steinberg::tresult load_state(Steinberg::IBStream*);
     Steinberg::tresult activate(Steinberg::TBool);
+    // VST3-36: settings the host changes while the plug-in is active.
+    Steinberg::tresult setup_while_active(Steinberg::Vst::ProcessSetup&);
+    // A processor for the host's settings, offered to process(); false if
+    // it could not be built (the failure is recorded). Under the control lock.
+    bool start_locked();
     HostLayout layout() const;
     std::optional<HostLayout> known_layout() const;
     template <class T>
@@ -314,14 +319,18 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // adopts the newest offer at its next call, holding it for the length of
     // that call; a later control call frees a replaced one it does not
     // hold), when the host's rate and buses count as known (PLUG-39 step 2,
-    // PLUG-84; PLUG-89: the bus arrangements and setupProcessing are refused
-    // while the host has the plug-in active), and the log lines. Under its
-    // control lock (Locked), except what process() reads.
+    // PLUG-84; PLUG-89: a new bus arrangement is refused while the host has
+    // the plug-in active; VST3-36: new processing settings are taken then), and the log lines.
+    // Under its control lock (Locked), except what process() reads.
     HostInstance core_;
     HostReportCount report_count_; // PERF-64, under the control lock: view()'s.
     // ROBUST-18: setProcessing(true), which hosts may call on any thread,
     // even while process() runs; process() resets before its next block.
     std::atomic<bool> reset_requested_{false};
+    // VST3-36: whether the host has said processing started
+    // (setProcessing(true) and not false since, or a stop): only a start
+    // asks for a reset.
+    std::atomic<bool> processing_{false};
     // DIAG-43: process() is the only writer. No log, lock or allocation
     // on the audio thread. No change to how automation is applied. Each
     // count is published (release) after the value it counts, and read
@@ -373,6 +382,10 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     std::atomic<HostTail> tail_{};
     static_assert(std::atomic<HostTail>::is_always_lock_free);
     std::atomic<double> host_rate_{0};
+    // VST3-36: the largest block of the host's accepted setupProcessing
+    // (processSetup's, which process() does not read: a host may change it
+    // while active).
+    std::atomic<Steinberg::int32> max_block_{0};
     // ROBUST-16: calls process() answered without playing the filter. A
     // call refused for not matching the host's setup is a fault
     // (HostProcessor::refuse_call()), shown as Audio fault; `refusal` keeps

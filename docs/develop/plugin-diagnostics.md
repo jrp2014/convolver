@@ -364,7 +364,8 @@ format.
   `CONVOLVER_LOG` into the build folder. Host requests the plug-in refuses
   are logged with the reason, as the host only gets an error code: VST3's
   `setupProcessing` (a rate that is not finite or outside 1 to 768000 Hz,
-  block size, sample size) and `setBusArrangements`
+  block size, sample size; a new rate while active is taken and logged as a
+  note, VST3-36) and `setBusArrangements` (other buses while active)
   (only an instance's first declined layout, as hosts offer one after another,
   worded as an offer Convolver declined rather than a failure, since REAPER
   offers every instance 64 channels each way first),

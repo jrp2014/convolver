@@ -1449,6 +1449,9 @@ class HostProcessor {
     }
     std::size_t latency_frames() const noexcept;
     std::size_t tail_frames() const noexcept;
+    // The most frames one process() call takes, as built (VST3-36: VST3's
+    // process() plays a longer call in parts of this many frames). Any thread.
+    std::size_t max_frames() const noexcept;
     // PLUG-10: the output meters (HostMeters), all of one moment: a reading
     // that overlaps the audio thread's change of them is read again. Control
     // side: allocates, and may wait briefly for the audio thread.
