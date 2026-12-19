@@ -59,3 +59,13 @@
   tests keep its checks, and the design is measured again at the three
   working sizes before any grows. See the
   [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-policy).
+- **19 December 2026.** Decision 19 added a workspace bar, about 30
+  points, so the comparison no longer fitted 560 × 640 and 760 × 680.
+  jrp moved **Bypass** from playback to the top line, beside the Status
+  that says whether the filter is processing, and trimmed the top and
+  bottom margins from 14 to 12 points; measured, the comparison then fits
+  all three working sizes on macOS and Windows with "Which correction do
+  you prefer?" kept, so no size grows. He preferred this to dropping the
+  question (an outside review's suggestion), letting Analysis scroll, or
+  growing the sizes. See the
+  [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes).

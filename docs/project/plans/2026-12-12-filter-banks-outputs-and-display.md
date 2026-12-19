@@ -1418,7 +1418,9 @@ appear there once a filter plays.
 
 Top to bottom, at every size (decision 19):
 
-1. **Choose Filter**, the filter's name and the Status on one line.
+1. **Choose Filter**, the filter's name, the Status and **Bypass** on one
+   line (decision 20): Bypass sits with the Status that says whether the
+   filter is processing, and stays in view however the window scrolls.
 2. **The problems area**, when there is a problem ([exceptions](#exceptions)).
 3. **The comparison** (or, with one filter, its description), then **the
    quiet line** when there is no problem.
@@ -1457,8 +1459,8 @@ Top to bottom, at every size (decision 19):
      **Show Log**.
 6. **Playback**, always at the bottom in the same place, with today's
    controls as they are: the **Gain** and **Mix** sliders, each with its
-   typed value and unit (and Mix's Dry and Wet ends), **Gain mode**,
-   **Latency** and **Bypass**.
+   typed value and unit (and Mix's Dry and Wet ends), **Gain mode** and
+   **Latency**. Bypass moved to the top line (decision 20).
 
 Every figure says what it is relative to: live levels in dBFS, the peak
 so far in dBFS or as dB below clipping (saying which), gains, trims and
@@ -1499,7 +1501,7 @@ comparison needed 668 points at 560 × 640 and 687 at 760 × 680 on macOS
 (650 and 671 on Windows, up to 686 at 125%), while Speakers at 960 × 680
 (627) and Speakers beside Analysis at 1,152 × 680 (655) fitted. With
 Bypass beside the Status on the top line and 12-point top and bottom
-margins (577b44f, on trial and not yet decided), the comparison needs 640
+margins (577b44f, jrp's decision 20), the comparison needs 640
 and 659 on macOS and at most 634 and 656 on Windows, so it fits all three
 sizes; Before and Now, several problems, a problem too long for its area,
 long names, Details and every disclosure open grow the window or scroll,
@@ -1660,7 +1662,8 @@ mode get equal care.
   activity bar each, in a single colour with no zones; a check's verdict
   is a small ✓ or ! symbol in the label colour, never a coloured light.
 - **Typography and spacing.** The system font at the window's existing
-  sizes, the same 20-point margins and 10-point gaps, controls aligned with
+  sizes, 20-point margins at the sides and 12 points above and below
+  (decision 20), 8-point gaps between sections (decision 18), controls aligned with
   the form above them, tabular digits wherever numbers line up (meters,
   tables, facts).
 - **Plain language.** Every control and figure has a plain explanation in
@@ -2034,6 +2037,15 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
     overflow priorities and responsive behaviour, and permanent tests keep
     its checks. The design is measured again at 560 × 640, 760 × 680 and
     960 × 680 before any size grows.
+20. **Bypass on the top line** (jrp, 19 December 2026, on the
+    measurements of decision 19). The workspace bar added about 30 points,
+    so the comparison no longer fitted 560 × 640 and 760 × 680. Bypass
+    moves from playback to the top line, beside the Status that says
+    whether the filter is processing, and the top and bottom margins go
+    from 14 to 12 points. Measured at 577b44f, the comparison then fits all
+    three sizes on both systems (macOS 640 and 659 points, Windows at most
+    634 and 656) with "Which correction do you prefer?" kept; jrp preferred
+    this to dropping the question, scrolling Analysis or growing the sizes.
 
 Also decided: the load figures are called **Processing time** and shown as
 figures only, with no gauge or traffic-light colours; and the mock-up's
