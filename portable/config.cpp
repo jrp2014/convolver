@@ -501,11 +501,7 @@ Advice explain_one(const std::filesystem::path& filter, const SelectionCandidate
             c.output_channels == 2) {
             append(a.fix, "Put Convolver on a stereo track, or load a configuration made for " +
                               counts(w.input_channels, w.output_channels) + other);
-            append(a.note, "Hosts run an effect with one channel on a mono track (GarageBand "
-                           "does). A host that can give the plug-in " +
-                               counts(c.input_channels, c.output_channels) +
-                               " in its track or routing settings plays the configuration that "
-                               "way too.");
+            append(a.note, detail::mono_track_note);
         } else {
             append(a.fix, "Give the plug-in " + counts(c.input_channels, c.output_channels) +
                               " in the host's track or routing settings, or load a configuration "

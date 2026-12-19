@@ -125,7 +125,8 @@ void cases() {
          // PLUG-44: the heading's "No filter loaded" and the status say there is no
          // filter, so the message does not repeat it.
          // PLUG-52: the part for what plays says nothing plays yet.
-         {.plays = {"Nothing plays", "host starts"}, .fix = {"Convolver preset"}},
+         {.plays = {"Nothing plays", "host starts"},
+          .fix = {"Convolver preset", "host's preset menu", "convolver-preset"}},
          {"Silent", "No filter is loaded.", "The host has not sent"}},
         // The Audio Unit's window has Choose Filter.
         {"empty, the window chooses files",
@@ -142,7 +143,8 @@ void cases() {
              return r;
          },
          HostStatus::no_filter,
-         {.fix = {"IR file", ".cfg", "configuration list", ".vstpreset", "Convolver preset"}},
+         {.fix = {"IR file", ".cfg", "configuration list", ".vstpreset", "Convolver preset",
+                  "host's preset menu"}},
          // PLUG-94: only the window, which sees its menu, names Try an Example.
          {"Silent", "Try an Example"}},
         // DIAG-28 (jrp, 4 December 2026): a restored failure says what is
@@ -2872,9 +2874,8 @@ void window_warnings() {
                 sw.message_tone() == view::StatusTone::warning &&
                 sw.symbol == view::StatusSymbol::fault && sw.boxed() &&
                 sw.problem == "The filter produces no sound." &&
-                sw.cause == "Every tap in its IR files is zero or too small to play." &&
-                sw.fix == "Check that the right IR files are named, and how they were exported "
-                          "or scaled.",
+                sw.cause == "All taps in the IR files are zero or too small to play." &&
+                sw.fix == "Check the IR files and their export levels.",
             "a silent filter: " + sw.problem + " / tone " +
                 std::to_string(static_cast<int>(sw.tone)));
     // DIAG-40: where Mix lets the dry signal through, the outputs are not

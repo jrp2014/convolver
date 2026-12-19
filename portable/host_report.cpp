@@ -69,12 +69,11 @@ std::string short_paths(std::string text, const HostFailure& failure) {
 // What to do with no filter loaded. PLUG-94: not where the window's
 // examples are, which only the window knows (window_content()).
 std::string load_fix(bool chooses_files) {
-    return chooses_files ? "Choose an IR file, .cfg, configuration list or Convolver .vstpreset, "
-                           "or drop one here. You can also load a Convolver preset from the "
-                           "host's preset menu."
-                         : "Load a Convolver preset from the host's preset menu. "
-                           "convolver-preset makes one from an IR file, .cfg or configuration "
-                           "list.";
+    return chooses_files
+               ? "Choose an IR file, .cfg, configuration list or Convolver .vstpreset. "
+                 "Drop a file here or load a Convolver preset from the host's preset menu."
+               : "Load a Convolver preset from the host's preset menu. "
+                 "Use convolver-preset to make one from an IR file, .cfg or configuration list.";
 }
 // Failures the window's Choose Filter menu puts right.
 bool chosen_away(HostFailureKind kind) {

@@ -83,12 +83,12 @@ std::string status_help_of(int status, const std::string& silence) {
         return "Mismatch: Convolver stays silent even at 0% Mix or with its bypass on. Match the "
                "host's sample rate and channels to the filter or choose another filter.";
     case status_number(HostStatus::fault):
-        return "Audio fault: the audio went wrong while it played, and Convolver silenced the "
-               "samples affected. The message says why; Copy Diagnostics gives the details for a "
-               "problem report. It clears when a filter loads or the host restarts the plug-in.";
+        return "Audio fault: Convolver silenced invalid samples or rejected an audio block. "
+               "Check the message and use Copy Diagnostics to report the problem. "
+               "Reloading the filter or restarting the plug-in clears the warning.";
     case status_number(HostStatus::silent):
-        return "Silent: the filter produces no sound and Mix passes no dry signal. Check its "
-               "IR files and the Gain mode.";
+        return "Silent: the filter produces no sound and Mix passes no dry signal. "
+               "Check the IR files and Gain mode.";
     case status_number(HostStatus::bypassed):
         return passes ? std::string("Bypassed: the input plays unfiltered until bypass is "
                                     "turned off.")

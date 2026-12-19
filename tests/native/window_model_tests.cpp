@@ -178,6 +178,11 @@ void content_tests() {
         active.status.status = status;
         const auto help = window_content(&active, true, true).status_help;
         require(help.rfind(word, 0) == 0, "status help: " + help);
+        if (status == HostStatus::fault)
+            require(help.find("silenced invalid samples or rejected an audio block") !=
+                            std::string::npos &&
+                        help.find("Copy Diagnostics") != std::string::npos,
+                    "fault help: " + help);
     }
     require(window_content(nullptr, true, true).status_help.empty(),
             "status help without a report");

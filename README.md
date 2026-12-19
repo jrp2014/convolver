@@ -13,9 +13,8 @@ streams from the command line.
 
 VST® 3 on Windows, macOS and Linux · Audio Unit on macOS · LV2 on Linux
 
-People have tried the plug-ins in REAPER, Audacity and GarageBand on macOS. On
-Windows and Linux only the automated tests have run them so far
-([status](docs/project/status.md#what-the-tests-do-not-establish)).
+**Host testing.** People have tried Convolver in REAPER, GarageBand and
+Audacity on macOS. Windows and Linux have [automated checks only](docs/project/status.md).
 
 <img src="docs/use/images/window-reaper-stereo.jpg" alt="Convolver playing the stereo echo in REAPER on macOS" width="560">
 
@@ -75,7 +74,7 @@ example and check the result against the reference recording.
 ./bin/convolver --compare stereo.wav examples/first-use/stereo/expected.wav
 ```
 
-The second command should end with a line starting `Match`. You can also compare a render from
+The last line should start with `Match:`. You can also compare a render from
 your audio application with one made by the command-line tool.
 
 ### Filter a stream
@@ -131,12 +130,12 @@ The CSV report includes setup time and processing time per frame.
 impulse responses and multichannel routing.
 
 <a id="measured-load"></a>
-In a [test on an Apple M5 Max](docs/develop/features.md#measured-load),
+In a [test on an Apple M5 Max](docs/use/features.md#measured-load),
 a 30-second stereo reverb used 0.9% of one core at 48 kHz with 64-frame
 buffers (Convolver 0.22.17).
 
 <a id="four-demonstrations"></a>
-[Four demonstrations](docs/develop/features.md#four-demonstrations) ·
+[Four demonstrations](docs/use/features.md#four-demonstrations) ·
 [Performance measurements](docs/develop/fft-measurements.md)
 
 ## About this project

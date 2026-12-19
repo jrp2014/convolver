@@ -3,10 +3,7 @@
 
 [Using Convolver](README.md) · [Concepts](concepts.md) · [Configuration files](configuration.md)
 
-For anyone filtering files or streams with `convolver`: how to render, set
-the gain, read input and write to a pipe.
-
-**In short:** use `convolver` to process a file, filter a stream or check a recording.
+Use `convolver` to process a file, filter a stream or check a recording.
 The examples below assume `convolver` is on your path. If you're using the
 ZIP download, see [your first filter](first-filter.md).
 

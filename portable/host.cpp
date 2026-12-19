@@ -95,9 +95,7 @@ std::optional<Mismatch> mismatch(const Configuration& c, const HostLayout& host,
         if (host.inputs == 1 && host.outputs == 1 && c.input_channels == 2 &&
             c.output_channels == 2) {
             a.fix = "Put Convolver on a stereo track, or load a filter made for " + given + ".";
-            a.note = "Hosts run an effect with one channel on a mono track (GarageBand does). "
-                     "A host that can give the plug-in " +
-                     made + " in its track or routing settings plays the filter that way too.";
+            a.note = detail::mono_track_note;
         }
         // EDGE-3: a four-channel IR file is read as true stereo only for two
         // channels, so one chosen before the host gave the plug-in its
@@ -397,9 +395,8 @@ Advice filter_notice(const Configuration& c, const HostLayout& host, bool plays_
         // DIAG-39: in a listener's words: 1.2e-38 is the smallest normal
         // float, below which processing reads a tap as zero.
         return Advice{.problem = "the filter produces no sound",
-                      .cause = "Every tap in its IR files is zero or too small to play.",
-                      .fix = "Check that the right IR files are named, and how they were "
-                             "exported or scaled."};
+                      .cause = "All taps in the IR files are zero or too small to play.",
+                      .fix = "Check the IR files and their export levels."};
     return speaker_notice(c, host);
 }
 

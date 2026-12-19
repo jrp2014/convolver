@@ -49,6 +49,7 @@ These pages are in `docs/use/` and are shipped in the release packages.
 | [Using Convolver](use/README.md) | How-to | Choosing how to run it; the tools in a package |
 | [Concepts](use/concepts.md) | Background | What a filter, an impulse response, a configuration and a preset are and where each comes from; audio terms, latency, tails, files versus streams |
 | [How Convolver processes audio](use/processing.md) | Background | Partitioned convolution, latency and processor time, precision, cost and how to lower it, measuring it, sample rates and clocks |
+| [Convolver features and performance](use/features.md) | Background | Demonstrations, processing load and host checks |
 | [Your first filter](use/first-filter.md) | Tutorial | The bundled examples with the command-line tool |
 | [Your first sound in a host](use/first-sound-in-a-host.md) | Tutorial | Choosing an example filter in a plug-in host, playing it and saving the project |
 | [Check a stereo filter in a host](use/check-a-stereo-filter.md) | Tutorial | Download to checked host render: checksum, install, render, `--compare`, save and reopen, a preset that does not fit |
@@ -92,7 +93,6 @@ These pages are in `docs/use/` and are shipped in the release packages.
 | [Plug-in diagnostics](develop/plugin-diagnostics.md) | Reference | The failure reasons every adapter keeps, and what the Status, the window's report and the Convolver log say |
 | [Plug-in state and preset files](develop/plugin-state-format.md) | Reference | What a plug-in saves in a project, and what each format's preset file holds |
 | [Plug-in identities and channel layouts](develop/plugin-identities.md) | Reference | Permanent IDs for every format, what forks must change, discrete and named layouts, old presets |
-| [Convolver features and performance](develop/features.md) | Background | Demonstrations, processing load and host checks |
 | [FFT guide](develop/fft-backends.md) | Background | Backend choice, numerical contract, what the benchmarks concluded |
 | [FFT and engine measurements](develop/fft-measurements.md) | Background | Dated benchmarks: FFT libraries, FFTW builds, spectrum layout, compiler flags, AVX2 kernels, startup and reset, how to reproduce them |
 | [Testing](develop/testing.md) | Reference | What each native, historical, fuzz and release test establishes and its limits, and the Equalizer APO export's tests |
