@@ -4,25 +4,25 @@
 // banks plan, docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes)
 // with today's functionality. Top to bottom: Choose Filter, the filter's
 // name, the Status and Bypass on one line; the problems area, which shows
-// the most serious problem with its fix (every problem is whole in
-// Details), or, with no problem, what the window has to say instead; the
-// filter described, with the reload-watch note beside it; the quiet line;
-// the workspace bar ("Show: Speakers · Details" until the plot arrives,
-// decision 24) and the workspace it chooses: Speakers with the output
-// levels and Reset Peaks, or Details with the problems, Host and signal and
-// the folded Technical details (the instance, file, software and log lines,
-// Processing time, Copy Diagnostics and Show Log); then playback: Gain (led
-// by the Gain mode menu), Mix and Latency, as before. A filter file can
-// also be dropped on it, picked from the recent files, and reloaded, by
-// hand or when it changes while the window is open (VST3-11). Native
-// AppKit controls in stack views (auto layout), so screen readers,
-// keyboard use, dark mode and text scaling come from the system; the
-// window still fits its content, as before the larger sizes arrive with
-// the plot. It reads and sets everything through blocks a format supplies
-// (the Audio Unit's custom properties and parameters; VST3's edit
-// controller), on the main thread, and never touches the processor or the
-// audio thread (docs/archive/plans/2026-10-24-plugin-editor.md#threads).
-// What it says about the filter and the audio comes from the shared report
+// the report's problem whole with its fix or, with none, what the window
+// has to say instead; the filter described, with the reload-watch note
+// beside it; the workspace bar ("Show: Speakers · Details" until the plot
+// arrives, decision 24) and the workspace it chooses: Speakers, with each
+// output's speaker, route and level and Reset Peaks, or Details, with Host
+// and signal and the folded Technical details (the instance, file,
+// software and log lines, Processing time, Copy Diagnostics and Show Log);
+// then playback: Gain (led by the Gain mode menu), Mix and Latency, as
+// before. A filter file can also be dropped on it, picked from the recent
+// files, and reloaded, by hand or when it changes while the window is open
+// (VST3-11). Native AppKit controls in stack views (auto layout), so screen
+// readers, keyboard use, dark mode and text scaling come from the system;
+// the window fits its content, and a meter refresh changes only Speakers'
+// words, never its size. It reads and sets everything through blocks a
+// format supplies (the Audio Unit's custom properties and parameters;
+// VST3's edit controller), on the main thread, and never touches the
+// processor or the audio thread
+// (docs/archive/plans/2026-10-24-plugin-editor.md#threads). What it says
+// about the filter and the audio comes from the shared report
 // (portable/host_report) through the shared window model
 // (portable/window_model), so every format's window shows the same; its
 // control labels, hints and tooltips are its own. The Audio Unit (AU-6,
@@ -78,9 +78,9 @@ typedef BOOL (^ConvolverMeterReset)(void);
 - (BOOL)loadFile:(NSString*)path;
 // Reads the report now.
 - (void)refresh;
-// PLUG-10: where the Output section reads the meters, each refresh, and what
-// its Reset Peaks button does. The section is hidden while `meterSource` is
-// nil; a format sets both after init.
+// PLUG-10: where Speakers reads the meters, each refresh, and what its
+// Reset Peaks button does. Without `meterSource` it shows the outputs
+// alone; a format sets both after init.
 @property(copy, nonatomic, nullable) ConvolverMeterSource meterSource;
 @property(copy, nonatomic, nullable) ConvolverMeterReset meterReset;
 // Reset Peaks, as its button does: resets the meters and reads them again.
@@ -130,38 +130,35 @@ typedef BOOL (^ConvolverMeterReset)(void);
 @property(readonly, nonatomic) NSImageView* statusSymbol;
 @property(readonly, nonatomic) NSTextField* statusField;
 // PLUG-102: the problems area under the top line, a box tinted by the
-// problem's severity: the summary ("2 problems · the most serious first")
-// with Review All…, shown when there is more than one problem or the
-// first is shortened; the most serious problem's headline (two lines at
-// most) and detail (three), each ending in an ellipsis when cut short;
-// and the button that carries out its fix (Choose File…, Copy Diagnostics,
-// Reset Peaks), hidden when it has none. With no problem it shows the
+// problem's kind: its headline; then what plays and why, its Cause and Fix
+// as labelled rows and its note, scrolling past most_text (DIAG-2's parts);
+// and the button that carries out its fix (Choose File…, Copy
+// Diagnostics), hidden when it has none. With no problem it shows the
 // window's notice instead, in the information colour, and is hidden when
-// there is neither.
+// there is neither. It changes only with the report.
 @property(readonly, nonatomic) NSBox* problemsArea;
-@property(readonly, nonatomic) NSTextField* problemsSummaryField;
-@property(readonly, nonatomic) NSButton* reviewAllButton;
 @property(readonly, nonatomic) NSTextField* problemHeadlineField;
-@property(readonly, nonatomic) NSTextField* problemDetailField;
+@property(readonly, nonatomic) NSTextView* explanationView;
 @property(readonly, nonatomic) NSButton* problemFixButton;
 // The filter described ("2 in → 2 out · 48000 Hz · 1.37 s long", then its
-// speakers), with the single-line watch note at the end of the same line;
-// then the quiet line (what the meters say), shown only while there is
-// neither a problem nor a notice.
+// speakers), with the single-line watch note at the end of the same line.
 @property(readonly, nonatomic) NSTextField* descriptionField;
 @property(readonly, nonatomic) NSTextField* watchNoteField;
-@property(readonly, nonatomic) NSTextField* quietField;
 // The workspace bar: a segmented control after "Show:", Speakers and
 // Details (decision 24), and the two workspaces, one shown at a time. The
-// workspace chosen is remembered for the library's session.
+// workspace chosen is remembered for the library's session. Speakers'
+// segment carries a warning symbol while samples have gone over full scale.
 @property(readonly, nonatomic) NSSegmentedControl* workspaceBar;
 @property(readonly, nonatomic) NSView* speakersWorkspace;
 @property(readonly, nonatomic) NSView* detailsWorkspace;
-// Shows the bar's `segment`, as clicking it does; Review All… shows Details.
+// Shows the bar's `segment`, as clicking it does.
 - (void)showWorkspace:(NSInteger)segment;
-// In Details: every problem whole, most serious first (headline, then its
-// detail and fix), under its heading; hidden without a problem.
-@property(readonly, nonatomic) NSTextView* explanationView;
+// The height the host gives the window when it keeps it smaller than its
+// content (VST3: a host that refuses or cuts a resize); 0, as at first,
+// when it does not. The problems area's text, Speakers' rows and Technical
+// details then give up height, down to a few lines each, and scroll, so
+// everything stays in reach.
+@property(nonatomic) CGFloat availableHeight;
 // PLUG-50, PLUG-76: Choose Filter, a pull-down (its first item is its title): Choose File…, Reload
 // (named for the file, as "Reload room.cfg"), Auto-Reload While Window Is Open (ticked by default),
 // then the recent files under a Recent Filters heading and Clear Recent Filters. PLUG-45: Try an
@@ -187,9 +184,11 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // In Details, Host and signal: one label and one value (value and note) per fact.
 @property(readonly, nonatomic) NSArray<NSTextField*>* audioLabels;
 @property(readonly, nonatomic) NSArray<NSTextField*>* audioValues;
-// PLUG-10: the Speakers workspace: the summary (the loudest peak and the
-// samples over full scale), the advice shown when samples went over, one
-// line for each output, and Reset Peaks beside its heading.
+// PLUG-10, PLUG-102: Speakers: the summary (the loudest peak and the
+// samples over full scale, on one line), one row for each output (its
+// speaker and level, then what feeds it), a slot of fixed height that says
+// what the levels measure, or what to do once samples went over full
+// scale, and Reset Peaks beside the summary.
 @property(readonly, nonatomic) NSTextField* outputSummaryField;
 @property(readonly, nonatomic) NSTextField* outputAdviceField;
 @property(readonly, nonatomic) NSTextField* outputRowsField;

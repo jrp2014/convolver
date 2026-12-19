@@ -8,6 +8,7 @@
 // layout, so every window behaves the same. Control thread only (a window's
 // main thread): never from audio processing.
 #include "host_report.hpp"
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -432,6 +433,8 @@ class FileWatch {
 namespace words {
 inline constexpr const char* output = "Output";
 inline constexpr const char* reset_peaks = "Reset Peaks";
+inline constexpr const char* details = "Details"; // PLUG-102: the bar's other workspace.
+inline constexpr const char* show = "Show:";      // Before the bar.
 } // namespace words
 // An output whose level now is at least this is receiving audio.
 inline constexpr double meter_active_db = -80;
@@ -444,9 +447,11 @@ inline constexpr int meter_stop_ms = 1000;
 // in one more line, and Copy Diagnostics lists them all.
 inline constexpr std::size_t meter_rows = 16;
 struct OutputMeterRow {
-    // "Out 2: −10.1 dBFS now, peak −3.2 dBFS, 14 samples over full scale";
-    // "Out 3: no audio now, peak −40.0 dBFS"; "Out 6: no audio yet".
-    std::string text;
+    // "Out 2" and "−10.1 dBFS now, peak −3.2 dBFS, 14 samples over full
+    // scale"; "Out 3" and "no audio now, peak −40.0 dBFS"; "Out 6" and "no
+    // audio yet". The outputs past meter_rows: "Out 17 to Out 24" and "8
+    // more outputs, listed by Copy Diagnostics".
+    std::string name, level;
     bool active = false; // Receiving audio now (meter_active_db).
     bool operator==(const OutputMeterRow&) const = default;
 };
@@ -471,6 +476,10 @@ struct OutputMeterContent {
     bool operator==(const OutputMeterContent&) const = default;
 };
 inline constexpr int processing_time_ms = 2000;
+// OutputMeterContent's help and its advice, which the window can measure
+// before any meter is read.
+std::string meter_help();
+std::string clip_advice();
 // EDGE-23: what Technical details list: the report's reference lines, with
 // the Processing time lines from the meters before the Software line (at
 // the end without one).
@@ -498,204 +507,71 @@ class OutputMeterReader {
     Clock::time_point time_at_;
 };
 
-// PLUG-102: the Option E window's layout policy (decision 19 of the filter
-// banks plan,
-// docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-policy).
-// Each system measures its own controls and draws; these decide, from the
-// measured needs and the room offered, which workspaces the bar offers,
-// what the problems area shows and how the window makes room. Sizes are
-// in macOS points and Windows units of 1/96 inch, as `layout`'s.
-namespace policy {
+// PLUG-102: today's window in the Option E layout (step 1 of the filter
+// banks plan): the top line; the problems area; the filter described; the
+// bar, "Show: Speakers · Details"; the workspace it shows; playback.
+//
+// The bar's workspaces, in order. Response joins them first, and becomes
+// the one the window opens on, when the plot arrives in step 7 (jrp, 19
+// December 2026, decision 24): one more entry here and one more view in
+// the workspace's place, with no other change to the layout.
+enum class Workspace { speakers, details };
+inline constexpr std::array<Workspace, 2> workspaces{Workspace::speakers, Workspace::details};
+const char* workspace_name(Workspace workspace);
 
-enum class Workspace { response, speakers, details };
+// The problems area, under the top line: the report's one problem whole,
+// or with none, what the window has to say instead (no filter yet, a
+// bypass that plays silence) as a notice in the same place. Each of DIAG-2's
+// parts stays apart, so the window labels Cause and Fix, and the button
+// carries out `action`.
+enum class TopKind {
+    failure, // A refused file, a filter that does not play as it should, no report.
+    warning, // A notice about a filter that plays (DIAG-39).
+    notice   // Not a problem: what to do, or what plays.
+};
+struct TopMessage {
+    TopKind kind = TopKind::notice;
+    // What went wrong ("Could not load “a.wav”." or the report's problem);
+    // for a notice, what to do ("Choose a filter…") or what plays.
+    std::string headline;
+    // What plays instead: DIAG-44's "Still playing “b.wav”." after a
+    // refusal, otherwise the report's own words.
+    std::string plays;
+    // After a refusal, why the file was refused; empty otherwise, as the
+    // headline is the problem.
+    std::string reason;
+    std::string cause, fix, note;
+    WindowAction action = WindowAction::none;
+    bool operator==(const TopMessage&) const = default;
+};
+// Nothing when the window has nothing to say there.
+std::optional<TopMessage> top_message(const WindowContent& c);
+// The filter in words: "2 in → 2 out · 48000 Hz · 1.37 s long", then the
+// speakers its outputs are labelled for; empty without a filter.
+std::string filter_description(const WindowContent& c);
 
-// Widths. Each window measures what its own controls need at the system's
-// fonts, scaling and text size, so these are only the defaults its
-// measurements replace.
-inline constexpr double least_width = 560;
-struct WidthNeeds {
-    double response = least_width; // The narrowest usable Response column.
-    double speakers = 360;         // The Speakers column beside it.
-    double gap = 32;               // A divider with 16 either side.
+// Speakers: a row for each of the filter's outputs, the speaker it is
+// labelled for and what feeds it from the report, before anything plays;
+// its level from the meters once audio does. Without a filter, the meters'
+// rows alone. A meter refresh changes only levels and the summary, so the
+// window updates those in place: the rows change only with the report or
+// when the host starts or stops the plug-in.
+struct SpeakerRow {
+    std::string name;    // "Out 3", or "Out 17 to Out 24" for the rest.
+    std::string speaker; // "Front left"; empty when none is named.
+    std::string feed;    // "In 1 delayed 1 frame" (PLUG-51); empty without a filter.
+    std::string level;   // "−10.1 dBFS now, peak −3.2 dBFS"; empty before the meters.
+    bool active = false; // Receiving audio now.
+    bool operator==(const SpeakerRow&) const = default;
 };
-// Speakers beside Response is the user's choice, remembered with their
-// display preferences, and needs room for both columns. Where the window
-// is too narrow, Speakers is a workspace again and the choice is kept for
-// when it widens. Response takes all the width Speakers leaves, so the plot
-// narrows only when the user puts Speakers beside it (the outside review of
-// 19 December 2026: a fixed column made a wider window narrow the plot).
-struct Columns {
-    bool speakers_beside = false;
-    double response = 0; // Including its margins.
-    double speakers = 0;
-    bool operator==(const Columns&) const = default;
+struct SpeakersContent {
+    // The meters' summary, or what to expect while nothing is measured.
+    std::string summary;
+    bool over = false; // Samples went over full scale: clip_advice() applies.
+    std::vector<SpeakerRow> rows;
+    bool operator==(const SpeakersContent&) const = default;
 };
-// Whether Response is a workspace yet. It arrives with the plot (step 7
-// of the filter banks plan); until then the bar offers Speakers and
-// Details and opens on Speakers (jrp, 19 December 2026, decision 24). The
-// bar, the workspace's place and the remembered choice are laid out for
-// all three, so adding Response then changes this flag, not the layout.
-inline constexpr bool response_available = false;
-// Whether the window can offer Speakers beside Response at `width`: only
-// where there is a Response for it to go beside.
-bool speakers_can_go_beside(double width, const WidthNeeds& needs, bool response);
-Columns columns(double width, bool beside_preferred, const WidthNeeds& needs, bool response);
-// The bar's workspaces, in order: Response (when there is one) and
-// Details where Speakers shows beside Response, all there are otherwise.
-std::vector<Workspace> offered_workspaces(const Columns& columns, bool response);
-// The workspace the window opens on: Response, or Speakers until there is one.
-Workspace first_workspace(bool response);
-// The workspace shown for the one the user last chose. Speakers beside
-// Response leaves Response in the column; when Speakers returns to being a
-// workspace the choice is unchanged, so the user stays where they were. A
-// choice of Response remembered where there is none shows the first.
-Workspace shown_workspace(Workspace chosen, const Columns& columns, bool response);
-
-// A problem's kind, most serious first: a failure (a refusal or a fault,
-// saying what plays instead), what has happened (clipping, late blocks:
-// kept until Reset Peaks or its fix), what could happen (a candidate that
-// could clip, naming the slot before any switch), then notes. Advisories
-// stay with their finding and information takes the quiet line's place,
-// so neither is a Problem.
-enum class Severity { failure, happened, could, note };
-// What a problem concerns.
-struct Subject {
-    enum class Kind { plugin, slot, speaker } kind = Kind::plugin;
-    int index = 0; // The slot or speaker; 0 for the plug-in.
-    bool operator==(const Subject&) const = default;
-};
-// A problem's fix: what the window does when it is pressed, by a stable
-// identifier the window acts on, never by its words.
-struct Fix {
-    std::string id; // "use-clip-safe", "choose-file"; empty: no fix.
-    std::string label;
-    bool operator==(const Fix&) const = default;
-};
-struct Problem {
-    // Stable while the problem lasts and the same if it recurs: its kind
-    // and what it concerns ("refused:slot 3"). An update with the same
-    // identity replaces the problem where it stands.
-    std::string id;
-    Severity severity = Severity::note;
-    Subject subject;
-    std::string headline, detail;
-    Fix fix;
-    bool operator==(const Problem&) const = default;
-};
-
-// The problems the window shows, most serious first and, among equals, in
-// the order they first appeared, so the order holds steady as problems
-// arrive, change and clear in any order.
-class Problems {
-  public:
-    // Replaces the list with `current` (any order; an identity given more
-    // than once counts once, as its first entry).
-    // Returns the identities that are new since the last update, which the
-    // window announces once.
-    std::vector<std::string> update(const std::vector<Problem>& current);
-    const std::vector<Problem>& ordered() const {
-        return ordered_;
-    }
-
-  private:
-    using Seen = std::pair<std::string, unsigned long long>; // An identity, when first seen.
-    std::vector<Problem> ordered_;
-    std::vector<Seen> first_seen_;
-    unsigned long long next_ = 0;
-};
-
-// The problems area's bounds: a headline of two lines at most and a
-// detail of three, then an ellipsis.
-inline constexpr int headline_lines = 2;
-inline constexpr int detail_lines = 3;
-struct ProblemsArea {
-    // There is a problem: the area shows the most serious one with its fix
-    // (every one is whole in Details).
-    bool shown = false;
-    bool summary = false; // The summary line and Review All…
-    // "2 problems · the most serious first", "1 problem · shortened here".
-    std::string summary_text;
-    bool operator==(const ProblemsArea&) const = default;
-};
-// `ordered` most serious first; `headline_needs` and `detail_needs` the
-// lines the first one's headline and detail need at the area's width.
-ProblemsArea problems_area(const std::vector<Problem>& ordered, int headline_needs,
-                           int detail_needs);
-
-// How the window makes room, in the policy's order: the workspace's
-// flexible part gives up height down to its least (the content's heights
-// below are measured with it there); the window asks the host to grow, up
-// to the screen; the workspace scrolls with the top and playback in view;
-// and where even the workspace's least does not fit, the whole window
-// below its first line (Choose Filter, the Status and Bypass) scrolls as
-// one, from the top.
-struct Heights {
-    double first_line = 0;      // Stays in view whatever happens.
-    double top = 0;             // Bounded: the rest, to the workspace bar.
-    double workspace_least = 0; // The workspace's least usable height.
-    double workspace = 0;       // All it holds now, its flexible part at its least.
-    double playback = 0;
-};
-// Why the layout is being worked out again. Only what the user did may
-// ask the host for more room; a problem or a level never resizes the
-// window while audio plays.
-enum class Cause { user, content };
-// The height to ask the host for, or 0 to ask nothing: only for a user's
-// action, only where the host lets the plug-in resize, only more than the
-// window has (it never shrinks by itself), and never past the screen.
-double wanted_height(const Heights& needs, double current, bool can_resize, double screen,
-                     Cause cause);
-enum class Scrolls { nothing, workspace, window };
-struct Vertical {
-    double workspace = 0; // The workspace's place, between the top and playback.
-    Scrolls scrolls = Scrolls::nothing;
-    bool operator==(const Vertical&) const = default;
-};
-// The layout for the height the host actually gave, which may be what was
-// asked, less, or nothing more.
-Vertical fit_height(const Heights& needs, double granted);
-
-} // namespace policy
-
-// PLUG-102: the top of today's window in the Option E layout (step 1 of the
-// filter banks plan): what the report and the meters say, as the problems
-// the problems area and Details show, the information that takes the quiet
-// line's place, the filter described, and the quiet line.
-struct TopContent {
-    // A refused file (failure); the report's own problem: a failure where
-    // the filter does not play as it should (Load failed, Audio fault,
-    // Mismatch, Silent, no report), otherwise a note; and samples over full
-    // scale since the peaks were last reset (happened). Each identity is
-    // stable while it lasts ("refused", "status", "over-full-scale"), so
-    // policy::Problems keeps their order.
-    std::vector<policy::Problem> problems;
-    // With no problem, what the window has to say instead (no filter yet,
-    // waiting for the host, a bypass that plays silence): a box in the
-    // problems area's place, in the information colour, never counted as a
-    // problem. Its fix is the one the problems use ("choose-file").
-    std::optional<policy::Problem> notice;
-    // The filter in words: "2 in → 2 out · 48000 Hz · 1.37 s long", then the
-    // speakers its outputs are labelled for; empty without a filter.
-    std::string description;
-    // With neither a problem nor a notice: what the meters say ("Peak −3.2
-    // dBFS on Out 2 in 12 s; no samples over full scale"). The watch note
-    // goes on the description's line, so it shows whatever else does.
-    std::string quiet;
-    bool operator==(const TopContent&) const = default;
-};
-TopContent top_content(const WindowContent& c, const OutputMeterContent& meters);
-// The problems area's fixes, by identifier: the window acts on these.
-namespace fixes {
-inline constexpr const char* choose_file = "choose-file";
-inline constexpr const char* copy_diagnostics = "copy-diagnostics";
-inline constexpr const char* reset_peaks = "reset-peaks";
-} // namespace fixes
-// The workspace bar's words (decision 22): "Show:" before the workspaces.
-namespace words {
-inline constexpr const char* show = "Show:";
-inline constexpr const char* response = "Response";
-inline constexpr const char* details = "Details";
-inline constexpr const char* review_all = "Review All…";
-inline constexpr const char* problems = "Problems, the most serious first";
-} // namespace words
+SpeakersContent speakers_content(const WindowContent& c, const OutputMeterContent& meters);
+// Speakers' summary while nothing is measured.
+inline constexpr const char* no_levels_yet = "Output levels appear here once audio plays.";
 } // namespace convolver::view

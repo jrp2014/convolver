@@ -295,9 +295,10 @@ done once for all three formats:
   [filter banks plan](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery),
   after PLUG-101: both windows rebuilt to the agreed layout with today's
   functionality only (Choose Filter, name and Status on one line, problems
-  in the agreed form, the filter described, the quiet line, today's output
-  levels, playback with today's controls, Technical details), nothing
-  removed and no bank, speaker or display feature yet. **Done when** both
+  in the agreed form, the filter described, each output's speaker, route
+  and level, playback with today's controls, Technical details), nothing
+  removed and no bank or display feature yet; kept lean (the plan's
+  decision 25). **Done when** both
   windows follow the agreed layout at its sizes, with their tests,
   accessible names, the keyboard order, Light and Dark screenshots checked against
   [the agreed design](docs/archive/test-results/2026-12-19-option-e-design/README.md),

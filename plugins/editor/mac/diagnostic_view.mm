@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -110,23 +111,63 @@ NSAttributedString* fact_text(NSString* value, NSString* note, BOOL problem) {
     return text;
 }
 
-// PLUG-10: the Output section's lines, one for each output, in digits of
-// one width; an output receiving no audio now in the secondary colour (its
-// words say so too).
-NSAttributedString* meter_rows_text(const std::vector<OutputMeterRow>& rows) {
-    NSMutableAttributedString* text = [[NSMutableAttributedString alloc] init];
+// PLUG-102: Speakers' rows: each output's name, the speaker it is
+// labelled for and its level on one line that never wraps (its words are
+// cut at the end where they do not fit: a meter refresh then never changes
+// the field's height), and what feeds it (PLUG-51's route) on the next,
+// under the speaker, which wraps. Digits
+// of one width; an output receiving no audio now in the secondary colour
+// (its words say so too).
+NSAttributedString* speaker_rows_text(const std::vector<SpeakerRow>& rows) {
     NSFont* font = [NSFont monospacedDigitSystemFontOfSize:[NSFont smallSystemFontSize]
                                                     weight:NSFontWeightRegular];
-    for (std::size_t i = 0; i < rows.size(); ++i) {
-        NSString* line = ns(rows[i].text + (i + 1 < rows.size() ? "\n" : ""));
+    // The name, the speaker (where any output has one), then the level,
+    // each column as wide as its widest words.
+    const auto widest = [&](std::string SpeakerRow::* part) {
+        CGFloat wide = 0;
+        for (const auto& r : rows)
+            wide = std::max(
+                wide, ceil([ns(r.*part) sizeWithAttributes:@{NSFontAttributeName : font}].width));
+        return wide > 0 ? wide + 12 : 0;
+    };
+    const CGFloat name_column = widest(&SpeakerRow::name);
+    const CGFloat speaker_column = widest(&SpeakerRow::speaker);
+    const bool named = speaker_column > 0;
+    const CGFloat level_at = name_column + speaker_column;
+    NSMutableParagraphStyle* line = [[NSMutableParagraphStyle alloc] init];
+    NSMutableArray<NSTextTab*>* tabs = [NSMutableArray array];
+    if (named)
+        [tabs addObject:[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft
+                                                        location:name_column
+                                                         options:@{}]];
+    [tabs addObject:[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft
+                                                    location:level_at
+                                                     options:@{}]];
+    line.tabStops = tabs;
+    line.lineBreakMode = NSLineBreakByTruncatingTail;
+    NSMutableParagraphStyle* feed = [[NSMutableParagraphStyle alloc] init];
+    feed.firstLineHeadIndent = name_column;
+    feed.headIndent = name_column;
+    feed.paragraphSpacing = 3;
+    NSMutableAttributedString* text = [[NSMutableAttributedString alloc] init];
+    const auto add = [&](const std::string& part, NSColor* colour, NSParagraphStyle* style) {
         [text appendAttributedString:[[NSAttributedString alloc]
-                                         initWithString:line
+                                         initWithString:ns(part)
                                              attributes:@{
                                                  NSFontAttributeName : font,
-                                                 NSForegroundColorAttributeName : rows[i].active
-                                                     ? [NSColor labelColor]
-                                                     : secondary_text()
+                                                 NSForegroundColorAttributeName : colour,
+                                                 NSParagraphStyleAttributeName : style
                                              }]];
+    };
+    for (const auto& r : rows) {
+        if (text.length)
+            add("\n", [NSColor labelColor], line);
+        NSColor* colour = r.active ? [NSColor labelColor] : secondary_text();
+        add(r.name + (named ? "\t" + r.speaker : std::string()) + "\t" + r.level, colour, line);
+        if (!r.feed.empty()) {
+            add("\n", [NSColor labelColor], feed);
+            add(r.feed, secondary_text(), feed);
+        }
     }
     return text;
 }
@@ -166,76 +207,79 @@ NSAttributedString* reference_text(const std::vector<convolver::HostReference>& 
     return text;
 }
 
-// PLUG-102: a problem's colour and symbol by its severity, and the
+// PLUG-102: the problems area's colour and symbol by its kind, and a
 // notice's in the information colour; the words always say it too.
-NSColor* severity_colour(const policy::Problem& p, bool notice) {
-    if (notice)
-        return [NSColor systemBlueColor];
-    return p.severity == policy::Severity::failure ? [NSColor systemRedColor]
-                                                   : [NSColor systemOrangeColor];
+NSColor* kind_colour(TopKind kind) {
+    switch (kind) {
+    case TopKind::failure:
+        return [NSColor systemRedColor];
+    case TopKind::warning:
+        return [NSColor systemOrangeColor];
+    case TopKind::notice:
+        break;
+    }
+    return [NSColor systemBlueColor];
 }
-NSString* severity_symbol(const policy::Problem& p, bool notice) {
-    if (notice)
-        return @"info.circle.fill";
-    return p.severity == policy::Severity::failure ? @"xmark.octagon.fill"
-                                                   : @"exclamationmark.triangle.fill";
-}
-
-// How many lines `text` takes in `font` at `wide` points, for the problems
-// area's bounds (policy::problems_area()).
-int lines_needed(NSString* text, NSFont* font, CGFloat wide) {
-    if (text.length == 0 || wide <= 0)
-        return 0;
-    const NSRect used = [text boundingRectWithSize:NSMakeSize(wide, CGFLOAT_MAX)
-                                           options:NSStringDrawingUsesLineFragmentOrigin
-                                        attributes:@{NSFontAttributeName : font}];
-    NSLayoutManager* layout = [[NSLayoutManager alloc] init];
-    const CGFloat line = [layout defaultLineHeightForFont:font];
-    return static_cast<int>(std::ceil(std::ceil(NSHeight(used)) / line - 0.05));
+NSString* kind_symbol(TopKind kind) {
+    switch (kind) {
+    case TopKind::failure:
+        return @"xmark.octagon.fill";
+    case TopKind::warning:
+        return @"exclamationmark.triangle.fill";
+    case TopKind::notice:
+        break;
+    }
+    return @"info.circle.fill";
 }
 
-// A label that wraps within `wide` points up to `lines` lines, the last
-// ending in an ellipsis when the text needs more (the problems area's
-// bounds); its whole text is its value, so VoiceOver reads all of it.
-NSTextField* bounded(NSFont* font, NSInteger lines, CGFloat wide) {
-    NSTextField* text = wrapping(font, [NSColor labelColor], wide);
-    text.maximumNumberOfLines = lines;
-    text.cell.wraps = YES;
-    text.cell.truncatesLastVisibleLine = YES;
-    text.lineBreakMode = NSLineBreakByWordWrapping;
-    return text;
-}
-
-// Details' Problems: every problem whole, most serious first, its
-// headline in semibold and its detail under it.
-NSAttributedString* problems_text(const std::vector<policy::Problem>& problems) {
-    NSMutableParagraphStyle* style = [[NSMutableParagraphStyle alloc] init];
-    style.paragraphSpacing = 6;
-    NSFont* semibold = [NSFont systemFontOfSize:[NSFont systemFontSize]
-                                         weight:NSFontWeightSemibold];
+// The problems area's text under its headline (DIAG-2, DIAG-44): what
+// plays and why, then Cause and Fix as labelled rows, then the note in the
+// small secondary font.
+NSAttributedString* message_text(const TopMessage& m) {
+    NSMutableParagraphStyle* plain = [[NSMutableParagraphStyle alloc] init];
+    plain.paragraphSpacing = 4;
+    NSMutableParagraphStyle* row = [[NSMutableParagraphStyle alloc] init];
+    constexpr CGFloat row_label = 40; // "Cause:", right-aligned.
+    row.tabStops = @[
+        [[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentRight
+                                        location:row_label
+                                         options:@{}],
+        [[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft
+                                        location:row_label + 6
+                                         options:@{}]
+    ];
+    row.headIndent = row_label + 6;
+    row.paragraphSpacing = 4;
     NSMutableAttributedString* text = [[NSMutableAttributedString alloc] init];
-    const auto add = [&](const std::string& part, NSFont* font) {
-        if (part.empty())
-            return;
-        if (text.length)
-            [text appendAttributedString:[[NSAttributedString alloc]
-                                             initWithString:@"\n"
-                                                 attributes:@{
-                                                     NSParagraphStyleAttributeName : style
-                                                 }]];
+    const auto add = [&](NSString* part, NSFont* font, NSColor* colour, NSParagraphStyle* style) {
         [text appendAttributedString:[[NSAttributedString alloc]
-                                         initWithString:ns(part)
+                                         initWithString:part
                                              attributes:@{
                                                  NSFontAttributeName : font,
-                                                 NSForegroundColorAttributeName :
-                                                     [NSColor labelColor],
+                                                 NSForegroundColorAttributeName : colour,
                                                  NSParagraphStyleAttributeName : style
                                              }]];
     };
-    for (const auto& p : problems) {
-        add(p.headline, semibold);
-        add(p.detail, body_font());
-    }
+    const auto paragraph = [&](const std::string& words, NSFont* font, NSColor* colour) {
+        if (words.empty())
+            return;
+        if (text.length)
+            add(@"\n", font, colour, plain);
+        add(ns(words), font, colour, plain);
+    };
+    const auto labelled = [&](NSString* name, const std::string& words, NSFont* name_font) {
+        if (words.empty())
+            return;
+        if (text.length)
+            add(@"\n", body_font(), [NSColor labelColor], row);
+        add([NSString stringWithFormat:@"\t%@\t", name], name_font, secondary_text(), row);
+        add(ns(words), body_font(), [NSColor labelColor], row);
+    };
+    paragraph(m.plays, body_font(), [NSColor labelColor]);
+    paragraph(m.reason, body_font(), [NSColor labelColor]);
+    labelled(@"Cause:", m.cause, body_font());
+    labelled(@"Fix:", m.fix, [NSFont boldSystemFontOfSize:[NSFont systemFontSize]]);
+    paragraph(m.note, small_font(), secondary_text());
     return text;
 }
 
@@ -249,22 +293,10 @@ NSTextField* heading(const char* words) {
     return text;
 }
 
-NSString* workspace_name(policy::Workspace w) {
-    switch (w) {
-    case policy::Workspace::response:
-        return @(words::response);
-    case policy::Workspace::speakers:
-        return @(words::speakers);
-    case policy::Workspace::details:
-        return @(words::details);
-    }
-    return @"";
-}
-
 // PLUG-102: the workspace the user last chose, for the library's session
 // (main thread only), so every window of this library opens on it.
-policy::Workspace& chosen_workspace() {
-    static policy::Workspace chosen = policy::first_workspace(policy::response_available);
+Workspace& chosen_workspace() {
+    static Workspace chosen = workspaces.front();
     return chosen;
 }
 
@@ -329,27 +361,27 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     ConvolverFileLoader loader_;
     CONVOLVER_SETTING* bypass_; // The format's bypass (diagnostic_view.h), or nil.
     NSStackView* stack_;        // Everything, top to bottom.
-    NSScrollView* scroll_;      // Details' Problems, scrolling past most_text.
+    NSScrollView* scroll_;      // The problems area's text, scrolling past most_text.
     NSScrollView* detailsScroll_;
     NSLayoutConstraint* detailsHeight_;
     NSLayoutConstraint* scrollHeight_;
-    NSStackView* audio_;  // The Audio facts' rows, rebuilt when they change.
-    NSStackView* output_; // PLUG-10: the output levels, hidden without a meter source.
+    NSStackView* audio_; // The Audio facts' rows, rebuilt when they change.
     OutputMeterReader meterReader_;
     std::optional<OutputMeterContent> metersShown_;
     std::vector<convolver::HostReference> timeShown_; // EDGE-23: in Technical details.
     BOOL resetWanted_; // Reset Peaks pressed and not yet taken (meterReset).
-    // PLUG-102: the problems area's parts, the description's line, Details'
-    // Problems heading, and the workspaces the bar offers, in its order.
-    NSStackView* summaryRow_;
+    // PLUG-102: the problems area's message and the fix its button does,
+    // the description's line, and Speakers as shown.
     NSImageView* problemSymbol_;
-    NSStackView* problemRow_;
-    NSString* fixId_; // What the fix button does (fixes in window_model.hpp).
+    std::optional<TopMessage> messageShown_;
+    WindowAction fix_;
     NSStackView* descriptionRow_;
-    NSTextField* problemsHeading_;
-    std::vector<policy::Workspace> offered_;
-    policy::Problems problems_;
-    std::optional<TopContent> topShown_;
+    NSScrollView* rowsScroll_; // Speakers' rows, scrolling past most_text.
+    NSLayoutConstraint* rowsHeight_;
+    std::optional<SpeakersContent> speakersShown_;
+    // Available height a host gives the window when it keeps it smaller
+    // than its content (availableHeight); 0 when it does not.
+    CGFloat available_;
     NSStackView* mixRow_;     // Mix's row, whose label dims when Mix has no effect.
     NSStackView* mixNoteRow_; // The mix note's row, hidden while Mix applies.
     NSUInteger mix_;          // Mix's index among the settings (NSNotFound: none).
@@ -488,24 +520,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self add:top_line after:10];
     [self updateFilterMenu];
 
-    // PLUG-102: the problems area (decision 19): the most serious problem
-    // with its fix, bounded to a two-line headline and a three-line detail,
-    // and a summary with Review All… when there is more than one or it is
-    // cut short; every problem is whole in Details.
-    _problemsSummaryField = label(small_font(), [NSColor labelColor]);
-    _problemsSummaryField.font = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]
-                                                   weight:NSFontWeightSemibold];
-    stretches(_problemsSummaryField);
-    _reviewAllButton = [NSButton buttonWithTitle:@(words::review_all)
-                                          target:self
-                                          action:@selector(reviewAll:)];
-    _reviewAllButton.controlSize = NSControlSizeSmall;
-    _reviewAllButton.font = small_font();
-    _reviewAllButton.toolTip = @"Shows every problem whole in Details.";
-    summaryRow_ = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 8);
-    [summaryRow_ addView:_problemsSummaryField inGravity:NSStackViewGravityLeading];
-    [summaryRow_ addView:_reviewAllButton inGravity:NSStackViewGravityTrailing];
-    fixed_width(summaryRow_, inner - 2 * padding);
+    // PLUG-102: the problems area (DIAG-2's message box, under the top
+    // line): the report's one problem, or a notice in its place, whole: the
+    // headline, then what plays and why, Cause and Fix as labelled rows and
+    // the note, scrolling past most_text; and the button for its fix. It
+    // changes only with the report, never with the meters.
     problemSymbol_ = [[NSImageView alloc] init];
     problemSymbol_.translatesAutoresizingMaskIntoConstraints = NO;
     problemSymbol_.imageScaling = NSImageScaleProportionallyUpOrDown;
@@ -514,29 +533,58 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [problemSymbol_.widthAnchor constraintEqualToConstant:symbol_size],
         [problemSymbol_.heightAnchor constraintEqualToConstant:symbol_size]
     ]];
-    NSFont* semibold = [NSFont systemFontOfSize:[NSFont systemFontSize]
-                                         weight:NSFontWeightSemibold];
-    _problemHeadlineField = bounded(semibold, policy::headline_lines, text_width);
-    _problemHeadlineField.accessibilityLabel = @"Problem";
-    _problemDetailField = bounded(body_font(), policy::detail_lines, text_width);
-    _problemDetailField.accessibilityLabel = @(words::status_details); // DIAG-30
-    for (NSTextField* field in @[ _problemHeadlineField, _problemDetailField ])
-        stretches(field);
-    NSStackView* words_column = stack(@[ _problemHeadlineField, _problemDetailField ],
-                                      NSUserInterfaceLayoutOrientationVertical, 2);
-    stretches(words_column);
     _problemFixButton = [NSButton buttonWithTitle:@"" target:self action:@selector(fixClicked:)];
     [_problemFixButton
         setContentCompressionResistancePriority:NSLayoutPriorityRequired
                                  forOrientation:NSLayoutConstraintOrientationHorizontal];
-    problemRow_ = stack(@[ problemSymbol_, words_column, _problemFixButton ],
-                        NSUserInterfaceLayoutOrientationHorizontal, 8);
-    problemRow_.alignment = NSLayoutAttributeTop;
-    problemRow_.distribution = NSStackViewDistributionFill;
-    fixed_width(problemRow_, inner - 2 * padding);
-    NSStackView* area =
-        stack(@[ summaryRow_, problemRow_ ], NSUserInterfaceLayoutOrientationVertical, 6);
-    area.edgeInsets = NSEdgeInsetsMake(padding, padding, padding, padding);
+    // The words take the width the symbol and the widest fix leave, inside
+    // the box's border.
+    _problemFixButton.title = @(words::copy_diagnostics);
+    const CGFloat words_width =
+        text_width - 2 - symbol_size - 8 - ceil(_problemFixButton.fittingSize.width) - 8;
+    _problemFixButton.title = @"";
+    _problemHeadlineField = wrapping([NSFont systemFontOfSize:[NSFont systemFontSize]
+                                                       weight:NSFontWeightSemibold],
+                                     [NSColor labelColor], words_width);
+    _problemHeadlineField.accessibilityLabel = @"Problem";
+    scroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, words_width, 40)];
+    scroll_.hasVerticalScroller = YES;
+    scroll_.autohidesScrollers = YES;
+    scroll_.borderType = NSNoBorder;
+    scroll_.drawsBackground = NO;
+    fixed_width(scroll_, words_width);
+    scrollHeight_ = [scroll_.heightAnchor constraintEqualToConstant:40];
+    scrollHeight_.active = YES;
+    _explanationView = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, words_width, 40)];
+    _explanationView.editable = NO;
+    _explanationView.selectable = YES;
+    _explanationView.richText = NO;
+    _explanationView.font = body_font();
+    _explanationView.textColor = [NSColor labelColor];
+    _explanationView.drawsBackground = NO;
+    _explanationView.textContainerInset = NSZeroSize;
+    _explanationView.textContainer.lineFragmentPadding = 0;
+    // Apple's recipe for a text view in a scroll view.
+    _explanationView.minSize = NSMakeSize(0, 0);
+    _explanationView.maxSize = NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX);
+    _explanationView.autoresizingMask = NSViewWidthSizable;
+    _explanationView.verticallyResizable = YES;
+    _explanationView.horizontallyResizable = NO;
+    _explanationView.textContainer.containerSize = NSMakeSize(words_width, CGFLOAT_MAX);
+    _explanationView.textContainer.widthTracksTextView = YES;
+    _explanationView.accessibilityLabel = @(words::status_details); // DIAG-30
+    // A file dropped on the text goes to the window, not into the text.
+    [_explanationView unregisterDraggedTypes];
+    scroll_.documentView = _explanationView;
+    NSStackView* words_column =
+        stack(@[ _problemHeadlineField, scroll_ ], NSUserInterfaceLayoutOrientationVertical, 4);
+    fixed_width(words_column, words_width);
+    NSStackView* problem_row = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 8);
+    [problem_row addView:problemSymbol_ inGravity:NSStackViewGravityLeading];
+    [problem_row addView:words_column inGravity:NSStackViewGravityLeading];
+    [problem_row addView:_problemFixButton inGravity:NSStackViewGravityTrailing];
+    problem_row.alignment = NSLayoutAttributeTop;
+    problem_row.edgeInsets = NSEdgeInsetsMake(padding, padding, padding, padding);
     _problemsArea = [[NSBox alloc] init];
     _problemsArea.boxType = NSBoxCustom;
     _problemsArea.titlePosition = NSNoTitle;
@@ -545,19 +593,19 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _problemsArea.borderWidth = 1; // A custom box's border takes room inside it.
     _problemsArea.translatesAutoresizingMaskIntoConstraints = NO;
     _problemsArea.hidden = YES;
-    [_problemsArea.contentView addSubview:area];
+    [_problemsArea.contentView addSubview:problem_row];
     [NSLayoutConstraint activateConstraints:@[
-        [area.topAnchor constraintEqualToAnchor:_problemsArea.contentView.topAnchor],
-        [area.bottomAnchor constraintEqualToAnchor:_problemsArea.contentView.bottomAnchor],
-        [area.leadingAnchor constraintEqualToAnchor:_problemsArea.contentView.leadingAnchor],
-        [area.trailingAnchor constraintEqualToAnchor:_problemsArea.contentView.trailingAnchor]
+        [problem_row.topAnchor constraintEqualToAnchor:_problemsArea.contentView.topAnchor],
+        [problem_row.bottomAnchor constraintEqualToAnchor:_problemsArea.contentView.bottomAnchor],
+        [problem_row.leadingAnchor constraintEqualToAnchor:_problemsArea.contentView.leadingAnchor],
+        [problem_row.trailingAnchor
+            constraintEqualToAnchor:_problemsArea.contentView.trailingAnchor]
     ]];
     fixed_width(_problemsArea, inner);
     [self add:_problemsArea after:8];
 
     // The filter described, with the watch note (PLUG-76) at the end of the
-    // same line, so toggling watching never shifts anything; then the quiet
-    // line.
+    // same line, so toggling watching never shifts anything.
     _descriptionField = label(body_font(), [NSColor labelColor]);
     _descriptionField.accessibilityLabel = @"Filter description";
     stretches(_descriptionField);
@@ -574,28 +622,31 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [descriptionRow_ addView:_watchNoteField inGravity:NSStackViewGravityTrailing];
     descriptionRow_.alignment = NSLayoutAttributeFirstBaseline;
     fixed_width(descriptionRow_, inner);
-    [self add:descriptionRow_ after:4];
-    _quietField = wrapping(small_font(), secondary_text(), inner);
-    _quietField.maximumNumberOfLines = 2;
-    _quietField.cell.truncatesLastVisibleLine = YES;
-    _quietField.accessibilityLabel = @(words::output);
-    _quietField.hidden = YES;
-    [self add:_quietField after:8];
+    [self add:descriptionRow_ after:10];
 
     // The workspace bar (decision 22): "Show:" and a native segmented
     // control, centred; Speakers and Details until the plot (decision 24).
-    offered_ = policy::offered_workspaces(
-        policy::columns(width, false, policy::WidthNeeds{}, policy::response_available),
-        policy::response_available);
+    // Each segment has the same fixed width, with room for the warning
+    // symbol Speakers carries while samples have gone over full scale, so
+    // the symbol coming and going moves nothing.
     NSMutableArray<NSString*>* names = [NSMutableArray array];
-    for (const auto workspace : offered_)
-        [names addObject:workspace_name(workspace)];
+    for (const auto workspace : workspaces)
+        [names addObject:@(workspace_name(workspace))];
     _workspaceBar = [NSSegmentedControl segmentedControlWithLabels:names
                                                       trackingMode:NSSegmentSwitchTrackingSelectOne
                                                             target:self
                                                             action:@selector(workspaceChosen:)];
     _workspaceBar.translatesAutoresizingMaskIntoConstraints = NO;
     _workspaceBar.accessibilityLabel = @"Show";
+    CGFloat segment = 0;
+    for (NSString* name in names)
+        segment = std::max(
+            segment,
+            ceil([name sizeWithAttributes:@{NSFontAttributeName : _workspaceBar.font}].width));
+    for (NSInteger i = 0; i < _workspaceBar.segmentCount; ++i) {
+        [_workspaceBar setWidth:segment + symbol_size + 20 forSegment:i];
+        [_workspaceBar setImageScaling:NSImageScaleProportionallyDown forSegment:i];
+    }
     NSTextField* show = label(body_font(), [NSColor labelColor]);
     show.stringValue = @(words::show);
     show.selectable = NO;
@@ -606,80 +657,70 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     fixed_width(bar, inner);
     [self add:bar after:10];
 
-    // Speakers (PLUG-10): what the outputs actually played: the heading
-    // with Reset Peaks at its end, the summary, the advice when samples
-    // went over full scale, and a line for each output.
-    NSTextField* output_heading = heading(words::output);
+    // Speakers (PLUG-10, PLUG-102): the summary with Reset Peaks at its
+    // end; a row for each output (speaker_rows_text()), scrolling past
+    // most_text; then a slot of fixed height that says what the levels
+    // measure, or while samples have gone over full scale what to do.
+    // A meter refresh sets only their text, so nothing moves.
+    _outputSummaryField = label(body_font(), [NSColor labelColor]);
+    _outputSummaryField.usesSingleLineMode = YES;
+    _outputSummaryField.accessibilityLabel = @(words::output);
+    stretches(_outputSummaryField);
     _resetPeaksButton = [NSButton buttonWithTitle:@(words::reset_peaks)
                                            target:self
                                            action:@selector(resetPeaks:)];
     _resetPeaksButton.controlSize = NSControlSizeSmall;
     _resetPeaksButton.font = small_font();
-    NSStackView* output_title = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 8);
-    [output_title addView:output_heading inGravity:NSStackViewGravityLeading];
-    [output_title addView:_resetPeaksButton inGravity:NSStackViewGravityTrailing];
-    output_title.alignment = NSLayoutAttributeCenterY;
-    fixed_width(output_title, inner);
-    _outputSummaryField = wrapping(body_font(), [NSColor labelColor], inner);
-    _outputSummaryField.accessibilityLabel = @(words::output);
-    _outputAdviceField = wrapping(small_font(), [NSColor systemRedColor], inner);
-    _outputAdviceField.hidden = YES;
-    _outputRowsField = wrapping(small_font(), [NSColor labelColor], inner);
+    _resetPeaksButton.toolTip =
+        @"Starts the peaks and the counts of samples over full scale afresh.";
+    [_resetPeaksButton
+        setContentCompressionResistancePriority:NSLayoutPriorityRequired
+                                 forOrientation:NSLayoutConstraintOrientationHorizontal];
+    NSStackView* summary_row = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 8);
+    [summary_row addView:_outputSummaryField inGravity:NSStackViewGravityLeading];
+    [summary_row addView:_resetPeaksButton inGravity:NSStackViewGravityTrailing];
+    fixed_width(summary_row, inner);
+    rowsScroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, inner, 40)];
+    rowsScroll_.hasVerticalScroller = YES;
+    rowsScroll_.autohidesScrollers = YES;
+    rowsScroll_.drawsBackground = NO;
+    fixed_width(rowsScroll_, inner);
+    rowsHeight_ = [rowsScroll_.heightAnchor constraintEqualToConstant:40];
+    rowsHeight_.active = YES;
+    const CGFloat rows_width =
+        inner - [NSScroller scrollerWidthForControlSize:NSControlSizeRegular
+                                          scrollerStyle:NSScrollerStyleLegacy];
+    _outputRowsField = wrapping(small_font(), [NSColor labelColor], rows_width);
     _outputRowsField.allowsEditingTextAttributes = YES; // Keeps the colours when selected.
     _outputRowsField.accessibilityLabel = @"Output levels";
-    output_ = stack(@[ output_title, _outputSummaryField, _outputAdviceField, _outputRowsField ],
-                    NSUserInterfaceLayoutOrientationVertical, 4);
-    output_.alignment = NSLayoutAttributeLeading;
-    fixed_width(output_, inner);
-    output_.hidden = YES;
-    NSStackView* speakers_workspace =
-        stack(@[ output_ ], NSUserInterfaceLayoutOrientationVertical, 0);
-    fixed_width(speakers_workspace, inner);
-    _speakersWorkspace = speakers_workspace;
-    [self add:speakers_workspace after:12];
+    _outputRowsField.translatesAutoresizingMaskIntoConstraints = YES;
+    rowsScroll_.documentView = _outputRowsField;
+    _outputAdviceField = wrapping(small_font(), secondary_text(), inner);
+    _outputAdviceField.accessibilityLabel = @"About the levels";
+    // The slot's height: the longer of its two texts at its width.
+    CGFloat slot = 0;
+    for (const auto& slot_text : {meter_help(), "⚠︎ " + clip_advice()}) {
+        _outputAdviceField.stringValue = ns(slot_text);
+        slot = std::max(slot, ceil([_outputAdviceField.cell
+                                       cellSizeForBounds:NSMakeRect(0, 0, inner, CGFLOAT_MAX)]
+                                       .height));
+    }
+    [_outputAdviceField.heightAnchor constraintEqualToConstant:slot].active = YES;
+    _outputAdviceField.stringValue = ns(meter_help());
+    NSStackView* speakers = stack(@[ summary_row, rowsScroll_, _outputAdviceField ],
+                                  NSUserInterfaceLayoutOrientationVertical, 6);
+    [speakers setCustomSpacing:8 afterView:rowsScroll_];
+    fixed_width(speakers, inner);
+    _speakersWorkspace = speakers;
+    [self add:speakers after:12];
 
-    // Details: which instance this is, every problem whole, Host and
-    // signal, and the folded Technical details.
+    // Details: which instance this is, Host and signal, and the folded
+    // Technical details. The problem is in the problems area only.
     NSStackView* details = stack(@[], NSUserInterfaceLayoutOrientationVertical, 8);
     fixed_width(details, inner);
     _titleField = label(small_font(), secondary_text());
     stretches(_titleField);
     [details addArrangedSubview:_titleField];
-    problemsHeading_ = heading(words::problems);
-    problemsHeading_.hidden = YES;
-    [details addArrangedSubview:problemsHeading_];
-    scroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, inner, 40)];
-    scroll_.hasVerticalScroller = YES;
-    scroll_.autohidesScrollers = YES;
-    scroll_.borderType = NSNoBorder;
-    scroll_.drawsBackground = NO;
-    scroll_.hidden = YES;
-    fixed_width(scroll_, inner);
-    scrollHeight_ = [scroll_.heightAnchor constraintEqualToConstant:40];
-    scrollHeight_.active = YES;
-    _explanationView = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, inner, 40)];
-    _explanationView.editable = NO;
-    _explanationView.selectable = YES;
-    _explanationView.richText = NO;
-    _explanationView.font = body_font();
-    _explanationView.textColor = [NSColor labelColor];
-    _explanationView.drawsBackground = NO;
-    _explanationView.textContainerInset = NSZeroSize;
-    _explanationView.textContainer.lineFragmentPadding = 0;
-    // Apple's recipe for a text view in a scroll view.
-    _explanationView.minSize = NSMakeSize(0, 0);
-    _explanationView.maxSize = NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX);
-    _explanationView.autoresizingMask = NSViewWidthSizable;
-    _explanationView.verticallyResizable = YES;
-    _explanationView.horizontallyResizable = NO;
-    _explanationView.textContainer.containerSize = NSMakeSize(inner, CGFLOAT_MAX);
-    _explanationView.textContainer.widthTracksTextView = YES;
-    _explanationView.accessibilityLabel = @(words::problems);
-    // A file dropped on the text goes to the window, not into the text.
-    [_explanationView unregisterDraggedTypes];
-    scroll_.documentView = _explanationView;
-    [details addArrangedSubview:scroll_];
-    [details setCustomSpacing:12 afterView:scroll_];
     [details addArrangedSubview:heading(words::host_and_signal)]; // DIAG-28
     audio_ = stack(@[], NSUserInterfaceLayoutOrientationVertical, 3);
     fixed_width(audio_, inner);
@@ -773,11 +814,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _settingMenus = settings_.menus;
     _settingValues = settings_.values;
 
-    [self
-        selectWorkspace:policy::shown_workspace(chosen_workspace(),
-                                                policy::columns(width, false, policy::WidthNeeds{},
-                                                                policy::response_available),
-                                                policy::response_available)];
+    [self selectWorkspace:chosen_workspace()];
     [self refresh];
     return self;
 }
@@ -803,72 +840,107 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     return row;
 }
 
-// Fits the height to the content. Details' Problems grow to their text up
-// to most_text, then scroll; hosts that follow the view's size resize the
-// window. PLUG-102: the window still fits its content, as before; the
-// sizes of the layout policy arrive with the plot.
+// Fits the height to the content: the problems area's text, Speakers' rows
+// and Technical details each grow to their text up to most_text, then
+// scroll; hosts that follow the view's size resize the window. Where a
+// host keeps the window smaller (availableHeight), those three give up
+// height, down to a few lines each, so everything stays in reach.
 - (void)fit {
-    if (!scroll_.hidden) {
-        NSLayoutManager* layout = _explanationView.layoutManager;
-        [layout ensureLayoutForTextContainer:_explanationView.textContainer];
-        const CGFloat text =
-            ceil(NSHeight([layout usedRectForTextContainer:_explanationView.textContainer]));
-        scrollHeight_.constant = std::max(message_height(text, most_text), CGFloat{17});
-    }
-    if (!detailsScroll_.hidden) {
-        const CGFloat wide = _referenceField.preferredMaxLayoutWidth;
-        const auto size =
-            [_referenceField.cell cellSizeForBounds:NSMakeRect(0, 0, wide, CGFLOAT_MAX)];
-        const CGFloat height = std::max(CGFloat{20}, ceil(size.height));
-        [_referenceField setFrameSize:NSMakeSize(wide, height)];
-        detailsHeight_.constant = std::min(height, most_text);
-    }
+    const auto text_height = [](NSTextView* view) {
+        NSLayoutManager* layout = view.layoutManager;
+        [layout ensureLayoutForTextContainer:view.textContainer];
+        return ceil(NSHeight([layout usedRectForTextContainer:view.textContainer]));
+    };
+    const auto field_height = [](NSTextField* field) {
+        const CGFloat wide = field.preferredMaxLayoutWidth;
+        const auto size = [field.cell cellSizeForBounds:NSMakeRect(0, 0, wide, CGFLOAT_MAX)];
+        const CGFloat height = std::max(CGFloat{17}, ceil(size.height));
+        [field setFrameSize:NSMakeSize(wide, height)];
+        return height;
+    };
+    // Each scrolling part: its constraint, and what its text needs.
+    struct Part {
+        NSLayoutConstraint* height;
+        CGFloat needs;
+    };
+    std::vector<Part> parts;
+    if (!_problemsArea.hidden)
+        parts.push_back({scrollHeight_, std::max(text_height(_explanationView), CGFloat{17})});
+    if (!_speakersWorkspace.hidden && !rowsScroll_.hidden)
+        parts.push_back({rowsHeight_, field_height(_outputRowsField)});
+    if (!_detailsWorkspace.hidden && !detailsScroll_.hidden)
+        parts.push_back({detailsHeight_, field_height(_referenceField)});
+    for (auto& part : parts)
+        part.height.constant = message_height(part.needs, most_text);
     [stack_ layoutSubtreeIfNeeded];
-    [self setFrameSize:NSMakeSize(width, ceil(stack_.fittingSize.height))];
+    CGFloat height = ceil(stack_.fittingSize.height);
+    if (height <= available_)
+        available_ = 0; // It fits whole: the host's limit no longer applies.
+    if (available_ > 0 && height > available_) {
+        // The most room first from the tallest part, none below least.
+        constexpr CGFloat least = 48;
+        CGFloat excess = height - available_;
+        std::ranges::sort(parts, std::ranges::greater{},
+                          [](const Part& p) { return p.height.constant; });
+        for (auto& part : parts) {
+            const CGFloat give =
+                std::min(excess, std::max(CGFloat{0}, part.height.constant - least));
+            part.height.constant -= give;
+            excess -= give;
+        }
+        [stack_ layoutSubtreeIfNeeded];
+        height = ceil(stack_.fittingSize.height);
+    }
+    [self setFrameSize:NSMakeSize(width, height)];
     [self layoutSubtreeIfNeeded];
 }
 
-// PLUG-102: shows `workspace` and hides the other, remembering the choice
-// for the library's session.
-- (void)selectWorkspace:(policy::Workspace)workspace {
-    const auto at = std::ranges::find(offered_, workspace);
-    if (at == offered_.end())
-        return;
-    _workspaceBar.selectedSegment = at - offered_.begin();
-    _speakersWorkspace.hidden = workspace != policy::Workspace::speakers;
-    _detailsWorkspace.hidden = workspace != policy::Workspace::details;
+- (CGFloat)availableHeight {
+    return available_;
 }
 
-- (void)showWorkspace:(NSInteger)segment {
-    if (segment < 0 || static_cast<std::size_t>(segment) >= offered_.size())
+- (void)setAvailableHeight:(CGFloat)height {
+    if (height == available_)
         return;
-    chosen_workspace() = offered_[static_cast<std::size_t>(segment)];
+    available_ = height;
+    [self fit];
+}
+
+// PLUG-102: shows `workspace` and hides the other.
+- (void)selectWorkspace:(Workspace)workspace {
+    const auto at = std::ranges::find(workspaces, workspace);
+    if (at == workspaces.end())
+        return;
+    _workspaceBar.selectedSegment = at - workspaces.begin();
+    _speakersWorkspace.hidden = workspace != Workspace::speakers;
+    _detailsWorkspace.hidden = workspace != Workspace::details;
+}
+
+// The bar's segment, remembered for the library's session.
+- (void)showWorkspace:(NSInteger)segment {
+    if (segment < 0 || static_cast<std::size_t>(segment) >= workspaces.size())
+        return;
+    chosen_workspace() = workspaces[static_cast<std::size_t>(segment)];
     [self selectWorkspace:chosen_workspace()];
     [self fit];
-    if (!_detailsWorkspace.hidden && !scroll_.hidden)
-        [_explanationView scrollRangeToVisible:NSMakeRange(0, 0)];
 }
 
 - (void)workspaceChosen:(NSSegmentedControl*)bar {
     [self showWorkspace:bar.selectedSegment];
 }
 
-// Review All… opens Details at its Problems, which come first.
-- (void)reviewAll:(id)sender {
-    static_cast<void>(sender);
-    const auto at = std::ranges::find(offered_, policy::Workspace::details);
-    if (at != offered_.end())
-        [self showWorkspace:at - offered_.begin()];
-}
-
-// The problems area's button carries out the problem's fix.
+// The problems area's button carries out the fix (WindowAction).
 - (void)fixClicked:(id)sender {
-    if ([fixId_ isEqualToString:@(fixes::choose_file)])
+    switch (fix_) {
+    case WindowAction::choose_filter:
         [self chooseFilter:sender];
-    else if ([fixId_ isEqualToString:@(fixes::copy_diagnostics)])
+        break;
+    case WindowAction::copy_diagnostics:
         [self putDiagnosticsOnPasteboard:sender];
-    else if ([fixId_ isEqualToString:@(fixes::reset_peaks)])
-        [self resetPeaks:sender];
+        break;
+    case WindowAction::none:
+        break;
+    }
 }
 
 - (BOOL)isFlipped {
@@ -1055,21 +1127,17 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self showMeters];
 }
 
-// PLUG-10: the Output section from the meters as they are now; the window
-// fits again only when the section's fitting height changes.
+// PLUG-10: the meters as they are now, in Speakers. PLUG-102: a meter
+// refresh changes only Speakers' text (showSpeakers): never the problems
+// area, Details or the window's size.
 - (void)showMeters {
     // Reset Peaks the plug-in could not take yet: asked again.
     if (resetWanted_)
         resetWanted_ = _meterReset && !_meterReset();
-    const BOOL hidden = _meterSource == nil;
-    const BOOL was_hidden = output_.hidden;
-    output_.hidden = hidden;
-    if (hidden) {
+    if (_meterSource == nil) {
         metersShown_.reset();
         [self showTime:std::vector<convolver::HostReference>()]; // EDGE-23: none without meters.
-        [self showTop];
-        if (!was_hidden)
-            [self fit];
+        [self showSpeakers];
         return;
     }
     const auto c = meterReader_.read(_meterSource());
@@ -1078,27 +1146,74 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self showTime:c.processing_time];
     if (metersShown_ && *metersShown_ == c)
         return;
-    // Fitted again only when the section now needs another height (more
-    // rows, advice shown or gone, or a summary that wraps differently).
-    const CGFloat before = was_hidden ? -1 : ceil(output_.fittingSize.height);
     metersShown_ = c;
+    [self showSpeakers];
+}
+
+// PLUG-102: Speakers from the report's outputs and the meters
+// (speakers_content()). The rows are laid out again, and the window
+// fitted, only when the outputs themselves change (a new report, or the
+// host starting or stopping the plug-in); otherwise only the words change,
+// and not while the reader has some of the rows selected.
+- (void)showSpeakers {
+    const auto s = speakers_content(shown_ ? *shown_ : WindowContent{},
+                                    metersShown_ ? *metersShown_ : OutputMeterContent{});
+    if (speakersShown_ && *speakersShown_ == s)
+        return;
+    const auto same_outputs = [](const SpeakersContent& a, const SpeakersContent& b) {
+        return std::ranges::equal(a.rows, b.rows, [](const SpeakerRow& x, const SpeakerRow& y) {
+            return x.name == y.name && x.speaker == y.speaker && x.feed == y.feed;
+        });
+    };
+    const bool laid_out = speakersShown_ && same_outputs(*speakersShown_, s);
+    const bool newly_over = s.over && (!speakersShown_ || !speakersShown_->over);
+    const bool selected = [&] {
+        NSText* editor = _outputRowsField.currentEditor;
+        return editor && editor.selectedRange.length > 0;
+    }();
+    // Rows held back while selected are remembered as not shown, so they
+    // are shown at the first refresh after.
+    auto shown = s;
+    if (!laid_out || !selected) {
+        _outputRowsField.attributedStringValue = speaker_rows_text(s.rows);
+        _outputRowsField.hidden = s.rows.empty();
+        rowsScroll_.hidden = s.rows.empty();
+    } else {
+        shown.rows = speakersShown_->rows;
+    }
     // Samples over full scale: a warning sign before the summary, which
-    // says how many in words too.
-    _outputSummaryField.stringValue =
-        c.over ? [@"⚠︎ " stringByAppendingString:ns(c.summary)] : ns(c.summary);
-    _outputSummaryField.textColor = c.over ? [NSColor systemRedColor] : [NSColor labelColor];
-    _outputSummaryField.toolTip = ns(c.help);
-    _outputAdviceField.stringValue = ns(c.advice);
-    _outputAdviceField.hidden = c.advice.empty();
-    _outputRowsField.attributedStringValue = meter_rows_text(c.rows);
-    _outputRowsField.hidden = c.rows.empty();
-    _outputRowsField.toolTip = ns(c.help);
-    _resetPeaksButton.enabled = c.available && _meterReset != nil;
-    _resetPeaksButton.toolTip =
-        @"Starts the peaks and the counts of samples over full scale afresh.";
-    if (ceil(output_.fittingSize.height) != before)
+    // says how many in words too; the slot says what to do; and the bar's
+    // Speakers carries the sign, seen from Details too.
+    NSString* summary = ns(s.summary);
+    _outputSummaryField.stringValue = s.over ? [@"⚠︎ " stringByAppendingString:summary] : summary;
+    _outputSummaryField.toolTip = summary;
+    _outputSummaryField.textColor = s.over ? [NSColor systemRedColor] : [NSColor labelColor];
+    if (!speakersShown_ || speakersShown_->over != s.over) {
+        _outputAdviceField.stringValue = ns(s.over ? "⚠︎ " + clip_advice() : meter_help());
+        _outputAdviceField.textColor = s.over ? [NSColor systemRedColor] : secondary_text();
+        const NSInteger at =
+            std::ranges::find(workspaces, Workspace::speakers) - workspaces.begin();
+        [_workspaceBar
+              setImage:s.over ? [NSImage imageWithSystemSymbolName:@"exclamationmark.triangle.fill"
+                                          accessibilityDescription:@"Samples over full scale"]
+                              : nil
+            forSegment:at];
+        [_workspaceBar setToolTip:s.over ? @"Samples went over full scale: Speakers says what "
+                                           @"to do."
+                                         : nil
+                       forSegment:at];
+    }
+    _resetPeaksButton.enabled = metersShown_ && metersShown_->available && _meterReset != nil;
+    speakersShown_ = std::move(shown);
+    if (!laid_out)
         [self fit];
-    [self showTop]; // PLUG-102: the quiet line, and samples over full scale as a problem.
+    // Said once as it happens, as a new problem is.
+    if (newly_over && self.window)
+        NSAccessibilityPostNotificationWithUserInfo(
+            _workspaceBar, NSAccessibilityAnnouncementRequestedNotification, @{
+                NSAccessibilityAnnouncementKey : summary,
+                NSAccessibilityPriorityKey : @(NSAccessibilityPriorityHigh)
+            });
 }
 
 // EDGE-23: the Processing time lines in Technical details, which the meter
@@ -1200,92 +1315,69 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (!shown_ || shown_->audio != c.audio)
         [self showAudio:c.audio];
     const bool newDetails = !shown_ || shown_->reference != c.reference;
+    const bool opened = !shown_; // What a window opens with is not announced.
     shown_ = c;
     // A filter's name; with none, "No filter loaded" (DIAG-28) or nothing.
     _filterNameField.stringValue = ns(c.filter_name);
     _filterNameField.toolTip = c.filter_name.empty() ? nil : ns(c.filter_name);
     _descriptionField.toolTip = c.filter_taps.empty() ? nil : ns(c.filter_taps);
     _descriptionField.accessibilityElement = c.facts_shown;
+    _descriptionField.stringValue = ns(filter_description(c));
     [self showWatchNote];
+    descriptionRow_.hidden =
+        _descriptionField.stringValue.length == 0 && _watchNoteField.stringValue.length == 0;
     if (newDetails)
         [self showDetails];
-    [self showTop];
+    [self showMessage:top_message(c) announce:!opened];
+    [self showSpeakers]; // The outputs, from the report.
     [self fit];
     if (newDetails && !detailsScroll_.hidden)
         [self showFirstDetail];
 }
 
-// PLUG-102: the problems area, the description and the quiet line, from
-// the report and the meters (top_content()); laid out again only when
-// they change.
-- (void)showTop {
-    if (!shown_)
+// PLUG-102: the problems area, from the report alone (top_message()),
+// set only when the message changes, so a selection in its text and the
+// fix button's "Copied" stay while the window refreshes.
+- (void)showMessage:(const std::optional<TopMessage>&)m announce:(BOOL)announce {
+    if (messageShown_ == m)
         return;
-    const TopContent top =
-        top_content(*shown_, metersShown_ ? *metersShown_ : OutputMeterContent{});
-    if (topShown_ && *topShown_ == top)
+    const auto before = messageShown_;
+    messageShown_ = m;
+    _problemsArea.hidden = !m;
+    if (!m)
         return;
-    const bool first = !topShown_;
-    topShown_ = top;
-    const auto arrived = problems_.update(top.problems);
-    const auto& ordered = problems_.ordered();
-    const bool notice = ordered.empty() && top.notice;
-    const policy::Problem* shown = !ordered.empty() ? &ordered.front()
-                                   : notice         ? &*top.notice
-                                                    : nullptr;
-    _problemsArea.hidden = shown == nullptr;
-    if (shown) {
-        NSString* headline = ns(shown->headline);
-        NSString* detail = ns(shown->detail);
-        fixId_ = ns(shown->fix.id);
-        _problemFixButton.title = ns(shown->fix.label);
-        _problemFixButton.hidden = shown->fix.id.empty();
-        // The words take the width the symbol and the button leave.
-        const CGFloat wide =
-            inner - 2 * padding - symbol_size - 8 -
-            (_problemFixButton.hidden ? 0 : ceil(_problemFixButton.fittingSize.width) + 8);
-        _problemHeadlineField.preferredMaxLayoutWidth = wide;
-        _problemDetailField.preferredMaxLayoutWidth = wide;
-        _problemHeadlineField.stringValue = headline;
-        _problemHeadlineField.toolTip = headline;
-        _problemDetailField.stringValue = detail;
-        _problemDetailField.toolTip = detail.length ? detail : nil;
-        _problemDetailField.hidden = detail.length == 0;
-        NSFont* semibold = [NSFont systemFontOfSize:[NSFont systemFontSize]
-                                             weight:NSFontWeightSemibold];
-        const auto area = policy::problems_area(ordered, lines_needed(headline, semibold, wide),
-                                                lines_needed(detail, body_font(), wide));
-        summaryRow_.hidden = !area.summary;
-        _problemsSummaryField.stringValue = ns(area.summary_text);
-        NSColor* tint = severity_colour(*shown, notice);
-        problemSymbol_.image = [NSImage imageWithSystemSymbolName:severity_symbol(*shown, notice)
-                                         accessibilityDescription:nil];
-        problemSymbol_.contentTintColor = tint;
-        // PLUG-67: tints that follow Light and Dark while the box shows.
-        _problemsArea.fillColor = with_alpha(tint, 0.08);
-        _problemsArea.borderColor = with_alpha(tint, 0.4);
+    _problemHeadlineField.stringValue = ns(m->headline);
+    [_explanationView.textStorage setAttributedString:message_text(*m)];
+    scroll_.hidden = _explanationView.string.length == 0;
+    if (!before || before->action != m->action) {
+        fix_ = m->action;
+        _problemFixButton.title = m->action == WindowAction::choose_filter ? @(words::choose_file)
+                                  : m->action == WindowAction::copy_diagnostics
+                                      ? @(words::copy_diagnostics)
+                                      : @"";
+        _problemFixButton.hidden = m->action == WindowAction::none;
     }
-    _descriptionField.stringValue = ns(top.description);
-    descriptionRow_.hidden = top.description.empty() && _watchNoteField.stringValue.length == 0;
-    _quietField.stringValue = ns(top.quiet);
-    _quietField.toolTip = top.quiet.empty() || !metersShown_ ? nil : ns(metersShown_->help);
-    _quietField.hidden = top.quiet.empty();
-    // Details: every problem whole.
-    [_explanationView.textStorage setAttributedString:problems_text(ordered)];
-    problemsHeading_.hidden = ordered.empty();
-    scroll_.hidden = ordered.empty();
+    NSColor* tint = kind_colour(m->kind);
+    problemSymbol_.image = [NSImage imageWithSystemSymbolName:kind_symbol(m->kind)
+                                     accessibilityDescription:nil];
+    problemSymbol_.contentTintColor = tint;
+    // PLUG-67: tints that follow Light and Dark while the box shows.
+    _problemsArea.fillColor = with_alpha(tint, 0.08);
+    _problemsArea.borderColor = with_alpha(tint, 0.4);
     [self fit];
-    // A problem that arrives while the window is open is said once, as it
-    // is shown (problems_.update()).
-    if (!first)
-        for (const auto& id : arrived)
-            for (const auto& p : ordered)
-                if (p.id == id)
-                    NSAccessibilityPostNotificationWithUserInfo(
-                        _problemsArea, NSAccessibilityAnnouncementRequestedNotification, @{
-                            NSAccessibilityAnnouncementKey : ns(p.headline),
-                            NSAccessibilityPriorityKey : @(NSAccessibilityPriorityHigh)
-                        });
+    // A text longer than the area scrolls: show that there is more.
+    if (!scroll_.hidden && NSHeight(_explanationView.frame) > scrollHeight_.constant + 1)
+        [scroll_ flashScrollers];
+    // A new problem while the window is open is said once, as it is shown;
+    // a notice, or the same problem again, is not.
+    const bool problem = m->kind != TopKind::notice;
+    const bool same = before && before->kind == m->kind && before->headline == m->headline;
+    if (problem && !same && announce)
+        NSAccessibilityPostNotificationWithUserInfo(
+            _problemsArea, NSAccessibilityAnnouncementRequestedNotification, @{
+                NSAccessibilityAnnouncementKey : ns(m->headline),
+                NSAccessibilityPriorityKey : @(NSAccessibilityPriorityHigh)
+            });
 }
 
 // PLUG-76: at the end of the description's line while Auto-Reload While

@@ -97,6 +97,15 @@ struct HostFact {
 
 // Facts carried from the report into the window, in the same representation.
 using HostReference = std::pair<std::string, std::string>;
+// PLUG-102: one of the filter's outputs, for the window's Speakers: its
+// name ("Out 3"), the speaker it is labelled for ("Front left"; empty when
+// the filter names none), and what feeds it, as its Technical details line
+// says (PLUG-51).
+struct HostOutput {
+    std::string name, speaker, feed;
+    bool operator==(const HostOutput&) const = default;
+};
+
 struct HostWindowFacts {
     // "Convolver 0.6.0, Audio Unit #2 in REAPER": which instance this is, in the
     // program that runs it (a host's separate plug-in process where it has one).
@@ -108,6 +117,11 @@ struct HostWindowFacts {
     // about the newest request when it was refused. DIAG-44: the note also
     // names the playing file or list entry on its own line when known.
     std::string filter_name, filter_note;
+    // PLUG-102: the note's two parts, which the window shows apart: what
+    // was refused ("Could not load “a.wav”.") and, when a filter still
+    // plays, what does ("Still playing “b.wav”.", with the list it came
+    // from on a line of its own); both empty without a refusal.
+    std::string filter_refused, filter_playing;
     // Under the name, the accepted filter's own values (jrp, 7 November
     // 2026), which the Audio section's host values need not match: its rate
     // ("48000 Hz"), channels ("2 in → 2 out"), length ("1.37 s") and the
@@ -151,6 +165,8 @@ struct HostWindowFacts {
     // the window: the filter file and request, each output's routes
     // ("Out 1", PLUG-51), software, log.
     std::vector<HostReference> reference;
+    // PLUG-102: each output, in order, as the reference lines list them.
+    std::vector<HostOutput> outputs;
     std::string log_path; // UTF-8; empty when there is none.
     bool operator==(const HostWindowFacts&) const = default;
 };

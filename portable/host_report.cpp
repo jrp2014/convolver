@@ -130,7 +130,12 @@ std::string kept_origin(const HostRequest& refused, const HostRequest& kept) {
 // DIAG-44: the heading can name a list, or two different files can both
 // be called filter.cfg. Compare the choice with the entry actually in use.
 // Saved entries already carry a label, not the original absolute path.
-std::string refusal_note(const HostRequest& request, const HostFilter& filter, bool playing,
+// PLUG-102: its two parts, what was refused and what still plays, which
+// the window shows apart; the note is the two on lines of their own.
+struct RefusalNote {
+    std::string refused, playing;
+};
+RefusalNote refusal_note(const HostRequest& request, const HostFilter& filter, bool playing,
                          const std::optional<std::string>& denied) {
     const auto& kept = filter.accepted();
     const auto* entry = playing ? filter.list_entry() : nullptr;
@@ -173,8 +178,9 @@ std::string refusal_note(const HostRequest& request, const HostFilter& filter, b
                 c = ' ';
         return text;
     };
-    auto note = refused.empty() ? std::string("Could not load the requested filter.")
-                                : "Could not load “" + one_line(refused) + "”.";
+    RefusalNote note;
+    note.refused = refused.empty() ? std::string("Could not load the requested filter.")
+                                   : "Could not load “" + one_line(refused) + "”.";
     if (!playing)
         return note;
     auto selected = entry ? entry->label
@@ -183,14 +189,16 @@ std::string refusal_note(const HostRequest& request, const HostFilter& filter, b
                         : label(current, parts[1]);
     if (denied && !entry && detail::utf8_string(current).ends_with("/Convolver/" + selected))
         selected = "Convolver/" + selected;
-    note += "\nStill playing “" + one_line(selected) + "”";
+    auto& still = note.playing;
+    still = "Still playing “" + one_line(selected) + "”";
     if (entry && !name.empty())
-        note += "\nFrom “" + one_line(name) + "”";
+        still += "\nFrom “" + one_line(name) + "”";
     else if (refused == selected)
-        note += kept.source == HostFilterSource::file ? " (last loaded version)" : " (saved copy)";
+        still += kept.source == HostFilterSource::file ? " (last loaded version)" : " (saved copy)";
     else if (!entry && kept.source != HostFilterSource::file && name == attempted)
-        note += " (saved copy)";
-    return note + ".";
+        still += " (saved copy)";
+    still += ".";
+    return note;
 }
 
 // Show the shortest way to a working choice at the host's current settings.
@@ -572,8 +580,8 @@ std::string routing_words(const Configuration& c, std::size_t channels) {
 // line marked "(not playing)" as the Routing fact is, with no claim about
 // what plays (independent review of e76eba6). `channels` > 0 is EDGE-3's
 // one-channel filter on that many channels.
-void add_output_routes(std::vector<std::pair<std::string, std::string>>& lines,
-                       const Configuration& c, std::size_t channels, bool idle, bool dry) {
+void add_output_routes(std::vector<HostOutput>& lines, const Configuration& c, std::size_t channels,
+                       bool idle, bool dry) {
     const auto delay_words = [&](const std::vector<std::size_t>& delays, std::size_t channel) {
         const auto frames = channel < delays.size() ? delays[channel] : 0;
         if (frames == 0)
@@ -645,7 +653,7 @@ void add_output_routes(std::vector<std::pair<std::string, std::string>>& lines,
             text = dry ? "nothing through the filter; In " + own +
                              " plays here only as Mix's dry share and in bypass"
                        : std::string("nothing: silent, in bypass too");
-        lines.emplace_back("Out " + own, std::move(text));
+        lines.push_back({"Out " + own, {}, std::move(text)});
     }
 }
 
@@ -1044,7 +1052,10 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
             r.fix == detail::music_folder_fix
                 ? detail::hosting_service_refused_folder(detail::utf8_path(request.path))
                 : std::nullopt;
-        r.filter_note = refusal_note(request, filter, playing, denied);
+        auto note = refusal_note(request, filter, playing, denied);
+        r.filter_note = note.playing.empty() ? note.refused : note.refused + "\n" + note.playing;
+        r.filter_refused = std::move(note.refused);
+        r.filter_playing = std::move(note.playing);
         if (playing)
             r.plays.clear(); // Now beside the refused file. The explanation retains both.
         auto remedy = first_remedy(*refusal, facts.host, r.fix);
@@ -1137,8 +1148,19 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         // filter on each of the host's channels, unless it does not play).
         const bool idle = filter.shown_failure() && filter.shown_failure()->silent;
         const bool each = host && !idle && plays_on_each_channel(*c, *host);
-        add_output_routes(r.reference, *c, each ? host->outputs : 0, idle,
+        add_output_routes(r.outputs, *c, each ? host->outputs : 0, idle,
                           dry == HostDrySignal::present);
+        // PLUG-102: the speaker each output is labelled for, where the
+        // filter names every one, otherwise where the host's bus does; the
+        // window's Speakers shows them. Unnamed outputs keep "Out N" alone.
+        auto speakers = speaker_name_list(c->channel_mask, c->output_channels);
+        if (speakers.size() != r.outputs.size() && host)
+            speakers = speaker_name_list(host->output_speakers, host->outputs);
+        if (speakers.size() == r.outputs.size())
+            for (std::size_t i = 0; i < speakers.size(); ++i)
+                r.outputs[i].speaker = speakers[i];
+        for (const auto& out : r.outputs)
+            r.reference.emplace_back(out.name, out.feed);
     }
     if (refused_request)
         r.reference.emplace_back(
@@ -1194,7 +1216,7 @@ namespace {
 // same order by the two classes below, so the encoding cannot drift from
 // the decoding. Numbers are 8 bytes, least significant first; a text is its
 // length then its bytes; a list is its count then its items.
-constexpr std::uint64_t report_encoding = 7; // The first number; bump on any change.
+constexpr std::uint64_t report_encoding = 8; // The first number; bump on any change.
 
 class ReportWriter {
   public:
@@ -1247,6 +1269,15 @@ class ReportWriter {
             text(f.note);
             flag(f.problem);
             text(f.help);
+        }
+        return true;
+    }
+    bool outputs(const std::vector<HostOutput>& list) {
+        number(list.size());
+        for (const auto& o : list) {
+            text(o.name);
+            text(o.speaker);
+            text(o.feed);
         }
         return true;
     }
@@ -1341,6 +1372,14 @@ class ReportReader {
                    text(f.help);
         });
     }
+    bool outputs(std::vector<HostOutput>& list) {
+        std::uint64_t n = 0;
+        if (!count(n, 3 * 8)) // Three lengths.
+            return false;
+        list.assign(static_cast<std::size_t>(n), {});
+        return std::ranges::all_of(
+            list, [&](HostOutput& o) { return text(o.name) && text(o.speaker) && text(o.feed); });
+    }
     bool pairs(std::vector<std::pair<std::string, std::string>>& list) {
         std::uint64_t n = 0;
         if (!count(n, 2 * 8)) // Two lengths.
@@ -1368,17 +1407,18 @@ template <class Io, class Report> bool report_io(Io& io, Report& r) {
     return io.status(r.status.status) && io.text(r.status.text) && io.text(r.status_name) &&
            io.text(r.title) && io.text(r.problem) && io.text(r.plays) && io.text(r.cause) &&
            io.text(r.fix) && io.text(r.note) && io.text(r.action) && io.text(r.explanation) &&
-           io.text(r.filter_name) && io.text(r.filter_note) && io.text(r.filter_rate) &&
-           io.text(r.filter_channels) && io.text(r.filter_length) && io.text(r.filter_speakers) &&
-           io.text(r.filter_taps) && io.text(r.filter_identity) && io.text(r.filter_saved_name) &&
-           io.text(r.filter_path) && io.texts(r.filter_files) && io.number(r.filter_request) &&
-           io.stamps(r.filter_stamps) &&
+           io.text(r.filter_name) && io.text(r.filter_note) && io.text(r.filter_refused) &&
+           io.text(r.filter_playing) && io.text(r.filter_rate) && io.text(r.filter_channels) &&
+           io.text(r.filter_length) && io.text(r.filter_speakers) && io.text(r.filter_taps) &&
+           io.text(r.filter_identity) && io.text(r.filter_saved_name) && io.text(r.filter_path) &&
+           io.texts(r.filter_files) && io.number(r.filter_request) && io.stamps(r.filter_stamps) &&
            (r.filter_stamps.empty() || r.filter_stamps.size() == r.filter_files.size()) &&
            io.facts(r.audio) && io.text(r.settings) && io.rate(r.sample_rate) &&
            io.flag(r.latency_waits) && io.flag(r.latency_next_start) && io.text(r.mix_note) &&
            io.text(r.bypass_silence) && io.text(r.gain_note) && io.text(r.gain_played) &&
-           io.decibels(r.gain_played_db) && io.pairs(r.reference) && io.text(r.log_path) &&
-           io.flag(r.log_written) && io.status(r.playback_status) && io.text(r.refusal_advice);
+           io.decibels(r.gain_played_db) && io.pairs(r.reference) && io.outputs(r.outputs) &&
+           io.text(r.log_path) && io.flag(r.log_written) && io.status(r.playback_status) &&
+           io.text(r.refusal_advice);
 }
 } // namespace
 

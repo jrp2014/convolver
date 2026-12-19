@@ -10,7 +10,6 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
-#include <initializer_list>
 #include <list>
 #include <locale>
 #include <mutex>
@@ -769,14 +768,34 @@ std::optional<std::string> FileWatch::reload_due(const std::function<void()>& re
     return std::nullopt;
 }
 
+namespace {
+// The outputs past meter_rows, counted in one row.
+std::string more_outputs(std::size_t rest) {
+    return std::to_string(rest) + " more outputs, listed by " + words::copy_diagnostics;
+}
+} // namespace
+
+std::string meter_help() {
+    return "What the plug-in's outputs actually played, measured on the samples the host "
+           "receives, since the host last started the plug-in, a filter was loaded or " +
+           std::string(words::reset_peaks) + " was pressed. The theoretical peak under " +
+           words::host_and_signal +
+           " is the most the filter could reach; these are what the audio reached.";
+}
+
+std::string clip_advice() {
+    return "Samples over full scale clip where the audio becomes fixed point, as for a sound "
+           "card or a 16- or 24-bit file. Choose Gain mode Clip-safe (Static), or set a lower "
+           "Gain in Manual, then press " +
+           std::string(words::reset_peaks) +
+           ". Gain does not reach the unfiltered input that Bypass or a Mix below 100% plays: "
+           "if that is over full scale, lower the level coming into the plug-in.";
+}
+
 OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& meters,
                                            Clock::time_point now) {
     OutputMeterContent content;
-    content.help = "What the plug-in's outputs actually played, measured on the samples the host "
-                   "receives, since the host last started the plug-in, a filter was loaded or " +
-                   std::string(words::reset_peaks) + " was pressed. The theoretical peak under " +
-                   words::host_and_signal +
-                   " is the most the filter could reach; these are what the audio reached.";
+    content.help = meter_help();
     if (!meters) {
         frames_.reset();
         time_lines_.clear();
@@ -799,13 +818,7 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
                        (overs ? overs_words(overs) : std::string("no samples over full scale"));
     content.over = overs != 0;
     if (content.over)
-        content.advice = "Samples over full scale clip where the audio becomes fixed point, as "
-                         "for a sound card or a 16- or 24-bit file. Choose Gain mode Clip-safe "
-                         "(Static), or set a lower Gain in Manual, then press " +
-                         std::string(words::reset_peaks) +
-                         ". Gain does not reach the unfiltered input that Bypass or a Mix "
-                         "below 100% plays: if that is over full scale, lower the level "
-                         "coming into the plug-in.";
+        content.advice = clip_advice();
     const auto active = static_cast<float>(std::pow(10.0, meter_active_db / 20));
     for (std::size_t c = 0; c < m.outputs.size() && c < meter_rows; ++c) {
         const auto& o = m.outputs[c];
@@ -813,14 +826,14 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
         // Just after Reset Peaks the level can still be high from before
         // it: an output is receiving audio only once it has played since.
         row.active = !stopped && o.peak > 0 && o.level >= active;
-        row.text = "Out " + std::to_string(c + 1) + ": ";
+        row.name = "Out " + std::to_string(c + 1);
         if (o.peak == 0) {
-            row.text += "no audio yet";
+            row.level = "no audio yet";
         } else {
-            row.text += (row.active ? dbfs_text(o.level) + " now" : std::string("no audio now")) +
+            row.level = (row.active ? dbfs_text(o.level) + " now" : std::string("no audio now")) +
                         ", peak " + dbfs_text(o.peak);
             if (o.overs)
-                row.text += ", " + overs_words(o.overs);
+                row.level += ", " + overs_words(o.overs);
         }
         content.rows.push_back(std::move(row));
     }
@@ -831,9 +844,9 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
             more.active =
                 more.active || (!stopped && m.outputs[c].peak > 0 && m.outputs[c].level >= active);
         }
-        more.text = "Out " + std::to_string(meter_rows + 1) + " to Out " +
-                    std::to_string(m.outputs.size()) + ": " + std::to_string(rest) +
-                    " more outputs, listed by " + words::copy_diagnostics;
+        more.name =
+            "Out " + std::to_string(meter_rows + 1) + " to Out " + std::to_string(m.outputs.size());
+        more.level = more_outputs(rest);
         content.rows.push_back(std::move(more));
     }
     // EDGE-23: at once when it starts or starts again (Reset Peaks, a new
@@ -859,199 +872,99 @@ std::vector<HostReference> technical_details(const std::vector<HostReference>& r
     return lines;
 }
 
-namespace policy {
-
-bool speakers_can_go_beside(double width, const WidthNeeds& needs, bool response) {
-    return response && width >= needs.response + needs.gap + needs.speakers;
-}
-
-Columns columns(double width, bool beside_preferred, const WidthNeeds& needs, bool response) {
-    if (beside_preferred && speakers_can_go_beside(width, needs, response))
-        return {true, width - needs.gap - needs.speakers, needs.speakers};
-    return {false, width, 0};
-}
-
-std::vector<Workspace> offered_workspaces(const Columns& columns, bool response) {
-    if (!response)
-        return {Workspace::speakers, Workspace::details};
-    if (columns.speakers_beside)
-        return {Workspace::response, Workspace::details};
-    return {Workspace::response, Workspace::speakers, Workspace::details};
-}
-
-Workspace first_workspace(bool response) {
-    return response ? Workspace::response : Workspace::speakers;
-}
-
-Workspace shown_workspace(Workspace chosen, const Columns& columns, bool response) {
-    if (chosen == Workspace::response && !response)
-        return first_workspace(response);
-    return chosen == Workspace::speakers && columns.speakers_beside ? Workspace::response : chosen;
-}
-
-std::vector<std::string> Problems::update(const std::vector<Problem>& current) {
-    std::vector<std::string> arrived;
-    std::vector<Seen> seen;
-    std::vector<Problem> unique;
-    for (const Problem& p : current) {
-        // One problem for each identity: a repeat is the same problem.
-        if (std::ranges::find(seen, p.id, &Seen::first) != seen.end())
-            continue;
-        unique.push_back(p);
-        const auto was = std::ranges::find(first_seen_, p.id, &Seen::first);
-        if (was != first_seen_.end()) {
-            seen.push_back(*was);
-        } else {
-            seen.emplace_back(p.id, next_++);
-            arrived.push_back(p.id);
-        }
+const char* workspace_name(Workspace workspace) {
+    switch (workspace) {
+    case Workspace::speakers:
+        return words::speakers;
+    case Workspace::details:
+        return words::details;
     }
-    const auto order = [&](const Problem& p) {
-        return std::ranges::find(seen, p.id, &Seen::first)->second;
-    };
-    ordered_ = std::move(unique);
-    std::ranges::stable_sort(ordered_, [&](const Problem& a, const Problem& b) {
-        if (a.severity != b.severity)
-            return static_cast<int>(a.severity) < static_cast<int>(b.severity);
-        return order(a) < order(b);
-    });
-    first_seen_ = std::move(seen);
-    return arrived;
+    return "";
 }
 
-ProblemsArea problems_area(const std::vector<Problem>& ordered, int headline_needs,
-                           int detail_needs) {
-    ProblemsArea area;
-    if (ordered.empty())
-        return area;
-    area.shown = true;
-    const bool shortened = headline_needs > headline_lines || detail_needs > detail_lines;
-    if (ordered.size() > 1) {
-        area.summary = true;
-        area.summary_text = std::to_string(ordered.size()) + " problems · the most serious first";
-    } else if (shortened) {
-        area.summary = true;
-        area.summary_text = "1 problem · shortened here";
+std::optional<TopMessage> top_message(const WindowContent& c) {
+    TopMessage m;
+    m.kind = TopKind::failure;
+    m.plays = c.plays;
+    m.cause = c.cause;
+    m.fix = c.fix;
+    m.note = c.note;
+    m.action = c.action;
+    if (!c.filter_refused.empty()) {
+        // DIAG-44: what was refused, what still plays, then why.
+        m.headline = c.filter_refused;
+        if (!c.filter_playing.empty())
+            m.plays = c.filter_playing;
+        m.reason = c.problem;
+        return m;
     }
-    return area;
-}
-
-namespace {
-double content_height(const Heights& needs) {
-    return needs.first_line + needs.top + needs.workspace + needs.playback;
-}
-} // namespace
-
-double wanted_height(const Heights& needs, double current, bool can_resize, double screen,
-                     Cause cause) {
-    if (cause != Cause::user || !can_resize)
-        return 0;
-    const double wanted = std::min(content_height(needs), screen);
-    return wanted > current ? wanted : 0;
-}
-
-Vertical fit_height(const Heights& needs, double granted) {
-    const double fixed = needs.first_line + needs.top + needs.playback;
-    if (content_height(needs) <= granted)
-        return {granted - fixed, Scrolls::nothing};
-    if (fixed + needs.workspace_least <= granted)
-        return {granted - fixed, Scrolls::workspace};
-    // Below the first line, the top, the workspace's least and playback
-    // scroll as one.
-    return {needs.workspace_least, Scrolls::window};
-}
-
-} // namespace policy
-
-namespace {
-// Sentences joined with a space, leaving out the empty ones.
-std::string sentences(std::initializer_list<std::string_view> parts) {
-    std::string text;
-    for (const auto part : parts) {
-        if (part.empty())
-            continue;
-        if (!text.empty())
-            text += ' ';
-        text += part;
+    if (!c.problem.empty()) {
+        // DIAG-39: a notice about a filter that plays as it should is a
+        // warning; anything else that stops it playing so is a failure.
+        if (c.available && c.message_tone() != StatusTone::failure &&
+            c.status == status_number(HostStatus::active))
+            m.kind = TopKind::warning;
+        m.headline = c.problem;
+        return m;
     }
+    if (!c.message_shown())
+        return std::nullopt;
+    // Not a problem: what to do comes first ("Choose a filter…"), then
+    // what plays and why.
+    m.kind = TopKind::notice;
+    if (!c.fix.empty()) {
+        m.headline = c.fix;
+        m.fix.clear();
+    } else {
+        m.headline = c.plays;
+        m.plays.clear();
+    }
+    return m;
+}
+
+std::string filter_description(const WindowContent& c) {
+    if (!c.facts_shown)
+        return {};
+    auto text = c.filter_channels + " · " + c.filter_rate + " · " + c.filter_length + " long";
+    if (!c.filter_speakers.empty())
+        text += " · " + c.filter_speakers;
     return text;
 }
-policy::Fix fix_for(WindowAction action) {
-    switch (action) {
-    case WindowAction::choose_filter:
-        return {fixes::choose_file, words::choose_file};
-    case WindowAction::copy_diagnostics:
-        return {fixes::copy_diagnostics, words::copy_diagnostics};
-    case WindowAction::none:
-        break;
-    }
-    return {};
-}
-} // namespace
 
-TopContent top_content(const WindowContent& c, const OutputMeterContent& meters) {
-    using policy::Problem;
-    using policy::Severity;
-    TopContent top;
-    if (!c.available) {
-        top.problems.push_back(
-            Problem{"status", Severity::failure, {}, c.problem, c.fix, fix_for(c.action)});
-    } else if (!c.filter_note.empty()) {
-        // DIAG-44: the note's first line says what was refused, the next
-        // what still plays; the report's own problem, cause and fix say why
-        // and what to do.
-        const auto end = c.filter_note.find('\n');
-        const std::string headline = c.filter_note.substr(0, end);
-        const std::string playing =
-            end == std::string::npos ? c.plays : c.filter_note.substr(end + 1);
-        top.problems.push_back(Problem{"refused",
-                                       Severity::failure,
-                                       {},
-                                       headline,
-                                       sentences({playing, c.problem, c.cause, c.fix, c.note}),
-                                       fix_for(c.action)});
-    } else if (!c.problem.empty()) {
-        // A filter that does not play as it should is a failure; a notice
-        // about one that plays (DIAG-39: a Gain mode with no gain for it, a
-        // four-channel file played as true stereo) is a note.
-        const bool failed = c.tone == StatusTone::failure ||
-                            c.status == status_number(HostStatus::load_failed) ||
-                            c.status == status_number(HostStatus::fault) ||
-                            c.status == status_number(HostStatus::mismatch) ||
-                            c.status == status_number(HostStatus::silent);
-        top.problems.push_back(Problem{"status",
-                                       failed ? Severity::failure : Severity::note,
-                                       {},
-                                       c.problem,
-                                       sentences({c.plays, c.cause, c.fix, c.note}),
-                                       fix_for(c.action)});
+SpeakersContent speakers_content(const WindowContent& c, const OutputMeterContent& meters) {
+    SpeakersContent s;
+    s.summary = meters.available ? meters.summary : std::string(no_levels_yet);
+    s.over = meters.over;
+    // The meters' row for an output, by its name ("Out 3"), which both
+    // number the same way.
+    const auto level = [&](SpeakerRow& row) {
+        const auto at = std::ranges::find(meters.rows, row.name, &OutputMeterRow::name);
+        if (at != meters.rows.end()) {
+            row.level = at->level;
+            row.active = at->active;
+        }
+    };
+    if (c.outputs.empty()) {
+        for (const auto& m : meters.rows)
+            s.rows.push_back({m.name, {}, {}, m.level, m.active});
+        return s;
     }
-    if (meters.available && meters.over)
-        top.problems.push_back(Problem{"over-full-scale",
-                                       Severity::happened,
-                                       {},
-                                       meters.summary,
-                                       meters.advice,
-                                       {fixes::reset_peaks, words::reset_peaks}});
-    if (top.problems.empty() && c.message_shown()) {
-        // What to do comes first ("Choose a filter…"), then what plays and why.
-        const bool fix_first = !c.fix.empty();
-        top.notice = Problem{"notice",
-                             Severity::note,
-                             {},
-                             fix_first ? c.fix : c.plays,
-                             sentences({fix_first ? c.plays : "", c.cause, c.note}),
-                             fix_for(c.action)};
+    for (std::size_t i = 0; i < c.outputs.size() && i < meter_rows; ++i) {
+        const auto& out = c.outputs[i];
+        SpeakerRow row{out.name, out.speaker, out.feed, {}, false};
+        level(row);
+        s.rows.push_back(std::move(row));
     }
-    if (c.facts_shown) {
-        top.description =
-            c.filter_channels + " · " + c.filter_rate + " · " + c.filter_length + " long";
-        if (!c.filter_speakers.empty())
-            top.description += " · " + c.filter_speakers;
+    if (c.outputs.size() > meter_rows) {
+        // The rest, counted in one row, as the meters count them.
+        SpeakerRow more;
+        more.name = c.outputs[meter_rows].name + " to " + c.outputs.back().name;
+        level(more);
+        if (more.level.empty())
+            more.level = more_outputs(c.outputs.size() - meter_rows);
+        s.rows.push_back(std::move(more));
     }
-    if (top.problems.empty() && !top.notice)
-        top.quiet = meters.summary;
-    return top;
+    return s;
 }
 
 } // namespace convolver::view

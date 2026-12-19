@@ -150,7 +150,7 @@ std::wstring meter_summary_text(const OutputMeterContent& c) {
 std::wstring meter_rows_text(const OutputMeterContent& c) {
     std::wstring rows;
     for (const auto& row : c.rows)
-        rows += (rows.empty() ? L"" : L"\r\n") + wide(row.text);
+        rows += (rows.empty() ? L"" : L"\r\n") + wide(row.name + ": " + row.level);
     return rows;
 }
 std::string utf8(const std::wstring& text) {

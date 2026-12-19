@@ -142,13 +142,10 @@ void window() {
     [shown refresh];
     require([shown.statusField.stringValue isEqualToString:@"No filter"],
             "status " + text(shown.statusField.stringValue));
-    // PLUG-67: the facts' headings, clear without a filter, show no tooltip
-    // over the blank space.
-    for (NSString* heading in @[ @"Sample rate", @"Channels", @"Length" ]) {
-        NSTextField* field = label_reading(shown, heading);
-        require(field != nil && field.toolTip == nil,
-                "a clear fact heading has a tooltip: " + text(heading));
-    }
+    // PLUG-67, PLUG-102: without a filter the description is empty and
+    // shows no tooltip over the blank space.
+    require(shown.descriptionField.stringValue.length == 0 && shown.descriptionField.toolTip == nil,
+            "a description without a filter: " + text(shown.descriptionField.stringValue));
     require([shown.titleField.stringValue rangeOfString:@"VST3 #"].location != NSNotFound,
             "title " + text(shown.titleField.stringValue));
     require(shown.settingSliders.count == 2 && shown.settingMenus.count == 2 &&
@@ -314,10 +311,14 @@ void window() {
         require([shown.statusField.stringValue isEqualToString:@"Active"],
                 "after bypass: " + text(shown.statusField.stringValue));
     }
-    for (NSString* heading in @[ @"Sample rate", @"Channels", @"Length" ])
-        require(
-            [label_reading(shown, heading).toolTip isEqualToString:@(convolver::view::facts_help)],
-            "a fact heading has no tooltip with a filter loaded: " + text(heading));
+    // PLUG-102: with a filter, the description says what it is, and its
+    // tooltip how long its longest path is.
+    require(shown.descriptionField.stringValue.length > 0 &&
+                label_reading(shown, shown.descriptionField.stringValue) ==
+                    shown.descriptionField &&
+                [shown.descriptionField.toolTip hasSuffix:@" taps"],
+            "the description with a filter loaded: " + text(shown.descriptionField.stringValue) +
+                " / " + text(shown.descriptionField.toolTip));
 
     // PLUG-50: the file is now first under Recent in the Choose Filter menu
     // (after its title, Choose File…, Try an Example (PLUG-45), Reload, the
@@ -540,6 +541,27 @@ void window() {
     ViewRect now;
     require(view->getSize(&now) == kResultTrue && now.getHeight() == frame.asked.back().getHeight(),
             "the host's size was not kept");
+    // PLUG-102: a host that keeps the window's size. The view keeps to the
+    // height it has as far as its long parts can give way (Technical
+    // details here, down to a few lines, scrolling), with its top at the
+    // top of the host's view, so the top line and Bypass stay in sight.
+    [shown showReference:NO];
+    [host setContentSize:NSMakeSize(560, NSHeight(shown.frame))];
+    view->getSize(&now);
+    frame.refuse = true;
+    [shown showReference:YES];
+    const NSRect bypass_in_host = [host.contentView convertRect:shown.bypassButton.bounds
+                                                       fromView:shown.bypassButton];
+    require(shown.availableHeight == now.getHeight() &&
+                NSHeight(shown.referenceField.enclosingScrollView.frame) <= 49 &&
+                NSMaxY(shown.frame) == NSHeight(host.contentView.bounds) &&
+                NSContainsRect(host.contentView.bounds, bypass_in_host),
+            "a host that keeps the size: view " + text(NSStringFromRect(shown.frame)) + " in " +
+                text(NSStringFromRect(host.contentView.bounds)) + ", Bypass at " +
+                text(NSStringFromRect(bypass_in_host)));
+    frame.refuse = false;
+    [shown showReference:NO];
+    require(shown.availableHeight == 0, "the view still keeps to the host's old height");
 
     require(view->removed() == kResultOk && find_view(host.contentView) == nil, "remove");
     view->setFrame(nullptr);
@@ -634,7 +656,11 @@ void output_section_follows_meters() {
         bypass:nil
         loader:nil];
     [view refresh];
-    require(view.outputSummaryField.superview.hidden, "an Output section without meters");
+    // PLUG-102: Speakers says what to expect before anything is measured.
+    require(
+        [view.outputSummaryField.stringValue isEqualToString:@(convolver::view::no_levels_yet)] &&
+            view.outputRowsField.enclosingScrollView.hidden && !view.resetPeaksButton.enabled,
+        "Speakers without meters: " + text(view.outputSummaryField.stringValue));
     auto meters = std::make_shared<convolver::HostMeters>();
     meters->sample_rate = 48000;
     meters->frames = 48000;
@@ -652,35 +678,31 @@ void output_section_follows_meters() {
       return YES;
     };
     [view refresh];
-    require(
-        !view.outputSummaryField.superview.hidden &&
-            [view.outputSummaryField.stringValue
+    require([view.outputSummaryField.stringValue
                 isEqualToString:@"⚠︎ Peak +6.0 dBFS on Out 1 in 1.0 s; 3 samples over full scale"] &&
-            !view.outputAdviceField.hidden &&
-            [view.outputRowsField.stringValue
-                isEqualToString:@"Out 1: −6.0 dBFS now, peak +6.0 dBFS, 3 samples over full "
-                                @"scale\nOut 2: no audio yet"] &&
-            view.resetPeaksButton.enabled,
-        "Output section: " + text(view.outputSummaryField.stringValue) + " | " +
-            text(view.outputRowsField.stringValue));
-    // PLUG-102: samples over full scale are a problem that has happened,
-    // with Reset Peaks as its fix, until the peaks are reset.
-    require(
-        !view.problemsArea.hidden &&
-            [view.problemHeadlineField.stringValue
-                isEqualToString:@"Peak +6.0 dBFS on Out 1 in 1.0 s; 3 samples over full scale"] &&
-            [view.problemFixButton.title isEqualToString:@"Reset Peaks"] && view.quietField.hidden,
-        "over full scale in the problems area: " + text(view.problemHeadlineField.stringValue));
+                [view.outputAdviceField.stringValue containsString:@"Clip-safe"] &&
+                [view.outputRowsField.stringValue
+                    isEqualToString:@"Out 1\t−6.0 dBFS now, peak +6.0 dBFS, 3 samples over full "
+                                    @"scale\nOut 2\tno audio yet"] &&
+                view.resetPeaksButton.enabled,
+            "Speakers: " + text(view.outputSummaryField.stringValue) + " | " +
+                text(view.outputRowsField.stringValue));
+    // PLUG-102: samples over full scale stay in Speakers, with a sign on
+    // its segment of the bar; the problems area is for the report's problem.
+    require([view.workspaceBar imageForSegment:0] != nil &&
+                [[view.workspaceBar toolTipForSegment:0] length] > 0,
+            "no sign of clipping on the bar");
     [view.resetPeaksButton performClick:nil];
-    require(resets == 1 && !view.outputAdviceField.hidden, "a refused Reset Peaks");
+    require(resets == 1 && [view.outputAdviceField.stringValue containsString:@"Clip-safe"],
+            "a refused Reset Peaks");
     [view refresh];
-    require(resets == 2 && view.outputAdviceField.hidden &&
+    require(resets == 2 &&
+                [view.outputAdviceField.stringValue
+                    isEqualToString:@(convolver::view::meter_help().c_str())] &&
                 [view.outputSummaryField.stringValue
                     isEqualToString:@"No audio in 0.0 s; no samples over full scale"] &&
-                view.problemsArea.hidden &&
-                [view.quietField.stringValue isEqualToString:view.outputSummaryField.stringValue],
-            "after Reset Peaks: " + text(view.outputSummaryField.stringValue) + " | quiet " +
-                text(view.quietField.stringValue));
+                [view.workspaceBar imageForSegment:0] == nil,
+            "after Reset Peaks: " + text(view.outputSummaryField.stringValue));
     [view refresh];
     require(resets == 2, "Reset Peaks asked again once taken");
 }

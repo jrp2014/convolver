@@ -34,6 +34,7 @@
 #include <future>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -401,30 +402,25 @@ void window() {
     const auto r = report(unit);
     require([view.statusField.stringValue isEqualToString:@"Mismatch"],
             "window status " + text(view.statusField.stringValue));
-    // DIAG-2, PLUG-102: the problems area shows the problem, then what
-    // plays, its cause, fix and note, and the button for its fix: a filter
-    // for the track's channels puts it right. Details have it whole.
+    // DIAG-2, PLUG-102: the problems area shows the problem whole: its
+    // headline, then what plays, its Cause and Fix as labelled rows and its
+    // note, and the button for its fix: a filter for the track's channels
+    // puts it right.
     require([view.problemHeadlineField.stringValue isEqualToString:@(r.problem.c_str())] &&
                 !r.problem.empty() && !view.problemsArea.hidden &&
-                contains(view.problemDetailField.stringValue, text(r.plays).c_str()) &&
-                contains(view.problemDetailField.stringValue, text(r.cause).c_str()) &&
-                contains(view.problemDetailField.stringValue, text(r.fix).c_str()) &&
+                contains(view.explanationView.string, text(r.plays).c_str()) &&
+                contains(view.explanationView.string, ("Cause:\t" + text(r.cause)).c_str()) &&
+                contains(view.explanationView.string, ("Fix:\t" + text(r.fix)).c_str()) &&
                 // DIAG-39: the stereo track in the Fix, the routing settings in the note.
                 contains(text(r.fix), "Put Convolver on a stereo track") &&
-                contains(view.problemDetailField.stringValue, "track or routing settings") &&
-                [view.explanationView.string hasPrefix:@(r.problem.c_str())] &&
                 contains(view.explanationView.string, "track or routing settings"),
             "window text:\n" + text(view.problemHeadlineField.stringValue) + "\n" +
-                text(view.problemDetailField.stringValue) +
-                "\nDetails: " + text(view.explanationView.string));
+                text(view.explanationView.string));
     // jrp, 7 November 2026: one button for the fix, in the problems area.
     require(r.action == "choose filter" &&
                 [view.problemFixButton.title isEqualToString:@"Choose File…"] &&
                 !view.problemFixButton.hidden && view.problemFixButton.isEnabled,
             "fix button: " + text(r.action) + " " + text(view.problemFixButton.title));
-    // PLUG-102: one problem that fits needs no summary.
-    require(view.problemsSummaryField.superview.hidden,
-            "summary for one problem: " + text(view.problemsSummaryField.stringValue));
     // The Audio facts in plain words, the mismatch marked in words too. The
     // sign is U+26A0 with its text-style selector U+FE0E: NSString matches
     // whole composed characters, so the sign alone would not be found.
@@ -452,45 +448,65 @@ void window() {
             "Filter row: " + text(view.filterNameField.stringValue));
     require(contains(view.titleField.stringValue, "Audio Unit #"),
             "window title " + text(view.titleField.stringValue));
-    // PLUG-102: the window opens on Speakers (decision 24); Details hold the
-    // problems, the Audio facts and Technical details.
+    // PLUG-102: the window opens on Speakers (decision 24), a row for each
+    // of the filter's outputs before anything plays; Details hold the Audio
+    // facts and Technical details. The problem is in the problems area
+    // only, not repeated in Details.
     require(view.workspaceBar.segmentCount == 2 &&
                 [[view.workspaceBar labelForSegment:0] isEqualToString:@"Speakers"] &&
-                [[view.workspaceBar labelForSegment:1] isEqualToString:@"Details"],
+                [[view.workspaceBar labelForSegment:1] isEqualToString:@"Details"] &&
+                [view.workspaceBar widthForSegment:0] == [view.workspaceBar widthForSegment:1] &&
+                [view.workspaceBar widthForSegment:0] > 0,
             "the workspace bar");
     [view showWorkspace:0];
     require(view.workspaceBar.selectedSegment == 0 && !view.speakersWorkspace.hidden &&
-                view.detailsWorkspace.hidden,
-            "Speakers shows the outputs");
+                view.detailsWorkspace.hidden &&
+                contains(view.outputRowsField.stringValue, "Out 1") &&
+                contains(view.outputRowsField.stringValue, "Out 2") &&
+                view.outputAdviceField.stringValue.length > 0,
+            "Speakers shows the outputs: " + text(view.outputRowsField.stringValue));
+    const auto in_view = [&](NSView* v) { return [view convertRect:v.bounds fromView:v]; };
+    const auto bottom_inside = [&](const char* where) {
+        // PLUG-102: the last setting ends inside the view, 12 points above
+        // its bottom edge (decision 20), whatever the workspace shows.
+        const NSRect last = NSUnionRect(in_view(view.settingMenus.lastObject),
+                                        in_view(view.settingValues.lastObject));
+        require(NSMaxY(last) <= NSHeight(view.frame) - 12 + 1 &&
+                    NSMaxY(last) >= NSHeight(view.frame) - 12 - 8,
+                std::string(where) + ": the last setting " + text(NSStringFromRect(last)) +
+                    " in a view " + text(NSStringFromRect(view.frame)));
+    };
+    bottom_inside("Speakers");
     const auto on_speakers = NSHeight(view.frame);
     [view showWorkspace:1];
     require(view.detailsWorkspace.superview && !view.detailsWorkspace.hidden &&
                 view.speakersWorkspace.hidden && NSHeight(view.frame) != on_speakers,
             "Details replace Speakers and the window fits them");
+    bottom_inside("Details");
     // Everything sits inside the view, top to bottom: the top line, the
-    // problems area, then in Details the problems whole, the Audio facts
-    // and Technical details with its buttons, then playback. Frames in the
+    // problems area with its text, then in Details the Audio facts and
+    // Technical details with its buttons, then playback. Frames in the
     // view's own (flipped) coordinates, as the controls sit in stack views.
-    const auto in_view = [&](NSView* v) { return [view convertRect:v.bounds fromView:v]; };
     const NSRect copy = in_view(view.diagnosticsButton), log_button = in_view(view.logButton),
                  explained = in_view(view.explanationView.enclosingScrollView),
                  audio = in_view(view.audioValues.lastObject),
                  disclosure = in_view(view.referenceButton), area = in_view(view.problemsArea),
                  name = in_view(view.filterNameField), status = in_view(view.statusField),
-                 gain = in_view(view.settingSliders[0]);
+                 gain_row = in_view(view.settingSliders[0]);
     const auto frames = [&] {
         return "view " + text(NSStringFromRect(view.frame)) + ", area " +
                text(NSStringFromRect(area)) + ", text " + text(NSStringFromRect(explained)) +
                ", last fact " + text(NSStringFromRect(audio)) + ", Copy Diagnostics " +
                text(NSStringFromRect(copy)) + ", Show Log " + text(NSStringFromRect(log_button)) +
-               ", Gain " + text(NSStringFromRect(gain));
+               ", Gain " + text(NSStringFromRect(gain_row));
     };
     require(view.isFlipped && NSMaxX(log_button) <= NSWidth(view.frame) &&
                 NSMinX(copy) > NSWidth(view.frame) / 3 && NSMinY(name) >= 0 &&
                 std::abs(NSMidY(name) - NSMidY(status)) < 6 && NSMinX(status) > NSMaxX(name) &&
-                NSMinY(area) >= NSMaxY(name) && NSMinY(explained) > NSMaxY(area) &&
-                NSMinY(audio) > NSMaxY(explained) && NSMinY(copy) > NSMaxY(audio) &&
-                NSMinY(gain) > NSMaxY(copy) && NSMaxY(gain) <= NSHeight(view.frame) &&
+                NSMinY(area) >= NSMaxY(name) && NSMinY(explained) > NSMinY(area) &&
+                NSMaxY(explained) <= NSMaxY(area) && NSMaxX(explained) <= NSMaxX(area) &&
+                NSMinY(audio) > NSMaxY(area) && NSMinY(copy) > NSMaxY(audio) &&
+                NSMinY(gain_row) > NSMaxY(copy) && NSMaxY(gain_row) <= NSHeight(view.frame) &&
                 std::abs(NSMidY(copy) - NSMidY(disclosure)) < 8,
             "layout: " + frames());
     // The file, software and log lines are folded away, and opening them
@@ -521,7 +537,6 @@ void window() {
     require(view.explanationView.accessibilityLabel.length > 0 && !view.explanationView.editable &&
                 view.explanationView.selectable &&
                 view.problemHeadlineField.accessibilityLabel.length > 0 &&
-                view.problemDetailField.accessibilityLabel.length > 0 &&
                 [view.workspaceBar.accessibilityLabel isEqualToString:@"Show"],
             "explanation text");
 
@@ -808,7 +823,7 @@ void window() {
           "Latency value");
     require(now == 4, "the Latency menu did not set Latency: " + std::to_string(now));
     require(shows(@"Adds 11.6 ms") && !contains(view.explanationView.string, "is chosen") &&
-                !contains(view.problemDetailField.stringValue, "is chosen"),
+                !contains(view.problemHeadlineField.stringValue, "is chosen"),
             "the window does not show the new Latency in use:\n" +
                 text(view.explanationView.string) + "\n" + text(view.settingValues[3].stringValue));
     check(AudioUnitSetParameter(unit.get(), au::latency_parameter, kAudioUnitScope_Global, 0, 3, 0),
@@ -939,6 +954,169 @@ void details_scroll() {
             "new details did not start at the top");
 }
 
+// PLUG-102 (jrp's review of #675, 19 December 2026): the meters change
+// only Speakers' words. A refresh as audio plays never fits the window,
+// never sets the problems area's text (a selection in it stays, and the fix
+// button's "Copied" stays its copied_ms), and samples going over full
+// scale move nothing. Many outputs and long messages scroll, the last
+// setting ends inside the view, and a host that keeps the window short
+// (availableHeight) still has everything in reach.
+void meters_never_move_the_window() {
+    __block HostReport current;
+    current.status.status = HostStatus::load_failed;
+    current.status_name = "Load failed";
+    current.filter_name = "room.wav";
+    current.filter_refused = "Could not load “hall-96k.wav”.";
+    current.filter_playing = "Still playing “room.wav”.";
+    current.filter_note = current.filter_refused + "\n" + current.filter_playing;
+    current.problem = "The new filter is for 96000 Hz. The host is running at 48000 Hz.";
+    current.cause = "The file was made for another sample rate.";
+    current.fix = "Choose a filter made for 48000 Hz.";
+    current.action = "copy diagnostics";
+    current.outputs = {{"Out 1", "Front left", "In 1"}, {"Out 2", "Front right", "In 2"}};
+    const auto held = std::make_shared<convolver::HostMeters>();
+    auto& meters = *held;
+    meters.sample_rate = 48000;
+    meters.frames = 48000;
+    meters.outputs = {{.peak = .5f, .level = .25f, .overs = 0},
+                      {.peak = .1f, .level = .1f, .overs = 0}};
+    auto* view = [[CONVOLVER_DIAGNOSTIC_VIEW alloc] initWithFrame:NSZeroRect
+        report:^std::optional<HostReport> {
+          return current;
+        }
+        diagnostics:^NSString* {
+          return @"diagnostics";
+        }
+        settings:@[]
+        bypass:nil
+        loader:nil];
+    view.meterSource = ^std::optional<convolver::HostMeters> {
+        return *held;
+    };
+    view.meterReset = ^BOOL {
+      held->outputs.assign(held->outputs.size(), {});
+      held->frames = 0;
+      return YES;
+    };
+    NSWindow* host = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 560, 600)
+                                                 styleMask:NSWindowStyleMaskTitled
+                                                   backing:NSBackingStoreBuffered
+                                                     defer:NO];
+    host.releasedWhenClosed = NO;
+    [host.contentView addSubview:view];
+    [view showWorkspace:0];
+    [view refresh];
+    const auto in_view = [&](NSView* v) { return [view convertRect:v.bounds fromView:v]; };
+    const auto all_inside = [&](const char* where) {
+        for (NSView* v in @[ view.bypassButton, view.problemsArea, view.workspaceBar ])
+            require(NSMinY(in_view(v)) >= 0 && NSMaxY(in_view(v)) <= NSHeight(view.frame),
+                    std::string(where) + ": a control outside the view");
+        NSView* last =
+            view.speakersWorkspace.hidden ? view.detailsWorkspace : view.speakersWorkspace;
+        require(NSMaxY(in_view(last)) <= NSHeight(view.frame) - 12 + 1,
+                std::string(where) + ": the workspace ends at " +
+                    std::to_string(NSMaxY(in_view(last))) + " in a view " +
+                    std::to_string(NSHeight(view.frame)) + " high");
+    };
+    all_inside("a refusal");
+    require(
+        [view.problemHeadlineField.stringValue isEqualToString:@"Could not load “hall-96k.wav”."] &&
+            [view.explanationView.string hasPrefix:@"Still playing “room.wav”.\nThe new filter"] &&
+            contains(view.explanationView.string, "Cause:\tThe file was made") &&
+            contains(view.explanationView.string, "Fix:\tChoose a filter made for 48000 Hz.") &&
+            [view.problemFixButton.title isEqualToString:@"Copy Diagnostics"] &&
+            contains(view.outputRowsField.stringValue, "Front left") &&
+            contains(view.outputRowsField.stringValue, "In 2"),
+        "the refusal whole, and the outputs: " + text(view.explanationView.string) + " | " +
+            text(view.outputRowsField.stringValue));
+
+    // A selection in the problem's text, and "Copied" on its fix.
+    [view.explanationView setSelectedRange:NSMakeRange(0, 6)];
+    view.pasteboard = [NSPasteboard pasteboardWithUniqueName];
+    [view.problemFixButton performClick:nil];
+    require([view.problemFixButton.title isEqualToString:@"Copied"], "the fix did not copy");
+    const NSRect frame = view.frame;
+    NSString* summary = view.outputSummaryField.stringValue;
+    const auto tick = [&](float level, std::uint64_t overs) {
+        meters.frames += 48000;
+        meters.outputs[0].level = level;
+        meters.outputs[0].peak = std::max(meters.outputs[0].peak, level);
+        meters.outputs[0].overs = overs;
+        [view refresh];
+    };
+    for (int i = 0; i < 3; ++i)
+        tick(.2f + .1f * static_cast<float>(i), 0);
+    require(NSEqualRects(view.frame, frame) && view.explanationView.selectedRange.length == 6 &&
+                [view.problemFixButton.title isEqualToString:@"Copied"] &&
+                ![view.outputSummaryField.stringValue isEqualToString:summary],
+            "a meter refresh moved the window " + text(NSStringFromRect(view.frame)) + " from " +
+                text(NSStringFromRect(frame)) + ", dropped the selection (" +
+                std::to_string(view.explanationView.selectedRange.length) + ") or Copied (" +
+                text(view.problemFixButton.title) + ")");
+
+    // Samples over full scale: the summary, the slot and the bar say so;
+    // nothing moves, from Speakers or Details; Reset Peaks puts it back.
+    NSString* help = view.outputAdviceField.stringValue;
+    tick(2.f, 3);
+    require(NSEqualRects(view.frame, frame) &&
+                [view.outputSummaryField.stringValue hasPrefix:@"⚠︎"] &&
+                contains(view.outputAdviceField.stringValue, "Clip-safe") &&
+                [view.workspaceBar imageForSegment:0] != nil &&
+                [view.workspaceBar imageForSegment:1] == nil,
+            "clipping moved the window to " + text(NSStringFromRect(view.frame)) +
+                " or was not shown: " + text(view.outputSummaryField.stringValue));
+    // Long words on a row are cut, not wrapped: still no move.
+    tick(2.f, 1234567890);
+    require(NSEqualRects(view.frame, frame),
+            "a long level wrapped: " + text(NSStringFromRect(view.frame)));
+    [view showWorkspace:1];
+    const NSRect on_details = view.frame;
+    [view resetPeaks:nil];
+    tick(.25f, 0);
+    tick(2.f, 2);
+    require(NSEqualRects(view.frame, on_details) && [view.workspaceBar imageForSegment:0] != nil,
+            "clipping seen from Details moved the window");
+    [view showWorkspace:0];
+    [view resetPeaks:nil];
+    tick(.25f, 0);
+    require(NSEqualRects(view.frame, frame) && [view.workspaceBar imageForSegment:0] == nil &&
+                [view.outputAdviceField.stringValue isEqualToString:help],
+            "after Reset Peaks: " + text(view.outputAdviceField.stringValue));
+
+    // Many outputs and a long problem scroll; everything stays inside.
+    for (std::size_t i = 3; i <= 24; ++i)
+        current.outputs.push_back({"Out " + std::to_string(i), "", "In 1 delayed 1 frame"});
+    std::string longer;
+    for (int i = 0; i < 40; ++i)
+        longer += "The new filter is for 96000 Hz, which this host is not running at. ";
+    current.problem = longer;
+    meters.outputs.assign(24, {.peak = .5f, .level = .25f, .overs = 0});
+    [view refresh];
+    const auto scrolls = [](NSView* document) {
+        return NSHeight(document.frame) > NSHeight(document.enclosingScrollView.frame) + 1;
+    };
+    require(scrolls(view.explanationView) && scrolls(view.outputRowsField) &&
+                NSHeight(view.explanationView.enclosingScrollView.frame) <=
+                    convolver::view::layout::most_text + 1 &&
+                NSHeight(view.outputRowsField.enclosingScrollView.frame) <=
+                    convolver::view::layout::most_text + 1,
+            "the long problem and 24 outputs do not scroll");
+    all_inside("24 outputs and a long problem");
+    const CGFloat natural = NSHeight(view.frame);
+
+    // A host that keeps the window shorter: the long parts give way, the
+    // top line, the problems area, the bar and Speakers stay inside it.
+    view.availableHeight = natural - 150;
+    require(NSHeight(view.frame) <= natural - 150 + 1 && scrolls(view.explanationView) &&
+                scrolls(view.outputRowsField),
+            "a short host window: " + std::to_string(NSHeight(view.frame)) + " of " +
+                std::to_string(natural - 150));
+    all_inside("a short host window");
+    view.availableHeight = 0;
+    require(NSHeight(view.frame) == natural, "the window did not return to its content's height");
+    [host close];
+}
+
 // Filter files: the Choose Filter menu and the drop registration (the
 // file dialog and a real drag need a user), then the view's load step both
 // use. A sound file loads through the load property with the step
@@ -1016,11 +1194,11 @@ void files() {
     require([view.filterNameField.stringValue isEqualToString:@"stereo.wav"] &&
                 [view.problemHeadlineField.stringValue
                     isEqualToString:@"Could not load “three.wav”."] &&
-                [view.problemDetailField.stringValue hasPrefix:@"Still playing “stereo.wav”. "] &&
+                [view.explanationView.string hasPrefix:@"Still playing “stereo.wav”.\n"] &&
                 contains(reference_text(r), "Refused file: "),
             "Filter row after a refused file: " + text(view.filterNameField.stringValue) + " / " +
                 text(view.problemHeadlineField.stringValue) + " / " +
-                text(view.problemDetailField.stringValue));
+                text(view.explanationView.string));
     // The short summary (Status, Copy diagnostics) gives the refused file's
     // own counts (jrp's GarageBand run: it read "0 in, 0 out"), and the
     // explanation speaks of Convolver and the host, not command-line options.
@@ -1094,11 +1272,10 @@ void files() {
             view.watchNoteField.accessibilityLabel.length == 0 &&
             // The long name is cut in its middle, whole in its tooltip.
             [view.filterNameField.toolTip isEqualToString:@(long_named.filename().c_str())] &&
-            view.problemsArea.hidden && !view.quietField.hidden,
+            view.problemsArea.hidden,
         "active layout with long-named watch note: chooser " +
             text(NSStringFromRect(chooser_then)) + ", name " + text(NSStringFromRect(name_then)) +
-            ", watch " + text(view.watchNoteField.stringValue) + ", quiet " +
-            text(view.quietField.stringValue));
+            ", watch " + text(view.watchNoteField.stringValue));
     // PLUG-77: while Mix's note is hidden, the gap between Mix and Latency
     // matches the 12 pt gap between Gain and Mix (not 4 pt).
     {
@@ -1122,9 +1299,9 @@ void files() {
                 !report(unit).problem.empty() &&
                 [view.problemHeadlineField.stringValue
                     isEqualToString:@"Could not load “three.wav”."] &&
-                [view.problemDetailField.stringValue hasPrefix:expected_still] &&
+                [view.explanationView.string hasPrefix:expected_still] &&
                 // DIAG-28: the reason, and the quickest fix.
-                contains(view.problemDetailField.stringValue, report(unit).problem.c_str()) &&
+                contains(view.explanationView.string, report(unit).problem.c_str()) &&
                 contains(view.explanationView.string,
                          "Choose a mono, stereo or true-stereo filter for this stereo track.") &&
                 [view.problemFixButton.title isEqualToString:@"Choose File…"] &&
@@ -1133,8 +1310,7 @@ void files() {
                 std::abs(NSMinY(name_now) - NSMinY(name_then)) <= 1 &&
                 NSEqualRects(in_view(view.chooseButton), chooser_then) &&
                 [view.watchNoteField.stringValue isEqualToString:expected_watch] &&
-                !view.problemsArea.hidden && NSMinY(area_frame) > NSMaxY(chooser_then) &&
-                view.quietField.hidden,
+                !view.problemsArea.hidden && NSMinY(area_frame) > NSMaxY(chooser_then),
             "refusal layout: height " + std::to_string(refused_height) + " vs " +
                 std::to_string(active_height) + ", name " + text(NSStringFromRect(name_now)) +
                 " vs " + text(NSStringFromRect(name_then)) + ", chooser " +
@@ -1142,7 +1318,7 @@ void files() {
                 text(NSStringFromRect(chooser_then)) + ", area " +
                 text(NSStringFromRect(area_frame)) + ": " +
                 text(view.problemHeadlineField.stringValue) + " / " +
-                text(view.problemDetailField.stringValue));
+                text(view.explanationView.string));
     {
         // The review of #709: the refusal reads in the ordinary text colour,
         // in semibold, which keeps its contrast in Light mode; the symbol
@@ -1150,9 +1326,7 @@ void files() {
         NSFont* strong = [NSFont systemFontOfSize:[NSFont systemFontSize]
                                            weight:NSFontWeightSemibold];
         require([view.problemHeadlineField.font isEqual:strong] &&
-                    [view.problemHeadlineField.textColor isEqual:[NSColor labelColor]] &&
-                    view.problemHeadlineField.maximumNumberOfLines == 2 &&
-                    view.problemDetailField.maximumNumberOfLines == 3,
+                    [view.problemHeadlineField.textColor isEqual:[NSColor labelColor]],
                 "refusal emphasis: " + text(view.problemHeadlineField.font.description));
     }
     // Recover: the problems area closes, the window shrinks back to its
@@ -1160,8 +1334,7 @@ void files() {
     require([view loadFile:@(long_named.c_str())], "recovery load refused");
     require(report(unit).status_name == "Active" && NSHeight(view.frame) == active_height &&
                 NSEqualRects(in_view(view.filterNameField), name_then) &&
-                NSEqualRects(in_view(view.chooseButton), chooser_then) &&
-                view.problemsArea.hidden && view.explanationView.enclosingScrollView.hidden,
+                NSEqualRects(in_view(view.chooseButton), chooser_then) && view.problemsArea.hidden,
             "recovery did not collapse empty message space: " +
                 std::to_string(NSHeight(view.frame)) + " vs " + std::to_string(active_height));
     // Toggling watching clears and restores the watch note without moving anything.
@@ -1336,12 +1509,20 @@ void files() {
         [wide_view refresh];
         // PLUG-102: it is not a problem, so it takes the problems area's
         // place as a notice.
-        require(
-            report(wide).status_name == "Bypassed" && !wide_view.problemsArea.hidden &&
-                wide_view.problemsSummaryField.superview.hidden &&
-                contains(wide_view.problemHeadlineField.stringValue, "The outputs are silent") &&
-                wide_view.explanationView.enclosingScrollView.hidden,
-            "crossover bypass message: " + text(wide_view.problemHeadlineField.stringValue));
+        require(report(wide).status_name == "Bypassed" && !wide_view.problemsArea.hidden &&
+                    contains(wide_view.problemHeadlineField.stringValue, "The outputs are silent"),
+                "crossover bypass message: " + text(wide_view.problemHeadlineField.stringValue));
+        // PLUG-102: Speakers lists all six outputs, each with its route,
+        // the unfed one too, inside the view.
+        [wide_view showWorkspace:0];
+        NSString* rows = wide_view.outputRowsField.stringValue;
+        const NSRect rows_frame =
+            [wide_view convertRect:wide_view.outputRowsField.enclosingScrollView.bounds
+                          fromView:wide_view.outputRowsField.enclosingScrollView];
+        require(contains(rows, "Out 1") && contains(rows, "Out 6") &&
+                    contains(rows, "nothing: silent") &&
+                    NSMaxY(rows_frame) <= NSHeight(wide_view.frame),
+                "six outputs in Speakers: " + text(rows));
         wide.set_bypass(false);
     }
     require(choose(wide, fewer.string()) != noErr, "a 2-out filter chosen on 6 outputs");
@@ -1620,6 +1801,7 @@ int main() {
             properties(log);
             window();
             details_scroll();
+            meters_never_move_the_window();
             files();
             chosen_before_rendering();
             list_follows_host();

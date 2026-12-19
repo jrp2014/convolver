@@ -42,6 +42,7 @@ HostReport sample_report() {
     r.action = "choose filter";
     r.filter_name = "room.cfg";
     r.filter_note = "Could not load “room-48k.wav”.";
+    r.filter_refused = r.filter_note;
     r.filter_rate = "44100 Hz";
     r.filter_channels = "2 in → 2 out";
     r.filter_length = "1.37 s";
@@ -816,15 +817,15 @@ void meter_tests() {
             "summary: " + playing.summary);
     require(
         playing.rows.size() == 4 &&
-            playing.rows[0] == OutputMeterRow{"Out 1: −12.0 dBFS now, peak −6.0 dBFS", true} &&
+            playing.rows[0] == OutputMeterRow{"Out 1", "−12.0 dBFS now, peak −6.0 dBFS", true} &&
             playing.rows[1] ==
-                OutputMeterRow{"Out 2: −20.0 dBFS now, peak +3.5 dBFS, 14 samples over full scale",
-                               true} &&
+                OutputMeterRow{
+                    "Out 2", "−20.0 dBFS now, peak +3.5 dBFS, 14 samples over full scale", true} &&
             // −100 dBFS is below meter_active_db.
-            playing.rows[2] == OutputMeterRow{"Out 3: no audio now, peak −40.0 dBFS", false} &&
-            playing.rows[3] == OutputMeterRow{"Out 4: no audio yet", false},
-        "rows: " + playing.rows[0].text + " | " + playing.rows[1].text + " | " +
-            playing.rows[2].text + " | " + playing.rows[3].text);
+            playing.rows[2] == OutputMeterRow{"Out 3", "no audio now, peak −40.0 dBFS", false} &&
+            playing.rows[3] == OutputMeterRow{"Out 4", "no audio yet", false},
+        "rows: " + playing.rows[0].level + " | " + playing.rows[1].level + " | " +
+            playing.rows[2].level + " | " + playing.rows[3].level);
     // The same frames at a read soon after (between two of the host's
     // blocks, or at once after a load): still playing.
     auto now = OutputMeterReader::Clock::now();
@@ -834,8 +835,8 @@ void meter_tests() {
             "a refresh between two blocks shown as stopped");
     // The same frames for meter_stop_ms: the host stopped calling.
     const auto stopped = reader.read(m, now + std::chrono::milliseconds(meter_stop_ms));
-    require(stopped.rows[0] == OutputMeterRow{"Out 1: no audio now, peak −6.0 dBFS", false},
-            "a stopped host: " + stopped.rows[0].text);
+    require(stopped.rows[0] == OutputMeterRow{"Out 1", "no audio now, peak −6.0 dBFS", false},
+            "a stopped host: " + stopped.rows[0].level);
     m.frames += 4800;
     now += std::chrono::seconds(5);
     require(reader.read(m, now).rows[0].active, "a host that plays again");
@@ -845,7 +846,7 @@ void meter_tests() {
     const auto reset = reader.read(m, now);
     require(!reset.over && reset.advice.empty() &&
                 reset.summary == "No audio in 0.0 s; no samples over full scale" &&
-                reset.rows[1] == OutputMeterRow{"Out 2: no audio yet", false},
+                reset.rows[1] == OutputMeterRow{"Out 2", "no audio yet", false},
             "after a reset: " + reset.summary);
     // Many outputs: the rest on one line.
     m.outputs.assign(meter_rows + 4, HostOutputMeter{.peak = .5f, .level = .5f, .overs = 0});
@@ -853,157 +854,12 @@ void meter_tests() {
     m.frames = 100;
     const auto many = reader.read(m);
     require(many.rows.size() == meter_rows + 1 && many.rows.back().active &&
-                many.rows.back().text ==
-                    "Out 17 to Out 20: 4 more outputs, listed by Copy Diagnostics",
-            "many outputs: " + many.rows.back().text);
+                many.rows.back() == OutputMeterRow{"Out 17 to Out 20",
+                                                   "4 more outputs, listed by Copy Diagnostics",
+                                                   true},
+            "many outputs: " + many.rows.back().name + ": " + many.rows.back().level);
     // The help never claims to be the theoretical figure.
     require(many.help.find("theoretical peak") != std::string::npos, "help: " + many.help);
-}
-// PLUG-102: the Option E layout policy's decisions.
-void policy_tests() {
-    using namespace policy;
-    const WidthNeeds needs; // 560 + 32 + 360
-    require(!speakers_can_go_beside(951, needs, true) && speakers_can_go_beside(952, needs, true),
-            "Speakers can go beside Response where both least widths fit");
-    require(columns(1200, false, needs, true) == Columns{false, 1200, 0},
-            "Speakers is a workspace until the user puts it beside Response");
-    require(columns(1200, true, needs, true) == Columns{true, 808, 360},
-            "beside, Response takes all the width Speakers leaves");
-    require(columns(900, true, needs, true) == Columns{false, 900, 0},
-            "too narrow: Speakers is a workspace again");
-    require(
-        offered_workspaces(columns(960, false, needs, true), true) ==
-            std::vector<Workspace>{Workspace::response, Workspace::speakers, Workspace::details},
-        "the bar offers all three workspaces with Speakers not beside");
-    require(offered_workspaces(columns(1200, true, needs, true), true) ==
-                std::vector<Workspace>{Workspace::response, Workspace::details},
-            "beside, the bar offers Response and Details");
-    const Columns beside = columns(1200, true, needs, true);
-    const Columns apart = columns(900, true, needs, true);
-    require(shown_workspace(Workspace::speakers, beside, true) == Workspace::response &&
-                shown_workspace(Workspace::speakers, apart, true) == Workspace::speakers &&
-                shown_workspace(Workspace::details, beside, true) == Workspace::details &&
-                shown_workspace(Workspace::response, apart, true) == Workspace::response,
-            "Speakers chosen while beside leaves Response; narrowing keeps the user's workspace");
-    // Decision 24: until the plot, the bar offers Speakers and Details and
-    // opens on Speakers; Speakers never goes beside a Response there is not.
-    require(!speakers_can_go_beside(1600, needs, false) &&
-                columns(1600, true, needs, false) == Columns{false, 1600, 0},
-            "no Response: Speakers stays a workspace however wide the window");
-    require(offered_workspaces(columns(1600, true, needs, false), false) ==
-                    std::vector<Workspace>{Workspace::speakers, Workspace::details} &&
-                first_workspace(false) == Workspace::speakers &&
-                first_workspace(true) == Workspace::response,
-            "no Response: Speakers and Details, opening on Speakers");
-    require(shown_workspace(Workspace::response, columns(960, false, needs, false), false) ==
-                    Workspace::speakers &&
-                shown_workspace(Workspace::details, columns(960, false, needs, false), false) ==
-                    Workspace::details,
-            "a remembered Response with none shows Speakers; Details stays");
-    // The outside review's sweep: every width from 560 to 1,600 points.
-    for (const bool preferred : {false, true}) {
-        double before = 0;
-        bool was_beside = false;
-        for (double width = least_width; width <= 1600; ++width) {
-            const Columns c = columns(width, preferred, needs, true);
-            require(c.response >= needs.response,
-                    "Response keeps its least width at " + std::to_string(width));
-            require(c.response + (c.speakers_beside ? needs.gap + c.speakers : 0) == width,
-                    "the columns fill the window at " + std::to_string(width));
-            const bool narrowed = c.response < before;
-            require(!narrowed || (preferred && c.speakers_beside && !was_beside),
-                    "a wider window narrows the plot only where Speakers goes beside it, at " +
-                        std::to_string(width));
-            before = c.response;
-            was_beside = c.speakers_beside;
-        }
-    }
-
-    const Subject slot_c{Subject::Kind::slot, 2};
-    const Problem note{"note:solo", Severity::note, {}, "Left treble is soloed.", "", {}};
-    const Problem could{"could-clip:slot 2",
-                        Severity::could,
-                        slot_c,
-                        "C could clip.",
-                        "",
-                        {"use-clip-safe", "Use Clip-safe"}};
-    const Problem happened{"clipped:speaker 0",
-                           Severity::happened,
-                           Subject{Subject::Kind::speaker, 0},
-                           "Left bass reached clipping.",
-                           "",
-                           {"use-clip-safe", "Use Clip-safe"}};
-    const Problem refused{"refused:slot 1",
-                          Severity::failure,
-                          Subject{Subject::Kind::slot, 1},
-                          "Could not load “Living room 96k.cfg”.",
-                          "Still playing B · “Living room 48k.cfg”.",
-                          {"choose-file", "Choose File…"}};
-    const Problem could_d{"could-clip:slot 3",
-                          Severity::could,
-                          Subject{Subject::Kind::slot, 3},
-                          "D could clip.",
-                          "",
-                          {"use-clip-safe", "Use Clip-safe"}};
-    Problems problems;
-    require(problems.update({note, could, happened}) ==
-                std::vector<std::string>{note.id, could.id, happened.id},
-            "every problem is new at first");
-    require(problems.ordered() == std::vector<Problem>{happened, could, note},
-            "problems are most serious first");
-    require(problems.update({could_d, happened, note, could}) ==
-                std::vector<std::string>{could_d.id},
-            "only the new problem is announced");
-    require(problems.ordered() == std::vector<Problem>{happened, could, could_d, note},
-            "equals keep the order they first appeared in, whatever order they come in");
-    Problem could_again = could;
-    could_again.detail = "C plays 2.5 dB lower with Clip-safe.";
-    require(problems.update({note, could_again, could_d, happened}).empty() &&
-                problems.ordered() == std::vector<Problem>{happened, could_again, could_d, note},
-            "a changed problem keeps its place and is not announced again");
-    require(problems.update({could_d, refused, note}) == std::vector<std::string>{refused.id} &&
-                problems.ordered() == std::vector<Problem>{refused, could_d, note},
-            "cleared problems leave and the rest keep their order");
-    require(problems.update({could, could_d, note, refused}) ==
-                    std::vector<std::string>{could.id} &&
-                problems.ordered() == std::vector<Problem>{refused, could_d, could, note},
-            "a problem that recurs is new again and takes its place after its equals");
-    require(problems.update({}).empty() && problems.ordered().empty(), "all cleared");
-    require(problems.update({could, could}) == std::vector<std::string>{could.id} &&
-                problems.update({could}).empty() &&
-                problems.ordered() == std::vector<Problem>{could},
-            "an identity given twice is one problem, announced once");
-    require(problems.update({}).empty(), "cleared again");
-
-    require(problems_area({}, 0, 0) == ProblemsArea{}, "no problem, no area");
-    require(problems_area({could}, 2, 3) == ProblemsArea{true, false, ""},
-            "one problem that fits shows alone, without a summary");
-    require(problems_area({could}, 2, 4) == ProblemsArea{true, true, "1 problem · shortened here"},
-            "one problem too long for the area gets the summary and Review All");
-    require(problems_area({could}, 3, 1).summary, "a long headline counts as too long");
-    require(problems_area({refused, could}, 1, 1) ==
-                ProblemsArea{true, true, "2 problems · the most serious first"},
-            "more than one problem: the count and Review All");
-
-    const Heights h{30, 170, 300, 340, 110}; // 650 in all, 610 at the workspace's least.
-    require(wanted_height(h, 640, true, 900, Cause::user) == 650,
-            "for the user's action, the window asks to grow to fit");
-    require(wanted_height(h, 640, true, 620, Cause::user) == 0,
-            "it never asks past the screen, nor to shrink");
-    require(wanted_height(h, 700, true, 900, Cause::user) == 0, "it never asks to shrink");
-    require(wanted_height(h, 640, true, 900, Cause::content) == 0,
-            "a problem or a level never resizes the window");
-    require(wanted_height(h, 640, false, 900, Cause::user) == 0,
-            "a host that does not resize plug-ins is not asked");
-    require(fit_height(h, 700) == Vertical{390, Scrolls::nothing},
-            "room to spare goes to the workspace");
-    require(fit_height(h, 650) == Vertical{340, Scrolls::nothing}, "a granted request fits");
-    require(fit_height(h, 645) == Vertical{335, Scrolls::workspace},
-            "a host that grants part of the request: the workspace scrolls");
-    require(fit_height(h, 640) == Vertical{330, Scrolls::workspace},
-            "a host that refuses: the workspace scrolls, the top and playback in view");
-    require(fit_height(h, 600) == Vertical{300, Scrolls::window},
-            "below the workspace's least, everything under the first line scrolls");
 }
 
 // EDGE-23: the Processing time line changes at once when timing starts or
@@ -1056,36 +912,32 @@ void processing_time_tests() {
 }
 } // namespace
 
-// PLUG-102: the top of the Option E window from today's report and meters.
+// PLUG-102: the problems area and the description from the report alone
+// (a meter refresh cannot change them), and Speakers from the report's
+// outputs and the meters.
 void top_tests() {
-    using policy::Severity;
     const auto refused_report = sample_report();
-    OutputMeterContent quiet_meters;
-    quiet_meters.available = true;
-    quiet_meters.summary = "Peak −3.2 dBFS on Out 2 in 12 s; no samples over full scale";
-    const auto refused = top_content(window_content(&refused_report, true, true), quiet_meters);
-    require(refused.problems.size() == 1 && refused.problems[0].id == "refused" &&
-                refused.problems[0].severity == Severity::failure &&
-                refused.problems[0].headline == "Could not load “room-48k.wav”." &&
-                refused.problems[0].detail ==
-                    "The earlier filter still plays. The file was refused. Its sample rate is "
-                    "48000 Hz. Choose a filter made for 44100 Hz. A note." &&
-                refused.problems[0].fix == policy::Fix{fixes::choose_file, "Choose File…"},
-            "a refusal is one failure: what was refused, what plays, why and the fix");
-    require(!refused.notice && refused.quiet.empty(), "a problem leaves no quiet line");
-    require(refused.description == "2 in → 2 out · 44100 Hz · 1.37 s long",
-            "the filter described: " + refused.description);
+    const auto refused = top_message(window_content(&refused_report, true, true));
+    require(refused &&
+                *refused == TopMessage{TopKind::failure, "Could not load “room-48k.wav”.",
+                                       "The earlier filter still plays.", "The file was refused.",
+                                       "Its sample rate is 48000 Hz.",
+                                       "Choose a filter made for 44100 Hz.", "A note.",
+                                       WindowAction::choose_filter},
+            "a refusal: what was refused, what plays, why, the cause and the fix, apart");
+    require(filter_description(window_content(&refused_report, true, true)) ==
+                "2 in → 2 out · 44100 Hz · 1.37 s long",
+            "the filter described");
 
+    // DIAG-44: what still plays, from the report's own field.
     auto kept = sample_report();
-    kept.filter_note = "Could not load “room-96k.cfg”.\nStill playing “room-48k.cfg”.";
-    require(top_content(window_content(&kept, false, true), quiet_meters)
-                    .problems[0]
-                    .detail.starts_with("Still playing “room-48k.cfg”. The file was refused.") &&
-                top_content(window_content(&kept, false, true), quiet_meters)
-                    .problems[0]
-                    .fix.id.empty(),
-            "DIAG-44: the note's second line says what plays; no Choose File where the window "
-            "cannot load");
+    kept.filter_refused = "Could not load “room-96k.cfg”.";
+    kept.filter_playing = "Still playing “room-48k.cfg”\nFrom “rooms.txt”.";
+    kept.filter_note = kept.filter_refused + "\n" + kept.filter_playing;
+    const auto still = top_message(window_content(&kept, false, true));
+    require(still && still->headline == kept.filter_refused &&
+                still->plays == kept.filter_playing && still->action == WindowAction::none,
+            "what still plays; no Choose File where the window cannot load");
 
     HostReport active;
     active.status.status = HostStatus::active;
@@ -1094,35 +946,18 @@ void top_tests() {
     active.filter_channels = "2 in → 6 out";
     active.filter_length = "0.68 s";
     active.filter_speakers = "Front left, front right";
-    const auto calm = top_content(window_content(&active, true, true), quiet_meters);
-    require(calm.problems.empty() && !calm.notice && calm.quiet == quiet_meters.summary,
-            "nothing wrong: the quiet line says what the meters say: " + calm.quiet);
-    require(calm.description == "2 in → 6 out · 48000 Hz · 0.68 s long · Front left, front right",
+    require(!top_message(window_content(&active, true, true)), "nothing to say");
+    require(filter_description(window_content(&active, true, true)) ==
+                "2 in → 6 out · 48000 Hz · 0.68 s long · Front left, front right",
             "the speakers come last");
-
     active.problem = "The four-channel file plays as true stereo.";
-    const auto noted = top_content(window_content(&active, true, true), quiet_meters);
-    require(noted.problems.size() == 1 && noted.problems[0].severity == Severity::note &&
-                noted.problems[0].id == "status",
-            "a notice about a filter that plays is a note");
+    const auto noted = top_message(window_content(&active, true, true));
+    require(noted && noted->kind == TopKind::warning && noted->headline == active.problem &&
+                noted->reason.empty(),
+            "a notice about a filter that plays is a warning");
     active.status.status = HostStatus::mismatch;
-    require(top_content(window_content(&active, true, true), quiet_meters).problems[0].severity ==
-                Severity::failure,
+    require(top_message(window_content(&active, true, true))->kind == TopKind::failure,
             "Mismatch is a failure");
-    active.problem.clear();
-
-    OutputMeterContent over = quiet_meters;
-    over.over = true;
-    over.summary = "Peak +1.2 dBFS on Out 1 in 12 s; 14 samples over full scale";
-    over.advice = "Lower Gain.";
-    active.status.status = HostStatus::active;
-    const auto clipped = top_content(window_content(&active, true, true), over);
-    require(clipped.problems.size() == 1 && clipped.problems[0].id == "over-full-scale" &&
-                clipped.problems[0].severity == Severity::happened &&
-                clipped.problems[0].headline == over.summary &&
-                clipped.problems[0].detail == "Lower Gain." &&
-                clipped.problems[0].fix.id == fixes::reset_peaks && clipped.quiet.empty(),
-            "samples over full scale have happened, until Reset Peaks");
 
     HostReport empty;
     empty.status.status = HostStatus::no_filter;
@@ -1130,19 +965,67 @@ void top_tests() {
     empty.plays = "Audio passes unchanged.";
     empty.fix = "Choose a filter.";
     empty.action = "choose filter";
-    const auto start = top_content(window_content(&empty, true, true), quiet_meters);
-    require(start.problems.empty() && start.notice &&
-                start.notice->headline == "Audio passes unchanged." &&
-                start.notice->detail == host_examples_hint &&
-                start.notice->fix.id == fixes::choose_file && start.quiet.empty() &&
-                start.description.empty(),
-            "no filter: a notice in the problems area's place, not a problem");
+    const auto start = top_message(window_content(&empty, true, true));
+    require(start && start->kind == TopKind::notice &&
+                start->headline == "Audio passes unchanged." && start->plays.empty() &&
+                start->note == host_examples_hint &&
+                filter_description(window_content(&empty, true, true)).empty(),
+            "no filter: a notice in the problems area's place, not a problem: " +
+                (start ? start->headline : std::string("none")));
 
-    const auto none = top_content(window_content(nullptr, true, true), {});
-    require(none.problems.size() == 1 &&
-                none.problems[0].headline == "Could not read the plug-in's current status." &&
-                none.problems[0].severity == Severity::failure,
+    const auto none = top_message(window_content(nullptr, true, true));
+    require(none && none->kind == TopKind::failure &&
+                none->headline == "Could not read the plug-in's current status.",
             "no report is a failure");
+
+    // Speakers: the outputs before anything plays, then their levels.
+    auto routed = sample_report();
+    routed.outputs = {{"Out 1", "Front left", "In 1"},
+                      {"Out 2", "Front right", "In 2 delayed 1 frame"}};
+    const auto c = window_content(&routed, true, true);
+    const auto before = speakers_content(c, OutputMeterReader().read(std::nullopt));
+    require(before.summary == no_levels_yet && !before.over &&
+                before.rows == std::vector<SpeakerRow>{{"Out 1", "Front left", "In 1", "", false},
+                                                       {"Out 2", "Front right",
+                                                        "In 2 delayed 1 frame", "", false}},
+            "the outputs before playback");
+    OutputMeterReader reader;
+    HostMeters m;
+    m.sample_rate = 48000;
+    m.frames = 48000;
+    m.outputs = {{.peak = 2, .level = .5f, .overs = 3}, {}};
+    const auto first = speakers_content(c, reader.read(m));
+    m.frames = 96000;
+    m.outputs[0].level = .25f;
+    const auto second = speakers_content(c, reader.read(m));
+    require(first.over && first.rows.size() == 2 &&
+                first.rows[0].level == "−6.0 dBFS now, peak +6.0 dBFS, 3 samples over full scale" &&
+                first.rows[1].level == "no audio yet" && first.summary != second.summary &&
+                second.rows.size() == first.rows.size() &&
+                std::ranges::equal(first.rows, second.rows,
+                                   [](const SpeakerRow& a, const SpeakerRow& b) {
+                                       return a.name == b.name && a.speaker == b.speaker &&
+                                              a.feed == b.feed;
+                                   }) &&
+                second.rows[0].level != first.rows[0].level,
+            "a meter refresh changes only levels and the summary: " + first.rows[0].level);
+    // Without a filter, the meters' rows alone.
+    const auto unfiltered = speakers_content(window_content(&empty, true, true), reader.read(m));
+    require(unfiltered.rows.size() == 2 && unfiltered.rows[0].name == "Out 1" &&
+                unfiltered.rows[0].feed.empty() && !unfiltered.rows[0].level.empty(),
+            "no filter: the meters' rows");
+    // Past meter_rows: the rest in one row, before the meters too.
+    auto wide = sample_report();
+    for (std::size_t i = 1; i <= meter_rows + 4; ++i)
+        wide.outputs.push_back({"Out " + std::to_string(i), "", "In 1"});
+    const auto many =
+        speakers_content(window_content(&wide, true, true), OutputMeterReader().read(std::nullopt));
+    require(many.rows.size() == meter_rows + 1 && many.rows.back().name == "Out 17 to Out 20" &&
+                many.rows.back().level == "4 more outputs, listed by Copy Diagnostics",
+            "many outputs: " + many.rows.back().name);
+    require(workspaces.front() == Workspace::speakers &&
+                std::string(workspace_name(Workspace::details)) == "Details",
+            "the bar: Speakers, then Details (decision 24)");
 }
 
 int main() {
@@ -1168,7 +1051,6 @@ int main() {
         setting_edit_tests();
         recent_tests(dir);
         watch_tests(dir);
-        policy_tests();
         top_tests();
         std::cout << "window model checks passed\n";
     } catch (const std::exception& e) {

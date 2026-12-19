@@ -1136,6 +1136,10 @@ void cases() {
                 window_list.problem.starts_with("The new filter is for 44100 Hz.") &&
                 window_list.problem.ends_with(" is running at 48000 Hz.") &&
                 window_list.fix == "Choose a filter made for 48000 Hz." &&
+                // PLUG-102: the two parts apart, for the window's problems area.
+                report.filter_refused == "Could not load “echo-44100-stereo/filter.cfg”." &&
+                report.filter_playing == "Still playing “echo-48000-stereo/filter.cfg”\n"
+                                         "From “echo-48k-repeat-96k.txt”." &&
                 contains(reference(report, "Refused file"), "/work/echo-44100-stereo/filter.cfg") &&
                 contains(report.explanation, "44100 Hz") &&
                 decode_report(encode_report(report)) == report,
@@ -2295,6 +2299,26 @@ void output_routes() {
             "the outputs follow the filter file");
     require(contains(report_text(r), "Out 6: nothing: silent, in bypass too\n"),
             "the report text lacks the unfed output");
+    // PLUG-102: the same outputs as structured rows for Speakers; this
+    // crossover names no speakers and neither does the bus.
+    require(r.outputs.size() == 6 && r.outputs[2].name == "Out 3" &&
+                r.outputs[2].feed == expected[2].second &&
+                std::ranges::all_of(r.outputs, [](const auto& o) { return o.speaker.empty(); }),
+            "crossover output rows");
+    {
+        // A 5.1 bus names each output's speaker when the filter does not.
+        HostLayout surround{48000, 6, 6};
+        surround.output_speakers = 0x3f; // FL FR FC LFE BL BR
+        HostFilter g(8);
+        g.load(HostState{filter(48000, 6)}, surround, [](const HostPlayback&) {});
+        const auto named = host_report(g, facts(surround));
+        require(named.outputs.size() == 6 && named.outputs[0].speaker == "Front left" &&
+                    named.outputs[3].speaker == "Subwoofer" &&
+                    named.outputs[5].speaker == "Back right" &&
+                    decode_report(encode_report(named)) == named,
+                "5.1 speaker names: " +
+                    (named.outputs.empty() ? std::string("none") : named.outputs[0].speaker));
+    }
 
     // Repeated routes are legal. Expanding the full input mix once per output
     // route used to turn this one path into more than a megabyte of text.
