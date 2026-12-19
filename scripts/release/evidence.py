@@ -219,6 +219,29 @@ def all_attempts(repository, run_id, gh, name):
     return jobs
 
 
+def clean_machine_jobs(jobs, machine):
+    """The run's jobs for one clean machine, as release.yml and publish.yml
+    name them: "Clean machine (NAME)"."""
+    name = f'Clean machine ({machine["name"]})'
+    return [job for job in jobs if job['name'] == name or job['name'].startswith(name + ' (')]
+
+
+def passed(found):
+    """Whether there are jobs and every one finished and passed."""
+    return bool(found) and all(job['status'] == 'completed' and job['conclusion'] == 'success' for job in found)
+
+
+def clean_machines_left(machines, jobs):
+    """REL-50: of `machines` (tests/release/clean_machines.json), those whose
+    job in the candidate run's latest attempt (`jobs`) did not pass, or did
+    not run, as on a run made before REL-47, and so are run by the draft
+    release. A job that passed ran the files the draft publishes, from that
+    same run, with the tag's own scripts, as publish.yml's would. Returns
+    (machines to run, names of the machines that passed)."""
+    left = [machine for machine in machines if not passed(clean_machine_jobs(jobs, machine))]
+    return left, [machine['name'] for machine in machines if machine not in left]
+
+
 def entry(kind, files, digests, record, result='passed', **fields):
     return {'kind': kind, 'result': result, 'record': record, **fields, 'files': {n: digests[n] for n in files}}
 
@@ -254,7 +277,7 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
 
     # The clean machines: every one listed, on its latest attempt, passed,
     # and each holds only for its own platform's files.
-    clean = {machine['name']: held(f'Clean machine ({machine["name"]})') for machine in machines}
+    clean = {machine['name']: clean_machine_jobs(jobs, machine) for machine in machines}
     absent = [name for name, found in clean.items() if not found]
     unfinished = [n for n, found in clean.items() if found and any(j['status'] != 'completed' for j in found)]
     failed = [n for n, found in clean.items() if found and n not in unfinished and not all_passed(found)]
@@ -431,12 +454,24 @@ def main(argv=None):
     parser.add_argument('--repository', default='jrp2014/convolver')
     parser.add_argument('--date', type=dt.date.fromisoformat, default=dt.datetime.now(dt.timezone.utc).date())
     parser.add_argument('--force', action='store_true', help='replace files that exist')
+    parser.add_argument(
+        '--clean-machines-left',
+        type=Path,
+        metavar='MACHINES',
+        help='instead, print as JSON which of the clean machines in this list (tests/release/clean_machines.json) '
+        'did not pass in the run ({"run": [machines], "reused": [names]}), for the draft release (REL-50)',
+    )
     args = parser.parse_args(argv)
     run = json.loads(gh_api(f'repos/{args.repository}/actions/runs/{args.run_id}'))
     tag = run['head_branch']
     if run['event'] != 'workflow_dispatch' or not re.fullmatch(r'v\d+\.\d+\.\d+', tag or ''):
         parser.error(f'run {args.run_id} was not started by hand on a vX.Y.Z tag ({run["event"]} on {tag})')
     jobs = latest_jobs(args.repository, args.run_id, gh_api)
+    if args.clean_machines_left:
+        machines = json.loads(args.clean_machines_left.read_text(encoding='utf-8'))
+        left, reused = clean_machines_left(machines, jobs)
+        print(json.dumps({'run': left, 'reused': reused}, separators=(',', ':')))
+        return 0
     collect = [job for job in jobs if job['name'] == 'collect']
     if not collect:
         parser.error(f'run {args.run_id} has no collect job yet')

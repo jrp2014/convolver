@@ -459,7 +459,7 @@ full releases only. Its merge makes the tag.
    also runs its own files, signed when it signs them, on the
    [clean machines](#publishing-an-unsigned-preview) of step 4, so that the
    run holds the release's installation, uninstall and download evidence
-   (REL-47); a clean-machine job that lost its runner is rerun like any
+   (REL-47) and step 4 need not run them again (REL-50); a clean-machine job that lost its runner is rerun like any
    other job of the run, and one that failed is investigated.
 
    The "Workload measurements" workflow runs on the tag with "Only the
@@ -545,7 +545,12 @@ full releases only. Its merge makes the tag.
    computer is not tried. GitHub's Windows images include the Visual C++
    runtime and its macOS images include Xcode, so a computer without them is
    not tried either, and nothing is downloaded with the quarantine mark that
-   Gatekeeper checks. Nothing is drafted unless all pass. The jobs come from
+   Gatekeeper checks. Nothing is drafted unless all pass. The candidate run
+   on the tag ran the same jobs on the same files (step 1), so the draft
+   runs only the machines whose job did not pass there, which for a run
+   since REL-47 is none, and its summary names the machines it reused
+   (REL-50). To run them all again, for example after GitHub has changed a
+   stock image, add `-f rerun_clean_machines=true`. The jobs come from
    `main` and the scripts from the tag, so a tag made before REL-11 (whose
    `clean_machine.py` has no macOS check) fails the macOS jobs: draft such a
    tag from a commit of `main` before REL-11, or make a new tag. A tag made
@@ -577,6 +582,8 @@ full releases only. Its merge makes the tag.
    shows the notes and links to the draft. A pull request that changes the
    workflow or its scripts runs a dry run on the newest candidate run on a
    tag: every check, the clean-machine jobs and the notes, but no draft.
+   It runs every clean machine it lists, as it tests its own scripts, and
+   its summary names those a release would reuse from the run.
    While the pull request is a draft, the dry run takes only the four Linux
    clean machines; marking it ready runs all nine (CI-97). The summary
    says that the candidate and evidence meet every gate the prepare job

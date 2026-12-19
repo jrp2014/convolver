@@ -187,6 +187,27 @@ class EvidenceTests(Fixture):
         self.assertNotIn('clean_install', self.kinds(drafted))
         self.assertTrue(any('has not finished' in gap for gap in notes['missing']), notes['missing'])
 
+    def test_the_draft_runs_only_the_clean_machines_that_did_not_pass(self):
+        # REL-50: a run since REL-47 passed them all; the draft runs none.
+        self.assertEqual(evidence.clean_machines_left(MACHINES, self.jobs), ([], [m['name'] for m in MACHINES]))
+        # A run before REL-47 ran none; the draft runs every one.
+        others = [j for j in self.jobs if not j['name'].startswith('Clean machine (')]
+        self.assertEqual(evidence.clean_machines_left(MACHINES, others), (MACHINES, []))
+        # One that failed, is still running, or ran only on a later version
+        # of the list is run again; the rest are reused.
+        failed, running, added = MACHINES[0], MACHINES[1], dict(MACHINES[2], name='Ubuntu 26.04')
+        jobs = [
+            dict(j, conclusion='failure')
+            if j['name'] == f'Clean machine ({failed["name"]})'
+            else dict(j, status='in_progress', conclusion=None)
+            if j['name'] == f'Clean machine ({running["name"]})'
+            else j
+            for j in self.jobs
+        ]
+        left, reused = evidence.clean_machines_left([*MACHINES, added], jobs)
+        self.assertEqual(left, [failed, running, added])
+        self.assertEqual(reused, [m['name'] for m in MACHINES[2:]])
+
     def test_the_workloads_run_does_not_hold_the_evidence(self):
         drafted, notes = self.draft(tag_runs=dict(self.tag_runs, workloads=tag_run(98, 'failure')))
         self.assertEqual(self.kinds(drafted)['automated'], 'passed')
