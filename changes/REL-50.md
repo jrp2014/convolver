@@ -12,5 +12,5 @@
 ## Done
 
 - [x] **REL-50 — Reuse the candidate run's clean machines in the draft
-  release.** 19 December 2026, PR #PR
+  release.** 19 December 2026, PR #718
   ([publishing](../docs/develop/releasing.md#publishing-an-unsigned-preview)).
