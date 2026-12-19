@@ -9,4 +9,4 @@
 ## Done
 
 - [x] **HOST-8 — Stop accepting Ardour's abort after session creation.**
-  19 December 2026 ([Ardour tests](../docs/develop/plugin-testing.md#ardour-headless)).
+  19 December 2026, PR #719 ([Ardour tests](../docs/develop/plugin-testing.md#ardour-headless)).
