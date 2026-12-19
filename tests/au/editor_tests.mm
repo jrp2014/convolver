@@ -1125,6 +1125,20 @@ void meters_never_move_the_window() {
                 NSHeight(view.referenceField.frame) >= details_needs,
             "Processing time after the selection fitted the window or was not shown: " +
                 text(view.referenceField.stringValue));
+    // Its last line can be scrolled to (jrp's and Codex's review of
+    // 10e6c7d7: the frame stayed 294 points while the text needed 342).
+    {
+        NSTextField* details = view.referenceField;
+        const NSRect last = NSMakeRect(
+            0, details.isFlipped ? details_needs - 1 : NSHeight(details.frame) - details_needs, 1,
+            1);
+        [details scrollRectToVisible:last];
+        require(NSContainsRect(details.visibleRect, last),
+                "the last line of Technical details cannot be scrolled to: frame " +
+                    text(NSStringFromRect(details.frame)) + ", text " +
+                    std::to_string(details_needs) + ", visible " +
+                    text(NSStringFromRect(details.visibleRect)));
+    }
     // "Copied" on the fix gives way when Copy Diagnostics in Details is
     // pressed, rather than staying on it.
     [view.diagnosticsButton performClick:nil];
