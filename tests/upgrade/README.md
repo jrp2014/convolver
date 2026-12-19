@@ -73,7 +73,7 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   channel counts, and each check with its expected file.
 - `lv2-state/` and `lv2.json`, for a release that shipped the LV2 plug-in
   (0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68,
-  0.22.79, 0.22.87, 0.23.2, 1.0.0, 1.2.7, 1.2.19 and 1.3.22 so far):
+  0.22.79, 0.22.87, 0.23.2, 1.0.0, 1.2.7, 1.2.19, 1.3.22 and 1.4.14 so far):
   one folder per case, each a session the release's own LV2 plug-in saved
   through lilv (`state.ttl` and `manifest.ttl`, as Jalv and other lilv hosts
   save one), with a copy of the case's filter files, which
@@ -89,7 +89,7 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   same samples (every case at the default settings did), otherwise
   `expected/NAME.lv2.wav`.
 - `au-state/` and `au.json` (0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27,
-  0.22.33, 0.22.41, 0.22.68, 0.22.79, 0.22.87, 0.23.2, 1.0.0, 1.2.7, 1.2.19 and 1.3.22 so far): for each LV2 case, the same settings included, the ClassInfo the release's macOS arm64 Audio Unit
+  0.22.33, 0.22.41, 0.22.68, 0.22.79, 0.22.87, 0.23.2, 1.0.0, 1.2.7, 1.2.19, 1.3.22 and 1.4.14 so far): for each LV2 case, the same settings included, the ClassInfo the release's macOS arm64 Audio Unit
   gave once it had restored an `.aupreset` the release's `convolver-preset`
   made from the case's filter and taken the case's settings through its
   parameters, as a host saves a project (`NAME.plist`, an XML property list
@@ -135,7 +135,9 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   and its state matches 1.0.0's byte for byte. 1.2.19's were made the same
   way (run 49007051135, commit d263126e, #623), with the same largest
   difference and state matching 1.2.7's byte for byte, and 1.3.22's
-  (run 49155586999, commit f5f7a428, #664) likewise, matching 1.2.19's.
+  (run 49155586999, commit f5f7a428, #664) likewise, matching 1.2.19's,
+  and 1.4.14's (run 50423102626, commit 941a105d, #711) likewise,
+  matching 1.3.22's.
 
 ## The checks
 
@@ -233,7 +235,11 @@ README apart; from 1.3.22 the package's Try an Example filters
 (`examples/try/`, about 60 MiB) are not kept, as no case plays them. A
 Clang 23.1 Release build of `main` at 92bb984f (1.3.24) with FFTW passed
 `upgrade.cli`, `vst3.upgrade` (the REAPER projects included) and
-`lv2.upgrade` on them.
+`lv2.upgrade` on them. Every file of 1.4.14's, its Audio Unit state
+included, matches 1.3.22's byte for byte, its records and the examples'
+README apart; a GCC 13.3 Release build with Ooura of `main` at 62d01979
+(1.4.14 and its release evidence) passed `upgrade.cli`, `vst3.upgrade`
+(the REAPER projects included) and `lv2.upgrade` on them.
 
 An identical-samples failure that stays within the bound means the audio is
 still compatible but something that changes rounding differs from the
@@ -263,7 +269,7 @@ release's; the message says so.
   ZIP, then its Audio Unit state with [`capture_au.py`](capture_au.py) on an
   Apple silicon Mac from its macOS arm64 ZIP, with the release's unit
   installed, or on a macOS CI runner as 0.14.0's, 0.18.29's, 0.19.21's,
-  0.22.10's, 0.22.27's, 0.22.33's, 0.22.41's, 0.22.68's, 0.22.79's, 0.22.87's, 0.23.2's, 1.0.0's, 1.2.7's, 1.2.19's and 1.3.22's were
+  0.22.10's, 0.22.27's, 0.22.33's, 0.22.41's, 0.22.68's, 0.22.79's, 0.22.87's, 0.23.2's, 1.0.0's, 1.2.7's, 1.2.19's, 1.3.22's and 1.4.14's were
   ([publication steps](../../docs/develop/releasing.md#publishing-an-unsigned-preview)).
   A REAPER project saved with the release, such as the one the next
   release's smoke test saves in part B, is kept with
@@ -276,8 +282,10 @@ release's; the message says so.
 - REAPER projects from releases other than 0.22.87, 1.2.7 and 1.2.19. jrp's Mac
   kept a project saved with 0.23.2 (reopened in 1.0.0's smoke test) and one
   saved with 1.0.0 (reopened in 1.2.7's): either can be kept with
-  `capture_reaper.py` once he sends it.
+  `capture_reaper.py` once he sends it. The project saved with the 1.3.32
+  preview in part B of 1.4.14's smoke test has no folder to join: 1.3.32
+  changed no saved state, so none was kept for it.
 - LV2 and Audio Unit state from the releases before 0.14.0 (0.13.2 to
   0.13.24 shipped the Audio Unit, and 0.13.12 to 0.13.24 the LV2 plug-in);
   only those of 0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27, 0.22.33,
-  0.22.41, 0.22.68, 0.22.79, 0.22.87, 0.23.2, 1.0.0, 1.2.7, 1.2.19 and 1.3.22 are kept.
+  0.22.41, 0.22.68, 0.22.79, 0.22.87, 0.23.2, 1.0.0, 1.2.7, 1.2.19, 1.3.22 and 1.4.14 are kept.
