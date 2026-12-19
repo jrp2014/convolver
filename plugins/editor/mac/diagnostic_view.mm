@@ -46,11 +46,11 @@ NSString* ns(const std::string& text) {
 NSColor* status_colour(StatusTone tone) {
     switch (tone) {
     case StatusTone::positive:
-        return [NSColor systemGreenColor];
+        return positive_colour();
     case StatusTone::failure:
-        return [NSColor systemRedColor];
+        return failure_colour();
     case StatusTone::warning:
-        return [NSColor systemOrangeColor];
+        return warning_colour();
     case StatusTone::plain:
         break;
     }
@@ -89,7 +89,7 @@ NSBox* separator() {
 }
 
 // One Audio fact's value: the value, then its note in the secondary colour,
-// or a problem note in red after a warning sign, so the words say it too.
+// or a problem note in orange after a warning sign, so the words say it too.
 NSAttributedString* fact_text(NSString* value, NSString* note, BOOL problem) {
     NSMutableAttributedString* text = [[NSMutableAttributedString alloc]
         initWithString:value
@@ -105,9 +105,8 @@ NSAttributedString* fact_text(NSString* value, NSString* note, BOOL problem) {
                                      initWithString:shown
                                          attributes:@{
                                              NSFontAttributeName : body_font(),
-                                             NSForegroundColorAttributeName : problem
-                                                 ? [NSColor systemRedColor]
-                                                 : secondary_text()
+                                             NSForegroundColorAttributeName :
+                                                     problem ? warning_colour() : secondary_text()
                                          }]];
     return text;
 }
@@ -223,13 +222,13 @@ NSAttributedString* reference_text(const std::vector<convolver::HostReference>& 
 NSColor* kind_colour(TopKind kind) {
     switch (kind) {
     case TopKind::failure:
-        return [NSColor systemRedColor];
+        return failure_colour();
     case TopKind::warning:
-        return [NSColor systemOrangeColor];
+        return warning_colour();
     case TopKind::notice:
         break;
     }
-    return [NSColor systemBlueColor];
+    return notice_colour();
 }
 NSString* kind_symbol(TopKind kind) {
     switch (kind) {
@@ -1206,10 +1205,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSString* summary = ns(s.summary);
     _outputSummaryField.stringValue = s.over ? [@"⚠︎ " stringByAppendingString:summary] : summary;
     _outputSummaryField.toolTip = summary;
-    _outputSummaryField.textColor = s.over ? [NSColor systemRedColor] : [NSColor labelColor];
+    _outputSummaryField.textColor = s.over ? warning_colour() : [NSColor labelColor];
     if (!speakersShown_ || speakersShown_->over != s.over) {
         _outputAdviceField.stringValue = ns(s.over ? "⚠︎ " + clip_advice() : meter_help());
-        _outputAdviceField.textColor = s.over ? [NSColor systemRedColor] : secondary_text();
+        _outputAdviceField.textColor = s.over ? warning_colour() : secondary_text();
         const NSInteger at =
             std::ranges::find(workspaces, Workspace::speakers) - workspaces.begin();
         [_workspaceBar
@@ -1380,6 +1379,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (!m)
         return;
     _problemHeadlineField.stringValue = ns(m->headline);
+    // VoiceOver says which kind it is, as the symbol's shape and colour do.
+    _problemHeadlineField.accessibilityLabel = m->kind == TopKind::failure   ? @"Problem"
+                                               : m->kind == TopKind::warning ? @"Warning"
+                                                                             : @"Notice";
     [_explanationView.textStorage setAttributedString:message_text(*m)];
     scroll_.hidden = _explanationView.string.length == 0;
     if (!before || before->action != m->action) {

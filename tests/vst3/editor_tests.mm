@@ -19,6 +19,7 @@
 #import "view_layout.h"
 #include "window_model.hpp"
 #import <AppKit/AppKit.h>
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -84,6 +85,34 @@ void colours_follow_appearance() {
                     std::abs(light.alphaComponent - 0.7) < 0.01 &&
                     std::abs(dark.alphaComponent - 0.7) < 0.01,
                 "secondary text does not follow the appearance it is drawn in");
+    }
+    // PLUG-102 (jrp, 19 December 2026): the status colours are at least
+    // 4.5:1 against the window's background in Light and in Dark, and
+    // orange and red differ.
+    const auto luminance = [](NSColor* c) {
+        const auto channel = [](CGFloat v) {
+            return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * channel(c.redComponent) + 0.7152 * channel(c.greenComponent) +
+               0.0722 * channel(c.blueComponent);
+    };
+    const auto contrast = [&](NSColor* a, NSColor* b) {
+        const double x = luminance(a), y = luminance(b);
+        return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
+    };
+    for (NSAppearanceName name : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        NSColor* background = drawn_in(name, [NSColor windowBackgroundColor]);
+        NSColor* failure = drawn_in(name, convolver::view::failure_colour());
+        NSColor* warning = drawn_in(name, convolver::view::warning_colour());
+        for (NSColor* colour in @[
+                 failure, warning, drawn_in(name, convolver::view::positive_colour()),
+                 drawn_in(name, convolver::view::notice_colour())
+             ])
+            require(contrast(colour, background) >= 4.5,
+                    "a status colour is " + std::to_string(contrast(colour, background)) +
+                        ":1 against the background in " + text(name));
+        require(std::abs(failure.greenComponent - warning.greenComponent) > 0.15,
+                "orange and red look alike in " + text(name));
     }
 }
 
