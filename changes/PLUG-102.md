@@ -13,8 +13,10 @@
   does; Details holds Host and signal and Technical details. The levels
   updating never moves the window, a selection or "Copied", and samples
   over full scale show in Speakers and on its button. Warnings (Mismatch,
-  Silent, Audio fault) are orange and failures red, in Light and Dark. A
-  host that keeps the window short gets the long parts scrolling. See
+  Silent, Audio fault) are orange and failures red, in Light and Dark; the
+  Fix comes before the Cause. Speakers is named Outputs while no output
+  has a speaker's name. A host that keeps the window short gets the long
+  parts scrolling. See
   [what the window shows](../docs/use/plugin-window.md#what-the-window-shows).
 
 ## Decisions: Plug-in behaviour
@@ -41,3 +43,9 @@
   for Load failed and refused files. The words and the symbols' shapes
   say the same without the colour, and each status colour has at least
   4.5:1 contrast against the window's background in Light and in Dark.
+- **19 December 2026.** After jrp's review of the window at 689c47cc: the
+  problems area gives the Fix before the Cause, so it shows before the
+  text scrolls; the note under Speakers' levels is one line, with the
+  whole explanation as its tooltip; the output names and levels are in
+  the window's text size; and the bar says **Outputs** instead of
+  Speakers while no output has a speaker's name.

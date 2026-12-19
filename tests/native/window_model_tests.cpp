@@ -1029,8 +1029,19 @@ void top_tests() {
                 many.rows.back().level == "4 more outputs, listed by Copy Diagnostics",
             "many outputs: " + many.rows.back().name);
     require(workspaces.front() == Workspace::speakers &&
-                std::string(workspace_name(Workspace::details)) == "Details",
+                std::string(workspace_name(Workspace::details, true)) == "Details",
             "the bar: Speakers, then Details (decision 24)");
+    // Outputs while no output names a speaker (jrp's review of #675).
+    require(!speakers_named(many.rows) &&
+                std::string(workspace_name(Workspace::speakers, false)) == "Outputs" &&
+                std::string(workspace_name(Workspace::speakers, true)) == "Speakers",
+            "Speakers or Outputs");
+    // The line under the rows is short; the whole advice is its tooltip.
+    require(meter_note().size() < 100 && clip_note().size() < 100 &&
+                clip_note().find("Clip-safe") != std::string::npos &&
+                meter_help().size() > meter_note().size() &&
+                clip_advice().size() > clip_note().size(),
+            "the notes under Speakers: " + meter_note() + " | " + clip_note());
 }
 
 int main() {

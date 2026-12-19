@@ -117,24 +117,30 @@ NSAttributedString* fact_text(NSString* value, NSString* note, BOOL problem) {
 // the field's height), and what feeds it (PLUG-51's route) on the next,
 // under the speaker, which wraps. Digits
 // of one width; an output receiving no audio now in the secondary colour
-// (its words say so too).
+// (its words say so too). The name and level in the window's text size,
+// the name semibold, and the route smaller (jrp's review of #675: the
+// levels should not read as diagnostic text).
 NSAttributedString* speaker_rows_text(const std::vector<SpeakerRow>& rows) {
-    NSFont* font = [NSFont monospacedDigitSystemFontOfSize:[NSFont smallSystemFontSize]
+    NSFont* font = [NSFont monospacedDigitSystemFontOfSize:[NSFont systemFontSize]
                                                     weight:NSFontWeightRegular];
+    NSFont* name_font = [NSFont monospacedDigitSystemFontOfSize:[NSFont systemFontSize]
+                                                         weight:NSFontWeightSemibold];
+    NSFont* feed_font = [NSFont monospacedDigitSystemFontOfSize:[NSFont smallSystemFontSize]
+                                                         weight:NSFontWeightRegular];
     // The name, the speaker (where any output has one), then the level,
     // each column as wide as its widest words.
     // Past meter_rows the last row counts the rest ("Out 17 to Out 24: 8
     // more outputs…"): a line of its own, outside the columns.
     const std::size_t listed = std::min(rows.size(), meter_rows);
-    const auto widest = [&](std::string SpeakerRow::* part) {
+    const auto widest = [&](std::string SpeakerRow::* part, NSFont* in) {
         CGFloat wide = 0;
         for (const auto& r : std::span(rows).first(listed))
             wide = std::max(
-                wide, ceil([ns(r.*part) sizeWithAttributes:@{NSFontAttributeName : font}].width));
+                wide, ceil([ns(r.*part) sizeWithAttributes:@{NSFontAttributeName : in}].width));
         return wide > 0 ? wide + 12 : 0;
     };
-    const CGFloat name_column = widest(&SpeakerRow::name);
-    const CGFloat speaker_column = widest(&SpeakerRow::speaker);
+    const CGFloat name_column = widest(&SpeakerRow::name, name_font);
+    const CGFloat speaker_column = widest(&SpeakerRow::speaker, font);
     const bool named = speaker_column > 0;
     const CGFloat level_at = name_column + speaker_column;
     NSMutableParagraphStyle* line = [[NSMutableParagraphStyle alloc] init];
@@ -153,11 +159,12 @@ NSAttributedString* speaker_rows_text(const std::vector<SpeakerRow>& rows) {
     feed.headIndent = name_column;
     feed.paragraphSpacing = 3;
     NSMutableAttributedString* text = [[NSMutableAttributedString alloc] init];
-    const auto add = [&](const std::string& part, NSColor* colour, NSParagraphStyle* style) {
+    const auto add = [&](const std::string& part, NSColor* colour, NSParagraphStyle* style,
+                         NSFont* in) {
         [text appendAttributedString:[[NSAttributedString alloc]
                                          initWithString:ns(part)
                                              attributes:@{
-                                                 NSFontAttributeName : font,
+                                                 NSFontAttributeName : in,
                                                  NSForegroundColorAttributeName : colour,
                                                  NSParagraphStyleAttributeName : style
                                              }]];
@@ -167,16 +174,17 @@ NSAttributedString* speaker_rows_text(const std::vector<SpeakerRow>& rows) {
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const auto& r = rows[i];
         if (text.length)
-            add("\n", [NSColor labelColor], line);
+            add("\n", [NSColor labelColor], line, font);
         NSColor* colour = r.active ? [NSColor labelColor] : secondary_text();
         if (i >= listed) {
-            add(r.name + ": " + r.level, colour, rest);
+            add(r.name + ": " + r.level, colour, rest, font);
             continue;
         }
-        add(r.name + (named ? "\t" + r.speaker : std::string()) + "\t" + r.level, colour, line);
+        add(r.name, colour, line, name_font);
+        add((named ? "\t" + r.speaker : std::string()) + "\t" + r.level, colour, line, font);
         if (!r.feed.empty()) {
-            add("\n", [NSColor labelColor], feed);
-            add(r.feed, secondary_text(), feed);
+            add("\n", [NSColor labelColor], feed, feed_font);
+            add(r.feed, secondary_text(), feed, feed_font);
         }
     }
     return text;
@@ -243,8 +251,10 @@ NSString* kind_symbol(TopKind kind) {
 }
 
 // The problems area's text under its headline (DIAG-2, DIAG-44): what
-// plays and why, then Cause and Fix as labelled rows, then the note in the
-// small secondary font.
+// plays and why, then Fix and Cause as labelled rows (the fix first, so
+// it shows before the area scrolls; jrp's review of #675), then the note
+// in the small secondary font. "Still playing" is semibold in the text
+// colour, as "Could not load" is above it (DIAG-45, for contrast).
 NSAttributedString* message_text(const TopMessage& m) {
     NSMutableParagraphStyle* plain = [[NSMutableParagraphStyle alloc] init];
     plain.paragraphSpacing = 4;
@@ -285,10 +295,16 @@ NSAttributedString* message_text(const TopMessage& m) {
         add([NSString stringWithFormat:@"\t%@\t", name], name_font, secondary_text(), row);
         add(ns(words), body_font(), [NSColor labelColor], row);
     };
+    const NSUInteger plays_at = text.length;
     paragraph(m.plays, body_font(), [NSColor labelColor]);
+    if (NSString* still = @"Still playing"; [ns(m.plays) hasPrefix:still])
+        [text addAttribute:NSFontAttributeName
+                     value:[NSFont systemFontOfSize:[NSFont systemFontSize]
+                                             weight:NSFontWeightSemibold]
+                     range:NSMakeRange(plays_at, still.length)];
     paragraph(m.reason, body_font(), [NSColor labelColor]);
-    labelled(@"Cause:", m.cause, body_font());
     labelled(@"Fix:", m.fix, [NSFont boldSystemFontOfSize:[NSFont systemFontSize]]);
+    labelled(@"Cause:", m.cause, body_font());
     paragraph(m.note, small_font(), secondary_text());
     return text;
 }
@@ -535,7 +551,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
     // PLUG-102: the problems area (DIAG-2's message box, under the top
     // line): the report's one problem, or a notice in its place, whole: the
-    // headline, then what plays and why, Cause and Fix as labelled rows and
+    // headline, then what plays and why, Fix and Cause as labelled rows and
     // the note, scrolling past most_text; and the button for its fix. It
     // changes only with the report, never with the meters.
     problemSymbol_ = [[NSImageView alloc] init];
@@ -644,7 +660,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // the symbol coming and going moves nothing.
     NSMutableArray<NSString*>* names = [NSMutableArray array];
     for (const auto workspace : workspaces)
-        [names addObject:@(workspace_name(workspace))];
+        [names addObject:@(workspace_name(workspace, true))];
     _workspaceBar = [NSSegmentedControl segmentedControlWithLabels:names
                                                       trackingMode:NSSegmentSwitchTrackingSelectOne
                                                             target:self
@@ -652,7 +668,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _workspaceBar.translatesAutoresizingMaskIntoConstraints = NO;
     _workspaceBar.accessibilityLabel = @"Show";
     CGFloat segment = 0;
-    for (NSString* name in names)
+    for (NSString* name in [names arrayByAddingObject:@(words::outputs)])
         segment = std::max(
             segment,
             ceil([name sizeWithAttributes:@{NSFontAttributeName : _workspaceBar.font}].width));
@@ -715,14 +731,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _outputAdviceField.accessibilityLabel = @"About the levels";
     // The slot's height: the longer of its two texts at its width.
     CGFloat slot = 0;
-    for (const auto& slot_text : {meter_help(), "⚠︎ " + clip_advice()}) {
+    for (const auto& slot_text : {meter_note(), "⚠︎ " + clip_note()}) {
         _outputAdviceField.stringValue = ns(slot_text);
         slot = std::max(slot, ceil([_outputAdviceField.cell
                                        cellSizeForBounds:NSMakeRect(0, 0, inner, CGFLOAT_MAX)]
                                        .height));
     }
     [_outputAdviceField.heightAnchor constraintEqualToConstant:slot].active = YES;
-    _outputAdviceField.stringValue = ns(meter_help());
+    _outputAdviceField.stringValue = ns(meter_note());
+    _outputAdviceField.toolTip = ns(meter_help());
     NSStackView* speakers = stack(@[ summary_row, rowsScroll_, _outputAdviceField ],
                                   NSUserInterfaceLayoutOrientationVertical, 6);
     [speakers setCustomSpacing:8 afterView:rowsScroll_];
@@ -1210,17 +1227,25 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _outputSummaryField.toolTip = summary;
     _outputSummaryField.textColor = s.over ? warning_colour() : [NSColor labelColor];
     if (!speakersShown_ || speakersShown_->over != s.over) {
-        _outputAdviceField.stringValue = ns(s.over ? "⚠︎ " + clip_advice() : meter_help());
+        _outputAdviceField.stringValue = ns(s.over ? "⚠︎ " + clip_note() : meter_note());
+        _outputAdviceField.toolTip = ns(s.over ? clip_advice() : meter_help());
         _outputAdviceField.textColor = s.over ? warning_colour() : secondary_text();
-        const NSInteger at =
-            std::ranges::find(workspaces, Workspace::speakers) - workspaces.begin();
+    }
+    // The bar names the workspace Outputs while no output has a speaker's
+    // name; its segments are as wide as the longer name, so nothing moves.
+    const NSInteger at = std::ranges::find(workspaces, Workspace::speakers) - workspaces.begin();
+    NSString* name = @(workspace_name(Workspace::speakers, speakers_named(s.rows)));
+    if (![[_workspaceBar labelForSegment:at] isEqualToString:name])
+        [_workspaceBar setLabel:name forSegment:at];
+    if (!speakersShown_ || speakersShown_->over != s.over) {
         [_workspaceBar
               setImage:s.over ? [NSImage imageWithSystemSymbolName:@"exclamationmark.triangle.fill"
                                           accessibilityDescription:@"Samples over full scale"]
                               : nil
             forSegment:at];
-        [_workspaceBar setToolTip:s.over ? @"Samples went over full scale: Speakers says what "
-                                           @"to do."
+        [_workspaceBar setToolTip:s.over ? [NSString stringWithFormat:@"Samples went over full "
+                                                                      @"scale: %@ says what to do.",
+                                                                      name]
                                          : nil
                        forSegment:at];
     }

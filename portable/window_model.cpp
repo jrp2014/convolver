@@ -13,6 +13,7 @@
 #include <list>
 #include <locale>
 #include <mutex>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
@@ -792,6 +793,16 @@ std::string clip_advice() {
            "if that is over full scale, lower the level coming into the plug-in.";
 }
 
+std::string meter_note() {
+    return "What the outputs played since the host started the plug-in, a filter loaded or " +
+           std::string(words::reset_peaks) + ".";
+}
+
+std::string clip_note() {
+    return "Choose Gain mode Clip-safe (Static), or a lower Gain, then press " +
+           std::string(words::reset_peaks) + ".";
+}
+
 OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& meters,
                                            Clock::time_point now) {
     OutputMeterContent content;
@@ -872,10 +883,10 @@ std::vector<HostReference> technical_details(const std::vector<HostReference>& r
     return lines;
 }
 
-const char* workspace_name(Workspace workspace) {
+const char* workspace_name(Workspace workspace, bool speakers_named) {
     switch (workspace) {
     case Workspace::speakers:
-        return words::speakers;
+        return speakers_named ? words::speakers : words::outputs;
     case Workspace::details:
         return words::details;
     }
@@ -930,6 +941,11 @@ std::string filter_description(const WindowContent& c) {
     if (!c.filter_speakers.empty())
         text += " · " + c.filter_speakers;
     return text;
+}
+
+bool speakers_named(const std::vector<SpeakerRow>& rows) {
+    return std::ranges::any_of(std::span(rows).first(std::min(rows.size(), meter_rows)),
+                               [](const SpeakerRow& r) { return !r.speaker.empty(); });
 }
 
 SpeakersContent speakers_content(const WindowContent& c, const OutputMeterContent& meters) {

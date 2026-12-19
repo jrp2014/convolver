@@ -158,6 +158,13 @@ void play(Processor& p, float level, int blocks = 1) {
     for (int i = 0; i < blocks; ++i)
         require(p.process(data) == kResultOk, "process");
 }
+// The bar's name for Speakers: Outputs while no output has a speaker's
+// name, as the rows show (a speaker's column makes two tabs on a line).
+std::wstring speakers_word(HWND view) {
+    const auto rows = text(item(view, win::output_rows));
+    const auto first = rows.substr(0, rows.find(L'\r'));
+    return std::ranges::count(first, L'\t') >= 2 ? L"Speakers" : L"Outputs";
+}
 RECT own_rect(HWND control) {
     RECT r{};
     GetWindowRect(control, &r);
@@ -469,7 +476,7 @@ void window(const fs::path& picture) {
     {
         const auto summary = text(item(shown, win::output_summary));
         require(checked(item(shown, win::workspace_first)) &&
-                    text(item(shown, win::workspace_first)) == L"Speakers" &&
+                    text(item(shown, win::workspace_first)) == speakers_word(shown) &&
                     text(item(shown, win::workspace_first + 1)) == L"Details" &&
                     !IsWindowVisible(item(shown, win::reference_toggle)) &&
                     IsWindowVisible(item(shown, win::reset_peaks)) &&
@@ -814,7 +821,7 @@ void window(const fs::path& picture) {
         click(item(shown, win::reset_peaks));
         tick(shown, win::refresh_timer);
         require(text(item(shown, win::output_summary)).find(L"\u26A0") == std::wstring::npos &&
-                    text(speakers) == L"Speakers" &&
+                    text(speakers) == speakers_word(shown) &&
                     text(item(shown, win::output_advice)).find(L"Clip-safe") == std::wstring::npos,
                 "after Reset Peaks: " + utf8(text(item(shown, win::output_summary))));
         SetFocus(shown);
@@ -906,11 +913,12 @@ void window(const fs::path& picture) {
     // What a screen reader reads, through UI Automation. Wine (where a
     // Linux session can run this test) does not give the names a window
     // sets through IAccPropServices, so it skips this part there.
+    const auto bar_word = speakers_word(shown);
     for (const auto& [control, name] :
          {std::pair{gain, L"Gain"}, std::pair{gain_box, L"Gain (dB)"},
           std::pair{latency, L"Latency"}, std::pair{item(shown, win::choose), L"Choose Filter"},
           std::pair{item(shown, win::bypass), L"Bypass"},
-          std::pair{item(shown, win::workspace_first), L"Speakers"},
+          std::pair{item(shown, win::workspace_first), bar_word.c_str()},
           std::pair{item(shown, win::output_rows), L"Output levels"}}) {
         if (under_wine())
             break;
@@ -1264,8 +1272,10 @@ void mix_note() {
     show_workspace(shown, convolver::view::Workspace::speakers);
     const auto rows = text(item(shown, win::output_rows));
     require(rows.find(L"Out 1\tFront left\t") == 0 && rows.find(L"Out 6\t") != std::wstring::npos &&
-                rows.find(L"\r\n\tIn ") != std::wstring::npos,
-            "Speakers for a 2 to 6 crossover: " + utf8(rows));
+                rows.find(L"\r\n\tIn ") != std::wstring::npos &&
+                text(item(shown, win::workspace_first)) == L"Speakers",
+            "Speakers for a 2 to 6 crossover: " + utf8(rows) + " | " +
+                utf8(text(item(shown, win::workspace_first))));
     c.setParamNormalized(bypass_id, 0.0);
     tick(shown, win::refresh_timer);
     require(view->removed() == kResultOk, "mix note remove");

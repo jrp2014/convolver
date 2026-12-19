@@ -237,8 +237,8 @@ parts in a different order. From the top, the window has:
   | --- | --- |
   | Problem, in bold, first | What went wrong, naming the file or the values that differ |
   | What plays | What you hear now: the previous filter, silence, or the dry signal Mix lets through |
+  | **Fix** | What to do, the most likely fix first; before the cause, so it shows without scrolling |
   | Cause | Why, in the host's terms, naming files by name (the full path is under Technical details) |
-  | **Fix** | What to do, the most likely fix first |
   | Note | In smaller text: the host or design limit behind it, and when the status clears |
 
   When a button carries out the fix, it is at the right of the box and
@@ -248,8 +248,9 @@ parts in a different order. From the top, the window has:
 
   **Could not load** names the file or preset you chose. **Still playing**
   names the filter that remains active. If it comes from a list, **From**
-  names the list. For example, after choosing a 44.1 kHz filter in a
-  48 kHz project you might see these three lines.
+  names the list. On macOS, **Could not load** and **Still playing** both
+  use the normal text colour in semibold. For example, after choosing a
+  44.1 kHz filter in a 48 kHz project you might see these three lines.
 
   > Could not load “echo-44100-stereo/filter.cfg”.\
   > Still playing “echo-48000-stereo/filter.cfg”\
@@ -310,7 +311,8 @@ parts in a different order. From the top, the window has:
   shows. The window opens on the one shown last, in any Convolver window
   the host has open. While samples have gone over full scale, Speakers'
   button carries a warning sign, so it shows from Details too.
-- **Speakers**: a line for each of the filter's outputs with the speaker it
+- **Speakers** (named **Outputs** while no output has a speaker's name,
+  from the filter or the host): a line for each of the filter's outputs with the speaker it
   is labelled for (from the filter's own channel layout, or the host's when
   the filter names none and the counts agree) and what feeds it
   (`In 1 delayed 1 frame`), from the moment a filter loads, and the level
@@ -325,15 +327,15 @@ parts in a different order. From the top, the window has:
   - The first line gives the loudest output's peak since then and how many
     samples went over full scale: `Peak −3.2 dBFS on Out 2 in 12 s; no
     samples over full scale`. When samples went over, the line is orange,
-    after a warning sign, and the note under the levels says what to do
-    (otherwise it says what the levels measure): samples over
-    full scale clip where the audio becomes fixed point (a sound card, a 16-
-    or 24-bit file), so choose Gain mode Clip-safe (Static) or set a lower
-    Manual Gain, then press Reset Peaks. Gain does not reach the unfiltered
-    input that Bypass or a Mix below 100% plays, so if that input is over
-    full scale, the note says to lower the level coming into the plug-in.
-  - Then a line for each output: its name, its speaker and its level now
-    and its own peak, such as
+    after a warning sign, and the one-line note under the levels says what
+    to do: choose Gain mode Clip-safe (Static) or a lower Gain, then press
+    Reset Peaks (otherwise it says what the levels measure). Its tooltip
+    says the rest: samples over full scale clip where the audio becomes
+    fixed point (a sound card, a 16- or 24-bit file), and Gain does not
+    reach the unfiltered input that Bypass or a Mix below 100% plays, so if
+    that input is over full scale, lower the level coming into the plug-in.
+  - Then a line for each output, in the window's text size (its name in
+    bold on macOS): its name, its speaker and its level now and its own peak, such as
     `Out 1   Front left   −12.0 dBFS now, peak −3.5 dBFS`, with what feeds
     it on the next line. The lines never wrap, so the window keeps its size
     as the levels change; past 16 outputs, one more line counts the rest,

@@ -298,6 +298,7 @@ inline constexpr const char* sample_rate = "Sample rate";
 inline constexpr const char* channels = "Channels";
 inline constexpr const char* length = "Length";
 inline constexpr const char* speakers = "Speakers";
+inline constexpr const char* outputs = "Outputs";
 inline constexpr const char* choose_filter = "Choose Filter";
 inline constexpr const char* choose_file = "Choose File…";
 inline constexpr const char* auto_reload = "Auto-Reload While Window Is Open";
@@ -476,10 +477,14 @@ struct OutputMeterContent {
     bool operator==(const OutputMeterContent&) const = default;
 };
 inline constexpr int processing_time_ms = 2000;
-// OutputMeterContent's help and its advice, which the window can measure
-// before any meter is read.
+// OutputMeterContent's help and its advice, whole, which the window gives
+// as tooltips; and the short forms the line under Speakers' rows shows
+// (jrp's review of #675: the long ones took more room than the levels).
+// The window can measure both before any meter is read.
 std::string meter_help();
 std::string clip_advice();
+std::string meter_note();
+std::string clip_note();
 // EDGE-23: what Technical details list: the report's reference lines, with
 // the Processing time lines from the meters before the Software line (at
 // the end without one).
@@ -517,7 +522,9 @@ class OutputMeterReader {
 // the workspace's place, with no other change to the layout.
 enum class Workspace { speakers, details };
 inline constexpr std::array<Workspace, 2> workspaces{Workspace::speakers, Workspace::details};
-const char* workspace_name(Workspace workspace);
+// The Speakers workspace is named "Outputs" while no output has a
+// speaker's name, from the filter or the host (jrp's review of #675).
+const char* workspace_name(Workspace workspace, bool speakers_named);
 
 // The problems area, under the top line: the report's one problem whole,
 // or with none, what the window has to say instead (no filter yet, a
@@ -574,6 +581,8 @@ struct SpeakersContent {
     bool operator==(const SpeakersContent&) const = default;
 };
 SpeakersContent speakers_content(const WindowContent& c, const OutputMeterContent& meters);
+// Whether any of the listed rows names a speaker.
+bool speakers_named(const std::vector<SpeakerRow>& rows);
 // Speakers' summary while nothing is measured.
 inline constexpr const char* no_levels_yet = "Output levels appear here once audio plays.";
 } // namespace convolver::view

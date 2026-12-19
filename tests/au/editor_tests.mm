@@ -451,9 +451,13 @@ void window() {
     // PLUG-102: the window opens on Speakers (decision 24), a row for each
     // of the filter's outputs before anything plays; Details hold the Audio
     // facts and Technical details. The problem is in the problems area
-    // only, not repeated in Details.
+    // only, not repeated in Details. The bar says Outputs while no output
+    // has a speaker's name (jrp's review of #675).
+    const bool named = std::ranges::any_of(
+        report(unit).outputs, [](const convolver::HostOutput& o) { return !o.speaker.empty(); });
     require(view.workspaceBar.segmentCount == 2 &&
-                [[view.workspaceBar labelForSegment:0] isEqualToString:@"Speakers"] &&
+                [[view.workspaceBar labelForSegment:0]
+                    isEqualToString:named ? @"Speakers" : @"Outputs"] &&
                 [[view.workspaceBar labelForSegment:1] isEqualToString:@"Details"] &&
                 [view.workspaceBar widthForSegment:0] == [view.workspaceBar widthForSegment:1] &&
                 [view.workspaceBar widthForSegment:0] > 0,
@@ -463,7 +467,8 @@ void window() {
                 view.detailsWorkspace.hidden &&
                 contains(view.outputRowsField.stringValue, "Out 1") &&
                 contains(view.outputRowsField.stringValue, "Out 2") &&
-                view.outputAdviceField.stringValue.length > 0,
+                view.outputAdviceField.stringValue.length > 0 &&
+                view.outputAdviceField.stringValue.length < view.outputAdviceField.toolTip.length,
             "Speakers shows the outputs: " + text(view.outputRowsField.stringValue));
     const auto in_view = [&](NSView* v) { return [view convertRect:v.bounds fromView:v]; };
     const auto bottom_inside = [&](const char* where) {
@@ -1403,6 +1408,17 @@ void files() {
         require([view.problemHeadlineField.font isEqual:strong] &&
                     [view.problemHeadlineField.textColor isEqual:[NSColor labelColor]],
                 "refusal emphasis: " + text(view.problemHeadlineField.font.description));
+        // DIAG-45: "Still playing" under it in the same weight and colour.
+        NSTextStorage* message = view.explanationView.textStorage;
+        const NSRange still = [message.string rangeOfString:@"Still playing"];
+        require(still.location != NSNotFound &&
+                    [[message attribute:NSFontAttributeName
+                                atIndex:still.location
+                         effectiveRange:nullptr] isEqual:strong] &&
+                    [[message attribute:NSForegroundColorAttributeName
+                                atIndex:still.location
+                         effectiveRange:nullptr] isEqual:[NSColor labelColor]],
+                "Still playing emphasis: " + text(message.string));
     }
     // Recover: the problems area closes, the window shrinks back to its
     // active height, and Choose Filter and the filter name stay put.

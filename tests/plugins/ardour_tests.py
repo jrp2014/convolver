@@ -34,9 +34,7 @@ ardour9-lua, ardour9-new_session, ardour9-export, or ardour8-*), and for VST3
 Ardour's scanner, ardour-vst3-scanner, which the package installs beside its
 libraries. Ardour's configuration and the plug-in's VST3 folder go to a
 temporary home folder, not the user's. An export that Ardour kills by a
-signal is tried again, and Ardour 9.0's abort as new_session exits is
-accepted once the session exists, each with a warning (see `export` and
-`known_new_session_abort`, which ardour_harness_tests.py checks).
+signal is tried again with a warning. Session creation must succeed.
 """
 
 import json
@@ -229,58 +227,20 @@ EXPORT_ATTEMPTS = 3
 EXPORT_TIMEOUT = 120
 
 
-def warn(message, title='Ardour export'):
+def warn(message):
     print(f'warning: {message}', flush=True)
     if os.environ.get('GITHUB_ACTIONS') == 'true':
-        print(f'::warning title={title}::{message}', flush=True)
+        print(f'::warning title=Ardour export::{message}', flush=True)
 
 
-def ardour_version(lua_tool):
-    """Ardour's version as (major, minor), from `ardourN-lua --version`, or None."""
-    result = subprocess.run([lua_tool, '--version'], capture_output=True, text=True, timeout=60, check=False)
-    match = re.search(r'version (\d+)\.(\d+)', result.stdout + result.stderr)
-    return (int(match[1]), int(match[2])) if match else None
-
-
-# Ardour 9.0's new_session (Ubuntu 26.04's 9.0.0~ds) writes the session and
-# prints that it did, then aborts as it exits with glibc's message about an
-# exception not rethrown (a thread's cancellation unwind swallowed during
-# teardown). In CI on 2026-11-20 it did so for 7 of 11 sessions in five
-# runs, before Convolver is involved. Only that abort is accepted (HOST-7):
-# on Ardour 9.0, with that message after the one saying the session was
-# created, and the session file present. Any other abort, or the same on
-# another version, fails. The Lua script then opens the session, so a
-# damaged one fails there. HOST-8 removes this once a fixed Ardour ships.
-NEW_SESSION_CREATED = 'Created session in'
-NEW_SESSION_ABORT = 'FATAL: exception not rethrown'
-NEW_SESSION_ABORTS_IN = {(9, 0)}
-
-
-def known_new_session_abort(returncode, output, version, session_saved):
-    """Whether a failed new_session is Ardour 9.0's abort as it exits, after creating the session."""
-    created = output.find(NEW_SESSION_CREATED)
-    aborted = output.find(NEW_SESSION_ABORT, created + 1) if created >= 0 else -1
-    return (
-        returncode == -signal.SIGABRT and version in NEW_SESSION_ABORTS_IN and session_saved and aborted > created >= 0
-    )
-
-
-def new_session(tool_path, environment, session, name, outputs, version):
-    """Make the session; accept only Ardour 9.0's known abort at exit once it has created the session."""
+def new_session(tool_path, environment, session, name, outputs):
+    """Create an audio session without starting Ardour's MIDI patch loader (HOST-8)."""
     command = [tool_path, '-m', str(outputs), '-s', str(RATE), session, name]
-    result = run(command, environment, check=False)
-    if result.returncode == 0:
-        return
-    tool_name = pathlib.Path(tool_path).name
-    saved = (session / f'{name}.ardour').is_file()
-    if known_new_session_abort(result.returncode, result.stdout + result.stderr, version, saved):
-        warn(
-            f'{name}: {tool_name} aborted as it exited ({NEW_SESSION_ABORT}), after creating the session, '
-            'as Ardour 9.0 can',
-            'Ardour new session',
-        )
-        return
-    sys.exit(f'{tool_name} failed with exit code {result.returncode}')
+    result = run(command, {**environment, 'ARDOUR_NO_PATCHFILES': '1'})
+    # The loader can print glibc's fatal error just as the main thread exits with status 0.
+    fatal = 'FATAL: exception not rethrown'
+    if fatal in result.stderr:
+        sys.exit(f'{name}: {pathlib.Path(tool_path).name}: {fatal}')
 
 
 def export(tool_path, environment, exported, session, name):
@@ -357,7 +317,7 @@ def check(tools, environment, directory, plugin_tool, format_name, fixture_name,
 
     name = f'{fixture_name}-{latency}' + (f'-{mode}' if mode else '')
     session = directory / 'sessions' / name
-    new_session(tools['new_session'], environment, session, name, outputs, tools['version'])
+    new_session(tools['new_session'], environment, session, name, outputs)
     filter_tail = tail(fixture['paths'], fixture['input_delays'], fixture['output_delays'])
     settings = {
         'CONVOLVER_ARDOUR_MAJOR': re.match(r'ardour(\d+)-', pathlib.Path(tools['lua']).name)[1],
@@ -454,8 +414,6 @@ def main():
     if not format_name:
         sys.exit(f'{bundle.name}: name an LV2 bundle (.lv2) or a VST3 bundle (.vst3)')
     tools = {name: tool(name) for name in ('lua', 'new_session', 'export')}
-    tools['version'] = ardour_version(tools['lua'])
-    print(f'Ardour version: {tools["version"]}', flush=True)
     worst = 0.0
     # CONVOLVER_ARDOUR_KEEP=DIR keeps the sessions and exports in DIR, a new or
     # empty folder, to inspect.

@@ -164,10 +164,6 @@ std::wstring wide(const std::string& text) {
 // its height), and what feeds it (PLUG-51's route) on the next, under the
 // speaker. Tab stops make the columns (Editor::set_rows_tabs()). Past
 // meter_rows the last row counts the rest, a line of its own.
-bool speakers_named(const std::vector<SpeakerRow>& rows) {
-    return std::ranges::any_of(std::span(rows).first(std::min(rows.size(), meter_rows)),
-                               [](const SpeakerRow& r) { return !r.speaker.empty(); });
-}
 std::wstring speaker_rows_text(const std::vector<SpeakerRow>& rows) {
     const bool named = speakers_named(rows);
     std::wstring text;
@@ -250,7 +246,7 @@ std::filesystem::path examples_folder() {
 }
 
 // PLUG-102: the problems area's text under its headline (DIAG-2, DIAG-44),
-// as on macOS: what plays and why, then Cause and Fix, each labelled on a
+// as on macOS: what plays and why, then Fix and Cause, each labelled on a
 // line of its own, then the note.
 std::wstring message_text(const TopMessage& m) {
     std::wstring text;
@@ -261,8 +257,8 @@ std::wstring message_text(const TopMessage& m) {
     };
     add(L"", m.plays);
     add(L"", m.reason);
+    add(L"Fix: ", m.fix); // Before the cause, so it shows before the text scrolls.
     add(L"Cause: ", m.cause);
-    add(L"Fix: ", m.fix);
     add(L"", m.note);
     return text;
 }
@@ -1173,7 +1169,7 @@ void Editor::create_controls() {
     // Tab, as the window has no dialog loop for a group's arrow keys.
     show_label_ = make(L"STATIC", wide(words::show), shown | label, win::show_label);
     for (std::size_t i = 0; i < workspaces.size(); ++i)
-        workspace_buttons_[i] = make(L"BUTTON", wide(workspace_name(workspaces[i])),
+        workspace_buttons_[i] = make(L"BUTTON", wide(workspace_name(workspaces[i], true)),
                                      shown | WS_TABSTOP | BS_RADIOBUTTON | BS_PUSHLIKE,
                                      win::workspace_first + static_cast<int>(i));
     // Speakers (PLUG-10): the summary with Reset Peaks at its end; a row for
@@ -1293,7 +1289,8 @@ void Editor::create_controls() {
     // tip, the name's, the description's (the taps), the watch note's, the
     // levels' and the Speakers button's while samples are over full scale;
     // a tip with no text does not appear.
-    for (HWND control : {status_, name_, description_, watch_note_, output_summary_, output_rows_})
+    for (HWND control :
+         {status_, name_, description_, watch_note_, output_summary_, output_rows_, output_advice_})
         add_tip(control, L"");
     for (HWND button : workspace_buttons_)
         add_tip(button, L"");
@@ -1400,8 +1397,9 @@ void Editor::scale_to(double scale) {
             font(control, body_);
         for (HWND button : workspace_buttons_)
             font(button, body_);
-        for (HWND control :
-             {watch_note_, output_rows_, output_advice_, title_, mix_note_, reference_})
+        // Speakers' rows in the text size (jrp's review of #675).
+        font(output_rows_, body_);
+        for (HWND control : {watch_note_, output_advice_, title_, mix_note_, reference_})
             font(control, small_);
         for (auto& s : settings_) {
             for (HWND control : {s.label, s.control, s.value, s.unit_label})
@@ -1528,9 +1526,9 @@ int Editor::arrange(bool place_controls, bool defer) {
     // them: the height of the longer of its two texts.
     const auto speakers = speakers_view();
     const int rows_needs =
-        static_cast<int>(text_lines(speaker_rows_text(speakers.rows))) * small_line + px(4);
-    const int slot = std::max(wrapped_height(small_, wide(meter_help()), full),
-                              wrapped_height(small_, L"\u26A0 " + wide(clip_advice()), full));
+        static_cast<int>(text_lines(speaker_rows_text(speakers.rows))) * line + px(4);
+    const int slot = std::max(wrapped_height(small_, wide(meter_note()), full),
+                              wrapped_height(small_, L"\u26A0 " + wide(clip_note()), full));
     // Technical details, when shown.
     const bool details_shown = !on_speakers && reference_shown_;
     const int details_needs =
@@ -1624,8 +1622,10 @@ int Editor::arrange(bool place_controls, bool defer) {
             const int show_wide = extent(body_, show).cx + px(2);
             int segment = 0;
             for (const auto workspace : workspaces)
-                segment = std::max(segment,
-                                   extent(body_, L"\u26A0 " + wide(workspace_name(workspace))).cx);
+                for (const bool named : {true, false})
+                    segment = std::max(
+                        segment,
+                        extent(body_, L"\u26A0 " + wide(workspace_name(workspace, named))).cx);
             segment += px(24);
             const int bar =
                 show_wide + px(8) + segment * static_cast<int>(workspace_buttons_.size());
@@ -1977,16 +1977,21 @@ void Editor::show_speakers() {
     set_tip(output_summary_, wide(meters.help));
     set_tip(output_rows_, wide(meters.help));
     if (!speakers_shown_ || speakers_shown_->over != s.over) {
-        set_text(output_advice_, s.over ? L"\u26A0 " + wide(clip_advice()) : wide(meter_help()));
+        // Short; the whole advice is its tooltip.
+        set_text(output_advice_, s.over ? L"\u26A0 " + wide(clip_note()) : wide(meter_note()));
+        set_tip(output_advice_, wide(s.over ? clip_advice() : meter_help()));
         colours_[output_advice_] = s.over ? warning_colour : grey_;
-        const auto at = static_cast<std::size_t>(
-            std::ranges::find(workspaces, Workspace::speakers) - workspaces.begin());
-        const std::wstring name = wide(workspace_name(Workspace::speakers));
-        set_text(workspace_buttons_[at], s.over ? L"\u26A0 " + name : name);
-        set_tip(workspace_buttons_[at],
-                s.over ? L"Samples went over full scale: Speakers says what to do." : L"");
         InvalidateRect(output_advice_, nullptr, TRUE);
     }
+    // The bar's button: Outputs while no output has a speaker's name, with
+    // the warning sign while samples are over full scale. Its width allows
+    // for every name, so nothing moves.
+    const auto at = static_cast<std::size_t>(std::ranges::find(workspaces, Workspace::speakers) -
+                                             workspaces.begin());
+    const std::wstring name = wide(workspace_name(Workspace::speakers, speakers_named(s.rows)));
+    set_text(workspace_buttons_[at], s.over ? L"\u26A0 " + name : name);
+    set_tip(workspace_buttons_[at],
+            s.over ? L"Samples went over full scale: " + name + L" says what to do." : L"");
     EnableWindow(reset_peaks_, meters.available);
     speakers_shown_ = std::move(shown);
     if (!laid_out && !arrange_held_) {
@@ -2009,13 +2014,13 @@ void Editor::set_rows_tabs(const std::vector<SpeakerRow>& rows) {
     const auto widest = [&](std::string SpeakerRow::* part) {
         int wide_most = 0;
         for (const auto& r : std::span(rows).first(listed))
-            wide_most = std::max(wide_most, extent(small_, wide(r.*part)).cx);
+            wide_most = std::max(wide_most, extent(body_, wide(r.*part)).cx);
         return wide_most > 0 ? wide_most + px(12) : 0;
     };
     const int name_column = widest(&SpeakerRow::name);
     const int speaker_column = speakers_named(rows) ? widest(&SpeakerRow::speaker) : 0;
     TEXTMETRICW metrics{};
-    const auto old = SelectObject(measure_, small_);
+    const auto old = SelectObject(measure_, body_);
     GetTextMetricsW(measure_, &metrics);
     SelectObject(measure_, old);
     const int average = std::max<int>(metrics.tmAveCharWidth, 1);
