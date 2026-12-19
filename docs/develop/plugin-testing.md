@@ -331,7 +331,9 @@ repeats those journeys without a person (which speaker Adjust changes, the
 calibration ranges, the delay's unit, Clip-safe, Match levels, Keep and
 Reload, Adjust… and Review All… opening their workspaces, the speaker, pair,
 adjustments, cursor and each workspace's scroll position kept through
-switching workspaces, the focus and scroll position through an update), prints `PASS` or
+switching workspaces, the focus and scroll position through an update,
+Select All in a typed value, and at each granted size the window keeping
+its height with the fade shown exactly while more lies below), prints `PASS` or
 `FAIL` for each check, keeps a picture of each step in
 `option-e/walkthrough/` and exits with 1 on any failure; the macOS job runs
 it after the probe.

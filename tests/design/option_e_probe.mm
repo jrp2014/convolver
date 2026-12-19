@@ -2255,7 +2255,8 @@ static std::string time_of(const std::string& name) {
     NSMutableArray<NSView*>* bottom = [NSMutableArray array];
     NSView* right = nil;
     for (const auto& section : _built.sections) {
-        [_built.column removeArrangedSubview:section.view];
+        if (section.region != 3) // Speakers beside is not in the column.
+            [_built.column removeArrangedSubview:section.view];
         [section.view removeFromSuperview];
         if (section.region == 3)
             right = section.view;
