@@ -524,9 +524,11 @@ const char* workspace_name(Workspace workspace);
 // bypass that plays silence) as a notice in the same place. Each of DIAG-2's
 // parts stays apart, so the window labels Cause and Fix, and the button
 // carries out `action`.
+// A problem's kind follows the Status's tone (message_tone()), so the box
+// and the Status beside it agree.
 enum class TopKind {
-    failure, // A refused file, a filter that does not play as it should, no report.
-    warning, // A notice about a filter that plays (DIAG-39).
+    failure, // A refused file, Load failed, no report.
+    warning, // Audio fault, Mismatch, Silent, or a notice about a filter that plays (DIAG-39).
     notice   // Not a problem: what to do, or what plays.
 };
 struct TopMessage {

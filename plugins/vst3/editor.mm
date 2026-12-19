@@ -228,8 +228,12 @@ tresult PLUGIN_API Editor::removed() {
 
 tresult PLUGIN_API Editor::onSize(ViewRect* size) {
     const tresult result = EditorView::onSize(size);
-    if (size && view_ && size->getHeight() < std::lround(NSHeight(view_.frame)))
-        view_.availableHeight = size->getHeight(); // Kept shorter than asked.
+    if (size && view_) {
+        if (size->getHeight() < std::lround(NSHeight(view_.frame)))
+            view_.availableHeight = size->getHeight(); // Kept shorter than asked.
+        else if (view_.availableHeight > 0 && size->getHeight() > view_.availableHeight)
+            view_.availableHeight = size->getHeight(); // More room: the view takes it.
+    }
     if (view_.superview)
         place();
     return result;

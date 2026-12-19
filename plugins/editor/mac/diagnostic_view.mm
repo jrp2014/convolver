@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 
 using namespace convolver::view;
@@ -123,9 +124,12 @@ NSAttributedString* speaker_rows_text(const std::vector<SpeakerRow>& rows) {
                                                     weight:NSFontWeightRegular];
     // The name, the speaker (where any output has one), then the level,
     // each column as wide as its widest words.
+    // Past meter_rows the last row counts the rest ("Out 17 to Out 24: 8
+    // more outputs…"): a line of its own, outside the columns.
+    const std::size_t listed = std::min(rows.size(), meter_rows);
     const auto widest = [&](std::string SpeakerRow::* part) {
         CGFloat wide = 0;
-        for (const auto& r : rows)
+        for (const auto& r : std::span(rows).first(listed))
             wide = std::max(
                 wide, ceil([ns(r.*part) sizeWithAttributes:@{NSFontAttributeName : font}].width));
         return wide > 0 ? wide + 12 : 0;
@@ -159,10 +163,17 @@ NSAttributedString* speaker_rows_text(const std::vector<SpeakerRow>& rows) {
                                                  NSParagraphStyleAttributeName : style
                                              }]];
     };
-    for (const auto& r : rows) {
+    NSMutableParagraphStyle* rest = [[NSMutableParagraphStyle alloc] init];
+    rest.lineBreakMode = NSLineBreakByTruncatingTail;
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const auto& r = rows[i];
         if (text.length)
             add("\n", [NSColor labelColor], line);
         NSColor* colour = r.active ? [NSColor labelColor] : secondary_text();
+        if (i >= listed) {
+            add(r.name + ": " + r.level, colour, rest);
+            continue;
+        }
         add(r.name + (named ? "\t" + r.speaker : std::string()) + "\t" + r.level, colour, line);
         if (!r.feed.empty()) {
             add("\n", [NSColor labelColor], feed);
@@ -382,6 +393,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // Available height a host gives the window when it keeps it smaller
     // than its content (availableHeight); 0 when it does not.
     CGFloat available_;
+    // While show: changes several parts at once, the fit waits for its end.
+    BOOL fitHeld_;
+    BOOL fitWanted_;
     NSStackView* mixRow_;     // Mix's row, whose label dims when Mix has no effect.
     NSStackView* mixNoteRow_; // The mix note's row, hidden while Mix applies.
     NSUInteger mix_;          // Mix's index among the settings (NSNotFound: none).
@@ -846,6 +860,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // host keeps the window smaller (availableHeight), those three give up
 // height, down to a few lines each, so everything stays in reach.
 - (void)fit {
+    if (fitHeld_) {
+        fitWanted_ = YES;
+        return;
+    }
+    ++_fitCount;
     const auto text_height = [](NSTextView* view) {
         NSLayoutManager* layout = view.layoutManager;
         [layout ensureLayoutForTextContainer:view.textContainer];
@@ -864,7 +883,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         CGFloat needs;
     };
     std::vector<Part> parts;
-    if (!_problemsArea.hidden)
+    if (!_problemsArea.hidden && !scroll_.hidden)
         parts.push_back({scrollHeight_, std::max(text_height(_explanationView), CGFloat{17})});
     if (!_speakersWorkspace.hidden && !rowsScroll_.hidden)
         parts.push_back({rowsHeight_, field_height(_outputRowsField)});
@@ -1228,9 +1247,19 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (NSText* editor = _referenceField.currentEditor; editor && editor.selectedRange.length > 0)
         return;
     timeShown_ = lines;
+    // PLUG-102: fitted again only when the details need another height
+    // (another number of lines), so a refresh that changes figures only
+    // leaves the layout alone.
     [self keepingDetailsPlace:^{
+      NSTextField* field = self->_referenceField;
+      const auto needs = [field] {
+          return ceil([field.cell cellSizeForBounds:NSMakeRect(0, 0, field.preferredMaxLayoutWidth,
+                                                               CGFLOAT_MAX)]
+                          .height);
+      };
+      const CGFloat before = needs();
       [self showDetails];
-      if (!self->detailsScroll_.hidden)
+      if (!self->detailsScroll_.hidden && needs() != before)
           [self fit];
     }];
 }
@@ -1317,6 +1346,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const bool newDetails = !shown_ || shown_->reference != c.reference;
     const bool opened = !shown_; // What a window opens with is not announced.
     shown_ = c;
+    // One fit for all the parts a new report changes.
+    fitHeld_ = YES;
+    fitWanted_ = NO;
     // A filter's name; with none, "No filter loaded" (DIAG-28) or nothing.
     _filterNameField.stringValue = ns(c.filter_name);
     _filterNameField.toolTip = c.filter_name.empty() ? nil : ns(c.filter_name);
@@ -1330,6 +1362,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [self showDetails];
     [self showMessage:top_message(c) announce:!opened];
     [self showSpeakers]; // The outputs, from the report.
+    fitHeld_ = NO;
     [self fit];
     if (newDetails && !detailsScroll_.hidden)
         [self showFirstDetail];
@@ -1365,9 +1398,16 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _problemsArea.fillColor = with_alpha(tint, 0.08);
     _problemsArea.borderColor = with_alpha(tint, 0.4);
     [self fit];
-    // A text longer than the area scrolls: show that there is more.
-    if (!scroll_.hidden && NSHeight(_explanationView.frame) > scrollHeight_.constant + 1)
-        [scroll_ flashScrollers];
+    // A text longer than the area scrolls: show that there is more, once
+    // the area has its height.
+    __weak NSScrollView* weakScroll = scroll_;
+    __weak NSLayoutConstraint* weakHeight = scrollHeight_;
+    __weak NSTextView* weakText = _explanationView;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      NSScrollView* area = weakScroll;
+      if (area && !area.hidden && NSHeight(weakText.frame) > weakHeight.constant + 1)
+          [area flashScrollers];
+    });
     // A new problem while the window is open is said once, as it is shown;
     // a notice, or the same problem again, is not.
     const bool problem = m->kind != TopKind::notice;

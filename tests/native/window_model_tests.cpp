@@ -955,9 +955,16 @@ void top_tests() {
     require(noted && noted->kind == TopKind::warning && noted->headline == active.problem &&
                 noted->reason.empty(),
             "a notice about a filter that plays is a warning");
-    active.status.status = HostStatus::mismatch;
+    // The box follows the Status's tone: orange beside an orange Status.
+    for (const auto status : {HostStatus::mismatch, HostStatus::fault, HostStatus::silent}) {
+        active.status.status = status;
+        const auto c = window_content(&active, true, true);
+        require(c.tone == StatusTone::warning && top_message(c)->kind == TopKind::warning,
+                "Audio fault, Mismatch and Silent are warnings, as their Status");
+    }
+    active.status.status = HostStatus::load_failed;
     require(top_message(window_content(&active, true, true))->kind == TopKind::failure,
-            "Mismatch is a failure");
+            "Load failed is a failure");
 
     HostReport empty;
     empty.status.status = HostStatus::no_filter;

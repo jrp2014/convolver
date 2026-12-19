@@ -899,10 +899,11 @@ std::optional<TopMessage> top_message(const WindowContent& c) {
         return m;
     }
     if (!c.problem.empty()) {
-        // DIAG-39: a notice about a filter that plays as it should is a
-        // warning; anything else that stops it playing so is a failure.
-        if (c.available && c.message_tone() != StatusTone::failure &&
-            c.status == status_number(HostStatus::active))
+        // The box takes the Status's colour, as DIAG-2's message box did:
+        // red for Load failed or no report, orange for Audio fault,
+        // Mismatch and Silent and for a notice about a filter that plays
+        // (DIAG-39), so the box and the Status beside it agree.
+        if (c.available && c.message_tone() != StatusTone::failure)
             m.kind = TopKind::warning;
         m.headline = c.problem;
         return m;

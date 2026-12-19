@@ -561,6 +561,12 @@ void window() {
             "a host that keeps the size: view " + text(NSStringFromRect(shown.frame)) + " in " +
                 text(NSStringFromRect(host.contentView.bounds)) + ", Bypass at " +
                 text(NSStringFromRect(bypass_in_host)));
+    // The host gives more room later: the view takes it.
+    const CGFloat kept = NSHeight(shown.frame);
+    ViewRect roomier(0, 0, 560, now.getHeight() + 400);
+    view->onSize(&roomier);
+    require(shown.availableHeight == 0 && NSHeight(shown.frame) > kept,
+            "more room from the host was not taken: " + std::to_string(shown.availableHeight));
     frame.refuse = false;
     [shown showReference:NO];
     require(shown.availableHeight == 0, "the view still keeps to the host's old height");

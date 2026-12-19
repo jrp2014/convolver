@@ -159,6 +159,9 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // details then give up height, down to a few lines each, and scroll, so
 // everything stays in reach.
 @property(nonatomic) CGFloat availableHeight;
+// How many times the view has laid itself out and fitted its height, for
+// the tests: a meter refresh must not.
+@property(readonly, nonatomic) NSUInteger fitCount;
 // PLUG-50, PLUG-76: Choose Filter, a pull-down (its first item is its title): Choose File…, Reload
 // (named for the file, as "Reload room.cfg"), Auto-Reload While Window Is Open (ticked by default),
 // then the recent files under a Recent Filters heading and Clear Recent Filters. PLUG-45: Try an

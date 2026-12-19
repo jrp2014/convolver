@@ -1036,6 +1036,7 @@ void meters_never_move_the_window() {
     [view.problemFixButton performClick:nil];
     require([view.problemFixButton.title isEqualToString:@"Copied"], "the fix did not copy");
     const NSRect frame = view.frame;
+    const NSUInteger fits = view.fitCount;
     NSString* summary = view.outputSummaryField.stringValue;
     const auto tick = [&](float level, std::uint64_t overs) {
         meters.frames += 48000;
@@ -1046,10 +1047,12 @@ void meters_never_move_the_window() {
     };
     for (int i = 0; i < 3; ++i)
         tick(.2f + .1f * static_cast<float>(i), 0);
-    require(NSEqualRects(view.frame, frame) && view.explanationView.selectedRange.length == 6 &&
+    require(view.fitCount == fits && NSEqualRects(view.frame, frame) &&
+                view.explanationView.selectedRange.length == 6 &&
                 [view.problemFixButton.title isEqualToString:@"Copied"] &&
                 ![view.outputSummaryField.stringValue isEqualToString:summary],
-            "a meter refresh moved the window " + text(NSStringFromRect(view.frame)) + " from " +
+            "a meter refresh fitted the window (" + std::to_string(view.fitCount - fits) +
+                " times), moved it to " + text(NSStringFromRect(view.frame)) + " from " +
                 text(NSStringFromRect(frame)) + ", dropped the selection (" +
                 std::to_string(view.explanationView.selectedRange.length) + ") or Copied (" +
                 text(view.problemFixButton.title) + ")");
@@ -1058,7 +1061,7 @@ void meters_never_move_the_window() {
     // nothing moves, from Speakers or Details; Reset Peaks puts it back.
     NSString* help = view.outputAdviceField.stringValue;
     tick(2.f, 3);
-    require(NSEqualRects(view.frame, frame) &&
+    require(view.fitCount == fits && NSEqualRects(view.frame, frame) &&
                 [view.outputSummaryField.stringValue hasPrefix:@"⚠︎"] &&
                 contains(view.outputAdviceField.stringValue, "Clip-safe") &&
                 [view.workspaceBar imageForSegment:0] != nil &&
@@ -1067,8 +1070,29 @@ void meters_never_move_the_window() {
                 " or was not shown: " + text(view.outputSummaryField.stringValue));
     // Long words on a row are cut, not wrapped: still no move.
     tick(2.f, 1234567890);
-    require(NSEqualRects(view.frame, frame),
+    require(view.fitCount == fits && NSEqualRects(view.frame, frame),
             "a long level wrapped: " + text(NSStringFromRect(view.frame)));
+    // A selection in Technical details stays too (EDGE-23 holds its
+    // Processing time lines back meanwhile), and nothing is fitted.
+    [view showWorkspace:1];
+    [view showReference:YES];
+    require([host makeFirstResponder:view.referenceField] && view.referenceField.currentEditor,
+            "Technical details cannot be selected");
+    view.referenceField.currentEditor.selectedRange = NSMakeRange(0, 4);
+    const NSUInteger details_fits = view.fitCount;
+    meters.processing.calls = 10;
+    meters.processing.nanoseconds = 1'000'000;
+    meters.processing.longest = 200'000;
+    meters.processing.frames = 4800;
+    meters.processing.block = 480;
+    tick(.5f, 0);
+    tick(.5f, 0);
+    require(view.fitCount == details_fits &&
+                view.referenceField.currentEditor.selectedRange.length == 4,
+            "a meter refresh dropped the selection in Technical details or fitted the window");
+    [host makeFirstResponder:nil];
+    [view showReference:NO];
+    [view showWorkspace:0];
     [view showWorkspace:1];
     const NSRect on_details = view.frame;
     [view resetPeaks:nil];
