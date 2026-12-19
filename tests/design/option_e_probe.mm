@@ -527,7 +527,7 @@ std::string first_word(const char* words) {
                 NSBezierPath* curve = [NSBezierPath bezierPath];
                 for (int i = 0; i <= 160; ++i) {
                     const double f = 20 * std::pow(10.0, 3.0 * i / 160);
-                    double level = e::base_db(speaker, f) + s.curve_offset_db[speaker];
+                    double level = e::compared_db(s, speaker, f) + s.curve_offset_db[speaker];
                     if (pass == 0 && compared)
                         level += e::difference_db(s.change, speaker, f);
                     level = std::max(-30.0, level);
@@ -1015,6 +1015,7 @@ NSView* adjust(Built& b, const e::Scenario& s, const e::Speaker& sp, CGFloat wid
         delay_line = row(delay, 6);
     }
     NSStackView* with_delay = delay_line ? delay_line : first;
+    // The room a line leaves goes to its end, so Trim keeps its unit.
     // The equivalent beside the delay where there is room, otherwise in the
     // note under it.
     NSTextField* equivalent =
@@ -1025,6 +1026,9 @@ NSView* adjust(Built& b, const e::Scenario& s, const e::Speaker& sp, CGFloat wid
         with_delay.fittingSize.width + 6 + equivalent.fittingSize.width <= wide - 20;
     if (beside)
         [with_delay addArrangedSubview:equivalent];
+    [first addArrangedSubview:spacer()];
+    if (delay_line)
+        [delay_line addArrangedSubview:spacer()];
     NSButton* reset = push("Reset Alignment…");
     reset.accessibilityLabel =
         [NSString stringWithFormat:@"Reset alignment of %@: trim, delay and polarity", who];
@@ -1047,11 +1051,13 @@ NSView* adjust(Built& b, const e::Scenario& s, const e::Speaker& sp, CGFloat wid
                                     " samples = " + sp.delay_ms + " ms at 48 kHz. ";
     note += "Peak so far " + std::to_string(below) + " dB below clipping (−" +
             std::to_string(below) + ".0 dBFS).";
-    if (s.question)
-        note += " Speaker settings apply to every filter in the bank.";
-    // Adjust always names the speaker it changes.
+    // Adjust always names the speaker it changes, and says the edit's scope
+    // before the edit (the walkthrough of 19 December 2026).
     NSMutableArray<NSView*>* lines = [NSMutableArray array];
     [lines addObject:heading([@"Adjusting " stringByAppendingString:who].UTF8String)];
+    if (s.question)
+        [lines addObject:wrapped("These settings apply to every filter in the bank.", body_font(),
+                                 secondary_text(), wide - 20)];
     [lines addObject:first];
     if (delay_line)
         [lines addObject:delay_line];
@@ -1163,13 +1169,17 @@ NSView* workspace_bar(const e::Scenario& s, CGFloat wide) {
                           : s.workspace == e::Workspace::details ? (beside ? 1 : 2)
                           : beside                               ? 0
                                                                  : 1;
+    // "Show:" says the bar chooses what the lower part shows, not a mode
+    // Convolver works in (jrp's walkthrough, 19 December 2026).
+    NSTextField* show = text("Show:", body_font(), secondary_text());
+    NSStackView* group = row(@[ show, bar ], 6);
     NSView* holder = [[NSView alloc] init];
     holder.translatesAutoresizingMaskIntoConstraints = NO;
-    [holder addSubview:bar];
+    [holder addSubview:group];
     [NSLayoutConstraint activateConstraints:@[
-        [bar.centerXAnchor constraintEqualToAnchor:holder.centerXAnchor],
-        [bar.topAnchor constraintEqualToAnchor:holder.topAnchor],
-        [bar.bottomAnchor constraintEqualToAnchor:holder.bottomAnchor],
+        [group.centerXAnchor constraintEqualToAnchor:holder.centerXAnchor],
+        [group.topAnchor constraintEqualToAnchor:holder.topAnchor],
+        [group.bottomAnchor constraintEqualToAnchor:holder.bottomAnchor],
     ]];
     if (e::beside_offered(s)) {
         NSButton* choice =
@@ -1178,7 +1188,7 @@ NSView* workspace_bar(const e::Scenario& s, CGFloat wide) {
         [NSLayoutConstraint activateConstraints:@[
             [choice.trailingAnchor constraintEqualToAnchor:holder.trailingAnchor],
             [choice.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor],
-            [choice.leadingAnchor constraintGreaterThanOrEqualToAnchor:bar.trailingAnchor
+            [choice.leadingAnchor constraintGreaterThanOrEqualToAnchor:group.trailingAnchor
                                                               constant:8],
         ]];
     }
@@ -1789,6 +1799,16 @@ void all_words(NSView* view, NSMutableString* out) {
 @property(nonatomic) int width, height;
 @end
 
+// Each saved version of the file has its own response, whatever its role
+// (Before, Now or kept), so its curve never changes with the role.
+static e::Change version_response(const std::string& saved_at) {
+    if (saved_at == "19:47")
+        return {0, 63, -1.8, 2.2, 0};
+    if (saved_at == "19:51")
+        return {0, 63, -2.6, 2.2, 0};
+    return {0, 1000, 0, 1, 0}; // 19:42, the first.
+}
+
 @implementation OptionETry
 
 - (instancetype)init {
@@ -1818,8 +1838,8 @@ void all_words(NSView* view, NSMutableString* out) {
 }
 - (void)setVersionsBefore:(const char*)before now:(const char*)now {
     _versions = {
-        {std::string("Before (") + before + ")", "", 0.0, {0, 1000, 0, 1, 0}, -3.0},
-        {std::string("Now (") + now + ")", "", -0.4, {0, 63, -1.8, 2.2, 0}, -3.0},
+        {std::string("Before (") + before + ")", "", 0.0, version_response(before), -3.0},
+        {std::string("Now (") + now + ")", "", -0.4, version_response(now), -3.0},
     };
 }
 
@@ -1833,10 +1853,33 @@ void all_words(NSView* view, NSMutableString* out) {
 - (std::vector<TrySlot>&)slots {
     return self.stage == Stage::versions ? _versions : _bank;
 }
-// A slot's line under its name: its version and its level matching.
+// What Clip-safe lowers a slot by: its peak above full scale, or nothing.
+- (double)clipSafeOf:(const TrySlot&)slot {
+    const double peak = [self peakOf:slot speaker:nullptr];
+    return self.clipSafe && self.stage == Stage::bank && peak > 0.04 ? -peak : 0.0;
+}
+// A slot's matching offset: matching is worked out after the Gain mode's
+// gain, so Clip-safe's reductions are part of each slot's effective level
+// and every offset is worked out again (the plan's level matching). The
+// slot's match_db is its offset in Manual mode, so its loudness is the
+// quietest's less that offset.
+- (double)matchOf:(const TrySlot&)slot {
+    double quietest = 1e9;
+    for (const TrySlot& each : [self slots])
+        quietest = std::min(quietest, -each.match_db + [self clipSafeOf:each]);
+    return quietest - (-slot.match_db + [self clipSafeOf:slot]);
+}
+// A slot's line under its name: its version and the gain it plays at for
+// the comparison, with how much of it Clip-safe takes (the walkthrough of
+// 19 December 2026: matched or not, and what each plays at, at a glance).
 - (std::string)detailOf:(const TrySlot&)slot {
+    const double safe = [self clipSafeOf:slot];
+    const double total = [self matchOf:slot] + safe;
     std::string match =
-        self.matched ? "matched " + signed_figure(slot.match_db) + " dB" : "not level-matched";
+        self.matched ? "matched " + signed_figure(total) + " dB" +
+                           (safe < 0 ? ", " + figure(-safe) + " of it Clip-safe" : std::string())
+        : safe < 0   ? "Clip-safe " + signed_figure(safe) + " dB, not level-matched"
+                     : "not level-matched";
     if (slot.version.empty()) {
         match[0] = static_cast<char>(std::toupper(match[0]));
         return match;
@@ -1879,7 +1922,9 @@ void all_words(NSView* view, NSMutableString* out) {
     case Stage::kept:
         _scenario = e::scenarios[3];
         if (self.stage == Stage::kept) {
-            // Keep means keep: the version on disk waits for Reload.
+            // Keep means keep: the version on disk waits for Reload. The
+            // version kept keeps its own curve.
+            _scenario.compared = _versions[self.keptBefore ? 0 : 1].off;
             const std::string kept = self.keptBefore ? _versions[0].name : _versions[1].name;
             _description = "Playing " + kept + ".";
             if (!_waiting.empty())
@@ -1912,6 +1957,7 @@ void all_words(NSView* view, NSMutableString* out) {
         d.q2 = o.off.q;
         d.shelf2_db = -o.off.shelf_db;
         _scenario.change = d;
+        _scenario.compared = o.off;
         // The finding follows the selected speaker (a right-hand speaker
         // shares its left-hand twin's curve).
         const std::size_t here = self.selected / 2;
@@ -2011,7 +2057,8 @@ void all_words(NSView* view, NSMutableString* out) {
                     ? "Living room 48k.cfg reloaded; the version before is kept to compare. "
                       "Further changes replace Now."
                     : "Living room 48k.cfg changed again at " + _waiting +
-                          "; that version is on disk. Choose Reload to hear it.";
+                          "; that version is on disk, not loaded. Reload replaces " +
+                          _versions[1].name + " with it; " + _versions[0].name + " stays.";
             _scenario.keep_note = _keep_note.c_str();
         }
         break;
@@ -2054,7 +2101,7 @@ void all_words(NSView* view, NSMutableString* out) {
         // The readout at the cursor: each slot's level and the difference.
         const double f = self.cursorHz;
         const std::size_t li = e::legend_index(_scenario);
-        const double other = e::base_db(li, f) + _scenario.curve_offset_db[li];
+        const double other = e::compared_db(_scenario, li, f) + _scenario.curve_offset_db[li];
         const double playing = other + e::difference_db(_scenario.change, li, f);
         char where[32];
         std::snprintf(where, sizeof where, f >= 1000 ? "%.1f kHz" : "%.0f Hz",
@@ -2391,7 +2438,18 @@ void all_words(NSView* view, NSMutableString* out) {
 }
 
 - (void)reload {
-    if (self.stage == Stage::kept && !_waiting.empty()) {
+    if (self.stage == Stage::versions && !_waiting.empty()) {
+        // During the comparison, Reload replaces Now with the version on
+        // disk and Before stays, as its note says.
+        const std::string before = _versions[0].name.substr(8, 5);
+        const std::string replaced = _versions[1].name;
+        [self setVersionsBefore:before.c_str() now:_waiting.c_str()];
+        _waiting.clear();
+        self.playing = 1;
+        self.other = 0;
+        self.playingRight = NO;
+        [self note:ns("Reloaded: the version on disk replaces " + replaced + " and plays as Now.")];
+    } else if (self.stage == Stage::kept && !_waiting.empty()) {
         // The version kept becomes Before; the one on disk plays as Now.
         const std::string kept = self.keptBefore ? "19:42" : "19:47";
         [self setVersionsBefore:kept.c_str() now:_waiting.c_str()];
@@ -2488,6 +2546,17 @@ void all_words(NSView* view, NSMutableString* out) {
     self.cursorHz = 0;
     [self startBank];
 }
+// Task 3's own start: B plays and C, which could clip, is compared.
+- (void)startClipping:(id)sender {
+    (void)sender;
+    [self note:@"Walkthrough: C could clip"];
+    self.findingOpen = self.plotOptionsOpen = NO;
+    self.workspace = e::Workspace::analysis;
+    self.cursorHz = 0;
+    [self startBank];
+    self.other = 2;
+    [self rebuild:nullptr];
+}
 - (void)startVersions:(id)sender {
     (void)sender;
     [self note:@"Walkthrough: the file changed (Before and Now)"];
@@ -2575,6 +2644,10 @@ int check_try(OptionETry* w, NSString* folder) {
     [w expect:[words containsString:@"Clip-safe: D is unchanged and C plays 2.5 dB lower"] &&
               ![words containsString:@"could clip"]
          what:@"Use Clip-safe removes the warning and says what changed"];
+    [w expect:[words containsString:@"matched −4.0 dB, 2.5 of it Clip-safe"] &&
+              [words containsString:@"Uncorrected · matched 0.0 dB"]
+         what:@"with Clip-safe the pair stays matched: C still plays 4.0 dB down, 2.5 of it "
+              @"Clip-safe, and D is unchanged"];
     [w picture:folder name:@"3-clip-safe"];
     // The finding turns round with the pair, not against it.
     w.playing = 1;
@@ -2738,6 +2811,16 @@ int check_try(OptionETry* w, NSString* folder) {
     [w setSpeaker:0 trim:YES value:0];
     w.workspace = e::Workspace::analysis;
     // 4. Before and Now, Keep, Reload.
+    // Reload before either Keep: Now gives way to the version on disk and
+    // Before stays, as the note says.
+    [w startVersions:nil];
+    [w expect:[[w words] containsString:@"Reload replaces Now (19:47) with it; Before (19:42) "
+                                        @"stays."]
+         what:@"comparing, the note says what Reload replaces and what stays"];
+    [w reload];
+    [w expect:[[w words] containsString:@"Playing Now (19:51)"] &&
+              [[w words] containsString:@"Before (19:42)"] && ![[w words] containsString:@"19:47"]
+         what:@"Reload before Keep replaces Now with the 19:51 version and keeps Before"];
     [w startVersions:nil];
     [w expect:[[w words] containsString:@"Playing Now (19:47)"]
          what:@"Before and Now starts with Now playing"];
@@ -2752,9 +2835,19 @@ int check_try(OptionETry* w, NSString* folder) {
     [w expect:std::fabs(NSMinX(kb) - NSMinX(pb)) < 40
          what:@"Keep Before stays under Before when Before plays"];
     [w picture:folder name:@"4a-before-playing"];
+    // Each version keeps its own response whatever its role.
+    const auto bass_at_63 = [&] {
+        double db = e::compared_db(w->_scenario, 0, 63);
+        if (w->_scenario.question)
+            db += e::difference_db(w->_scenario.change, 0, 63);
+        return db;
+    };
+    const double before_playing = bass_at_63();
     w.keptBefore = YES;
     w.stage = Stage::kept;
     [w rebuild:nullptr];
+    [w expect:std::fabs(bass_at_63() - before_playing) < 0.01
+         what:@"Before's Left bass curve at 63 Hz is the same playing and kept"];
     [w expect:[[w words] containsString:@"Playing Before (19:42). The 19:51 version is on disk. "
                                         @"Choose Reload to hear it."]
          what:@"Keep Before keeps Before and says the 19:51 version waits"];
@@ -2861,6 +2954,7 @@ int run_try(bool check, NSString* folder) {
         {@"Start: No Filter Loaded", @selector(startNoFilter:), @"1", 0},
         {@"Start: Comparing B and D", @selector(startComparing:), @"2", 0},
         {@"Start: The File Changed (Before and Now)", @selector(startVersions:), @"3", 0},
+        {@"Start: C Could Clip", @selector(startClipping:), @"4", 0},
         {@"Window 560 × 640", @selector(size:), @"5", 560},
         {@"Window 760 × 680", @selector(size:), @"7", 760},
         {@"Window 960 × 680", @selector(size:), @"9", 960},

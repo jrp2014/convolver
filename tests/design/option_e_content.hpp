@@ -203,6 +203,9 @@ struct Scenario {
     // A right-hand speaker shows the right-hand legend (input 2).
     std::size_t selected = 0;
     bool strip = true; // The selected speaker's row, in Analysis.
+    // The compared slot's own departure from base_db, so that each slot's
+    // curve is the same whether it plays, is compared or was kept.
+    Change compared{0, 1000, 0, 1, 0};
     Workspace workspace = Workspace::analysis;
     bool beside = false;                           // The user chose Speakers beside Analysis.
     bool plot_options_open = false;                // ▸ Plot options, in Analysis.
@@ -354,10 +357,12 @@ inline constexpr std::array<Problem, 2> refused_and_clipped{{
      "Use Clip-safe, offered with C below, lowers B 0.3 dB and C 2.5 dB so that full-scale input "
      "cannot clip either."},
 }};
+// With no filter the Status says so once; the problem area gives the two
+// ways to start (the walkthrough of 19 December 2026).
 inline constexpr std::array<Problem, 1> no_filter{{
-    {Tone::info, "No filter is loaded.",
-     "The input passes through at the Gain and Mix settings. Choose a filter, or drop its file "
-     "on this window.",
+    {Tone::info, "Choose a filter to start.",
+     "Until then the input passes through at the Gain and Mix settings. You can also drop a "
+     "filter's file on this window.",
      "Choose File…", "Try an Example"},
 }};
 inline constexpr std::array<Problem, 1> first_load_failed{{
@@ -471,7 +476,7 @@ inline constexpr std::array<Scenario, 24> scenarios{{
      .what = "No filter loaded",
      .width = 560,
      .height = 640,
-     .filter_name = "No filter loaded",
+     .filter_name = "",
      .status = "No filter",
      .problems = no_filter,
      .plot = Plot::empty,
@@ -483,7 +488,7 @@ inline constexpr std::array<Scenario, 24> scenarios{{
      .what = "The first load failed: nothing plays",
      .width = 560,
      .height = 640,
-     .filter_name = "No filter loaded",
+     .filter_name = "",
      .status = "Load failed",
      .status_tone = Tone::error,
      .problems = first_load_failed,
@@ -735,7 +740,8 @@ inline double base_db(std::size_t legend_index, double f) {
         return 20 * std::log10(lowpass(3000, f)) - 5;
     }
 }
-// The playing slot minus the compared one.
+// The playing slot minus the compared one, or one curve's own departure
+// from base_db.
 inline double difference_db(const Change& c, std::size_t legend_index, double f) {
     double db = 0;
     if (legend_index == c.speaker) {
@@ -747,6 +753,11 @@ inline double difference_db(const Change& c, std::size_t legend_index, double f)
         db += c.db2 * std::exp(-x * x) + c.shelf2_db * lowpass(200, f);
     }
     return db;
+}
+// The compared slot's curve (and the only one with one filter): the same
+// for a slot wherever it appears.
+inline double compared_db(const Scenario& s, std::size_t legend_index, double f) {
+    return base_db(legend_index, f) + difference_db(s.compared, legend_index, f);
 }
 // The decay plot's one broadband curve, and the bands on demand: seconds
 // to fall by 60 dB.

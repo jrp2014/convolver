@@ -596,7 +596,7 @@ void draw_plot(const DRAWITEMSTRUCT& d, bool difference) {
             for (std::size_t sp = 0; sp < s.legend; ++sp)
                 curve(curve_colour(sp), pass ? 1 : (sp == chosen ? px(2) : 1),
                       pass ? PS_DASH : PS_SOLID, [&](double f, int x) {
-                          double level = e::base_db(sp, f);
+                          double level = e::compared_db(s, sp, f);
                           if (pass == 0 && compared)
                               level += e::difference_db(s.change, sp, f);
                           level = std::max(-30.0, level);
@@ -1049,10 +1049,14 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
             total += b.w;
             bar.push_back(b);
         }
+        // "Show:" says the bar chooses what the lower part shows.
+        Item show = p.text("Show:", body, true);
+        bar.insert(bar.begin(), show);
+        total += show.w + px(6);
         int x = (wide_px - total) / 2;
         for (Item& b : bar) {
             b.at = x;
-            x += b.w;
+            x += b.w + (b.hwnd == show.hwnd ? px(6) : 0);
         }
         // At the bar's end, where both columns fit: the user's choice of
         // Speakers beside Analysis (decision 21).
@@ -1072,6 +1076,12 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         const std::wstring who = wide(sp.name) + L" · " + wide(sp.output);
         q.row("Adjust", region, "Adjust's heading",
               {q.clipped(L"Adjusting " + who, strong, inner_w - px(20))}, px(8), px(6), px(10));
+        // The edit's scope before the edit (the walkthrough of 19 December).
+        if (bank)
+            q.row("Adjust", region, "Adjust's scope",
+                  {q.wrapped("These settings apply to every filter in the bank.", body,
+                             inner_w - px(20), true)},
+                  px(2), px(6), px(10), false);
         std::vector<Item> one{q.text("Trim:", body, true)};
         for (const Item& i : q.number(sp.trim, px(44), who + L", trim, dB"))
             one.push_back(i);
@@ -1118,8 +1128,6 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
                  : std::string("Delay ") + sp.delay_samples + " samples = " + sp.delay_ms + " ms. ";
         note += "Peak so far " + std::to_string(below) + " dB below clipping (−" +
                 std::to_string(below) + ".0 dBFS).";
-        if (bank)
-            note += " Speaker settings apply to every filter in the bank.";
         q.row("Adjust", region, "Adjust's note",
               {q.wrapped(note.c_str(), small_font, inner_w - px(20), true)}, px(6), px(6), px(10),
               false);

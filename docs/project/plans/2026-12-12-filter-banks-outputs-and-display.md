@@ -431,8 +431,11 @@ version before is not a slot.
 - **Once the user compares** (switches to Before, or ticks **Match levels**
   or **Blind**), Auto-Reload pauses, so what they are comparing does not
   change under them. A change to the file meanwhile is noted, not loaded
-  ("Living room.cfg changed again at 19:51; that version is on disk.
-  Choose Reload to hear it.").
+  ("Living room.cfg changed again at 19:51; that version is on disk, not
+  loaded. Reload replaces Now (19:47) with it; Before (19:42) stays.").
+  **Reload** during the comparison does exactly that, so the newer
+  version is always told apart from the two being compared, and what
+  Reload replaces is said before it is pressed.
 - **Keep means keep** (jrp, 13 December 2026). Keeping never writes or
   reloads the file. Keep Now ends the comparison with Now playing; Keep
   Before ends it with Before playing in place of Now. In both cases
@@ -573,6 +576,17 @@ unchanged and C 4.0 dB down.
 - **Clip-safe stays safe**: an offset only attenuates, so a slot playing
   in Clip-safe mode keeps its guarantee, and the theoretical peak shown
   includes the offset.
+- **Clip-safe never breaks the matching.** The offsets are worked out
+  from each slot's effective level with the gain its Gain mode plays, so
+  choosing Clip-safe works every offset out again and the slots stay
+  matched; Clip-safe's reduction simply takes part of a slot's matching
+  attenuation, or pulls the others down with it where the quietest slot
+  needed it. Each side of the comparison says, at a glance, whether the
+  pair is matched and what the slot plays at, with Clip-safe's share
+  ("matched −4.0 dB, 2.5 of it Clip-safe", or "Clip-safe −2.5 dB, not
+  level-matched" with **Match levels** off), so a preference cannot come
+  from an unnoticed level difference (the walkthrough of 19 December
+  2026).
 - **A silent filter** (every path zero, or a loudness more than
   100 dB below full-scale pink noise, so it has no level to match) is left
   out of the matching and plays at its own gain, marked "silent: not
@@ -1222,6 +1236,10 @@ outside review).
 | Version 3 · matched −1.6 dB | Uncorrected · matched 0.0 dB |
 | | **Compare with…** (a menu of its own) |
 
+- **Every filter's figures are its own.** A slot's curve, findings,
+  peak bound and level are the same whether it plays, is the candidate,
+  is Before or Now, or has just been kept; only the overlay and the
+  difference change with the pair (the walkthrough of 19 December 2026).
 - **The playing side is a status, not a button**: a check mark, the word
   Playing and the slot, in the label colour inside an outline in the
   accent colour, so it reads in Light and Dark alike (white text on the
@@ -1412,8 +1430,10 @@ for host, Mismatch, Audio fault, Silent and Bypassed stay the status
 beside the filter's name, in today's words; where the listener has
 something to do, the state also appears as a problem at the top in the
 form above, with its fix (**Choose File…**, **Try an Example**). With no
-filter, or after a first load fails, the plot's place says what will
-appear there once a filter plays.
+filter the Status says so once ("No filter"), the name's place is empty,
+and the problem leads with what to do ("Choose a filter to start.") above
+its two buttons; with no filter, or after a first load fails, the plot's
+place says what will appear there once a filter plays.
 
 ### Layout and sizes
 
@@ -1447,8 +1467,10 @@ Top to bottom, at every size (decision 19):
      speaker's **Adjust** box, always open here: Trim, one **Delay** box
      with a unit menu (ms or samples) and the other unit's value beside it
      where there is room, **Polarity:** with its menu, the peak so far and
-     **Reset Alignment…**, with a line saying that speaker settings apply
-     to every filter in the bank.
+     **Reset Alignment…**; directly under its heading, before any control,
+     a line saying that these settings apply to every filter in the bank,
+     so the edit's scope is known before the edit (the walkthrough of
+     19 December 2026).
    - **Details**, for technical and infrequently needed information:
      **Problems** (every problem whole, when there is one), **Filter and
      signal** (the host, the filter, the delay, the peak bound: the facts
