@@ -1010,7 +1010,10 @@ class HostFilter {
     HostActivation activation(const HostLayout& host) const;
     // Records an activation whose processor will play: its failure and
     // notice, and the fault count starts again for the new processor, which
-    // counts from 0. Takes `failure` and `notice`, leaving `playback`.
+    // counts from 0. Takes `failure` and `notice`, leaving `playback`. The
+    // activation must be this filter's own activation(), with nothing changed
+    // since (start() does this): its failure, set only for a filter, becomes
+    // how the start left the state (kept_unsuited()).
     // Allocates nothing, so it cannot fail.
     void activate(HostActivation&&) noexcept;
     // PERF-72: after a load whose playback went to a new processor built for
@@ -1118,7 +1121,8 @@ class HostFilter {
     // (current_.filter set), a failed first load (failed_load_, set only
     // without a filter) or nothing. How the last start, or an accepted load
     // checked against the host, left it: start_failure_ (below) is present
-    // exactly while it does not play, and its kind tells a filter kept that
+    // exactly while that left it silent for a reason of its own (a Failed
+    // or Empty instance's silence is not one), and its kind tells a filter kept that
     // does not suit the host (kept_unsuited(): sample_rate or channels, only
     // ever recorded for a filter) from a start whose processor could not be
     // built (fail_activation(): activation). awaiting_: a chosen filter
