@@ -11,8 +11,12 @@ text of those [cut back on 12 December 2026](docs/archive/todo/2026-12-12-open-i
 and finished items are listed under [done](#done).
 
 **In short:** jrp published
-[1.3.22](https://github.com/jrp2014/convolver/releases/tag/v1.3.22) on
-13 December 2026, after
+[1.4.14](https://github.com/jrp2014/convolver/releases/tag/v1.4.14) on
+19 December 2026, after the
+[1.3.32](https://github.com/jrp2014/convolver/releases/tag/v1.3.32) preview
+(17 December),
+[1.3.22](https://github.com/jrp2014/convolver/releases/tag/v1.3.22)
+(13 December),
 [1.2.19](https://github.com/jrp2014/convolver/releases/tag/v1.2.19)
 (12 December) and
 [1.2.7](https://github.com/jrp2014/convolver/releases/tag/v1.2.7)
