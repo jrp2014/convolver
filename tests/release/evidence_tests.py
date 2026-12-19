@@ -3,22 +3,17 @@
 writes only what CI or the smoke test showed as passed, and leaves what a
 person judges pending, which the gate refuses (REL-47)."""
 
-import contextlib
 import datetime as dt
-import io
 import json
 import re
 import sys
-import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
 sys.path.insert(0, str(ROOT / 'tests/release'))
 import evidence  # noqa: E402
-import rehearsal  # noqa: E402
 from gate_tests import Fixture  # noqa: E402
 
 MACHINES = json.loads((ROOT / 'tests/release/clean_machines.json').read_text(encoding='utf-8'))
@@ -362,63 +357,6 @@ class LogTests(unittest.TestCase):
     def test_a_log_that_is_not_the_smoke_log(self):
         with self.assertRaisesRegex(ValueError, 'EVIDENCE os_build'):
             evidence.smoke_facts('PASS  something\n')
-
-
-class RehearsalTests(unittest.TestCase):
-    """REL-48: a notes or evidence change rehearses the prepare job alone,
-    against the evidence's own candidate; anything else the dry run is
-    triggered by runs the clean machines."""
-
-    def setUp(self):
-        self.triggers = rehearsal.trigger_paths((ROOT / '.github/workflows/publish.yml').read_text(encoding='utf-8'))
-
-    def plan(self, *changes):
-        return rehearsal.plan([change.split(' ', 1) for change in changes], self.triggers)
-
-    def test_the_trigger_paths_are_read(self):
-        self.assertIn('packaging/release-notes.md', self.triggers)
-        self.assertIn('tests/release/clean_machine.py', self.triggers)
-        self.assertIn('scripts/release/rehearsal.py', self.triggers)
-        # Every light path is a trigger: none is light by being forgotten.
-        for light in rehearsal.LIGHT:
-            self.assertTrue(rehearsal.matches(light.replace('*', '1.2.3'), self.triggers), light)
-
-    def test_light_changes(self):
-        for changes, evidence_version in [
-            (['modified packaging/release-notes.md'], ''),
-            (['added packaging/evidence/1.4.14.json', 'modified docs/develop/releasing.md'], '1.4.14'),
-            (['added packaging/evidence/1.4.9.json', 'added packaging/evidence/1.4.14.json'], '1.4.14'),
-            (['removed packaging/evidence/1.4.14.json', 'modified scripts/release/prepare_release.py'], ''),
-            (['modified scripts/release/tag_ci.py', 'modified CHANGELOG.md'], ''),
-        ]:
-            with self.subTest(changes=changes):
-                outputs, heavy = self.plan(*changes)
-                self.assertEqual(outputs, {'light': 'true', 'evidence': evidence_version})
-                self.assertEqual(heavy, [])
-
-    def test_anything_else_runs_the_clean_machines(self):
-        for path in (
-            '.github/workflows/publish.yml',
-            'packaging/release-policy.json',
-            'scripts/release/promotion_gate.py',
-            'scripts/release/rehearsal.py',
-            'tests/release/clean_machines.json',
-            'plugins/identities.json',
-        ):
-            with self.subTest(path=path):
-                outputs, heavy = self.plan('modified packaging/release-notes.md', f'modified {path}')
-                self.assertEqual(outputs['light'], 'false')
-                self.assertEqual(heavy, [path])
-
-    def test_the_command_writes_the_outputs(self):
-        with tempfile.TemporaryDirectory() as folder:
-            output = Path(folder) / 'output'
-            stdin = io.StringIO('added packaging/evidence/1.4.14.json\n\n')
-            printed = io.StringIO()
-            with mock.patch.object(sys, 'stdin', stdin), contextlib.redirect_stdout(printed):
-                self.assertEqual(rehearsal.main(['--github-output', str(output)]), 0)
-            self.assertEqual(output.read_text(encoding='utf-8'), 'light=true\nevidence=1.4.14\n')
-            self.assertIn('v1.4.14', printed.getvalue())
 
 
 if __name__ == '__main__':

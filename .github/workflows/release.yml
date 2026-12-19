@@ -527,8 +527,7 @@ jobs:
   # (docs/develop/ci.md#overnight-full-ci). REL-47: a manual run on a
   # vX.Y.Z tag runs them too, on the files it will publish (signed, when
   # it signs), so that the run itself holds the release's installation,
-  # uninstall and download evidence (scripts/release/evidence.py), and the
-  # evidence pull request's dry run need not run them again.
+  # uninstall and download evidence (scripts/release/evidence.py).
   clean-machines:
     needs: [scope, collect]
     if: >-

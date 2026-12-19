@@ -42,10 +42,7 @@ name: Draft preview release
   # change: every check and the notes, for a preview and for a production
   # release (listing the production gates not yet met), but no draft. A
   # draft pull request runs the Linux clean machines alone; marking it ready
-  # runs every clean machine (CI-97). A pull request that changes only the
-  # notes, an evidence file or prepare-only scripts runs no clean machine,
-  # and one that changes an evidence file takes that version's candidate
-  # (REL-48, scripts/release/rehearsal.py).
+  # runs every clean machine (CI-97).
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -55,7 +52,6 @@ name: Draft preview release
       - packaging/evidence/**
       - scripts/release/prepare_release.py
       - scripts/release/tag_ci.py
-      - scripts/release/rehearsal.py
       - scripts/release/promotion_gate.py
       - scripts/release/contract.py
       - scripts/helpers.py
@@ -106,28 +102,6 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
-      # REL-48: what the dry run needs to rehearse, from the files the pull
-      # request changes (paged by hand: --paginate can stop after a page).
-      - name: What the pull request changes
-        id: changes
-        if: github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          mkdir -p build
-          : > build/changed.txt
-          for page in $(seq 1 30); do
-            # A renamed file counts under its old name too.
-            gh api "repos/$REPO/pulls/$PR/files?per_page=100&page=$page" \
-              --jq '.[] | "\(.status) \(.filename)", (.previous_filename // empty | "renamed \(.)")' \
-              > build/page.txt
-            cat build/page.txt >> build/changed.txt
-            if [ "$(wc -l < build/page.txt)" -lt 100 ]; then break; fi
-          done
-          python3 scripts/release/rehearsal.py --github-output "$GITHUB_OUTPUT" < build/changed.txt \
-            | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Find the candidate run
         id: run
         env:
@@ -135,7 +109,6 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_ID: ${{ inputs.run_id }}
           EVENT: ${{ github.event_name }}
-          EVIDENCE: ${{ steps.changes.outputs.evidence }}
         run: |
           mkdir -p build
           if [ -z "$RUN_ID" ] && [ "$EVENT" != pull_request ]; then
@@ -143,23 +116,14 @@ jobs:
             exit 1
           fi
           if [ -z "$RUN_ID" ]; then
-            # The newest passed candidate run on a tag, or on the tag of the
-            # evidence file the pull request changes (REL-48).
             runs="repos/$REPO/actions/workflows/release.yml/runs?event=workflow_dispatch&status=success&per_page=50"
             tagged='select((.head_branch // "") | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))'
-            if [ -n "$EVIDENCE" ]; then
-              runs="$runs&branch=v$EVIDENCE"
-              tagged="select(.head_branch == \"v$EVIDENCE\")"
-            fi
             RUN_ID=$(gh api "$runs" --jq "[.workflow_runs[] | $tagged][0].id // empty")
-            if [ -z "$RUN_ID" ] && [ -n "$EVIDENCE" ]; then
-              echo "::error::No passed manual candidate run on v$EVIDENCE to check its evidence against."
-              exit 1
-            elif [ -z "$RUN_ID" ]; then
+            if [ -z "$RUN_ID" ]; then
               echo "::error::No passed candidate run on a vX.Y.Z tag to rehearse with."
               exit 1
             fi
-            echo "Dry run with run $RUN_ID, the newest passed candidate run on ${EVIDENCE:+v}${EVIDENCE:-a tag}."
+            echo "Dry run with run $RUN_ID, the newest passed candidate run on a tag."
           fi
           if ! [[ "$RUN_ID" =~ ^[0-9]+$ ]]; then
             echo "::error::The run ID is the number in the run's address, not '$RUN_ID'."
@@ -221,14 +185,9 @@ jobs:
         id: machines
         env:
           DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
-          LIGHT: ${{ steps.changes.outputs.light == 'true' }}
         run: |
           filter='.'
-          if [ "$LIGHT" = true ]; then
-            filter='[]'
-            echo "No clean machine runs: a tag's candidate run runs them on its files (since REL-47)," \
-              "and the release run runs them again (REL-48)." >> "$GITHUB_STEP_SUMMARY"
-          elif [ "$DRAFT" = true ]; then
+          if [ "$DRAFT" = true ]; then
             filter='[.[] | select(.container != "")]'
             echo "A draft pull request runs the Linux clean machines alone (CI-97);" \
               "marking it ready runs every clean machine." >> "$GITHUB_STEP_SUMMARY"
@@ -303,8 +262,8 @@ jobs:
             --qualification 'Not qualified on any machine: a dry run measures nothing.' \
             --output build/production --production --evidence "packaging/evidence/${TAG#v}.json" --dry-run \
             | tee build/production.log
-          # REL-48: the verdict of this job only; the clean machines, when
-          # they run, are the rest.
+          # REL-48: the verdict of this job only; the clean machines are the
+          # rest.
           unmet=$(sed -n 's/^::warning::Not ready for a production release: /- /p' build/production.log)
           {
             echo "## Dry run: $(cat build/production/title.txt)"
@@ -332,7 +291,6 @@ jobs:
   # for a pull request takes them from the pull request.
   clean-machines:
     needs: prepare
-    if: needs.prepare.outputs.machines != '[]'
     name: Clean machine (${{ matrix.name }})
     strategy:
       fail-fast: false

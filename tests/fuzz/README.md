@@ -43,8 +43,7 @@ built from ([when](../../docs/develop/ci.md#when-pull-requests-run-the-fuzz-targ
 for 600 seconds each Monday, and for a chosen duration when started by hand.
 `--seconds 600` runs the same campaigns locally, into the ignored
 `fuzz-out/`; `scheduler_tests.py` tests the script. Failing inputs are kept
-as the `fuzz-findings` artifact (`fuzz-findings-GROUP` for each group of a
-manual run split across runners, CI-113).
+as the `fuzz-findings` artifact.
 
 ## When a fuzzer finds something
 

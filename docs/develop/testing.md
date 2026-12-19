@@ -1011,10 +1011,7 @@ are archived). A manual workflow run defaults to
 600 seconds per target; set its `seconds` input to `60` to reproduce the
 smoke-test budget. The job stops after 45 minutes, so a hang does not run
 for GitHub's six hours; a manual run keeps the six hours, since its `seconds`
-input sets its length (CI-52). A manual run that is not the overnight one,
-such as a release tag's, splits the six targets across three runners, two
-on each, as the [overnight campaigns](#overnight-fuzzing) do, so each keeps
-its full time and the run takes about a third as long (CI-113). Keep crashes
+input sets its length (CI-52). Keep crashes
 as committed regression inputs after investigating them.
 
 [`fuzz_campaigns.sh`](../../scripts/fuzz_campaigns.sh) is the scheduler: it
@@ -1163,11 +1160,7 @@ passed candidate run started by hand on a `vX.Y.Z` tag, downloads its
 `complete-preview-candidate`, checks it against the tag
 (`prepare_release.py`), runs every platform's files on clean machines
 (REL-9 and REL-11, [publishing](releasing.md#publishing-an-unsigned-preview)) and shows
-the release notes in the run's summary. A pull request that changes only
-the release notes, an evidence file, `prepare_release.py` or `tag_ci.py`
-runs no clean machine, and one that changes an evidence file takes that
-version's own candidate run (REL-48,
-[`rehearsal.py`](../../scripts/release/rehearsal.py)). A missing or unsuccessful latest tag CI
+the release notes in the run's summary. A missing or unsuccessful latest tag CI
 run produces a warning in a pull request rehearsal so the package checks can
 continue. An error reading workflow history fails the job. A manual publication
 run requires all six latest tag CI results to pass before it can create a draft.
@@ -1177,8 +1170,7 @@ the production checks on the same candidate (REL-1,
 yet met, with the production notes; it runs too when the release policy or
 an evidence file changes.
 `tests/release/prepare_release_tests.py`, `gate_tests.py`,
-`evidence_tests.py` (the drafted evidence and the dry run's choices),
-`start_tests.py` (the release start command) and
+`evidence_tests.py` (the drafted evidence, REL-47) and
 `clean_machine_tests.py`, in the
 candidate workflow's contract checks, cover the refusals on a made-up
 candidate, and `candidate_tests.py` that the package phase takes only its

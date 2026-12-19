@@ -197,17 +197,17 @@ repos:
             tests/release/prepare_release_tests\.py
           )$
       - id: release-evidence-tests
-        name: Release evidence drafts, dry-run choices and the start command (REL-47 to REL-49)
-        entry: python -m unittest tests/release/evidence_tests.py tests/release/start_tests.py
+        name: Release evidence drafts (REL-47)
+        entry: python -m unittest tests/release/evidence_tests.py
         language: python
         pass_filenames: false
         files: |
           (?x)^(
-            scripts/release/(evidence|rehearsal|start|promotion_gate|contract|tag_ci)\.py|
+            scripts/release/(evidence|promotion_gate|contract)\.py|
             scripts/mac_smoke\.sh|
-            tests/release/(evidence|gate|start)_tests\.py|
+            tests/release/(evidence|gate)_tests\.py|
             tests/release/clean_machines\.json|
-            \.github/workflows/(publish|release)\.yml
+            \.github/workflows/release\.yml
           )$
       - id: false-warnings-tests
         name: Known false compiler warnings check (CI-107)

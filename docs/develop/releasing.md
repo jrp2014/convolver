@@ -435,42 +435,18 @@ table of every file below a picker of one file per system. The page says how the
 script reads it, including the limitations marked for previews only or for
 full releases only. Its merge makes the tag.
 
-From that merge until jrp approves the tag's signing, or the tag's
-candidate run is cancelled, nothing else merges to `main`. A merge in
-between makes a newer tag, which supersedes the release's: the next notes
-pull request has to fold it in, and every run on the older tag is wasted
-(1.4.12 and 1.4.13 each spent about 180 runner-minutes that way). Merges
-of the release evidence alone (`packaging/evidence/` and its record)
-make no tag and may go in; the records pull request after publishing
-does make one, so it waits until the release is published.
-
 1. Run every workflow by hand on the chosen tag (`vX.Y.Z`; the first preview
    comes from a 0.12.x tag): the "Plug-in distribution candidates" workflow
    and, since every release and preview gets the full CI (jrp, 21 November
-   2026), the native, VST3, LV2, Audio Unit, fuzz and Lint workflows. One
-   command checks the tag and starts them all, with the workloads budget
-   below (REL-49): it refuses a tag that still holds unfolded fragments, one
-   that a newer tag has superseded (a merge after the notes pull request
-   makes one) and one that already has manual runs, and it names any other
-   tag's candidate run still waiting or running, with the command that
-   cancels it. Add `--unsigned` for an unsigned preview.
-
-   ```sh
-   python3 scripts/release/start.py start vX.Y.Z
-   ```
-
-   It starts the candidate build with signed Mac downloads and all six
-   required CI workflows, as these commands do by hand:
+   2026), the native, VST3, LV2, Audio Unit, fuzz and Lint workflows. Use
+   the same tag for both commands below. The first starts the candidate build
+   with signed Mac downloads. Omit `-f sign_macos=true` for an unsigned preview.
+   The second starts all six required CI workflows.
 
    ```sh
    gh workflow run release.yml --ref vX.Y.Z -f sign_macos=true
    for w in regression vst3 lv2 au fuzz lint; do gh workflow run "$w.yml" --ref vX.Y.Z; done
    ```
-
-   `python3 scripts/release/start.py status vX.Y.Z` shows every run on the
-   tag in one table, with the link for approving the signing when the
-   candidate run waits for it, other tags' candidate runs still open, and
-   commits on `main` since the tag.
 
    Manual tag runs use full platform coverage, whereas pushes can
    carry an earlier result forward
@@ -483,8 +459,7 @@ does make one, so it waits until the release is published.
    [clean machines](#publishing-an-unsigned-preview) of step 4, so that the
    run holds the release's installation, uninstall and download evidence
    (REL-47); a clean-machine job that lost its runner is rerun like any
-   other job of the run, and one that failed is investigated. The release's
-   fuzzing spreads its six targets over three runners (CI-113).
+   other job of the run, and one that failed is investigated.
 
    The "Workload measurements" workflow runs on the tag with "Only the
    everyday budget's workloads" ticked
@@ -602,25 +577,15 @@ does make one, so it waits until the release is published.
    workflow or its scripts runs a dry run on the newest candidate run on a
    tag: every check, the clean-machine jobs and the notes, but no draft.
    While the pull request is a draft, the dry run takes only the four Linux
-   clean machines; marking it ready runs all nine (CI-97). A pull request
-   that changes only the release notes, an evidence file,
-   `prepare_release.py` or `tag_ci.py` runs no clean machine, since the
-   tag's candidate run ran them on its files and the real run runs them
-   again; one that changes an evidence file is checked against that
-   version's own candidate run rather than the newest (REL-48,
-   [`rehearsal.py`](../../scripts/release/rehearsal.py)). The summary says
-   that the candidate and evidence meet every gate the prepare job checks,
-   never that the release passed: the draft also waits for the clean
-   machines.
+   clean machines; marking it ready runs all nine (CI-97). The summary
+   says that the candidate and evidence meet every gate the prepare job
+   checks, never that the release passed: the draft also waits for the
+   clean machines (REL-48).
 5. Read the draft as a user would, and check its notes against the tag and
    the attached files: the version, what changed, the known limitations and
-   the download links. The automated tag CI check ends at draft creation,
-   so just before pressing **Publish release**, run
-   `python3 scripts/release/start.py status vX.Y.Z` (REL-49): it checks again
-   that every required run and the candidate run passed on their latest
-   attempts, and that every file attached to the draft has the SHA-256 the
-   candidate record gives, and ends with one verdict. Publish only on
-   "Ready to publish".
+   the download links. The automated tag CI check ends at draft creation.
+   If a required workflow has since started or been rerun, repeat the tag CI
+   check from step 4 and wait for it to pass before pressing **Publish release**.
    You may edit the draft notes before publishing. Keep the attached files intact. To start
    again, delete the draft and run step 4 again. Never replace or edit an
    asset after publication; a fix gets a new version.
@@ -931,10 +896,7 @@ gate would still refuse once the pending entries are marked. The page also
 lists the workloads run and every attempt of the responsiveness job; add
 its row to the [reviews index](../archive/reviews/README.md). The script
 needs an authenticated `gh`. A candidate run made before REL-47 printed no
-record and ran no clean machine: its evidence is written by hand, and its
-clean-machine evidence comes from running "Draft preview release" by hand on
-a branch other than `main`, which runs every check and clean machine on the
-given run but drafts nothing.
+record and ran no clean machine, so its evidence is still written by hand.
 
 ## Licences and corresponding source
 
