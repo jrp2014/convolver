@@ -337,7 +337,10 @@ const SoundFiles& audio_toolbox_files() {
                 return open_stored_samples(path, *stored, false, sandbox_hint);
             return std::make_unique<ToolboxFile>(path, header);
         },
-        open_raw_file, recognised};
+        open_raw_file,
+        recognised,
+        {},
+        /*probe_text_first=*/true};
     return files;
 }
 } // namespace convolver::detail

@@ -303,6 +303,7 @@ class Resolver {
         std::function<std::filesystem::path(const std::filesystem::path&)> canonical;
         FileExists exists;
         std::function<void(const std::filesystem::path&)> before_read{};
+        bool probe_text_first = false;
     };
     // Files read with `reader`, otherwise from the filesystem.
     static Sources from(const SoundFiles& reader);

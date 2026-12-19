@@ -160,10 +160,10 @@ input the audio thread plays: noise from -0.1 to 0.1 of both signs (PERF-11; the
 version wrapped its negative half to about 1.8e15).
 
 Each load phase also says where its time went and when its filter was
-heard (PERF-16). With `CONVOLVER_LOG` set, as CTest sets it, the harness
-reads the line the plug-in logged for the load, which ends with its own
-stages (`Preparing it took 109.1 ms (checks 6.2 ms, gain figures 63.0 ms,
-building the playback 39.9 ms).`; [the plug-in's log](plugin-diagnostics.md)),
+heard (PERF-16). CTest and the candidate qualification set `CONVOLVER_LOG`.
+With it set, the harness reads the line the plug-in logged for the load,
+which ends with its own stages (`Preparing it took 109.1 ms (checks 6.2 ms,
+gain figures 63.0 ms, building the playback 39.9 ms).`; [the plug-in's log](plugin-diagnostics.md)),
 and prints it under the phase with the rest of the hold: reading the file or
 decoding the state, and logging. A hold over its limit names them in its
 reason. LV2 logs no line for an accepted load, so its phases have no
@@ -320,6 +320,110 @@ Mac without a Convolver build:
 c++ -std=c++20 -O2 tests/plugins/scheduler_probe.cpp tests/plugins/audio_thread.cpp -o scheduler_probe
 ./scheduler_probe --seconds 10
 ```
+
+## macOS host-thread holds
+
+The first load from a file in each process stands out (PERF-75).
+In the `responsiveness` records of five macOS candidate runs
+([49006847071](https://github.com/jrp2014/convolver/actions/runs/49006847071),
+[49008894992](https://github.com/jrp2014/convolver/actions/runs/49008894992),
+[49138559141](https://github.com/jrp2014/convolver/actions/runs/49138559141),
+[50395253536](https://github.com/jrp2014/convolver/actions/runs/50395253536)
+and [50408591307](https://github.com/jrp2014/convolver/actions/runs/50408591307)),
+11 of 20 first file loads exceeded 100 ms. The median was 116.6 ms.
+All 42 subsequent file loads of the same length, replacements and retries
+included, took 1.6 to 31.3 ms (median 2.6 ms). Each process restores
+embedded state before reading its first 1 s file. Even with `--warm`,
+which fills the playing history, the file reader still starts fresh.
+The 110.2 ms VST3 case in the first run was warm.
+
+In 40 ordinary macOS Release timing tests (the latest 20 artifacts per
+format on 19 December 2026 through VST3 run 50420116838 and Audio Unit
+run 50420116810), the 20 first file loads in VST3 took 20–96 ms and
+those in the Audio Unit 42–793 ms, 17 over the limit. Preparing the
+filter took only 0.7–2.3 ms in all 40. The
+[measurements](../benchmarks/2026-12-19-perf75-loads.csv) keep each
+process's first file load, every later 1 s file load in the qualifications
+and all attempts of each phase that exceeded its hold limit. An empty
+preparation time means the harness had no stages for that call.
+
+### The first file open
+
+The test chooses a `.cfg` naming a WAV. The resolver used to ask
+AudioToolbox to open the **configuration text** as audio before parsing
+it. In a [timed build](https://github.com/jrp2014/convolver/actions/runs/50421231950)
+on a virtual Apple M1 (macOS 26.7.3), the first `ExtAudioFileOpenURL`
+accounted for 433.6 of 442.0 ms in the cold Audio Unit test and 156.9
+of 160.0 ms warm. Preparation took 2.0 and 1.1 ms. In VST3 the same
+open took 67.7 of 75.8 ms cold and 26.6 of 29.0 ms warm. Opening a
+WAV alone in ten new processes on that runner took at most 2.8 ms
+including reading the samples.
+
+On jrp's M5 Max (macOS 27.3, 19 December 2026), sampling the Audio
+Unit test found AudioToolbox checking for Sound Designer II, initialising
+the resource manager and looking up framework bundles. In ten
+fresh processes with no Convolver code, AudioToolbox took 15.4–27.7 ms
+to refuse the configuration, then under 0.2 ms to read the WAV and
+under 0.1 ms to refuse the same text again.
+
+The AudioToolbox reader now asks the resolver to check ordinary `.cfg`
+and `.txt` files for text first. The name only selects the check. A
+known audio header still goes straight to the reader, as do other
+extensions. A file that exceeds the text bound, contains binary data or
+is not UTF-8 still gets its audio probe. Otherwise the parser uses the
+text already read. `native.audio_toolbox` checks which files reached
+the reader, including a WAV named `.cfg` and binary data named `.txt`.
+
+The [second hosted run](https://github.com/jrp2014/convolver/actions/runs/50422555828)
+timed the change and a standalone control on another virtual M1. In ten
+new processes, refusing a `.cfg` took 40.0–101.2 ms (median 54.7 ms)
+and refusing it again took 0.2–0.6 ms. With the change, all four first
+file loads met the limit on their first attempt.
+
+First 1 s file loads in milliseconds (Release, Accelerate, one process
+per cell). The hosted builds timed the system calls too. On the M5 Max
+the qualification script used local builds of the lifecycle tools without
+those extra timers. Both local builds passed all 24 cases and recorded
+stages for all 48 holds. The machines and scheduling vary, so the table
+shows individual observations.
+
+| Entry | Hosted before | Hosted after | M5 Max before | M5 Max after |
+| --- | ---: | ---: | ---: | ---: |
+| VST3 cold | 75.8 | 21.3 | 22.8 | 9.5 |
+| VST3 warm | 29.0 | 4.1 | 9.1 | 4.3 |
+| Audio Unit cold | 442.0 | 7.4 | 20.7 | 2.2 |
+| Audio Unit warm | 160.0 | 9.4 | 42.3 | 2.2 |
+
+### Later loads
+
+Three other holds exceeded their limit in the five qualifications, all with
+the warm 10 s filter. The VST3 window's replacements took 519.2 and
+121.1 ms (17.8 and 41.8 ms on retry), and the Audio Unit's first
+`RestoreState` took 115.8 ms (14.5 ms on retry). A first file open
+cannot explain these. A retry can reuse gain figures, so a quick retry
+alone cannot establish the cause. On the M5 Max, repeating the warm
+test with eight different pairs of 10 s filters took 10.2–13.7 ms for
+the VST3 replacements and 17.2–27.1 ms for the Audio Unit restores
+(first load), with the extra timers in place before the fix.
+
+The ordinary tests show why the stages matter. In Audio Unit run
+[50185547534](https://github.com/jrp2014/convolver/actions/runs/50185547534),
+preparation took 198.5 ms of a 224.6 ms restore but only 9.3 ms of a
+664.5 ms file load, both with the 10 s filter. In VST3 run
+[50398814829](https://github.com/jrp2014/convolver/actions/runs/50398814829),
+building the playback alone took 99.5 ms of a 113.6 ms file load.
+
+The second hosted run passed all 24 cases, one on retry. A warm 30 s
+VST3 `setState` replacement took 292.8 ms (54.3 ms on retry), with
+274.5 ms in preparation but only 100.9 ms of calling-thread CPU time
+in the whole call. Even a separate arithmetic loop with no locks or
+file access took 130.9 ms once for 43.5 ms of CPU time. That shows
+runner delays can be large. It cannot tell whether a particular load
+was blocked or descheduled.
+
+The five qualifications left `stages` empty. The qualification now gives
+each process its own log in its work folder so the JSON can show where
+to look if a hold recurs. The limits and retries are unchanged.
 
 <a id="32-bit-windows-perf-59"></a>
 

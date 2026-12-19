@@ -226,11 +226,12 @@ class QualifyTests(unittest.TestCase):
     run writes its records and exits with the code given."""
 
     def qualify(self, codes):
-        def fake_run(command, **_):
+        def fake_run(command, **kwargs):
             if '--load-timing' not in command:
                 return subprocess.CompletedProcess(command, 0)
             name = 'VST3' if 'vst3' in command[0] else 'AU'
             folder = Path(command[command.index('--load-timing') + 1])
+            self.assertEqual(kwargs.get('env', {}).get('CONVOLVER_LOG'), str(folder / 'convolver.log'))
             folder.mkdir(parents=True, exist_ok=True)
             (folder / f'{name}-load-timing.json').write_text(json.dumps(records()), encoding='utf-8')
             kind = 'warm' if '--warm' in command else 'cold'
@@ -239,6 +240,7 @@ class QualifyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             work, output = Path(scratch, 'work'), Path(scratch, 'output')
             environment = {k: v for k, v in os.environ.items() if k != 'GITHUB_STEP_SUMMARY'}
+            environment['CONVOLVER_LOG'] = 'inherited.log'
             with contextlib.ExitStack() as patches:
                 patches.enter_context(
                     mock.patch.object(responsiveness, 'configured', return_value=(work, {'source_commit': 'abc'}, None))
@@ -250,6 +252,7 @@ class QualifyTests(unittest.TestCase):
                 qualified = responsiveness.qualify(
                     Path('source.tar.gz'), 'macos-arm64', work, 'cmake', output, 'https://example.invalid/run/1'
                 )
+                self.assertEqual(os.environ['CONVOLVER_LOG'], 'inherited.log')
             self.markdown = (output / 'qualification.md').read_text(encoding='utf-8')
             return qualified, json.loads((output / 'qualification.json').read_text(encoding='utf-8'))
 

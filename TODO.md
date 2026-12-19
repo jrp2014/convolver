@@ -156,7 +156,7 @@ Media Foundation items are parked by owner decision instead.
 | Items | Note |
 | --- | --- |
 | **PERF-17** | Profiling and measurement-only work |
-| **PERF-75** | Why loads broke the hold limit in REL-44's macOS qualification runs before passing on a retry, cold and warm, first loads and a replacement: for later investigation (jrp, 13 December 2026) |
+| **PERF-75** | Check the [recorded stages](docs/develop/load-timing.md#macos-host-thread-holds) when a slow macOS load recurs |
 | **PERF-80** | Compare partition choices at different routing densities |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
@@ -551,39 +551,13 @@ was set and the measurements behind it are in the
 the test in [load timing](docs/develop/load-timing.md) and the procedure in
 [responsiveness qualification](docs/develop/releasing.md#responsiveness-qualification).
 
-- [ ] **PERF-75 — Find why a load sometimes holds the host's thread far
-  longer on the qualification's Mac.** For later investigation (jrp, 13 December 2026). In
-  both test runs of the release's macOS qualification (REL-44; candidate
-  runs 49006847071 and 49008894992 on a GitHub-hosted Apple M1), the
-  first attempt of the same two cold cases broke the 100 ms hold limit:
-  VST3 "window file" with the 1 s filter (first load 110 and 123 ms) and
-  the Audio Unit's "load property" with the 1 s filter (160 and 196 ms).
-  The replacement in the same attempt took 2.6 to 8 ms, and each retry
-  passed, so the release still qualified. Both are the second entry of
-  the first workload, the first load by file path in a new process, and
-  neither recurred in the warm runs. It may be a one-time cost on first
-  use, such as reading the first file or a cache filling, that a host
-  would see on the first filter loaded after launch. v1.3.22's candidate
-  run 49138559141 weakens that reading: three cases broke the limit on
-  their first attempt and passed on a retry, the Audio Unit's "load
-  property" with the 1 s filter both cold (first load 328.0 ms) and warm
-  (397.4 ms), and VST3 "window file" with the 10 s filter warm, whose
-  replacement, not its first load, took 519.2 ms. The AU case
-  recurred in all three qualification runs up to 1.3.22; whether the runner or Convolver
-  causes it is not known. Later runs kept the pattern: the unpublished
-  v1.4.12's first attempt broke the limit with the Audio Unit's first load
-  of the 1 s filter (174.6 ms; 2.3 ms on the retry, 42.5 ms on jrp's
-  M5 Max) and a warm VST3 replacement with the 10 s filter (121.1 ms;
-  41.8 ms on the retry), and v1.4.14's candidate run 50408591307 retried
-  six cases: VST3 "window file" with the 1 s filter cold (129.8 ms) and
-  warm (149.2 ms), the Audio Unit's "load property" with the 1 s filter
-  cold (278.1 ms) and warm (169.2 ms), its warm RestoreState with the 10 s
-  filter (115.8 ms), and its warm RestoreState with the 1 s filter, not
-  judged after a late callback. A pause when loading or replacing a filter in
-  jrp's Mac sessions is worth noting against it. **Done when** the
-  cost is found and either removed or kept off the host's thread, or
-  shown to come from the runner, with the evidence in
-  [load timing](docs/develop/load-timing.md).
+- [ ] **PERF-75 — Slow macOS loads.** **Remains:** trace the
+  [warm 10 s replacements and restores](docs/develop/load-timing.md#later-loads)
+  separately from the first file probe fixed in #710. **Worth doing
+  when** another qualification exceeds the hold limit or a host pauses.
+  **Done when** the recorded stages and a control identify the runner's
+  share and any repeatable excess in Convolver is removed or kept off the
+  host's thread.
 
 ## Edges over other convolvers
 
