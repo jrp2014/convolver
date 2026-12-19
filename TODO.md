@@ -156,7 +156,7 @@ Media Foundation items are parked by owner decision instead.
 | Items | Note |
 | --- | --- |
 | **PERF-17** | Profiling and measurement-only work |
-| **PERF-75** | Check the [recorded stages](docs/develop/load-timing.md#macos-host-thread-holds) when a slow macOS load recurs |
+| **PERF-75** | Compare [caller CPU time and stages](docs/develop/load-timing.md#later-loads) if a warm 10 s hold recurs |
 | **PERF-80** | Compare partition choices at different routing densities |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
@@ -551,13 +551,13 @@ was set and the measurements behind it are in the
 the test in [load timing](docs/develop/load-timing.md) and the procedure in
 [responsiveness qualification](docs/develop/releasing.md#responsiveness-qualification).
 
-- [ ] **PERF-75 — Slow macOS loads.** **Remains:** trace the
-  [warm 10 s replacements and restores](docs/develop/load-timing.md#later-loads)
-  separately from the first file probe fixed in #710. **Worth doing
-  when** another qualification exceeds the hold limit or a host pauses.
-  **Done when** the recorded stages and a control identify the runner's
-  share and any repeatable excess in Convolver is removed or kept off the
-  host's thread.
+- [ ] **PERF-75 — Slow macOS loads.** **Remains:** attribute a warm 10 s
+  hold over 100 ms. The [repeated trials](docs/develop/load-timing.md#later-loads)
+  met the limit. **Worth doing when** a qualification records another slow
+  VST3 window replacement or Audio Unit restore, or a host pauses.
+  **Done when** the stages, caller CPU time and a control distinguish
+  runner delays from repeatable work in Convolver, and any excess work
+  is removed or kept off the host's thread.
 
 ## Edges over other convolvers
 

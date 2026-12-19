@@ -17,10 +17,6 @@ name: Workload measurements
 'on':
   workflow_dispatch:
     inputs:
-      warm_loads:
-        description: PERF-75 warm load trials
-        type: boolean
-        default: false
       rounds:
         description: Rounds of every workload (empty for 3, 5 with budget, 6 with flags, 4 with peaks)
         default: ''
@@ -45,114 +41,8 @@ env:
   CONVOLVER_WARNINGS_AS_ERRORS: 'ON'
 
 jobs:
-  warm-loads:
-    if: inputs.warm_loads
-    runs-on: macos-26
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.x'
-      - name: Time the same calls inside the adapters in a scratch build
-        run: |
-          brew install libsndfile
-          python3 scripts/release/sources.py --latest --fetch --cache downloads --destination sdks \
-            audiounitsdk vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("tests/plugins/load_timing.cpp")
-          s = "#include <mach/mach.h>\n" + p.read_text()
-          s = s.replace("    return list;", """
-              list.resize(2);
-              for (int i = 2; i <= 32; ++i)
-                  list.push_back({"10 s #" + std::to_string(i), {48000,2,2}, 10, 512, Seconds(0.1)});
-              return list;""")
-          s = s.replace("    for (const auto& w : list) {", """
-              std::uint32_t seed = 0;
-              for (const auto& w : list) {""", 1)
-          for n in "12":
-              s = s.replace("long_filter(w, " + n + ")", "long_filter(w, ++seed)")
-          s = s.replace("Outcome outcome;", """
-              Outcome outcome;
-              const auto caller = pthread_mach_thread_np(pthread_self());
-              std::atomic<bool> stop{false};
-              std::atomic<bool> started{false};
-              std::vector<std::pair<Clock::time_point,int>> probes;
-              probes.reserve(4096);
-              std::thread monitor([&] {
-                  while (!stop.load()) {
-                      thread_basic_info_data_t t{};
-                      mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
-                      const auto status = thread_info(caller, THREAD_BASIC_INFO,
-                          reinterpret_cast<thread_info_t>(&t), &count);
-                      probes.emplace_back(Clock::now(), status == KERN_SUCCESS ? t.run_state : -1);
-                      started = true;
-                      std::this_thread::sleep_for(std::chrono::milliseconds(1));
-                  }
-              });
-              while (!started.load()) std::this_thread::yield();
-              Clock::time_point start, end;
-              double cpu = 0;""")
-          s = s.replace("begun_at = audio.now();", "cpu = thread_cpu(); start = Clock::now(); begun_at = audio.now();")
-          s = s.replace("ended_at = audio.now();", "ended_at = audio.now();end=Clock::now();cpu=thread_cpu()-cpu;")
-          s = s.replace("                        p.held = held.count();", """
-              stop = true;
-              monitor.join();
-              auto last = start;
-              double gap = 0;
-              int running = 0, waiting = 0, other = 0;
-              for (auto [at, state] : probes) {
-                  if (at <= start || at >= end) continue;
-                  gap = std::max(gap, Seconds(at - last).count());
-                  last = at;
-                  if (state == TH_STATE_RUNNING) ++running;
-                  else if (state == TH_STATE_WAITING) ++waiting;
-                  else ++other;
-              }
-              gap = std::max(gap, Seconds(end - last).count());
-              std::cerr << "CALL " << held.count() << " " << cpu << " " << gap << " "
-                        << running << " " << waiting << " " << other << "\\n";
-              p.held = held.count();""")
-          s = s.replace("                auto entry_limits = limits;", """
-              auto begin = Clock::now();
-              double before = thread_cpu();
-              std::uint64_t v = seed;
-              for (int i = 0; i < 30000000; ++i)
-                  v = v * 6364136223846793005ULL + 1 + (v >> 33);
-              double used = thread_cpu() - before;
-              std::cerr << "CONTROL " << Seconds(Clock::now() - begin).count()
-                        << " " << used << " " << v << "\\n";
-              auto entry_limits = limits;""")
-          assert s.count("monitor.join") == s.count("std::thread monitor") == s.count("std::uint32_t seed = 0") == 1
-          p.write_text(s)
-          PY
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_AU=ON \
-            -DCONVOLVER_AU_SDK="$PWD/sdks/AudioUnitSDK" -DCONVOLVER_BUILD_VST3=ON \
-            -DCONVOLVER_VST3_SDK="$PWD/sdks/vst3sdk"
-          cmake --build build --parallel 3 --target convolver_au_lifecycle convolver_vst3_lifecycle
-      - name: Compare calls
-        run: |
-          sw_vers
-          sysctl machdep.cpu.brand_string hw.logicalcpu
-          for fmt in vst3 au; do
-            exe=build/plugins/$fmt/convolver_${fmt}_lifecycle
-            CONVOLVER_LOG="$PWD/$fmt.log" "$exe" --load-timing "$PWD/$fmt-warm" --warm \
-              > "$fmt.txt" 2> "$fmt.trace" || echo "status $?"
-            cat "$fmt.trace"
-            grep -E 'first load|replacement|load timing: ' "$fmt.txt"
-          done
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: measurements
-          path: |
-            *.trace
-            au.txt
-            vst3.txt
-            *-*/*-load-timing.json
   measure:
-    if: ${{ !inputs.flags && !inputs.peaks && !inputs.warm_loads }}
+    if: ${{ !inputs.flags && !inputs.peaks }}
     name: ${{ matrix.os }} / ${{ matrix.fft }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
