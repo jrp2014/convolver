@@ -343,7 +343,7 @@ whoever he names) runs it from the command line:
    machine. That stays true even if a rerun passes.
 6. **The evidence.** Keep every `*-load-timing.json` file, the printed
    tables and the machine record, with the candidate's run link, in the
-   project's release evidence, and give the result in one sentence to
+   project's release evidence, and give the result in one sentence, on one line, to
    "Draft preview release", in one of two forms: `Qualified on MACHINE:
    what passed`, or `Not qualified on MACHINE: the entries that did not
    pass`. The workflow refuses any other sentence (REL-48), such as one that

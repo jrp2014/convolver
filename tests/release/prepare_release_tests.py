@@ -632,6 +632,11 @@ class PrepareReleaseTests(Fixture):
             'Qualified.',
             'Looks fine on my Mac: no problems',
             'Qualified on : every entry passed.',
+            # One sentence on one line, naming the machine without padding.
+            'Qualified on  a named Mac: every entry passed.',
+            'Qualified on a named Mac : every entry passed.',
+            'Qualified on a named Mac: every entry passed.\nAU warm was slow.',
+            'Qualified on a named\nMac: every entry passed.',
         ):
             with self.subTest(sentence=sentence), self.assertRaisesRegex(ValueError, 'REL-48'):
                 self.prepare(qualification=sentence)
