@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 using namespace convolver;
@@ -105,12 +106,119 @@ void switching() {
         }
     }
 }
+void delayed() {
+    auto a = mono(.25f), b = mono(-.25f), c = mono(.5f);
+    b.input_delays = {101};
+    b.output_delays = {4699};
+    for (std::size_t request : {4799u, 4801u})
+        for (std::size_t block : {1u, 77u, 600u}) {
+            std::array<ComparisonFilter, 3> filters{{{a}, {b}, {c}}};
+            PreparedComparison bank(filters);
+            std::array<float, 5400> in{}, out{};
+            in.fill(1);
+            std::size_t at = 0;
+            auto play = [&](std::size_t end) {
+                while (at < end) {
+                    auto frames = std::min(block, end - at);
+                    if (!bank.process(std::span(in).subspan(at), std::span(out).subspan(at),
+                                      frames))
+                        return false;
+                    at += frames;
+                }
+                return true;
+            };
+            audio_thread = true;
+            // C supersedes a return to A during warm-up or during the fade.
+            bool ok = bank.select(1) && play(17) && bank.select(0) && play(request) &&
+                      bank.select(2) && play(in.size());
+            audio_thread = false;
+            require(ok, "rapid delayed selections");
+            for (std::size_t i = 0; i < out.size(); ++i) {
+                const double expected = i < 4800   ? .25
+                                        : i < 5056 ? .25 - .5 * static_cast<double>(i - 4799) / 256
+                                        : i < 5312
+                                            ? -.25 + .75 * static_cast<double>(i - 5055) / 256
+                                            : .5;
+                require(out[i] == expected, "delayed switch lost audio or moved a fade");
+            }
+        }
+}
+void identical() {
+    // Symmetric FIR with early energy and a late echo. Starting the fade
+    // at the centre tap would still lose the echo.
+    auto a = mono(.125f);
+    a.paths[0].impulse.resize(2049);
+    a.paths[0].impulse[1024] = .5f;
+    a.paths[0].impulse.back() = .125f;
+    std::array<ComparisonFilter, 2> filters{{{a}, {a}}};
+    std::array<float, 6000> in{}, reference{}, out{};
+    for (std::size_t i = 0; i < in.size(); ++i)
+        in[i] = static_cast<float>(i % 31) / 32;
+    Engine(a).process(in, reference, in.size());
+    for (std::size_t block : {1u, 77u, 600u}) {
+        PreparedComparison bank(filters);
+        std::size_t at = 0;
+        for (std::size_t end : {2501u, 6000u}) {
+            while (at < end) {
+                const auto n = std::min(block, end - at);
+                require(bank.process(std::span(in).subspan(at), std::span(out).subspan(at), n),
+                        "linear-phase render");
+                at += n;
+            }
+            if (at == 2501) {
+                require(std::equal(out.begin(), out.begin() + 2501, reference.begin()),
+                        "unmatched unity slot changed engine output");
+                require(bank.select(1), "identical slot refused");
+            }
+        }
+        // Different FFT block alignments allow single-precision rounding.
+        for (std::size_t i = 2501; i < out.size(); ++i)
+            require(std::abs(out[i] - reference[i]) < 2e-6f, "identical switch lost history");
+    }
+}
+void reset_limit() {
+    auto a = mono(1);
+    a.output_channels = 32;
+    a.paths.front().impulse.resize(131072);
+    a.paths.front().impulse.back() = 1;
+    std::array<ComparisonFilter, 2> filters{{{a}, {a}}};
+    try {
+        PreparedComparison bank(filters);
+    } catch (const std::length_error&) {
+        return;
+    }
+    require(false, "admitted a multi-megabyte output ring reset");
+}
+void invalid_buffers() {
+    auto a = mono(.25f), b = mono(-.25f);
+    std::array<ComparisonFilter, 2> filters{{{a}, {b}}};
+    PreparedComparison bank(filters);
+    std::array<float, 601> in{}, out{};
+    in.fill(1);
+    out.fill(7);
+    in[511] = std::numeric_limits<float>::quiet_NaN();
+    audio_thread = true;
+    bool ok = bank.select(1) && !bank.process(in, out, 600);
+    in[511] = std::numeric_limits<float>::infinity();
+    ok = ok && !bank.process(in, out, 600);
+    in[511] = 1;
+    // Overlap only across chunks must also be refused before writing.
+    ok = ok && !bank.process(in, std::span(in).subspan(300), 301) && !bank.process(in, in, 1);
+    audio_thread = false;
+    require(ok && out.front() == 7 && in[300] == 1, "invalid input partially processed");
+    require(bank.process(in, out, 1) && out.front() == .25f - .5f / 256,
+            "invalid call advanced the switch");
+}
 } // namespace
 int main() {
     return test::run_cases({{"routing", loudness},
                             {"direct", direct},
                             {"matching", matching},
-                            {"switching", switching}},
+                            {"switching", switching},
+                            {"delayed", delayed},
+                            {"identical", identical},
+                            {"reset_limit", reset_limit},
+                            {"invalid_buffers", invalid_buffers}},
                            [] { audio_thread = false; })
                ? 1
                : 0;

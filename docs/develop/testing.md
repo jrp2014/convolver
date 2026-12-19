@@ -84,7 +84,11 @@ cases.
 - `native.comparison` checks the private wet-only comparison processor
   with matching on and off, a direct pink-noise power integral for a comb
   filter, signed routes, silent slots and allocation-guarded switches at
-  several callback sizes. It does not exercise a plug-in or its window.
+  several callback sizes. A delayed impulse checks the exact warm-up and
+  queued selections. Identical linear-phase corrections are compared with
+  an uninterrupted engine. The tests also check the reset budget and
+  refusal of invalid buffers before any audio is written. They do not
+  exercise a plug-in or its window.
 - `native.fft`: independent direct DFT, canonical spectrum layout, DC/Nyquist,
   forward/inverse normalization and padded lengths. At lengths 16 and 32
   it also inverts the exact spectrum of a delayed impulse, independently

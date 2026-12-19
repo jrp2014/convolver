@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "comparison.hpp"
+#include "denormals.hpp"
+#include "engine_access.hpp"
 #include "routed_kernels.hpp"
 #include <bit>
 #include <complex>
+#include <functional>
 #include <numbers>
 #include <stdexcept>
 
@@ -46,6 +49,9 @@ void spectrum(std::span<Complex> a) {
     }
 }
 constexpr std::size_t chunk = 256;
+// Provisional, independent of the bank's total prepared memory. Includes
+// output rings and recent inputs, even on a switch back to a used slot.
+constexpr std::size_t max_reset_bytes = 1u << 20;
 } // namespace
 
 std::optional<double> pink_level_db(const Configuration& c) {
@@ -111,6 +117,8 @@ PreparedComparison::PreparedComparison(std::span<const ComparisonFilter> filters
             quietest = std::min(quietest, *level);
         }
         slots_.push_back({Engine(c), level, gain});
+        if (detail::EngineAccess::reset_bytes(slots_.back().engine) > max_reset_bytes)
+            throw std::length_error("Comparison exceeds the switch reset budget");
     }
     for (auto& slot : slots_) {
         if (slot.offset)
@@ -135,22 +143,42 @@ bool PreparedComparison::process(std::span<const float> in, std::span<float> out
                outputs = slots_[0].engine.output_channels();
     if ((!in.empty() && frames > in.size() / inputs) || frames > out.size() / outputs)
         return false;
+    if (frames && !in.empty()) {
+        // Check the whole request first. A write in one chunk could
+        // overwrite the input of a later chunk.
+        const auto src = in.first(frames * inputs);
+        const auto dst = out.first(frames * outputs);
+        const std::less<const float*> before;
+        if ((before(src.data(), dst.data() + dst.size()) &&
+             before(dst.data(), src.data() + src.size())) ||
+            !std::ranges::all_of(src, detail::finite_sample))
+            return false;
+    }
     while (frames) {
         if (active_ == next_ && requested_ != active_) {
             next_ = requested_;
-            slots_[next_].engine.reset();
+            auto& incoming = slots_[next_].engine;
+            incoming.reset();
+            // At zero latency, after this many frames even the last
+            // routed tap has history. A peak or first arrival is too early.
+            warm_remaining_ = incoming.tail_frames();
         }
-        const bool fading = next_ != active_;
+        const bool switching = next_ != active_;
+        const bool fading = switching && !warm_remaining_;
         auto count = std::min(frames, chunk);
-        if (fading)
+        if (warm_remaining_)
+            count = std::min(count, warm_remaining_);
+        else if (fading)
             count = std::min(count, fade_frames_ - position_);
         auto src = in.empty() ? in : in.first(count * inputs);
         auto dst = out.first(count * outputs);
         auto& a = slots_[active_];
         auto& b = slots_[next_];
-        a.engine.process(src, dst, count);
-        if (fading)
-            b.engine.process(src, scratch_, count);
+        detail::EngineAccess::process_interleaved_checked(a.engine, src, dst, count);
+        if (switching)
+            detail::EngineAccess::process_interleaved_checked(b.engine, src, scratch_, count);
+        if (warm_remaining_)
+            warm_remaining_ -= count;
         for (std::size_t f = 0; f < count; ++f) {
             const double mix =
                 fading ? static_cast<double>(++position_) / static_cast<double>(fade_frames_) : 0.;

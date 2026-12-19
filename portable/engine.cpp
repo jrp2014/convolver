@@ -33,7 +33,7 @@ std::size_t checked_mul(std::size_t a, std::size_t b) {
 }
 struct Delay {
     std::vector<float> samples;
-    std::size_t position = 0;
+    std::size_t position = 0, pending_zeros = 0;
     explicit Delay(std::size_t delay) : samples(delay + 1) {}
     bool active() const noexcept {
         return samples.size() > 1;
@@ -43,10 +43,16 @@ struct Delay {
         samples[position] = value;
         if (++position == samples.size())
             position = 0;
+        if (pending_zeros) {
+            --pending_zeros;
+            return 0.f;
+        }
         return samples[position];
     }
     void reset() noexcept {
-        std::ranges::fill(samples, 0.f);
+        // Each push overwrites one old sample. By the first real read
+        // the whole ring has been written since this reset.
+        pending_zeros = samples.size() - 1;
         position = 0;
     }
 };
@@ -1053,6 +1059,13 @@ std::size_t Engine::latency_frames() const noexcept {
 std::size_t Engine::tail_frames() const noexcept {
     return impl_ ? impl_->tail : 0;
 }
+std::size_t detail::EngineAccess::reset_bytes(const Engine& e) noexcept {
+    const auto& s = *e.impl_;
+    auto samples = s.output_rings.size();
+    for (const auto& mix : s.mixes)
+        samples += mix.recent.size() + mix.head_history.size();
+    return samples * sizeof(float);
+}
 void Engine::reset() noexcept {
     if (impl_)
         impl_->reset();
@@ -1084,6 +1097,13 @@ void Engine::process(std::span<const float> input, std::span<float> output, std:
             throw std::invalid_argument("input contains nonfinite samples");
     }
     s.run(Impl::Interleaved{input, output, s.inputs, s.outputs}, frames);
+}
+void detail::EngineAccess::process_interleaved_checked(Engine& e, std::span<const float> in,
+                                                       std::span<float> out,
+                                                       std::size_t frames) noexcept {
+    const detail::ScopedFlushDenormals flush;
+    auto& s = *e.impl_;
+    s.run(Engine::Impl::Interleaved{in, out, s.inputs, s.outputs}, frames);
 }
 // PERF-7: the caller (HostProcessor) has checked what Engine::process checks,
 // so this only runs the chunks, and the input stays in the caller's buffers.
