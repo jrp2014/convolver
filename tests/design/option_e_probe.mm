@@ -1416,7 +1416,6 @@ void details(Built& b, const e::Scenario& s, CGFloat wide) {
             ],
             6));
     NSTextField* about = wrapped(e::processing_about, small_font(), secondary_text(), wide);
-    width_matters(b, "About these figures", about, wide);
     add(b, "Processing time", 1,
         column(
             @[
