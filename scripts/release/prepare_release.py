@@ -861,11 +861,12 @@ def main():
     for problem in problems:
         print(f'::warning::Not ready for a production release: {problem}')
     # REL-48: the clean machines run after this job, and the draft only if
-    # they pass, so nothing here may read as the final verdict.
+    # they pass, so nothing here may read as the final verdict. REL-50: those
+    # that passed in the candidate run are not run again.
     if args.production and not problems:
         print(
             'The candidate and its evidence meet every production gate this job checks. '
-            'The release still needs every clean machine to pass.'
+            'The release still needs every clean machine to have passed, in the candidate run or after this job.'
         )
 
 

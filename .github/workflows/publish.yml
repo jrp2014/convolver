@@ -317,7 +317,7 @@ jobs:
               echo "$unmet"
             else
               echo "The candidate and its evidence meet every production gate this job checks."
-              echo "A release also needs every clean machine to pass."
+              echo "A release also needs every clean machine to have passed, in the candidate run or after this job."
             fi
             echo
             cat build/production/notes.md

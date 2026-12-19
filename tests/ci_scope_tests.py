@@ -929,9 +929,7 @@ class Workflows(unittest.TestCase):
                 said = summary.read_text(encoding='utf-8')
                 if expected is None:
                     self.assertEqual(written, '')
-                    self.assertIn(
-                        'A release would reuse these clean machines from run 7', summary.read_text(encoding='utf-8')
-                    )
+                    self.assertIn('A release would reuse these clean machines from run 7', said)
                 else:
                     self.assertEqual(json.loads(written.split('=', 1)[1]), expected)
                     self.assertIn('so not run again (REL-50): Ubuntu 24.04,', said)
