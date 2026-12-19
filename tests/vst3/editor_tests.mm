@@ -244,12 +244,14 @@ void window() {
                 [shown.bypassButton.title isEqualToString:@"Bypass"],
             "Bypass checkbox");
     // DIAG-2 (jrp, 5 November 2026): Bypass sits at the end of the title
-    // line, above the status, not on the window's bottom edge.
+    // line, not on the window's bottom edge; PLUG-102 (decision 20): on
+    // the top line, after the status.
     const NSRect bypass_frame = [shown convertRect:shown.bypassButton.bounds
                                           fromView:shown.bypassButton];
     const NSRect status_frame = [shown convertRect:shown.statusField.bounds
                                           fromView:shown.statusField];
-    require(NSMaxY(bypass_frame) <= NSMinY(status_frame) + 4 &&
+    require(std::abs(NSMidY(bypass_frame) - NSMidY(status_frame)) < 6 &&
+                NSMinX(bypass_frame) > NSMaxX(status_frame) &&
                 NSMinX(bypass_frame) > NSWidth(shown.frame) / 2,
             "Bypass is not at the end of the title line: " + text(NSStringFromRect(bypass_frame)));
     handler.edits.clear();
