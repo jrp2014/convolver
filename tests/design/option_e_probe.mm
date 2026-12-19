@@ -1177,10 +1177,11 @@ NSView* workspace_bar(const e::Scenario& s, CGFloat wide) {
     holder.translatesAutoresizingMaskIntoConstraints = NO;
     [holder addSubview:group];
     // Centred where there is room; moved towards the start where the
-    // choice of Speakers beside needs it.
+    // choice of Speakers beside needs it. Below the check box's resistance
+    // to being cut short (750), so the bar moves rather than the label.
     NSLayoutConstraint* centred =
         [group.centerXAnchor constraintEqualToAnchor:holder.centerXAnchor];
-    centred.priority = NSLayoutPriorityDefaultHigh;
+    centred.priority = NSLayoutPriorityDefaultLow;
     [NSLayoutConstraint activateConstraints:@[
         centred,
         [group.leadingAnchor constraintGreaterThanOrEqualToAnchor:holder.leadingAnchor],
