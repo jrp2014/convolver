@@ -21,7 +21,7 @@ import resolve
 from build_dependencies import add_jobs_option, parallel, windows_platform
 from build_dependencies import build as build_dependencies
 from contract import load_policy, platform_policy, sha256, with_records
-from installers import moduleinfo_reader, prepare
+from installers import moduleinfo_reader
 from sources import extract
 from symbols import check as check_symbols
 from verify_artifact import request_compile_options
@@ -225,11 +225,33 @@ def build(archive, identifier, work, cmake, jobs=None):
     )
 
 
+def installer_sources(source, stage, generated, system, architecture='x86_64', reader=None):
+    """REL-51: the installer's generated sources (installers.prepare()), made
+    by the source archive's own installers.py, so the identities, scripts
+    and policy they read are the archive's, as every other file of the
+    package phase is, not this checkout's."""
+    command = [
+        sys.executable,
+        source / 'scripts/release/installers.py',
+        '--stage',
+        stage,
+        '--output',
+        generated,
+        '--system',
+        system,
+        '--architecture',
+        architecture,
+        '--policy',
+        source / 'packaging/release-policy.json',
+    ]
+    run(command + (['--reader', reader] if reader else []))
+
+
 def macos_installer(stage, generated, source, policy, formats, installer):
     """Assemble the product package from exactly the files in the staged ZIP."""
     # Installer receipts are permanent identities (PLUG-4): read them from the registry.
     identities = json.loads((source / 'plugins/identities.json').read_text(encoding='utf-8'))['macos_installer']
-    prepare(stage, generated, 'Darwin', policy)
+    installer_sources(source, stage, generated, 'Darwin')
     run(
         [
             'pkgbuild',
@@ -427,7 +449,7 @@ def package(archive, identifier, work, output, nsis=None):
     installer = None
     if nsis:
         generated = work / 'installer'
-        prepare(stage, generated, 'Windows', policy, candidate['architecture'], moduleinfo_reader(build_dir))
+        installer_sources(source, stage, generated, 'Windows', candidate['architecture'], moduleinfo_reader(build_dir))
         installer = output / filename.replace('.zip', '-unsigned-setup.exe')
         run(
             [
