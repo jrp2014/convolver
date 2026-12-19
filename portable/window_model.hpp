@@ -497,4 +497,153 @@ class OutputMeterReader {
     std::uint64_t time_calls_ = 0;
     Clock::time_point time_at_;
 };
+
+// PLUG-102: the Option E window's layout policy (decision 19 of the filter
+// banks plan,
+// docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-policy).
+// Each system measures its own controls and draws; these decide, from the
+// measured needs and the room offered, which workspaces the bar offers,
+// what the problems area shows and how the window makes room. Sizes are
+// in macOS points and Windows units of 1/96 inch, as `layout`'s.
+namespace policy {
+
+enum class Workspace { response, speakers, details };
+
+// Widths. Each window measures what its own controls need at the system's
+// fonts, scaling and text size, so these are only the defaults its
+// measurements replace.
+inline constexpr double least_width = 560;
+struct WidthNeeds {
+    double response = least_width; // The narrowest usable Response column.
+    double speakers = 360;         // The Speakers column beside it.
+    double gap = 32;               // A divider with 16 either side.
+};
+// Speakers beside Response is the user's choice, remembered with their
+// display preferences, and needs room for both columns. Where the window
+// is too narrow, Speakers is a workspace again and the choice is kept for
+// when it widens. Response takes all the width Speakers leaves, so the plot
+// narrows only when the user puts Speakers beside it (the outside review of
+// 19 December 2026: a fixed column made a wider window narrow the plot).
+struct Columns {
+    bool speakers_beside = false;
+    double response = 0; // Including its margins.
+    double speakers = 0;
+    bool operator==(const Columns&) const = default;
+};
+// Whether the window can offer Speakers beside Response at `width`.
+bool speakers_can_go_beside(double width, const WidthNeeds& needs);
+Columns columns(double width, bool beside_preferred, const WidthNeeds& needs);
+// The bar's workspaces, in order: Response and Details where Speakers shows
+// beside Response, all three otherwise.
+std::vector<Workspace> offered_workspaces(const Columns& columns);
+// The workspace shown for the one the user last chose. Speakers beside
+// Response leaves Response in the column; when Speakers returns to being a
+// workspace the choice is unchanged, so the user stays where they were.
+Workspace shown_workspace(Workspace chosen, const Columns& columns);
+
+// A problem's kind, most serious first: a failure (a refusal or a fault,
+// saying what plays instead), what has happened (clipping, late blocks:
+// kept until Reset Peaks or its fix), what could happen (a candidate that
+// could clip, naming the slot before any switch), then notes. Advisories
+// stay with their finding and information takes the quiet line's place,
+// so neither is a Problem.
+enum class Severity { failure, happened, could, note };
+// What a problem concerns.
+struct Subject {
+    enum class Kind { plugin, slot, speaker } kind = Kind::plugin;
+    int index = 0; // The slot or speaker; 0 for the plug-in.
+    bool operator==(const Subject&) const = default;
+};
+// A problem's fix: what the window does when it is pressed, by a stable
+// identifier the window acts on, never by its words.
+struct Fix {
+    std::string id; // "use-clip-safe", "choose-file"; empty: no fix.
+    std::string label;
+    bool operator==(const Fix&) const = default;
+};
+struct Problem {
+    // Stable while the problem lasts and the same if it recurs: its kind
+    // and what it concerns ("refused:slot 3"). An update with the same
+    // identity replaces the problem where it stands.
+    std::string id;
+    Severity severity = Severity::note;
+    Subject subject;
+    std::string headline, detail;
+    Fix fix;
+    bool operator==(const Problem&) const = default;
+};
+
+// The problems the window shows, most serious first and, among equals, in
+// the order they first appeared, so the order holds steady as problems
+// arrive, change and clear in any order.
+class Problems {
+  public:
+    // Replaces the list with `current` (any order; an identity given more
+    // than once counts once, as its first entry).
+    // Returns the identities that are new since the last update, which the
+    // window announces once.
+    std::vector<std::string> update(const std::vector<Problem>& current);
+    const std::vector<Problem>& ordered() const {
+        return ordered_;
+    }
+
+  private:
+    using Seen = std::pair<std::string, unsigned long long>; // An identity, when first seen.
+    std::vector<Problem> ordered_;
+    std::vector<Seen> first_seen_;
+    unsigned long long next_ = 0;
+};
+
+// The problems area's bounds: a headline of two lines at most and a
+// detail of three, then an ellipsis.
+inline constexpr int headline_lines = 2;
+inline constexpr int detail_lines = 3;
+struct ProblemsArea {
+    // There is a problem: the area shows the most serious one with its fix
+    // (every one is whole in Details).
+    bool shown = false;
+    bool summary = false; // The summary line and Review All…
+    // "2 problems · the most serious first", "1 problem · shortened here".
+    std::string summary_text;
+    bool operator==(const ProblemsArea&) const = default;
+};
+// `ordered` most serious first; `headline_needs` and `detail_needs` the
+// lines the first one's headline and detail need at the area's width.
+ProblemsArea problems_area(const std::vector<Problem>& ordered, int headline_needs,
+                           int detail_needs);
+
+// How the window makes room, in the policy's order: the workspace's
+// flexible part gives up height down to its least (the content's heights
+// below are measured with it there); the window asks the host to grow, up
+// to the screen; the workspace scrolls with the top and playback in view;
+// and where even the workspace's least does not fit, the whole window
+// below its first line (Choose Filter, the Status and Bypass) scrolls as
+// one, from the top.
+struct Heights {
+    double first_line = 0;      // Stays in view whatever happens.
+    double top = 0;             // Bounded: the rest, to the workspace bar.
+    double workspace_least = 0; // The workspace's least usable height.
+    double workspace = 0;       // All it holds now, its flexible part at its least.
+    double playback = 0;
+};
+// Why the layout is being worked out again. Only what the user did may
+// ask the host for more room; a problem or a level never resizes the
+// window while audio plays.
+enum class Cause { user, content };
+// The height to ask the host for, or 0 to ask nothing: only for a user's
+// action, only where the host lets the plug-in resize, only more than the
+// window has (it never shrinks by itself), and never past the screen.
+double wanted_height(const Heights& needs, double current, bool can_resize, double screen,
+                     Cause cause);
+enum class Scrolls { nothing, workspace, window };
+struct Vertical {
+    double workspace = 0; // The workspace's place, between the top and playback.
+    Scrolls scrolls = Scrolls::nothing;
+    bool operator==(const Vertical&) const = default;
+};
+// The layout for the height the host actually gave, which may be what was
+// asked, less, or nothing more.
+Vertical fit_height(const Heights& needs, double granted);
+
+} // namespace policy
 } // namespace convolver::view

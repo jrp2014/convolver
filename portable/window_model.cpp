@@ -867,4 +867,101 @@ std::vector<HostReference> technical_details(const std::vector<HostReference>& r
     lines.insert(software, time.begin(), time.end());
     return lines;
 }
+
+namespace policy {
+
+bool speakers_can_go_beside(double width, const WidthNeeds& needs) {
+    return width >= needs.response + needs.gap + needs.speakers;
+}
+
+Columns columns(double width, bool beside_preferred, const WidthNeeds& needs) {
+    if (beside_preferred && speakers_can_go_beside(width, needs))
+        return {true, width - needs.gap - needs.speakers, needs.speakers};
+    return {false, width, 0};
+}
+
+std::vector<Workspace> offered_workspaces(const Columns& columns) {
+    if (columns.speakers_beside)
+        return {Workspace::response, Workspace::details};
+    return {Workspace::response, Workspace::speakers, Workspace::details};
+}
+
+Workspace shown_workspace(Workspace chosen, const Columns& columns) {
+    return chosen == Workspace::speakers && columns.speakers_beside ? Workspace::response : chosen;
+}
+
+std::vector<std::string> Problems::update(const std::vector<Problem>& current) {
+    std::vector<std::string> arrived;
+    std::vector<Seen> seen;
+    std::vector<Problem> unique;
+    for (const Problem& p : current) {
+        // One problem for each identity: a repeat is the same problem.
+        if (std::ranges::find(seen, p.id, &Seen::first) != seen.end())
+            continue;
+        unique.push_back(p);
+        const auto was = std::ranges::find(first_seen_, p.id, &Seen::first);
+        if (was != first_seen_.end()) {
+            seen.push_back(*was);
+        } else {
+            seen.emplace_back(p.id, next_++);
+            arrived.push_back(p.id);
+        }
+    }
+    const auto order = [&](const Problem& p) {
+        return std::ranges::find(seen, p.id, &Seen::first)->second;
+    };
+    ordered_ = std::move(unique);
+    std::ranges::stable_sort(ordered_, [&](const Problem& a, const Problem& b) {
+        if (a.severity != b.severity)
+            return static_cast<int>(a.severity) < static_cast<int>(b.severity);
+        return order(a) < order(b);
+    });
+    first_seen_ = std::move(seen);
+    return arrived;
+}
+
+ProblemsArea problems_area(const std::vector<Problem>& ordered, int headline_needs,
+                           int detail_needs) {
+    ProblemsArea area;
+    if (ordered.empty())
+        return area;
+    area.shown = true;
+    const bool shortened = headline_needs > headline_lines || detail_needs > detail_lines;
+    if (ordered.size() > 1) {
+        area.summary = true;
+        area.summary_text = std::to_string(ordered.size()) + " problems · the most serious first";
+    } else if (shortened) {
+        area.summary = true;
+        area.summary_text = "1 problem · shortened here";
+    }
+    return area;
+}
+
+namespace {
+double content_height(const Heights& needs) {
+    return needs.first_line + needs.top + needs.workspace + needs.playback;
+}
+} // namespace
+
+double wanted_height(const Heights& needs, double current, bool can_resize, double screen,
+                     Cause cause) {
+    if (cause != Cause::user || !can_resize)
+        return 0;
+    const double wanted = std::min(content_height(needs), screen);
+    return wanted > current ? wanted : 0;
+}
+
+Vertical fit_height(const Heights& needs, double granted) {
+    const double fixed = needs.first_line + needs.top + needs.playback;
+    if (content_height(needs) <= granted)
+        return {granted - fixed, Scrolls::nothing};
+    if (fixed + needs.workspace_least <= granted)
+        return {granted - fixed, Scrolls::workspace};
+    // Below the first line, the top, the workspace's least and playback
+    // scroll as one.
+    return {needs.workspace_least, Scrolls::window};
+}
+
+} // namespace policy
+
 } // namespace convolver::view

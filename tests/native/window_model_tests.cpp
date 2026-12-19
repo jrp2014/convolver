@@ -854,6 +854,137 @@ void meter_tests() {
     // The help never claims to be the theoretical figure.
     require(many.help.find("theoretical peak") != std::string::npos, "help: " + many.help);
 }
+// PLUG-102: the Option E layout policy's decisions.
+void policy_tests() {
+    using namespace policy;
+    const WidthNeeds needs; // 560 + 32 + 360
+    require(!speakers_can_go_beside(951, needs) && speakers_can_go_beside(952, needs),
+            "Speakers can go beside Response where both least widths fit");
+    require(columns(1200, false, needs) == Columns{false, 1200, 0},
+            "Speakers is a workspace until the user puts it beside Response");
+    require(columns(1200, true, needs) == Columns{true, 808, 360},
+            "beside, Response takes all the width Speakers leaves");
+    require(columns(900, true, needs) == Columns{false, 900, 0},
+            "too narrow: Speakers is a workspace again");
+    require(
+        offered_workspaces(columns(960, false, needs)) ==
+            std::vector<Workspace>{Workspace::response, Workspace::speakers, Workspace::details},
+        "the bar offers all three workspaces with Speakers not beside");
+    require(offered_workspaces(columns(1200, true, needs)) ==
+                std::vector<Workspace>{Workspace::response, Workspace::details},
+            "beside, the bar offers Response and Details");
+    const Columns beside = columns(1200, true, needs);
+    const Columns apart = columns(900, true, needs);
+    require(shown_workspace(Workspace::speakers, beside) == Workspace::response &&
+                shown_workspace(Workspace::speakers, apart) == Workspace::speakers &&
+                shown_workspace(Workspace::details, beside) == Workspace::details &&
+                shown_workspace(Workspace::response, apart) == Workspace::response,
+            "Speakers chosen while beside leaves Response; narrowing keeps the user's workspace");
+    // The outside review's sweep: every width from 560 to 1,600 points.
+    for (const bool preferred : {false, true}) {
+        double before = 0;
+        bool was_beside = false;
+        for (double width = least_width; width <= 1600; ++width) {
+            const Columns c = columns(width, preferred, needs);
+            require(c.response >= needs.response,
+                    "Response keeps its least width at " + std::to_string(width));
+            require(c.response + (c.speakers_beside ? needs.gap + c.speakers : 0) == width,
+                    "the columns fill the window at " + std::to_string(width));
+            const bool narrowed = c.response < before;
+            require(!narrowed || (preferred && c.speakers_beside && !was_beside),
+                    "a wider window narrows the plot only where Speakers goes beside it, at " +
+                        std::to_string(width));
+            before = c.response;
+            was_beside = c.speakers_beside;
+        }
+    }
+
+    const Subject slot_c{Subject::Kind::slot, 2};
+    const Problem note{"note:solo", Severity::note, {}, "Left treble is soloed.", "", {}};
+    const Problem could{"could-clip:slot 2",
+                        Severity::could,
+                        slot_c,
+                        "C could clip.",
+                        "",
+                        {"use-clip-safe", "Use Clip-safe"}};
+    const Problem happened{"clipped:speaker 0",
+                           Severity::happened,
+                           Subject{Subject::Kind::speaker, 0},
+                           "Left bass reached clipping.",
+                           "",
+                           {"use-clip-safe", "Use Clip-safe"}};
+    const Problem refused{"refused:slot 1",
+                          Severity::failure,
+                          Subject{Subject::Kind::slot, 1},
+                          "Could not load “Living room 96k.cfg”.",
+                          "Still playing B · “Living room 48k.cfg”.",
+                          {"choose-file", "Choose File…"}};
+    const Problem could_d{"could-clip:slot 3",
+                          Severity::could,
+                          Subject{Subject::Kind::slot, 3},
+                          "D could clip.",
+                          "",
+                          {"use-clip-safe", "Use Clip-safe"}};
+    Problems problems;
+    require(problems.update({note, could, happened}) ==
+                std::vector<std::string>{note.id, could.id, happened.id},
+            "every problem is new at first");
+    require(problems.ordered() == std::vector<Problem>{happened, could, note},
+            "problems are most serious first");
+    require(problems.update({could_d, happened, note, could}) ==
+                std::vector<std::string>{could_d.id},
+            "only the new problem is announced");
+    require(problems.ordered() == std::vector<Problem>{happened, could, could_d, note},
+            "equals keep the order they first appeared in, whatever order they come in");
+    Problem could_again = could;
+    could_again.detail = "C plays 2.5 dB lower with Clip-safe.";
+    require(problems.update({note, could_again, could_d, happened}).empty() &&
+                problems.ordered() == std::vector<Problem>{happened, could_again, could_d, note},
+            "a changed problem keeps its place and is not announced again");
+    require(problems.update({could_d, refused, note}) == std::vector<std::string>{refused.id} &&
+                problems.ordered() == std::vector<Problem>{refused, could_d, note},
+            "cleared problems leave and the rest keep their order");
+    require(problems.update({could, could_d, note, refused}) ==
+                    std::vector<std::string>{could.id} &&
+                problems.ordered() == std::vector<Problem>{refused, could_d, could, note},
+            "a problem that recurs is new again and takes its place after its equals");
+    require(problems.update({}).empty() && problems.ordered().empty(), "all cleared");
+    require(problems.update({could, could}) == std::vector<std::string>{could.id} &&
+                problems.update({could}).empty() &&
+                problems.ordered() == std::vector<Problem>{could},
+            "an identity given twice is one problem, announced once");
+    require(problems.update({}).empty(), "cleared again");
+
+    require(problems_area({}, 0, 0) == ProblemsArea{}, "no problem, no area");
+    require(problems_area({could}, 2, 3) == ProblemsArea{true, false, ""},
+            "one problem that fits shows alone, without a summary");
+    require(problems_area({could}, 2, 4) == ProblemsArea{true, true, "1 problem · shortened here"},
+            "one problem too long for the area gets the summary and Review All");
+    require(problems_area({could}, 3, 1).summary, "a long headline counts as too long");
+    require(problems_area({refused, could}, 1, 1) ==
+                ProblemsArea{true, true, "2 problems · the most serious first"},
+            "more than one problem: the count and Review All");
+
+    const Heights h{30, 170, 300, 340, 110}; // 650 in all, 610 at the workspace's least.
+    require(wanted_height(h, 640, true, 900, Cause::user) == 650,
+            "for the user's action, the window asks to grow to fit");
+    require(wanted_height(h, 640, true, 620, Cause::user) == 0,
+            "it never asks past the screen, nor to shrink");
+    require(wanted_height(h, 700, true, 900, Cause::user) == 0, "it never asks to shrink");
+    require(wanted_height(h, 640, true, 900, Cause::content) == 0,
+            "a problem or a level never resizes the window");
+    require(wanted_height(h, 640, false, 900, Cause::user) == 0,
+            "a host that does not resize plug-ins is not asked");
+    require(fit_height(h, 700) == Vertical{390, Scrolls::nothing},
+            "room to spare goes to the workspace");
+    require(fit_height(h, 650) == Vertical{340, Scrolls::nothing}, "a granted request fits");
+    require(fit_height(h, 645) == Vertical{335, Scrolls::workspace},
+            "a host that grants part of the request: the workspace scrolls");
+    require(fit_height(h, 640) == Vertical{330, Scrolls::workspace},
+            "a host that refuses: the workspace scrolls, the top and playback in view");
+    require(fit_height(h, 600) == Vertical{300, Scrolls::window},
+            "below the workspace's least, everything under the first line scrolls");
+}
 
 // EDGE-23: the Processing time line changes at once when timing starts or
 // starts again, otherwise every processing_time_ms at most, and Technical
@@ -928,6 +1059,7 @@ int main() {
         setting_edit_tests();
         recent_tests(dir);
         watch_tests(dir);
+        policy_tests();
         std::cout << "window model checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
