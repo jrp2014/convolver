@@ -989,10 +989,10 @@ void top_tests() {
                       {"Out 2", "Front right", "In 2 delayed 1 frame"}};
     const auto c = window_content(&routed, true, true);
     const auto before = speakers_content(c, OutputMeterReader().read(std::nullopt));
-    require(before.summary == no_levels_yet && !before.over &&
-                before.rows == std::vector<SpeakerRow>{{"Out 1", "Front left", "In 1", "", false},
-                                                       {"Out 2", "Front right",
-                                                        "In 2 delayed 1 frame", "", false}},
+    const std::vector<SpeakerRow> listed{
+        {"Out 1", "Front left", "In 1", "", false},
+        {"Out 2", "Front right", "In 2 delayed 1 frame", "", false}};
+    require(before.summary == no_levels_yet && !before.over && before.rows == listed,
             "the outputs before playback");
     OutputMeterReader reader;
     HostMeters m;
