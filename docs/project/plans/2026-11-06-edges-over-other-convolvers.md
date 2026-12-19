@@ -864,11 +864,20 @@ processing status and which filter is active. Network access is left to
 the controlling program. Plug-ins use the host's own control facilities
 (automation, program changes) wherever they can.
 
-**Gap.** The library and the host layer can do much of this inside one
-program; nothing outside it can drive a running Convolver.
+**First implementation.** A streaming program reads and writes raw PCM.
+A separate local channel carries newline-delimited JSON (NDJSON). A
+Python client can relay the same requests from a browser. The program
+uses the shared processor for replacement, gain, gain mode, mix, bypass
+and output meters. A group of changes must take effect together at a
+block boundary. Prepared slots and individual output settings follow
+their shared implementations in EDGE-4 and EDGE-20.
 
-**jrp decides first.** Which program carries the interface (the
-command-line tool streaming, or a new one) and its protocol.
+**First playback check.** Stream a known signal through the running
+processor. Change several settings together, read back the active
+filter and output peaks, and check the samples at the boundary. Repeat
+with a filter the player cannot load. The whole group must be refused
+and the previous filter must keep playing. The browser may select only
+files the operator named at launch.
 
 ### 17. Combine filters offline
 
