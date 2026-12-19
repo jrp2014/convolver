@@ -239,8 +239,10 @@ two commits; when those texts cannot be read, the candidates run (CI-69).
 Comparing with the commit before this one instead let a result carry past
 a commit that removed an image. On `main`, any change other than
 documentation runs every workflow in full as before, so every merge that changes code or tests gets the full
-post-merge run; a merge of documentation alone (packaged pages included,
-unless the candidates need them) runs Lint. The version bot's `VERSION`
+post-merge run, but for the candidates; a merge of documentation alone (packaged pages included,
+unless the candidates need them) runs Lint. The candidates run on `main`
+only when a pull request with the files changed since their last full run
+on `main` would build them ([below](#when-pull-requests-build-the-candidates), CI-101). The version bot's `VERSION`
 commit after each merge starts no run, so it is left out of that
 comparison; the runs started by hand on a release's tag test it. Nothing is carried, and the
 workflow runs as before, when no such run exists (a draft's runs do not
@@ -498,9 +500,16 @@ counts as marked. Only `docs/use/*.md` are guides; Markdown in a subfolder
 builds the candidates whatever it holds.
 
 Any other change, ordinary code included, can still break a package, so the
-candidates keep building for every push to `main` that changes anything but
-documentation ([later pushes](#drafts-and-later-pushes)), each Monday and when
-started by hand. When a pull request needs them anyway (before jrp tests it
+[overnight full CI](#overnight-full-ci) builds the candidates on `main` each
+night that code changed, and they build each Monday, on a release's tag and
+when started by hand. After a merge, `main` builds them by the same rules as
+a pull request, counting every file changed since their last full run on
+`main`, so a file they need is never passed over (CI-101, jrp,
+19 December 2026): in the week of 13 to 19 December 2026, 29 of the 49
+post-merge candidate runs changed nothing they are built from, and those
+runs took about 1,480 runner-minutes, 705 of them on macOS. A skipped run's
+`scope` job says that code changed and that the night builds them; to build
+them sooner, start the workflow by hand on `main`. When a pull request needs them anyway (before jrp tests it
 in a host, or when a change might affect what is packaged in a way the list
 misses), start "Plug-in distribution candidates" by hand on its branch:
 Actions, then "Run workflow", or
@@ -657,8 +666,11 @@ The arrangements are jrp's (11 December 2026):
 | Response | Investigate before merging further unrelated work ([merging](workflow.md#merging-and-afterwards)) |
 | Recovery | The next night that passes in full comments and closes every open incident; while one is open, every night after a commit runs, and a night started by hand always does |
 
-The nightly runs alongside the full post-merge run for at least a week
-before anything is taken off `main` (jrp). The incidents are issues opened
+The nightly ran alongside the full post-merge run for a week before
+anything was taken off `main` (jrp): from 13 to 19 December 2026 all eight
+nights passed in full, none needed an incident or a rerun, and the
+candidates then stopped building after merges that do not need them
+([CI-101](#when-pull-requests-build-the-candidates)). The incidents are issues opened
 by `github-actions[bot]` whose text holds `<!-- nightly-ci -->`;
 [`nightly.py`](../../scripts/nightly.py) finds them by that, and its tests
 are `tests/nightly_tests.py`. To run a night by hand, start "Overnight full

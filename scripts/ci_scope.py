@@ -76,7 +76,10 @@ texts cannot be read, the guide counts as needing the candidates. On a pull requ
 each workflow; on main every workflow runs as before when anything but
 documentation changed, so a merge that changes code or tests gets the full
 run (jrp, 21 November 2026), and one that changes only documentation runs
-Lint alone (main_carries()).
+Lint alone (main_carries()). The candidates are the exception on main
+(CI-101, jrp, 19 December 2026): they run after a merge only when a pull
+request with the files changed since their last full run would build them;
+the overnight full CI builds them each night that code changed.
 
 A draft pull request runs Lint and the Linux jobs only (CI-54): the scope
 job answers full=false, the macOS and Windows jobs are gated on full, and
@@ -95,8 +98,9 @@ Windows jobs wait for main's post-merge run. A change to a file one
 platform alone builds or runs, to the build configuration, the toolchain,
 CI or anything that builds the candidates runs every platform as before.
 
-Pushes to main that change code, scheduled and manual runs get everything,
-and so does a pull request whose changed files cannot be listed. See
+Pushes to main that change code (the candidates as above), scheduled and
+manual runs get everything, and so does a pull request whose changed files
+cannot be listed. See
 docs/develop/ci.md#ci-triggers.
 """
 
@@ -1010,18 +1014,25 @@ def changed_between(repository, old, new):
     return paths
 
 
-def main_carries(since, commits, kind=None):
+def main_carries(since, commits, kind=None, workflow=None):
     """Whether a push to main carries the last full run's result forward:
     only when everything changed since is documentation, packaged pages
     included, that the candidates need not run for (jrp, 21 November 2026:
-    keep the full post-merge run whenever code or tests change). The version
-    bot's VERSION commit after each merge starts no run, so it is always in
-    the comparison; it is left out, and the tag's own runs test it before a
-    release. A guide is compared with its text at COMMITS, the commits
-    whose results are carried (CI-69), as is a page in COMMANDED (CI-96);
-    KIND, carried_kinds(commits) when not given, says what each file is."""
+    keep the full post-merge run whenever code or tests change). The
+    candidates (WORKFLOW 'release') are the exception (CI-101, jrp,
+    19 December 2026): they carry whenever nothing changed since that a pull
+    request would build them for, code included, as the overnight full CI
+    builds them on main each night that code changed and a release's tag
+    builds them again. The version bot's VERSION commit after each merge
+    starts no run, so it is always in the comparison; it is left out, and
+    the tag's own runs test it before a release. A guide is compared with
+    its text at COMMITS, the commits whose results are carried (CI-69), as
+    is a page in COMMANDED (CI-96); KIND, carried_kinds(commits) when not
+    given, says what each file is."""
     paths = [path for path in since if path != 'VERSION']
     kind = kind or carried_kinds(commits)
+    if workflow == 'release':
+        return not candidates(paths, kind, commits)
     return all(kind(path) in ('documentation', 'packaged') for path in paths) and not candidates(paths, kind, commits)
 
 
@@ -1110,7 +1121,7 @@ def main(argv=None):
             commits = base['compared']
             kind = carried_kinds(commits)
             if args.event == 'push':
-                carried = main_carries(since, commits, kind)
+                carried = main_carries(since, commits, kind, args.workflow)
             else:
                 carried = not since or not runs(decide(since, args.workflow, kind, commits))
             lines.append(
@@ -1124,6 +1135,17 @@ def main(argv=None):
                     f'None of them needs this workflow ({args.workflow}): its jobs are skipped and '
                     f'the result of run {base["id"]} stands (CI-53).'
                 )
+                if (
+                    args.event == 'push'
+                    and args.workflow == 'release'
+                    and any(kind(path) not in ('documentation', 'packaged') for path in since if path != 'VERSION')
+                ):
+                    lines.append(
+                        'Code changed, but nothing the candidates are built from by the pull request rules '
+                        '(CI-101): the overnight full CI builds them on main tonight, and a release tag '
+                        'builds them again. To build them now, start "Plug-in distribution candidates" '
+                        'by hand on main.'
+                    )
             else:
                 lines.append(f'This workflow ({args.workflow}) needs them, so it runs.')
     if ready:

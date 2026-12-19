@@ -1776,6 +1776,69 @@ class CarryForward(unittest.TestCase):
                 )
         self.assertEqual(self.answer('push', None, None)['proving'], 'true')
 
+    def test_main_builds_the_candidates_only_when_a_pull_request_would(self):
+        """CI-101 (jrp, 19 December 2026): after a merge, main builds the
+        candidates only when the files changed since their last full run
+        would build them on a pull request; every other workflow keeps the
+        full post-merge run after code, and the overnight full CI builds the
+        candidates each night that code changed."""
+        skipped = {'build': 'false', 'package': 'false', 'full': 'true', 'proving': 'false'}
+        built = {'build': 'true', 'package': 'true', 'full': 'true', 'proving': 'true'}
+        for since in (
+            ['portable/host.cpp'],
+            ['portable/host.cpp', 'VERSION', 'TODO.md'],
+            ['plugins/au/adapter.mm'],
+            ['tests/native/engine_tests.cpp'],
+            ['.github/workflows/vst3.yml'],
+            ['VERSION'],
+        ):
+            with self.subTest(since=since):
+                self.assertEqual(self.answer('push', None, since, 'release'), skipped)
+                # The other workflows still run in full after code.
+                if any(ci_scope.page_kind(path) != 'documentation' for path in since if path != 'VERSION'):
+                    self.assertEqual(self.answer('push', None, since, 'vst3'), built)
+        for since in (
+            ['portable/host.cpp', 'CMakeLists.txt'],
+            ['packaging/release-policy.json'],
+            ['scripts/release/candidate.py'],
+            ['plugins/editor/mac/window.mm'],
+            ['.github/workflows/release.yml'],
+        ):
+            with self.subTest(since=since):
+                self.assertEqual(self.answer('push', None, since, 'release'), built)
+        # No full run of the candidates on main to compare with (the last
+        # one failed, say): they build.
+        self.assertEqual(self.answer('push', None, None, 'release'), built)
+        # Started by hand (the overnight full CI does so), on a schedule or
+        # on a tag: everything, as before.
+        for event in ('workflow_dispatch', 'schedule'):
+            self.assertEqual(self.answer(event, None, ['portable/host.cpp'], 'release')['package'], 'true')
+        self.assertTrue(ci_scope.main_carries(['portable/host.cpp'], [self.BASE], workflow='release'))
+        self.assertFalse(ci_scope.main_carries(['portable/host.cpp'], [self.BASE]))
+
+    def test_main_says_why_the_candidates_wait_for_the_night(self):
+        """The scope log of a skipped post-merge candidate run says that code
+        changed, why the candidates did not build and how to build them."""
+        run = dict(self.run_record(5, self.BASE), compared=[self.BASE])
+
+        def log(since):
+            printed = io.StringIO()
+            with mock.patch.dict(os.environ, {'GITHUB_EVENT_PATH': '', 'GITHUB_STEP_SUMMARY': ''}), mock.patch.object(
+                ci_scope, 'carried_from', return_value=(since, run)
+            ), mock.patch('sys.stdout', printed):
+                ci_scope.main(['--event', 'push', '--workflow', 'release'])
+            return printed.getvalue()
+
+        text = log(['portable/host.cpp', 'VERSION'])
+        self.assertIn('the result of run 5 stands', text)
+        self.assertIn('Code changed, but nothing the candidates are built from', text)
+        self.assertIn('the overnight full CI builds them on main tonight', text)
+        self.assertIn('start "Plug-in distribution candidates" by hand on main', text)
+        # Documentation alone: the result stands as before, with no such note.
+        text = log(['TODO.md', 'VERSION'])
+        self.assertIn('the result of run 5 stands', text)
+        self.assertNotIn('CI-101', text)
+
     def test_a_guide_is_compared_with_the_commits_whose_results_are_carried(self):
         """CI-69: the last full run's guide showed an image, the next commit
         removed it and the last changed only prose. The candidates last ran
