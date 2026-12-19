@@ -41,8 +41,7 @@ HostReport sample_report() {
     r.note = "A note.";
     r.action = "choose filter";
     r.filter_name = "room.cfg";
-    r.filter_note = "Could not load “room-48k.wav”.";
-    r.filter_refused = r.filter_note;
+    r.filter_refused = "Could not load “room-48k.wav”.";
     r.filter_rate = "44100 Hz";
     r.filter_channels = "2 in → 2 out";
     r.filter_length = "1.37 s";
@@ -106,8 +105,8 @@ void content_tests() {
     require(c.action == WindowAction::choose_filter, "Choose is the fix's action");
     require(c.filter_name == "room.cfg", "filter name");
     // PLUG-40: after a refusal the Fix says what to do; no drop hint.
-    require(c.filter_note == "Could not load “room-48k.wav”.",
-            "filter note after a refusal: " + c.filter_note);
+    require(c.filter_note() == "Could not load “room-48k.wav”.",
+            "filter note after a refusal: " + c.filter_note());
     require(c.facts_shown && c.filter_rate == "44100 Hz" && c.filter_channels == "2 in → 2 out" &&
                 c.filter_length == "1.37 s" && c.filter_taps == "65536 taps" &&
                 c.filter_speakers.empty(),
@@ -132,21 +131,21 @@ void content_tests() {
 
     // A window that cannot load files gives no Choose action.
     const auto fixed = window_content(&fields, false, true);
-    require(fixed.filter_note == "Could not load “room-48k.wav”." &&
+    require(fixed.filter_note() == "Could not load “room-48k.wav”." &&
                 fixed.action == WindowAction::none,
             "a window without loading");
 
     // Copy Diagnostics stays as an action either way.
     auto report = sample_report();
     report.action = "copy diagnostics";
-    report.filter_note.clear();
+    report.filter_refused.clear();
     const auto& copy = report;
     const auto c2 = window_content(&copy, false, true);
-    require(c2.action == WindowAction::copy_diagnostics && c2.filter_note.empty(),
+    require(c2.action == WindowAction::copy_diagnostics && c2.filter_note().empty(),
             "copy diagnostics");
     // PLUG-44: no drop hint under the name; the Fix and Choose…'s tooltip
     // name dropping a file.
-    require(window_content(&copy, true, true).filter_note.empty(), "a drop hint under the name");
+    require(window_content(&copy, true, true).filter_note().empty(), "a drop hint under the name");
 
     // Active, nothing to say: no message, no box.
     HostReport active;
@@ -270,7 +269,7 @@ void content_tests() {
     const auto none = window_content(nullptr, true, true);
     require(!none.available && none.status == -1 && none.status_name == "Status unavailable" &&
                 none.title == "Convolver" && none.boxed() && !none.fix.empty() &&
-                none.filter_note.empty(),
+                none.filter_note().empty(),
             "no report");
 }
 
@@ -933,7 +932,6 @@ void top_tests() {
     auto kept = sample_report();
     kept.filter_refused = "Could not load “room-96k.cfg”.";
     kept.filter_playing = "Still playing “room-48k.cfg”\nFrom “rooms.txt”.";
-    kept.filter_note = kept.filter_refused + "\n" + kept.filter_playing;
     const auto still = top_message(window_content(&kept, false, true));
     require(still && still->headline == kept.filter_refused &&
                 still->plays == kept.filter_playing && still->action == WindowAction::none,

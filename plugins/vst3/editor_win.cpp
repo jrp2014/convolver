@@ -418,7 +418,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void select_workspace(Workspace workspace);
     void rebuild_audio(const std::vector<convolver::HostFact>& facts);
     void show_meters(); // PLUG-10: Speakers' levels, read at every refresh.
-    bool show_time(const std::vector<HostReference>&); // EDGE-23.
+    void show_time(const std::vector<HostReference>&); // EDGE-23.
+    bool selecting(HWND box) const;
     void read_settings();
     void read_bypass();
     double plain(const Setting& s);
@@ -1896,33 +1897,29 @@ void Editor::refresh() {
 // reader changes at most every 2 seconds. Remembered as shown (shown_time_),
 // not as read: while the reader has text selected there they wait, as a new
 // text would drop the selection, and are tried again at the next refresh.
-// Otherwise the details stay at the line the reader scrolled to. True when
-// the details now wrap to another height, at the width arrange() measures,
-// so the window must be laid out again.
-bool Editor::show_time(const std::vector<HostReference>& lines) {
-    if (lines == shown_time_)
-        return false;
-    DWORD from = 0, to = 0;
-    SendMessageW(reference_, EM_GETSEL, reinterpret_cast<WPARAM>(&from),
-                 reinterpret_cast<LPARAM>(&to));
-    if (from != to)
-        return false;
-    const std::wstring before = window_text(reference_);
+// Otherwise the details stay at the line the reader scrolled to. PLUG-102:
+// never laid out from here, so a refresh never resizes the window (decision
+// 25): lines that need more room scroll in the height the details have,
+// and take it at the next layout (a report, or opening them).
+void Editor::show_time(const std::vector<HostReference>& lines) {
+    if (lines == shown_time_ || selecting(reference_))
+        return;
     shown_time_ = lines;
-    const std::wstring after = details_text();
-    bool moved = false;
-    if (reference_shown_ && workspace_ == Workspace::details) {
-        RECT r{};
-        GetWindowRect(reference_, &r);
-        const auto dpi = static_cast<UINT>(px(96));
-        const int wrap = r.right - r.left - px(4) - GetSystemMetricsForDpi(SM_CXVSCROLL, dpi);
-        moved = wrapped_height(small_, before, wrap) != wrapped_height(small_, after, wrap);
-    }
     const auto first = SendMessageW(reference_, EM_GETFIRSTVISIBLELINE, 0, 0);
-    set_text(reference_, after);
+    set_text(reference_, details_text());
     if (first > 0)
         SendMessageW(reference_, EM_LINESCROLL, 0, first);
-    return moved;
+}
+
+// Whether the reader is selecting text in `box`: a selection it keeps once
+// the focus has gone elsewhere is hidden and counts as none, so what was
+// held back for it is shown at the next refresh.
+bool Editor::selecting(HWND box) const {
+    if (GetFocus() != box)
+        return false;
+    DWORD from = 0, to = 0;
+    SendMessageW(box, EM_GETSEL, reinterpret_cast<WPARAM>(&from), reinterpret_cast<LPARAM>(&to));
+    return from != to;
 }
 
 // PLUG-10, PLUG-102: Speakers' levels from the meters as they are now, read
@@ -1935,10 +1932,7 @@ void Editor::show_meters() {
     if (!hwnd_)
         return;
     const auto c = meter_reader_.read(controller ? owner().meters() : std::nullopt);
-    if (show_time(c.processing_time)) {
-        arrange(true);
-        follow_size();
-    }
+    show_time(c.processing_time);
     meters_ = c;
     show_speakers();
 }
@@ -1956,14 +1950,12 @@ void Editor::show_speakers() {
     if (speakers_shown_ && *speakers_shown_ == s)
         return;
     const bool laid_out = speakers_shown_ && same_outputs(*speakers_shown_, s);
-    const bool newly_over = s.over && (!speakers_shown_ || !speakers_shown_->over);
-    DWORD from = 0, to = 0;
-    SendMessageW(output_rows_, EM_GETSEL, reinterpret_cast<WPARAM>(&from),
-                 reinterpret_cast<LPARAM>(&to));
+    // Not when the window opens on it: only as it happens.
+    const bool newly_over = s.over && speakers_shown_ && !speakers_shown_->over;
     // Rows held back while selected are remembered as not shown, so they
     // are shown at the first refresh after.
     auto shown = s;
-    if (!laid_out || from == to) {
+    if (!laid_out || !selecting(output_rows_)) {
         if (!laid_out)
             set_rows_tabs(s.rows);
         // Where the reader scrolled to stays.

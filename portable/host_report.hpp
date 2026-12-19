@@ -113,14 +113,12 @@ struct HostWindowFacts {
     // The window's heading: a named preset's own name (PLUG-53), otherwise
     // the accepted filter's file name, with its extension (for saved state,
     // the name saved beside it, PLUG-22;
-    // "Saved filter (no name)" when none was, PLUG-31, DIAG-28; "No filter loaded"), and a note
-    // about the newest request when it was refused. DIAG-44: the note also
-    // names the playing file or list entry on its own line when known.
-    std::string filter_name, filter_note;
-    // PLUG-102: the note's two parts, which the window shows apart: what
-    // was refused ("Could not load “a.wav”.") and, when a filter still
-    // plays, what does ("Still playing “b.wav”.", with the list it came
-    // from on a line of its own); both empty without a refusal.
+    // "Saved filter (no name)" when none was, PLUG-31, DIAG-28; "No filter loaded").
+    std::string filter_name;
+    // PLUG-102: when the newest request was refused, what was ("Could not
+    // load “a.wav”.") and, when a filter still plays, what does ("Still
+    // playing “b.wav”.", with the list it came from on a line of its own,
+    // DIAG-44); the window shows them apart. Both empty without a refusal.
     std::string filter_refused, filter_playing;
     // Under the name, the accepted filter's own values (jrp, 7 November
     // 2026), which the Audio section's host values need not match: its rate
@@ -168,6 +166,10 @@ struct HostWindowFacts {
     // PLUG-102: each output, in order, as the reference lines list them.
     std::vector<HostOutput> outputs;
     std::string log_path; // UTF-8; empty when there is none.
+    // The two as one note, as the text report gives it ("Filter note").
+    std::string filter_note() const {
+        return filter_playing.empty() ? filter_refused : filter_refused + "\n" + filter_playing;
+    }
     bool operator==(const HostWindowFacts&) const = default;
 };
 
@@ -176,7 +178,7 @@ struct HostReport : HostWindowFacts {
     std::string status_name; // Its value's name, such as "Load failed".
     // DIAG-2: what the window shows under the status word, each part on its
     // own: the problem as a sentence (empty when nothing is wrong), what
-    // plays (unless already in filter_note), then the cause, the fix and a note (each may be
+    // plays (unless already in filter_playing), then the cause, the fix and a note (each may be
     // empty), and the window's action for the fix: "choose filter" (Choose Filter), "copy
     // diagnostics" (Copy Diagnostics) or empty.
     std::string problem, plays, cause, fix, note, action;

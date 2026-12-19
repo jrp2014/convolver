@@ -87,7 +87,7 @@ struct WindowContent : HostWindowFacts {
                !note.empty();
     }
     StatusTone message_tone() const {
-        return filter_note.empty() ? tone : StatusTone::failure;
+        return filter_refused.empty() ? tone : StatusTone::failure;
     }
     bool boxed() const {
         return !problem.empty();

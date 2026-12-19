@@ -1053,7 +1053,6 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
                 ? detail::hosting_service_refused_folder(detail::utf8_path(request.path))
                 : std::nullopt;
         auto note = refusal_note(request, filter, playing, denied);
-        r.filter_note = note.playing.empty() ? note.refused : note.refused + "\n" + note.playing;
         r.filter_refused = std::move(note.refused);
         r.filter_playing = std::move(note.playing);
         if (playing)
@@ -1407,11 +1406,11 @@ template <class Io, class Report> bool report_io(Io& io, Report& r) {
     return io.status(r.status.status) && io.text(r.status.text) && io.text(r.status_name) &&
            io.text(r.title) && io.text(r.problem) && io.text(r.plays) && io.text(r.cause) &&
            io.text(r.fix) && io.text(r.note) && io.text(r.action) && io.text(r.explanation) &&
-           io.text(r.filter_name) && io.text(r.filter_note) && io.text(r.filter_refused) &&
-           io.text(r.filter_playing) && io.text(r.filter_rate) && io.text(r.filter_channels) &&
-           io.text(r.filter_length) && io.text(r.filter_speakers) && io.text(r.filter_taps) &&
-           io.text(r.filter_identity) && io.text(r.filter_saved_name) && io.text(r.filter_path) &&
-           io.texts(r.filter_files) && io.number(r.filter_request) && io.stamps(r.filter_stamps) &&
+           io.text(r.filter_name) && io.text(r.filter_refused) && io.text(r.filter_playing) &&
+           io.text(r.filter_rate) && io.text(r.filter_channels) && io.text(r.filter_length) &&
+           io.text(r.filter_speakers) && io.text(r.filter_taps) && io.text(r.filter_identity) &&
+           io.text(r.filter_saved_name) && io.text(r.filter_path) && io.texts(r.filter_files) &&
+           io.number(r.filter_request) && io.stamps(r.filter_stamps) &&
            (r.filter_stamps.empty() || r.filter_stamps.size() == r.filter_files.size()) &&
            io.facts(r.audio) && io.text(r.settings) && io.rate(r.sample_rate) &&
            io.flag(r.latency_waits) && io.flag(r.latency_next_start) && io.text(r.mix_note) &&
@@ -1502,7 +1501,7 @@ std::string report_text(const HostReport& r) {
                 (line.starts_with(r.status_name) ? line : r.status_name + ". " + line) + "\n" +
                 (r.explanation.empty() ? "" : "\n" + r.explanation + "\n") +
                 "\nFilter: " + r.filter_name + "\n" +
-                (r.filter_note.empty() ? "" : "Filter note: " + r.filter_note + "\n");
+                (r.filter_refused.empty() ? "" : "Filter note: " + r.filter_note() + "\n");
     // The filter's own values, as the window shows them under its name.
     if (!r.filter_rate.empty())
         text += "Filter values: " + r.filter_rate + ", " + r.filter_channels + ", " +

@@ -216,7 +216,8 @@ parts in a different order. From the top, the window has:
 - **The problems area**, under the top line, shown only when there is
   something to say and gone again once resolved, so normal playback leaves
   no empty gap. It shows the problem whole, in a box with a symbol: red with
-  a cross for a refused file or Load failed, orange with a warning triangle
+  a cross for a refused file, Load failed or a plug-in that gives the window
+  no report (Status unavailable), orange with a warning triangle
   for Mismatch, Silent or an Audio fault (the colour of the status beside
   it), and blue with an "i" for a notice; the words always say it too.
   When the newest file was refused, its first line names it

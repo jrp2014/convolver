@@ -789,7 +789,9 @@ void window(const fs::path& picture) {
         require(text(rows) == held && selection(rows) == std::pair<DWORD, DWORD>{0, 3} &&
                     same_rect(own_rect(shown), steady),
                 "a meter refresh replaced selected rows or moved the window: " + utf8(text(rows)));
-        SendMessageW(rows, EM_SETSEL, 0, 0);
+        // The focus goes back to the host: the box keeps its selection,
+        // hidden, and the rows are no longer held back for it.
+        SetFocus(shown);
         tick(shown, win::refresh_timer); // The readings have not changed since.
         require(text(rows) != held,
                 "rows held back while selected stayed stale after it: " + utf8(text(rows)));
@@ -955,6 +957,18 @@ void window(const fs::path& picture) {
     require(view->getSize(&now_size) == kResultTrue &&
                 now_size.getHeight() == frame.asked.back().getHeight(),
             "the host's size was not kept");
+    // PLUG-102: Processing time lines arriving with audio (EDGE-23) scroll
+    // in the details' height rather than resize the window (decision 25).
+    {
+        const RECT before = own_rect(shown);
+        const auto asks = frame.asked.size();
+        play(p, 0.25f, 4);
+        tick(shown, win::refresh_timer);
+        require(same_rect(own_rect(shown), before) && frame.asked.size() == asks &&
+                    text(item(shown, win::reference)).find(L"Average block") != std::wstring::npos,
+                "Processing time resized the window or was not shown: " +
+                    utf8(text(item(shown, win::reference))));
+    }
     // PLUG-102: a host that keeps the window shorter than it asks. The
     // window gives way: Technical details scroll in less height, down to
     // a few lines (least_text in editor_win.cpp, 48 at 96 DPI), and the top

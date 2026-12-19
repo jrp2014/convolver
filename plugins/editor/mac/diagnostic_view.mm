@@ -677,6 +677,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // A meter refresh sets only their text, so nothing moves.
     _outputSummaryField = label(body_font(), [NSColor labelColor]);
     _outputSummaryField.usesSingleLineMode = YES;
+    // Its words change with every refresh, which would drop a selection,
+    // so it is not selectable (as on Windows); the rows below are.
+    _outputSummaryField.selectable = NO;
     _outputSummaryField.accessibilityLabel = @(words::output);
     stretches(_outputSummaryField);
     _resetPeaksButton = [NSButton buttonWithTitle:@(words::reset_peaks)
@@ -1240,26 +1243,17 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // wait, as a new text would drop the selection, and are tried again at the
 // next refresh. Otherwise the details keep the place the reader scrolled to
 // (only a new report or opening them shows the first line, showFirstDetail).
+// PLUG-102: never fitted from here, so a refresh never resizes the window
+// (decision 25): lines that need more room scroll in the height the
+// details have, and take it at the next fit (a report, or opening them).
 - (void)showTime:(const std::vector<convolver::HostReference>&)lines {
     if (lines == timeShown_)
         return;
     if (NSText* editor = _referenceField.currentEditor; editor && editor.selectedRange.length > 0)
         return;
     timeShown_ = lines;
-    // PLUG-102: fitted again only when the details need another height
-    // (another number of lines), so a refresh that changes figures only
-    // leaves the layout alone.
     [self keepingDetailsPlace:^{
-      NSTextField* field = self->_referenceField;
-      const auto needs = [field] {
-          return ceil([field.cell cellSizeForBounds:NSMakeRect(0, 0, field.preferredMaxLayoutWidth,
-                                                               CGFLOAT_MAX)]
-                          .height);
-      };
-      const CGFloat before = needs();
       [self showDetails];
-      if (!self->detailsScroll_.hidden && needs() != before)
-          [self fit];
     }];
 }
 
@@ -1719,6 +1713,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                                     : @"Could not copy diagnostics. Try again.",
             NSAccessibilityPriorityKey : @(NSAccessibilityPriorityHigh)
         });
+    // The other button, if it still says so from an earlier press, says
+    // Copy Diagnostics again at once: that press's restore is superseded.
+    NSButton* other = pressed == _problemFixButton ? _diagnosticsButton : _problemFixButton;
+    if ([other.title isEqualToString:@(words::copied)] ||
+        [other.title isEqualToString:@(words::copy_failed)])
+        other.title = @(words::copy_diagnostics);
     const NSUInteger press = ++copies_;
     __weak NSButton* weakPressed = pressed;
     __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;

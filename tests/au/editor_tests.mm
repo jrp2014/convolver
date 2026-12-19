@@ -968,7 +968,6 @@ void meters_never_move_the_window() {
     current.filter_name = "room.wav";
     current.filter_refused = "Could not load “hall-96k.wav”.";
     current.filter_playing = "Still playing “room.wav”.";
-    current.filter_note = current.filter_refused + "\n" + current.filter_playing;
     current.problem = "The new filter is for 96000 Hz. The host is running at 48000 Hz.";
     current.cause = "The file was made for another sample rate.";
     current.fix = "Choose a filter made for 48000 Hz.";
@@ -1059,6 +1058,9 @@ void meters_never_move_the_window() {
                 text(NSStringFromRect(frame)) + ", dropped the selection (" +
                 std::to_string(view.explanationView.selectedRange.length) + ") or Copied (" +
                 text(view.problemFixButton.title) + ")");
+    // The summary, whose words change at every refresh, offers no selection
+    // to lose.
+    require(!view.outputSummaryField.selectable, "the Speakers summary can be selected");
 
     // Samples over full scale: the summary, the slot and the bar say so;
     // nothing moves, from Speakers or Details; Reset Peaks puts it back.
@@ -1103,6 +1105,22 @@ void meters_never_move_the_window() {
     require(view.fitCount == details_fits &&
                 view.referenceField.currentEditor.selectedRange.length == 4,
             "a meter refresh dropped the selection in Technical details or fitted the window");
+    [host makeFirstResponder:nil];
+    // Shown once nothing is selected, and still not fitted: the details
+    // scroll in the height they have (decision 25).
+    const NSRect details_frame = view.frame;
+    tick(.5f, 0);
+    require(view.fitCount == details_fits && NSEqualRects(view.frame, details_frame) &&
+                contains(view.referenceField.stringValue, "Average block"),
+            "Processing time after the selection fitted the window or was not shown: " +
+                text(view.referenceField.stringValue));
+    // "Copied" on the fix gives way when Copy Diagnostics in Details is
+    // pressed, rather than staying on it.
+    [view.diagnosticsButton performClick:nil];
+    require([view.diagnosticsButton.title isEqualToString:@"Copied"] &&
+                ![view.problemFixButton.title isEqualToString:@"Copied"],
+            "Copied stayed on the fix: " + text(view.problemFixButton.title) + " / " +
+                text(view.diagnosticsButton.title));
     [host makeFirstResponder:nil];
     [view showReference:NO];
     [view showWorkspace:0];
