@@ -137,7 +137,9 @@ void show_workspace(HWND view, convolver::view::Workspace workspace) {
     click(item(view, win::workspace_first + static_cast<int>(at)));
 }
 // Plays `blocks` blocks of 512 frames at `level` through the mono
-// processor, as a host's audio thread does, so the meters move.
+// processor, as a host's audio thread does, so the meters move. With the
+// Latency of 1024 the window sets, a level reaches the outputs two blocks
+// later: three blocks show it.
 void play(Processor& p, float level, int blocks = 1) {
     std::vector<float> in(512, level), out(512, 0.f);
     float* ins[] = {in.data()};
@@ -774,7 +776,7 @@ void window(const fs::path& picture) {
     {
         HWND rows = item(shown, win::output_rows);
         HWND speakers = item(shown, win::workspace_first);
-        play(p, 0.25f);
+        play(p, 0.25f, 3);
         tick(shown, win::refresh_timer);
         const RECT steady = own_rect(shown);
         require(text(rows).find(L"dBFS now") != std::wstring::npos &&
@@ -795,7 +797,7 @@ void window(const fs::path& picture) {
         tick(shown, win::refresh_timer); // The readings have not changed since.
         require(text(rows) != held,
                 "rows held back while selected stayed stale after it: " + utf8(text(rows)));
-        play(p, 4.f);
+        play(p, 4.f, 3);
         tick(shown, win::refresh_timer);
         require(text(item(shown, win::output_summary)).find(L"\u26A0 ") == 0 &&
                     text(item(shown, win::output_advice)).find(L"Clip-safe") !=
@@ -804,7 +806,7 @@ void window(const fs::path& picture) {
                     same_rect(own_rect(shown), steady),
                 "clipping: " + utf8(text(item(shown, win::output_summary))));
         show_workspace(shown, convolver::view::Workspace::details);
-        play(p, 4.f);
+        play(p, 4.f, 3);
         tick(shown, win::refresh_timer);
         require(text(speakers).find(L"\u26A0 ") == 0, "clipping not shown from Details");
         show_workspace(shown, convolver::view::Workspace::speakers);
