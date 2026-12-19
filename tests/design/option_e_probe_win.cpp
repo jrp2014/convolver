@@ -596,7 +596,7 @@ void draw_plot(const DRAWITEMSTRUCT& d, bool difference) {
             for (std::size_t sp = 0; sp < s.legend; ++sp)
                 curve(curve_colour(sp), pass ? 1 : (sp == chosen ? px(2) : 1),
                       pass ? PS_DASH : PS_SOLID, [&](double f, int x) {
-                          double level = e::base_db(sp, f);
+                          double level = e::compared_db(s, sp, f);
                           if (pass == 0 && compared)
                               level += e::difference_db(s.change, sp, f);
                           level = std::max(-30.0, level);
@@ -844,7 +844,7 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
     unspoken.clear();
     drawn.clear();
     current = &s;
-    const int column = px(e::alongside(s) ? e::alongside_column : s.width);
+    const int column = px(e::analysis_column(s));
     const int left = px(e::margin), wide_px = column - 2 * left;
     RECT frame{0, 0, px(s.width), px(s.height)};
     const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_CLIPCHILDREN;
@@ -1036,7 +1036,7 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         int total = 0;
         const e::Workspace shown =
             beside && s.workspace == e::Workspace::speakers ? e::Workspace::analysis : s.workspace;
-        const std::pair<const char*, e::Workspace> all[] = {{"Analysis", e::Workspace::analysis},
+        const std::pair<const char*, e::Workspace> all[] = {{"Response", e::Workspace::analysis},
                                                             {"Speakers", e::Workspace::speakers},
                                                             {"Details", e::Workspace::details}};
         for (const auto& [label, which] : all) {
@@ -1049,10 +1049,24 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
             total += b.w;
             bar.push_back(b);
         }
+        // "Show:" says the bar chooses what the lower part shows.
+        Item show = p.text("Show:", body, true);
+        bar.insert(bar.begin(), show);
+        total += show.w + px(6);
         int x = (wide_px - total) / 2;
         for (Item& b : bar) {
             b.at = x;
-            x += b.w;
+            x += b.w + (b.hwnd == show.hwnd ? px(6) : 0);
+        }
+        // At the bar's end, where both columns fit: the user's choice of
+        // Speakers beside Response (decision 21).
+        if (e::beside_offered(s)) {
+            Item choice = p.check(L"Speakers beside Response", beside);
+            SetWindowLongW(choice.hwnd, GWL_STYLE,
+                           GetWindowLongW(choice.hwnd, GWL_STYLE) | WS_GROUP);
+            Probe::name(choice.hwnd, L"Show Speakers beside Response");
+            choice.at = wide_px - choice.w;
+            bar.push_back(choice);
         }
         p.row("workspace bar", 0, "workspace bar", bar, gap + px(2), 0);
     }
@@ -1062,6 +1076,12 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         const std::wstring who = wide(sp.name) + L" · " + wide(sp.output);
         q.row("Adjust", region, "Adjust's heading",
               {q.clipped(L"Adjusting " + who, strong, inner_w - px(20))}, px(8), px(6), px(10));
+        // The edit's scope before the edit (the walkthrough of 19 December).
+        if (bank)
+            q.row("Adjust", region, "Adjust's scope",
+                  {q.wrapped("These settings apply to every filter in the bank.", body,
+                             inner_w - px(20), true)},
+                  px(2), px(6), px(10), false);
         std::vector<Item> one{q.text("Trim:", body, true)};
         for (const Item& i : q.number(sp.trim, px(44), who + L", trim, dB"))
             one.push_back(i);
@@ -1108,8 +1128,6 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
                  : std::string("Delay ") + sp.delay_samples + " samples = " + sp.delay_ms + " ms. ";
         note += "Peak so far " + std::to_string(below) + " dB below clipping (−" +
                 std::to_string(below) + ".0 dBFS).";
-        if (bank)
-            note += " Speaker settings apply to every filter in the bank.";
         q.row("Adjust", region, "Adjust's note",
               {q.wrapped(note.c_str(), small_font, inner_w - px(20), true)}, px(6), px(6), px(10),
               false);
@@ -1230,7 +1248,7 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
     } else if (s.workspace == e::Workspace::speakers && !beside) {
         speakers_workspace(p, wide_px, 1);
     } else {
-        // Analysis: view, input, legend, plot, difference strip, cursor,
+        // Response: view, input, legend, plot, difference strip, cursor,
         // caption with Plot options, finding and the selected speaker.
         if (s.plot != e::Plot::empty) {
             std::vector<Item> views;
@@ -1409,7 +1427,7 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
 
     const int top = px(e::margin_vertical);
     int least = p.lay_out(top, px(s.height));
-    // Speakers beside Analysis, from about 1,150 points.
+    // Speakers beside Response, where the user chose it (decision 21).
     int right_least = 0;
     std::optional<Probe> right;
     if (beside) {

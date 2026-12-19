@@ -59,3 +59,31 @@
   tests keep its checks, and the design is measured again at the three
   working sizes before any grows. See the
   [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-policy).
+- **19 December 2026.** Decision 19 added a workspace bar, about 30
+  points, so the comparison no longer fitted 560 × 640 and 760 × 680.
+  jrp moved **Bypass** from playback to the top line, beside the Status
+  that says whether the filter is processing, and trimmed the top and
+  bottom margins from 14 to 12 points; measured, the comparison then fits
+  all three working sizes on macOS and Windows with "Which correction do
+  you prefer?" kept, so no size grows. He preferred this to dropping the
+  question (an outside review's suggestion), letting Analysis scroll, or
+  growing the sizes. See the
+  [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes).
+- **19 December 2026.** An outside review found that Speakers shown
+  automatically beside Analysis from 1,152 points narrowed the plot from
+  1,151 to 760 points wide, against the rule that a wider window never
+  narrows it. jrp chose to show Speakers beside Analysis only on the
+  user's request, remembered with the display preferences, where both
+  columns' measured least widths fit, with Analysis taking all the width
+  left; where the window becomes too narrow, Speakers is a workspace again
+  and the user stays in their workspace. A draggable divider was not
+  chosen. See the
+  [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-policy).
+- **19 December 2026.** After his walkthrough of the mock-up, in which
+  someone who only wants to apply a reverb could not tell whether to pick
+  Analysis or another workspace, jrp chose to label the workspace bar
+  **Show:** and call the default workspace **Response**: "Show: Response ·
+  Speakers · Details". Before and Now keep their names, with the newer
+  version on disk on a line of its own and the note saying what Reload
+  replaces before it is pressed. See the
+  [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes).

@@ -95,11 +95,12 @@ merged and #637 had closed unmerged.
   finding and one suggestion sit under it; problems appear as exceptions
   in a bounded area that never hides one, not a permanent checklist; the
   plot, the speakers' calibration and the technical details each have a
-  workspace (Analysis, Speakers, Details), and the selected speaker keeps
-  one row in Analysis; playback controls stay at the bottom. 560 × 640
+  workspace (Response, Speakers, Details), and the selected speaker keeps
+  one row in Response; playback controls stay at the bottom. 560 × 640
   points is the complete window; 760 × 680 adds a larger plot and
-  precision controls; 960 × 680 a wider plot, with Speakers beside it
-  only where the plot keeps its width ([the window](#the-window)).
+  precision controls; 960 × 680 a wider plot; where both fit, the user
+  can put Speakers beside Response, a remembered choice
+  ([the window](#the-window)).
 - **Look.** A measurement instrument, not a product skin: native controls,
   system colours, a plain plot with a hairline grid and engineering scales
   ([visual style](#visual-style)), adopted throughout the window.
@@ -430,8 +431,11 @@ version before is not a slot.
 - **Once the user compares** (switches to Before, or ticks **Match levels**
   or **Blind**), Auto-Reload pauses, so what they are comparing does not
   change under them. A change to the file meanwhile is noted, not loaded
-  ("Living room.cfg changed again at 19:51; that version is on disk.
-  Choose Reload to hear it.").
+  ("Living room.cfg changed again at 19:51; that version is on disk, not
+  loaded. Reload replaces Now (19:47) with it; Before (19:42) stays.").
+  **Reload** during the comparison does exactly that, so the newer
+  version is always told apart from the two being compared, and what
+  Reload replaces is said before it is pressed.
 - **Keep means keep** (jrp, 13 December 2026). Keeping never writes or
   reloads the file. Keep Now ends the comparison with Now playing; Keep
   Before ends it with Before playing in place of Now. In both cases
@@ -572,6 +576,17 @@ unchanged and C 4.0 dB down.
 - **Clip-safe stays safe**: an offset only attenuates, so a slot playing
   in Clip-safe mode keeps its guarantee, and the theoretical peak shown
   includes the offset.
+- **Clip-safe never breaks the matching.** The offsets are worked out
+  from each slot's effective level with the gain its Gain mode plays, so
+  choosing Clip-safe works every offset out again and the slots stay
+  matched; Clip-safe's reduction simply takes part of a slot's matching
+  attenuation, or pulls the others down with it where the quietest slot
+  needed it. Each side of the comparison says, at a glance, whether the
+  pair is matched and what the slot plays at, with Clip-safe's share
+  ("matched −4.0 dB, 2.5 of it Clip-safe", or "Clip-safe −2.5 dB, not
+  level-matched" with **Match levels** off), so a preference cannot come
+  from an unnoticed level difference (the walkthrough of 19 December
+  2026).
 - **A silent filter** (every path zero, or a loudness more than
   100 dB below full-scale pink noise, so it has no level to match) is left
   out of the matching and plays at its own gain, marked "silent: not
@@ -646,7 +661,7 @@ with the output settings in CNVS 7; without a name a row is "Out 5" and
 the panel is titled **Outputs**. (jrp, 13 December 2026: user names are
 saved in CNVS 7, up to 64 bytes of UTF-8 each.) The table and the
 selected speaker's adjustments are the **Speakers** workspace (decision
-19), beside Analysis where the plot keeps its width; Analysis keeps the
+19), beside Response where the user chooses and both fit (decision 21); Response keeps the
 **selected speaker's row** (its name in a menu, live level, Mute, Solo and
 **Adjust…**) ([sizes](#layout-and-sizes)).
 Selecting a row, or a speaker in the strip's menu, selects that speaker's
@@ -1221,6 +1236,10 @@ outside review).
 | Version 3 · matched −1.6 dB | Uncorrected · matched 0.0 dB |
 | | **Compare with…** (a menu of its own) |
 
+- **Every filter's figures are its own.** A slot's curve, findings,
+  peak bound and level are the same whether it plays, is the candidate,
+  is Before or Now, or has just been kept; only the overlay and the
+  difference change with the pair (the walkthrough of 19 December 2026).
 - **The playing side is a status, not a button**: a check mark, the word
   Playing and the slot, in the label colour inside an outline in the
   accent colour, so it reads in Light and Dark alike (white text on the
@@ -1411,21 +1430,27 @@ for host, Mismatch, Audio fault, Silent and Bypassed stay the status
 beside the filter's name, in today's words; where the listener has
 something to do, the state also appears as a problem at the top in the
 form above, with its fix (**Choose File…**, **Try an Example**). With no
-filter, or after a first load fails, the plot's place says what will
-appear there once a filter plays.
+filter the Status says so once ("No filter"), the name's place is empty,
+and the problem leads with what to do ("Choose a filter to start.") above
+its two buttons; with no filter, or after a first load fails, the plot's
+place says what will appear there once a filter plays.
 
 ### Layout and sizes
 
 Top to bottom, at every size (decision 19):
 
-1. **Choose Filter**, the filter's name and the Status on one line.
+1. **Choose Filter**, the filter's name, the Status and **Bypass** on one
+   line (decision 20): Bypass sits with the Status that says whether the
+   filter is processing, and stays in view however the window scrolls.
 2. **The problems area**, when there is a problem ([exceptions](#exceptions)).
 3. **The comparison** (or, with one filter, its description), then **the
    quiet line** when there is no problem.
-4. **The workspace bar**: **Analysis**, **Speakers** and **Details**, a
-   native segmented control. Analysis is the default.
+4. **The workspace bar**: **Show:** then **Response**, **Speakers** and
+   **Details**, a native segmented control (decision 22). Response is the
+   default; the label says the bar chooses what the lower part shows, so
+   someone who only wants a reverb sees there is nothing to pick.
 5. **The workspace**, which takes the height left:
-   - **Analysis**: view, input, the legend that selects the speaker, the
+   - **Response**: view, input, the legend that selects the speaker, the
      plot, the **difference strip** under a Frequency comparison (about
      50 points, ±6 dB unless it needs more; on by default, as
      [the overlay](#the-overlay) says), the caption with **Plot shows:
@@ -1444,8 +1469,10 @@ Top to bottom, at every size (decision 19):
      speaker's **Adjust** box, always open here: Trim, one **Delay** box
      with a unit menu (ms or samples) and the other unit's value beside it
      where there is room, **Polarity:** with its menu, the peak so far and
-     **Reset Alignment…**, with a line saying that speaker settings apply
-     to every filter in the bank.
+     **Reset Alignment…**; directly under its heading, before any control,
+     a line saying that these settings apply to every filter in the bank,
+     so the edit's scope is known before the edit (the walkthrough of
+     19 December 2026).
    - **Details**, for technical and infrequently needed information:
      **Problems** (every problem whole, when there is one), **Filter and
      signal** (the host, the filter, the delay, the peak bound: the facts
@@ -1457,8 +1484,8 @@ Top to bottom, at every size (decision 19):
      **Show Log**.
 6. **Playback**, always at the bottom in the same place, with today's
    controls as they are: the **Gain** and **Mix** sliders, each with its
-   typed value and unit (and Mix's Dry and Wet ends), **Gain mode**,
-   **Latency** and **Bypass**.
+   typed value and unit (and Mix's Dry and Wet ends), **Gain mode** and
+   **Latency**. Bypass moved to the top line (decision 20).
 
 Every figure says what it is relative to: live levels in dBFS, the peak
 so far in dBFS or as dB below clipping (saying which), gains, trims and
@@ -1474,10 +1501,10 @@ sees the measured sizes.
 
 | Size (points) | What it shows |
 | --- | --- |
-| **560 × 640** (working target), the smallest | The complete window: the comparison, the problems area, the three workspaces and playback. In Analysis, **▸ Plot options**, **▸ More about this difference** and **▸ Decay times by band** are disclosures |
+| **560 × 640** (working target), the smallest | The complete window: the comparison, the problems area, the three workspaces and playback. In Response, **▸ Plot options**, **▸ More about this difference** and **▸ Decay times by band** are disclosures |
 | **760 × 680** (working target) | All of the above, with a larger plot and the cursor readout under it (frequency, the selected speaker, both slots' levels and their difference) with Show Cursor and Copy Data in the caption |
-| **960 × 680** (working target) | All of the above, with a wider plot. Speakers stays a workspace: beside the plot it would leave the plot narrower than at 959 points ([layout policy](#layout-policy)) |
-| **Speakers beside Analysis**, from about 1,150 points wide | Where the plot keeps at least the width it has at 760 points, the Speakers workspace shows beside Analysis, and the bar offers Analysis and Details |
+| **960 × 680** (working target) | All of the above, with a wider plot |
+| **Speakers beside Response**, where both columns fit (about 950 points on macOS) and the user chooses it | **Speakers beside Response**, a check box at the end of the workspace bar shown only where both fit, puts Speakers in a column of its own width beside Response, which takes all the width left; the bar then offers Response and Details. The choice is remembered with the display preferences; where the window becomes too narrow, Speakers is a workspace again, the workspace the user was in stays, and widening brings the column back (decision 21) |
 
 **Measured so far** (13 December 2026, macOS 26 and Windows at 96 DPI,
 before the decisions above): at 560 × 640 the everyday comparison needed
@@ -1499,7 +1526,7 @@ comparison needed 668 points at 560 × 640 and 687 at 760 × 680 on macOS
 (650 and 671 on Windows, up to 686 at 125%), while Speakers at 960 × 680
 (627) and Speakers beside Analysis at 1,152 × 680 (655) fitted. With
 Bypass beside the Status on the top line and 12-point top and bottom
-margins (577b44f, on trial and not yet decided), the comparison needs 640
+margins (577b44f, jrp's decision 20), the comparison needs 640
 and 659 on macOS and at most 634 and 656 on Windows, so it fits all three
 sizes; Before and Now, several problems, a problem too long for its area,
 long names, Details and every disclosure open grow the window or scroll,
@@ -1533,7 +1560,7 @@ rules tuned to fit a set of examples.
   ([exceptions](#exceptions)); each comparison side's detail at most
   three lines; the quiet line at most two. Playback has a fixed height.
 - **Minimum usable dimensions.** 560 points wide. The workspace's least
-  height is the Analysis workspace with the plot at its least (110
+  height is the Response workspace with the plot at its least (110
   points of curves), the difference strip, the finding's headline and Try,
   and the speaker row; Speakers with three table rows and the Adjust
   box; Details with three lines of its text.
@@ -1561,11 +1588,12 @@ rules tuned to fit a set of examples.
   workspace, which scrolls.
 - **Responsive width.** Thresholds follow the content's measured needs,
   not fixed sizes: the cursor readout appears where the plot is wide
-  enough for it; the Speakers workspace shows beside Analysis only where
-  the plot keeps at least the width it has at the 760-point layout. **A
-  wider window never makes the plot narrower and never loses a
-  capability.** A menu takes its own width ("Compare with…" needs 143
-  points on macOS).
+  enough for it; Speakers can go beside Response where both columns'
+  measured least widths fit, and only when the user chooses it
+  (decision 21). **A wider window never makes the plot narrower and never
+  loses a capability**: Response takes all the width Speakers leaves, so
+  the plot narrows only when the user puts Speakers beside it. A menu
+  takes its own width ("Compare with…" needs 143 points on macOS).
 - **More content goes in a workspace.** A new feature joins the workspace
   it belongs to (more outputs in Speakers, processing time in Details);
   it does not add a row to the top or to playback.
@@ -1590,7 +1618,7 @@ rules tuned to fit a set of examples.
   | Test | Expected |
   | --- | --- |
   | Every width from 560 to 1,600 points | The plot never narrows as the window widens, except where the user has put Speakers beside it; nothing cut off or lost |
-  | Resizing back and forth across the width where Speakers can go beside Analysis | The selection, focus and scroll positions survive |
+  | Resizing back and forth across the width where Speakers can go beside Response | The selection, focus and scroll positions survive |
   | A host that refuses a resize, or grants part of it | Every control reachable; Bypass in view |
   | A problem arriving while the user types a value | The typed value survives |
   | Several problems arriving and clearing in different orders | A stable order and the right problems left |
@@ -1660,7 +1688,8 @@ mode get equal care.
   activity bar each, in a single colour with no zones; a check's verdict
   is a small ✓ or ! symbol in the label colour, never a coloured light.
 - **Typography and spacing.** The system font at the window's existing
-  sizes, the same 20-point margins and 10-point gaps, controls aligned with
+  sizes, 20-point margins at the sides and 12 points above and below
+  (decision 20), 8-point gaps between sections (decision 18), controls aligned with
   the form above them, tabular digits wherever numbers line up (meters,
   tables, facts).
 - **Plain language.** Every control and figure has a plain explanation in
@@ -2034,6 +2063,33 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
     overflow priorities and responsive behaviour, and permanent tests keep
     its checks. The design is measured again at 560 × 640, 760 × 680 and
     960 × 680 before any size grows.
+20. **Bypass on the top line** (jrp, 19 December 2026, on the
+    measurements of decision 19). The workspace bar added about 30 points,
+    so the comparison no longer fitted 560 × 640 and 760 × 680. Bypass
+    moves from playback to the top line, beside the Status that says
+    whether the filter is processing, and the top and bottom margins go
+    from 14 to 12 points. Measured at 577b44f, the comparison then fits all
+    three sizes on both systems (macOS 640 and 659 points, Windows at most
+    634 and 656) with "Which correction do you prefer?" kept; jrp preferred
+    this to dropping the question, scrolling Analysis or growing the sizes.
+21. **Speakers beside Analysis on request** (jrp, 19 December 2026, after
+    an outside review found that the automatic column from 1,152 points
+    narrowed the plot from 1,151 to 760 points wide, against the rule that
+    a wider window never narrows it). Speakers goes beside Analysis only
+    when the user chooses it and both columns' measured least widths fit;
+    Analysis takes all the width left; the choice is remembered with the
+    display preferences, and where the window becomes too narrow Speakers
+    is a workspace again without moving the user from the workspace they
+    were in. A draggable divider was not chosen.
+22. **"Show: Response · Speakers · Details"** (jrp, 19 December 2026,
+    after his walkthrough of the mock-up: someone who only wants to apply
+    a reverb could not tell whether they should pick Analysis or another
+    workspace). The bar is labelled **Show:**, and the workspace decision
+    19 called Analysis is called **Response**, so the bar reads as a
+    choice of view, not of what Convolver does; Response stays the
+    default. Before and Now keep their names: the newer version on disk
+    has its own line, and the note says what Reload replaces before it is
+    pressed.
 
 Also decided: the load figures are called **Processing time** and shown as
 figures only, with no gauge or traffic-light colours; and the mock-up's

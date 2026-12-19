@@ -30,13 +30,13 @@ inline constexpr double axis_bottom = 16; // The frequency axis's figures.
 // The difference strip under a Frequency comparison (the plan's overlay,
 // on by default): ±6 dB in 50 points.
 inline constexpr double difference_height = 50;
-// The Speakers workspace shows beside Analysis only where Analysis keeps
-// the column it has at 760 points (the plan's layout policy: a wider
-// window never narrows the plot) and the speakers' column has its least
-// width (360 points) beside it.
-inline constexpr double alongside_column = 760;
+// Speakers goes beside Response only when the user chooses it and both
+// columns fit (decision 21): Response at least 560 points, the speakers'
+// column 360 points, with a divider and 16 points either side. Response
+// takes all the width left, so the plot narrows only by the user's choice.
+inline constexpr double analysis_least = 560;
 inline constexpr double speakers_column = 360;
-inline constexpr double alongside_from = alongside_column + 2 * 16 + speakers_column;
+inline constexpr double alongside_from = analysis_least + 2 * 16 + speakers_column;
 // The problems area's bounds (decision 19): a headline of two lines at
 // most and a detail of three, then an ellipsis and Review All.
 inline constexpr int headline_lines = 2;
@@ -202,9 +202,13 @@ struct Scenario {
     // plot, the finding, the speaker row, Adjust and the table all show.
     // A right-hand speaker shows the right-hand legend (input 2).
     std::size_t selected = 0;
-    bool strip = true; // The selected speaker's row, in Analysis.
+    bool strip = true; // The selected speaker's row, in Response.
+    // The compared slot's own departure from base_db, so that each slot's
+    // curve is the same whether it plays, is compared or was kept.
+    Change compared{0, 1000, 0, 1, 0};
     Workspace workspace = Workspace::analysis;
-    bool plot_options_open = false;                // ▸ Plot options, in Analysis.
+    bool beside = false;                           // The user chose Speakers beside Response.
+    bool plot_options_open = false;                // ▸ Plot options, in Response.
     bool delay_in_ms = false;                      // Adjust's Delay unit.
     bool matched = true;                           // Match levels.
     const char* plot_shows = "Effective response"; // Or "Filter only".
@@ -221,9 +225,16 @@ struct Scenario {
     const char* latency = "512 frames";
 };
 
-// Whether the Speakers workspace shows beside Analysis.
-inline bool alongside(const Scenario& s) {
+// Whether the Speakers workspace can go beside Response, and whether it does.
+inline bool beside_offered(const Scenario& s) {
     return s.width >= alongside_from;
+}
+inline bool alongside(const Scenario& s) {
+    return s.beside && beside_offered(s);
+}
+// The Response column's width, its margins included.
+inline double analysis_column(const Scenario& s) {
+    return alongside(s) ? s.width - 2 * 16 - speakers_column : s.width;
 }
 
 // The problems, most serious first: a refusal or fault, then what has
@@ -346,10 +357,12 @@ inline constexpr std::array<Problem, 2> refused_and_clipped{{
      "Use Clip-safe, offered with C below, lowers B 0.3 dB and C 2.5 dB so that full-scale input "
      "cannot clip either."},
 }};
+// With no filter the Status says so once; the problem area gives the two
+// ways to start (the walkthrough of 19 December 2026).
 inline constexpr std::array<Problem, 1> no_filter{{
-    {Tone::info, "No filter is loaded.",
-     "The input passes through at the Gain and Mix settings. Choose a filter, or drop its file "
-     "on this window.",
+    {Tone::info, "Choose a filter to start.",
+     "Until then the input passes through at the Gain and Mix settings. You can also drop a "
+     "filter's file on this window.",
      "Choose File…", "Try an Example"},
 }};
 inline constexpr std::array<Problem, 1> first_load_failed{{
@@ -387,7 +400,7 @@ inline constexpr Finding long_treble{
     "Might mean: a slightly softer top from B; a difference this small can be hard to hear.",
     "Elsewhere they differ by under 0.3 dB."};
 
-inline constexpr std::array<Scenario, 22> scenarios{{
+inline constexpr std::array<Scenario, 24> scenarios{{
     {.id = "E-560-room-correction",
      .what = "Comparing B and D; Left treble selected, with adjustments",
      .width = 560,
@@ -463,7 +476,7 @@ inline constexpr std::array<Scenario, 22> scenarios{{
      .what = "No filter loaded",
      .width = 560,
      .height = 640,
-     .filter_name = "No filter loaded",
+     .filter_name = "",
      .status = "No filter",
      .problems = no_filter,
      .plot = Plot::empty,
@@ -475,7 +488,7 @@ inline constexpr std::array<Scenario, 22> scenarios{{
      .what = "The first load failed: nothing plays",
      .width = 560,
      .height = 640,
-     .filter_name = "No filter loaded",
+     .filter_name = "",
      .status = "Load failed",
      .status_tone = Tone::error,
      .problems = first_load_failed,
@@ -549,7 +562,7 @@ inline constexpr std::array<Scenario, 22> scenarios{{
      .cursor_line = "63 Hz · Left bass, dB relative to the input: B −4.8, D −3.0, B − D −1.8",
      .finding = bass},
     {.id = "E-960-analysis",
-     .what = "Analysis across the whole width, with the cursor",
+     .what = "Response across the whole width, with the cursor",
      .width = 960,
      .height = 680,
      .question = "Which correction do you prefer?",
@@ -666,7 +679,7 @@ inline constexpr std::array<Scenario, 22> scenarios{{
      .finding = c_bass,
      .workspace = Workspace::details},
     {.id = "E-1152-alongside",
-     .what = "Speakers beside Analysis, from about 1,150 points",
+     .what = "Speakers beside Response, chosen by the user, at 1,152 points",
      .width = 1152,
      .height = 680,
      .question = "Which correction do you prefer?",
@@ -678,7 +691,35 @@ inline constexpr std::array<Scenario, 22> scenarios{{
      .cursor_line = "9.0 kHz · Left treble, dB relative to the input: B −6.1, D −5.1, B − D −1.0",
      .finding = treble,
      .selected = 4,
-     .workspace = Workspace::speakers},
+     .workspace = Workspace::speakers,
+     .beside = true},
+    {.id = "E-960-beside",
+     .what = "Speakers beside Response at 960 points, the narrowest Response column",
+     .width = 960,
+     .height = 680,
+     .question = "Which correction do you prefer?",
+     .playing = b_revised,
+     .other = d_reference,
+     .quiet = quiet_room,
+     .change = treble_change,
+     .finding = treble,
+     .selected = 4,
+     .workspace = Workspace::speakers,
+     .beside = true},
+    {.id = "E-1152-analysis",
+     .what = "Response at 1,152 points, Speakers not beside: the plot takes the width",
+     .width = 1152,
+     .height = 680,
+     .question = "Which correction do you prefer?",
+     .playing = b_revised,
+     .other = d_reference,
+     .quiet = quiet_room,
+     .change = treble_change,
+     .cursor = true,
+     .cursor_line = "9.0 kHz · Left treble, dB relative to the input: B −6.1, D −5.1, B − D −1.0",
+     .finding = treble,
+     .selected = 4,
+     .workspace = Workspace::analysis},
 }};
 
 // The synthetic responses, in dB relative to the input, that both probes
@@ -699,7 +740,8 @@ inline double base_db(std::size_t legend_index, double f) {
         return 20 * std::log10(lowpass(3000, f)) - 5;
     }
 }
-// The playing slot minus the compared one.
+// The playing slot minus the compared one, or one curve's own departure
+// from base_db.
 inline double difference_db(const Change& c, std::size_t legend_index, double f) {
     double db = 0;
     if (legend_index == c.speaker) {
@@ -711,6 +753,11 @@ inline double difference_db(const Change& c, std::size_t legend_index, double f)
         db += c.db2 * std::exp(-x * x) + c.shelf2_db * lowpass(200, f);
     }
     return db;
+}
+// The compared slot's curve (and the only one with one filter): the same
+// for a slot wherever it appears.
+inline double compared_db(const Scenario& s, std::size_t legend_index, double f) {
+    return base_db(legend_index, f) + difference_db(s.compared, legend_index, f);
 }
 // The decay plot's one broadband curve, and the bands on demand: seconds
 // to fall by 60 dB.
