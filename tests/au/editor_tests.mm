@@ -1123,10 +1123,18 @@ void files() {
                                   : [styled attribute:NSForegroundColorAttributeName
                                                atIndex:still.location
                                         effectiveRange:nullptr];
+    NSFont* strong = [NSFont systemFontOfSize:[NSFont systemFontSize] weight:NSFontWeightSemibold];
+    NSFont* refused_font = [styled attribute:NSFontAttributeName atIndex:0 effectiveRange:nullptr];
+    NSFont* playing_font = still.location == NSNotFound ? nil
+                                                        : [styled attribute:NSFontAttributeName
+                                                                     atIndex:still.location
+                                                              effectiveRange:nullptr];
     require([refused_colour isEqual:[NSColor systemRedColor]] &&
-                [playing_colour isEqual:[NSColor labelColor]],
-            "refusal note colours: " + text(refused_colour.description) + " / " +
-                text(playing_colour.description));
+                [playing_colour isEqual:[NSColor labelColor]] && [refused_font isEqual:strong] &&
+                [playing_font isEqual:strong],
+            "refusal note emphasis: " + text(refused_colour.description) + " / " +
+                text(playing_colour.description) + ", " + text(refused_font.description) + " / " +
+                text(playing_font.description));
     // Recover: the refusal and warning disappear, the window shrinks back to
     // its active height, and Choose Filter and the filter name stay put.
     require([view loadFile:@(long_named.c_str())], "recovery load refused");
