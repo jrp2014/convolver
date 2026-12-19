@@ -164,7 +164,7 @@ fs::path write_file(const fs::path& folder, const std::string& name, const Confi
     return cfg;
 }
 
-// The audio thread's CPU time in seconds, or -1 where it is not measured.
+// The current thread's CPU time in seconds, or -1 where it is not measured.
 // Windows updates thread times only at the scheduler's tick (about 15 ms),
 // too coarse for a callback.
 double thread_cpu() {
@@ -666,6 +666,11 @@ Judged judge(const RunRecord& rec, const Limits& l) {
                               (*p.held - *p.prepared) * 1000);
                 why += ":" + p.stages + text;
             }
+            if (p.caller_cpu) {
+                std::snprintf(text, sizeof text, " (caller CPU time %.1f ms)",
+                              *p.caller_cpu * 1000);
+                why += text;
+            }
             over.push_back(std::move(why));
             hold_over = true;
         }
@@ -920,6 +925,8 @@ void write_records(std::ostream& out, const std::string& format, const Result& r
             out << (k ? "," : "") << "\n      {\"name\": " << quoted(p.name)
                 << ", \"baseline\": " << (p.baseline ? "true" : "false")
                 << ", \"held\": " << (p.held ? number(*p.held) : std::string("null"))
+                << ", \"caller_cpu\": "
+                << (p.caller_cpu ? number(*p.caller_cpu) : std::string("null"))
                 << ", \"accepted\": " << (p.accepted ? "true" : "false")
                 << ", \"audio_held\": " << (p.audio_held ? "true" : "false")
                 << ", \"reported\": " << (p.reported ? "true" : "false")
@@ -1069,12 +1076,18 @@ Result run(lifecycle::Driver& driver, const std::vector<Entry>& entries,
                         if (const auto log = environment("CONVOLVER_LOG"); !log.empty())
                             logged.emplace(log);
                         double begun_at = 0, ended_at = 0;
+                        std::optional<double> caller_cpu;
                         const auto timed = [&] {
+                            // Keep the CPU clock reads outside both wall clocks.
+                            const double cpu_before = thread_cpu();
                             begun_at = audio.now();
                             const auto begun = Clock::now();
                             outcome = e.load(*f, audio);
                             held = outcome.held.value_or(Clock::now() - begun);
                             ended_at = audio.now();
+                            const double cpu_after = thread_cpu();
+                            if (!outcome.held && cpu_before >= 0 && cpu_after >= cpu_before)
+                                caller_cpu = cpu_after - cpu_before;
                         };
                         if (e.audio_waits) {
                             std::lock_guard hold(audio.gate()); // Timed once audio has stopped.
@@ -1084,6 +1097,7 @@ Result run(lifecycle::Driver& driver, const std::vector<Entry>& entries,
                         audio.wait_for(settle);
                         auto p = phase(f == &x ? "first load" : "replacement", false, audio.take());
                         p.held = held.count();
+                        p.caller_cpu = caller_cpu;
                         p.accepted = outcome.accepted;
                         p.audio_held = e.audio_waits;
                         if (logged)

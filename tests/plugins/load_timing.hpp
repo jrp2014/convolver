@@ -209,8 +209,11 @@ struct Phase {
     std::string name;
     bool baseline = false;      // Nothing loads: shows scheduling noise.
     std::optional<double> held; // Seconds the calling thread was held, for a load.
-    bool accepted = true;       // The load was accepted.
-    bool audio_held = false;    // The host held audio back: callbacks reported only.
+    // PERF-75: caller CPU seconds around that same call, where measured.
+    // Absent when the entry reports a different interval (the LV2 worker).
+    std::optional<double> caller_cpu;
+    bool accepted = true;    // The load was accepted.
+    bool audio_held = false; // The host held audio back: callbacks reported only.
     // Nothing loads and no limit applies: shown, never judged (PERF-14's
     // full history, until a limit for playing a long filter is decided).
     bool reported = false;

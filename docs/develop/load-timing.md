@@ -191,11 +191,23 @@ compiler, the FFT backend, the operating system and processor count, the
 time, the overall result and the count of entries by verdict, the audio
 thread's scheduling, the bare scheduler probe with every wake (PERF-69),
 and for each run its workload, limits, verdict and reasons, and for
-each phase its hold, the plug-in's stages and their total (`stages`,
-`prepared`), the time until heard (`heard`), a summary and every callback (due, wake, entry, return,
+each phase its hold (`held`), the caller's CPU time (`caller_cpu`),
+the plug-in's stages and their total (`stages`, `prepared`), the time until
+heard (`heard`), a summary and every callback (due, wake, entry, return,
 CPU time and success, in seconds). The Release jobs of the VST3 and Audio
 Unit workflows keep these files as a `load-timing-*` artifact, and a failed
 job keeps them with its test evidence.
+
+When a hold exceeds its limit, the reason also gives the calling thread's
+CPU time in milliseconds where available (PERF-75). Compare it with
+the whole hold. A large gap means the caller spent time off CPU.
+The clocks alone cannot distinguish waiting for work or I/O from
+losing time to another task.
+The CPU clock reads surround the elapsed measurement, so the CPU figure
+can be slightly larger on short calls. In the JSON both times are in
+seconds. `caller_cpu` is `null` outside loads, when the thread clock is
+unavailable (including Windows), or when the entry times a different
+interval (LV2's worker). Only elapsed time decides the hold verdict.
 
 CTest runs the three alone (`RUN_SERIAL`); the first line says which build
 ran, and the last gives the overall result. The plug-in candidates leave
@@ -424,6 +436,66 @@ was blocked or descheduled.
 The five qualifications left `stages` empty. The qualification now gives
 each process its own log in its work folder so the JSON can show where
 to look if a hold recurs. The limits and retries are unchanged.
+
+#### Repeated warm loads
+
+On 19 December 2026 the [hosted experiment](https://github.com/jrp2014/convolver/actions/runs/50519523653)
+and a local run on the M5 Max used Release builds with Accelerate.
+The [temporary job](https://github.com/jrp2014/convolver/blob/fa58ef253c38ca15425199670eb07c630d583722/.github/workflows/workloads.yml#L47-L153)
+shows the changes to the test alone. Each format ran its usual 1 s
+workload, then 32 pairs of different 10 s filters, changing the noise
+seed for every filter. Each pair went through state first and file
+second, with the usual limits and retries. The first restore loads an
+empty instance even with `--warm`. The replacement follows a full
+history of audio. By then the file entry can reuse the state entry's
+gain figures for the same filter.
+
+A second thread sampled the caller's Mach state, requesting 1 ms of
+sleep between samples. It could wake late or miss short waits. The
+`running`, `waiting` and `other` columns count samples in each state,
+with unclassified samples in `other`. After destroying each instance,
+the caller ran 30 million steps of integer arithmetic without locks,
+I/O or plug-in calls.
+
+The [records](../benchmarks/2026-12-19-perf75-warm.csv) keep every 10 s
+load, including retries. The sample gap is the longest interval without
+a sample within the call, including the ends. The remainder is the hold
+less logged preparation, rounded by the plug-in to 0.1 ms. Both phases
+of an attempt share one arithmetic control.
+
+Both calls met the 100 ms limit on all 32 first attempts on each Mac.
+The only retry was for a late wake during reset after
+VST3 `setState` on the hosted Mac (pair 4). The table gives minimum,
+median and maximum elapsed milliseconds.
+
+| Warm 10 s call | M5 Max, macOS 27.3 | Virtual M1, macOS 26.7.3 |
+| --- | ---: | ---: |
+| VST3 window file replacement | 5.1 / 6.2 / 13.7 | 7.7 / 10.7 / 53.2 |
+| Audio Unit first `RestoreState` | 12.5 / 16.5 / 25.8 | 23.3 / 41.2 / 65.4 |
+
+The slowest hosted calls differed.
+
+- **VST3, pair 10.** The caller used 15.0 ms of CPU in 53.2 ms.
+  Building playback took 18.6 ms and the time outside preparation
+  was 32.9 ms. In pair 11, 31.4 of 37.9 ms went into building playback.
+  The caller used 12.6 ms of CPU and the observer went 24.5 ms without
+  a sample. Gain figures took under 0.1 ms in every file replacement.
+- **Audio Unit, pair 1.** The caller used 65.3 ms of CPU in 65.4 ms.
+  Gain figures took 40.7 ms and playback 19.7 ms. Across the 32 first
+  restores, gain figures took 15.6–44.7 ms. The largest gap between
+  elapsed and CPU time was 6.4 ms (pair 12).
+
+The runner alone could account for delays of tens of milliseconds.
+The arithmetic control after the VST3 file entry in pair 23 took
+112.9 ms with 66.6 ms on CPU. Even CPU time varied on identical work.
+The two controls in Audio Unit pair 13 took 100.2 and 58.6 ms of CPU
+time. These differences show why subtracting one fixed allowance for
+the machine would mislead.
+
+Neither call exceeded the limit. The three older
+holds lack both stages and caller CPU time, so their causes remain
+unknown. If a hold recurs, compare those fields for the same entry,
+phase and attempt before changing how the plug-in loads.
 
 <a id="32-bit-windows-perf-59"></a>
 

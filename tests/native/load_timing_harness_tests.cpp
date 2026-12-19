@@ -386,6 +386,7 @@ void records_json() {
     Spec s;
     s.held = 0.4;
     auto rec = record(s);
+    rec.phases[1].caller_cpu = 0.025;
     rec.phases[1].error = "a \"quoted\" error\n";
     result.runs.push_back(timing::judge(rec, {period, hold_limit, true, true}).run);
     result.records.push_back(rec);
@@ -426,6 +427,12 @@ void records_json() {
     for (auto at = json.find("], ["); at != std::string::npos; at = json.find("], [", at + 1))
         ++rows;
     check(balanced && depth == 0 && !in_string && !trailing, "records: well-formed JSON");
+    check(json.find("\"held\": 0.400000, \"caller_cpu\": null") != std::string::npos &&
+              json.find("\"held\": 0.400000, \"caller_cpu\": 0.025000") != std::string::npos,
+          "loads with and without a caller CPU measurement");
+    check(result.runs.front().hold == timing::Verdict::failed &&
+              says(result.runs.front(), "caller CPU time 25.0 ms"),
+          "the elapsed hold still fails when little CPU time was used");
     check(json.find("\"format\": \"mock\"") != std::string::npos &&
               json.find("\"result\": \"FAILED\"") != std::string::npos &&
               json.find("\"held\": 0.400000") != std::string::npos &&
@@ -448,6 +455,7 @@ class Mock final : public lc::Driver {
   public:
     Ms load{0};
     bool refuse = false;
+    std::optional<Ms> worker_time;
 
     lc::Format format() const override {
         lc::Format f;
@@ -578,7 +586,8 @@ timing::Result run(Mock& mock, int attempts, Ms limit = 100ms, bool warm = false
         {"tiny", {48000, 2, 2}, warm ? 0.5 : 0.01, 512, limit}};
     const std::vector<timing::Entry> entries{
         {"state", [&](const timing::Filter& f, timing::Audio&) {
-             return timing::Outcome{mock.restore(f.state), std::nullopt};
+             return timing::Outcome{mock.restore(f.state),
+                                    f.name == "y" ? mock.worker_time : std::nullopt};
          }}};
     auto r = timing::run(mock, entries, list, o);
     std::filesystem::remove_all(o.work_directory);
@@ -618,6 +627,15 @@ void integration() {
                             return false;
             return true;
         };
+        for (const auto& p : r.records.at(0).phases) {
+#if defined(_WIN32)
+            check(!p.caller_cpu, "the Windows thread clock is too coarse");
+#else
+            check(p.caller_cpu.has_value() == p.held.has_value() &&
+                      (!p.caller_cpu || *p.caller_cpu >= 0),
+                  "caller CPU time only for loads: " + p.name);
+#endif
+        }
         // PERF-69: the bare scheduler probe ran first, once for each way
         // of waiting this system has.
         check(r.probes.size() == at::available().size() && !r.scheduling.empty(),
@@ -631,8 +649,14 @@ void integration() {
     {
         // Over its limit on each of two runs: both kept, the entry fails.
         Mock mock;
+        // As with the LV2 worker, the reported interval differs from the call.
         mock.load = 60ms;
+        mock.worker_time = 80ms;
         const auto r = run(mock, 2, 20ms);
+        for (const auto& rec : r.records)
+            for (const auto& p : rec.phases)
+                if (p.name == "replacement")
+                    check(p.held == 0.08 && !p.caller_cpu, "a worker hold has no caller CPU time");
         check(r.failed == 1 && r.runs.size() == 2 && timing::exit_code(r) == 1 &&
                   r.runs[0].hold == timing::Verdict::failed &&
                   r.runs[1].hold == timing::Verdict::failed,
