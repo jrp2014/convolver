@@ -1112,8 +1112,8 @@ void files() {
                 text(NSStringFromRect(refusal_frame)) + ", message " +
                 text(NSStringFromRect(message_frame)));
     {
-        // The review of #709: “Could not load” in red, “Still playing” in the
-        // ordinary text colour (system green fails contrast in Light mode).
+        // Both labels need semibold emphasis and the normal text colour.
+        // System red and green have too little contrast in Light mode.
         NSAttributedString* styled = view.filterNoteField.attributedStringValue;
         const NSRange still = [styled.string rangeOfString:@"Still playing"];
         NSColor* refused_colour = [styled attribute:NSForegroundColorAttributeName
@@ -1133,7 +1133,7 @@ void files() {
                                                             : [styled attribute:NSFontAttributeName
                                                                          atIndex:still.location
                                                                   effectiveRange:nullptr];
-        require([refused_colour isEqual:[NSColor systemRedColor]] &&
+        require([refused_colour isEqual:[NSColor labelColor]] &&
                     [playing_colour isEqual:[NSColor labelColor]] &&
                     [refused_font isEqual:strong] && [playing_font isEqual:strong],
                 "refusal note emphasis: " + text(refused_colour.description) + " / " +
