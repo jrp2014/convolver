@@ -785,7 +785,7 @@ void window(const fs::path& picture) {
         SetFocus(rows);
         SendMessageW(rows, EM_SETSEL, 0, 3);
         const auto held = text(rows);
-        play(p, 0.5f, 2);
+        play(p, 0.5f, 3);
         tick(shown, win::refresh_timer);
         tick(shown, win::refresh_timer);
         require(text(rows) == held && selection(rows) == std::pair<DWORD, DWORD>{0, 3} &&
