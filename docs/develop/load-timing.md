@@ -361,9 +361,10 @@ including reading the samples.
 
 On jrp's M5 Max (macOS 27.3, 19 December 2026), sampling the Audio
 Unit test found AudioToolbox checking for Sound Designer II, initialising
-the resource manager and looking up framework bundles. A standalone
-program asking AudioToolbox to open the text took 82.2 ms to get a
-refusal, then 0.2 ms to open and read the WAV.
+the resource manager and looking up framework bundles. In ten
+fresh processes with no Convolver code, AudioToolbox took 15.4–27.7 ms
+to refuse the configuration, then under 0.2 ms to read the WAV and
+under 0.1 ms to refuse the same text again.
 
 The AudioToolbox reader now asks the resolver to check ordinary `.cfg`
 and `.txt` files for text first. The name only selects the check. A
@@ -372,6 +373,26 @@ extensions. A file that exceeds the text bound, contains binary data or
 is not UTF-8 still gets its audio probe. Otherwise the parser uses the
 text already read. `native.audio_toolbox` checks which files reached
 the reader, including a WAV named `.cfg` and binary data named `.txt`.
+
+The [second hosted run](https://github.com/jrp2014/convolver/actions/runs/50422555828)
+timed the change and a standalone control on another virtual M1. In ten
+new processes, refusing a `.cfg` took 40.0–101.2 ms (median 54.7 ms)
+and refusing it again took 0.2–0.6 ms. With the change, all four first
+file loads met the limit on their first attempt.
+
+First 1 s file loads in milliseconds (Release, Accelerate, one process
+per cell). The hosted builds timed the system calls too. On the M5 Max
+the qualification script used local builds of the lifecycle tools without
+those extra timers. Both local builds passed all 24 cases and recorded
+stages for all 48 holds. The machines and scheduling vary, so the table
+shows individual observations.
+
+| Entry | Hosted before | Hosted after | M5 Max before | M5 Max after |
+| --- | ---: | ---: | ---: | ---: |
+| VST3 cold | 75.8 | 21.3 | 22.8 | 9.5 |
+| VST3 warm | 29.0 | 4.1 | 9.1 | 4.3 |
+| Audio Unit cold | 442.0 | 7.4 | 20.7 | 2.2 |
+| Audio Unit warm | 160.0 | 9.4 | 42.3 | 2.2 |
 
 ### Later loads
 
@@ -391,6 +412,15 @@ preparation took 198.5 ms of a 224.6 ms restore but only 9.3 ms of a
 664.5 ms file load, both with the 10 s filter. In VST3 run
 [50398814829](https://github.com/jrp2014/convolver/actions/runs/50398814829),
 building the playback alone took 99.5 ms of a 113.6 ms file load.
+
+The second hosted run passed all 24 cases, one on retry. A warm 30 s
+VST3 `setState` replacement took 292.8 ms (54.3 ms on retry), with
+274.5 ms in preparation but only 100.9 ms of calling-thread CPU time
+in the whole call. Even a separate arithmetic loop with no locks or
+file access took 130.9 ms once for 43.5 ms of CPU time. That shows
+runner delays can be large. It cannot tell whether a particular load
+was blocked or descheduled.
+
 The five qualifications left `stages` empty. The qualification now gives
 each process its own log in its work folder so the JSON can show where
 to look if a hold recurs. The limits and retries are unchanged.
