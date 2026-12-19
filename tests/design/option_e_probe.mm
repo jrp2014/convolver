@@ -2343,13 +2343,18 @@ static std::string time_of(const std::string& name) {
         [_scroll.contentView scrollToPoint:scrolled];
         [_scroll reflectScrolledClipView:_scroll.contentView];
     }
-    [self scrolled:nil];
-    if (!same && [self continuesBelow]) // A new state, not every update.
-        [_scroll flashScrollers];
     [self.window recalculateKeyViewLoop];
     if (focus)
         if (NSView* again = find_control(content, focus); again.acceptsFirstResponder)
             [self.window makeFirstResponder:again];
+    // A position kept from a taller layout is brought within this one, so
+    // the workspace never shows empty space below its end.
+    NSClipView* clip_now = _scroll.contentView;
+    [clip_now scrollToPoint:[clip_now constrainBoundsRect:clip_now.bounds].origin];
+    [_scroll reflectScrolledClipView:clip_now];
+    [self scrolled:nil];
+    if (!same && [self continuesBelow]) // A new state, not every update.
+        [_scroll flashScrollers];
 }
 
 // Whether the mock-up models a control: the rest are dimmed.
@@ -3147,9 +3152,12 @@ int check_try(OptionETry* w, NSString* folder) {
     w.workspace = e::Workspace::speakers;
     w.width = 560;
     w.height = 640;
+    [w.window makeFirstResponder:nil];
     [w rebuild:nullptr];
+    // What the window needs: the workspace's content at its least (the
+    // table at three rows), not the clip it fills.
     const CGFloat needs = NSHeight(w.window.contentView.frame) - NSHeight(w->_scroll.frame) +
-                          NSHeight(w->_scroll.documentView.frame);
+                          w->_scroll.documentView.subviews.firstObject.fittingSize.height;
     w.height = static_cast<int>(std::lround(needs)) - 22;
     [w rebuild:nullptr];
     const BOOL cue = [w continuesBelow] && !w->_fade.hidden;
@@ -3172,6 +3180,10 @@ int check_try(OptionETry* w, NSString* folder) {
     const NSRect heading_at = [adjust_parts[0] convertRect:adjust_parts[0].bounds toView:nil];
     const NSRect scope_at = [adjust_parts[1] convertRect:adjust_parts[1].bounds toView:nil];
     const CGFloat gap_below = NSMinY(heading_at) - NSMaxY(scope_at);
+    std::printf("     (Speakers needs %.0f; fade before %s, after %s; Adjust whole %s; scope "
+                "line %.1f below the heading)\n",
+                needs, cue ? "shown" : "hidden", w->_fade.hidden ? "hidden" : "shown",
+                whole ? "yes" : "no", gap_below);
     [w expect:cue && whole && w->_fade.hidden && gap_below > -0.5 && gap_below <= 8
          what:[NSString stringWithFormat:@"Speakers at 560 × %d (22 points short): the fade shows, "
                                          @"the scope line is right under the Adjusting heading, "
