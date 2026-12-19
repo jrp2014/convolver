@@ -60,13 +60,15 @@ labels and stack views both lay out with in
 does, apart from drawing it (PLUG-34), is shared C++ that every system's
 window uses, in [`window_model.hpp`](../../portable/window_model.hpp), part
 of `Convolver::host`: what to show for a report (the status's tone and
-symbol, the message, the filter's facts, the Audio and reference lines, the
-fix's button), the Latency note, typed values, Gain's slider taper
+symbol, the Audio and reference lines; PLUG-102: the problems area with its
+fix's button, `top_message()`, the filter in one line, `filter_description()`,
+Speakers' rows, `speakers_content()`, and the bar's `workspaces`), the Latency note, typed values, Gain's slider taper
 (`gain_position()`), the settings' tooltips (`slider_help()`, `choice_help()`,
 `value_box_help`), the collapsible message height (`message_height()`, PLUG-76),
 Choose File… requests, the recent files in the Choose Filter menu, and
 following the playing filter's files for Auto-Reload While Window Is Open
-(AU-11), with the single-line note beside Choose Filter (`watch_note()`).
+(AU-11), with the single-line note at the end of the description's line
+(`watch_note()`).
 PLUG-73: also what both windows would otherwise write twice: the layout sizes
 (`layout`) and timer periods, the buttons' and menu items' tooltips
 (`choose_help()`, `log_help()` and the rest), Reload's title (`reload_title()`),

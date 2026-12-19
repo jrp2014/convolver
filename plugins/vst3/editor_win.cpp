@@ -1549,27 +1549,27 @@ int Editor::arrange(bool place_controls, bool defer) {
 
         // The top line: Choose Filter, the filter's name, the status's dot
         // and word, and Bypass at the end.
-        const int row = std::max(button, heading_line);
+        const int top_line = std::max(button, heading_line);
         const int choose_wide = button_wide(wide(words::choose_filter)) + px(16);
-        put(choose_, left, y + (row - button) / 2, choose_wide, button);
+        put(choose_, left, y + (top_line - button) / 2, choose_wide, button);
         const bool bypassable = parameter(bypass_id) != nullptr;
         const int bypass_wide = check_wide(wide(words::bypass));
         const int bypass_left = left + full - bypass_wide;
-        put(bypass_, bypass_left, y + (row - px(check_height)) / 2, bypass_wide, px(check_height),
-            bypassable);
+        put(bypass_, bypass_left, y + (top_line - px(check_height)) / 2, bypass_wide,
+            px(check_height), bypassable);
         const std::wstring status = wide(c.status_name);
         const int status_wide = extent(strong_, status).cx + px(2);
         const int status_left = (bypassable ? bypass_left - px(14) : left + full) - status_wide;
-        put(status_, status_left, y + (row - line) / 2, status_wide, line);
+        put(status_, status_left, y + (top_line - line) / 2, status_wide, line);
         const int dot_size = px(dot);
-        const int dot_top = y + (row - dot_size) / 2;
+        const int dot_top = y + (top_line - dot_size) / 2;
         if (c.symbol != StatusSymbol::none)
             dot_ = RECT{status_left - dot_size - px(5), dot_top, status_left - px(5),
                         dot_top + dot_size};
         const int name_left = left + choose_wide + px(10);
-        put(name_, name_left, y + (row - heading_line) / 2,
+        put(name_, name_left, y + (top_line - heading_line) / 2,
             std::max(status_left - dot_size - px(16) - name_left, 0), heading_line);
-        y += row + px(8);
+        y += top_line + px(8);
 
         // The problems area, hidden with nothing to say.
         if (top) {

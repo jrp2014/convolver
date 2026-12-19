@@ -1,6 +1,22 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # PLUG-102
 
+## Changed
+
+- Plug-in window (PLUG-102), on macOS and Windows, in the agreed Option E
+  layout with today's functions: Choose Filter, the filter's name, the
+  status and Bypass on one line; a problems area that shows the problem
+  whole (what was refused and what still plays, Cause and Fix labelled)
+  with a button for its fix; the filter described in one line; and a
+  **Show: Speakers · Details** bar. Speakers lists each output with its
+  speaker and what feeds it before anything plays, and its level once audio
+  does; Details holds Host and signal and Technical details. The levels
+  updating never moves the window, a selection or "Copied", and samples
+  over full scale show in Speakers and on its button. Warnings (Mismatch,
+  Silent, Audio fault) are orange and failures red, in Light and Dark. A
+  host that keeps the window short gets the long parts scrolling. See
+  [what the window shows](../docs/use/plugin-window.md#what-the-window-shows).
+
 ## Decisions: Plug-in behaviour
 
 - **19 December 2026.** Until the plot arrives (step 7 of the
