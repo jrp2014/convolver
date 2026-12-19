@@ -188,6 +188,10 @@ struct Scenario {
     const char* keep_note = nullptr;
     const char* description = nullptr; // One filter: what it measurably does.
     const char* quiet = nullptr;       // The quiet line.
+    // Each slot's level and where it comes from, for Details' Filter and
+    // signal (the walkthrough of 19 December 2026: totals on the cards,
+    // the breakdown here).
+    const char* levels = nullptr;
     Plot plot = Plot::frequency;
     const char* empty_text = nullptr;
     const char* input = "1 (Left)";
@@ -335,8 +339,8 @@ inline constexpr std::array<Problem, 1> refused{{
 }};
 inline constexpr Problem c_could_clip{
     Tone::warning, "C could clip Left bass by up to 2.5 dB at full input.",
-    "Use Clip-safe sets Gain mode to Clip-safe: C plays 2.5 dB lower, B 0.3 dB lower. Nothing "
-    "has switched.",
+    "B keeps playing. Use Clip-safe protects both filters from clipping and keeps their levels "
+    "matched.",
     "Use Clip-safe"};
 // One problem too long for the problems area (the fallback).
 inline constexpr std::array<Problem, 1> long_refusal{{
@@ -354,15 +358,16 @@ inline constexpr std::array<Problem, 2> refused_and_clipped{{
      "Still playing B · “Living room 48k.cfg”. left_bass_96k.wav is missing from its folder.",
      "Choose File…"},
     {Tone::warning, "Left bass reached clipping at 21:04 while B played.",
-     "Use Clip-safe, offered with C below, lowers B 0.3 dB and C 2.5 dB so that full-scale input "
-     "cannot clip either."},
+     "Use Clip-safe, offered with C below, protects both filters from clipping and keeps their "
+     "levels matched."},
 }};
 // With no filter the Status says so once; the problem area gives the two
 // ways to start (the walkthrough of 19 December 2026).
 inline constexpr std::array<Problem, 1> no_filter{{
     {Tone::info, "Choose a filter to start.",
-     "Until then the input passes through at the Gain and Mix settings. You can also drop a "
-     "filter's file on this window.",
+     "Try an Example plays one at once, such as a concert hall reverb. Until then the input "
+     "passes through at the Gain and Mix settings. You can also drop a filter's file on this "
+     "window.",
      "Choose File…", "Try an Example"},
 }};
 inline constexpr std::array<Problem, 1> first_load_failed{{
@@ -462,8 +467,9 @@ inline constexpr std::array<Scenario, 24> scenarios{{
      .other = {"Before (19:42)", "Matched 0.0 dB"},
      .change_menu = false,
      .keep = true,
-     .keep_note = "Living room 48k.cfg changed again at 19:51; that version is on disk. "
-                  "Choose Reload to hear it.",
+     .keep_note = "Living room 48k.cfg changed again at 19:51; that version is on disk, not "
+                  "loaded. Reloading it from Choose Filter replaces Now (19:47); Before (19:42) "
+                  "stays.",
      .quiet = quiet_room,
      .change = bass_change,
      .finding = {"Left bass: Now has 1.8 dB less bass than Before at 63 Hz.",

@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -347,6 +348,27 @@ std::string first_word(const char* words) {
 - (void)drawRect:(NSRect)dirty {
     [[NSColor windowBackgroundColor] setFill];
     NSRectFill(dirty);
+}
+@end
+
+// The cue that the workspace continues below what shows: its last lines
+// fade into the window's background above playback, so a line cut at the
+// edge reads as continuing, also with scroll bars hidden (a trackpad's
+// default). The second walkthrough (19 December 2026) found no cue.
+// Clicks and the accessibility API pass through it.
+@interface OptionEFade : NSView
+@end
+@implementation OptionEFade
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;
+    NSColor* back = [NSColor windowBackgroundColor];
+    NSGradient* fade = [[NSGradient alloc] initWithStartingColor:back
+                                                     endingColor:[back colorWithAlphaComponent:0]];
+    [fade drawInRect:self.bounds angle:self.isFlipped ? -90 : 90];
+}
+- (NSView*)hitTest:(NSPoint)point {
+    (void)point;
+    return nil;
 }
 @end
 
@@ -1392,9 +1414,7 @@ NSView* speakers(Built& b, const e::Scenario& s, CGFloat wide, bool beside) {
 }
 
 // Labelled facts in a grid, as today's window shows them.
-template <std::size_t N>
-NSGridView* facts_grid(Built& b, const char* name, const std::array<e::Fact, N>& rows,
-                       CGFloat wide) {
+NSGridView* facts_grid(Built& b, const char* name, std::span<const e::Fact> rows, CGFloat wide) {
     NSMutableArray<NSArray<NSView*>*>* facts = [NSMutableArray array];
     for (const auto& [label, value] : rows) {
         NSTextField* words = wrapped(value, body_font(), [NSColor labelColor], wide - 158);
@@ -1425,13 +1445,12 @@ void details(Built& b, const e::Scenario& s, CGFloat wide) {
             [parts addObject:problem(b, *p, wide)];
         add(b, "problems in full", 1, column(parts, 6));
     }
+    std::vector<e::Fact> filter(e::filter_facts.begin(), e::filter_facts.end());
+    if (s.levels)
+        filter.push_back({"Levels", s.levels});
     add(b, "Filter and signal", 1,
-        column(
-            @[
-                heading("Filter and signal"),
-                facts_grid(b, "Filter and signal", e::filter_facts, wide)
-            ],
-            6));
+        column(@[ heading("Filter and signal"), facts_grid(b, "Filter and signal", filter, wide) ],
+               6));
     NSTextField* about = wrapped(e::processing_about, small_font(), secondary_text(), wide);
     add(b, "Processing time", 1,
         column(
@@ -1721,6 +1740,7 @@ enum class Stage { no_filter, single, reverb, bank, versions, kept };
 
 const double sample_rate_khz = 48.0;
 const double trim_least = -24, trim_most = 12, delay_most_ms = 50; // The plan's ranges.
+const CGFloat fade_height = 28; // The scroll cue: about one and a half lines of text.
 // A slot warns that it could clip from 1 dB over at full input, as the
 // mock-ups always have (B's 0.3 dB never warned); Clip-safe lowers any
 // slot over 0 dB.
@@ -1779,15 +1799,19 @@ void all_words(NSView* view, NSMutableString* out) {
     int _failures;
     Built _built;
     e::Scenario _scenario;
-    std::string _headline, _try, _rest, _quiet, _description, _keep_note;
+    std::string _headline, _try, _rest, _quiet, _description, _keep_note, _levels;
     std::string _playing_name, _playing_detail, _other_name, _other_detail;
     std::string _candidate_headline, _candidate_detail, _playing_headline, _playing_problem;
     std::array<e::Problem, 1> _playing_clips;
     e::Problem _candidate;
     std::array<e::Speaker, 6> _speakers;
     std::array<std::string, 6> _trims, _delays, _delays_ms;
-    std::string _waiting; // A version on disk, not loaded ("19:51"), or empty.
+    // The newest version on disk ("19:51"), tracked apart from the versions
+    // loaded, so that one Keep discarded stays reloadable (the second
+    // walkthrough, 19 December 2026).
+    std::string _disk;
     NSScrollView* _scroll;
+    OptionEFade* _fade;
     int _shown_stage; // The stage last shown: its scroll positions are kept.
     // Each workspace's scroll position, kept while the stage is the same.
     std::array<NSPoint, 3> _scrolled_at;
@@ -1826,12 +1850,7 @@ static e::Change version_response(const std::string& saved_at) {
         {"C · Quiet", "Version 1", -4.0, {0, 28, 4.9, 1.5, -4.0}, 2.5},
         {"D · Reference", "Uncorrected", 0.0, {2, 9000, 1.0, 1.0, 0}, -3.0},
     };
-    for (std::size_t i = 0; i < e::speakers.size(); ++i) {
-        _speakers[i] = e::speakers[i];
-        _trim[i] = parse_number(ns(e::speakers[i].trim));
-        _delay[i] = std::atoi(e::speakers[i].delay_samples);
-        _inverted[i] = std::string(e::speakers[i].polarity) == "Inverted";
-    }
+    [self resetSpeakers];
     self.matched = YES;
     self.selected = 4;
     self.width = 560;
@@ -1839,9 +1858,33 @@ static e::Change version_response(const std::string& saved_at) {
     _shown_stage = -1;
     _shown_workspace = 0;
     _scrolled_at.fill(NSZeroPoint);
-    _waiting = "19:51";
+    _disk = "19:51";
     [self setVersionsBefore:"19:42" now:"19:47"];
     return self;
+}
+// The example's own speaker settings.
+- (void)resetSpeakers {
+    for (std::size_t i = 0; i < e::speakers.size(); ++i) {
+        _speakers[i] = e::speakers[i];
+        _trim[i] = parse_number(ns(e::speakers[i].trim));
+        _delay[i] = std::atoi(e::speakers[i].delay_samples);
+        _inverted[i] = std::string(e::speakers[i].polarity) == "Inverted";
+    }
+}
+// A version's time, from its name ("Before (19:42)" gives "19:42").
+static std::string time_of(const std::string& name) {
+    const std::size_t open = name.find('(');
+    return open == std::string::npos ? std::string() : name.substr(open + 1, 5);
+}
+// The version on disk where it is not loaded, or nothing.
+- (std::string)unloaded {
+    if (self.stage == Stage::versions)
+        return time_of(_versions[0].name) == _disk || time_of(_versions[1].name) == _disk
+                   ? std::string()
+                   : _disk;
+    if (self.stage == Stage::kept)
+        return time_of(_versions[self.keptBefore ? 0 : 1].name) == _disk ? std::string() : _disk;
+    return {};
 }
 - (void)setVersionsBefore:(const char*)before now:(const char*)now {
     _versions = {
@@ -1877,16 +1920,15 @@ static e::Change version_response(const std::string& saved_at) {
     return quietest - (-slot.match_db + [self clipSafeOf:slot]);
 }
 // A slot's line under its name: its version and the gain it plays at for
-// the comparison, with how much of it Clip-safe takes (the walkthrough of
-// 19 December 2026: matched or not, and what each plays at, at a glance).
+// the comparison (the walkthroughs of 19 December 2026: matched or not,
+// and what each plays at, at a glance).
 - (std::string)detailOf:(const TrySlot&)slot {
     const double safe = [self clipSafeOf:slot];
     const double total = [self matchOf:slot] + safe;
-    std::string match =
-        self.matched ? "matched " + signed_figure(total) + " dB" +
-                           (safe < 0 ? ", " + figure(-safe) + " of it Clip-safe" : std::string())
-        : safe < 0   ? "Clip-safe " + signed_figure(safe) + " dB, not level-matched"
-                     : "not level-matched";
+    // The total only: the breakdown is in Details (the second walkthrough).
+    std::string match = self.matched ? "matched " + signed_figure(total) + " dB"
+                        : safe < 0   ? "Clip-safe " + signed_figure(safe) + " dB, not level-matched"
+                                     : "not level-matched";
     if (slot.version.empty()) {
         match[0] = static_cast<char>(std::toupper(match[0]));
         return match;
@@ -1915,6 +1957,16 @@ static e::Change version_response(const std::string& saved_at) {
     return letter(slot.name) +
            (peak > 0.04 ? " plays " + figure(peak) + " dB lower" : std::string(" is unchanged"));
 }
+// What Use Clip-safe does to the pair, said before the click. With Match
+// levels on, matching is worked out again after Clip-safe, so neither
+// side ends up quieter than the other: saying how much lower each plays
+// read as two extra cuts (the second walkthrough, 19 December 2026).
+- (std::string)clipSafePromise:(const TrySlot&)p other:(const TrySlot&)o {
+    return self.matched ? std::string("protects both filters from clipping and keeps their "
+                                      "levels matched")
+                        : "protects both filters from clipping: " + [self clipSafeEffect:p] + ", " +
+                              [self clipSafeEffect:o] + "; they stay unmatched";
+}
 
 // The scenario the window shows now.
 - (void)compose {
@@ -1934,10 +1986,10 @@ static e::Change version_response(const std::string& saved_at) {
             _scenario.compared = _versions[self.keptBefore ? 0 : 1].off;
             const std::string kept = self.keptBefore ? _versions[0].name : _versions[1].name;
             _description = "Playing " + kept + ".";
-            if (!_waiting.empty())
-                _description += " The " + _waiting +
-                                " version is on disk. Choose Reload to hear it. Auto-Reload "
-                                "resumes on the next save.";
+            if (const std::string waiting = [self unloaded]; !waiting.empty())
+                _description += " The " + waiting +
+                                " version is on disk: Reload it from Choose Filter to compare "
+                                "it with this one. Auto-Reload resumes on the next save.";
             _scenario.description = _description.c_str();
         }
         break;
@@ -2028,14 +2080,12 @@ static e::Change version_response(const std::string& saved_at) {
         _scenario.candidate = nullptr;
         _scenario.problems = {};
         if (bank) {
-            const std::string effects = [self clipSafeEffect:p] + ", " + [self clipSafeEffect:o];
+            const std::string promise = [self clipSafePromise:p other:o];
             if (other_clips) {
                 _candidate = e::c_could_clip;
                 _candidate_headline = ol + " could clip " + e::speakers[worst].name + " by up to " +
                                       figure(o_peak) + " dB at full input.";
-                _candidate_detail = "Use Clip-safe sets Gain mode to Clip-safe: " + effects +
-                                    ". Nothing has "
-                                    "switched.";
+                _candidate_detail = pl + " keeps playing. Use Clip-safe " + promise + ".";
                 _candidate.headline = _candidate_headline.c_str();
                 _candidate.detail = _candidate_detail.c_str();
                 _scenario.candidate = &_candidate;
@@ -2046,26 +2096,46 @@ static e::Change version_response(const std::string& saved_at) {
                 _playing_headline = pl + ", which is playing, could clip " +
                                     e::speakers[p_worst].name + " by up to " + figure(p_peak) +
                                     " dB at full input.";
-                _playing_problem = "Use Clip-safe sets Gain mode to Clip-safe: " + effects + ".";
+                _playing_problem = "Use Clip-safe " + promise + ".";
                 _playing_clips = {{{e::Tone::warning, _playing_headline.c_str(),
                                     _playing_problem.c_str(), "Use Clip-safe"}}};
                 _scenario.problems = _playing_clips;
             }
             if (self.clipSafe) {
                 _scenario.gain_mode = "Clip-safe (Static)";
-                _quiet = "Clip-safe: " + [self clipSafeEffect:p] + " and " +
-                         [self clipSafeEffect:o] +
-                         ", so full-scale input cannot clip · delay 12.8 ms";
+                _quiet = self.matched ? "Clip-safe is on: full-scale input cannot clip, and " +
+                                            letter(p.name) + " and " + letter(o.name) +
+                                            " are still level matched · delay 12.8 ms"
+                                      : "Clip-safe is on: " + [self clipSafeEffect:p] + " and " +
+                                            [self clipSafeEffect:o] +
+                                            ", so full-scale input cannot clip · delay 12.8 ms";
                 _scenario.quiet = _quiet.c_str();
             }
+            // Details gives each side's level and where it comes from.
+            const auto level = [&](const TrySlot& slot) {
+                const double safe = [self clipSafeOf:slot];
+                const double match = self.matched ? [self matchOf:slot] : 0.0;
+                std::string why;
+                if (self.matched)
+                    why = "level matching " + signed_figure(match);
+                if (safe < 0)
+                    why +=
+                        (why.empty() ? "" : ", ") + std::string("Clip-safe ") + signed_figure(safe);
+                return letter(slot.name) + " plays at " + signed_figure(match + safe) + " dB" +
+                       (why.empty() ? std::string() : " (" + why + ")");
+            };
+            _levels = level(p) + " · " + level(o);
+            _scenario.levels = _levels.c_str();
         } else {
+            const std::string waiting = [self unloaded];
             _keep_note =
-                _waiting.empty()
+                waiting.empty()
                     ? "Living room 48k.cfg reloaded; the version before is kept to compare. "
                       "Further changes replace Now."
-                    : "Living room 48k.cfg changed again at " + _waiting +
-                          "; that version is on disk, not loaded. Reload replaces " +
-                          _versions[1].name + " with it; " + _versions[0].name + " stays.";
+                    : "Living room 48k.cfg changed again at " + waiting +
+                          "; that version is on disk, not loaded. Reloading it from Choose "
+                          "Filter replaces " +
+                          _versions[1].name + "; " + _versions[0].name + " stays.";
             _scenario.keep_note = _keep_note.c_str();
         }
         break;
@@ -2141,6 +2211,18 @@ static e::Change version_response(const std::string& saved_at) {
 // Builds the window again from the state: the top and playback stay in
 // view and the middle scrolls when the window is too short; the focus and
 // the scroll position stay, unless `reveal` names a section to scroll to.
+// Whether the workspace has more below what shows.
+- (BOOL)continuesBelow {
+    if (!_scroll)
+        return NO;
+    const NSRect seen = _scroll.contentView.bounds;
+    return NSHeight(_scroll.documentView.frame) - NSMaxY(seen) > 1;
+}
+// The fade shows while more lies below, and goes at the end.
+- (void)scrolled:(NSNotification*)note {
+    (void)note;
+    _fade.hidden = ![self continuesBelow];
+}
 - (void)rebuild:(const char*)reveal {
     NSString* focus = [self focusName];
     // A new stage (Keep, Reload, another start) opens at the top; within
@@ -2157,66 +2239,100 @@ static e::Change version_response(const std::string& saved_at) {
     [self compose];
     squeezable.clear();
     _built = build(_scenario);
-    NSView* content = _built.root;
     NSView* shown = nil;
+    if (_scroll)
+        [[NSNotificationCenter defaultCenter] removeObserver:self
+                                                        name:NSViewBoundsDidChangeNotification
+                                                      object:_scroll.contentView];
     _scroll = nil;
-    const bool beside = e::alongside(_scenario);
-    if (!beside) {
-        NSMutableArray<NSView*>* top = [NSMutableArray array];
-        NSMutableArray<NSView*>* middle = [NSMutableArray array];
-        NSMutableArray<NSView*>* bottom = [NSMutableArray array];
-        for (const auto& section : _built.sections) {
-            [_built.column removeArrangedSubview:section.view];
-            [section.view removeFromSuperview];
+    // The window keeps the size it was given, Speakers beside or not, as
+    // a host that refuses to resize would leave it (the second
+    // walkthrough found it growing past 680 with Speakers beside): the top
+    // and playback stay in view and the workspace scrolls.
+    const CGFloat left_width = e::analysis_column(_scenario);
+    NSMutableArray<NSView*>* top = [NSMutableArray array];
+    NSMutableArray<NSView*>* middle = [NSMutableArray array];
+    NSMutableArray<NSView*>* bottom = [NSMutableArray array];
+    NSView* right = nil;
+    for (const auto& section : _built.sections) {
+        [_built.column removeArrangedSubview:section.view];
+        [section.view removeFromSuperview];
+        if (section.region == 3)
+            right = section.view;
+        else
             [(section.region == 0   ? top
               : section.region == 1 ? middle
                                     : bottom) addObject:section.view];
-            if (reveal && section.name == reveal)
-                shown = section.view;
-        }
-        NSStackView* upper = column(top, e::gap);
-        upper.edgeInsets = NSEdgeInsetsMake(e::margin_vertical, e::margin, 0, e::margin);
-        NSStackView* inner = column(middle, e::gap);
-        inner.edgeInsets = NSEdgeInsetsMake(e::gap, e::margin, e::gap, e::margin);
-        NSStackView* lower = column(bottom, e::gap);
-        lower.edgeInsets = NSEdgeInsetsMake(0, e::margin, e::margin_vertical, e::margin);
-        OptionEFlipped* document = [[OptionEFlipped alloc] init];
-        document.translatesAutoresizingMaskIntoConstraints = NO;
-        [document addSubview:inner];
-        _scroll = [[NSScrollView alloc] init];
-        _scroll.translatesAutoresizingMaskIntoConstraints = NO;
-        _scroll.hasVerticalScroller = YES;
-        _scroll.drawsBackground = NO;
-        _scroll.documentView = document;
-        content = [[OptionEBackground alloc] init];
-        for (NSView* part in @[ upper, _scroll, lower ])
-            [content addSubview:part];
-        NSClipView* clip = _scroll.contentView;
+        if (reveal && section.name == reveal)
+            shown = section.view;
+    }
+    NSStackView* upper = column(top, e::gap);
+    upper.edgeInsets = NSEdgeInsetsMake(e::margin_vertical, e::margin, 0, e::margin);
+    NSStackView* inner = column(middle, e::gap);
+    inner.edgeInsets = NSEdgeInsetsMake(e::gap, e::margin, e::gap, e::margin);
+    NSStackView* lower = column(bottom, e::gap);
+    lower.edgeInsets = NSEdgeInsetsMake(0, e::margin, e::margin_vertical, e::margin);
+    OptionEFlipped* document = [[OptionEFlipped alloc] init];
+    document.translatesAutoresizingMaskIntoConstraints = NO;
+    [document addSubview:inner];
+    _scroll = [[NSScrollView alloc] init];
+    _scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    _scroll.hasVerticalScroller = YES;
+    _scroll.drawsBackground = NO;
+    _scroll.documentView = document;
+    _fade = [[OptionEFade alloc] init];
+    _fade.translatesAutoresizingMaskIntoConstraints = NO;
+    NSView* content = [[OptionEBackground alloc] init];
+    for (NSView* part in @[ upper, _scroll, _fade, lower ])
+        [content addSubview:part];
+    NSClipView* clip = _scroll.contentView;
+    [NSLayoutConstraint activateConstraints:@[
+        [upper.topAnchor constraintEqualToAnchor:content.topAnchor],
+        [upper.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [_scroll.topAnchor constraintEqualToAnchor:upper.bottomAnchor],
+        [_scroll.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [_scroll.widthAnchor constraintEqualToConstant:left_width],
+        [_fade.leadingAnchor constraintEqualToAnchor:_scroll.leadingAnchor],
+        [_fade.trailingAnchor constraintEqualToAnchor:_scroll.trailingAnchor],
+        [_fade.bottomAnchor constraintEqualToAnchor:_scroll.bottomAnchor],
+        [_fade.heightAnchor constraintEqualToConstant:fade_height],
+        [lower.topAnchor constraintEqualToAnchor:_scroll.bottomAnchor],
+        [lower.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [lower.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
+        [document.topAnchor constraintEqualToAnchor:clip.topAnchor],
+        [document.leadingAnchor constraintEqualToAnchor:clip.leadingAnchor],
+        [document.widthAnchor constraintEqualToAnchor:clip.widthAnchor],
+        [document.heightAnchor constraintGreaterThanOrEqualToAnchor:clip.heightAnchor],
+        [inner.topAnchor constraintEqualToAnchor:document.topAnchor],
+        [inner.leadingAnchor constraintEqualToAnchor:document.leadingAnchor],
+        [inner.bottomAnchor constraintEqualToAnchor:document.bottomAnchor],
+    ]];
+    if (right) {
+        // Speakers beside Response: its own column, its table taking the
+        // height left.
+        NSBox* divider = separator_line();
+        [content addSubview:divider];
+        [content addSubview:right];
+        NSLayoutConstraint* fill = [right.bottomAnchor constraintEqualToAnchor:content.bottomAnchor
+                                                                      constant:-e::margin_vertical];
+        fill.priority = NSLayoutPriorityRequired - 1;
         [NSLayoutConstraint activateConstraints:@[
-            [upper.topAnchor constraintEqualToAnchor:content.topAnchor],
-            [upper.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
-            [_scroll.topAnchor constraintEqualToAnchor:upper.bottomAnchor],
-            [_scroll.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
-            [_scroll.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-            [lower.topAnchor constraintEqualToAnchor:_scroll.bottomAnchor],
-            [lower.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
-            [lower.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
-            [document.topAnchor constraintEqualToAnchor:clip.topAnchor],
-            [document.leadingAnchor constraintEqualToAnchor:clip.leadingAnchor],
-            [document.widthAnchor constraintEqualToAnchor:clip.widthAnchor],
-            [document.heightAnchor constraintGreaterThanOrEqualToAnchor:clip.heightAnchor],
-            [inner.topAnchor constraintEqualToAnchor:document.topAnchor],
-            [inner.leadingAnchor constraintEqualToAnchor:document.leadingAnchor],
-            [inner.bottomAnchor constraintEqualToAnchor:document.bottomAnchor],
+            [divider.leadingAnchor constraintEqualToAnchor:_scroll.trailingAnchor],
+            [divider.topAnchor constraintEqualToAnchor:content.topAnchor],
+            [divider.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
+            [divider.widthAnchor constraintEqualToConstant:1],
+            [right.leadingAnchor constraintEqualToAnchor:divider.trailingAnchor constant:16],
+            [right.topAnchor constraintEqualToAnchor:content.topAnchor constant:e::margin_vertical],
+            fill,
         ]];
     }
+    clip.postsBoundsChangedNotifications = YES;
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(scrolled:)
+                                                 name:NSViewBoundsDidChangeNotification
+                                               object:clip];
     self.window.contentView = content;
-    // With Speakers beside, the window grows to what it needs (grow
-    // first); otherwise it keeps its height and the workspace scrolls.
-    CGFloat height = self.height;
-    if (beside)
-        height = std::max<CGFloat>(height, content.fittingSize.height);
-    [self.window setContentSize:NSMakeSize(self.width, height)];
+    [self.window setContentSize:NSMakeSize(self.width, self.height)];
     [self hook:content];
     [content layoutSubtreeIfNeeded];
     [self hook:content]; // Again for what layout made: the table's rows.
@@ -2226,6 +2342,9 @@ static e::Change version_response(const std::string& saved_at) {
         [_scroll.contentView scrollToPoint:scrolled];
         [_scroll reflectScrolledClipView:_scroll.contentView];
     }
+    [self scrolled:nil];
+    if (!same && [self continuesBelow]) // A new state, not every update.
+        [_scroll flashScrollers];
     [self.window recalculateKeyViewLoop];
     if (focus)
         if (NSView* again = find_control(content, focus); again.acceptsFirstResponder)
@@ -2445,29 +2564,29 @@ static e::Change version_response(const std::string& saved_at) {
 }
 
 - (void)reload {
-    if (self.stage == Stage::versions && !_waiting.empty()) {
+    const std::string waiting = [self unloaded];
+    if (self.stage == Stage::versions && !waiting.empty()) {
         // During the comparison, Reload replaces Now with the version on
         // disk and Before stays, as its note says.
-        const std::string before = _versions[0].name.substr(8, 5);
+        const std::string before = time_of(_versions[0].name);
         const std::string replaced = _versions[1].name;
-        [self setVersionsBefore:before.c_str() now:_waiting.c_str()];
-        _waiting.clear();
+        [self setVersionsBefore:before.c_str() now:waiting.c_str()];
         self.playing = 1;
         self.other = 0;
         self.playingRight = NO;
         [self note:ns("Reloaded: the version on disk replaces " + replaced + " and plays as Now.")];
-    } else if (self.stage == Stage::kept && !_waiting.empty()) {
-        // The version kept becomes Before; the one on disk plays as Now.
-        const std::string kept = self.keptBefore ? "19:42" : "19:47";
-        [self setVersionsBefore:kept.c_str() now:_waiting.c_str()];
-        _waiting.clear();
+    } else if (self.stage == Stage::kept && !waiting.empty()) {
+        // The version kept becomes Before; the one on disk plays as Now,
+        // also where an earlier Keep set it aside.
+        const std::string kept = time_of(_versions[self.keptBefore ? 0 : 1].name);
+        [self setVersionsBefore:kept.c_str() now:waiting.c_str()];
         self.stage = Stage::versions;
         self.playing = 1;
         self.other = 0;
         self.playingRight = NO;
-        [self note:@"Reloaded: the 19:51 version plays as Now."];
+        [self note:ns("Reloaded: the " + waiting + " version plays as Now.")];
     } else {
-        [self note:@"Reloaded: nothing changed on disk."];
+        [self note:@"Reloaded: what plays is already the newest version on disk."];
     }
     [self rebuild:nullptr];
 }
@@ -2560,6 +2679,11 @@ static e::Change version_response(const std::string& saved_at) {
     self.findingOpen = self.plotOptionsOpen = NO;
     self.workspace = e::Workspace::analysis;
     self.cursorHz = 0;
+    // The task needs the example's own settings: a trim lowered in task 5
+    // took C below clipping (the second walkthrough). Ordinary filter
+    // switches keep the speakers' settings; only this start resets them.
+    [self resetSpeakers];
+    self.matched = YES;
     [self startBank];
     self.other = 2;
     [self rebuild:nullptr];
@@ -2568,7 +2692,7 @@ static e::Change version_response(const std::string& saved_at) {
     (void)sender;
     [self note:@"Walkthrough: the file changed (Before and Now)"];
     [self setVersionsBefore:"19:42" now:"19:47"];
-    _waiting = "19:51";
+    _disk = "19:51";
     self.stage = Stage::versions;
     self.playing = 1;
     self.other = 0;
@@ -2629,9 +2753,9 @@ int check_try(OptionETry* w, NSString* folder) {
     [w expect:[words containsString:@"Playing B · Revised"] &&
               [words containsString:@"Play C · Quiet"]
          what:@"Compare with ▸ C leaves B playing"];
-    [w expect:[words containsString:
-                         @"B plays 0.3 dB lower, C plays 2.5 dB lower. Nothing has switched."]
-         what:@"Clip-safe's warning names the pair B and C"];
+    [w expect:[words containsString:@"B keeps playing. Use Clip-safe protects both filters from "
+                                    @"clipping and keeps their levels matched."]
+         what:@"with Match levels on, Clip-safe's warning promises the pair stays matched"];
     [w picture:folder name:@"2-candidate-c"];
     // 3. A clipping warning and what accepting its fix changes.
     w.playingRight = YES; // D plays (its slot is on the right), C compared.
@@ -2639,8 +2763,8 @@ int check_try(OptionETry* w, NSString* folder) {
     w.other = 2;
     [w rebuild:nullptr];
     words = [w words];
-    [w expect:[words containsString:@"D is unchanged, C plays 2.5 dB lower"]
-         what:@"with D playing, Clip-safe's warning names D and C"];
+    [w expect:[words containsString:@"D keeps playing. Use Clip-safe protects both filters"]
+         what:@"with D playing, Clip-safe's warning says D keeps playing"];
     NSPopUpButton* compare = (NSPopUpButton*)find_control(w.window.contentView, @"Compare with");
     [w expect:[compare itemWithTitle:@"B · Revised"] != nil &&
               [compare itemWithTitle:@"D · Reference"] == nil
@@ -2648,14 +2772,30 @@ int check_try(OptionETry* w, NSString* folder) {
     w.clipSafe = YES;
     [w rebuild:nullptr];
     words = [w words];
-    [w expect:[words containsString:@"Clip-safe: D is unchanged and C plays 2.5 dB lower"] &&
+    [w expect:[words containsString:@"Clip-safe is on: full-scale input cannot clip, and D and C "
+                                    @"are still level matched"] &&
               ![words containsString:@"could clip"]
-         what:@"Use Clip-safe removes the warning and says what changed"];
-    [w expect:[words containsString:@"matched −4.0 dB, 2.5 of it Clip-safe"] &&
+         what:@"Use Clip-safe removes the warning and says the pair is still matched"];
+    [w expect:[words containsString:@"matched −4.0 dB"] &&
+              ![words containsString:@"of it Clip-safe"] &&
               [words containsString:@"Uncorrected · matched 0.0 dB"]
-         what:@"with Clip-safe the pair stays matched: C still plays 4.0 dB down, 2.5 of it "
-              @"Clip-safe, and D is unchanged"];
+         what:@"with Clip-safe the cards keep their totals: C still plays 4.0 dB down and D at "
+              @"0.0 dB"];
     [w picture:folder name:@"3-clip-safe"];
+    w.workspace = e::Workspace::details;
+    [w rebuild:nullptr];
+    [w expect:[[w words] containsString:@"C plays at −4.0 dB (level matching −1.5, Clip-safe −2.5)"]
+         what:@"Details breaks C's −4.0 dB into level matching and Clip-safe"];
+    w.workspace = e::Workspace::analysis;
+    w.clipSafe = NO;
+    w.matched = NO;
+    [w rebuild:nullptr];
+    [w expect:[[w words]
+                  containsString:@"D is unchanged, C plays 2.5 dB lower; they stay unmatched"]
+         what:@"with Match levels off, Clip-safe's warning says how much lower each plays"];
+    w.matched = YES;
+    w.clipSafe = YES;
+    [w rebuild:nullptr];
     // The finding turns round with the pair, not against it.
     w.playing = 1;
     w.other = 2;
@@ -2821,8 +2961,8 @@ int check_try(OptionETry* w, NSString* folder) {
     // Reload before either Keep: Now gives way to the version on disk and
     // Before stays, as the note says.
     [w startVersions:nil];
-    [w expect:[[w words] containsString:@"Reload replaces Now (19:47) with it; Before (19:42) "
-                                        @"stays."]
+    [w expect:[[w words] containsString:@"Reloading it from Choose Filter replaces Now (19:47); "
+                                        @"Before (19:42) stays."]
          what:@"comparing, the note says what Reload replaces and what stays"];
     [w reload];
     [w expect:[[w words] containsString:@"Playing Now (19:51)"] &&
@@ -2855,8 +2995,9 @@ int check_try(OptionETry* w, NSString* folder) {
     [w rebuild:nullptr];
     [w expect:std::fabs(bass_at_63() - before_playing) < 0.01
          what:@"Before's Left bass curve at 63 Hz is the same playing and kept"];
-    [w expect:[[w words] containsString:@"Playing Before (19:42). The 19:51 version is on disk. "
-                                        @"Choose Reload to hear it."]
+    [w expect:[[w words] containsString:@"Playing Before (19:42). The 19:51 version is on disk: "
+                                        @"Reload it from Choose Filter to compare it with this "
+                                        @"one."]
          what:@"Keep Before keeps Before and says the 19:51 version waits"];
     [w picture:folder name:@"4b-kept-before"];
     [w reload];
@@ -2864,6 +3005,24 @@ int check_try(OptionETry* w, NSString* folder) {
               [[w words] containsString:@"Before (19:42)"]
          what:@"Reload plays the 19:51 version and keeps the one kept as Before"];
     [w picture:folder name:@"4c-reloaded"];
+    // A version set aside by Keep stays reloadable: the disk's version is
+    // tracked apart from the ones loaded (the second walkthrough).
+    [w startVersions:nil];
+    [w reload];
+    w.keptBefore = YES;
+    w.stage = Stage::kept;
+    [w rebuild:nullptr];
+    [w expect:[[w words] containsString:@"The 19:51 version is on disk"]
+         what:@"Reload, then Keep Before: the 19:51 version is still offered"];
+    [w reload];
+    [w expect:[[w words] containsString:@"Playing Now (19:51)"] &&
+              [[w words] containsString:@"Before (19:42)"]
+         what:@"Reload after Keep Before brings the 19:51 version back"];
+    w.keptBefore = NO;
+    w.stage = Stage::kept;
+    [w rebuild:nullptr];
+    [w expect:![[w words] containsString:@"is on disk"]
+         what:@"Keep Now with the newest version: nothing waits on disk"];
     // The focus and the scroll position stay through an update.
     [w startComparing:nil];
     w.selected = 4;
@@ -2931,6 +3090,76 @@ int check_try(OptionETry* w, NSString* folder) {
                                             [NSSegmentedControl class]);
     [w expect:w.besideAnalysis && bar.segmentCount == 2
          what:@"widening again brings Speakers back beside Response: the choice is remembered"];
+    // ⌘4 gives task 3 its own start, also after task 5 lowered a trim and
+    // Match levels was turned off (the second walkthrough).
+    w.width = 560;
+    w.height = 640;
+    [w setSpeaker:0 trim:YES value:-2];
+    w.matched = NO;
+    [w startClipping:nil];
+    [w expect:[[w words] containsString:@"C could clip"] && w.matched &&
+              std::fabs(w->_trim[0]) < 0.01
+         what:@"⌘4 starts task 3 afresh: C could clip, with the example's trims and Match levels"];
+    // Command-A, then typing, replaces a typed value (the second
+    // walkthrough got −20.0 for −2 without an Edit menu).
+    [w startComparing:nil];
+    w.selected = 0;
+    w.workspace = e::Workspace::speakers;
+    [w rebuild:nullptr];
+    NSTextField* typed = (NSTextField*)find_control(
+        w.window.contentView, @"Left bass · Out 1, trim", [NSTextField class]);
+    [w.window makeFirstResponder:typed];
+    NSMenuItem* all = nil;
+    for (NSMenuItem* menu in NSApp.mainMenu.itemArray)
+        for (NSMenuItem* item in menu.submenu.itemArray)
+            if (item.action == @selector(selectAll:) && [item.keyEquivalent isEqualToString:@"a"])
+                all = item;
+    NSTextView* editor = (NSTextView*)[w.window fieldEditor:NO forObject:typed];
+    if (all && editor) {
+        [NSApp sendAction:all.action to:editor from:all];
+        [editor insertText:@"-2" replacementRange:editor.selectedRange];
+    }
+    [w expect:all != nil && [editor.string isEqualToString:@"-2"]
+         what:@"Edit ▸ Select All (⌘A), then typing −2, replaces the typed value"];
+    [typed abortEditing];
+    w.workspace = e::Workspace::analysis;
+    // The bottom edge (the second walkthrough): at the size granted, with
+    // Speakers beside or not, the window keeps its height, the workspace
+    // scrolls to its end, and the fade shows exactly while more is below.
+    struct Granted {
+        int width, height;
+        BOOL beside;
+    };
+    for (const Granted g : {Granted{560, 640, NO}, Granted{960, 680, YES}, Granted{1152, 680, YES}})
+        for (const int start : {3, 4}) {
+            w.besideAnalysis = g.beside;
+            w.width = g.width;
+            w.height = g.height;
+            if (start == 3)
+                [w startVersions:nil];
+            else
+                [w startClipping:nil];
+            NSString* at =
+                [NSString stringWithFormat:@"at %d × %d%@, ⌘%d", g.width, g.height,
+                                           g.beside ? @" with Speakers beside" : @"", start];
+            const BOOL below = [w continuesBelow];
+            [w expect:std::lround(NSHeight(w.window.contentView.frame)) == g.height &&
+                      below == !w->_fade.hidden
+                 what:[at stringByAppendingString:@": the window keeps its height and the fade "
+                                                  @"shows while more is below"]];
+            if (g.width == 560 && start == 3)
+                [w expect:below
+                     what:@"at 560 × 640, the file comparison continues below: its fade shows"];
+            NSClipView* clip = w->_scroll.contentView;
+            [clip scrollToPoint:NSMakePoint(0, NSHeight(w->_scroll.documentView.frame) -
+                                                   NSHeight(clip.bounds))];
+            [w->_scroll reflectScrolledClipView:clip];
+            [w expect:![w continuesBelow] && w->_fade.hidden
+                 what:[at stringByAppendingString:@": scrolled to its end, the fade goes"]];
+            if (g.width == 560)
+                [w picture:folder name:[NSString stringWithFormat:@"edge-560-%d-end", start]];
+        }
+    w.besideAnalysis = NO;
     std::printf("%d failed.\n", w->_failures);
     return w->_failures ? 1 : 0;
 }
@@ -2950,6 +3179,19 @@ int run_try(bool check, NSString* folder) {
     NSMenuItem* app = [bar addItemWithTitle:@"" action:nil keyEquivalent:@""];
     app.submenu = [[NSMenu alloc] init];
     [app.submenu addItemWithTitle:@"Quit" action:@selector(terminate:) keyEquivalent:@"q"];
+    // The standard Edit menu: without it, Command-A in a typed value did
+    // nothing and typing added to the old text (−20.0 for −2; the second
+    // walkthrough). A plug-in's window gets no menu of its own, so the
+    // editors handle these keys themselves (the plan's typed values).
+    NSMenuItem* edit = [bar addItemWithTitle:@"" action:nil keyEquivalent:@""];
+    edit.submenu = [[NSMenu alloc] initWithTitle:@"Edit"];
+    [edit.submenu addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];
+    [edit.submenu addItemWithTitle:@"Redo" action:@selector(redo:) keyEquivalent:@"Z"];
+    [edit.submenu addItem:[NSMenuItem separatorItem]];
+    [edit.submenu addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
+    [edit.submenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
+    [edit.submenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
+    [edit.submenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
     NSMenuItem* steps = [bar addItemWithTitle:@"Walkthrough" action:nil keyEquivalent:@""];
     steps.submenu = [[NSMenu alloc] initWithTitle:@"Walkthrough"];
     const struct {
