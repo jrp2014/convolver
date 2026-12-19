@@ -321,6 +321,27 @@ c++ -std=c++20 -O2 tests/plugins/scheduler_probe.cpp tests/plugins/audio_thread.
 ./scheduler_probe --seconds 10
 ```
 
+## macOS host-thread holds
+
+In the 1.4.14 [qualification run](https://github.com/jrp2014/convolver/actions/runs/50408591307)
+on a virtual Apple M1, each of the four processes exceeded 100 ms on its
+first load from a file. The table shows milliseconds from the
+`responsiveness` artifact, including attempts before a pass (PERF-75).
+`--warm` fills the playing history in a new process, so its first file
+load still uses the file reader for the first time.
+
+| 1 s filter | First load | Replacement | First load on retry |
+| --- | ---: | ---: | ---: |
+| VST3 cold | 129.8 | 6.2 | 5.4 |
+| VST3 warm | 149.2 | 4.9 | 31.3 |
+| Audio Unit cold | 278.1 | 1.6 | 1.7 |
+| Audio Unit warm | 169.2 | 3.2 | 3.0 |
+
+There was also a 115.8 ms first load through the Audio Unit's
+`RestoreState` with the warm 10 s filter. That entry reads embedded
+samples. The candidate's records have empty `stages` fields, so they
+cannot tell how much of either delay was spent preparing the filter.
+
 <a id="32-bit-windows-perf-59"></a>
 
 ## 32-bit Windows
