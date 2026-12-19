@@ -81,6 +81,10 @@ and `native.engine.idle_baseline`). The lifecycle tests and
 still stop at their first failure, which goes when one is next split into
 cases.
 
+- `native.comparison` checks the private wet-only comparison processor
+  with matching on and off, a direct pink-noise power integral for a comb
+  filter, signed routes, silent slots and allocation-guarded switches at
+  several callback sizes. It does not exercise a plug-in or its window.
 - `native.fft`: independent direct DFT, canonical spectrum layout, DC/Nyquist,
   forward/inverse normalization and padded lengths. At lengths 16 and 32
   it also inverts the exact spectrum of a delayed impulse, independently

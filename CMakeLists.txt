@@ -329,6 +329,11 @@ if(CONVOLVER_BUILD_NATIVE)
     # The speaker table of plugins/identities.json (PLUG-4), used by speaker_notice.
     target_include_directories(convolver_host PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
     set(native_targets convolver_core convolver_host)
+    # EDGE-4: private, independent of the plug-in windows and installed API.
+    add_library(convolver_analysis STATIC portable/comparison.cpp)
+    target_link_libraries(convolver_analysis PUBLIC Convolver::core)
+    set_target_properties(convolver_analysis PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    list(APPEND native_targets convolver_analysis)
     # PLUG-3: preset files for every plug-in format, without any plug-in SDK.
     # Private to this build (not installed); adapters and the preset tool link it.
     add_library(convolver_presets STATIC portable/presets.cpp)
@@ -515,6 +520,8 @@ if(CONVOLVER_BUILD_NATIVE)
             set_tests_properties(${name} PROPERTIES LABELS "${arg_LABELS}" TIMEOUT 120)
             set(test_targets ${test_targets} ${target} PARENT_SCOPE)
         endfunction()
+        convolver_native_test(native.comparison convolver_comparison_tests
+            SOURCES tests/native/comparison_tests.cpp LIBRARIES convolver_analysis)
         convolver_native_test(native.fft convolver_fft_tests
             SOURCES tests/native/fft_tests.cpp LIBRARIES convolver_core)
         if(fft_backend STREQUAL "PFFFT")

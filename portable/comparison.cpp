@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "comparison.hpp"
+#include "routed_kernels.hpp"
+#include <bit>
+#include <complex>
+#include <numbers>
+#include <stdexcept>
+
+namespace convolver {
+namespace {
+using Complex = std::complex<double>;
+// The two 48 kHz sections from tests/native/benchmarks/auto_gain.py,
+// evaluated at the same physical frequencies for every input rate.
+double pink_weight(double hz) {
+    const auto z = std::polar(1., -2 * std::numbers::pi * hz / 48000.);
+    const auto shelf = (1.53512485958697 - 2.69169618940638 * z + 1.19839281085285 * z * z) /
+                       (1. - 1.69065929318241 * z + 0.73248077421585 * z * z);
+    const auto high =
+        (1. - 2. * z + z * z) / (1. - 1.99004745483398 * z + 0.99007225036621 * z * z);
+    return std::norm(shelf * high) / hz;
+}
+// Control-side radix-2 transform. Keep the analysis in double precision
+// even when the engine uses a platform's single-precision FFT.
+void spectrum(std::span<Complex> a) {
+    for (std::size_t i = 1, j = 0; i < a.size(); ++i) {
+        auto bit = a.size() / 2;
+        while (j & bit) {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j ^= bit;
+        if (i < j)
+            std::swap(a[i], a[j]);
+    }
+    for (std::size_t half = 1; half < a.size(); half *= 2) {
+        const auto step = std::polar(1., -std::numbers::pi / static_cast<double>(half));
+        for (std::size_t i = 0; i < a.size(); i += 2 * half) {
+            Complex phase = 1;
+            for (std::size_t k = i; k < i + half; ++k) {
+                auto odd = a[k + half] * phase;
+                a[k + half] = a[k] - odd;
+                a[k] += odd;
+                phase *= step;
+            }
+        }
+    }
+}
+constexpr std::size_t chunk = 256;
+} // namespace
+
+std::optional<double> pink_level_db(const Configuration& c) {
+    validate_configuration(c);
+    if (c.sample_rate <= 40)
+        throw std::invalid_argument("No usable band above 20 Hz");
+    // At most 1 Hz spacing for short filters. Use a common grid so a
+    // channel's weight is independent of its impulse length.
+    auto length = static_cast<std::size_t>(c.sample_rate);
+    for (const auto& p : c.paths)
+        length = std::max(length, p.impulse.size() * 2);
+    if (length > (1u << 21))
+        throw std::length_error("Impulse too long for comparison analysis");
+    const auto n = std::bit_ceil(length);
+    std::vector<Complex> data(n);
+    std::vector<double> weights(n / 2 + 1);
+    double reference = 0, power = 0;
+    for (std::size_t k = 1; k < weights.size(); ++k) {
+        double hz = static_cast<double>(k) * c.sample_rate / static_cast<double>(n);
+        if (hz >= 20 && hz <= 20000) {
+            weights[k] = pink_weight(hz);
+            reference += weights[k];
+        }
+    }
+    // Coherent sum inside a pair, independent inputs and equally weighted
+    // outputs across pairs. Channel delays change only the phase of a pair.
+    detail::visit_kernels(c, [&](std::size_t, std::size_t count, const auto& tap) {
+        for (std::size_t i = 0; i < count; ++i)
+            data[i] = tap(i);
+        std::fill(data.begin() + static_cast<std::ptrdiff_t>(count), data.end(), Complex{});
+        spectrum(data);
+        for (std::size_t k = 1; k < weights.size(); ++k)
+            power += weights[k] * std::norm(data[k]);
+    });
+    if (power < reference * 1e-10)
+        return std::nullopt;
+    return 10 * std::log10(power / reference);
+}
+
+PreparedComparison::PreparedComparison(std::span<const ComparisonFilter> filters, bool match) {
+    if (filters.size() < 2 || filters.size() > 8)
+        throw std::invalid_argument("Comparison needs two to eight filters");
+    const auto& first = filters.front().filter;
+    std::size_t budget = 256u << 20;
+    for (const auto& [c, gain] : filters) {
+        if (c.sample_rate != first.sample_rate || c.input_channels != first.input_channels ||
+            c.output_channels != first.output_channels || c.channel_mask != first.channel_mask ||
+            !std::isfinite(gain))
+            throw std::invalid_argument("Incompatible comparison filter");
+        const auto bytes = analyze_configuration(c).accounted_buffer_bytes;
+        if (bytes > budget)
+            throw std::length_error("Comparison exceeds the prepared buffer budget");
+        budget -= bytes;
+    }
+    fade_frames_ = std::max<std::size_t>(
+        1, (static_cast<std::size_t>(first.sample_rate) * 256 + 24000) / 48000);
+    scratch_.resize(chunk * first.output_channels);
+    double quietest = std::numeric_limits<double>::infinity();
+    for (const auto& [c, gain] : filters) {
+        auto level = match ? pink_level_db(c) : std::nullopt;
+        if (level) {
+            *level += gain;
+            quietest = std::min(quietest, *level);
+        }
+        slots_.push_back({Engine(c), level, gain});
+    }
+    for (auto& slot : slots_) {
+        if (slot.offset)
+            slot.offset = quietest - *slot.offset;
+        slot.gain = std::pow(10., (slot.gain + slot.offset.value_or(0)) / 20);
+        if (!std::isfinite(slot.gain) || slot.gain > std::numeric_limits<float>::max())
+            throw std::invalid_argument("Gain outside the comparison range");
+    }
+}
+std::optional<double> PreparedComparison::offset_db(std::size_t slot) const {
+    return slots_.at(slot).offset;
+}
+bool PreparedComparison::select(std::size_t slot) noexcept {
+    if (slot >= slots_.size())
+        return false;
+    requested_ = slot;
+    return true;
+}
+bool PreparedComparison::process(std::span<const float> in, std::span<float> out,
+                                 std::size_t frames) noexcept {
+    const auto inputs = slots_[0].engine.input_channels(),
+               outputs = slots_[0].engine.output_channels();
+    if ((!in.empty() && frames > in.size() / inputs) || frames > out.size() / outputs)
+        return false;
+    while (frames) {
+        if (active_ == next_ && requested_ != active_) {
+            next_ = requested_;
+            slots_[next_].engine.reset();
+        }
+        const bool fading = next_ != active_;
+        auto count = std::min(frames, chunk);
+        if (fading)
+            count = std::min(count, fade_frames_ - position_);
+        auto src = in.empty() ? in : in.first(count * inputs);
+        auto dst = out.first(count * outputs);
+        auto& a = slots_[active_];
+        auto& b = slots_[next_];
+        a.engine.process(src, dst, count);
+        if (fading)
+            b.engine.process(src, scratch_, count);
+        for (std::size_t f = 0; f < count; ++f) {
+            const double mix =
+                fading ? static_cast<double>(++position_) / static_cast<double>(fade_frames_) : 0.;
+            for (std::size_t ch = 0; ch < outputs; ++ch) {
+                auto i = f * outputs + ch;
+                double value = dst[i] * a.gain;
+                if (fading)
+                    value = std::lerp(value, scratch_[i] * b.gain, mix);
+                dst[i] = static_cast<float>(value);
+            }
+        }
+        if (position_ == fade_frames_) {
+            active_ = next_;
+            position_ = 0;
+        }
+        if (!in.empty())
+            in = in.subspan(src.size());
+        out = out.subspan(dst.size());
+        frames -= count;
+    }
+    return true;
+}
+} // namespace convolver

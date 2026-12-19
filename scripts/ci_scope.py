@@ -440,6 +440,7 @@ FUZZED = (
     'portable/vst3_controller_state.hpp',
     'plugins/identities.json',  # Makes convolver_identities.hpp, with cmake/.
     'portable/attenuation.cpp',
+    'portable/routed_kernels.hpp',
     'portable/figure_cache.cpp',
     'portable/figure_cache.hpp',
     'portable/file.hpp',
