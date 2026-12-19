@@ -441,7 +441,7 @@ with the new reason.
 | Chosen filter file accepted (VST3 and the Audio Unit while the host is not playing: checked at once against a configuration the host is known to have, and again when it starts; PLUG-27) | Active; Kept if it does not suit a configuration the host is known to have | Lifecycle `file-A` then `work` (LV2); `vst3.adapter` `chosen_preset`, `chosen_preset_before_activation`, `chosen_before_host_plays`, `chosen_file_on_wider_bus`; `au.adapter` `chosen_preset`; `lv2.adapter` `worker_loads`, `rechosen_files` |
 | Refused: malformed or newer state, or a filter with more channels than the format takes (checked at once, in every format) | Refused: Empty becomes Failed; Active plays its previous filter on; Kept and Failed stay | Lifecycle `state-malformed`; harness `failed-replacement` ("too wide"); `vst3.sync` (state X); `vst3.adapter` `failed_first_loads`, `failure_records`; `au.adapter` `rejected_presets`; `native.host` `failure_reasons` |
 | Refused: chosen filter file missing, unreadable, or not suiting a host that is playing (in VST3 and the Audio Unit only while a suiting filter plays: PLUG-42; and an Ambisonic B-format file once the host's two inputs and two outputs are known: [default routings](#default-routings)) | Refused, as above | Lifecycle `file-missing`, `file-refused`; `lv2.adapter` `refused_first_loads`; `vst3.adapter` `report_and_files`, `chosen_preset` |
-| Reopening the project (the saved state restored into a new instance) | The same state, except that Kept is Waiting for host, then Kept at activation (LV2: Kept at once; a list kept whole plays its entry for the new rate) | Lifecycle `reopen`; `lv2.adapter` `path_state` |
+| Reopening the project (the saved state restored into a new instance) | The saved instance's state, except that Kept is Waiting for host, then Kept at activation (LV2: Kept at once; a list kept whole plays its entry for the new rate) | Lifecycle `reopen`; `lv2.adapter` `path_state` |
 
 #### Host starts: activation and suitability
 
@@ -468,7 +468,7 @@ message, so the status never reads Active with no processor playing
 | --- | --- | --- | --- | --- | --- |
 | Bypass | The untouched input where the host's counts are equal, else silence | The input where the filter's counts are equal, else silence | Silence (PLUG-84) | Silence | Lifecycle `bypass`; harness `bypass`; `native.host` `unequal_bypass`, `status_lines`; `native.host_report` `cases` |
 | Mix below 100% | The input at the level Gain and Mix give it, where the counts are equal | The filter with the dry share, where its counts are equal | Silence (PLUG-84) | Silence | `native.host_settings` `unequal_mix`, `diagnostics_follow_settings`; `native.host_report` `cases` ("wrong rate, Mix 50%", "failed first load, Mix 50%") |
-| Processing fault (rejected input, output overflow, a failed engine call, an invalid call) | The affected samples or call play silence | The same, and an overflow restarts the filter | Unchanged | Unchanged | `native.host` `processing_faults`; harness `nonfinite-input` |
+| Processing fault (rejected input, output overflow, a failed engine call, an invalid call) | The affected samples or call play silence | The same, and an overflow restarts the filter | Silence | Silence | `native.host` `processing_faults`; harness `nonfinite-input` |
 
 Only an accepted filter or empty state moves an instance out of Failed;
 a refused request or another saved failure leaves it there. Bypass, Mix

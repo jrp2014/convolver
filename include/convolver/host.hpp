@@ -1013,7 +1013,8 @@ class HostFilter {
     // counts from 0. Takes `failure` and `notice`, leaving `playback`. The
     // activation must be this filter's own activation(), with nothing changed
     // since (start() does this): its failure, set only for a filter, becomes
-    // how the start left the state (kept_unsuited()).
+    // how the start left the state (kept_unsuited()); one given without a
+    // filter is dropped.
     // Allocates nothing, so it cannot fail.
     void activate(HostActivation&&) noexcept;
     // PERF-72: after a load whose playback went to a new processor built for

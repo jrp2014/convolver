@@ -1221,7 +1221,12 @@ void HostFilter::activate(HostActivation&& a) noexcept {
     // leaves the one chosen before (or the suggested one, from load()).
     if (a.entry)
         take_entry(*a.entry, a.true_stereo);
-    start_failure_ = std::move(a.failure);
+    // PLUG-103: only a filter can be kept unsuited (kept_unsuited()), so a
+    // failure without one, which activation() never finds, is not kept.
+    if (current_.filter)
+        start_failure_ = std::move(a.failure);
+    else
+        start_failure_.reset();
     notice_ = std::move(a.notice);
     faults_ = cleared_ = observed_ = {}; // The new processor counts from 0.
     changed_ = false;
