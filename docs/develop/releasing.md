@@ -578,9 +578,16 @@ full releases only. Its merge makes the tag.
    again, delete the draft and run step 4 again. Never replace or edit an
    asset after publication; a fix gets a new version.
 6. Download one asset from the published page and compare it with its line
-   in the notes, and download the candidate run's `symbols-<platform>`
-   artifacts (all four) and keep them
+   in the notes, and download every one of the candidate run's
+   `symbols-<platform>` artifacts, one for each platform in the
+   [release policy](../../packaging/release-policy.json), and keep them
    ([debugging symbols](#debugging-symbols)): artifacts expire after 90 days.
+   One command fetches them all into a folder named after the version:
+
+   ```sh
+   gh run download RUN_ID -R jrp2014/convolver -p 'symbols-*' -D release-symbols/X.Y.Z
+   ```
+
    Then record the published version in the
    [changelog](../../CHANGELOG.md): a heading for the tag above the entries it
    contains. If `main` holds fragments that the tag holds too (compare
