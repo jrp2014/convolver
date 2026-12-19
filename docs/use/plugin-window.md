@@ -3,10 +3,12 @@
 
 [Using Convolver](README.md) · [How the plug-ins behave](plugins.md)
 
-On macOS and in VST® 3 on Windows, the window shows the active filter,
-its routing and the current [settings](plugin-settings.md). After a failed
-change, check **Still playing** before adjusting the filter. **Fix** tells
-you what to try next. Expand **Technical details** for paths and routing.
+On macOS and in VST® 3 on Windows, the window shows the active filter, any
+problem with it, each output's speaker and level, and the current
+[settings](plugin-settings.md). After a failed change, check **Still
+playing** before adjusting the filter. **Fix** tells you what to try next.
+**Show: Details** has the host's values; expand **Technical details** there
+for paths and routing.
 
 On Linux, use the [host's controls](first-sound-in-a-host.md#on-linux).
 On Windows, only the [automated test host](../project/status.md#what-the-tests-do-not-establish)
@@ -30,24 +32,19 @@ differences listed after the description.
 <img src="images/garageband-generic-controls.jpg" alt="GarageBand showing its own generic controls for Convolver instead of Convolver's window: Gain, Gain mode, Mix and Latency, and a Status line reading Filter loaded: 44100 Hz, 2 in, 2 out." width="470">
 
 A host's generic controls, as above in GarageBand, set the same Gain, Gain
-mode, Mix and Latency, and show the Status parameter, but not the filter
-facts, the message or Choose Filter: switch to the plug-in's own view to
-choose a filter.
+mode, Mix and Latency, and show the Status parameter, but not the filter's
+description, the problems area or Choose Filter: switch to the plug-in's own
+view to choose a filter.
 
 ## What the window shows
 
-<img src="images/window-reaper-stereo.jpg" alt="Convolver 1.3.22's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz, whose entry for that rate is the stereo echo: Active, Sample rate 48000 Hz, Channels 2 in to 2 out, Reloads when echo-48k-repeat-96k.txt changes, Host audio settings 48000 Hz, 2 in to 2 out, matching the filter, and in the Output section a peak of −24.1 dBFS on Out 1 with no samples over full scale and each output's level now" width="560">
+<img src="images/window-reaper-stereo.jpg" alt="Convolver 1.3.22's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz, in its earlier layout: Active, the filter's facts, Host audio settings 48000 Hz, 2 in to 2 out, matching the filter, and in the Output section a peak of −24.1 dBFS on Out 1 with no samples over full scale" width="560">
 
-From the top, the window has:
+The picture shows the window before its current layout, which has the same
+parts in a different order. From the top, the window has:
 
-- **A title line** with the Convolver version (the release number; the
-  Software line under Technical details also names the source revision
-  of a build from a Git checkout), the instance (`Audio Unit #2`,
-  as in the log) and the program that runs the plug-in, except when the host
-  runs plug-ins in Apple's separate service, as GarageBand does (the Software
-  line names that process). The VST3
-  plug-in's Bypass checkbox sits at its right-hand end.
-- **The filter's name** as the heading. For a named preset, such as one
+- **The top line**: **Choose Filter** (below), the filter's name, the
+  status, and in VST3 the **Bypass** checkbox at the end. The name: for a named preset, such as one
   made with [`convolver-preset`](presets.md), it is the preset's own name
   (`Stereo echo`), whether the preset came from the host's preset menu or
   from **Choose Filter**, and the file it was made from is named in the
@@ -68,15 +65,8 @@ From the top, the window has:
   preset made by an earlier `convolver-preset`), shows the filter file's
   name saved with it, or "Saved filter (no name)" without one, unless it holds
   the same filter that already plays, which keeps its name. An empty instance
-  reads "No filter loaded" and invites you to choose a filter. Under the name, the filter's own facts as labelled columns:
-  **Sample rate**, **Channels** (`2 in → 2 out`), **Length** and, when the
-  filter names them, **Speakers** (cut short with "…" if they do not fit;
-  hold the pointer over them for all of them). The Host and signal section further
-  down gives the host's values, which need not be the same: a filter made
-  for 2 inputs on a host track with 6, say. The facts keep their place while
-  they are empty, so Choose Filter stays put. Hold the pointer over a
-  heading: these are the filter's values, not the host's.
-- **The status beside the filter name** describes this instance. If a new
+  reads "No filter loaded" and invites you to choose a filter.
+- **The status**, on the top line after the name, describes this instance. If a new
   choice fails while the previous filter still works, its badge stays **Active**,
   and the host's Status parameter records the failed load. A bypassed filter
   shows **Bypassed**; a filter loaded before the host has sent its audio
@@ -93,17 +83,16 @@ From the top, the window has:
   as silence while Mix's dry signal is heard, a Gain mode with no gain for
   the filter while the dry signal is heard, speaker labels that
   differ), and Active then shows the warning symbol (a triangle on macOS,
-  a filled dot on Windows), so a problem is never shown in green; a refused file does not change them, as it has its red
-  box. Hold the pointer over the
+  a filled dot on Windows), so a problem is never shown in green; a refused file does not change them, as the
+  problems area says it in red. Hold the pointer over the
   word for what it means and when it clears.
-- **Choose Filter**, directly under the filter facts and aligned with the
-  filter's name: one menu with every file action,
-  so the window has one button for them. (On Windows it is a split button:
+- **Choose Filter**, at the start of the top line: one menu with every
+  file action, so the window has one button for them. (On Windows it is a split button:
   its main part is Choose File…, and its arrow opens the menu.) While
   **Auto-Reload While Window Is Open** is ticked for a loaded file, a single-line
-  note beside the button names the file it watches
-  (`Reloads when room.cfg changes.`, with the full filename on hover and for
-  screen readers).
+  note at the end of the filter's description (below) names the file it
+  watches (`Reloads when room.cfg changes.`, with the full filename on hover
+  and for screen readers).
   **Choose File…** opens the file dialog for an IR file, a `.cfg`, a
   configuration list or a Convolver `.vstpreset`
   ([a preset in the window](plugin-filters.md#a-preset-in-the-window)); dropping the file anywhere on the
@@ -116,7 +105,7 @@ From the top, the window has:
   refused if chosen directly, since only a `.cfg` gives its rate and
   channels.) A list chooses its
   entry by the host's rate and channels, as the command-line tool does.
-  The status and explanation then say whether it plays and, if not, why,
+  The status and the problems area then say whether it plays and, if not, why,
   naming the file. A file that does not suit the plug-in leaves the
   previous filter playing; if no filter was playing, the plug-in stays
   silent, as for a first preset that does not fit. Either way the project
@@ -224,30 +213,38 @@ From the top, the window has:
   the project and plays once the host's sample rate and channels call for
   it, and an entry that plays and has not changed plays on, its tail
   unbroken.
-- **Refusal note and message**, immediately under Choose Filter, shown only
-  when there is something to say and collapsing again once resolved so
-  Choose Filter stays in place and normal playback leaves no empty gap. When
-  the newest file was refused, a note names it (`Could not load “broken.wav”.`, also while a kept filter waits for settings that suit it),
-  distinct from the watched file named beside Choose Filter. A refusal has its own red box, even if the badge is green; another problem
-  uses the colour of its status; a plain notice sits in the same
-  place (for example, Bypassed's explanation when there is no dry signal, as
+- **The problems area**, under the top line, shown only when there is
+  something to say and gone again once resolved, so normal playback leaves
+  no empty gap. It shows the problem whole, in a box with a symbol: red with
+  a cross for a refused file, Load failed or a plug-in that gives the window
+  no report (Status unavailable), orange with a warning triangle
+  for Mismatch, Silent or an Audio fault (the colour of the status beside
+  it), and blue with an "i" for a notice; the words always say it too.
+  When the newest file was refused, its first line names it
+  (`Could not load “broken.wav”.`, also while a kept filter waits for
+  settings that suit it), distinct from the watched file the description
+  names. A refusal's box is red even if the status is green. A plain notice
+  sits in the same place (for example, Bypassed's explanation when there is no dry signal, as
   with a crossover, or before the host sends its audio settings; ordinary
   dry-path bypass uses the Bypass checkbox and Bypassed status alone, while
   Status and Copy Diagnostics still say that the input plays unfiltered; see
-  [bypass](plugin-settings.md#bypass)). A message longer than about a dozen lines scrolls. It
-  explains as the log does, in parts:
+  [bypass](plugin-settings.md#bypass)). The text under the first line
+  scrolls when it is longer than about a dozen lines, and can be selected
+  and copied; the window refreshing as audio plays never changes it, nor
+  the box's size. It explains as the log does, in parts:
 
   | Part | What it says |
   | --- | --- |
-  | Problem, in bold | What went wrong, naming the file or the values that differ |
+  | Problem, in bold, first | What went wrong, naming the file or the values that differ |
   | What plays | What you hear now: the previous filter, silence, or the dry signal Mix lets through |
+  | **Fix** | What to do, the most likely fix first; before the cause, so it shows without scrolling |
   | Cause | Why, in the host's terms, naming files by name (the full path is under Technical details) |
-  | **Fix** | What to do, the most likely fix first |
   | Note | In smaller text: the host or design limit behind it, and when the status clears |
 
-  When a button in the window carries out the fix, it is highlighted in the
-  accent colour: **Choose Filter** when a different filter puts it right, **Copy
-  Diagnostics** for a fault in Convolver itself.
+  When a button carries out the fix, it is at the right of the box and
+  highlighted: **Choose File…** when a different filter puts it right,
+  **Copy Diagnostics** for a fault in Convolver itself. A screen reader
+  announces a new problem once, as it appears.
 
   **Could not load** names the file or preset you chose. **Still playing**
   names the filter that remains active. If it comes from a list, **From**
@@ -261,7 +258,7 @@ From the top, the window has:
 
   The folders tell the two files apart. If reloading the same file fails,
   the last loaded version keeps playing. If the filter is bypassed, silent
-  or waiting for the host, or you hear only the dry signal, the message
+  or waiting for the host, or you hear only the dry signal, the problems area
   explains what you hear instead.
 
   The red box gives the reason in bold (“The new filter is for 44100 Hz.
@@ -283,171 +280,201 @@ From the top, the window has:
   details** line) and routing alternatives, or use **Copy Diagnostics**. Accepting another filter clears the refusal in
   that window. Other instances keep their own selection and messages.
 
-  <img src="images/window-refused-rate.jpg" alt="Convolver 1.3.22's window in REAPER after choosing a 44100 Hz filter.cfg at 48000 Hz while the configuration list echo-48k-repeat-96k.txt plays: the note reads Could not load filter.cfg, and the red box says filter.cfg cannot be used with this host: its sample rate is 44100 Hz, not 48000 Hz. The filter echo-48k-repeat-96k.txt keeps playing. Cause: filter.cfg is a configuration for 44100 Hz audio with 2 input channels and 2 output channels. Fix: Choose a filter made for 48000 Hz. The badge stays Active, and Host sample rate is flagged: the refused file is for 44100 Hz" width="560">
+  <img src="images/window-refused-rate.jpg" alt="Convolver 1.3.22's window, in its earlier layout, in REAPER after choosing a 44100 Hz filter.cfg at 48000 Hz while the configuration list echo-48k-repeat-96k.txt plays: the note reads Could not load filter.cfg, and the red box says filter.cfg cannot be used with this host: its sample rate is 44100 Hz, not 48000 Hz. The filter echo-48k-repeat-96k.txt keeps playing. Cause: filter.cfg is a configuration for 44100 Hz audio with 2 input channels and 2 output channels. Fix: Choose a filter made for 48000 Hz. The badge stays Active, and Host sample rate is flagged: the refused file is for 44100 Hz" width="560">
 
-  The picture shows the earlier wording in 1.3.22. The badge stays Active
+  The picture shows the earlier wording and layout of 1.3.22. The badge stays Active
   because the list’s 48 kHz entry keeps playing.
 
   On a mono track in GarageBand, a stereo preset needs two channels but
-  gets one. Convolver stays silent and highlights **Choose Filter**.
+  gets one. Convolver stays silent and offers **Choose File…**.
   The **Fix** reads “Put Convolver on a stereo track, or load a filter
   made for 1 input and 1 output.” In other hosts, check the track or
   routing settings for stereo input and output.
 
   While a filter simply plays,
-  there is no message: the heading and the Host and signal section say what plays.
-  With no filter loaded, Choose Filter is highlighted and the message says
+  there is no message: the name, the description and Speakers say what plays.
+  With no filter loaded, the box offers Choose File… and says
   what plays at the current settings, and where the filters to try are:
   “For filters to try, click Choose Filter and choose Try an Example.” (on
   Windows, “click the arrow on Choose Filter”, since the button itself opens
   the file dialog). Without examples, the window leaves out this
   sentence. Windows also hides the submenu.
-- **Gain** and **Mix**: a slider, the value in a box beside it and its unit.
-  Most of the Gain slider's travel is between −30 and +12 dB, where gains
-  are set, with the rest of its range (down to −100 dB and up to +24 dB)
-  at its ends; the setting itself, and what the host and its automation
-  see, stays in decibels. Type a value in the box and press Return (or
-  move to another control) to set it exactly; a value beyond the range
-  stops at its end. Option-click a slider to put it back to its default
-  (0 dB, 100% wet), as in Logic. Each slider and box says what it does
-  when you hold the pointer over it.
-  The Gain row starts with the **Gain mode** menu (Manual, Auto (Estimated)
-  or Clip-safe (Static), [settings](plugin-settings.md#settings)). With Manual, the slider and box are Gain.
-  With Estimated or Clip-safe, the slider and box are dimmed and show the
-  gain that mode plays for the filter; Gain keeps its value and plays again
-  when you choose Manual. A note under the row says what the box cannot: that
-  each filter gets its own gain when it loads, while none is loaded; that the
-  mode cannot work out a gain from the filter's IR values, so there is no
-  filtered sound (the message box says why and what to do while the filter
-  plays); or, in Clip-safe for a filter such as a long reverb
-  whose worst case is far above what music makes through it, that it plays
-  far quieter than music needs, naming Auto (Estimated) and its gain.
-  Moving or resetting a slider drops a value you had not finished typing
-  in its own box. On macOS, a host or preset change preserves a value you
-  are still typing. After you press Return, the box follows host and preset
-  changes even while it has keyboard focus.
-  Leaving a box without changing it sets nothing, so the rounded value it
-  shows does not replace a more exact one, or one the host has set since.
-  Mix is labelled Dry and Wet at its ends. When there is no dry signal
-  (a crossover, say: see [bypass](plugin-settings.md#bypass)) Mix has no effect, so its
-  label and slider are dimmed and a note under them says why. A host that shows
-  Convolver's window shows it instead of its generic controls, so the
-  settings are here. Moving a slider changes the setting and tells the
-  host, and the sliders follow changes the host makes (automation, its own
-  controls), except the one you are dragging. A drag is one change for
-  the host's undo and automation, from mouse down to mouse up, and every
-  other change (a typed value, a menu choice, Option-click) is one change
-  of its own: the Audio Unit sends the parameter's begin and end gestures,
-  as the VST3 window sends its edits.
-- **Latency**: a menu of delays in frames, from `0 frames` up, with the delay
-  a choice adds at the host's rate beside it ("Adds 21.3 ms", or "No added
-  delay" at zero). A new choice plays at once; if it cannot (the computer is out of memory, say), the old
-  one keeps playing, the row says "pending: the previous latency still
-  plays" (the message does not repeat it) and the Convolver log says why
-  ([settings](plugin-settings.md#settings)). While the host has the plug-in stopped, the row
-  says the choice "applies when the host next starts the plug-in". The host is told the
-  delay, so it can delay
-  other tracks to keep them in time.
-- **Host and signal**: the host's values and what plays, each a short value. The
-  filter's own rate, channels, length and speakers are under its name, so
-  these lines say what the host gives, which need not be the same. Hold the
-  pointer over a line for what it means.
-
-  | Line | What it says |
-  | --- | --- |
-  | Host audio settings | When the host's rate and channels suit the filter, one line: `48000 Hz, 2 in → 2 out ✓ matches the filter`. Before the host has sent its audio settings: `Not sent by the host yet` |
-  | Host sample rate, Host channels | Otherwise a line each: the rate the host runs the plug-in at, and the inputs and outputs it gives it (`1 in → 1 out`) |
-  | Routing | With a filter: which input feeds which output (`In 1 → Out 1`), with route gains such as `×0.5`; the first four paths, then how many more (Technical details, below, lists every output). `(mono filter on each channel)` or `(true stereo)` follows when Convolver chose that routing, and `bypassed` while the host bypasses the plug-in |
-  | Tail | How long the output goes on after the input stops (the tail), at the host's rate; only when it says more than the filter's Length: delays in the filter, a Latency, or another rate |
-  | Theoretical peak | The loudest output any full-scale input could make through the filter, rounded up to a tenth of a decibel (`up to +6.1 dB` for a filter that doubles the input), and whether the current Gain and Mix keep it within full scale, up to float rounding (`won't clip input up to full scale at this Gain and Mix`). If you need to turn Manual Gain down, the window gives a safe value you can enter, rounded down to a tenth of a decibel (`set Manual gain to −6.1 dB or lower`). If Manual cannot go low enough, it suggests Clip-safe (Static), or tells you to reduce the source filter’s gain if Clip-safe would play silence. For a long reverb, where that bound is far above what music makes, it says the bound is rarely reached and names Gain mode Auto (Estimated), with the gain it would play |
-
-  A line that does not match (a filter for another rate, say) is marked with
-  a warning sign and says what differs, in red: `44100 Hz ⚠ the filter is
-  for 48000 Hz`.
-- **Output**: what the outputs actually played, measured on the samples
+- **The filter in one line**, under the problems area:
+  `2 in → 2 out · 48000 Hz · 1.37 s long`, then the speakers its outputs
+  are labelled for, when the filter names them. Hold the pointer over it
+  for the length in taps. These are the filter's values; Host and signal
+  (in Details) gives the host's, which need not be the same: a filter made
+  for 2 inputs on a host track with 6, say. The watch note, while
+  Auto-Reload is on, sits at the end of the same line, so turning it on or
+  off moves nothing.
+- **Show: Speakers · Details**, a bar that chooses what the space under it
+  shows. The window opens on the one shown last, in any Convolver window
+  the host has open. While samples have gone over full scale, Speakers'
+  button carries a warning sign, so it shows from Details too.
+- **Speakers** (named **Outputs** while no output has a speaker's name,
+  from the filter or the host): a line for each of the filter's outputs with the speaker it
+  is labelled for (from the filter's own channel layout, or the host's when
+  the filter names none and the counts agree) and what feeds it
+  (`In 1 delayed 1 frame`), from the moment a filter loads, and the level
+  each actually plays once audio does. The levels are measured on the samples
   the host receives (Theoretical peak, above, is the most the filter could
   reach); an output the host gives no channel for counts as silent. The
   measurements start afresh when a filter loads, when the host starts the
   plug-in again (as it does after a change of Latency or of its audio
-  settings), and when you press **Reset Peaks**, at the end of the heading.
+  settings), and when you press **Reset Peaks**, at the end of the first line.
   Just after a filter loads they include the previous filter's sound
   fading out.
   - The first line gives the loudest output's peak since then and how many
     samples went over full scale: `Peak −3.2 dBFS on Out 2 in 12 s; no
-    samples over full scale`. When samples went over, the line is red,
-    after a warning sign, and a note under it says what to do: samples over
-    full scale clip where the audio becomes fixed point (a sound card, a 16-
-    or 24-bit file), so choose Gain mode Clip-safe (Static) or set a lower
-    Manual Gain, then press Reset Peaks. Gain does not reach the unfiltered
-    input that Bypass or a Mix below 100% plays, so if that input is over
-    full scale, the note says to lower the level coming into the plug-in.
-  - Then a line for each output: its level now and its own peak, such as
-    `Out 1: −12.0 dBFS now, peak −3.5 dBFS`. An output whose level is below
+    samples over full scale`. When samples went over, the line is orange,
+    after a warning sign, and the one-line note under the levels says what
+    to do: choose Gain mode Clip-safe (Static) or a lower Gain, then press
+    Reset Peaks (otherwise it says what the levels measure). Its tooltip
+    says the rest: samples over full scale clip where the audio becomes
+    fixed point (a sound card, a 16- or 24-bit file), and Gain does not
+    reach the unfiltered input that Bypass or a Mix below 100% plays, so if
+    that input is over full scale, lower the level coming into the plug-in.
+  - Then a line for each output, in the window's text size (its name in
+    bold on macOS): its name, its speaker and its level now and its own peak, such as
+    `Out 1   Front left   −12.0 dBFS now, peak −3.5 dBFS`, with what feeds
+    it on the next line. The lines never wrap, so the window keeps its size
+    as the levels change; past 16 outputs, one more line counts the rest,
+    which Copy Diagnostics lists. A long list scrolls. While you have some of
+    the lines selected, their levels wait, so the selection stays. An output whose level is below
     −80 dBFS, or one the host has stopped sending audio through for a
     second, reads `no audio now` (in grey on macOS); one that has had none
     since the reset reads `no audio yet`. For a crossover this shows which outputs receive audio. The
     level falls 20 dB a second after the audio stops, like a peak meter.
-  - Before the host starts the plug-in the section says the measurements
-    begin then.
-- **Technical details**, folded away under a disclosure triangle:
-  - **Files:** the filter's source (**Filter source**: its file's path,
-    or the project or preset, with the request number the log gives it), a
-    refused file's or preset's (**Refused file**, **Refused preset**), the
-    whole explanation of a refused load (**Failed load details**), and, for
-    a configuration list, the entry that plays, by its file name and, when
-    another entry's file has the same name, the folders that tell them apart
-    (`stereo/filter.cfg`), its place in the list and how many entries the
-    list keeps (**List entry**;
-    [configuration lists](plugin-filters.md#configuration-lists)).
-  - **Output routing:** a line for each output with what reaches it through
-    the filter, such as `Out 3: (In 1 + In 2) ×0.5, output delayed 48
-    frames (1.0 ms)`; several paths into one output are joined by `;`. An
-    output that no path feeds says what plays there instead: `nothing:
-    silent, in bypass too`, or, where there is a [dry signal](plugin-settings.md#bypass), its
-    own input, only as Mix's dry share and in bypass. A filter that is not
-    playing (kept for another rate or channels, or one the host could not
-    start) has each line marked `(not playing)`, and every output is then
-    silent, in bypass too.
-    Very long mixes show a count with `details omitted` when listing them
-    would print more than 256 input terms on one output. Repeated inputs
-    count each time. The output delay still shows. In the Routing row,
-    either side of a path with more than 256 routes shows its route count.
-  - **Host and software:** the largest block the host sends at a time
-    (`Host block size: up to 512 frames (10.7 ms); the host's own, not
-    delay Convolver adds`), the software (version, FFT library, CPU
-    kernels, the plug-in SDK, and what reads the sound files), and where
-    the log is.
-  - **Processing time:** whether the computer keeps up, as short
-    labelled figures: how many blocks and how much audio they cover, the
-    **Average block** and its share of the audio's time, the **Longest
-    block** and its share of the time of the largest block the host said
-    it would send, and how many blocks took longer than that. When the
-    longest took more than half of it, a **Suggestion** line proposes a
-    larger [Latency](plugin-settings.md#latency-and-tail), which uses less
-    processor time per block. **About these figures** says what they
-    cannot see: they measure only Convolver's own processing, by the clock,
-    so they include any time the system took the processor away, and the
-    host, other plug-ins and the audio device can still cause dropouts;
-    and many hosts send smaller blocks than the largest they name, so a
-    block can be late for the audio device while its share here stays
-    below 100%. The figures start afresh when the Output measurements do.
-    An offline render (a host's export or bounce faster than real time) is
-    not measured, and an **Offline render** line says so. The figures
-    change at most every 2 seconds, and not while you have text selected
-    in the details.
+  - Before audio plays, the first line says the levels appear then.
+- **Details**:
+  - **A first line** with the Convolver version (the release number; the
+    Software line under Technical details also names the source revision
+    of a build from a Git checkout), the instance (`Audio Unit #2`,
+    as in the log) and the program that runs the plug-in, except when the host
+    runs plug-ins in Apple's separate service, as GarageBand does (the Software
+    line names that process).
+  - **Host and signal**: the host's values and what plays, each a short value. The
+    filter's own rate, channels, length and speakers are in its description, so
+    these lines say what the host gives, which need not be the same. Hold the
+    pointer over a line for what it means.
 
-  On the same row:
-  - **Copy Diagnostics** puts all of this, with the settings, each
-    output's peak, samples over full scale and level when copied, the
-    processing time, and this
-    instance's recent lines from the Convolver log, on the clipboard as plain
-    text, ready to paste into a report. Wait for **Copied**. If the button
-    says **Copy failed**, try again. If Convolver cannot read the log, the
-    report says so and still includes the current settings.
-  - **Show Log in Finder** selects the log file in the Finder (in a sandboxed host, the
-    copy inside the host's container).
+    | Line | What it says |
+    | --- | --- |
+    | Host audio settings | When the host's rate and channels suit the filter, one line: `48000 Hz, 2 in → 2 out ✓ matches the filter`. Before the host has sent its audio settings: `Not sent by the host yet` |
+    | Host sample rate, Host channels | Otherwise a line each: the rate the host runs the plug-in at, and the inputs and outputs it gives it (`1 in → 1 out`) |
+    | Routing | With a filter: which input feeds which output (`In 1 → Out 1`), with route gains such as `×0.5`; the first four paths, then how many more (Technical details, below, lists every output). `(mono filter on each channel)` or `(true stereo)` follows when Convolver chose that routing, and `bypassed` while the host bypasses the plug-in |
+    | Tail | How long the output goes on after the input stops (the tail), at the host's rate; only when it says more than the filter's Length: delays in the filter, a Latency, or another rate |
+    | Theoretical peak | The loudest output any full-scale input could make through the filter, rounded up to a tenth of a decibel (`up to +6.1 dB` for a filter that doubles the input), and whether the current Gain and Mix keep it within full scale, up to float rounding (`won't clip input up to full scale at this Gain and Mix`). If you need to turn Manual Gain down, the window gives a safe value you can enter, rounded down to a tenth of a decibel (`set Manual gain to −6.1 dB or lower`). If Manual cannot go low enough, it suggests Clip-safe (Static), or tells you to reduce the source filter’s gain if Clip-safe would play silence. For a long reverb, where that bound is far above what music makes, it says the bound is rarely reached and names Gain mode Auto (Estimated), with the gain it would play |
 
-The text can be selected and copied. The controls are standard macOS ones
+    A line that does not match (a filter for another rate, say) is marked with
+    a warning sign and says what differs, in orange: `44100 Hz ⚠ the filter is
+    for 48000 Hz`.
+  - **Technical details**, folded away under a disclosure triangle:
+    - **Files:** the filter's source (**Filter source**: its file's path,
+      or the project or preset, with the request number the log gives it), a
+      refused file's or preset's (**Refused file**, **Refused preset**), the
+      whole explanation of a refused load (**Failed load details**), and, for
+      a configuration list, the entry that plays, by its file name and, when
+      another entry's file has the same name, the folders that tell them apart
+      (`stereo/filter.cfg`), its place in the list and how many entries the
+      list keeps (**List entry**;
+      [configuration lists](plugin-filters.md#configuration-lists)).
+    - **Output routing:** a line for each output with what reaches it through
+      the filter, such as `Out 3: (In 1 + In 2) ×0.5, output delayed 48
+      frames (1.0 ms)`; several paths into one output are joined by `;`. An
+      output that no path feeds says what plays there instead: `nothing:
+      silent, in bypass too`, or, where there is a [dry signal](plugin-settings.md#bypass), its
+      own input, only as Mix's dry share and in bypass. A filter that is not
+      playing (kept for another rate or channels, or one the host could not
+      start) has each line marked `(not playing)`, and every output is then
+      silent, in bypass too.
+      Very long mixes show a count with `details omitted` when listing them
+      would print more than 256 input terms on one output. Repeated inputs
+      count each time. The output delay still shows. In the Routing row,
+      either side of a path with more than 256 routes shows its route count.
+    - **Host and software:** the largest block the host sends at a time
+      (`Host block size: up to 512 frames (10.7 ms); the host's own, not
+      delay Convolver adds`), the software (version, FFT library, CPU
+      kernels, the plug-in SDK, and what reads the sound files), and where
+      the log is.
+    - **Processing time:** whether the computer keeps up, as short
+      labelled figures: how many blocks and how much audio they cover, the
+      **Average block** and its share of the audio's time, the **Longest
+      block** and its share of the time of the largest block the host said
+      it would send, and how many blocks took longer than that. When the
+      longest took more than half of it, a **Suggestion** line proposes a
+      larger [Latency](plugin-settings.md#latency-and-tail), which uses less
+      processor time per block. **About these figures** says what they
+      cannot see: they measure only Convolver's own processing, by the clock,
+      so they include any time the system took the processor away, and the
+      host, other plug-ins and the audio device can still cause dropouts;
+      and many hosts send smaller blocks than the largest they name, so a
+      block can be late for the audio device while its share here stays
+      below 100%. The figures start afresh when Speakers' levels do.
+      An offline render (a host's export or bounce faster than real time) is
+      not measured, and an **Offline render** line says so. The figures
+      change at most every 2 seconds, and not while you have text selected
+      in the details.
+
+    On the same row:
+    - **Copy Diagnostics** puts all of this, with the settings, each
+      output's peak, samples over full scale and level when copied, the
+      processing time, and this
+      instance's recent lines from the Convolver log, on the clipboard as plain
+      text, ready to paste into a report. Wait for **Copied**. If the button
+      says **Copy failed**, try again. If Convolver cannot read the log, the
+      report says so and still includes the current settings.
+    - **Show Log in Finder** selects the log file in the Finder (in a sandboxed host, the
+      copy inside the host's container).
+
+- **The settings**, always at the bottom, under a line:
+  - **Gain** and **Mix**: a slider, the value in a box beside it and its unit.
+    Most of the Gain slider's travel is between −30 and +12 dB, where gains
+    are set, with the rest of its range (down to −100 dB and up to +24 dB)
+    at its ends; the setting itself, and what the host and its automation
+    see, stays in decibels. Type a value in the box and press Return (or
+    move to another control) to set it exactly; a value beyond the range
+    stops at its end. Option-click a slider to put it back to its default
+    (0 dB, 100% wet), as in Logic. Each slider and box says what it does
+    when you hold the pointer over it.
+    The Gain row starts with the **Gain mode** menu (Manual, Auto (Estimated)
+    or Clip-safe (Static), [settings](plugin-settings.md#settings)). With Manual, the slider and box are Gain.
+    With Estimated or Clip-safe, the slider and box are dimmed and show the
+    gain that mode plays for the filter; Gain keeps its value and plays again
+    when you choose Manual. A note under the row says what the box cannot: that
+    each filter gets its own gain when it loads, while none is loaded; that the
+    mode cannot work out a gain from the filter's IR values, so there is no
+    filtered sound (the problems area says why and what to do while the filter
+    plays); or, in Clip-safe for a filter such as a long reverb
+    whose worst case is far above what music makes through it, that it plays
+    far quieter than music needs, naming Auto (Estimated) and its gain.
+    Moving or resetting a slider drops a value you had not finished typing
+    in its own box. On macOS, a host or preset change preserves a value you
+    are still typing. After you press Return, the box follows host and preset
+    changes even while it has keyboard focus.
+    Leaving a box without changing it sets nothing, so the rounded value it
+    shows does not replace a more exact one, or one the host has set since.
+    Mix is labelled Dry and Wet at its ends. When there is no dry signal
+    (a crossover, say: see [bypass](plugin-settings.md#bypass)) Mix has no effect, so its
+    label and slider are dimmed and a note under them says why. A host that shows
+    Convolver's window shows it instead of its generic controls, so the
+    settings are here. Moving a slider changes the setting and tells the
+    host, and the sliders follow changes the host makes (automation, its own
+    controls), except the one you are dragging. A drag is one change for
+    the host's undo and automation, from mouse down to mouse up, and every
+    other change (a typed value, a menu choice, Option-click) is one change
+    of its own: the Audio Unit sends the parameter's begin and end gestures,
+    as the VST3 window sends its edits.
+  - **Latency**: a menu of delays in frames, from `0 frames` up, with the delay
+    a choice adds at the host's rate beside it ("Adds 21.3 ms", or "No added
+    delay" at zero). A new choice plays at once; if it cannot (the computer is out of memory, say), the old
+    one keeps playing, the row says "pending: the previous latency still
+    plays" (the problems area does not repeat it) and the Convolver log says why
+    ([settings](plugin-settings.md#settings)). While the host has the plug-in stopped, the row
+    says the choice "applies when the host next starts the plug-in". The host is told the
+    delay, so it can delay
+    other tracks to keep them in time.
+The text in the problems area, Speakers and Details can be selected and copied. The controls are standard macOS ones
 with names for VoiceOver, and they follow the system's light or dark appearance. The
 window updates twice a second while it is on screen. While the host restores
 a project or preset on another thread, it shows what plays until the
@@ -458,10 +485,10 @@ filter is ready.
 On macOS and Windows, the VST3 plug-in's window behaves as
 above, except:
 
-- The title line names the instance as the log does (`VST3 #2`).
+- Details' first line names the instance as the log does (`VST3 #2`).
 - An accepted file is reported to the host as a change to the project;
   hosts differ in what they do with it (see above).
-- The **Bypass** checkbox at the end of the title line edits Convolver's
+- The **Bypass** checkbox at the end of the top line edits Convolver's
   bypass parameter. The plug-in sends the edit to the host for automation
   and undo. The host may have a separate bypass switch. In
   [VSTHost](plugin-hosts.md#vsthost), that switch can stay clear while
@@ -469,7 +496,7 @@ above, except:
   bypass button.
 - The filter's name after reopening comes from the small record of the
   file's name that VST3 keeps with the project and its presets (see the
-  title line, above), whether or
+  top line, above), whether or
   not the window was open, and is shown only while the filter saved with it
   plays: a preset or an undo that brings another filter shows "Saved filter
   (no name)", unless it holds a preset's own name, which it shows instead. A
@@ -482,7 +509,10 @@ above, except:
   while playing to compare the window with the last audio processed.
 - The window grows when you show the technical details. You can scroll
   through long reports. The plug-in asks the host to fit the window
-  to the contents.
+  to the contents. A host that keeps the window shorter gets the top line at
+  its top, and the problem's text, Speakers' lines and the technical
+  details scroll in less room, down to a few lines each; one that then
+  gives more room has it used.
 - The software line names macOS AudioToolbox as the reader of sound files,
   as in the Audio Unit.
 
@@ -500,6 +530,9 @@ as the VST3 window above, except:
 - Choose Filter is a split button: its main part is Choose File…, and its
   arrow opens the menu. The file dialog is Windows' own, and the host's
   window waits while it is open.
+- The problems area's symbol is Windows' own error, warning or
+  information icon, in a box of the same red, orange or blue.
+- The **Show** bar's choices are two buttons side by side, one pressed.
 - The status is a dot and a word. The dot is filled where macOS draws a
   filled symbol (Active in green, Load failed in red, Audio fault, Silent
   and Active with a problem of its own in orange) and a ring otherwise: orange for Mismatch, a kept filter that does not suit
@@ -507,8 +540,9 @@ as the VST3 window above, except:
   green, red and orange are dark shades, each above 4.5:1 against the
   window. The word is in
   the ordinary text colour, as on macOS, and always says it.
-  Text in the message and in the technical details can be
-  selected and copied; other labels cannot.
+  Text in the problems area, Speakers' lines and the technical details
+  can be selected and copied; other labels cannot. Speakers' lines are all
+  in the ordinary text colour (`no audio now` is not grey); the words say it.
 - The technical details fold away under a **Show technical details**
   checkbox. Scroll inside the details to read a long report.
 - Tab and Shift+Tab move between the window's controls, unless the host
@@ -516,8 +550,9 @@ as the VST3 window above, except:
 - Each control has a name that screen readers (Narrator, NVDA) read
   through UI Automation, and the Gain and Mix sliders give their settings
   as their values ("-6 dB", "50% wet"), also after a key, a drag or the
-  host's automation moves them. What Narrator and NVDA announce from them
-  has not yet been checked in a host. The window follows the screen's scaling, and uses only the
+  host's automation moves them. A new problem, and samples going over full
+  scale, are announced once through UI Automation. What Narrator and NVDA
+  announce from any of these has not yet been checked in a host. The window follows the screen's scaling, and uses only the
   system's colours in high-contrast mode; it stays light in a dark host,
   since Windows' standard controls have no dark style.
 - **Show Log in Explorer** selects the log in File Explorer. The software line names

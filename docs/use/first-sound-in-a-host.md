@@ -126,27 +126,27 @@ wider track on its own, and a four-channel IR file not marked as Ambisonics
 B-format plays as true stereo on a stereo track
 ([mono and true-stereo IR files](configuration.md#reverb-responses)).
 
-Under the filter's name the window shows **Sample rate** and **Channels**
-(`2 in → 2 out`), and beside it the status: **Active**, with a green
-symbol, when the filter fits and plays. The host's Status parameter reads
+Beside the filter's name the window shows the status: **Active**, with a
+green symbol, when the filter fits and plays; a line under them describes
+the filter (`2 in → 2 out · 48000 Hz · …`). The host's Status parameter reads
 `Filter loaded: 48000 Hz, 2 in, 2 out.` **Waiting for host** means the host
 has not sent its audio settings yet; hosts usually send them when you add
 the plug-in or open the project. If it stays, start playback once.
 
 <img src="images/window-reaper-stereo.jpg" alt="Convolver 1.3.22's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz, whose entry for that rate is the stereo echo: Active, Sample rate 48000 Hz, Channels 2 in to 2 out, Reloads when echo-48k-repeat-96k.txt changes, Host audio settings 48000 Hz, 2 in to 2 out, matching the filter, and in the Output section a peak of −24.1 dBFS on Out 1 with no samples over full scale and each output's level now" width="560">
 
-The window above plays a [configuration list](plugin-filters.md#configuration-lists),
+The picture shows the window's earlier layout, with the same parts. The window above plays a [configuration list](plugin-filters.md#configuration-lists),
 `echo-48k-repeat-96k.txt`, in REAPER on macOS; at 48000 Hz it plays the
-stereo echo; with `echo-48000-stereo/filter.cfg` chosen itself, the heading
+stereo echo; with `echo-48000-stereo/filter.cfg` chosen itself, the name
 reads `filter.cfg`.
 
-If the status reads **Mismatch** or **Load failed**, the message under the name says which value differs and
+If the status reads **Mismatch** or **Load failed**, the box under the name says which value differs and
 what to change: set the host to the filter's rate, use a track with the
 filter's channels, or choose a filter made for the track. A first filter
 that does not fit plays silence, never unfiltered audio; the VST3 plug-in
 and the Audio Unit keep it, and it plays once the host runs at its rate
 and with its channels. If
-the message names a rate your host is not set to, the host had not started
+the box names a rate your host is not set to, the host had not started
 audio when you chose the file: start playback, then choose it again.
 
 ## 3. Play

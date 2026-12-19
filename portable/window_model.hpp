@@ -8,6 +8,7 @@
 // layout, so every window behaves the same. Control thread only (a window's
 // main thread): never from audio processing.
 #include "host_report.hpp"
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -86,7 +87,7 @@ struct WindowContent : HostWindowFacts {
                !note.empty();
     }
     StatusTone message_tone() const {
-        return filter_note.empty() ? tone : StatusTone::failure;
+        return filter_refused.empty() ? tone : StatusTone::failure;
     }
     bool boxed() const {
         return !problem.empty();
@@ -297,6 +298,7 @@ inline constexpr const char* sample_rate = "Sample rate";
 inline constexpr const char* channels = "Channels";
 inline constexpr const char* length = "Length";
 inline constexpr const char* speakers = "Speakers";
+inline constexpr const char* outputs = "Outputs";
 inline constexpr const char* choose_filter = "Choose Filter";
 inline constexpr const char* choose_file = "Choose File…";
 inline constexpr const char* auto_reload = "Auto-Reload While Window Is Open";
@@ -432,6 +434,8 @@ class FileWatch {
 namespace words {
 inline constexpr const char* output = "Output";
 inline constexpr const char* reset_peaks = "Reset Peaks";
+inline constexpr const char* details = "Details"; // PLUG-102: the bar's other workspace.
+inline constexpr const char* show = "Show:";      // Before the bar.
 } // namespace words
 // An output whose level now is at least this is receiving audio.
 inline constexpr double meter_active_db = -80;
@@ -444,9 +448,11 @@ inline constexpr int meter_stop_ms = 1000;
 // in one more line, and Copy Diagnostics lists them all.
 inline constexpr std::size_t meter_rows = 16;
 struct OutputMeterRow {
-    // "Out 2: −10.1 dBFS now, peak −3.2 dBFS, 14 samples over full scale";
-    // "Out 3: no audio now, peak −40.0 dBFS"; "Out 6: no audio yet".
-    std::string text;
+    // "Out 2" and "−10.1 dBFS now, peak −3.2 dBFS, 14 samples over full
+    // scale"; "Out 3" and "no audio now, peak −40.0 dBFS"; "Out 6" and "no
+    // audio yet". The outputs past meter_rows: "Out 17 to Out 24" and "8
+    // more outputs, listed by Copy Diagnostics".
+    std::string name, level;
     bool active = false; // Receiving audio now (meter_active_db).
     bool operator==(const OutputMeterRow&) const = default;
 };
@@ -471,6 +477,14 @@ struct OutputMeterContent {
     bool operator==(const OutputMeterContent&) const = default;
 };
 inline constexpr int processing_time_ms = 2000;
+// OutputMeterContent's help and its advice, whole, which the window gives
+// as tooltips; and the short forms the line under Speakers' rows shows
+// (jrp's review of #675: the long ones took more room than the levels).
+// The window can measure both before any meter is read.
+std::string meter_help();
+std::string clip_advice();
+std::string meter_note();
+std::string clip_note();
 // EDGE-23: what Technical details list: the report's reference lines, with
 // the Processing time lines from the meters before the Software line (at
 // the end without one).
@@ -497,4 +511,78 @@ class OutputMeterReader {
     std::uint64_t time_calls_ = 0;
     Clock::time_point time_at_;
 };
+
+// PLUG-102: today's window in the Option E layout (step 1 of the filter
+// banks plan): the top line; the problems area; the filter described; the
+// bar, "Show: Speakers · Details"; the workspace it shows; playback.
+//
+// The bar's workspaces, in order. Response joins them first, and becomes
+// the one the window opens on, when the plot arrives in step 7 (jrp, 19
+// December 2026, decision 24): one more entry here and one more view in
+// the workspace's place, with no other change to the layout.
+enum class Workspace { speakers, details };
+inline constexpr std::array<Workspace, 2> workspaces{Workspace::speakers, Workspace::details};
+// The Speakers workspace is named "Outputs" while no output has a
+// speaker's name, from the filter or the host (jrp's review of #675).
+const char* workspace_name(Workspace workspace, bool speakers_named);
+
+// The problems area, under the top line: the report's one problem whole,
+// or with none, what the window has to say instead (no filter yet, a
+// bypass that plays silence) as a notice in the same place. Each of DIAG-2's
+// parts stays apart, so the window labels Cause and Fix, and the button
+// carries out `action`.
+// A problem's kind follows the Status's tone (message_tone()), so the box
+// and the Status beside it agree.
+enum class TopKind {
+    failure, // A refused file, Load failed, no report.
+    warning, // Audio fault, Mismatch, Silent, or a notice about a filter that plays (DIAG-39).
+    notice   // Not a problem: what to do, or what plays.
+};
+struct TopMessage {
+    TopKind kind = TopKind::notice;
+    // What went wrong ("Could not load “a.wav”." or the report's problem);
+    // for a notice, what to do ("Choose a filter…") or what plays.
+    std::string headline;
+    // What plays instead: DIAG-44's "Still playing “b.wav”." after a
+    // refusal, otherwise the report's own words.
+    std::string plays;
+    // After a refusal, why the file was refused; empty otherwise, as the
+    // headline is the problem.
+    std::string reason;
+    std::string cause, fix, note;
+    WindowAction action = WindowAction::none;
+    bool operator==(const TopMessage&) const = default;
+};
+// Nothing when the window has nothing to say there.
+std::optional<TopMessage> top_message(const WindowContent& c);
+// The filter in words: "2 in → 2 out · 48000 Hz · 1.37 s long", then the
+// speakers its outputs are labelled for; empty without a filter.
+std::string filter_description(const WindowContent& c);
+
+// Speakers: a row for each of the filter's outputs, the speaker it is
+// labelled for and what feeds it from the report, before anything plays;
+// its level from the meters once audio does. Without a filter, the meters'
+// rows alone. A meter refresh changes only levels and the summary, so the
+// window updates those in place: the rows change only with the report or
+// when the host starts or stops the plug-in.
+struct SpeakerRow {
+    std::string name;    // "Out 3", or "Out 17 to Out 24" for the rest.
+    std::string speaker; // "Front left"; empty when none is named.
+    std::string feed;    // "In 1 delayed 1 frame" (PLUG-51); empty without a filter.
+    std::string level;   // "−10.1 dBFS now, peak −3.2 dBFS"; empty before the meters.
+    bool active = false; // Receiving audio now.
+    bool operator==(const SpeakerRow&) const = default;
+};
+struct SpeakersContent {
+    // The meters' summary, or what to expect while nothing is measured.
+    std::string summary;
+    bool over = false; // Samples went over full scale: clip_advice() applies.
+    std::vector<SpeakerRow> rows;
+    bool operator==(const SpeakersContent&) const = default;
+};
+SpeakersContent speakers_content(const WindowContent& c, const OutputMeterContent& meters);
+// Whether any of the listed rows names a speaker.
+bool speakers_named(const std::vector<SpeakerRow>& rows);
+// Speakers' summary while nothing is measured.
+inline constexpr const char* no_levels_yet = "Output levels appear here once audio plays.";
 } // namespace convolver::view

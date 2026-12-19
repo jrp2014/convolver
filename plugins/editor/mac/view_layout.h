@@ -43,6 +43,39 @@ inline NSColor* secondary_text() {
     return with_alpha([NSColor labelColor], 0.7);
 }
 
+// PLUG-102 (jrp, 19 December 2026): the status colours, one for Light and
+// one for Dark, each at least 4.5:1 against the window's background, so the
+// symbols and the words drawn in them read in both (the system's own
+// orange and green are near 2:1 on white). Red only for Load failed and a
+// refused file; orange for Audio fault, Mismatch, Silent and samples over
+// full scale; blue for a notice. The words and the symbols' shapes say the
+// same without the colour.
+inline NSColor* light_or_dark(NSColor* light, NSColor* dark) {
+    return [NSColor colorWithName:nil
+                  dynamicProvider:^NSColor*(NSAppearance* appearance) {
+                    NSAppearanceName best = [appearance bestMatchFromAppearancesWithNames:@[
+                        NSAppearanceNameAqua, NSAppearanceNameDarkAqua
+                    ]];
+                    return [best isEqualToString:NSAppearanceNameDarkAqua] ? dark : light;
+                  }];
+}
+inline NSColor* failure_colour() {
+    return light_or_dark([NSColor colorWithSRGBRed:0.80 green:0.00 blue:0.07 alpha:1],
+                         [NSColor colorWithSRGBRed:1.00 green:0.45 blue:0.42 alpha:1]);
+}
+inline NSColor* warning_colour() {
+    return light_or_dark([NSColor colorWithSRGBRed:0.75 green:0.19 blue:0.00 alpha:1],
+                         [NSColor colorWithSRGBRed:1.00 green:0.62 blue:0.04 alpha:1]);
+}
+inline NSColor* positive_colour() {
+    return light_or_dark([NSColor colorWithSRGBRed:0.11 green:0.45 blue:0.20 alpha:1],
+                         [NSColor colorWithSRGBRed:0.19 green:0.86 blue:0.36 alpha:1]);
+}
+inline NSColor* notice_colour() {
+    return light_or_dark([NSColor colorWithSRGBRed:0.00 green:0.25 blue:0.87 alpha:1],
+                         [NSColor colorWithSRGBRed:0.35 green:0.67 blue:1.00 alpha:1]);
+}
+
 // A one-line label the user can select (to copy a value).
 inline NSTextField* label(NSFont* font, NSColor* colour) {
     NSTextField* text = [NSTextField labelWithString:@""];

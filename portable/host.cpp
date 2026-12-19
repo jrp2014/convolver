@@ -362,6 +362,19 @@ std::string speaker_names(std::uint32_t mask, std::size_t channels) {
     return names;
 }
 
+std::vector<std::string> speaker_name_list(std::uint32_t mask, std::size_t channels) {
+    std::vector<std::string> names;
+    if (!names_speakers(mask, channels))
+        return names;
+    for (const auto bit : speaker_bits(mask)) {
+        std::string name(speaker_words[bit]);
+        if (!name.empty())
+            name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+        names.push_back(std::move(name));
+    }
+    return names;
+}
+
 Advice speaker_notice(const Configuration& c, const HostLayout& host) {
     const auto filter = c.channel_mask, bus = host.output_speakers;
     if (c.output_channels != host.outputs || !names_speakers(filter, c.output_channels) ||

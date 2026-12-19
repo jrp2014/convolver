@@ -879,8 +879,8 @@ void cases() {
                 latency_value_text(256, 48000) == "256 frames (5.3 ms)" &&
                 latency_value_text(1024, 0) == "1024 frames",
             "Latency value text: " + latency_value_text(256, 48000));
-    require(r.filter_name == "Saved filter (no name)" && r.filter_note.empty(),
-            "filter row: " + r.filter_name + " / " + r.filter_note);
+    require(r.filter_name == "Saved filter (no name)" && r.filter_note().empty(),
+            "filter row: " + r.filter_name + " / " + r.filter_note());
     require(reference(r, "Filter source") == "the project or preset (request 1 in the log)",
             "filter source: " + reference(r, "Filter source"));
     require(r.settings == settings_words({-6, .25}, HostDrySignal::present), "settings words");
@@ -934,7 +934,7 @@ void cases() {
                 window.fix == "Choose a filter made for 44100 Hz." &&
                 // DIAG-39: the cause too, beside the first remedy.
                 window.cause == rr.cause && contains(window.cause, "never resamples") &&
-                window.plays == rr.plays && window.filter_note == rr.filter_note &&
+                window.plays == rr.plays && window.filter_note() == rr.filter_note() &&
                 window.reference.front().second == rr.explanation &&
                 window.tone == view::StatusTone::positive &&
                 window.message_tone() == view::StatusTone::failure,
@@ -1091,7 +1091,7 @@ void cases() {
     other_file.preset = "Stereo echo";
     refused.reject(HostFailureKind::state_unreadable, {.problem = "Unreadable preset."},
                    other_file);
-    require(host_report(refused, facts(stereo)).filter_note ==
+    require(host_report(refused, facts(stereo)).filter_note() ==
                 "Could not load “Alternative.vstpreset”.",
             "the refusal must name the file that was chosen");
     const auto unknown = host_report(refused, facts(std::nullopt));
@@ -1102,10 +1102,10 @@ void cases() {
             "a refusal tinted the badge before the host supplied settings");
     // PLUG-44: the note names the refused file; the message says once what
     // becomes of the kept filter.
-    require(rr.filter_note == "Could not load “room-48k.cfg”." &&
+    require(rr.filter_note() == "Could not load “room-48k.cfg”." &&
                 rr.plays == "The previous filter keeps playing." &&
                 reference(rr, "Refused file") == "/filters/room-48k.cfg (request 2 in the log)",
-            "refused file: " + rr.filter_note);
+            "refused file: " + rr.filter_note());
     // DIAG-44: the saved list is named in the heading. The user needs to
     // know which of its entries plays, even without the original files.
     {
@@ -1129,17 +1129,21 @@ void cases() {
         const auto report = host_report(playing, facts(track));
         const auto window_list = view::window_content(&report, true, true);
         require(
-            window_list.filter_note == "Could not load “echo-44100-stereo/filter.cfg”.\n"
-                                       "Still playing “echo-48000-stereo/filter.cfg”\n"
-                                       "From “echo-48k-repeat-96k.txt”." &&
+            window_list.filter_note() == "Could not load “echo-44100-stereo/filter.cfg”.\n"
+                                         "Still playing “echo-48000-stereo/filter.cfg”\n"
+                                         "From “echo-48k-repeat-96k.txt”." &&
                 window_list.plays.empty() && window_list.cause.empty() &&
                 window_list.problem.starts_with("The new filter is for 44100 Hz.") &&
                 window_list.problem.ends_with(" is running at 48000 Hz.") &&
                 window_list.fix == "Choose a filter made for 48000 Hz." &&
+                // PLUG-102: the two parts apart, for the window's problems area.
+                report.filter_refused == "Could not load “echo-44100-stereo/filter.cfg”." &&
+                report.filter_playing == "Still playing “echo-48000-stereo/filter.cfg”\n"
+                                         "From “echo-48k-repeat-96k.txt”." &&
                 contains(reference(report, "Refused file"), "/work/echo-44100-stereo/filter.cfg") &&
                 contains(report.explanation, "44100 Hz") &&
                 decode_report(encode_report(report)) == report,
-            "saved list and refused echo: " + window_list.filter_note + " / " +
+            "saved list and refused echo: " + window_list.filter_note() + " / " +
                 window_list.problem);
     }
 #ifdef __APPLE__
@@ -1167,13 +1171,13 @@ void cases() {
                        HostRequest{HostFilterSource::file, choice.string()});
         const auto report = host_report(playing, facts(stereo));
         setprogname(program);
-        require(report.filter_note ==
+        require(report.filter_note() ==
                         "Could not load “Downloads/…/echo-44100-stereo/filter.cfg”.\n"
                         "Still playing “Convolver/examples/echo-44100-stereo/filter.cfg”." &&
                     report.problem == "macOS prevents this Audio Unit from reading Downloads." &&
                     contains(report.refusal_advice, "Music/Convolver") &&
                     contains(report.explanation, "permission denied") && report.cause.empty(),
-                "Audio Unit copy in Downloads: " + report.filter_note + " / " + report.problem);
+                "Audio Unit copy in Downloads: " + report.filter_note() + " / " + report.problem);
     }
 #endif
     // DIAG-33: a refused file and the kept filter that share a name are
@@ -1193,40 +1197,40 @@ void cases() {
                     HostRequest{HostFilterSource::file, "/Users/me/Downloads/filter.cfg"});
         const auto r1 = host_report(same, facts(stereo));
         const auto w1 = view::window_content(&r1, true, true);
-        require(r1.filter_note == "Could not load “Downloads/filter.cfg”.\n"
-                                  "Still playing “Convolver/filter.cfg”." &&
+        require(r1.filter_note() == "Could not load “Downloads/filter.cfg”.\n"
+                                    "Still playing “Convolver/filter.cfg”." &&
                     r1.plays.empty() && w1.cause == unreadable.cause && w1.fix == unreadable.fix &&
                     w1.problem == "filter.cfg: cannot read this file.",
-                "same names, other folders: " + r1.filter_note + " / " + r1.plays + " / " +
+                "same names, other folders: " + r1.filter_note() + " / " + r1.plays + " / " +
                     w1.cause);
         same.reject(HostFailureKind::filter_file, unreadable,
                     HostRequest{HostFilterSource::file, "/Volumes/Old/Convolver/filter.cfg"});
         const auto r2 = host_report(same, facts(stereo));
-        require(r2.filter_note == "Could not load “Old/Convolver/filter.cfg”.\n"
-                                  "Still playing “Music/Convolver/filter.cfg”." &&
+        require(r2.filter_note() == "Could not load “Old/Convolver/filter.cfg”.\n"
+                                    "Still playing “Music/Convolver/filter.cfg”." &&
                     r2.plays.empty(),
-                "same names, same folder names: " + r2.filter_note + " / " + r2.plays);
+                "same names, same folder names: " + r2.filter_note() + " / " + r2.plays);
         same.reject(HostFailureKind::filter_file, unreadable,
                     HostRequest{HostFilterSource::file, "/Users/me/Music/Convolver/filter.cfg"});
         const auto r3 = host_report(same, facts(stereo));
-        require(r3.filter_note == "Could not load “Convolver/filter.cfg”.\n"
-                                  "Still playing “Convolver/filter.cfg” (last loaded version)." &&
+        require(r3.filter_note() == "Could not load “Convolver/filter.cfg”.\n"
+                                    "Still playing “Convolver/filter.cfg” (last loaded version)." &&
                     r3.plays.empty(),
-                "the same file: " + r3.filter_note + " / " + r3.plays);
+                "the same file: " + r3.filter_note() + " / " + r3.plays);
         same.reject(HostFailureKind::filter_file, unreadable,
                     HostRequest{HostFilterSource::file, "/Users/me/Downloads/other.cfg"});
         const auto r4 = host_report(same, facts(stereo));
-        require(r4.filter_note == "Could not load “other.cfg”.\n"
-                                  "Still playing “Convolver/filter.cfg”." &&
+        require(r4.filter_note() == "Could not load “other.cfg”.\n"
+                                    "Still playing “Convolver/filter.cfg”." &&
                     r4.plays.empty(),
-                "other names: " + r4.filter_note + " / " + r4.plays);
+                "other names: " + r4.filter_note() + " / " + r4.plays);
         same.reject(HostFailureKind::filter_file, unreadable,
                     HostRequest{HostFilterSource::file, "/filter.cfg"});
         const auto r5 = host_report(same, facts(stereo));
-        require(r5.filter_note == "Could not load “/filter.cfg”.\n"
-                                  "Still playing “Convolver/filter.cfg”." &&
+        require(r5.filter_note() == "Could not load “/filter.cfg”.\n"
+                                    "Still playing “Convolver/filter.cfg”." &&
                     r5.plays.empty(),
-                "a file at the root: " + r5.filter_note + " / " + r5.plays);
+                "a file at the root: " + r5.filter_note() + " / " + r5.plays);
         // Kept from a project or preset that saved the filter's name.
         HostFilter saved(8);
         HostRequest restored{HostFilterSource::state, "", 3};
@@ -1235,10 +1239,10 @@ void cases() {
         saved.reject(HostFailureKind::filter_file, unreadable,
                      HostRequest{HostFilterSource::file, "C:\\Users\\me\\Downloads\\filter.cfg"});
         const auto r6 = host_report(saved, facts(stereo));
-        require(r6.filter_note == "Could not load “Downloads/filter.cfg”.\n"
-                                  "Still playing “filter.cfg” (saved copy)." &&
+        require(r6.filter_note() == "Could not load “Downloads/filter.cfg”.\n"
+                                    "Still playing “filter.cfg” (saved copy)." &&
                     r6.plays.empty(),
-                "kept from saved state: " + r6.filter_note + " / " + r6.plays);
+                "kept from saved state: " + r6.filter_note() + " / " + r6.plays);
     }
     // DIAG-28: state the host restored or chose (its preset menu) is a
     // refused preset, not a file, in the file lines.
@@ -1270,20 +1274,20 @@ void cases() {
                           HostRequest{HostFilterSource::file, "/filters/broken.wav"});
         const auto ru = host_report(unreadable, facts(stereo));
         const auto dry = host_report(unreadable, facts(stereo, HostSettings{0, 0, 0}));
-        require(!contains(dry.filter_note, "Still playing") &&
+        require(!contains(dry.filter_note(), "Still playing") &&
                     contains(dry.plays, "“room.cfg” is still selected. Only the dry signal plays"),
-                "refusal at Mix 0%: " + dry.filter_note + " / " + dry.plays);
+                "refusal at Mix 0%: " + dry.filter_note() + " / " + dry.plays);
         auto stopped = facts(stereo);
         stopped.running = false;
         auto bypassed = facts(stereo);
         bypassed.bypassed = true;
-        require(!contains(host_report(unreadable, stopped).filter_note, "Still playing") &&
+        require(!contains(host_report(unreadable, stopped).filter_note(), "Still playing") &&
                     host_report(unreadable, stopped).plays ==
                         "The filter “room.cfg” is still selected.",
                 "stopped after refusal");
         const auto rb = host_report(unreadable, bypassed);
         require(view::window_content(&rb, true, true).status_name == "Bypassed" &&
-                    !contains(rb.filter_note, "Still playing"),
+                    !contains(rb.filter_note(), "Still playing"),
                 "refused while bypassed");
         unreadable.fail_activation(nullptr);
         const auto silent = host_report(unreadable, bypassed);
@@ -1291,12 +1295,12 @@ void cases() {
                     contains(silent.plays, "plays silence"),
                 "the retained filter cannot start");
         require(has_fact(ru, "Host audio settings") && !has_fact(ru, "Host sample rate") &&
-                    ru.filter_note == "Could not load “broken.wav”.\nStill playing “room.cfg”." &&
+                    ru.filter_note() == "Could not load “broken.wav”.\nStill playing “room.cfg”." &&
                     ru.problem.rfind("broken.wav could not be read", 0) == 0 && ru.plays.empty() &&
                     contains(ru.explanation, "The filter “room.cfg” keeps playing.") &&
                     rb.plays == "The filter “room.cfg” is still selected. Bypass is on: the input "
                                 "plays unfiltered.",
-                "unreadable refusal: " + ru.filter_note + " | " + ru.problem + " | " + ru.plays);
+                "unreadable refusal: " + ru.filter_note() + " | " + ru.problem + " | " + ru.plays);
     }
     // VST3-11: the window's Reload and its watch on the files take the
     // accepted file's path and files, never a refused one's or saved state's.
@@ -1359,7 +1363,7 @@ void cases() {
         require(rk.filter_name == "Stereo echo" &&
                     reference(rk, "Filter source") ==
                         "impulse.wav, from /presets/Stereo echo.vstpreset (request 7 in the log)" &&
-                    contains(rk.filter_note, "Still playing “Stereo echo”"),
+                    contains(rk.filter_note(), "Still playing “Stereo echo”"),
                 "chosen preset, then refused: " + rk.filter_name + " | " +
                     reference(rk, "Filter source") + " | " + rk.plays);
         HostRequest direct{HostFilterSource::file, "/filters/room.wav", 9};
@@ -1390,7 +1394,7 @@ void cases() {
     const auto ri = host_report(idle, facts(HostLayout{44100, 1, 1}));
     require(fact(ri, "Host channels").problem &&
                 fact(ri, "Host channels").note == "the filter has 2 in → 2 out" &&
-                fact(ri, "Routing").note == "(not playing)" && ri.filter_note.empty(),
+                fact(ri, "Routing").note == "(not playing)" && ri.filter_note().empty(),
             "mono track facts: " + report_text(ri));
 
     // PLUG-10: a Latency chosen but not yet in use (not applied yet, or it
@@ -1980,11 +1984,11 @@ void awaiting_validation() {
     r = host_report(restored, facts(placeholder));
     s = host_status(restored, placeholder, true, {});
     require(view::window_content(&r, true, true).status_name == "Mismatch" &&
-                r.filter_note == "Could not load “broken.wav”." &&
+                r.filter_note() == "Could not load “broken.wav”." &&
                 reference(r, "Refused file") == "/filters/broken.wav (request 2 in the log)" &&
                 s.status == HostStatus::load_failed &&
                 contains(s.text, "the filter is for 48000 Hz, the host runs at 44100 Hz"),
-            "a file refused while a kept filter waits: " + r.filter_note + " | " + s.text);
+            "a file refused while a kept filter waits: " + r.filter_note() + " | " + s.text);
     // PLUG-84: at Mix 50% too, the kept filter plays silence.
     const auto partial = host_report(restored, facts(placeholder, {0, .5}));
     require(contains(partial.plays, "Convolver plays silence.") &&
@@ -2017,7 +2021,7 @@ void awaiting_validation() {
     require(r.problem.rfind("broken.wav could not be read", 0) == 0 &&
                 r.plays == "The filter “room.cfg” is still selected and will play at 48000 Hz. "
                            "Convolver plays silence." &&
-                !contains(r.fix, "48000 Hz") && r.filter_note == "Could not load “broken.wav”.",
+                !contains(r.fix, "48000 Hz") && r.filter_note() == "Could not load “broken.wav”.",
             "a file refused while a chosen filter waits: " + r.problem + " | " + r.plays + " | " +
                 r.fix);
 }
@@ -2295,6 +2299,26 @@ void output_routes() {
             "the outputs follow the filter file");
     require(contains(report_text(r), "Out 6: nothing: silent, in bypass too\n"),
             "the report text lacks the unfed output");
+    // PLUG-102: the same outputs as structured rows for Speakers; this
+    // crossover names no speakers and neither does the bus.
+    require(r.outputs.size() == 6 && r.outputs[2].name == "Out 3" &&
+                r.outputs[2].feed == expected[2].second &&
+                std::ranges::all_of(r.outputs, [](const auto& o) { return o.speaker.empty(); }),
+            "crossover output rows");
+    {
+        // A 5.1 bus names each output's speaker when the filter does not.
+        HostLayout surround{48000, 6, 6};
+        surround.output_speakers = 0x3f; // FL FR FC LFE BL BR
+        HostFilter g(8);
+        g.load(HostState{filter(48000, 6)}, surround, [](const HostPlayback&) {});
+        const auto named = host_report(g, facts(surround));
+        require(named.outputs.size() == 6 && named.outputs[0].speaker == "Front left" &&
+                    named.outputs[3].speaker == "Subwoofer" &&
+                    named.outputs[5].speaker == "Back right" &&
+                    decode_report(encode_report(named)) == named,
+                "5.1 speaker names: " +
+                    (named.outputs.empty() ? std::string("none") : named.outputs[0].speaker));
+    }
 
     // Repeated routes are legal. Expanding the full input mix once per output
     // route used to turn this one path into more than a megabyte of text.
@@ -2910,15 +2934,15 @@ void window_warnings() {
     const auto kw = view::window_content(&kept, true, true);
     require(kept.status.status == HostStatus::load_failed && kw.status_name == "Silent" &&
                 kw.message_tone() == view::StatusTone::failure &&
-                !contains(kw.filter_note, "Still playing") && contains(kw.plays, "plays silence"),
+                !contains(kw.filter_note(), "Still playing") && contains(kw.plays, "plays silence"),
             "a refusal while a silent filter is kept: " + kw.status_name + " / " + kw.plays);
     const auto dry_kept = host_report(silent, facts(stereo, HostSettings{0, .5, 0}));
     require(
         dry_kept.playback_status == HostStatus::active &&
-            !contains(dry_kept.filter_note, "Still playing") &&
+            !contains(dry_kept.filter_note(), "Still playing") &&
             contains(dry_kept.plays, "“zeros.wav” is still selected. Only the dry signal plays") &&
             !contains(dry_kept.explanation, "keeps playing"),
-        "refusal with a silent filter at Mix 50%: " + dry_kept.filter_note + " / " +
+        "refusal with a silent filter at Mix 50%: " + dry_kept.filter_note() + " / " +
             dry_kept.plays);
     // A filter that plays: Active stays green, with no box.
     HostFilter plays(8);

@@ -8,20 +8,35 @@ namespace convolver::vst3::win {
 // The window the view puts in the host's (a child of the host's HWND).
 inline constexpr wchar_t window_class[] = L"ConvolverVST3Window";
 
-// The controls, in reading and Tab order.
+// The controls. PLUG-102: in the Option E layout (step 1 of the filter
+// banks plan), top to bottom and in Tab order, as the macOS window: the top
+// line; the problems area; the filter described, with the watch note; the
+// workspace bar and the workspace it shows (Speakers or Details); then the
+// settings.
 enum Control : int {
-    title = 100,
-    bypass,
+    choose = 100, // PLUG-50: Choose Filter, a split button with the file actions.
     filter_name,
     status,
-    fact_values,         // Sample rate, Channels, Length, Speakers: fact_values + 0 to 3.
-    fact_headings = 110, // Their headings, fact_headings + 0 to 3.
-    choose = 120,        // PLUG-50, PLUG-76: Choose Filter, aligned with the filter's name.
-    watch_note,  // PLUG-76: beside Choose Filter while Auto-Reload While Window Is Open is on.
-    filter_note, // PLUG-76: refused file's note below Choose Filter, hidden when empty.
+    bypass,
+    // The problems area: the report's one problem, or a notice in its
+    // place: its headline, its text (what plays and why, Cause and Fix,
+    // the note) and the button for its fix. Hidden with nothing to say.
+    problem_headline = 110,
     message,
-    note_label,
-    note,
+    problem_fix,
+    description = 120, // The filter in one line.
+    watch_note,        // PLUG-76: at the end of the description's line while Auto-Reload is on.
+    show_label = 130,  // "Show:" before the bar.
+    workspace_first,   // The bar's buttons, workspace_first + i in workspaces' order.
+    // Speakers (PLUG-10): the summary, Reset Peaks, a row for each output,
+    // and the slot that says what the levels measure or what to do.
+    output_summary = 140,
+    reset_peaks,
+    output_rows,
+    output_advice,
+    // Details: which instance this is; then Host and signal (audio_heading,
+    // audio_rows) and Technical details (reference_toggle on).
+    title = 150,
     // The settings: Gain, Gain mode, Mix and Latency, each with
     // setting_stride identifiers from settings + setting_stride * i: its
     // label, its trackbar or list, its value (a typed box, the note under
@@ -32,13 +47,6 @@ enum Control : int {
     mix_note = 290,
     audio_heading = 300,
     audio_rows = 310, // Each fact: its label, value and note, from audio_rows + 3 * i.
-    // PLUG-10: the Output section: its heading, Reset Peaks, the summary,
-    // the advice when samples went over full scale, and a line per output.
-    output_heading = 360,
-    reset_peaks,
-    output_summary,
-    output_advice,
-    output_rows,
     reference_toggle = 400,
     diagnostics,
     log,

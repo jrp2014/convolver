@@ -130,6 +130,55 @@ std::wstring tip_text(HWND view, HWND control) {
     }
     return {};
 }
+// PLUG-102: shows a workspace, as a click on its button in the bar does.
+void show_workspace(HWND view, convolver::view::Workspace workspace) {
+    const auto at = std::ranges::find(convolver::view::workspaces, workspace) -
+                    convolver::view::workspaces.begin();
+    click(item(view, win::workspace_first + static_cast<int>(at)));
+}
+// Plays `blocks` blocks of 512 frames at `level` through the mono
+// processor, as a host's audio thread does, so the meters move. With the
+// Latency of 1024 the window sets, a level reaches the outputs two blocks
+// later: three blocks show it.
+void play(Processor& p, float level, int blocks = 1) {
+    std::vector<float> in(512, level), out(512, 0.f);
+    float* ins[] = {in.data()};
+    float* outs[] = {out.data()};
+    AudioBusBuffers input{}, output{};
+    input.numChannels = output.numChannels = 1;
+    input.channelBuffers32 = ins;
+    output.channelBuffers32 = outs;
+    ProcessData data{};
+    data.processMode = kRealtime;
+    data.symbolicSampleSize = kSample32;
+    data.numSamples = 512;
+    data.numInputs = data.numOutputs = 1;
+    data.inputs = &input;
+    data.outputs = &output;
+    for (int i = 0; i < blocks; ++i)
+        require(p.process(data) == kResultOk, "process");
+}
+// The bar's name for Speakers: Outputs while no output has a speaker's
+// name, as the rows show (a speaker's column makes two tabs on a line).
+std::wstring speakers_word(HWND view) {
+    const auto rows = text(item(view, win::output_rows));
+    const auto first = rows.substr(0, rows.find(L'\r'));
+    return std::ranges::count(first, L'\t') >= 2 ? L"Speakers" : L"Outputs";
+}
+RECT own_rect(HWND control) {
+    RECT r{};
+    GetWindowRect(control, &r);
+    return r;
+}
+bool same_rect(const RECT& a, const RECT& b) {
+    return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
+}
+std::pair<DWORD, DWORD> selection(HWND box) {
+    DWORD from = 0, to = 0;
+    SendMessageW(box, EM_GETSEL, reinterpret_cast<WPARAM>(&from), reinterpret_cast<LPARAM>(&to));
+    return {from, to};
+}
+
 // Types `typed` in a setting's box and presses Return.
 void type(HWND box, const std::wstring& typed) {
     SetFocus(box);
@@ -320,7 +369,7 @@ class Resizing final : public IPlugFrame {
     explicit Resizing(Frame& recorded) : recorded_(recorded) {}
     HWND host = nullptr;
     tresult PLUGIN_API resizeView(IPlugView* view, ViewRect* size) override {
-        if (host && size) {
+        if (host && size && !recorded_.refuse) {
             RECT r{0, 0, size->getWidth(), size->getHeight()};
             AdjustWindowRectEx(&r, WS_OVERLAPPEDWINDOW, FALSE, 0);
             SetWindowPos(host, nullptr, 0, 0, r.right - r.left, r.bottom - r.top,
@@ -420,16 +469,23 @@ void window(const fs::path& picture) {
     require(!no_filter_tip.empty(), "the status word has no tooltip");
     require(text(item(shown, win::title)).find(L"VST3 #") != std::wstring::npos,
             "title " + utf8(text(item(shown, win::title))));
-    // PLUG-10: the Output section, with Reset Peaks, reads the processor's
-    // meters at every refresh; a plug-in the host has started has them.
+    // PLUG-10, PLUG-102: Speakers, which the bar shows first, with Reset
+    // Peaks, reads the processor's meters at every refresh; a plug-in the
+    // host has started has them. Details is folded away meanwhile.
+    show_workspace(shown, convolver::view::Workspace::speakers);
     {
         const auto summary = text(item(shown, win::output_summary));
-        require(text(item(shown, win::output_heading)) == L"Output" &&
+        require(checked(item(shown, win::workspace_first)) &&
+                    text(item(shown, win::workspace_first)) == speakers_word(shown) &&
+                    text(item(shown, win::workspace_first + 1)) == L"Details" &&
+                    !IsWindowVisible(item(shown, win::reference_toggle)) &&
                     IsWindowVisible(item(shown, win::reset_peaks)) &&
                     IsWindowEnabled(item(shown, win::reset_peaks)) &&
                     summary.find(L"no samples over full scale") != std::wstring::npos &&
-                    text(item(shown, win::output_rows)).find(L"Out 1: ") == 0,
-                "Output section: " + utf8(summary));
+                    text(item(shown, win::output_rows)).find(L"Out 1\t") == 0 &&
+                    IsWindowVisible(item(shown, win::output_advice)) &&
+                    !text(item(shown, win::output_advice)).empty(),
+                "Speakers: " + utf8(summary) + " | " + utf8(text(item(shown, win::output_rows))));
         click(item(shown, win::reset_peaks));
         pump();
         require(text(item(shown, win::output_summary)).find(L" in 0.0 s;") != std::wstring::npos,
@@ -678,16 +734,19 @@ void window(const fs::path& picture) {
     require(handler.dirty == 1, "dropped file not loaded");
     require(text(item(shown, win::status)) == L"Active" &&
                 text(item(shown, win::filter_name)) == L"room.wav" &&
-                IsWindowVisible(item(shown, win::fact_values)),
+                IsWindowVisible(item(shown, win::description)) &&
+                text(item(shown, win::description)).find(L" long") != std::wstring::npos,
             "after loading: " + utf8(text(item(shown, win::status))) + ", " +
-                utf8(text(item(shown, win::filter_name))));
+                utf8(text(item(shown, win::filter_name))) + ", " +
+                utf8(text(item(shown, win::description))));
     require(convolver::recent_files().size() == 1, "not in the recent files");
     const auto active_tip = tip_text(shown, item(shown, win::status));
     require(!active_tip.empty() && active_tip != no_filter_tip,
             "the status word's tooltip did not follow the status: " + utf8(active_tip));
-    // PLUG-73: as on macOS, the name's tooltip has all of it, the length's
-    // gives the taps, and each Audio fact's label and value give its help.
-    const auto length_tip = tip_text(shown, item(shown, win::fact_values + 2));
+    // PLUG-73: as on macOS, the name's tooltip has all of it, the
+    // description's gives the taps, and each Audio fact's label and value
+    // give its help.
+    const auto length_tip = tip_text(shown, item(shown, win::description));
     const auto fact_tip = tip_text(shown, item(shown, win::audio_rows));
     require(tip_text(shown, item(shown, win::filter_name)) == L"room.wav" &&
                 length_tip.find(L"taps") != std::wstring::npos && !fact_tip.empty() &&
@@ -715,6 +774,58 @@ void window(const fs::path& picture) {
     tick(shown, win::refresh_timer);
     require(text(item(shown, win::status)) == L"Active",
             "after bypass: " + utf8(text(item(shown, win::status))));
+
+    // PLUG-102 (jrp's review of #675): a meter refresh changes only
+    // Speakers' words. The window keeps its size and place, a selection
+    // in the rows holds their words back until it goes, and samples over
+    // full scale show in Speakers and on its button in the bar, moving
+    // nothing; Reset Peaks puts it back.
+    {
+        HWND rows = item(shown, win::output_rows);
+        HWND speakers = item(shown, win::workspace_first);
+        play(p, 0.25f, 3);
+        tick(shown, win::refresh_timer);
+        const RECT steady = own_rect(shown);
+        require(text(rows).find(L"dBFS now") != std::wstring::npos &&
+                    text(rows).find(L'\t') != std::wstring::npos,
+                "Speakers while playing: " + utf8(text(rows)));
+        SetFocus(rows);
+        SendMessageW(rows, EM_SETSEL, 0, 3);
+        const auto held = text(rows);
+        play(p, 0.5f, 3);
+        tick(shown, win::refresh_timer);
+        tick(shown, win::refresh_timer);
+        require(text(rows) == held && selection(rows) == std::pair<DWORD, DWORD>{0, 3} &&
+                    same_rect(own_rect(shown), steady),
+                "a meter refresh replaced selected rows or moved the window: " + utf8(text(rows)));
+        // The focus goes back to the host: the box keeps its selection,
+        // hidden, and the rows are no longer held back for it.
+        SetFocus(shown);
+        tick(shown, win::refresh_timer); // The readings have not changed since.
+        require(text(rows) != held,
+                "rows held back while selected stayed stale after it: " + utf8(text(rows)));
+        play(p, 4.f, 3);
+        tick(shown, win::refresh_timer);
+        require(text(item(shown, win::output_summary)).find(L"\u26A0 ") == 0 &&
+                    text(item(shown, win::output_advice)).find(L"Clip-safe") !=
+                        std::wstring::npos &&
+                    text(speakers).find(L"\u26A0 ") == 0 && !tip_text(shown, speakers).empty() &&
+                    same_rect(own_rect(shown), steady),
+                "clipping: " + utf8(text(item(shown, win::output_summary))));
+        show_workspace(shown, convolver::view::Workspace::details);
+        play(p, 4.f, 3);
+        tick(shown, win::refresh_timer);
+        require(text(speakers).find(L"\u26A0 ") == 0, "clipping not shown from Details");
+        show_workspace(shown, convolver::view::Workspace::speakers);
+        require(same_rect(own_rect(shown), steady), "Speakers came back at another size");
+        click(item(shown, win::reset_peaks));
+        tick(shown, win::refresh_timer);
+        require(text(item(shown, win::output_summary)).find(L"\u26A0") == std::wstring::npos &&
+                    text(speakers) == speakers_word(shown) &&
+                    text(item(shown, win::output_advice)).find(L"Clip-safe") == std::wstring::npos,
+                "after Reset Peaks: " + utf8(text(item(shown, win::output_summary))));
+        SetFocus(shown);
+    }
 
     // PLUG-50: the Choose Filter menu's Reload reads it again; a change to
     // the file reloads it once the change has settled for one check; with
@@ -786,7 +897,12 @@ void window(const fs::path& picture) {
     menu(win::menu_recent_first);
     require(handler.dirty == before_recent + 1, "the recent file did not load");
 
-    // Copy Diagnostics puts the report and the log lines on the clipboard.
+    // Copy Diagnostics, in Details, puts the report and the log lines on
+    // the clipboard.
+    show_workspace(shown, convolver::view::Workspace::details);
+    require(IsWindowVisible(item(shown, win::diagnostics)) &&
+                !IsWindowVisible(item(shown, win::output_rows)),
+            "Details does not show Copy Diagnostics, or shows Speakers");
     click(item(shown, win::diagnostics));
     require(clipboard().find(L"Recent Convolver log lines for VST3 #") != std::wstring::npos,
             "diagnostics: " + utf8(clipboard().substr(0, 200)));
@@ -797,26 +913,25 @@ void window(const fs::path& picture) {
     // What a screen reader reads, through UI Automation. Wine (where a
     // Linux session can run this test) does not give the names a window
     // sets through IAccPropServices, so it skips this part there.
+    const auto bar_word = speakers_word(shown);
     for (const auto& [control, name] :
          {std::pair{gain, L"Gain"}, std::pair{gain_box, L"Gain (dB)"},
           std::pair{latency, L"Latency"}, std::pair{item(shown, win::choose), L"Choose Filter"},
-          std::pair{item(shown, win::bypass), L"Bypass"}}) {
+          std::pair{item(shown, win::bypass), L"Bypass"},
+          std::pair{item(shown, win::workspace_first), bar_word.c_str()},
+          std::pair{item(shown, win::output_rows), L"Output levels"}}) {
         if (under_wine())
             break;
         const auto spoken = spoken_name(control);
         require(spoken == name, "UI Automation name " + utf8(spoken) + ", not " + utf8(name));
     }
-    // PLUG-10: the meter rows are read as they are, every output's reading.
-    if (!under_wine()) {
-        const auto spoken = spoken_name(item(shown, win::output_rows));
-        require(spoken.find(L"Out 1: ") == 0, "UI Automation reads the meters as " + utf8(spoken));
-    }
 
     // Tab moves from control to control, in reading order: Choose Filter,
-    // then the Gain row's Gain mode list, its trackbar and its box.
+    // Bypass; the Gain row's Gain mode list, its trackbar and its box.
     SetFocus(item(shown, win::choose));
     SendMessageW(item(shown, win::choose), WM_KEYDOWN, VK_TAB, 0);
-    require(GetFocus() == mode, "Tab from Choose Filter");
+    require(GetFocus() == item(shown, win::bypass), "Tab from Choose Filter");
+    SetFocus(mode);
     SendMessageW(mode, WM_KEYDOWN, VK_TAB, 0);
     require(GetFocus() == gain, "Tab from Gain mode");
     SendMessageW(gain, WM_KEYDOWN, VK_TAB, 0);
@@ -837,8 +952,9 @@ void window(const fs::path& picture) {
     require(GetWindowLongW(item(shown, win::reference), GWL_STYLE) & WS_VSCROLL,
             "Technical details need a scrollbar");
 
-    // Showing the file, software and log lines makes the window taller: it
-    // asks the host for the new size.
+    // Showing the file, software and log lines (in Details) makes the
+    // window taller: it asks the host for the new size.
+    show_workspace(shown, convolver::view::Workspace::details);
     frame.asked.clear();
     click(item(shown, win::reference_toggle));
     RECT own;
@@ -851,24 +967,92 @@ void window(const fs::path& picture) {
     require(view->getSize(&now_size) == kResultTrue &&
                 now_size.getHeight() == frame.asked.back().getHeight(),
             "the host's size was not kept");
+    // PLUG-102: Processing time lines arriving with audio (EDGE-23) scroll
+    // in the details' height rather than resize the window (decision 25).
+    {
+        const RECT before = own_rect(shown);
+        const auto asks = frame.asked.size();
+        play(p, 0.25f, 4);
+        tick(shown, win::refresh_timer);
+        require(same_rect(own_rect(shown), before) && frame.asked.size() == asks &&
+                    text(item(shown, win::reference)).find(L"Average block") != std::wstring::npos,
+                "Processing time resized the window or was not shown: " +
+                    utf8(text(item(shown, win::reference))));
+    }
+    // PLUG-102: a host that keeps the window shorter than it asks. The
+    // window gives way: Technical details scroll in less height, down to
+    // a few lines (least_text in editor_win.cpp, 48 at 96 DPI), and the top
+    // line stays at the top of the host's window. A host that then gives
+    // more room has it taken.
+    {
+        const auto height = [](const RECT& r) { return r.bottom - r.top; };
+        click(item(shown, win::reference_toggle)); // Folded again.
+        const RECT folded = own_rect(shown);
+        const double scale = (folded.right - folded.left) / 560.0;
+        const auto least = static_cast<int>(std::lround(48 * scale));
+        frame.refuse = true;
+        frame.asked.clear();
+        click(item(shown, win::reference_toggle));
+        const RECT kept = own_rect(shown);
+        const int details = height(own_rect(item(shown, win::reference)));
+        RECT area{};
+        GetClientRect(host, &area);
+        MapWindowPoints(host, nullptr, reinterpret_cast<POINT*>(&area), 2);
+        const int asked = frame.asked.empty() ? 0 : frame.asked.back().getHeight();
+        require(asked > height(folded) && height(kept) < asked &&
+                    IsWindowVisible(item(shown, win::reference)) && details >= least - 1 &&
+                    (details <= least + 1 || height(kept) <= height(folded)) &&
+                    own_rect(item(shown, win::choose)).top >= area.top &&
+                    own_rect(item(shown, win::bypass)).right <= area.right,
+                "a host that keeps the window short: " + std::to_string(height(kept)) +
+                    " high, asked " + std::to_string(asked) + ", the host's " +
+                    std::to_string(height(folded)) + ", Technical details " +
+                    std::to_string(details));
+        ViewRect roomier(0, 0, 560, asked + 400);
+        require(view->onSize(&roomier) == kResultTrue, "onSize");
+        require(height(own_rect(shown)) == asked &&
+                    height(own_rect(item(shown, win::reference))) > details,
+                "more room from the host was not taken: " +
+                    std::to_string(height(own_rect(shown))) + ", asked " + std::to_string(asked));
+        frame.refuse = false;
+    }
     RedrawWindow(host, nullptr, nullptr,
                  RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
     pump();
     if (!picture.empty())
         keep_picture(host, picture);
 
-    // A refused file: the earlier filter still plays, the message says why
-    // in its box, and Choose Filter is drawn as the button that fixes it.
+    // A refused file: the earlier filter still plays; the problems area
+    // says which file was refused, what still plays and why, and its
+    // button is the fix (DIAG-44, PLUG-102).
+    // Seen from Speakers, with Technical details folded, so only the
+    // problems area can change the window's height.
+    click(item(shown, win::reference_toggle));
+    show_workspace(shown, convolver::view::Workspace::speakers);
     const auto broken = folder / "broken.wav";
     std::ofstream(broken) << "not a sound file";
     drop(shown, broken);
     HWND message = item(shown, win::message);
+    HWND headline = item(shown, win::problem_headline);
+    HWND fix = item(shown, win::problem_fix);
     require(text(item(shown, win::status)) == L"Active" && IsWindowVisible(message) &&
-                text(item(shown, win::filter_note)) ==
-                    L"Could not load “broken.wav”.\nStill playing “room.wav”." &&
-                text(message).find(L"room.wav") == std::wstring::npos &&
-                (GetWindowLongPtrW(item(shown, win::choose), GWL_STYLE) & 0xF) == BS_DEFSPLITBUTTON,
-            "a refused file: " + utf8(text(item(shown, win::status))) + ", " + utf8(text(message)));
+                IsWindowVisible(headline) && text(headline) == L"Could not load “broken.wav”." &&
+                text(message).find(L"Still playing “room.wav”.") == 0 && IsWindowVisible(fix) &&
+                text(fix) == L"Choose File…" &&
+                own_rect(headline).top > own_rect(item(shown, win::choose)).bottom &&
+                own_rect(fix).right <= own_rect(shown).right,
+            "a refused file: " + utf8(text(item(shown, win::status))) + ", " +
+                utf8(text(headline)) + " | " + utf8(text(message)) + " | " + utf8(text(fix)));
+    // A meter refresh keeps a selection in the problem's text.
+    SendMessageW(message, EM_SETSEL, 0, 5);
+    const RECT before_ticks = own_rect(shown);
+    play(p, 0.3f);
+    tick(shown, win::refresh_timer);
+    tick(shown, win::refresh_timer);
+    require(selection(message) == std::pair<DWORD, DWORD>{0, 5} &&
+                same_rect(own_rect(shown), before_ticks),
+            "a meter refresh dropped the problem's selection or moved the window");
+    show_workspace(shown, convolver::view::Workspace::details);
     if (!picture.empty()) {
         RedrawWindow(host, nullptr, nullptr,
                      RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
@@ -920,9 +1104,11 @@ void window(const fs::path& picture) {
     pump();
     shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
     require(shown != nullptr && IsWindowVisible(shown), "no window when attached again");
+    // PLUG-102: on the workspace it showed last (Details).
     HWND first_fact = item(shown, win::audio_rows + 1);
-    require(first_fact != nullptr && IsWindowVisible(first_fact) && !text(first_fact).empty(),
-            "no Audio rows when attached again");
+    require(first_fact != nullptr && IsWindowVisible(first_fact) && !text(first_fact).empty() &&
+                checked(item(shown, win::workspace_first + 1)),
+            "no Audio rows, or not Details, when attached again");
     // VST3-33: the new trackbars read their settings too, though the values
     // are those the closed window last gave screen readers.
     require(!text(setting(shown, 0, win::value)).empty(), "no Gain when attached again");
@@ -936,37 +1122,36 @@ void window(const fs::path& picture) {
     require(text(item(shown, win::status)) == L"Active" &&
                 IsWindowVisible(item(shown, win::message)),
             "the problem is not shown when attached again");
-    require(text(item(shown, win::filter_note)) ==
-                    L"Could not load “broken.wav”.\nStill playing “room.wav”." &&
-                IsWindowVisible(item(shown, win::filter_note)),
-            "the refused file's note: " + utf8(text(item(shown, win::filter_note))));
+    require(text(item(shown, win::problem_headline)) == L"Could not load “broken.wav”." &&
+                IsWindowVisible(item(shown, win::problem_headline)),
+            "the refused file's headline: " + utf8(text(item(shown, win::problem_headline))));
     require(text(item(shown, win::watch_note)) == L"Reloads when room.wav changes." &&
                 IsWindowVisible(item(shown, win::watch_note)),
             "watch note while refused: " + utf8(text(item(shown, win::watch_note))));
-    // PLUG-76: Choose Filter sits below the filter facts aligned with the
-    // filter's name, with the watch note beside it and the refusal and warning
-    // below it; on recovery the empty space collapses and Choose Filter stays put.
-    const auto own_rect = [](HWND control) {
-        RECT r{};
-        GetWindowRect(control, &r);
-        return r;
-    };
+    // PLUG-102: the top line (Choose Filter, then the filter's name), the
+    // problems area under it, then the description with the watch note at
+    // the end of its line; on recovery the problems area goes and the top
+    // line stays put.
     const RECT window_then = own_rect(shown), name_then = own_rect(item(shown, win::filter_name)),
                choose_then = own_rect(item(shown, win::choose)),
                watch_then = own_rect(item(shown, win::watch_note)),
-               refusal_then = own_rect(item(shown, win::filter_note)),
+               description_then = own_rect(item(shown, win::description)),
+               headline_then = own_rect(item(shown, win::problem_headline)),
                message_then = own_rect(item(shown, win::message));
-    require(std::abs(choose_then.left - name_then.left) <= 2 &&
-                watch_then.left > choose_then.right && refusal_then.top > choose_then.bottom &&
-                message_then.top > refusal_then.bottom,
-            "PLUG-76 refusal order and alignment");
+    require(name_then.left > choose_then.right && name_then.top < choose_then.bottom &&
+                headline_then.top > choose_then.bottom && message_then.top > headline_then.top &&
+                description_then.top > message_then.bottom &&
+                watch_then.left > description_then.right &&
+                watch_then.bottom >= description_then.top &&
+                watch_then.top <= description_then.bottom,
+            "PLUG-102 order and alignment");
     menu(win::menu_reload);
     tick(shown, win::refresh_timer);
     const RECT window_now = own_rect(shown), choose_now = own_rect(item(shown, win::choose));
     require(text(item(shown, win::status)) == L"Active" &&
                 window_now.bottom - window_now.top < window_then.bottom - window_then.top &&
                 choose_now.top - window_now.top == choose_then.top - window_then.top &&
-                !IsWindowVisible(item(shown, win::filter_note)) &&
+                !IsWindowVisible(item(shown, win::problem_headline)) &&
                 !IsWindowVisible(item(shown, win::message)),
             "recovery did not collapse message space or moved Choose Filter: " +
                 utf8(text(item(shown, win::status))) + ", height " +
@@ -1076,11 +1261,21 @@ void mix_note() {
     // silence explanation in the window.
     c.setParamNormalized(bypass_id, 1.0);
     tick(shown, win::refresh_timer);
+    const auto said =
+        text(item(shown, win::problem_headline)) + L" | " + text(item(shown, win::message));
     require(text(item(shown, win::status)) == L"Bypassed" &&
-                IsWindowVisible(item(shown, win::message)) &&
-                text(item(shown, win::message)).find(L"The outputs are silent") !=
-                    std::wstring::npos,
-            "crossover bypass message: " + utf8(text(item(shown, win::message))));
+                IsWindowVisible(item(shown, win::problem_headline)) &&
+                said.find(L"The outputs are silent") != std::wstring::npos,
+            "crossover bypass message: " + utf8(said));
+    // PLUG-102: Speakers lists the six outputs with the speakers their
+    // bus names and what feeds each, before anything plays.
+    show_workspace(shown, convolver::view::Workspace::speakers);
+    const auto rows = text(item(shown, win::output_rows));
+    require(rows.find(L"Out 1\tFront left\t") == 0 && rows.find(L"Out 6\t") != std::wstring::npos &&
+                rows.find(L"\r\n\tIn ") != std::wstring::npos &&
+                text(item(shown, win::workspace_first)) == L"Speakers",
+            "Speakers for a 2 to 6 crossover: " + utf8(rows) + " | " +
+                utf8(text(item(shown, win::workspace_first))));
     c.setParamNormalized(bypass_id, 0.0);
     tick(shown, win::refresh_timer);
     require(view->removed() == kResultOk, "mix note remove");

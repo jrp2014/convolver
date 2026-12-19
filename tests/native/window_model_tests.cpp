@@ -41,7 +41,7 @@ HostReport sample_report() {
     r.note = "A note.";
     r.action = "choose filter";
     r.filter_name = "room.cfg";
-    r.filter_note = "Could not load “room-48k.wav”.";
+    r.filter_refused = "Could not load “room-48k.wav”.";
     r.filter_rate = "44100 Hz";
     r.filter_channels = "2 in → 2 out";
     r.filter_length = "1.37 s";
@@ -105,8 +105,8 @@ void content_tests() {
     require(c.action == WindowAction::choose_filter, "Choose is the fix's action");
     require(c.filter_name == "room.cfg", "filter name");
     // PLUG-40: after a refusal the Fix says what to do; no drop hint.
-    require(c.filter_note == "Could not load “room-48k.wav”.",
-            "filter note after a refusal: " + c.filter_note);
+    require(c.filter_note() == "Could not load “room-48k.wav”.",
+            "filter note after a refusal: " + c.filter_note());
     require(c.facts_shown && c.filter_rate == "44100 Hz" && c.filter_channels == "2 in → 2 out" &&
                 c.filter_length == "1.37 s" && c.filter_taps == "65536 taps" &&
                 c.filter_speakers.empty(),
@@ -131,21 +131,21 @@ void content_tests() {
 
     // A window that cannot load files gives no Choose action.
     const auto fixed = window_content(&fields, false, true);
-    require(fixed.filter_note == "Could not load “room-48k.wav”." &&
+    require(fixed.filter_note() == "Could not load “room-48k.wav”." &&
                 fixed.action == WindowAction::none,
             "a window without loading");
 
     // Copy Diagnostics stays as an action either way.
     auto report = sample_report();
     report.action = "copy diagnostics";
-    report.filter_note.clear();
+    report.filter_refused.clear();
     const auto& copy = report;
     const auto c2 = window_content(&copy, false, true);
-    require(c2.action == WindowAction::copy_diagnostics && c2.filter_note.empty(),
+    require(c2.action == WindowAction::copy_diagnostics && c2.filter_note().empty(),
             "copy diagnostics");
     // PLUG-44: no drop hint under the name; the Fix and Choose…'s tooltip
     // name dropping a file.
-    require(window_content(&copy, true, true).filter_note.empty(), "a drop hint under the name");
+    require(window_content(&copy, true, true).filter_note().empty(), "a drop hint under the name");
 
     // Active, nothing to say: no message, no box.
     HostReport active;
@@ -269,7 +269,7 @@ void content_tests() {
     const auto none = window_content(nullptr, true, true);
     require(!none.available && none.status == -1 && none.status_name == "Status unavailable" &&
                 none.title == "Convolver" && none.boxed() && !none.fix.empty() &&
-                none.filter_note.empty(),
+                none.filter_note().empty(),
             "no report");
 }
 
@@ -816,15 +816,15 @@ void meter_tests() {
             "summary: " + playing.summary);
     require(
         playing.rows.size() == 4 &&
-            playing.rows[0] == OutputMeterRow{"Out 1: −12.0 dBFS now, peak −6.0 dBFS", true} &&
+            playing.rows[0] == OutputMeterRow{"Out 1", "−12.0 dBFS now, peak −6.0 dBFS", true} &&
             playing.rows[1] ==
-                OutputMeterRow{"Out 2: −20.0 dBFS now, peak +3.5 dBFS, 14 samples over full scale",
-                               true} &&
+                OutputMeterRow{
+                    "Out 2", "−20.0 dBFS now, peak +3.5 dBFS, 14 samples over full scale", true} &&
             // −100 dBFS is below meter_active_db.
-            playing.rows[2] == OutputMeterRow{"Out 3: no audio now, peak −40.0 dBFS", false} &&
-            playing.rows[3] == OutputMeterRow{"Out 4: no audio yet", false},
-        "rows: " + playing.rows[0].text + " | " + playing.rows[1].text + " | " +
-            playing.rows[2].text + " | " + playing.rows[3].text);
+            playing.rows[2] == OutputMeterRow{"Out 3", "no audio now, peak −40.0 dBFS", false} &&
+            playing.rows[3] == OutputMeterRow{"Out 4", "no audio yet", false},
+        "rows: " + playing.rows[0].level + " | " + playing.rows[1].level + " | " +
+            playing.rows[2].level + " | " + playing.rows[3].level);
     // The same frames at a read soon after (between two of the host's
     // blocks, or at once after a load): still playing.
     auto now = OutputMeterReader::Clock::now();
@@ -834,8 +834,8 @@ void meter_tests() {
             "a refresh between two blocks shown as stopped");
     // The same frames for meter_stop_ms: the host stopped calling.
     const auto stopped = reader.read(m, now + std::chrono::milliseconds(meter_stop_ms));
-    require(stopped.rows[0] == OutputMeterRow{"Out 1: no audio now, peak −6.0 dBFS", false},
-            "a stopped host: " + stopped.rows[0].text);
+    require(stopped.rows[0] == OutputMeterRow{"Out 1", "no audio now, peak −6.0 dBFS", false},
+            "a stopped host: " + stopped.rows[0].level);
     m.frames += 4800;
     now += std::chrono::seconds(5);
     require(reader.read(m, now).rows[0].active, "a host that plays again");
@@ -845,7 +845,7 @@ void meter_tests() {
     const auto reset = reader.read(m, now);
     require(!reset.over && reset.advice.empty() &&
                 reset.summary == "No audio in 0.0 s; no samples over full scale" &&
-                reset.rows[1] == OutputMeterRow{"Out 2: no audio yet", false},
+                reset.rows[1] == OutputMeterRow{"Out 2", "no audio yet", false},
             "after a reset: " + reset.summary);
     // Many outputs: the rest on one line.
     m.outputs.assign(meter_rows + 4, HostOutputMeter{.peak = .5f, .level = .5f, .overs = 0});
@@ -853,9 +853,10 @@ void meter_tests() {
     m.frames = 100;
     const auto many = reader.read(m);
     require(many.rows.size() == meter_rows + 1 && many.rows.back().active &&
-                many.rows.back().text ==
-                    "Out 17 to Out 20: 4 more outputs, listed by Copy Diagnostics",
-            "many outputs: " + many.rows.back().text);
+                many.rows.back() == OutputMeterRow{"Out 17 to Out 20",
+                                                   "4 more outputs, listed by Copy Diagnostics",
+                                                   true},
+            "many outputs: " + many.rows.back().name + ": " + many.rows.back().level);
     // The help never claims to be the theoretical figure.
     require(many.help.find("theoretical peak") != std::string::npos, "help: " + many.help);
 }
@@ -910,6 +911,139 @@ void processing_time_tests() {
 }
 } // namespace
 
+// PLUG-102: the problems area and the description from the report alone
+// (a meter refresh cannot change them), and Speakers from the report's
+// outputs and the meters.
+void top_tests() {
+    const auto refused_report = sample_report();
+    const auto refused = top_message(window_content(&refused_report, true, true));
+    require(refused &&
+                *refused == TopMessage{TopKind::failure, "Could not load “room-48k.wav”.",
+                                       "The earlier filter still plays.", "The file was refused.",
+                                       "Its sample rate is 48000 Hz.",
+                                       "Choose a filter made for 44100 Hz.", "A note.",
+                                       WindowAction::choose_filter},
+            "a refusal: what was refused, what plays, why, the cause and the fix, apart");
+    require(filter_description(window_content(&refused_report, true, true)) ==
+                "2 in → 2 out · 44100 Hz · 1.37 s long",
+            "the filter described");
+
+    // DIAG-44: what still plays, from the report's own field.
+    auto kept = sample_report();
+    kept.filter_refused = "Could not load “room-96k.cfg”.";
+    kept.filter_playing = "Still playing “room-48k.cfg”\nFrom “rooms.txt”.";
+    const auto still = top_message(window_content(&kept, false, true));
+    require(still && still->headline == kept.filter_refused &&
+                still->plays == kept.filter_playing && still->action == WindowAction::none,
+            "what still plays; no Choose File where the window cannot load");
+
+    HostReport active;
+    active.status.status = HostStatus::active;
+    active.status_name = "Active";
+    active.filter_rate = "48000 Hz";
+    active.filter_channels = "2 in → 6 out";
+    active.filter_length = "0.68 s";
+    active.filter_speakers = "Front left, front right";
+    require(!top_message(window_content(&active, true, true)), "nothing to say");
+    require(filter_description(window_content(&active, true, true)) ==
+                "2 in → 6 out · 48000 Hz · 0.68 s long · Front left, front right",
+            "the speakers come last");
+    active.problem = "The four-channel file plays as true stereo.";
+    const auto noted = top_message(window_content(&active, true, true));
+    require(noted && noted->kind == TopKind::warning && noted->headline == active.problem &&
+                noted->reason.empty(),
+            "a notice about a filter that plays is a warning");
+    // The box follows the Status's tone: orange beside an orange Status.
+    for (const auto status : {HostStatus::mismatch, HostStatus::fault, HostStatus::silent}) {
+        active.status.status = status;
+        const auto c = window_content(&active, true, true);
+        require(c.tone == StatusTone::warning && top_message(c)->kind == TopKind::warning,
+                "Audio fault, Mismatch and Silent are warnings, as their Status");
+    }
+    active.status.status = HostStatus::load_failed;
+    require(top_message(window_content(&active, true, true))->kind == TopKind::failure,
+            "Load failed is a failure");
+
+    HostReport empty;
+    empty.status.status = HostStatus::no_filter;
+    empty.status_name = "No filter";
+    empty.plays = "Audio passes unchanged.";
+    empty.fix = "Choose a filter.";
+    empty.action = "choose filter";
+    const auto start = top_message(window_content(&empty, true, true));
+    require(start && start->kind == TopKind::notice &&
+                start->headline == "Audio passes unchanged." && start->plays.empty() &&
+                start->note == host_examples_hint &&
+                filter_description(window_content(&empty, true, true)).empty(),
+            "no filter: a notice in the problems area's place, not a problem: " +
+                (start ? start->headline : std::string("none")));
+
+    const auto none = top_message(window_content(nullptr, true, true));
+    require(none && none->kind == TopKind::failure &&
+                none->headline == "Could not read the plug-in's current status.",
+            "no report is a failure");
+
+    // Speakers: the outputs before anything plays, then their levels.
+    auto routed = sample_report();
+    routed.outputs = {{"Out 1", "Front left", "In 1"},
+                      {"Out 2", "Front right", "In 2 delayed 1 frame"}};
+    const auto c = window_content(&routed, true, true);
+    const auto before = speakers_content(c, OutputMeterReader().read(std::nullopt));
+    const std::vector<SpeakerRow> listed{
+        {"Out 1", "Front left", "In 1", "", false},
+        {"Out 2", "Front right", "In 2 delayed 1 frame", "", false}};
+    require(before.summary == no_levels_yet && !before.over && before.rows == listed,
+            "the outputs before playback");
+    OutputMeterReader reader;
+    HostMeters m;
+    m.sample_rate = 48000;
+    m.frames = 48000;
+    m.outputs = {{.peak = 2, .level = .5f, .overs = 3}, {}};
+    const auto first = speakers_content(c, reader.read(m));
+    m.frames = 96000;
+    m.outputs[0].level = .25f;
+    const auto second = speakers_content(c, reader.read(m));
+    require(first.over && first.rows.size() == 2 &&
+                first.rows[0].level == "−6.0 dBFS now, peak +6.0 dBFS, 3 samples over full scale" &&
+                first.rows[1].level == "no audio yet" && first.summary != second.summary &&
+                second.rows.size() == first.rows.size() &&
+                std::ranges::equal(first.rows, second.rows,
+                                   [](const SpeakerRow& a, const SpeakerRow& b) {
+                                       return a.name == b.name && a.speaker == b.speaker &&
+                                              a.feed == b.feed;
+                                   }) &&
+                second.rows[0].level != first.rows[0].level,
+            "a meter refresh changes only levels and the summary: " + first.rows[0].level);
+    // Without a filter, the meters' rows alone.
+    const auto unfiltered = speakers_content(window_content(&empty, true, true), reader.read(m));
+    require(unfiltered.rows.size() == 2 && unfiltered.rows[0].name == "Out 1" &&
+                unfiltered.rows[0].feed.empty() && !unfiltered.rows[0].level.empty(),
+            "no filter: the meters' rows");
+    // Past meter_rows: the rest in one row, before the meters too.
+    auto wide = sample_report();
+    for (std::size_t i = 1; i <= meter_rows + 4; ++i)
+        wide.outputs.push_back({"Out " + std::to_string(i), "", "In 1"});
+    const auto many =
+        speakers_content(window_content(&wide, true, true), OutputMeterReader().read(std::nullopt));
+    require(many.rows.size() == meter_rows + 1 && many.rows.back().name == "Out 17 to Out 20" &&
+                many.rows.back().level == "4 more outputs, listed by Copy Diagnostics",
+            "many outputs: " + many.rows.back().name);
+    require(workspaces.front() == Workspace::speakers &&
+                std::string(workspace_name(Workspace::details, true)) == "Details",
+            "the bar: Speakers, then Details (decision 24)");
+    // Outputs while no output names a speaker (jrp's review of #675).
+    require(!speakers_named(many.rows) &&
+                std::string(workspace_name(Workspace::speakers, false)) == "Outputs" &&
+                std::string(workspace_name(Workspace::speakers, true)) == "Speakers",
+            "Speakers or Outputs");
+    // The line under the rows is short; the whole advice is its tooltip.
+    require(meter_note().size() < 100 && clip_note().size() < 100 &&
+                clip_note().find("Clip-safe") != std::string::npos &&
+                meter_help().size() > meter_note().size() &&
+                clip_advice().size() > clip_note().size(),
+            "the notes under Speakers: " + meter_note() + " | " + clip_note());
+}
+
 int main() {
     fs::path dir;
     int status = 0;
@@ -933,6 +1067,7 @@ int main() {
         setting_edit_tests();
         recent_tests(dir);
         watch_tests(dir);
+        top_tests();
         std::cout << "window model checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

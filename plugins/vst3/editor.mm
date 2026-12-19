@@ -122,8 +122,13 @@ class Editor final : public EditorView {
 
   private:
     // Asks the host for the view's own size, when it differs from the last
-    // size the host gave (rect).
+    // size the host gave (rect). PLUG-102: a host that refuses, or gives
+    // less, keeps the window smaller than the content: the view then fits
+    // that height (availableHeight), its long parts scrolling.
     void follow_size();
+    // Keeps the view's top at the top of the host's view, whichever way up
+    // that is, so the top line stays in sight in a window kept too short.
+    void place();
     void stop_following();
     SharedLink link_;
     CONVOLVER_DIAGNOSTIC_VIEW* view_ = nil;
@@ -199,8 +204,8 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
     stop_following(); // A host that attaches again without removing first.
     const tresult result = EditorView::attached(parent, type);
     NSView* host = (__bridge NSView*)parent;
-    [view_ setFrameOrigin:NSZeroPoint];
     [host addSubview:view_];
+    place();
     view_.postsFrameChangedNotifications = YES;
     Editor* editor = this;
     observer_ =
@@ -223,9 +228,21 @@ tresult PLUGIN_API Editor::removed() {
 
 tresult PLUGIN_API Editor::onSize(ViewRect* size) {
     const tresult result = EditorView::onSize(size);
+    if (size && view_) {
+        if (size->getHeight() < std::lround(NSHeight(view_.frame)))
+            view_.availableHeight = size->getHeight(); // Kept shorter than asked.
+        else if (view_.availableHeight > 0 && size->getHeight() > view_.availableHeight)
+            view_.availableHeight = size->getHeight(); // More room: the view takes it.
+    }
     if (view_.superview)
-        [view_ setFrameOrigin:NSZeroPoint]; // The host's view now has the view's size.
+        place();
     return result;
+}
+
+void Editor::place() {
+    NSView* host = view_.superview;
+    const CGFloat y = host.isFlipped ? 0 : NSHeight(host.bounds) - NSHeight(view_.frame);
+    [view_ setFrameOrigin:NSMakePoint(0, y)];
 }
 
 void Editor::follow_size() {
@@ -236,7 +253,11 @@ void Editor::follow_size() {
                     static_cast<int32>(std::lround(size.height)));
     if (wanted.getWidth() == rect.getWidth() && wanted.getHeight() == rect.getHeight())
         return;
-    plugFrame->resizeView(this, &wanted);
+    if (plugFrame->resizeView(this, &wanted) != kResultTrue &&
+        wanted.getHeight() > rect.getHeight())
+        view_.availableHeight = rect.getHeight(); // Until the content fits it again.
+    if (view_.superview)
+        place();
 }
 
 void Editor::stop_following() {

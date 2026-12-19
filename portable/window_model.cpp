@@ -13,6 +13,7 @@
 #include <list>
 #include <locale>
 #include <mutex>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
@@ -768,14 +769,44 @@ std::optional<std::string> FileWatch::reload_due(const std::function<void()>& re
     return std::nullopt;
 }
 
+namespace {
+// The outputs past meter_rows, counted in one row.
+std::string more_outputs(std::size_t rest) {
+    return std::to_string(rest) + " more outputs, listed by " + words::copy_diagnostics;
+}
+} // namespace
+
+std::string meter_help() {
+    return "What the plug-in's outputs actually played, measured on the samples the host "
+           "receives, since the host last started the plug-in, a filter was loaded or " +
+           std::string(words::reset_peaks) + " was pressed. The theoretical peak under " +
+           words::host_and_signal +
+           " is the most the filter could reach; these are what the audio reached.";
+}
+
+std::string clip_advice() {
+    return "Samples over full scale clip where the audio becomes fixed point, as for a sound "
+           "card or a 16- or 24-bit file. Choose Gain mode Clip-safe (Static), or set a lower "
+           "Gain in Manual, then press " +
+           std::string(words::reset_peaks) +
+           ". Gain does not reach the unfiltered input that Bypass or a Mix below 100% plays: "
+           "if that is over full scale, lower the level coming into the plug-in.";
+}
+
+std::string meter_note() {
+    return "What the outputs played since the host started the plug-in, a filter loaded or " +
+           std::string(words::reset_peaks) + ".";
+}
+
+std::string clip_note() {
+    return "Choose Gain mode Clip-safe (Static), or a lower Gain, then press " +
+           std::string(words::reset_peaks) + ".";
+}
+
 OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& meters,
                                            Clock::time_point now) {
     OutputMeterContent content;
-    content.help = "What the plug-in's outputs actually played, measured on the samples the host "
-                   "receives, since the host last started the plug-in, a filter was loaded or " +
-                   std::string(words::reset_peaks) + " was pressed. The theoretical peak under " +
-                   words::host_and_signal +
-                   " is the most the filter could reach; these are what the audio reached.";
+    content.help = meter_help();
     if (!meters) {
         frames_.reset();
         time_lines_.clear();
@@ -798,13 +829,7 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
                        (overs ? overs_words(overs) : std::string("no samples over full scale"));
     content.over = overs != 0;
     if (content.over)
-        content.advice = "Samples over full scale clip where the audio becomes fixed point, as "
-                         "for a sound card or a 16- or 24-bit file. Choose Gain mode Clip-safe "
-                         "(Static), or set a lower Gain in Manual, then press " +
-                         std::string(words::reset_peaks) +
-                         ". Gain does not reach the unfiltered input that Bypass or a Mix "
-                         "below 100% plays: if that is over full scale, lower the level "
-                         "coming into the plug-in.";
+        content.advice = clip_advice();
     const auto active = static_cast<float>(std::pow(10.0, meter_active_db / 20));
     for (std::size_t c = 0; c < m.outputs.size() && c < meter_rows; ++c) {
         const auto& o = m.outputs[c];
@@ -812,14 +837,14 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
         // Just after Reset Peaks the level can still be high from before
         // it: an output is receiving audio only once it has played since.
         row.active = !stopped && o.peak > 0 && o.level >= active;
-        row.text = "Out " + std::to_string(c + 1) + ": ";
+        row.name = "Out " + std::to_string(c + 1);
         if (o.peak == 0) {
-            row.text += "no audio yet";
+            row.level = "no audio yet";
         } else {
-            row.text += (row.active ? dbfs_text(o.level) + " now" : std::string("no audio now")) +
+            row.level = (row.active ? dbfs_text(o.level) + " now" : std::string("no audio now")) +
                         ", peak " + dbfs_text(o.peak);
             if (o.overs)
-                row.text += ", " + overs_words(o.overs);
+                row.level += ", " + overs_words(o.overs);
         }
         content.rows.push_back(std::move(row));
     }
@@ -830,9 +855,9 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
             more.active =
                 more.active || (!stopped && m.outputs[c].peak > 0 && m.outputs[c].level >= active);
         }
-        more.text = "Out " + std::to_string(meter_rows + 1) + " to Out " +
-                    std::to_string(m.outputs.size()) + ": " + std::to_string(rest) +
-                    " more outputs, listed by " + words::copy_diagnostics;
+        more.name =
+            "Out " + std::to_string(meter_rows + 1) + " to Out " + std::to_string(m.outputs.size());
+        more.level = more_outputs(rest);
         content.rows.push_back(std::move(more));
     }
     // EDGE-23: at once when it starts or starts again (Reset Peaks, a new
@@ -857,4 +882,106 @@ std::vector<HostReference> technical_details(const std::vector<HostReference>& r
     lines.insert(software, time.begin(), time.end());
     return lines;
 }
+
+const char* workspace_name(Workspace workspace, bool speakers_named) {
+    switch (workspace) {
+    case Workspace::speakers:
+        return speakers_named ? words::speakers : words::outputs;
+    case Workspace::details:
+        return words::details;
+    }
+    return "";
+}
+
+std::optional<TopMessage> top_message(const WindowContent& c) {
+    TopMessage m;
+    m.kind = TopKind::failure;
+    m.plays = c.plays;
+    m.cause = c.cause;
+    m.fix = c.fix;
+    m.note = c.note;
+    m.action = c.action;
+    if (!c.filter_refused.empty()) {
+        // DIAG-44: what was refused, what still plays, then why.
+        m.headline = c.filter_refused;
+        if (!c.filter_playing.empty())
+            m.plays = c.filter_playing;
+        m.reason = c.problem;
+        return m;
+    }
+    if (!c.problem.empty()) {
+        // The box takes the Status's colour, as DIAG-2's message box did:
+        // red for Load failed or no report, orange for Audio fault,
+        // Mismatch and Silent and for a notice about a filter that plays
+        // (DIAG-39), so the box and the Status beside it agree.
+        if (c.available && c.message_tone() != StatusTone::failure)
+            m.kind = TopKind::warning;
+        m.headline = c.problem;
+        return m;
+    }
+    if (!c.message_shown())
+        return std::nullopt;
+    // Not a problem: what to do comes first ("Choose a filter…"), then
+    // what plays and why.
+    m.kind = TopKind::notice;
+    if (!c.fix.empty()) {
+        m.headline = c.fix;
+        m.fix.clear();
+    } else {
+        m.headline = c.plays;
+        m.plays.clear();
+    }
+    return m;
+}
+
+std::string filter_description(const WindowContent& c) {
+    if (!c.facts_shown)
+        return {};
+    auto text = c.filter_channels + " · " + c.filter_rate + " · " + c.filter_length + " long";
+    if (!c.filter_speakers.empty())
+        text += " · " + c.filter_speakers;
+    return text;
+}
+
+bool speakers_named(const std::vector<SpeakerRow>& rows) {
+    return std::ranges::any_of(std::span(rows).first(std::min(rows.size(), meter_rows)),
+                               [](const SpeakerRow& r) { return !r.speaker.empty(); });
+}
+
+SpeakersContent speakers_content(const WindowContent& c, const OutputMeterContent& meters) {
+    SpeakersContent s;
+    s.summary = meters.available ? meters.summary : std::string(no_levels_yet);
+    s.over = meters.over;
+    // The meters' row for an output, by its name ("Out 3"), which both
+    // number the same way.
+    const auto level = [&](SpeakerRow& row) {
+        const auto at = std::ranges::find(meters.rows, row.name, &OutputMeterRow::name);
+        if (at != meters.rows.end()) {
+            row.level = at->level;
+            row.active = at->active;
+        }
+    };
+    if (c.outputs.empty()) {
+        for (const auto& m : meters.rows)
+            s.rows.push_back({m.name, {}, {}, m.level, m.active});
+        return s;
+    }
+    for (std::size_t i = 0; i < c.outputs.size() && i < meter_rows; ++i) {
+        const auto& out = c.outputs[i];
+        SpeakerRow row{out.name, out.speaker, out.feed, {}, false};
+        level(row);
+        s.rows.push_back(std::move(row));
+    }
+    if (c.outputs.size() > meter_rows) {
+        // The rest, counted in one row, as the meters count them.
+        SpeakerRow more;
+        more.name = c.outputs[meter_rows].name + " to " + c.outputs.back().name;
+        level(more);
+        if (more.level.empty())
+            more.level = more_outputs(c.outputs.size() - meter_rows);
+        s.rows.push_back(std::move(more));
+    }
+    return s;
+}
+
 } // namespace convolver::view
