@@ -277,7 +277,7 @@ void properties(const au_test::LogSince& log) {
                                     0) == 0,
             "mono track: " + text(r.status_name) + ": " + text(r.status.text));
     for (const char* part : {"plays silence", "Put Convolver on a stereo track",
-                             "give the plug-in 2 inputs and 2 outputs"})
+                             "routing settings for stereo input and output"})
         require(contains(r.explanation, part), "mono track explanation lacks \"" +
                                                    std::string(part) +
                                                    "\": " + text(r.explanation));
