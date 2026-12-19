@@ -735,7 +735,7 @@ void output_section_follows_meters() {
     [view refresh];
     require(resets == 2 &&
                 [view.outputAdviceField.stringValue
-                    isEqualToString:@(convolver::view::meter_help().c_str())] &&
+                    isEqualToString:@(convolver::view::meter_note().c_str())] &&
                 [view.outputSummaryField.stringValue
                     isEqualToString:@"No audio in 0.0 s; no samples over full scale"] &&
                 [view.workspaceBar imageForSegment:0] == nil,
