@@ -524,7 +524,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
     // PLUG-76: a refused file's note immediately below Choose Filter, aligned
     // with the filter's name and hidden when empty.
-    _filterNoteField = wrapping(small_font(), secondary_text(), inner - icon - 6);
+    _filterNoteField = wrapping(body_font(), [NSColor labelColor], inner - icon - 6);
     NSView* note_indent = [[NSView alloc] init];
     fixed_width(note_indent, icon);
     [note_indent.heightAnchor constraintEqualToConstant:1].active = YES;
@@ -1167,7 +1167,31 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const BOOL hidden = shown.length == 0;
     if ([_filterNoteField.stringValue isEqualToString:shown] && filterNoteRow_.hidden == hidden)
         return NO;
-    _filterNoteField.stringValue = shown;
+    // Keep the words in the accessible string. Emphasise each role, not
+    // the file name, even when a long name wraps onto another line.
+    NSMutableAttributedString* note = [[NSMutableAttributedString alloc]
+        initWithString:shown
+            attributes:@{
+                NSFontAttributeName : body_font(),
+                NSForegroundColorAttributeName : [NSColor labelColor]
+            }];
+    NSFont* strong = [NSFont systemFontOfSize:[NSFont systemFontSize] weight:NSFontWeightSemibold];
+    NSUInteger start = 0;
+    for (NSString* line in [shown componentsSeparatedByString:@"\n"]) {
+        const auto quote = [line rangeOfString:@" “"];
+        if (quote.location != NSNotFound) {
+            NSColor* colour = start == 0 ? [NSColor systemRedColor] : [NSColor systemGreenColor];
+            [note addAttributes:@{
+                NSFontAttributeName : strong,
+                NSForegroundColorAttributeName : colour
+            }
+                          range:NSMakeRange(start, quote.location)];
+        }
+        if (start != 0)
+            break; // The optional third line names the list.
+        start += line.length + 1;
+    }
+    _filterNoteField.attributedStringValue = note;
     _filterNoteField.toolTip = hidden ? nil : shown;
     filterNoteRow_.hidden = hidden;
     return YES;

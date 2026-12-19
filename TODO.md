@@ -349,7 +349,8 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   place and recovered from the menu; with it off, Tab never reaches Choose
   Filter, [record](docs/archive/reviews/2026-12-13-mac-todo-session.md)).
   The guide's `docs/use/images/window-refused-rate.jpg` was retaken on
-  1.3.22, 13 December 2026, with the refusal's current wording. **Done
+  1.3.22, 13 December 2026, before DIAG-44 changed the refusal. Retake it
+  with both file names visible. **Done
   when** loading a valid filter, refusing a replacement and loading a valid
   one again keeps the name and Choose Filter in place, says what is audible
   after the refusal and leaves no empty space; ordinary stereo bypass shows

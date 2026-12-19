@@ -864,8 +864,9 @@ void window(const fs::path& picture) {
     drop(shown, broken);
     HWND message = item(shown, win::message);
     require(text(item(shown, win::status)) == L"Active" && IsWindowVisible(message) &&
-                text(item(shown, win::filter_note)) == L"Could not load “broken.wav”." &&
-                text(message).find(L"room.wav") != std::wstring::npos &&
+                text(item(shown, win::filter_note)) ==
+                    L"Could not load “broken.wav”.\nStill playing “room.wav”." &&
+                text(message).find(L"room.wav") == std::wstring::npos &&
                 (GetWindowLongPtrW(item(shown, win::choose), GWL_STYLE) & 0xF) == BS_DEFSPLITBUTTON,
             "a refused file: " + utf8(text(item(shown, win::status))) + ", " + utf8(text(message)));
     if (!picture.empty()) {
@@ -935,7 +936,8 @@ void window(const fs::path& picture) {
     require(text(item(shown, win::status)) == L"Active" &&
                 IsWindowVisible(item(shown, win::message)),
             "the problem is not shown when attached again");
-    require(text(item(shown, win::filter_note)) == L"Could not load “broken.wav”." &&
+    require(text(item(shown, win::filter_note)) ==
+                    L"Could not load “broken.wav”.\nStill playing “room.wav”." &&
                 IsWindowVisible(item(shown, win::filter_note)),
             "the refused file's note: " + utf8(text(item(shown, win::filter_note))));
     require(text(item(shown, win::watch_note)) == L"Reloads when room.wav changes." &&
