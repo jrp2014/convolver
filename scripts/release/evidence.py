@@ -361,7 +361,7 @@ def main(argv=None):
     parser.add_argument('run_id', help='the candidate run on the vX.Y.Z tag (the number in its address)')
     parser.add_argument('--smoke', type=Path, help="the guided smoke test's smoke-log.txt")
     parser.add_argument('--repository', default='jrp2014/convolver')
-    parser.add_argument('--date', type=dt.date.fromisoformat, default=dt.datetime.now(dt.UTC).date())
+    parser.add_argument('--date', type=dt.date.fromisoformat, default=dt.datetime.now(dt.timezone.utc).date())
     parser.add_argument('--force', action='store_true', help='replace files that exist')
     args = parser.parse_args(argv)
     run = json.loads(gh_api(f'repos/{args.repository}/actions/runs/{args.run_id}'))

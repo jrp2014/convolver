@@ -279,8 +279,12 @@ the pull request which rows you followed and what you ran.
 
 ## Definition of done
 
-A pull request is ready for review when all of these hold, and the template's
-checklist says so:
+A pull request is ready for review when all of these hold. The
+[template](../../.github/pull_request_template.md) asks only for what the
+repository cannot show a reviewer (DOC-99): the change and its consequence,
+its risk, the local evidence CI cannot provide, and the decisions and
+handoff; the diff, the fragment and the CI results are on the pull request
+already, so do not restate them:
 
 - **Built and tested, as reported.** The checks in the
   [verification table](#verification-for-each-kind-of-change) for every kind
