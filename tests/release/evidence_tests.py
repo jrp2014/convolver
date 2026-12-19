@@ -3,12 +3,16 @@
 writes only what CI or the smoke test showed as passed, and leaves what a
 person judges pending, which the gate refuses (REL-47)."""
 
+import contextlib
 import datetime as dt
+import io
 import json
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
@@ -187,6 +191,34 @@ class EvidenceTests(Fixture):
         self.assertNotIn('clean_install', self.kinds(drafted))
         self.assertTrue(any('has not finished' in gap for gap in notes['missing']), notes['missing'])
 
+    def test_the_draft_runs_only_the_clean_machines_that_did_not_pass(self):
+        # REL-50: a run since REL-47 passed them all; the draft runs none.
+        names = [m['name'] for m in MACHINES]
+        self.assertEqual(evidence.clean_machines_left(MACHINES, self.jobs, MACHINES), ([], names))
+        # A run before REL-47 ran none; the draft runs every one, as it does
+        # for a tag without a list.
+        others = [j for j in self.jobs if not j['name'].startswith('Clean machine (')]
+        self.assertEqual(evidence.clean_machines_left(MACHINES, others, MACHINES), (MACHINES, []))
+        self.assertEqual(evidence.clean_machines_left(MACHINES, self.jobs, None), (MACHINES, []))
+        # A machine whose entry changed since the tag, under the same name,
+        # ran another way: it runs again.
+        changed = [dict(MACHINES[0], container='ubuntu:22.04-minimal'), *MACHINES[1:]]
+        self.assertEqual(evidence.clean_machines_left(changed, self.jobs, MACHINES), ([changed[0]], names[1:]))
+        # One that failed, is still running, or ran only on a later version
+        # of the list is run again; the rest are reused.
+        failed, running, added = MACHINES[0], MACHINES[1], dict(MACHINES[2], name='Ubuntu 26.04')
+        jobs = [
+            dict(j, conclusion='failure')
+            if j['name'] == f'Clean machine ({failed["name"]})'
+            else dict(j, status='in_progress', conclusion=None)
+            if j['name'] == f'Clean machine ({running["name"]})'
+            else j
+            for j in self.jobs
+        ]
+        left, reused = evidence.clean_machines_left([*MACHINES, added], jobs, [*MACHINES, added])
+        self.assertEqual(left, [failed, running, added])
+        self.assertEqual(reused, [m['name'] for m in MACHINES[2:]])
+
     def test_the_workloads_run_does_not_hold_the_evidence(self):
         drafted, notes = self.draft(tag_runs=dict(self.tag_runs, workloads=tag_run(98, 'failure')))
         self.assertEqual(self.kinds(drafted)['automated'], 'passed')
@@ -294,6 +326,46 @@ class EvidenceTests(Fixture):
         self.assertIn('- attempt 1: failure', text)
         for name, digest in self.digests.items():
             self.assertIn(f'| `{name}` | `{digest}` |', text)
+
+
+class CleanMachinesLeftCommandTests(unittest.TestCase):
+    """REL-50: what publish.yml runs, `evidence.py RUN --clean-machines-left
+    MAIN --ran-from TAG`, with the API answered here."""
+
+    def left(self, jobs, *, ran=True, changed=False):
+        run = {'id': 7, 'event': 'workflow_dispatch', 'head_branch': 'v1.4.20', 'head_sha': 'abc'}
+
+        def gh_api(endpoint):
+            if endpoint.endswith('/actions/runs/7'):
+                return json.dumps(run)
+            self.assertIn('/actions/runs/7/jobs?filter=latest', endpoint)
+            return json.dumps({'jobs': jobs})
+
+        with tempfile.TemporaryDirectory() as temporary:
+            listed = Path(temporary) / 'main.json'
+            here = [dict(MACHINES[0], os='ubuntu-26.04'), *MACHINES[1:]] if changed else MACHINES
+            listed.write_text(json.dumps(here), encoding='utf-8')
+            tagged = Path(temporary) / 'tagged.json'
+            if ran:
+                tagged.write_text(json.dumps(MACHINES), encoding='utf-8')
+            printed = io.StringIO()
+            arguments = ['7', '--clean-machines-left', str(listed), '--ran-from', str(tagged)]
+            with mock.patch.object(evidence, 'gh_api', gh_api), contextlib.redirect_stdout(printed):
+                self.assertEqual(evidence.main(arguments), 0)
+        return json.loads(printed.getvalue())
+
+    def test_prints_what_the_draft_runs(self):
+        passed = [job(f'Clean machine ({machine["name"]})') for machine in MACHINES]
+        names = [machine['name'] for machine in MACHINES]
+        self.assertEqual(self.left(passed), {'run': [], 'reused': names})
+        # Without the tag's list, or with an entry changed since, it reuses
+        # none of what it cannot match.
+        self.assertEqual(self.left(passed, ran=False), {'run': MACHINES, 'reused': []})
+        changed = self.left(passed, changed=True)
+        self.assertEqual([m['name'] for m in changed['run']], names[:1])
+        self.assertEqual(changed['reused'], names[1:])
+        # A run before REL-47, with no clean machines, reuses none.
+        self.assertEqual(self.left([job('collect')]), {'run': MACHINES, 'reused': []})
 
 
 class LogTests(unittest.TestCase):

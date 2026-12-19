@@ -1066,11 +1066,12 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
             r.problem = refused_then(*refusal);
         // With both names above the box, give the two rates once. Keep the
         // detailed cause and any alternatives for lists in Failed load details.
+        // In hertz, as Sample rate and the rest of the window give rates.
         if (playing && !changed && remedy.answers_refusal && facts.host &&
             refusal->kind == HostFailureKind::sample_rate && !refusal->list &&
             refusal->sample_rate > 0 && facts.host->fractional_rate == 0 &&
             facts.host->sample_rate > 0 && refusal->sample_rate != facts.host->sample_rate) {
-            const auto rate = [](int hz) { return detail::general_text(hz / 1000.0, 10) + " kHz"; };
+            const auto rate = [](int hz) { return std::to_string(hz) + " Hz"; };
             const auto now = rate(facts.host->sample_rate);
             r.problem = "The new filter is for " + rate(refusal->sample_rate) + ". " +
                         (program.empty() || service ? "The host" : program) + " is running at " +

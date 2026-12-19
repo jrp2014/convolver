@@ -1133,9 +1133,9 @@ void cases() {
                                        "Still playing “echo-48000-stereo/filter.cfg”\n"
                                        "From “echo-48k-repeat-96k.txt”." &&
                 window_list.plays.empty() && window_list.cause.empty() &&
-                window_list.problem.starts_with("The new filter is for 44.1 kHz.") &&
-                window_list.problem.ends_with(" is running at 48 kHz.") &&
-                window_list.fix == "Choose a filter made for 48 kHz." &&
+                window_list.problem.starts_with("The new filter is for 44100 Hz.") &&
+                window_list.problem.ends_with(" is running at 48000 Hz.") &&
+                window_list.fix == "Choose a filter made for 48000 Hz." &&
                 contains(reference(report, "Refused file"), "/work/echo-44100-stereo/filter.cfg") &&
                 contains(report.explanation, "44100 Hz") &&
                 decode_report(encode_report(report)) == report,

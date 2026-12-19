@@ -575,7 +575,7 @@ ask "I1. At 44.1 kHz: silence on the meter, the badge Mismatch (orange), and a m
 pause "Stop, $(rate_steps 48000), and play 7 s."
 ask "I2. Back at 48 kHz: the staircase again and the badge Active, without choosing the list again?"
 pause "While the staircase plays, Choose File... > $WORK/echo-44100-stereo/filter.cfg in Convolver's window (a 44.1 kHz filter)."
-ask "I3. Staircase still playing and badge Active? Does Could not load name echo-44100-stereo/filter.cfg and Still playing name echo-48000-stereo/filter.cfg from echo-48k-repeat-96k.txt? Does the red box say 'The new filter is for 44.1 kHz. REAPER is running at 48 kHz.' and suggest 'Choose a filter made for 48 kHz.'?"
+ask "I3. Staircase still playing and badge Active? Does Could not load name echo-44100-stereo/filter.cfg and Still playing name echo-48000-stereo/filter.cfg from echo-48k-repeat-96k.txt? Does the red box say 'The new filter is for 44100 Hz. REAPER is running at 48000 Hz.' and suggest 'Choose a filter made for 48000 Hz.'?"
 shot window-refused-rate "Keep the refusal showing in Convolver's window (the red box and the note)."
 pause "Quit REAPER (don't save)."
 

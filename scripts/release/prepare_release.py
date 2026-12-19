@@ -114,8 +114,13 @@ def check_run(run, tag):
         raise ValueError('; '.join(problems))
 
 
-# A reference machine's responsiveness result (REL-48).
-REFERENCE_RESULT = re.compile(r'(?:Qualified|Not qualified) on [^:]*\S: \S.*', re.DOTALL)
+# A reference machine's responsiveness result (REL-48): one line (no break
+# that str.splitlines() sees), the machine's name starting and ending with a
+# visible character.
+LINE_BREAKS = r'\n\r\v\f\x1c-\x1e\x85\u2028\u2029'
+REFERENCE_RESULT = re.compile(
+    rf'(?:Qualified|Not qualified) on [^:\s](?:[^:{LINE_BREAKS}]*[^:\s])?: \S[^{LINE_BREAKS}]*'
+)
 
 
 def responsiveness_text(responsiveness, qualification, commit, jobs=()):
@@ -856,11 +861,12 @@ def main():
     for problem in problems:
         print(f'::warning::Not ready for a production release: {problem}')
     # REL-48: the clean machines run after this job, and the draft only if
-    # they pass, so nothing here may read as the final verdict.
+    # they pass, so nothing here may read as the final verdict. REL-50: those
+    # that passed in the candidate run are not run again.
     if args.production and not problems:
         print(
             'The candidate and its evidence meet every production gate this job checks. '
-            'The release still needs every clean machine to pass.'
+            'The release still needs every clean machine to have passed, in the candidate run or after this job.'
         )
 
 
