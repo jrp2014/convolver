@@ -17,5 +17,5 @@
 ## Done
 
 - [x] **REL-51 — Make the installers from the source archive's own
-  files.** 19 December 2026, PR #PRNUM
+  files.** 19 December 2026, PR #723
   ([candidates](../docs/develop/releasing.md#candidates)).

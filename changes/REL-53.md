@@ -15,5 +15,5 @@
 ## Done
 
 - [x] **REL-53 — Name the encoding of every text file the Python reads or
-  writes.** 19 December 2026, PR #PRNUM
+  writes.** 19 December 2026, PR #723
   ([automated checks](../docs/develop/workflow.md#automated-checks)).
