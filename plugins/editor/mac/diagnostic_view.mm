@@ -1159,11 +1159,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         return;
     }
     const auto c = meterReader_.read(_meterSource());
-    // EDGE-23: before the check below, so figures held back while text was
-    // selected are shown once it is not, even if playback has stopped.
+    // Both asked at every refresh, even with the readings unchanged, so
+    // that figures (EDGE-23) and rows held back while text was selected are
+    // shown once it is not, even if playback has stopped. Each changes
+    // nothing when what it shows is current.
     [self showTime:c.processing_time];
-    if (metersShown_ && *metersShown_ == c)
-        return;
     metersShown_ = c;
     [self showSpeakers];
 }

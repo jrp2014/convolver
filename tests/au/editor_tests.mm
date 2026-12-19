@@ -1119,6 +1119,26 @@ void meters_never_move_the_window() {
     require(NSEqualRects(view.frame, frame) && [view.workspaceBar imageForSegment:0] == nil &&
                 [view.outputAdviceField.stringValue isEqualToString:help],
             "after Reset Peaks: " + text(view.outputAdviceField.stringValue));
+    // A selection in Speakers' rows holds their words back; once it goes,
+    // the next refresh shows them, though the readings have not changed
+    // since (jrp's review of de48488b).
+    require([host makeFirstResponder:view.outputRowsField], "Speakers' rows refused the focus");
+    if (view.outputRowsField.currentEditor == nil)
+        [view.outputRowsField selectText:nil];
+    require(view.outputRowsField.currentEditor != nil, "Speakers' rows have no field editor");
+    view.outputRowsField.currentEditor.selectedRange = NSMakeRange(0, 3);
+    NSString* held_rows = view.outputRowsField.stringValue;
+    tick(.75f, 0);
+    require([view.outputRowsField.stringValue isEqualToString:held_rows] &&
+                view.outputRowsField.currentEditor.selectedRange.length == 3,
+            "a meter refresh replaced selected rows: " + text(view.outputRowsField.stringValue));
+    [host makeFirstResponder:nil];
+    [view refresh];
+    require(![view.outputRowsField.stringValue isEqualToString:held_rows] &&
+                contains(view.outputRowsField.stringValue, "−2.5 dBFS now"),
+            "rows held back while selected stayed stale after it: " +
+                text(view.outputRowsField.stringValue));
+    require(NSEqualRects(view.frame, frame), "showing the held rows moved the window");
 
     // Many outputs and a long problem scroll; everything stays inside.
     for (std::size_t i = 3; i <= 24; ++i)
