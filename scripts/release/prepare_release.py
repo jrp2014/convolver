@@ -114,6 +114,10 @@ def check_run(run, tag):
         raise ValueError('; '.join(problems))
 
 
+# A reference machine's responsiveness result (REL-48).
+REFERENCE_RESULT = re.compile(r'(?:Qualified|Not qualified) on [^:]*\S: \S.*', re.DOTALL)
+
+
 def responsiveness_text(responsiveness, qualification, commit, jobs=()):
     """The release notes' loading responsiveness paragraph (REL-6, REL-44).
 
@@ -156,6 +160,15 @@ def responsiveness_text(responsiveness, qualification, commit, jobs=()):
         raise ValueError(
             f'the release notes need the responsiveness qualification result (REL-6): {why}, '
             'so give the result from a named reference machine'
+        )
+    # REL-48: the reference machine's result says which way it went and on
+    # which machine, and a negative one names what did not pass; any
+    # non-empty sentence passed before (docs/develop/releasing.md#a-reference-machine).
+    if not REFERENCE_RESULT.fullmatch(qualification):
+        raise ValueError(
+            'the reference machine\'s responsiveness result must read "Qualified on MACHINE: what passed" '
+            '(every entry passed or reported only) or "Not qualified on MACHINE: the entries that did not pass" '
+            f'(REL-48), not {qualification!r}'
         )
     if responsiveness is None:
         return "The release's macOS CI job gave no qualification result for this candidate. " + qualification
@@ -842,8 +855,13 @@ def main():
         print(f'No release evidence file at {args.evidence}.' if args.evidence else 'No release evidence file given.')
     for problem in problems:
         print(f'::warning::Not ready for a production release: {problem}')
+    # REL-48: the clean machines run after this job, and the draft only if
+    # they pass, so nothing here may read as the final verdict.
     if args.production and not problems:
-        print('Every production gate passed.')
+        print(
+            'The candidate and its evidence meet every production gate this job checks. '
+            'The release still needs every clean machine to pass.'
+        )
 
 
 if __name__ == '__main__':

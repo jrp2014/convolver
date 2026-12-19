@@ -196,6 +196,19 @@ repos:
             scripts/helpers\.py|
             tests/release/prepare_release_tests\.py
           )$
+      - id: release-evidence-tests
+        name: Release evidence drafts and publish dry-run choices (REL-47, REL-48)
+        entry: python tests/release/evidence_tests.py
+        language: python
+        pass_filenames: false
+        files: |
+          (?x)^(
+            scripts/release/(evidence|rehearsal|promotion_gate|contract|tag_ci)\.py|
+            scripts/mac_smoke\.sh|
+            tests/release/(evidence|gate)_tests\.py|
+            tests/release/clean_machines\.json|
+            \.github/workflows/(publish|release)\.yml
+          )$
       - id: false-warnings-tests
         name: Known false compiler warnings check (CI-107)
         entry: python tests/false_warnings_tests.py

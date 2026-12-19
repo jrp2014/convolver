@@ -624,6 +624,9 @@ class Classification(unittest.TestCase):
         self.assertIn('COPYING', named)
         self.assertIn('tests/vst3/package_probe.cpp', named)
         for script in sorted([*ROOT.glob('scripts/release/*.py'), *ROOT.glob('tests/release/*.py')]):
+            # What only publishing reads (CI-62) is no input of the candidates.
+            if str(script.relative_to(ROOT)) in ci_scope.PUBLISH_ONLY:
+                continue
             named |= set(re.findall(r"\bROOT / '([^']+)'", script.read_text(encoding='utf-8')))
         self.assertIn('tests/au/bundle_tests.py', named)
         # SOURCE_COMMIT is written into the source archive. The include
@@ -726,7 +729,9 @@ class Workflows(unittest.TestCase):
     def test_overnight_jobs_run_only_when_asked(self):
         """The overnight full CI's own jobs (CI-108..CI-111) run only when a
         run started by hand sets the overnight input, which each workflow
-        declares as a boolean that is off unless set."""
+        declares as a boolean that is off unless set. The clean machines also
+        run on a release tag's manual candidate run (REL-47), and on nothing
+        else."""
         for workflow_name, job in sorted(OVERNIGHT):
             with self.subTest(workflow=workflow_name, job=job):
                 text = (WORKFLOWS / workflow_name).read_text(encoding='utf-8')
@@ -734,7 +739,14 @@ class Workflows(unittest.TestCase):
                 guard = re.search(r'^    if: (?:>-\n      )?(.*(?:\n      .*)*)$', body, re.MULTILINE)
                 self.assertIsNotNone(guard, job)
                 condition = ' '.join(guard.group(1).split())
-                self.assertIn("github.event_name == 'workflow_dispatch' && inputs.overnight", condition)
+                if (workflow_name, job) == ('release.yml', 'clean-machines'):
+                    self.assertIn(
+                        "github.event_name == 'workflow_dispatch' && "
+                        "(inputs.overnight || startsWith(github.ref, 'refs/tags/v'))",
+                        condition,
+                    )
+                else:
+                    self.assertIn("github.event_name == 'workflow_dispatch' && inputs.overnight", condition)
                 declared = text.split('  workflow_dispatch:\n', 1)[1].split('\n\n', 1)[0]
                 overnight = declared.split('      overnight:\n', 1)[1]
                 self.assertIn('        type: boolean\n        default: false', overnight)

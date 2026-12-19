@@ -329,10 +329,15 @@ RELEASE_SHARED = (
 # release is held to, and the script that prepares a release and its tests.
 # candidate.py reads none of them, so they build no candidates; publish.yml's
 # pull request dry run checks them, and lint's pre-commit runs the tests.
+# REL-47 and REL-48: the scripts that draft the evidence and choose what the
+# dry run rehearses, and their tests, likewise.
 PUBLISH_ONLY = (
     'packaging/evidence/',
     'scripts/release/prepare_release.py',
     'tests/release/prepare_release_tests.py',
+    'scripts/release/evidence.py',
+    'scripts/release/rehearsal.py',
+    'tests/release/evidence_tests.py',
 )
 # Code for which a pull request still builds the candidates (CI-34): how the
 # packages are configured and built, what they hold besides the packaged

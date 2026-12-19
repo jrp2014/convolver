@@ -419,7 +419,10 @@ Send back `smoke-log.txt` (`pbcopy < smoke-log.txt`) and
 saved with the previous release
 ([files from released builds](../../tests/upgrade/README.md)). The `EVIDENCE`
 lines give what the release's evidence file needs (the files' SHA-256, the
-macOS build and the host versions; [production gates](releasing.md#production-gates)).
+macOS build and the host versions), and
+[`evidence.py`](../../scripts/release/evidence.py) reads them, with the
+guided answers, when it drafts that file
+([release evidence](releasing.md#drafting-the-release-evidence)).
 Three steps, in parts C, F and I, capture the installer's Destination
 Select and Convolver's window playing and refusing a file into
 `screenshots/`, each named after the guides' Mac image it replaces (jrp, 13
