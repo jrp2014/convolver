@@ -264,14 +264,14 @@ class ArtifactTests(unittest.TestCase):
             root = Path(temporary)
             notice = root / 'licenses/PFFFT.txt'
             notice.parent.mkdir()
-            notice.write_text('terms')
+            notice.write_text('terms', encoding='utf-8')
             deps = {'pffft': {'revision': 'a' * 40, 'version': '1.3.2'}}
             build = {'pffft_revision': 'a' * 40, 'pffft_version': '1.3.2', 'pffft_notice_sha256': sha256(notice)}
             self.verifier.check_pffft_build(root, deps, build)
             for key in build:
                 with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'PFFFT'):
                     self.verifier.check_pffft_build(root, deps, {**build, key: 'different'})
-            notice.write_text('different terms')
+            notice.write_text('different terms', encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'PFFFT'):
                 self.verifier.check_pffft_build(root, deps, build)
 
@@ -305,7 +305,7 @@ class ArtifactTests(unittest.TestCase):
     def test_unrecorded_file(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root / 'extra').write_text('unexpected')
+            (root / 'extra').write_text('unexpected', encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'inventory'):
                 self.verifier.verify_files(root, {})
 
@@ -313,7 +313,7 @@ class ArtifactTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / 'nested').mkdir()
-            (root / 'nested/artifact-manifest.json').write_text('unexpected')
+            (root / 'nested/artifact-manifest.json').write_text('unexpected', encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'inventory'):
                 self.verifier.verify_files(root, {})
 

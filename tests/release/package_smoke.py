@@ -191,7 +191,7 @@ def check(root, validator=None, probe=None, version=None, *, current=False):
     # these scripts, so their presets/ folder and no clip pass here;
     # verify_artifact.py holds every new candidate to examples/.
     examples_folder = 'examples' if (root / 'examples/examples.json').is_file() else 'presets'
-    examples = json.loads((root / examples_folder / 'examples.json').read_text())
+    examples = json.loads((root / examples_folder / 'examples.json').read_text(encoding='utf-8'))
     assert len(examples) == 18, 'expected mono/stereo x three rates x identity/echo/repeat'
     for rate in (48000, 44100) if examples_folder == 'examples' else ():
         with wave.open(str(root / f'examples/host-audio/transients-{rate}-stereo.wav'), 'rb') as clip:
@@ -289,7 +289,7 @@ def check(root, validator=None, probe=None, version=None, *, current=False):
                     check=True,
                 )
         bad = relocated / 'malformed.cfg'
-        bad.write_text('not a configuration\n')
+        bad.write_text('not a configuration\n', encoding='utf-8')
         result = subprocess.run(
             [str(tool), str(bad), str(relocated / 'bad.vstpreset')], capture_output=True, check=False
         )

@@ -183,7 +183,7 @@ def main():
         'files': {str(p.relative_to(out)): sha256(p) for p in new_files},
         'cases': found,
     }
-    (out / 'au.json').write_text(json.dumps(au_record, indent=2) + '\n')
+    (out / 'au.json').write_text(json.dumps(au_record, indent=2) + '\n', encoding='utf-8')
     print(f'captured {len(found)} Audio Unit states into {out / "au-state"}')
 
 

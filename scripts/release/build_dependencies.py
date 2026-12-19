@@ -145,8 +145,8 @@ def build(
                 target = licenses / 'upstream' / name / path.relative_to(dep_root)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, target)
-    (licenses / 'DEPENDENCIES.json').write_text(json.dumps(inventory, indent=2) + '\n')
-    (work / 'dependency-inventory.json').write_text(json.dumps(inventory, indent=2) + '\n')
+    (licenses / 'DEPENDENCIES.json').write_text(json.dumps(inventory, indent=2) + '\n', encoding='utf-8')
+    (work / 'dependency-inventory.json').write_text(json.dumps(inventory, indent=2) + '\n', encoding='utf-8')
     return source / 'vst3sdk', prefix
 
 

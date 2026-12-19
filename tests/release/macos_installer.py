@@ -76,7 +76,7 @@ def seed_old_examples(support, *, system=False):
         untouched.mkdir()
         shutil.copyfile(SUPPORT / 'examples/repeat-48000-stereo/impulse.wav', untouched / 'impulse.wav')
         files = {p.relative_to(stage).as_posix(): digest(p) for p in stage.rglob('*') if p.is_file()}
-        (stage / 'artifact-manifest.json').write_text(json.dumps({'files': files}))
+        (stage / 'artifact-manifest.json').write_text(json.dumps({'files': files}), encoding='utf-8')
         (example / 'filter.cfg').write_bytes(b'edited example')
         (example / 'filter.vstpreset').write_bytes(b'user preset')
         run([*(['sudo'] if system else []), 'cp', '-R', str(stage) + '/.', support])

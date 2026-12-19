@@ -237,16 +237,16 @@ def main():
     with tempfile.TemporaryDirectory(prefix='convolver-branch-') as directory:
         scratch = Path(directory)
         cpp, binary = scratch / 'branch.cpp', scratch / 'branch'
-        cpp.write_text(generate(read))
+        cpp.write_text(generate(read), encoding='utf-8')
         header = read('fft/fftsg_h.h')
         # Serial FFT arithmetic stays verbatim; the shipped header otherwise
         # unconditionally enables Windows threads and includes windows.h.
         header, count = re.subn(r'^#define USE_CDFT_WINTHREADS[^\n]*', '', header, flags=re.MULTILINE)
         if count != 1:
             raise ValueError('expected one Windows threading definition')
-        (scratch / 'fftsg_h.h').write_text(header)
+        (scratch / 'fftsg_h.h').write_text(header, encoding='utf-8')
         fft = scratch / 'fftsg.cpp'
-        fft.write_text(read('fft/fftsg.cpp'))
+        fft.write_text(read('fft/fftsg.cpp'), encoding='utf-8')
         subprocess.run(
             [
                 os.environ.get('CXX', 'clang++'),

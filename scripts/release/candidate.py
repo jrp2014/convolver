@@ -68,7 +68,8 @@ def keep_symbols(build_dir, stage, symbols, identifier, commit, version, system=
         f'Debugging symbols for Convolver {version}, {identifier}, built from {commit}.\n'
         'They match only the binaries of the same candidate run, checked when it was built:\n'
         f'{listing}'
-        'See docs/develop/releasing.md#debugging-symbols.\n'
+        'See docs/develop/releasing.md#debugging-symbols.\n',
+        encoding='utf-8',
     )
 
 
@@ -83,7 +84,7 @@ def source_policy(bundle, manifest):
 
 def checked_manifest(bundle):
     """The source bundle's manifest, once every file matches it."""
-    manifest = json.loads((bundle / 'source-manifest.json').read_text())
+    manifest = json.loads((bundle / 'source-manifest.json').read_text(encoding='utf-8'))
     actual = {
         p.relative_to(bundle).as_posix(): sha256(p)
         for p in bundle.rglob('*')
@@ -227,7 +228,7 @@ def build(archive, identifier, work, cmake, jobs=None):
 def macos_installer(stage, generated, source, policy, formats, installer):
     """Assemble the product package from exactly the files in the staged ZIP."""
     # Installer receipts are permanent identities (PLUG-4): read them from the registry.
-    identities = json.loads((source / 'plugins/identities.json').read_text())['macos_installer']
+    identities = json.loads((source / 'plugins/identities.json').read_text(encoding='utf-8'))['macos_installer']
     prepare(stage, generated, 'Darwin', policy)
     run(
         [
@@ -303,7 +304,9 @@ def macos_installer(stage, generated, source, policy, formats, installer):
             '--scripts',
             generated / 'tidy-scripts',
             '--identifier',
-            json.loads((source / 'plugins/identities.json').read_text())['macos_installer_scripts']['tidy_package_id'],
+            json.loads((source / 'plugins/identities.json').read_text(encoding='utf-8'))['macos_installer_scripts'][
+                'tidy_package_id'
+            ],
             '--version',
             policy['version'],
             generated / 'Convolver-tidy.pkg',
@@ -486,7 +489,8 @@ def package(archive, identifier, work, output, nsis=None):
             },
             indent=2,
         )
-        + '\n'
+        + '\n',
+        encoding='utf-8',
     )
 
 

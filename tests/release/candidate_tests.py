@@ -29,7 +29,7 @@ class PhaseTests(unittest.TestCase):
     def built(self, **changes):
         record = {'platform': 'linux-x86_64', 'archive_sha256': sha256(self.archive)}
         record.update(changes)
-        (self.work / candidate.BUILT).write_text(json.dumps(record))
+        (self.work / candidate.BUILT).write_text(json.dumps(record), encoding='utf-8')
 
     def package(self):
         candidate.package(self.archive, 'linux-x86_64', self.work, self.output)
@@ -49,7 +49,7 @@ class PhaseTests(unittest.TestCase):
         self.built()
         for packaged in (self.work / 'stage/artifact-manifest.json', self.work / 'package-source'):
             with self.subTest(packaged=packaged.name):
-                packaged.write_text('{}')
+                packaged.write_text('{}', encoding='utf-8')
                 with self.assertRaisesRegex(ValueError, 'already been packaged'):
                     self.package()
                 packaged.unlink()
@@ -66,11 +66,11 @@ class PhaseTests(unittest.TestCase):
         bundle = self.temp / 'bundle/Convolver-source'
         script = bundle / 'convolver/scripts/release/verify_artifact.py'
         script.parent.mkdir(parents=True)
-        script.write_text('checked')
+        script.write_text('checked', encoding='utf-8')
         manifest = {'schema': 2, 'files': {'convolver/scripts/release/verify_artifact.py': sha256(script)}}
-        (bundle / 'source-manifest.json').write_text(json.dumps(manifest))
+        (bundle / 'source-manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
         if changed:
-            script.write_text(changed)
+            script.write_text(changed, encoding='utf-8')
         with tarfile.open(self.archive, 'w:gz') as tar:
             tar.add(bundle, arcname='Convolver-source')
         return manifest
@@ -82,7 +82,7 @@ class PhaseTests(unittest.TestCase):
         self.built()
         built_copy = self.work / 'Convolver-source/convolver/scripts/release'
         built_copy.mkdir(parents=True)
-        (built_copy / 'verify_artifact.py').write_text('changed by a test')
+        (built_copy / 'verify_artifact.py').write_text('changed by a test', encoding='utf-8')
         with self.assertRaises(Exception) as raised:
             self.package()
         # It got past the source check, to the release policy the fixture lacks.

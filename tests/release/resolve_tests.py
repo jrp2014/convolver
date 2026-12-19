@@ -292,9 +292,9 @@ class ResolveTests(unittest.TestCase):
         records = self.resolve({'lv2'})
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / 'lock.json'
-            path.write_text(json.dumps(resolve.lock(records, '2026-10-24T00:00:00Z')))
+            path.write_text(json.dumps(resolve.lock(records, '2026-10-24T00:00:00Z')), encoding='utf-8')
             self.assertEqual(resolve.load_records(path), resolve.without_notes(records))
-            path.write_text(json.dumps({'schema': 1}))
+            path.write_text(json.dumps({'schema': 1}), encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'no dependency records'):
                 resolve.load_records(path)
         table = resolve.markdown(records)
@@ -316,7 +316,9 @@ class ResolveTests(unittest.TestCase):
             path = resolve.fetch_archive('https://example.org/b', cache, 'x.tar.gz', counting)
             self.assertEqual(calls, ['https://example.org/a', 'https://example.org/b'])
             self.assertEqual(path.read_bytes(), b'https://example.org/b')
-            self.assertEqual((cache / 'x.tar.gz.sha256').read_text().strip(), digest('https://example.org/b'))
+            self.assertEqual(
+                (cache / 'x.tar.gz.sha256').read_text(encoding='utf-8').strip(), digest('https://example.org/b')
+            )
 
     def test_changed_cached_archive_is_refused(self):
         # The 0.5.2 review: changed cached bytes were recorded under a new checksum.
@@ -385,7 +387,7 @@ class ResolveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             cache = Path(temporary)
             (cache / 'x.tar.gz').write_bytes(b'from an older cache')
-            (cache / 'x.tar.gz.url').write_text('https://example.org/a\n')
+            (cache / 'x.tar.gz.url').write_text('https://example.org/a\n', encoding='utf-8')
             path = resolve.fetch_archive('https://example.org/a', cache, 'x.tar.gz', counting)
             self.assertEqual(calls, ['https://example.org/a'])
             self.assertEqual(path.read_bytes(), b'https://example.org/a')
@@ -541,7 +543,7 @@ class ToolTests(unittest.TestCase):
                     ),
                     0,
                 )
-            self.assertEqual(output.read_text(), 'available=false\n')
+            self.assertEqual(output.read_text(encoding='utf-8'), 'available=false\n')
             self.assertIn('No pre-release of pluginval is newer', printed.getvalue())
 
     def test_lv2lint_falls_back_to_freebsd_ports(self):
@@ -553,7 +555,7 @@ class ToolTests(unittest.TestCase):
 
         def fetcher(url, target):
             if url.endswith('/distinfo'):
-                Path(target).write_text(distinfo)
+                Path(target).write_text(distinfo, encoding='utf-8')
             else:
                 fake_fetcher(url, target)
 
@@ -571,7 +573,7 @@ class ToolTests(unittest.TestCase):
 
         def fetcher(url, target):
             if url.endswith('/distinfo'):
-                Path(target).write_text(f'SHA256 (lv2lint-0.16.2.tar.xz) = {digest(good)}\n')
+                Path(target).write_text(f'SHA256 (lv2lint-0.16.2.tar.xz) = {digest(good)}\n', encoding='utf-8')
             elif url.startswith('https://'):
                 raise RuntimeError(f'cannot download {url}: Not Found')
             else:

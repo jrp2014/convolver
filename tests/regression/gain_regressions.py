@@ -100,7 +100,7 @@ def main():
         help='channelpaths.cpp to test, including an untouched archived copy',
     )
     args = parser.parse_args()
-    source = args.source.read_text()
+    source = args.source.read_text(encoding='utf-8')
     start = source.index('\t\t// Calculate the gain for each output channel')
     end = source.index('\n#if defined(DEBUG)', start)
     gain_loops = source[start:end]
@@ -109,7 +109,7 @@ def main():
         scratch = Path(temporary)
         cpp = scratch / 'gain_regressions.cpp'
         binary = scratch / 'gain_regressions'
-        cpp.write_text(HARNESS.replace('@GAIN_LOOPS@', gain_loops))
+        cpp.write_text(HARNESS.replace('@GAIN_LOOPS@', gain_loops), encoding='utf-8')
         subprocess.run(
             [
                 os.environ.get('CXX', 'clang++'),

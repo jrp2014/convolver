@@ -24,7 +24,7 @@ def checked_input(directory, identifier, policy, commit):
     platform = platform_policy(policy, identifier)
     if platform['os'] != 'Darwin':
         raise ValueError('only macOS candidates can be signed')
-    receipt = json.loads((directory / f'{identifier}-candidate.json').read_text())
+    receipt = json.loads((directory / f'{identifier}-candidate.json').read_text(encoding='utf-8'))
     record = receipt['platform']
     binary = platform['artifact'].format(version=policy['version'])
     expected = {
@@ -65,7 +65,7 @@ def sign(directory, identifier, commit, output):
     record = receipt['platform']
     archive = directory / record['source']
     sidecar = f'{identifier}-artifact-manifest.json'
-    manifest = json.loads((directory / sidecar).read_text())
+    manifest = json.loads((directory / sidecar).read_text(encoding='utf-8'))
     if (
         manifest['platform'] != identifier
         or manifest['source_commit'] != commit
@@ -78,7 +78,7 @@ def sign(directory, identifier, commit, output):
         stage = work / 'stage'
         extract_zip(directory / record['artifact'], stage)
         manifest_file = stage / 'artifact-manifest.json'
-        if json.loads(manifest_file.read_text()) != manifest:
+        if json.loads(manifest_file.read_text(encoding='utf-8')) != manifest:
             raise ValueError('ZIP manifest differs from sidecar')
         verify(stage, manifest, policy, archive)
         if set(manifest['binaries']) != {name for _, name in TARGETS['Darwin']}:
@@ -88,7 +88,7 @@ def sign(directory, identifier, commit, output):
                 raise ValueError('signing identity does not belong to the expected Apple team')
             bundle_submission = signer.sign_stage(stage)
             manifest['files'] = inventory(stage)
-            manifest_file.write_text(json.dumps(manifest, indent=2) + '\n')
+            manifest_file.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
             verify(stage, manifest, policy, archive)
             unsigned = work / 'product.pkg'
             macos_installer(stage, work / 'installer', ROOT, policy, record['formats'], unsigned)
@@ -108,7 +108,7 @@ def sign(directory, identifier, commit, output):
         if asset['kind'] == 'installer':
             asset['name'] = product.name
         asset['sha256'] = sha256(output / asset['name'])
-    (output / f'{identifier}-candidate.json').write_text(json.dumps(receipt, indent=2) + '\n')
+    (output / f'{identifier}-candidate.json').write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf-8')
 
 
 if __name__ == '__main__':

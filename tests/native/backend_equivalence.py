@@ -26,7 +26,10 @@ def compare(first, second):
                 f.setparams((2, 2, 48000, 0, 'NONE', 'not compressed'))
                 f.writeframes(struct.pack(f'<{len(ir)}h', *ir))
             config = root / 'matrix.cfg'
-            config.write_text('48000 3 4 0\n0 .1 .3\n.2 0 .4 .1\nir.wav\n0\n-0 1.5\n0 2.5\nir.wav\n1\n1 2.25\n-1 3\n')
+            config.write_text(
+                '48000 3 4 0\n0 .1 .3\n.2 0 .4 .1\nir.wav\n0\n-0 1.5\n0 2.5\nir.wav\n1\n1 2.25\n-1 3\n',
+                encoding='utf-8',
+            )
             frames = 3 * block + 7
             raw = struct.pack(f'<{frames * 3}f', *[rng.uniform(-0.5, 0.5) for _ in range(frames * 3)])
             for keep in (False, True):

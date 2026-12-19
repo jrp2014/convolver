@@ -32,7 +32,7 @@ for repeat in range(args.rounds):
             row = next(csv.DictReader(io.StringIO(result.stdout)))
             row['round'] = repeat + 1
             rows.append(row)
-with args.output.open('w', newline='') as f:
+with args.output.open('w', newline='', encoding='utf-8') as f:
     writer = csv.DictWriter(f, fieldnames=list(rows[0]))
     writer.writeheader()
     writer.writerows(rows)

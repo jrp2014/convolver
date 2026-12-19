@@ -170,7 +170,7 @@ FAKE_PRESET_TOOL = textwrap.dedent(
 
 def executable(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
+    path.write_text(text, encoding='utf-8')
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
 
 
@@ -380,7 +380,7 @@ class SoakMaterial(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             config = reaper_check.write_reverb(pathlib.Path(directory), 'room', 0.01, 'true stereo', 1)
             self.assertEqual(config.name, 'room.cfg')
-            lines = [line for line in config.read_text().splitlines() if not line.startswith('//')]
+            lines = [line for line in config.read_text(encoding='utf-8').splitlines() if not line.startswith('//')]
             self.assertEqual(lines[:3], ['48000 2 2 3', '0 0', '0 0'])
             paths = [lines[i : i + 4] for i in range(3, len(lines), 4)]
             self.assertEqual(
@@ -523,7 +523,7 @@ class Run(unittest.TestCase):
         executable(self.reaper, FAKE_REAPER)
         (base / 'Convolver-0.0.0-macos-arm64.zip').write_bytes(b'zip')
         self.log = base / 'Convolver.log'
-        self.log.write_text('before the run\n')
+        self.log.write_text('before the run\n', encoding='utf-8')
         patches = [
             mock.patch.object(reaper_check, 'LOG', self.log),
             mock.patch.object(reaper_check, 'BUNDLES', (base / 'missing.vst3',)),
@@ -539,7 +539,7 @@ class Run(unittest.TestCase):
             status = reaper_check.main(['--package', str(self.package), '--reaper', str(self.reaper), *extra])
         folders = sorted(self.package.glob('reaper-check-*'))
         self.assertEqual(len(folders), 1)
-        return status, (folders[0] / 'result.md').read_text()
+        return status, (folders[0] / 'result.md').read_text(encoding='utf-8')
 
     def test_a_passing_run(self):
         status, result = self.run_check()
@@ -631,7 +631,7 @@ class Run(unittest.TestCase):
     def test_the_saved_project_is_recognised_through_a_link(self):
         base = pathlib.Path(self.directory.name)
         project = base / 'saved.rpp'
-        project.write_text('x')
+        project.write_text('x', encoding='utf-8')
         link = base / 'link'
         link.symlink_to(base, target_is_directory=True)
         self.assertTrue(reaper_check.same_file(str(link / 'saved.rpp'), project))
@@ -648,7 +648,7 @@ class Run(unittest.TestCase):
         original = reaper_check.run_stage
 
         def stage(*args, **kwargs):
-            with self.log.open('a') as log:
+            with self.log.open('a', encoding='utf-8') as log:
                 log.write('during the run\n')
             return original(*args, **kwargs)
 
@@ -674,7 +674,7 @@ class Run(unittest.TestCase):
             )
         folders = sorted(self.package.glob('reaper-soak-*'))
         self.assertEqual(len(folders), 1)
-        result = (folders[0] / 'result.md').read_text()
+        result = (folders[0] / 'result.md').read_text(encoding='utf-8')
         if os.environ.get('KEEP_SOAK'):
             print(result, file=sys.stderr)
         shutil.rmtree(folders[0])

@@ -40,7 +40,7 @@ class SignedCandidate(unittest.TestCase):
             'files': signing.inventory(stage),
             'binaries': {n: {} for _, n in signing.TARGETS['Darwin']},
         }
-        (stage / 'artifact-manifest.json').write_text(json.dumps(manifest))
+        (stage / 'artifact-manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
         shutil.copyfile(stage / 'artifact-manifest.json', self.input / self.sidecar)
         shutil.make_archive(str(self.input / Path(self.zip).stem), 'zip', root_dir=stage)
         source = 'Convolver-source.tar.gz'
@@ -76,7 +76,8 @@ class SignedCandidate(unittest.TestCase):
                     'assets': assets,
                     'platform': record,
                 }
-            )
+            ),
+            encoding='utf-8',
         )
 
     def run_sign(self):
@@ -99,7 +100,8 @@ class SignedCandidate(unittest.TestCase):
         def build_installer(stage, generated, source, policy, formats, unsigned):
             self.assertEqual(source, ROOT)
             self.assertEqual(
-                json.loads((stage / 'artifact-manifest.json').read_text())['files'], signing.inventory(stage)
+                json.loads((stage / 'artifact-manifest.json').read_text(encoding='utf-8'))['files'],
+                signing.inventory(stage),
             )
             unsigned.write_bytes((stage / 'sample').read_bytes())
 
@@ -115,7 +117,7 @@ class SignedCandidate(unittest.TestCase):
             signer.sign_stage.side_effect = sign_bundle
             signer.sign_installer.side_effect = sign_installer
             self.run_sign()
-        receipt = json.loads((self.output / self.receipt.name).read_text())
+        receipt = json.loads((self.output / self.receipt.name).read_text(encoding='utf-8'))
         record = receipt['platform']
         self.assertTrue(record['signed'] and record['notarized'])
         self.assertEqual(record['notary_submission_id'], 'bundle-submission')
@@ -129,7 +131,9 @@ class SignedCandidate(unittest.TestCase):
         unpacked = self.root / 'relocated'
         signing.extract_zip(self.output / self.zip, unpacked)
         self.assertEqual((unpacked / 'artifact-manifest.json').read_bytes(), (self.output / self.sidecar).read_bytes())
-        self.assertEqual(signing.inventory(unpacked), json.loads((self.output / self.sidecar).read_text())['files'])
+        self.assertEqual(
+            signing.inventory(unpacked), json.loads((self.output / self.sidecar).read_text(encoding='utf-8'))['files']
+        )
 
 
 if __name__ == '__main__':

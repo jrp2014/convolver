@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory(prefix='convolver-planning-') as directory:
             limit = ['--fft-time-limit', '0.1'] if plan == 'exhaustive' else []
             chosen = [] if plan == 'patient' else ['--fft-plan', plan]
             run('--tune-fft', saved, '--block-size', 17, *chosen, *limit)
-            assert 'fftw' in saved.read_text().lower()
+            assert 'fftw' in saved.read_text(encoding='utf-8').lower()
             for block in (17, 64, 131):
                 # A separate process must reconstruct the plans solely from disk.
                 for mode in ([], ['--fft-wisdom', saved]):

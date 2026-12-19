@@ -267,10 +267,42 @@ class RepositoryChecks(unittest.TestCase):
             'scripts/new.py:2: write_text(newline=...) needs Python 3.10',
             'scripts/new.py:3: removesuffix() needs Python 3.9',
         )
-        allowed = "path.write_text(text, encoding='utf-8')\nopen(path, 'w', newline='\\n')\n"
+        allowed = "path.write_text(text, encoding='utf-8')\nopen(path, 'w', encoding='utf-8', newline='\\n')\n"
         result = self.run_check(
             {'scripts/new.py': script + allowed, 'historical/old.py': script + 'x.removeprefix(y)\n'}
         )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_text_files_name_their_encoding(self):
+        # REL-53: Windows reads and writes text without an encoding as cp1252.
+        script = '# SPDX-License-Identifier: GPL-2.0-or-later\n'
+        self.assertBroken(
+            self.run_check(
+                {
+                    'tests/new.py': script
+                    + 'text = path.read_text()\n'
+                    + 'path.write_text(text)\n'
+                    + 'stream = open(name)\n'
+                    + "stream = open(name, 'w')\n"
+                    + "stream = path.open(mode='a')\n"
+                }
+            ),
+            'tests/new.py:2: read_text() names no encoding',
+            'tests/new.py:3: write_text() names no encoding',
+            'tests/new.py:4: open() names no encoding',
+            'tests/new.py:5: open() names no encoding',
+            'tests/new.py:6: open() names no encoding',
+        )
+        # Binary files, archives, a mode chosen at run time, and records.
+        allowed = (
+            "text = path.read_text(encoding='utf-8')\n"
+            "stream = open(name, 'rb')\n"
+            "stream = path.open('wb')\n"
+            'stream = open(name, mode)\n'
+            'archive = tarfile.open(name)\n'
+            'member = package.open(info)\n'
+        )
+        result = self.run_check({'scripts/new.py': script + allowed, 'docs/archive/old.py': script + 'open(x)\n'})
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_top_level_layout_and_adapter_completeness(self):
