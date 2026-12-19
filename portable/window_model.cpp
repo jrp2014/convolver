@@ -871,7 +871,7 @@ std::vector<HostReference> technical_details(const std::vector<HostReference>& r
 namespace policy {
 
 bool speakers_can_go_beside(double width, const WidthNeeds& needs) {
-    return width >= needs.analysis + needs.gap + needs.speakers;
+    return width >= needs.response + needs.gap + needs.speakers;
 }
 
 Columns columns(double width, bool beside_preferred, const WidthNeeds& needs) {
@@ -882,18 +882,23 @@ Columns columns(double width, bool beside_preferred, const WidthNeeds& needs) {
 
 std::vector<Workspace> offered_workspaces(const Columns& columns) {
     if (columns.speakers_beside)
-        return {Workspace::analysis, Workspace::details};
-    return {Workspace::analysis, Workspace::speakers, Workspace::details};
+        return {Workspace::response, Workspace::details};
+    return {Workspace::response, Workspace::speakers, Workspace::details};
 }
 
 Workspace shown_workspace(Workspace chosen, const Columns& columns) {
-    return chosen == Workspace::speakers && columns.speakers_beside ? Workspace::analysis : chosen;
+    return chosen == Workspace::speakers && columns.speakers_beside ? Workspace::response : chosen;
 }
 
 std::vector<std::string> Problems::update(const std::vector<Problem>& current) {
     std::vector<std::string> arrived;
     std::vector<Seen> seen;
+    std::vector<Problem> unique;
     for (const Problem& p : current) {
+        // One problem for each identity: a repeat is the same problem.
+        if (std::ranges::find(seen, p.id, &Seen::first) != seen.end())
+            continue;
+        unique.push_back(p);
         const auto was = std::ranges::find(first_seen_, p.id, &Seen::first);
         if (was != first_seen_.end()) {
             seen.push_back(*was);
@@ -905,7 +910,7 @@ std::vector<std::string> Problems::update(const std::vector<Problem>& current) {
     const auto order = [&](const Problem& p) {
         return std::ranges::find(seen, p.id, &Seen::first)->second;
     };
-    ordered_ = current;
+    ordered_ = std::move(unique);
     std::ranges::stable_sort(ordered_, [&](const Problem& a, const Problem& b) {
         if (a.severity != b.severity)
             return static_cast<int>(a.severity) < static_cast<int>(b.severity);

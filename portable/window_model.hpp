@@ -507,37 +507,37 @@ class OutputMeterReader {
 // in macOS points and Windows units of 1/96 inch, as `layout`'s.
 namespace policy {
 
-enum class Workspace { analysis, speakers, details };
+enum class Workspace { response, speakers, details };
 
 // Widths. Each window measures what its own controls need at the system's
 // fonts, scaling and text size, so these are only the defaults its
 // measurements replace.
 inline constexpr double least_width = 560;
 struct WidthNeeds {
-    double analysis = least_width; // The narrowest usable Analysis column.
+    double response = least_width; // The narrowest usable Response column.
     double speakers = 360;         // The Speakers column beside it.
     double gap = 32;               // A divider with 16 either side.
 };
-// Speakers beside Analysis is the user's choice, remembered with their
+// Speakers beside Response is the user's choice, remembered with their
 // display preferences, and needs room for both columns. Where the window
 // is too narrow, Speakers is a workspace again and the choice is kept for
-// when it widens. Analysis takes all the width Speakers leaves, so the plot
+// when it widens. Response takes all the width Speakers leaves, so the plot
 // narrows only when the user puts Speakers beside it (the outside review of
 // 19 December 2026: a fixed column made a wider window narrow the plot).
 struct Columns {
     bool speakers_beside = false;
-    double analysis = 0; // Including its margins.
+    double response = 0; // Including its margins.
     double speakers = 0;
     bool operator==(const Columns&) const = default;
 };
-// Whether the window can offer Speakers beside Analysis at `width`.
+// Whether the window can offer Speakers beside Response at `width`.
 bool speakers_can_go_beside(double width, const WidthNeeds& needs);
 Columns columns(double width, bool beside_preferred, const WidthNeeds& needs);
-// The bar's workspaces, in order: Analysis and Details where Speakers shows
-// beside Analysis, all three otherwise.
+// The bar's workspaces, in order: Response and Details where Speakers shows
+// beside Response, all three otherwise.
 std::vector<Workspace> offered_workspaces(const Columns& columns);
 // The workspace shown for the one the user last chose. Speakers beside
-// Analysis leaves Analysis in the column; when Speakers returns to being a
+// Response leaves Response in the column; when Speakers returns to being a
 // workspace the choice is unchanged, so the user stays where they were.
 Workspace shown_workspace(Workspace chosen, const Columns& columns);
 
@@ -578,7 +578,8 @@ struct Problem {
 // arrive, change and clear in any order.
 class Problems {
   public:
-    // Replaces the list with `current` (any order; one entry per identity).
+    // Replaces the list with `current` (any order; an identity given more
+    // than once counts once, as its first entry).
     // Returns the identities that are new since the last update, which the
     // window announces once.
     std::vector<std::string> update(const std::vector<Problem>& current);

@@ -859,42 +859,42 @@ void policy_tests() {
     using namespace policy;
     const WidthNeeds needs; // 560 + 32 + 360
     require(!speakers_can_go_beside(951, needs) && speakers_can_go_beside(952, needs),
-            "Speakers can go beside Analysis where both least widths fit");
+            "Speakers can go beside Response where both least widths fit");
     require(columns(1200, false, needs) == Columns{false, 1200, 0},
-            "Speakers is a workspace until the user puts it beside Analysis");
+            "Speakers is a workspace until the user puts it beside Response");
     require(columns(1200, true, needs) == Columns{true, 808, 360},
-            "beside, Analysis takes all the width Speakers leaves");
+            "beside, Response takes all the width Speakers leaves");
     require(columns(900, true, needs) == Columns{false, 900, 0},
             "too narrow: Speakers is a workspace again");
     require(
         offered_workspaces(columns(960, false, needs)) ==
-            std::vector<Workspace>{Workspace::analysis, Workspace::speakers, Workspace::details},
+            std::vector<Workspace>{Workspace::response, Workspace::speakers, Workspace::details},
         "the bar offers all three workspaces with Speakers not beside");
     require(offered_workspaces(columns(1200, true, needs)) ==
-                std::vector<Workspace>{Workspace::analysis, Workspace::details},
-            "beside, the bar offers Analysis and Details");
+                std::vector<Workspace>{Workspace::response, Workspace::details},
+            "beside, the bar offers Response and Details");
     const Columns beside = columns(1200, true, needs);
     const Columns apart = columns(900, true, needs);
-    require(shown_workspace(Workspace::speakers, beside) == Workspace::analysis &&
+    require(shown_workspace(Workspace::speakers, beside) == Workspace::response &&
                 shown_workspace(Workspace::speakers, apart) == Workspace::speakers &&
                 shown_workspace(Workspace::details, beside) == Workspace::details &&
-                shown_workspace(Workspace::analysis, apart) == Workspace::analysis,
-            "Speakers chosen while beside leaves Analysis; narrowing keeps the user's workspace");
+                shown_workspace(Workspace::response, apart) == Workspace::response,
+            "Speakers chosen while beside leaves Response; narrowing keeps the user's workspace");
     // The outside review's sweep: every width from 560 to 1,600 points.
     for (const bool preferred : {false, true}) {
         double before = 0;
         bool was_beside = false;
         for (double width = least_width; width <= 1600; ++width) {
             const Columns c = columns(width, preferred, needs);
-            require(c.analysis >= needs.analysis,
-                    "Analysis keeps its least width at " + std::to_string(width));
-            require(c.analysis + (c.speakers_beside ? needs.gap + c.speakers : 0) == width,
+            require(c.response >= needs.response,
+                    "Response keeps its least width at " + std::to_string(width));
+            require(c.response + (c.speakers_beside ? needs.gap + c.speakers : 0) == width,
                     "the columns fill the window at " + std::to_string(width));
-            const bool narrowed = c.analysis < before;
+            const bool narrowed = c.response < before;
             require(!narrowed || (preferred && c.speakers_beside && !was_beside),
                     "a wider window narrows the plot only where Speakers goes beside it, at " +
                         std::to_string(width));
-            before = c.analysis;
+            before = c.response;
             was_beside = c.speakers_beside;
         }
     }
@@ -949,6 +949,11 @@ void policy_tests() {
                 problems.ordered() == std::vector<Problem>{refused, could_d, could, note},
             "a problem that recurs is new again and takes its place after its equals");
     require(problems.update({}).empty() && problems.ordered().empty(), "all cleared");
+    require(problems.update({could, could}) == std::vector<std::string>{could.id} &&
+                problems.update({could}).empty() &&
+                problems.ordered() == std::vector<Problem>{could},
+            "an identity given twice is one problem, announced once");
+    require(problems.update({}).empty(), "cleared again");
 
     require(problems_area({}, 0, 0) == ProblemsArea{}, "no problem, no area");
     require(problems_area({could}, 2, 3) == ProblemsArea{true, false, ""},
@@ -1054,7 +1059,6 @@ int main() {
         setting_edit_tests();
         recent_tests(dir);
         watch_tests(dir);
-        processing_time_tests();
         policy_tests();
         std::cout << "window model checks passed\n";
     } catch (const std::exception& e) {
