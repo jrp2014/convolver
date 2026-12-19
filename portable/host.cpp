@@ -722,8 +722,8 @@ HostRequest HostFilter::numbered(HostRequest request) {
 
 void HostFilter::fail_request(HostProcessor* playing) noexcept {
     touch();
-    if (state_.holds() != State::Holds::filter) {
-        state_.fail_request();
+    if (!current_.filter) {
+        failed_load_ = true;
         // Silencing again, after an earlier failed request, changes nothing.
         if (playing)
             playing->silence();
@@ -735,10 +735,10 @@ void HostFilter::fail_request(HostProcessor* playing) noexcept {
 void HostFilter::confirm(HostProcessor* playing) noexcept {
     // PERF-64: an open window confirms at every read; only a change raises
     // revision().
-    if (!state_.awaiting())
+    if (!awaiting_)
         return;
     touch();
-    state_.confirm();
+    awaiting_ = false;
     if (playing)
         playing->hold_fault_signal(failure_shown());
 }
@@ -1064,7 +1064,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             // then takes over. Only a filter that suits the host, or an
             // empty instance's input, is heard there: a filter kept before,
             // or a failure, already plays silence.
-            const bool heard_before = plays_suiting() || state_.holds() == State::Holds::nothing;
+            const bool heard_before = plays_suiting() || (!current_.filter && !failed_load_);
             const auto before = counting ? counting->publications() : 0;
             const auto install_begun = Clock::now();
             times.installed = true;
@@ -1121,11 +1121,12 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                   std::is_nothrow_move_assignable_v<std::optional<HostFailure>> &&
                   std::is_nothrow_move_assignable_v<Advice> &&
                   std::is_nothrow_move_assignable_v<std::vector<ListFilters>>);
-    // PLUG-72: what is kept and how it plays, as one value; kept_failure is
-    // built only from a filter.
-    state_ = State(accepted.filter != nullptr, state.failed, kept_failure.has_value(),
-                   request.kind == HostRequestKind::chosen_file &&
-                       check == HostLoadCheck::keep_until_suited);
+    // PLUG-72: what is kept and how it plays (kept_failure, below, is built
+    // only from a filter). load() refuses state that records a failed load
+    // and holds a filter, so failed_load_ is never set with one.
+    failed_load_ = !accepted.filter && state.failed;
+    awaiting_ = accepted.filter && request.kind == HostRequestKind::chosen_file &&
+                check == HostLoadCheck::keep_until_suited;
     current_ = std::move(accepted);
     list_ = std::move(state.list);
     entries_ = std::move(entries);
@@ -1220,8 +1221,12 @@ void HostFilter::activate(HostActivation&& a) noexcept {
     // leaves the one chosen before (or the suggested one, from load()).
     if (a.entry)
         take_entry(*a.entry, a.true_stereo);
-    state_.started(a.failure.has_value());
-    start_failure_ = std::move(a.failure);
+    // PLUG-103: only a filter can be kept unsuited (kept_unsuited()), so a
+    // failure without one, which activation() never finds, is not kept.
+    if (current_.filter)
+        start_failure_ = std::move(a.failure);
+    else
+        start_failure_.reset();
     notice_ = std::move(a.notice);
     faults_ = cleared_ = observed_ = {}; // The new processor counts from 0.
     changed_ = false;
@@ -1296,7 +1301,6 @@ void HostFilter::fail_activation_unexplained() noexcept {
     faults_ = cleared_ = observed_ = {};
     changed_ = false;
     HostFailure& f = start_failure_.emplace(); // Empty strings: nothing allocated.
-    state_.not_started();
     f.kind = HostFailureKind::activation;
     f.request.source = accepted_.source;
     f.request.number = accepted_.number;

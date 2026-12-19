@@ -397,7 +397,7 @@ format changes without being chosen again.
 ### States and transitions
 
 PLUG-36 (20 November 2026) defines the four states and what each request
-or host event does to each; this is the authoritative table
+or host event does to each; these are the authoritative tables
 ([above](#loading-and-failure)). What plays (channel
 safety) is decided first and alone; which message Status shows is decided
 after it, from the same state, and never changes what plays. The expected
@@ -413,38 +413,62 @@ rules it follows.
 | **Kept, unsuited:** an accepted filter that does not suit the host's rate or counts: found at activation, restored into VST3 or the Audio Unit (PLUG-84), chosen in VST3 or the Audio Unit while the host was not playing audio through the plug-in (PLUG-27), or chosen while the host played but with no filter that suits it playing (PLUG-42) | Silence, with no dry share whatever Mix and the counts (PLUG-84, jrp, 6 December 2026: "make Mismatch play pure silence (same as Load failed)") | The filter, so correcting the host brings it back | Mismatch (DIAG-28) with what it waits for: "Silent, waiting for 44100 Hz: the host runs at 48000 Hz.", or "Silent, bypass too, waiting for …" while bypassed (PLUG-44, `HostFilter::waits_for_settings()`); while a refused request is still shown, Load failed with the same reason ("Silent: …") |
 | **Failed:** a first load failed, or a saved failure was restored | Silence, with no dry signal whatever the counts or Mix | The failure (flag 4), no filter | Load failed: "Silent:" with the reason, or "an earlier load failed" |
 
-A host start whose processor cannot be built (`fail_activation()`,
-ROBUST-8) plays silence with no dry share and shows Load failed ("Silent:")
-whatever the state (VST3 and the Audio Unit refuse the start; LV2's
-`activate()` cannot refuse, so it plays a silent processor); the saved state is unchanged, and the next start that
-builds a processor returns to the state's own behaviour (`native.host`
-`failure_reasons`, `status_lines`). It holds when memory runs out while the
-failure is recorded too (ROBUST-9): `fail_activation()` never throws, and
-records the failure (silent, with the accepted request's source and number)
-before it allocates its message, so the status never reads Active with no
-processor playing (`native.host` `unrecorded_failures`).
-
-Each row gives the state after the event, from each starting state. Tests
-are named as CTest runs them: lifecycle operations (`vst3.lifecycle`,
+The events are in three tables, each of one kind: requests, which change
+the accepted filter and what is saved; host starts, which check the
+accepted filter against the host; and settings and faults, which change
+what plays but never the state. In the first two, each row gives the
+state after the event, the same from every starting state unless it says
+otherwise; the third gives what each state plays. Tests are
+named as CTest runs them: lifecycle operations (`vst3.lifecycle`,
 `au.lifecycle`, `lv2.lifecycle`, `native.host_lifecycle`), PLUG-2 harness
 cases ([testing](plugin-testing.md#plug-in-format-tests)) and the adapters' and the
 host layer's own tests.
 
-| Event | From Empty | From Active | From Kept | From Failed | Tests |
+#### Requests: the accepted filter and what is saved
+
+An accepted request replaces the state whatever it was. A refused one
+records its reason and changes nothing else, except that an instance with
+no accepted filter fails: Empty becomes Failed, and Failed stays Failed
+with the new reason.
+
+| Event | State after it | Tests |
+| --- | --- | --- |
+| State or preset that suits the host, or arrives while its configuration is not known | Active. From Active: replaced, or kept playing when the same filter and settings arrive | Lifecycle `state-A`, `state-B`; harness `initial`, `restore-after-activation`, `restore-before-setup`, `live-replacement`, `same-filter-restore`; `native.host` `same_filter_kept`, `request_changes` |
+| State that does not suit, while the configuration is not known | Waiting for host, then Kept at activation | Lifecycle `state-other-rate` before `setup`; harness `restore-before-setup-mismatch` |
+| State that does not suit, configuration known (PLUG-84; LV2's is always known) | Kept. From Active: the new filter replaces the playing one, which mutes. From Kept: Kept with the new filter | Lifecycle `state-other-rate`; harness `failed-replacement`, `failed-replacement-inactive`, `failed-initial-load`; `vst3.adapter` `edge_cases`, `speaker_arrangements`, `kept_until_channels_fit`, `restored_while_host_settles`; `au.adapter` `layout_probe_before_restore`, `status_parameter`; `lv2.adapter` `status_and_log`, `path_state`, `lifecycle`; `native.host` `status_lines` ("kept, unsuited") |
+| Empty state; LV2's empty state map | Empty | Lifecycle `state-empty`, `empty-map`; `lv2.adapter` `empty_state_resets` |
+| Saved failed state | Failed. From Active: silence replaces the filter | Lifecycle `state-failed`; `native.host` `processing_faults` (the saved failure holds the fault signal) |
+| Chosen filter file accepted (VST3 and the Audio Unit while the host is not playing: checked at once against a configuration the host is known to have, and again when it starts; PLUG-27) | Active; Kept if it does not suit a configuration the host is known to have | Lifecycle `file-A` then `work` (LV2); `vst3.adapter` `chosen_preset`, `chosen_preset_before_activation`, `chosen_before_host_plays`, `chosen_file_on_wider_bus`; `au.adapter` `chosen_preset`; `lv2.adapter` `worker_loads`, `rechosen_files` |
+| Refused: malformed or newer state, or a filter with more channels than the format takes (checked at once, in every format) | Refused: Empty becomes Failed; Active plays its previous filter on; Kept and Failed stay | Lifecycle `state-malformed`; harness `failed-replacement` ("too wide"); `vst3.sync` (state X); `vst3.adapter` `failed_first_loads`, `failure_records`; `au.adapter` `rejected_presets`; `native.host` `failure_reasons` |
+| Refused: chosen filter file missing, unreadable, or not suiting a host that is playing (in VST3 and the Audio Unit only while a suiting filter plays: PLUG-42; and an Ambisonic B-format file once the host's two inputs and two outputs are known: [default routings](#default-routings)) | Refused, as above | Lifecycle `file-missing`, `file-refused`; `lv2.adapter` `refused_first_loads`; `vst3.adapter` `report_and_files`, `chosen_preset` |
+| Reopening the project (the saved state restored into a new instance) | The saved instance's state, except that Kept is Waiting for host, then Kept at activation (LV2: Kept at once; a list kept whole plays its entry for the new rate) | Lifecycle `reopen`; `lv2.adapter` `path_state` |
+
+#### Host starts: activation and suitability
+
+Empty and Failed have no filter to check, so a start leaves them as they
+are. Active and Kept both hold an accepted filter, which each start checks
+against the host.
+
+| Event | State after it | Tests |
+| --- | --- | --- |
+| Activation after a rate or bus change | Active if the filter suits the new settings, otherwise Kept. Empty stays Empty, with identity or silence by the new counts; Failed stays Failed | Lifecycle `rate`, `layout`, `start`; harness `restore-before-setup-mismatch`; `native.host` `status_lines` ("kept, then suited"), `processing_faults` |
+| A start whose processor cannot be built (`fail_activation()`, ROBUST-8) | The state and what is saved are unchanged, but whatever the state it plays silence with no dry share and shows Load failed ("Silent:"); the next start that builds a processor returns to the state's own behaviour | `native.host` `failure_reasons`, `status_lines` |
+
+VST3 and the Audio Unit refuse a start whose processor cannot be built;
+LV2's `activate()` cannot refuse, so it plays a silent processor. This
+holds when memory runs out while the failure is recorded too (ROBUST-9):
+`fail_activation()` never throws, and records the failure (silent, with
+the accepted request's source and number) before it allocates its
+message, so the status never reads Active with no processor playing
+(`native.host` `unrecorded_failures`).
+
+#### Settings and faults: what plays, state unchanged
+
+| Event | Empty | Active | Kept | Failed | Tests |
 | --- | --- | --- | --- | --- | --- |
-| State or preset that suits the host, or arrives while its configuration is not known | Active | Active (replaced, or kept playing when the same filter and settings arrive) | Active | Active | Lifecycle `state-A`, `state-B`; harness `initial`, `restore-after-activation`, `restore-before-setup`, `live-replacement`, `same-filter-restore`; `native.host` `same_filter_kept`, `request_changes` |
-| State that does not suit, while the configuration is not known | Waiting for host, then Kept at activation | The same | The same | The same | Lifecycle `state-other-rate` before `setup`; harness `restore-before-setup-mismatch` |
-| State that does not suit, configuration known (PLUG-84; LV2's is always known) | Kept | Kept: the new filter replaces the playing one, which mutes | Kept, with the new filter | Kept | Lifecycle `state-other-rate`; harness `failed-replacement`, `failed-replacement-inactive`, `failed-initial-load`; `vst3.adapter` `edge_cases`, `speaker_arrangements`, `kept_until_channels_fit`, `restored_while_host_settles`; `au.adapter` `layout_probe_before_restore`, `status_parameter`; `lv2.adapter` `status_and_log`, `path_state`, `lifecycle`; `native.host` `status_lines` ("kept, unsuited") |
-| Malformed or newer state, or a filter with more channels than the format takes (checked at once, in every format) | Failed | Active, previous filter kept | Kept | Failed | Lifecycle `state-malformed`; harness `failed-replacement` ("too wide"); `vst3.sync` (state X); `vst3.adapter` `failed_first_loads`, `failure_records`; `au.adapter` `rejected_presets`; `native.host` `failure_reasons` |
-| Empty state; LV2's empty state map | Empty | Empty | Empty | Empty | Lifecycle `state-empty`, `empty-map`; `lv2.adapter` `empty_state_resets` |
-| Saved failed state | Failed | Failed: silence replaces the filter | Failed | Failed | Lifecycle `state-failed`; `native.host` `processing_faults` (the saved failure holds the fault signal) |
-| Chosen filter file accepted (VST3 and the Audio Unit while the host is not playing: checked at once against a configuration the host is known to have, and again when it starts; PLUG-27) | Active; Kept if it does not suit a configuration the host is known to have | The same | The same | The same | Lifecycle `file-A` then `work` (LV2); `vst3.adapter` `chosen_preset`, `chosen_preset_before_activation`, `chosen_before_host_plays`, `chosen_file_on_wider_bus`; `au.adapter` `chosen_preset`; `lv2.adapter` `worker_loads`, `rechosen_files` |
-| Chosen filter file refused (missing, unreadable, or not suiting a host that is playing, in VST3 and the Audio Unit only while a suiting filter plays: PLUG-42; and an Ambisonic B-format file once the host's two inputs and two outputs are known: [default routings](#default-routings)) | Failed | Active, previous filter kept | Kept | Failed, with the new reason | Lifecycle `file-missing`, `file-refused`; `lv2.adapter` `refused_first_loads`; `vst3.adapter` `report_and_files`, `chosen_preset` |
-| Activation after a rate or bus change | Empty: identity or silence by the new counts | Active if the filter suits, otherwise Kept | Active if the filter now suits, otherwise Kept | Failed | Lifecycle `rate`, `layout`, `start`; harness `restore-before-setup-mismatch`; `native.host` `status_lines` ("kept, then suited"), `processing_faults` |
-| Reopening the project (the saved state restored into a new instance) | Empty | Active | Waiting for host, then Kept at activation (LV2: Kept at once; a list kept whole plays its entry for the new rate) | Failed | Lifecycle `reopen`; `lv2.adapter` `path_state` |
-| Bypass | Unchanged. The untouched input where the host's counts are equal, else silence | Unchanged. The input where the filter's counts are equal, else silence | Unchanged. Silence (PLUG-84) | Unchanged. Silence | Lifecycle `bypass`; harness `bypass`; `native.host` `unequal_bypass`, `status_lines`; `native.host_report` `cases` |
-| Mix below 100% | Unchanged. The input at the level Gain and Mix give it, where the counts are equal | Unchanged. The filter with the dry share, where its counts are equal | Unchanged. Silence (PLUG-84) | Unchanged. Silence | `native.host_settings` `unequal_mix`, `diagnostics_follow_settings`; `native.host_report` `cases` ("wrong rate, Mix 50%", "failed first load, Mix 50%") |
-| Processing fault (rejected input, output overflow, a failed engine call, an invalid call) | Unchanged; the affected samples or call play silence | Unchanged; the same, and an overflow restarts the filter | Unchanged | Unchanged | `native.host` `processing_faults`; harness `nonfinite-input` |
+| Bypass | The untouched input where the host's counts are equal, else silence | The input where the filter's counts are equal, else silence | Silence (PLUG-84) | Silence | Lifecycle `bypass`; harness `bypass`; `native.host` `unequal_bypass`, `status_lines`; `native.host_report` `cases` |
+| Mix below 100% | The input at the level Gain and Mix give it, where the counts are equal | The filter with the dry share, where its counts are equal | Silence (PLUG-84) | Silence | `native.host_settings` `unequal_mix`, `diagnostics_follow_settings`; `native.host_report` `cases` ("wrong rate, Mix 50%", "failed first load, Mix 50%") |
+| Processing fault (rejected input, output overflow, a failed engine call, an invalid call) | The affected samples or call play silence | The same, and an overflow restarts the filter | Silence | Silence | `native.host` `processing_faults`; harness `nonfinite-input` |
 
 Only an accepted filter or empty state moves an instance out of Failed;
 a refused request or another saved failure leaves it there. Bypass, Mix
