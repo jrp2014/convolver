@@ -1111,6 +1111,35 @@ void files() {
                 text(NSStringFromRect(chooser_then)) + ", refusal " +
                 text(NSStringFromRect(refusal_frame)) + ", message " +
                 text(NSStringFromRect(message_frame)));
+    {
+        // The review of #709: “Could not load” in red, “Still playing” in the
+        // ordinary text colour (system green fails contrast in Light mode).
+        NSAttributedString* styled = view.filterNoteField.attributedStringValue;
+        const NSRange still = [styled.string rangeOfString:@"Still playing"];
+        NSColor* refused_colour = [styled attribute:NSForegroundColorAttributeName
+                                            atIndex:0
+                                     effectiveRange:nullptr];
+        NSColor* playing_colour = still.location == NSNotFound
+                                      ? nil
+                                      : [styled attribute:NSForegroundColorAttributeName
+                                                   atIndex:still.location
+                                            effectiveRange:nullptr];
+        NSFont* strong = [NSFont systemFontOfSize:[NSFont systemFontSize]
+                                           weight:NSFontWeightSemibold];
+        NSFont* refused_font = [styled attribute:NSFontAttributeName
+                                         atIndex:0
+                                  effectiveRange:nullptr];
+        NSFont* playing_font = still.location == NSNotFound ? nil
+                                                            : [styled attribute:NSFontAttributeName
+                                                                         atIndex:still.location
+                                                                  effectiveRange:nullptr];
+        require([refused_colour isEqual:[NSColor systemRedColor]] &&
+                    [playing_colour isEqual:[NSColor labelColor]] &&
+                    [refused_font isEqual:strong] && [playing_font isEqual:strong],
+                "refusal note emphasis: " + text(refused_colour.description) + " / " +
+                    text(playing_colour.description) + ", " + text(refused_font.description) +
+                    " / " + text(playing_font.description));
+    }
     // Recover: the refusal and warning disappear, the window shrinks back to
     // its active height, and Choose Filter and the filter name stay put.
     require([view loadFile:@(long_named.c_str())], "recovery load refused");

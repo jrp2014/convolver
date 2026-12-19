@@ -852,7 +852,7 @@ class Workflows(unittest.TestCase):
         self.assertIn('    types: [opened, synchronize, reopened, ready_for_review]\n    paths:', text)
         workflow = jobs(text)
         prepare, clean = workflow['prepare'], workflow['clean-machines']
-        self.assertIn('machines: ${{ steps.machines.outputs.machines }}', prepare)
+        self.assertIn('machines: ${{ steps.left.outputs.machines || steps.machines.outputs.machines }}', prepare)
         self.assertIn('include: ${{ fromJSON(needs.prepare.outputs.machines) }}', clean)
         # One list for the release's draft and the overnight run (CI-110).
         self.assertIn('jq -c "$filter" tests/release/clean_machines.json', prepare)
@@ -881,6 +881,58 @@ class Workflows(unittest.TestCase):
                 chosen = json.loads(output.read_text(encoding='utf-8').split('=', 1)[1])
                 self.assertEqual(len(chosen), count)
                 self.assertTrue(all(machine['os'] == 'ubuntu-latest' for machine in chosen[:4]))
+
+    def test_publish_reuses_the_candidate_runs_clean_machines(self):
+        """REL-50: a release runs only the clean machines that did not pass
+        in the candidate run, which ran them on the same files; a pull
+        request's dry run runs every one it lists, and asking runs them all.
+        With none left the job is skipped, which does not skip the draft."""
+        text = (WORKFLOWS / 'publish.yml').read_text(encoding='utf-8')
+        workflow = jobs(text)
+        prepare, clean, draft = workflow['prepare'], workflow['clean-machines'], workflow['draft']
+        self.assertIn("if: needs.prepare.outputs.machines != '[]'", clean)
+        self.assertIn("(needs.clean-machines.result == 'success' || needs.clean-machines.result == 'skipped')", draft)
+        self.assertIn("needs.prepare.result == 'success'", draft)
+        self.assertIn('rerun_clean_machines:\n        description:', text)
+        self.assertIn('if: ${{ !inputs.rerun_clean_machines }}', prepare)
+        self.assertIn('      - scripts/release/evidence.py\n', text)
+        left = prepare[prepare.index('id: left') :]
+        step = re.search(r'        run: \|\n((?:          .*\n)+)', left)[1]
+        script = '\n'.join(line[10:] for line in step.splitlines())
+        if not shutil.which('jq'):
+            self.skipTest('jq is not installed')
+        machines = json.loads((ROOT / 'tests/release/clean_machines.json').read_text(encoding='utf-8'))
+        for event, expected in (('workflow_dispatch', [machines[0]]), ('pull_request', None)):
+            with self.subTest(event=event), tempfile.TemporaryDirectory() as temporary:
+                folder = Path(temporary)
+                (folder / 'build').mkdir()
+                # evidence.py, as it answers for a run that passed every
+                # machine but the first.
+                fake = folder / 'bin' / 'python3'
+                fake.parent.mkdir()
+                answer = json.dumps({'run': [machines[0]], 'reused': [m['name'] for m in machines[1:]]})
+                fake.write_text(f"#!/bin/sh\ncat <<'EOF'\n{answer}\nEOF\n", encoding='utf-8')
+                fake.chmod(0o755)
+                output, summary = folder / 'output', folder / 'summary'
+                environment = dict(
+                    CLEAN,
+                    PATH=f'{fake.parent}{os.pathsep}{CLEAN.get("PATH", "")}',
+                    EVENT=event,
+                    RUN_ID='7',
+                    REPO='o/r',
+                    MACHINES=json.dumps(machines),
+                    GITHUB_OUTPUT=str(output),
+                    GITHUB_STEP_SUMMARY=str(summary),
+                )
+                subprocess.run(['bash', '-ec', script], env=environment, check=True, cwd=folder)
+                written = output.read_text(encoding='utf-8') if output.exists() else ''
+                said = summary.read_text(encoding='utf-8')
+                if expected is None:
+                    self.assertEqual(written, '')
+                    self.assertIn('A release would reuse these clean machines from run 7', said)
+                else:
+                    self.assertEqual(json.loads(written.split('=', 1)[1]), expected)
+                    self.assertIn('so not run again (REL-50): Ubuntu 24.04,', said)
 
     def test_every_named_workflow_exists(self):
         for name in ci_scope.WORKFLOWS:

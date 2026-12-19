@@ -365,6 +365,23 @@ void run(const fs::path& dir) {
     }
     require(probes == std::vector<fs::path>{"binary.txt"},
             "a binary file without a known marker still reaches the audio reader");
+    // Nor does text over the bound (docs/develop/load-timing.md), nor a
+    // configuration that is not UTF-8: each still gets its audio probe.
+    std::string long_list;
+    while (long_list.size() <= detail::max_text_bytes)
+        long_list += "filter.cfg\n";
+    text_file(dir / "long.txt", long_list);
+    text_file(dir / "latin1.cfg", "44100 1 1 0\n0\n0\ncaf\xe9.wav\n0\n0\n0\n");
+    for (const auto* name : {"long.txt", "latin1.cfg"}) {
+        probes.clear();
+        try {
+            resolver.run(dir / name);
+        } catch (const detail::ConfigurationError&) {
+            // long.txt is refused; latin1.cfg may be, here or when its IR is read.
+        }
+        require(probes == std::vector<fs::path>{name},
+                std::string(name) + " still reaches the audio reader");
+    }
 
     // Refusals: the same diagnostic codes from both readers.
     text_file(dir / "missing.cfg", "44100 1 1 0\n0\n0\nnot-there.wav\n0\n0\n0\n");
