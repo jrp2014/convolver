@@ -279,9 +279,9 @@ before the window is built. `tests/design/` holds two probes, one for
 AppKit (`option_e_probe.mm`) and one for Win32 (`option_e_probe_win.cpp`),
 which lay out the mock-ups' content (`option_e_content.hpp`: today's
 controls, the comparison, the exceptional states, the problems area with
-several problems and with one too long for it, each workspace (Analysis,
+several problems and with one too long for it, each workspace (Response,
 Speakers, Details), the longest speaker names, eight and twelve outputs,
-widths either side of 760 and 960, Speakers beside Analysis on the user's
+widths either side of 760 and 960, Speakers beside Response on the user's
 request at 960 and 1,152 and not at 1,152, and a window with every
 disclosure open) at the target sizes and
 report:

@@ -1036,7 +1036,7 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         int total = 0;
         const e::Workspace shown =
             beside && s.workspace == e::Workspace::speakers ? e::Workspace::analysis : s.workspace;
-        const std::pair<const char*, e::Workspace> all[] = {{"Analysis", e::Workspace::analysis},
+        const std::pair<const char*, e::Workspace> all[] = {{"Response", e::Workspace::analysis},
                                                             {"Speakers", e::Workspace::speakers},
                                                             {"Details", e::Workspace::details}};
         for (const auto& [label, which] : all) {
@@ -1059,12 +1059,12 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
             x += b.w + (b.hwnd == show.hwnd ? px(6) : 0);
         }
         // At the bar's end, where both columns fit: the user's choice of
-        // Speakers beside Analysis (decision 21).
+        // Speakers beside Response (decision 21).
         if (e::beside_offered(s)) {
-            Item choice = p.check(L"Speakers beside Analysis", beside);
+            Item choice = p.check(L"Speakers beside Response", beside);
             SetWindowLongW(choice.hwnd, GWL_STYLE,
                            GetWindowLongW(choice.hwnd, GWL_STYLE) | WS_GROUP);
-            Probe::name(choice.hwnd, L"Show Speakers beside Analysis");
+            Probe::name(choice.hwnd, L"Show Speakers beside Response");
             choice.at = wide_px - choice.w;
             bar.push_back(choice);
         }
@@ -1248,7 +1248,7 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
     } else if (s.workspace == e::Workspace::speakers && !beside) {
         speakers_workspace(p, wide_px, 1);
     } else {
-        // Analysis: view, input, legend, plot, difference strip, cursor,
+        // Response: view, input, legend, plot, difference strip, cursor,
         // caption with Plot options, finding and the selected speaker.
         if (s.plot != e::Plot::empty) {
             std::vector<Item> views;
@@ -1427,7 +1427,7 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
 
     const int top = px(e::margin_vertical);
     int least = p.lay_out(top, px(s.height));
-    // Speakers beside Analysis, where the user chose it (decision 21).
+    // Speakers beside Response, where the user chose it (decision 21).
     int right_least = 0;
     std::optional<Probe> right;
     if (beside) {

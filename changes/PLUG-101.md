@@ -79,3 +79,11 @@
   and the user stays in their workspace. A draggable divider was not
   chosen. See the
   [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-policy).
+- **19 December 2026.** After his walkthrough of the mock-up, in which
+  someone who only wants to apply a reverb could not tell whether to pick
+  Analysis or another workspace, jrp chose to label the workspace bar
+  **Show:** and call the default workspace **Response**: "Show: Response ·
+  Speakers · Details". Before and Now keep their names, with the newer
+  version on disk on a line of its own and the note saying what Reload
+  replaces before it is pressed. See the
+  [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes).

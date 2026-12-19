@@ -30,9 +30,9 @@ inline constexpr double axis_bottom = 16; // The frequency axis's figures.
 // The difference strip under a Frequency comparison (the plan's overlay,
 // on by default): ±6 dB in 50 points.
 inline constexpr double difference_height = 50;
-// Speakers goes beside Analysis only when the user chooses it and both
-// columns fit (decision 21): Analysis at least 560 points, the speakers'
-// column 360 points, with a divider and 16 points either side. Analysis
+// Speakers goes beside Response only when the user chooses it and both
+// columns fit (decision 21): Response at least 560 points, the speakers'
+// column 360 points, with a divider and 16 points either side. Response
 // takes all the width left, so the plot narrows only by the user's choice.
 inline constexpr double analysis_least = 560;
 inline constexpr double speakers_column = 360;
@@ -202,13 +202,13 @@ struct Scenario {
     // plot, the finding, the speaker row, Adjust and the table all show.
     // A right-hand speaker shows the right-hand legend (input 2).
     std::size_t selected = 0;
-    bool strip = true; // The selected speaker's row, in Analysis.
+    bool strip = true; // The selected speaker's row, in Response.
     // The compared slot's own departure from base_db, so that each slot's
     // curve is the same whether it plays, is compared or was kept.
     Change compared{0, 1000, 0, 1, 0};
     Workspace workspace = Workspace::analysis;
-    bool beside = false;                           // The user chose Speakers beside Analysis.
-    bool plot_options_open = false;                // ▸ Plot options, in Analysis.
+    bool beside = false;                           // The user chose Speakers beside Response.
+    bool plot_options_open = false;                // ▸ Plot options, in Response.
     bool delay_in_ms = false;                      // Adjust's Delay unit.
     bool matched = true;                           // Match levels.
     const char* plot_shows = "Effective response"; // Or "Filter only".
@@ -225,14 +225,14 @@ struct Scenario {
     const char* latency = "512 frames";
 };
 
-// Whether the Speakers workspace can go beside Analysis, and whether it does.
+// Whether the Speakers workspace can go beside Response, and whether it does.
 inline bool beside_offered(const Scenario& s) {
     return s.width >= alongside_from;
 }
 inline bool alongside(const Scenario& s) {
     return s.beside && beside_offered(s);
 }
-// The Analysis column's width, its margins included.
+// The Response column's width, its margins included.
 inline double analysis_column(const Scenario& s) {
     return alongside(s) ? s.width - 2 * 16 - speakers_column : s.width;
 }
@@ -562,7 +562,7 @@ inline constexpr std::array<Scenario, 24> scenarios{{
      .cursor_line = "63 Hz · Left bass, dB relative to the input: B −4.8, D −3.0, B − D −1.8",
      .finding = bass},
     {.id = "E-960-analysis",
-     .what = "Analysis across the whole width, with the cursor",
+     .what = "Response across the whole width, with the cursor",
      .width = 960,
      .height = 680,
      .question = "Which correction do you prefer?",
@@ -679,7 +679,7 @@ inline constexpr std::array<Scenario, 24> scenarios{{
      .finding = c_bass,
      .workspace = Workspace::details},
     {.id = "E-1152-alongside",
-     .what = "Speakers beside Analysis, chosen by the user, at 1,152 points",
+     .what = "Speakers beside Response, chosen by the user, at 1,152 points",
      .width = 1152,
      .height = 680,
      .question = "Which correction do you prefer?",
@@ -694,7 +694,7 @@ inline constexpr std::array<Scenario, 24> scenarios{{
      .workspace = Workspace::speakers,
      .beside = true},
     {.id = "E-960-beside",
-     .what = "Speakers beside Analysis at 960 points, the narrowest Analysis column",
+     .what = "Speakers beside Response at 960 points, the narrowest Response column",
      .width = 960,
      .height = 680,
      .question = "Which correction do you prefer?",
@@ -707,7 +707,7 @@ inline constexpr std::array<Scenario, 24> scenarios{{
      .workspace = Workspace::speakers,
      .beside = true},
     {.id = "E-1152-analysis",
-     .what = "Analysis at 1,152 points, Speakers not beside: the plot takes the width",
+     .what = "Response at 1,152 points, Speakers not beside: the plot takes the width",
      .width = 1152,
      .height = 680,
      .question = "Which correction do you prefer?",

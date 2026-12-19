@@ -95,11 +95,11 @@ merged and #637 had closed unmerged.
   finding and one suggestion sit under it; problems appear as exceptions
   in a bounded area that never hides one, not a permanent checklist; the
   plot, the speakers' calibration and the technical details each have a
-  workspace (Analysis, Speakers, Details), and the selected speaker keeps
-  one row in Analysis; playback controls stay at the bottom. 560 × 640
+  workspace (Response, Speakers, Details), and the selected speaker keeps
+  one row in Response; playback controls stay at the bottom. 560 × 640
   points is the complete window; 760 × 680 adds a larger plot and
   precision controls; 960 × 680 a wider plot; where both fit, the user
-  can put Speakers beside Analysis, a remembered choice
+  can put Speakers beside Response, a remembered choice
   ([the window](#the-window)).
 - **Look.** A measurement instrument, not a product skin: native controls,
   system colours, a plain plot with a hairline grid and engineering scales
@@ -661,7 +661,7 @@ with the output settings in CNVS 7; without a name a row is "Out 5" and
 the panel is titled **Outputs**. (jrp, 13 December 2026: user names are
 saved in CNVS 7, up to 64 bytes of UTF-8 each.) The table and the
 selected speaker's adjustments are the **Speakers** workspace (decision
-19), beside Analysis where the user chooses and both fit (decision 21); Analysis keeps the
+19), beside Response where the user chooses and both fit (decision 21); Response keeps the
 **selected speaker's row** (its name in a menu, live level, Mute, Solo and
 **Adjust…**) ([sizes](#layout-and-sizes)).
 Selecting a row, or a speaker in the strip's menu, selects that speaker's
@@ -1445,10 +1445,12 @@ Top to bottom, at every size (decision 19):
 2. **The problems area**, when there is a problem ([exceptions](#exceptions)).
 3. **The comparison** (or, with one filter, its description), then **the
    quiet line** when there is no problem.
-4. **The workspace bar**: **Analysis**, **Speakers** and **Details**, a
-   native segmented control. Analysis is the default.
+4. **The workspace bar**: **Show:** then **Response**, **Speakers** and
+   **Details**, a native segmented control (decision 22). Response is the
+   default; the label says the bar chooses what the lower part shows, so
+   someone who only wants a reverb sees there is nothing to pick.
 5. **The workspace**, which takes the height left:
-   - **Analysis**: view, input, the legend that selects the speaker, the
+   - **Response**: view, input, the legend that selects the speaker, the
      plot, the **difference strip** under a Frequency comparison (about
      50 points, ±6 dB unless it needs more; on by default, as
      [the overlay](#the-overlay) says), the caption with **Plot shows:
@@ -1499,10 +1501,10 @@ sees the measured sizes.
 
 | Size (points) | What it shows |
 | --- | --- |
-| **560 × 640** (working target), the smallest | The complete window: the comparison, the problems area, the three workspaces and playback. In Analysis, **▸ Plot options**, **▸ More about this difference** and **▸ Decay times by band** are disclosures |
+| **560 × 640** (working target), the smallest | The complete window: the comparison, the problems area, the three workspaces and playback. In Response, **▸ Plot options**, **▸ More about this difference** and **▸ Decay times by band** are disclosures |
 | **760 × 680** (working target) | All of the above, with a larger plot and the cursor readout under it (frequency, the selected speaker, both slots' levels and their difference) with Show Cursor and Copy Data in the caption |
 | **960 × 680** (working target) | All of the above, with a wider plot |
-| **Speakers beside Analysis**, where both columns fit (about 950 points on macOS) and the user chooses it | **Speakers beside Analysis**, a check box at the end of the workspace bar shown only where both fit, puts Speakers in a column of its own width beside Analysis, which takes all the width left; the bar then offers Analysis and Details. The choice is remembered with the display preferences; where the window becomes too narrow, Speakers is a workspace again, the workspace the user was in stays, and widening brings the column back (decision 21) |
+| **Speakers beside Response**, where both columns fit (about 950 points on macOS) and the user chooses it | **Speakers beside Response**, a check box at the end of the workspace bar shown only where both fit, puts Speakers in a column of its own width beside Response, which takes all the width left; the bar then offers Response and Details. The choice is remembered with the display preferences; where the window becomes too narrow, Speakers is a workspace again, the workspace the user was in stays, and widening brings the column back (decision 21) |
 
 **Measured so far** (13 December 2026, macOS 26 and Windows at 96 DPI,
 before the decisions above): at 560 × 640 the everyday comparison needed
@@ -1558,7 +1560,7 @@ rules tuned to fit a set of examples.
   ([exceptions](#exceptions)); each comparison side's detail at most
   three lines; the quiet line at most two. Playback has a fixed height.
 - **Minimum usable dimensions.** 560 points wide. The workspace's least
-  height is the Analysis workspace with the plot at its least (110
+  height is the Response workspace with the plot at its least (110
   points of curves), the difference strip, the finding's headline and Try,
   and the speaker row; Speakers with three table rows and the Adjust
   box; Details with three lines of its text.
@@ -1586,10 +1588,10 @@ rules tuned to fit a set of examples.
   workspace, which scrolls.
 - **Responsive width.** Thresholds follow the content's measured needs,
   not fixed sizes: the cursor readout appears where the plot is wide
-  enough for it; Speakers can go beside Analysis where both columns'
+  enough for it; Speakers can go beside Response where both columns'
   measured least widths fit, and only when the user chooses it
   (decision 21). **A wider window never makes the plot narrower and never
-  loses a capability**: Analysis takes all the width Speakers leaves, so
+  loses a capability**: Response takes all the width Speakers leaves, so
   the plot narrows only when the user puts Speakers beside it. A menu
   takes its own width ("Compare with…" needs 143 points on macOS).
 - **More content goes in a workspace.** A new feature joins the workspace
@@ -1616,7 +1618,7 @@ rules tuned to fit a set of examples.
   | Test | Expected |
   | --- | --- |
   | Every width from 560 to 1,600 points | The plot never narrows as the window widens, except where the user has put Speakers beside it; nothing cut off or lost |
-  | Resizing back and forth across the width where Speakers can go beside Analysis | The selection, focus and scroll positions survive |
+  | Resizing back and forth across the width where Speakers can go beside Response | The selection, focus and scroll positions survive |
   | A host that refuses a resize, or grants part of it | Every control reachable; Bypass in view |
   | A problem arriving while the user types a value | The typed value survives |
   | Several problems arriving and clearing in different orders | A stable order and the right problems left |
@@ -2079,6 +2081,15 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
     display preferences, and where the window becomes too narrow Speakers
     is a workspace again without moving the user from the workspace they
     were in. A draggable divider was not chosen.
+22. **"Show: Response · Speakers · Details"** (jrp, 19 December 2026,
+    after his walkthrough of the mock-up: someone who only wants to apply
+    a reverb could not tell whether they should pick Analysis or another
+    workspace). The bar is labelled **Show:**, and the workspace decision
+    19 called Analysis is called **Response**, so the bar reads as a
+    choice of view, not of what Convolver does; Response stays the
+    default. Before and Now keep their names: the newer version on disk
+    has its own line, and the note says what Reload replaces before it is
+    pressed.
 
 Also decided: the load figures are called **Processing time** and shown as
 figures only, with no gauge or traffic-light colours; and the mock-up's

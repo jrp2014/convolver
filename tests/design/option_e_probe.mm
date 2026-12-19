@@ -654,7 +654,7 @@ struct Built {
     // The window's column (the left one where Speakers shows beside it).
     NSStackView* column = nil;
     // The part of the workspace that takes the height left, with its least
-    // height: the plot in Analysis, the table in Speakers, the text in
+    // height: the plot in Response, the table in Speakers, the text in
     // Details. The right-hand column has its own where Speakers is beside.
     NSView* flex = nil;
     CGFloat flex_least = 0;
@@ -664,7 +664,7 @@ struct Built {
     OptionEPlot* plot = nil;
     // Each section with its region: 0 stays at the top, 1 is the
     // workspace, which would scroll, 2 is playback, which stays at the
-    // bottom, and 3 is Speakers beside Analysis.
+    // bottom, and 3 is Speakers beside Response.
     struct Section {
         std::string name;
         NSView* view;
@@ -1151,15 +1151,15 @@ NSView* playback(Built& b, const e::Scenario& s, CGFloat wide) {
     return column(lines, 8);
 }
 
-// The workspace bar: Analysis, Speakers and Details (Analysis and Details
+// The workspace bar: Response, Speakers and Details (Response and Details
 // where Speakers shows beside), centred over the workspace; at its end,
-// where both columns fit, the user's choice of Speakers beside Analysis
+// where both columns fit, the user's choice of Speakers beside Response
 // (decision 21).
 NSView* workspace_bar(const e::Scenario& s, CGFloat wide) {
     const bool beside = e::alongside(s);
     NSSegmentedControl* bar = [NSSegmentedControl
-        segmentedControlWithLabels:beside ? @[ @"Analysis", @"Details" ]
-                                          : @[ @"Analysis", @"Speakers", @"Details" ]
+        segmentedControlWithLabels:beside ? @[ @"Response", @"Details" ]
+                                          : @[ @"Response", @"Speakers", @"Details" ]
                       trackingMode:NSSegmentSwitchTrackingSelectOne
                             target:nil
                             action:nil];
@@ -1183,7 +1183,7 @@ NSView* workspace_bar(const e::Scenario& s, CGFloat wide) {
     ]];
     if (e::beside_offered(s)) {
         NSButton* choice =
-            check("Speakers beside Analysis", beside, @"Show Speakers beside Analysis");
+            check("Speakers beside Response", beside, @"Show Speakers beside Response");
         [holder addSubview:choice];
         [NSLayoutConstraint activateConstraints:@[
             [choice.trailingAnchor constraintEqualToAnchor:holder.trailingAnchor],
@@ -1196,7 +1196,7 @@ NSView* workspace_bar(const e::Scenario& s, CGFloat wide) {
     return holder;
 }
 
-// The Analysis workspace: view, input, legend, plot, difference strip,
+// The Response workspace: view, input, legend, plot, difference strip,
 // cursor, caption with Plot options, finding and the selected speaker.
 void analysis(Built& b, const e::Scenario& s, CGFloat wide) {
     if (s.plot != e::Plot::empty) {
@@ -2411,7 +2411,7 @@ static e::Change version_response(const std::string& saved_at) {
         self.workspace = e::Workspace::speakers;
         [self rebuild:nullptr];
     } else if ([name hasPrefix:@"Show Speakers beside"]) {
-        // The workspace the user chose stays: Speakers chosen shows Analysis
+        // The workspace the user chose stays: Speakers chosen shows Response
         // while Speakers is beside it, and Speakers again when it is not.
         self.besideAnalysis = button.state == NSControlStateValueOn;
         [self rebuild:nullptr];
@@ -2770,7 +2770,7 @@ int check_try(OptionETry* w, NSString* folder) {
     [w expect:[words containsString:@"1.2 kHz · Right mid"] &&
               [words containsString:@"Playing D · Reference"] &&
               legend.state == NSControlStateValueOn && [words containsString:@"Adjusted…"]
-         what:@"back in Analysis: the same speaker, pair, cursor and adjustments"];
+         what:@"back in Response: the same speaker, pair, cursor and adjustments"];
     [w picture:folder name:@"6b-analysis-cursor"];
     w.width = 560;
     w.height = 640;
@@ -2891,13 +2891,13 @@ int check_try(OptionETry* w, NSString* folder) {
     [w expect:table.selectedRow == static_cast<NSInteger>(w.selected)
          what:@"at 960, Speakers selects the speaker Adjust changes"];
     [w picture:folder name:@"size-960-speakers"];
-    // Speakers beside Analysis only on the user's request (decision 21).
+    // Speakers beside Response only on the user's request (decision 21).
     w.width = 1152;
     [w rebuild:nullptr];
     bar = (NSSegmentedControl*)find_control(w.window.contentView, @"Workspace",
                                             [NSSegmentedControl class]);
     [w expect:w.workspace == e::Workspace::speakers && bar.segmentCount == 3
-         what:@"at 1152, Speakers stays a workspace until the user puts it beside Analysis"];
+         what:@"at 1152, Speakers stays a workspace until the user puts it beside Response"];
     NSButton* beside =
         (NSButton*)find_control(w.window.contentView, @"Show Speakers beside", [NSButton class]);
     beside.state = NSControlStateValueOn;
@@ -2908,8 +2908,8 @@ int check_try(OptionETry* w, NSString* folder) {
                                             [NSSegmentedControl class]);
     [w expect:table.selectedRow == static_cast<NSInteger>(w.selected) && bar.segmentCount == 2 &&
               bar.selectedSegment == 0
-         what:@"Beside Analysis puts Speakers beside Analysis, keeping the speaker, and the bar "
-              @"offers Analysis and Details"];
+         what:@"Beside Response puts Speakers beside Response, keeping the speaker, and the bar "
+              @"offers Response and Details"];
     [w picture:folder name:@"size-1152-beside"];
     w.width = 760;
     [w rebuild:nullptr];
@@ -2923,7 +2923,7 @@ int check_try(OptionETry* w, NSString* folder) {
     bar = (NSSegmentedControl*)find_control(w.window.contentView, @"Workspace",
                                             [NSSegmentedControl class]);
     [w expect:w.besideAnalysis && bar.segmentCount == 2
-         what:@"widening again brings Speakers back beside Analysis: the choice is remembered"];
+         what:@"widening again brings Speakers back beside Response: the choice is remembered"];
     std::printf("%d failed.\n", w->_failures);
     return w->_failures ? 1 : 0;
 }
@@ -3034,7 +3034,7 @@ int main(int argc, const char* argv[]) {
             [window layoutIfNeeded];
             [b.root layoutSubtreeIfNeeded];
             const CGFloat spare = NSHeight(b.flex.frame) - b.flex_least;
-            // Speakers beside Analysis can need more than the left column:
+            // Speakers beside Response can need more than the left column:
             // the window needs whichever is taller.
             CGFloat right = 0;
             for (const auto& section : b.sections)
