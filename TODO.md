@@ -566,7 +566,16 @@ the test in [load timing](docs/develop/load-timing.md) and the procedure in
   (397.4 ms), and VST3 "window file" with the 10 s filter warm, whose
   replacement, not its first load, took 519.2 ms. The AU case has now
   recurred in three qualification runs; whether the runner or Convolver
-  causes it is not known. A pause when loading or replacing a filter in
+  causes it is not known. Later runs kept the pattern: the unpublished
+  v1.4.12's first attempt broke the limit with the Audio Unit's first load
+  of the 1 s filter (174.6 ms; 2.3 ms on the retry, 42.5 ms on jrp's
+  M5 Max) and a warm VST3 replacement with the 10 s filter (121.1 ms;
+  41.8 ms on the retry), and v1.4.14's candidate run 50408591307 retried
+  six cases: VST3 "window file" with the 1 s filter cold (129.8 ms) and
+  warm (149.2 ms), the Audio Unit's "load property" with the 1 s filter
+  cold (278.1 ms) and warm (169.2 ms), its warm RestoreState with the 10 s
+  filter (115.8 ms), and its warm RestoreState with the 1 s filter, not
+  judged after a late callback. A pause when loading or replacing a filter in
   jrp's Mac sessions is worth noting against it. **Done when** the
   cost is found and either removed or kept off the host's thread, or
   shown to come from the runner, with the evidence in
