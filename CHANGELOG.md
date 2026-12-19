@@ -24,6 +24,8 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [1.4.14] - 2026-12-19
+
 ### Added
 
 - Plug-ins (EDGE-23): the VST3 and Audio Unit windows show **Processing
@@ -9392,7 +9394,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.3.32...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.4.14...HEAD
+[1.4.14]: https://github.com/jrp2014/convolver/compare/v1.3.32...v1.4.14
 [1.3.32]: https://github.com/jrp2014/convolver/compare/v1.3.22...v1.3.32
 [1.3.22]: https://github.com/jrp2014/convolver/compare/v1.2.19...v1.3.22
 [1.2.19]: https://github.com/jrp2014/convolver/compare/v1.2.7...v1.2.19
