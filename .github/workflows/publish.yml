@@ -206,8 +206,13 @@ jobs:
       # built (REL-47), and the draft publishes those same files from that
       # run, so a release runs only the machines whose job did not pass there
       # (none, for a run since REL-47), unless rerun_clean_machines asks for
-      # all. A pull request's dry run, which tests its own scripts, runs
-      # every machine it lists and reports which a release would reuse.
+      # all. A machine is reused only if the tag's list, which the run read,
+      # holds the same entry as this checkout's. A pull request's dry run,
+      # which tests its own scripts, runs every machine it lists and reports
+      # which a release would reuse.
+      - name: Say that every clean machine runs again
+        if: ${{ inputs.rerun_clean_machines }}
+        run: echo "Every clean machine runs again, as asked (REL-50)." >> "$GITHUB_STEP_SUMMARY"
       - name: Leave out the clean machines the candidate run passed
         id: left
         if: ${{ !inputs.rerun_clean_machines }}
@@ -220,7 +225,8 @@ jobs:
         run: |
           printf '%s\n' "$MACHINES" > build/machines.json
           python3 scripts/release/evidence.py "$RUN_ID" --repository "$REPO" \
-            --clean-machines-left build/machines.json > build/machines-left.json
+            --clean-machines-left build/machines.json --ran-from tagged/tests/release/clean_machines.json \
+            > build/machines-left.json
           reused=$(jq -r '.reused | join(", ")' build/machines-left.json)
           if [ "$EVENT" = pull_request ]; then
             echo "A release would reuse these clean machines from run $RUN_ID (REL-50):" \

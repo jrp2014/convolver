@@ -189,10 +189,17 @@ class EvidenceTests(Fixture):
 
     def test_the_draft_runs_only_the_clean_machines_that_did_not_pass(self):
         # REL-50: a run since REL-47 passed them all; the draft runs none.
-        self.assertEqual(evidence.clean_machines_left(MACHINES, self.jobs), ([], [m['name'] for m in MACHINES]))
-        # A run before REL-47 ran none; the draft runs every one.
+        names = [m['name'] for m in MACHINES]
+        self.assertEqual(evidence.clean_machines_left(MACHINES, self.jobs, MACHINES), ([], names))
+        # A run before REL-47 ran none; the draft runs every one, as it does
+        # for a tag without a list.
         others = [j for j in self.jobs if not j['name'].startswith('Clean machine (')]
-        self.assertEqual(evidence.clean_machines_left(MACHINES, others), (MACHINES, []))
+        self.assertEqual(evidence.clean_machines_left(MACHINES, others, MACHINES), (MACHINES, []))
+        self.assertEqual(evidence.clean_machines_left(MACHINES, self.jobs, None), (MACHINES, []))
+        # A machine whose entry changed since the tag, under the same name,
+        # ran another way: it runs again.
+        changed = [dict(MACHINES[0], container='ubuntu:22.04-minimal'), *MACHINES[1:]]
+        self.assertEqual(evidence.clean_machines_left(changed, self.jobs, MACHINES), ([changed[0]], names[1:]))
         # One that failed, is still running, or ran only on a later version
         # of the list is run again; the rest are reused.
         failed, running, added = MACHINES[0], MACHINES[1], dict(MACHINES[2], name='Ubuntu 26.04')
@@ -204,7 +211,7 @@ class EvidenceTests(Fixture):
             else j
             for j in self.jobs
         ]
-        left, reused = evidence.clean_machines_left([*MACHINES, added], jobs)
+        left, reused = evidence.clean_machines_left([*MACHINES, added], jobs, [*MACHINES, added])
         self.assertEqual(left, [failed, running, added])
         self.assertEqual(reused, [m['name'] for m in MACHINES[2:]])
 

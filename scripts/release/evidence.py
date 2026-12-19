@@ -219,11 +219,15 @@ def all_attempts(repository, run_id, gh, name):
     return jobs
 
 
+def held(jobs, name):
+    """The jobs called `name`, or `name (...)` for a matrix job."""
+    return [job for job in jobs if job['name'] == name or job['name'].startswith(name + ' (')]
+
+
 def clean_machine_jobs(jobs, machine):
     """The run's jobs for one clean machine, as release.yml and publish.yml
     name them: "Clean machine (NAME)"."""
-    name = f'Clean machine ({machine["name"]})'
-    return [job for job in jobs if job['name'] == name or job['name'].startswith(name + ' (')]
+    return held(jobs, f'Clean machine ({machine["name"]})')
 
 
 def passed(found):
@@ -231,14 +235,19 @@ def passed(found):
     return bool(found) and all(job['status'] == 'completed' and job['conclusion'] == 'success' for job in found)
 
 
-def clean_machines_left(machines, jobs):
-    """REL-50: of `machines` (tests/release/clean_machines.json), those whose
-    job in the candidate run's latest attempt (`jobs`) did not pass, or did
-    not run, as on a run made before REL-47, and so are run by the draft
-    release. A job that passed ran the files the draft publishes, from that
-    same run, with the tag's own scripts, as publish.yml's would. Returns
+def clean_machines_left(machines, jobs, ran):
+    """REL-50: of `machines` (tests/release/clean_machines.json, this
+    checkout's), those the draft release runs: every one but those that the
+    candidate run ran exactly as listed here, by an identical entry in `ran`
+    (the tag's list, which the run read; None when the tag has none), and
+    passed on its latest attempt (`jobs`). A run made before REL-47 ran
+    none. A job that passed ran the files the draft publishes, from that
+    same run, with the tag's own scripts, as publish.yml's would; an entry
+    changed since the tag, even under the same name, runs again. Returns
     (machines to run, names of the machines that passed)."""
-    left = [machine for machine in machines if not passed(clean_machine_jobs(jobs, machine))]
+    left = [
+        machine for machine in machines if machine not in (ran or []) or not passed(clean_machine_jobs(jobs, machine))
+    ]
     return left, [machine['name'] for machine in machines if machine not in left]
 
 
@@ -258,12 +267,6 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
     links = {kind: f'{record}#{section}' for kind, section in SECTIONS.items()}
     entries, missing, notes = [], [], {}
 
-    def held(name):
-        return [job for job in jobs if job['name'] == name or job['name'].startswith(name + ' (')]
-
-    def all_passed(found):
-        return bool(found) and all(job['conclusion'] == 'success' for job in found)
-
     run_passed = run['status'] == 'completed' and run['conclusion'] == 'success'
     ci_problems = [p for w in REQUIRED_WORKFLOWS if (p := run_problem(w, tag_runs.get(w)))]
     if not run_passed:
@@ -280,7 +283,7 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
     clean = {machine['name']: clean_machine_jobs(jobs, machine) for machine in machines}
     absent = [name for name, found in clean.items() if not found]
     unfinished = [n for n, found in clean.items() if found and any(j['status'] != 'completed' for j in found)]
-    failed = [n for n, found in clean.items() if found and n not in unfinished and not all_passed(found)]
+    failed = [n for n, found in clean.items() if found and n not in unfinished and not passed(found)]
     notes['clean_machines'] = clean
     covered = {machine['platform'] for machine in machines}
     uncovered = sorted(set(by_platform) - covered)
@@ -303,10 +306,10 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
 
     # Upgrade on macOS: the signed packages installed over seeded older
     # installations in the check-signed jobs (REL-46's upgrade checks).
-    signed = held('check-signed')
+    signed = held(jobs, 'check-signed')
     notes['check_signed'] = signed
     mac = [name for platform, files in by_platform.items() if platform.startswith('macos-') for name in files]
-    if all_passed(signed) and len(signed) == sum(1 for p in by_platform if p.startswith('macos-')):
+    if passed(signed) and len(signed) == sum(1 for p in by_platform if p.startswith('macos-')):
         entries.append(entry('upgrade', mac, digests, links['upgrade']))
     else:
         missing.append('upgrade on macOS: the run has no passed check-signed job for each Mac package')
@@ -459,7 +462,15 @@ def main(argv=None):
         type=Path,
         metavar='MACHINES',
         help='instead, print as JSON which of the clean machines in this list (tests/release/clean_machines.json) '
-        'did not pass in the run ({"run": [machines], "reused": [names]}), for the draft release (REL-50)',
+        'the draft release runs, as they did not pass in the run as listed ({"run": [machines], "reused": '
+        '[names]}) (REL-50)',
+    )
+    parser.add_argument(
+        '--ran-from',
+        type=Path,
+        metavar='MACHINES',
+        help="with --clean-machines-left, the tag's own list, which the run read; a machine whose entry differs, "
+        'or a list that does not exist, is run again',
     )
     args = parser.parse_args(argv)
     run = json.loads(gh_api(f'repos/{args.repository}/actions/runs/{args.run_id}'))
@@ -469,7 +480,10 @@ def main(argv=None):
     jobs = latest_jobs(args.repository, args.run_id, gh_api)
     if args.clean_machines_left:
         machines = json.loads(args.clean_machines_left.read_text(encoding='utf-8'))
-        left, reused = clean_machines_left(machines, jobs)
+        ran = (
+            json.loads(args.ran_from.read_text(encoding='utf-8')) if args.ran_from and args.ran_from.is_file() else None
+        )
+        left, reused = clean_machines_left(machines, jobs, ran)
         print(json.dumps({'run': left, 'reused': reused}, separators=(',', ':')))
         return 0
     collect = [job for job in jobs if job['name'] == 'collect']

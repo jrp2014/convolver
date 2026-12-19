@@ -5,8 +5,9 @@
 
 - Releases (REL-50): "Draft preview release" no longer runs the nine clean
   machines again when the candidate run on the tag already passed them on
-  the same files; it runs only those that did not pass there and names the
-  ones it reused. `-f rerun_clean_machines=true` runs them all. See
+  the same files, listed the same way; it runs only those that did not pass
+  there, or whose entry has changed since the tag, and names the ones it
+  reused. `-f rerun_clean_machines=true` runs them all. See
   [publishing](../docs/develop/releasing.md#publishing-an-unsigned-preview).
 
 ## Done
