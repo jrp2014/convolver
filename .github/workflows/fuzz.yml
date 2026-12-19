@@ -69,9 +69,23 @@ jobs:
         if: steps.scope.outputs.proving == 'true'
         run: echo "Every job of this workflow runs, on every platform (CI-53)."
 
+  # CI-113: a manual run that is not the overnight one (a release tag's,
+  # 600 seconds a target) splits the targets across three runners as the
+  # overnight campaigns do, each keeping its full time, so the release's
+  # fuzzing takes about a third as long; every other run keeps one job.
   libfuzzer:
     needs: scope
     if: needs.scope.outputs.build == 'true'
+    name: libfuzzer${{ matrix.targets && format(' ({0})', matrix.targets) || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch' && !inputs.overnight
+          && '[{"group": "config", "targets": "config_text config_list"},
+          {"group": "host", "targets": "host_state host_transitions"},
+          {"group": "files", "targets": "ir_file vst3_preset"}]'
+          || '[{"group": "all", "targets": ""}]') }}
     runs-on: ubuntu-latest
     # A hang stops after 45 minutes instead of six hours (CI-52). The Monday
     # run's four 600-second campaigns, two at a time, take about 20 minutes
@@ -103,10 +117,12 @@ jobs:
           -DCONVOLVER_SANITIZERS=ON -DCONVOLVER_BUILD_FUZZERS=ON -DCONVOLVER_BUILD_TESTS=OFF
           -DCONVOLVER_LEGACY_TESTS=OFF -DCONVOLVER_DOCUMENTATION_TESTS=OFF
       - name: Build fuzz targets
-        run: >
-          cmake --build build-fuzz
-          --target fuzz_config_text fuzz_config_list fuzz_host_state fuzz_host_transitions fuzz_ir_file
-          fuzz_vst3_preset
+        env:
+          TARGETS: >-
+            ${{ matrix.targets || 'config_text config_list host_state host_transitions ir_file vst3_preset' }}
+        run: |
+          read -ra targets <<<"$TARGETS"
+          cmake --build build-fuzz --target "${targets[@]/#/fuzz_}"
       # CI-34: a pull request runs this workflow only when a file in FUZZED
       # changes, so that list must name every repository file compiled into
       # the targets. The debug information lists them; a new dependency fails
@@ -126,12 +142,16 @@ jobs:
         # and the input's value (600 by default) when started by hand.
         env:
           SECONDS_PER_TARGET: ${{ github.event.inputs.seconds || (github.event_name == 'schedule' && '600') || '60' }}
-        run: scripts/fuzz_campaigns.sh --build build-fuzz --output fuzz-out --seconds "$SECONDS_PER_TARGET"
+          # Empty: every target (the script's default).
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          read -ra targets <<<"$TARGETS"
+          scripts/fuzz_campaigns.sh --build build-fuzz --output fuzz-out --seconds "$SECONDS_PER_TARGET" "${targets[@]}"
       - name: Keep crash inputs and logs
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: fuzz-findings
+          name: fuzz-findings${{ matrix.group != 'all' && format('-{0}', matrix.group) || '' }}
           path: |
             fuzz-out/*-crash-*
             fuzz-out/*-leak-*
