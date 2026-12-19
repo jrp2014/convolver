@@ -1542,9 +1542,9 @@ comparison needed 668 points at 560 × 640 and 687 at 760 × 680 on macOS
 Bypass beside the Status on the top line and 12-point top and bottom
 margins (577b44f, jrp's decision 20), the comparison needs 640
 and 659 on macOS and at most 634 and 656 on Windows, so it fits all three
-sizes; Before and Now, several problems, a problem too long for its area,
-long names, Details and every disclosure open grow the window or scroll,
-as the policy allows.
+sizes; Before and Now, several problems, a sample rate that does not
+suit the filter, a problem too long for its area, long names, Details and
+every disclosure open grow the window or scroll, as the policy allows.
 
 - **State survives resizing**: the selected speaker, the comparison pair,
   the view, the input and the cursor position. Thresholds follow the
@@ -1824,7 +1824,7 @@ harder to trace.
 
 | Step | What | Audio path | Effort | Verified by |
 | --- | --- | --- | --- | --- |
-| 0. Validate the window's design (PLUG-101) | **Done 19 December 2026** (pull request #663). Layouts A, B and C reviewed by jrp on 12 December 2026; Option E adopted on 13 December 2026 and agreed on 19 December 2026 (decision 23). Native mock-ups of the complete window on macOS (Light and Dark) and Windows (100% to 200%), laid out with each system's own controls: today's controls beside the new ones, every everyday state, legitimate extremes, each workspace, accessible names, keyboard order, contrast and every word as drawn; and an interactive mock-up whose 63 scripted checks repeat the walkthrough's journeys. Two walkthroughs on 19 December 2026 were run for jrp by an agent, not by a listener new to Convolver, so that walkthrough moves to step 1. The measurements, pictures and checks are in the [archived record](../../archive/test-results/2026-12-19-option-e-design/README.md); the probes and their CI steps were removed | None: no plug-in code | M | jrp's agreement of the measured design (decision 23) |
+| 0. Validate the window's design (PLUG-101) | **Done 19 December 2026** (pull request #663). Layouts A, B and C reviewed by jrp on 12 December 2026; Option E adopted on 13 December 2026 and agreed on 19 December 2026 (decision 23). Native mock-ups of the complete window on macOS (Light and Dark) and Windows (100% to 200%), laid out with each system's own controls: today's controls beside the new ones, every everyday state, legitimate extremes, each workspace, accessible names, how many controls Tab reaches (no keyboard order was recorded), contrast and every word as drawn; and an interactive mock-up whose 63 scripted checks repeat the walkthrough's journeys. Two walkthroughs on 19 December 2026 were run for jrp by an agent, not by a listener new to Convolver, so that walkthrough moves to step 1. The measurements, pictures and checks are in the [archived record](../../archive/test-results/2026-12-19-option-e-design/README.md); the probes and their CI steps were removed | None: no plug-in code | M | jrp's agreement of the measured design (decision 23) |
 | 1. Today's window in the agreed layout (PLUG-102) | Both windows rebuilt to the agreed layout with today's functionality only: Choose Filter, the name and Status on one line, problems in the agreed form, the filter described from what `HostFilter` already knows (rate, channels, length, true stereo, the list's entry: the crossover points wait for the analysis in step 6), the quiet line, the workspace bar with today's output levels in Speakers and today's Host and signal and Technical details in Details, playback with today's controls; nothing removed, no bank, speaker or display feature yet. The [layout policy](#layout-policy) lives in `portable/window_model` with tests of its decisions, and the editor tests take over the probes' checks at the three sizes and the extremes, and the walkthrough's scripted checks. The window still fits its content, as today: the larger sizes and resizing arrive with the plot and the table, so no step leaves an empty space to fill | None | M | `vst3.editor`, `au.editor` and the Windows editor tests; accessible names; Light and Dark screenshots; jrp's REAPER and GarageBand checks with VoiceOver; a Windows tester's check; the usability walkthrough with a listener new to Convolver, without coaching, on the real window ([step 0's record](../../archive/test-results/2026-12-19-option-e-design/README.md#the-walkthroughs)); the sizes and pictures checked against that record |
 | 2. Banks in the window (EDGE-4) | Slots with stable letters and names, the uncorrected-reference mark, CNVS 7 (bank and neutral output settings, written whenever bank information remains), re-prepared switching through the new request kind, Before and Now on Auto-Reload with the pause and Keep, the comparison with candidates that never switch, the quiet line and the exceptions that need no analysis, `convolver-preset` banks, all in the layout step 1 built | None: a switch is an ordinary replacement | M | `native.journeys` (add, remove keeping letters, switch, refuse unsuited, Before kept, paused and ended, Keep Before not reloading, same-filter restore), state round trips (saving during a comparison reopens the selected version; a bank reduced to slot C reopens as C; earlier versions written only when nothing bank-specific remains) and the 64 MiB refusal, a render test of a switch (crossfade, no gap), `native.window_model` |
 | 3. Level matching and blind (EDGE-4, the EDGE-14 measure) | `convolver_analysis` with the double-precision transform and loudness; the per-filter offset, attenuation only | A fixed gain per filter, bit-identical while unset | S–M | Oracle tests with the worst error reported; loudness against the oracle; matched slots within 0.1 dB of the quietest and never raised; silent slots left out; Clip-safe peaks still within full scale; blind hides names in the window and Status and restores the settings after |
@@ -2123,7 +2123,6 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
     default. Before and Now keep their names: the newer version on disk
     has its own line, and the note says what Reload replaces before it is
     pressed.
-
 23. **Speakers scrolls at 560 × 640 where it must; Option E agreed**
     (jrp, 19 December 2026, after the second walkthrough). At display scaling of
     125% to 200%, Windows needs up to 662 points for Speakers at 560 × 640,
@@ -2138,6 +2137,7 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
     repeated), jrp agreed Option E as the design direction; the final
     measurements, pictures and decisions are archived so that the
     production window can be checked against them.
+
 Also decided: the load figures are called **Processing time** and shown as
 figures only, with no gauge or traffic-light colours; and the mock-up's
 visual language applies throughout Convolver's window.

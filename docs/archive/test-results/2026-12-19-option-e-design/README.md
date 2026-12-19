@@ -9,7 +9,8 @@ checks, so that the production window (PLUG-102 and the steps after it)
 can be checked against what was agreed.
 
 **In short:** the everyday window fits its three sizes on macOS and on
-Windows at every display scale. The comparison needs 640 points of 640 at
+Windows at every display scale, except Speakers at 560 × 640 on Windows
+at 125% to 200%, which scrolls (decision 23). The comparison needs 640 points of 640 at
 560 wide on the Mac and 659 of 680 at 760 and 960. A single reverb needs
 468. States designed as exceptions scroll their workspace, with the top
 and playback in view and a fade cue at the workspace's bottom edge. The
@@ -50,16 +51,17 @@ details).
 | Speakers beside Response | 1,152 × 680 | 627 | 611 to 625 |
 
 The exceptions at 560 × 640 scroll their workspace by design: several
-problems at once, Before and Now with a newer version on disk, long
-names, a problem too long for its area, Details, and every disclosure
-open. Each mock-up's full row is in the size tables.
+problems at once, Before and Now with a newer version on disk, a sample
+rate that does not suit the filter (651 on macOS, and on Windows at
+150%), long names, a problem too long for its area, Details, and every
+disclosure open. Each mock-up's full row is in the size tables.
 
 ## Files
 
 | File | What it holds |
 | --- | --- |
 | [`sizes-macos.md`](sizes-macos.md), [`sizes-windows.md`](sizes-windows.md) | Every mock-up's height by region, the flexible part at the size, rows cut short, and the contrast of each colour |
-| [`accessibility-macos.md`](accessibility-macos.md), [`accessibility-windows.md`](accessibility-windows.md) | Every control's role and accessible name as VoiceOver and Microsoft Active Accessibility read it, and the macOS Tab order |
+| [`accessibility-macos.md`](accessibility-macos.md), [`accessibility-windows.md`](accessibility-windows.md) | Every control's role and accessible name as VoiceOver and Microsoft Active Accessibility read it |
 | [`walkthrough-checks.txt`](walkthrough-checks.txt) | The 63 scripted checks of the interactive mock-up, all passing |
 | [`macos/`](macos/) | Each mock-up in Light, and four in Dark |
 | [`windows/`](windows/) | Each mock-up at 100%, and six at 150% |
@@ -67,6 +69,14 @@ open. Each mock-up's full row is in the size tables.
 
 The pictures are reduced to 256 colours to keep the repository small;
 the contrast figures were measured on the originals.
+
+Two things the record does not settle, which PLUG-102 checks on the real
+window. The macOS size tables give only how many controls Tab reaches
+with Full Keyboard Access off ("Tab reaches 2"); no keyboard order was
+recorded. Most macOS mock-ups list one text area without a name of its
+own (`AXTextArea`, marked `!`); it was not traced before the probes were
+removed, so the real window's tests either name it or show it is the
+system's field editor rather than a control of the window.
 
 ## The walkthroughs
 
@@ -83,7 +93,7 @@ What they found, and what changed:
 | The scope of speaker settings was buried | "These settings apply to every filter in the bank." sits right under the Adjusting heading |
 | A reverb user could not tell which workspace to pick | "Show: Response · Speakers · Details" (decision 22) |
 | "B plays 0.3 dB lower, C plays 2.5 dB lower" read as two extra cuts | "B keeps playing. Use Clip-safe protects both filters from clipping and keeps their levels matched."; the cards keep their totals and Details breaks them down |
-| Text was cut at the bottom edge with no cue, and the window grew past 680 with Speakers beside | The window keeps the height it was given and the workspace fades at its edge while more lies below |
+| Text was cut at the bottom edge with no cue, and the window grew past 680 with Speakers beside | With Speakers beside, as without, the workspace scrolls within the height the host gave, and fades at its edge while more lies below |
 | Command-A then typing gave −20.0 for −2 | A standard Edit menu; the plan has the editors handle these keys in the field |
 | Reload after Keep Before lost the version on disk | The version on disk is tracked apart from the versions loaded |
 | A walkthrough start could not be repeated | The start resets the example's settings |
