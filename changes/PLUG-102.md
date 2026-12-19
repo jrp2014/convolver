@@ -20,3 +20,8 @@
   clipping stays in Speakers with a sign on the bar. More than one
   problem, Review All…, the quiet line and the layout policy's sizes are
   deferred to steps 2 and 7.
+- **19 December 2026.** Colours (jrp): orange for Mismatch, Silent and
+  Audio fault, in the problems area as in the Status beside it; red only
+  for Load failed and refused files. The words and the symbols' shapes
+  say the same without the colour, and each status colour has at least
+  4.5:1 contrast against the window's background in Light and in Dark.
