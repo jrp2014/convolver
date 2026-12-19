@@ -101,7 +101,7 @@ goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
+| 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-101 and PLUG-102 (the Option E window: its design, then today's window in it), then EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 
 ### Depends on
@@ -291,6 +291,25 @@ done once for all three formats:
   pairs its halves. **Done when** jrp has the report and has decided, and
   the plan is archived; a plug-in identity or saved state changes only by
   his decision.
+- [ ] **PLUG-101 — Validate the Option E window's design.** Step 0 of
+  the [filter banks plan](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery):
+  native mock-ups of the complete window (`tests/design/`), laid out with
+  each system's own controls on macOS (Light and Dark) and Windows (100% to
+  200%), with today's controls, every everyday state and legitimate
+  extremes, the accessible names the systems read, and a short usability
+  walkthrough; no plug-in code changes. **Done when** jrp has agreed the
+  measured design, the measurements and pictures are archived, and the
+  probes and their CI steps are removed.
+- [ ] **PLUG-102 — Today's window in the Option E layout.** Step 1 of the
+  [filter banks plan](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery),
+  after PLUG-101: both windows rebuilt to the agreed layout with today's
+  functionality only (Choose Filter, name and Status on one line, problems
+  in the agreed form, the filter described, the quiet line, today's output
+  levels, playback with today's controls, Technical details), nothing
+  removed and no bank, speaker or display feature yet. **Done when** both
+  windows follow the agreed layout at its sizes, with their tests,
+  accessible names, Light and Dark screenshots and host checks in REAPER
+  and GarageBand (VoiceOver included) and a Windows tester's check.
 - [ ] **PLUG-99 — Make the two diagnostic buttons a little smaller on
   macOS.** In the Technical details row, try one size smaller for the text
   and padding of Copy Diagnostics and Show Log in Finder. Leave the
@@ -427,7 +446,7 @@ relevant to a convolver unless the product changes.
   and are not programs. Named Filter Bank, over the Filter Slot parameter
   (jrp, 12 December 2026;
   [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#which-slot-plays-one-record),
-  step 3).
+  step 4).
 - [ ] **VST3-5 — Progress for slow filter preparation.** `IProgress` or a
   worker. **Worth doing when** the load-timing tests, run with 60 s or large
   96 kHz multichannel filters, show `setState` holding a host's thread over
@@ -692,7 +711,7 @@ and the owner's decision its row names, and keeps its
   lock on the audio thread and keeps today's failure behaviour, tested
   against an independent computation
   ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-outputs-panel),
-  step 4; saved with the bank, host automation deferred, jrp,
+  step 5; saved with the bank, host automation deferred, jrp,
   12 December 2026). Effort M.
 - [ ] **EDGE-21 — Control a running engine from other applications.**
   Rank 6 ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#16-control-from-other-applications)):

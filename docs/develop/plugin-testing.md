@@ -20,6 +20,7 @@ when CI runs which of them is in [CI](ci.md).
 Contents: [plug-in comparisons](#plug-in-comparisons) ·
 [lifecycle sequences](#lifecycle-sequences-plug-7) ·
 [load timing](#load-timing-perf-9) ·
+[Option E sizing probe](#option-e-sizing-probe) ·
 [plug-in format tests](#plug-in-format-tests): [VST3](#vst3-tests),
 [pluginval](#pluginval), [Audio Unit](#audio-unit-tests),
 [AVAudioEngine render](#avaudioengine-render), [LV2](#lv2-tests),
@@ -269,6 +270,73 @@ host's audio thread has (PERF-69). `native.load_timing_harness` tests
 the verdict rules without timing. The method, the limits, the verdict rules,
 the [audio thread's scheduling](load-timing.md#the-audio-threads-scheduling)
 and the JSON records are on [load timing](load-timing.md).
+
+## Option E sizing probe
+
+Step 0 of the [filter banks plan](../project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes)
+(PLUG-101) checks jrp's Option E window with each system's own controls
+before the window is built. `tests/design/` holds two probes, one for
+AppKit (`option_e_probe.mm`) and one for Win32 (`option_e_probe_win.cpp`),
+which lay out the mock-ups' content (`option_e_content.hpp`: today's
+controls, the comparison, the exceptional states, the problems area with
+several problems and with one too long for it, each workspace (Response,
+Speakers, Details), the longest speaker names, eight and twelve outputs,
+widths either side of 760 and 960, Speakers beside Response on the user's
+request at 960 and 1,152 and not at 1,152, and a window with every
+disclosure open) at the target sizes and
+report:
+
+- the height each window needs with its workspace's flexible part at its
+  least (the plot's curves at 110 points, three table rows, or three lines
+  of technical details), against the target, split between the regions
+  that stay in view (the top and playback) and the workspace that would
+  scroll, and the flexible part's height at the target;
+- each row's natural width against the width it has, naming any row that
+  would be cut off or squeezed, and the words designed to be cut short in
+  the middle (the comparison's sides) when they do not fit;
+- every control and label as drawn, whatever row it is in: one past the
+  window's edge, or whose words are cut off without an ellipsis, fails;
+  words cut short with an ellipsis are listed, the problems area's
+  bounded headline and detail among them;
+- every control's role and accessible name, as VoiceOver (AppKit's
+  accessibility) or Microsoft Active Accessibility reads it, marking any
+  whose name is empty or only its value, and on macOS which controls Tab
+  reaches;
+- the contrast of the text and graphics colours against what WCAG 2.2
+  needs (4.5:1 for text, 3:1 for curves and outlines): on macOS in Light
+  and Dark (AppKit gives the Increase Contrast appearances only while that
+  setting is on); on Windows in the system's colours, since the Windows
+  window has no dark theme.
+
+The Windows probe lays each mock-up out at 100%, 125%, 150% and 200%
+display scaling, reporting sizes in 1/96 inch. Each probe draws every
+mock-up (PNG files in Light and Dark on macOS, a `.bmp` on Windows), writes
+`sizes.md` and `accessibility.md` (`-windows` on Windows) and exits with 1
+when a mock-up meant to fit does not. They are design tools, not tests of
+the plug-in, and not CTest entries: the regression workflow's macOS and
+Windows jobs run them after the build, print the report and keep the
+pictures as the `option-e-macos` and `option-e-windows` artifacts. On a
+Mac, from a checkout:
+
+```sh
+clang++ -std=c++20 -fobjc-arc -framework AppKit tests/design/option_e_probe.mm -o /tmp/option_e_probe
+/tmp/option_e_probe /tmp/option-e
+open /tmp/option-e
+```
+
+`option_e_probe --try` opens the interactive mock-up for the usability
+walkthrough: the controls the walkthrough's five tasks use work, the rest
+are dimmed, and each action is printed with its time. `--try --check`
+repeats those journeys without a person (which speaker Adjust changes, the
+calibration ranges, the delay's unit, Clip-safe, Match levels, Keep and
+Reload, Adjust… and Review All… opening their workspaces, the speaker, pair,
+adjustments, cursor and each workspace's scroll position kept through
+switching workspaces, the focus and scroll position through an update,
+Select All in a typed value, and at each granted size the window keeping
+its height with the fade shown exactly while more lies below), prints `PASS` or
+`FAIL` for each check, keeps a picture of each step in
+`option-e/walkthrough/` and exits with 1 on any failure; the macOS job runs
+it after the probe.
 
 ## Plug-in format tests
 
