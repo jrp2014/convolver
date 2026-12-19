@@ -3,8 +3,13 @@
 
 [Using Convolver](README.md) · [Install](install.md)
 
-1. [Add Convolver to a stereo track](add-to-a-track.md) in REAPER,
-   GarageBand or another compatible audio application.
+For anyone who has [installed](install.md) the Convolver plug-in and wants
+to hear it work.
+
+**In short:**
+
+1. [Add Convolver to a stereo track](add-to-a-track.md) in a host that
+   loads VST® 3 or Audio Units, such as REAPER or GarageBand.
 2. On macOS or Windows, select **Choose Filter → Try an Example → Echo**.
    On [Linux](#on-linux), use a preset or the LV2 file chooser.
 3. Play a short sound. Listen for three fading repeats.

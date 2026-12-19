@@ -69,9 +69,12 @@ std::string short_paths(std::string text, const HostFailure& failure) {
 // What to do with no filter loaded. PLUG-94: not where the window's
 // examples are, which only the window knows (window_content()).
 std::string load_fix(bool chooses_files) {
-    return chooses_files ? "Choose an IR file, .cfg, configuration list or Convolver .vstpreset. "
-                           "You can also drop a file here or load a Convolver preset."
-                         : "Load a Convolver preset from the host's preset menu.";
+    return chooses_files ? "Choose an IR file, .cfg, configuration list or Convolver .vstpreset, "
+                           "or drop one here. You can also load a Convolver preset from the "
+                           "host's preset menu."
+                         : "Load a Convolver preset from the host's preset menu. "
+                           "convolver-preset makes one from an IR file, .cfg or configuration "
+                           "list.";
 }
 // Failures the window's Choose Filter menu puts right.
 bool chosen_away(HostFailureKind kind) {
@@ -337,7 +340,7 @@ std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
     if (!host || !facts.running)
         return name + " is still selected.";
     if (dry_only(filter, facts))
-        return name + " is still selected. Only the unfiltered input plays.";
+        return name + " is still selected. Only the dry signal plays.";
     if (silent_filter(filter, facts.settings))
         return name + " is still selected. Convolver plays silence.";
     return name + " keeps playing.";
@@ -464,7 +467,7 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
         // signal through, is Active, not Silent: the message says so.
         if (status == HostStatus::active && filter.filter() &&
             silent_filter(filter, facts.settings) && dry_only(filter, facts))
-            m.plays = "Only the unfiltered input plays.";
+            m.plays = "Only the dry signal plays.";
     } else if (status == HostStatus::load_failed) {
         m.plays = host ? playing_words(filter, *host, facts.settings, facts.bypassed)
                        : std::string("Silent after a failed load.");

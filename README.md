@@ -7,11 +7,15 @@ in your audio application, or use the same filter on files and live audio
 streams from the command line.
 
 **[Download Convolver 1.4.14 (beta)](https://github.com/jrp2014/convolver/releases/tag/v1.4.14)**
-· [Installation](docs/use/install.md)
+· [Installation](https://github.com/jrp2014/convolver/blob/v1.4.14/docs/use/install.md)
 · [User guide](https://jrp2014.github.io/convolver/)
 · [All releases](https://github.com/jrp2014/convolver/releases)
 
 VST® 3 on Windows, macOS and Linux · Audio Unit on macOS · LV2 on Linux
+
+People have tried the plug-ins in REAPER, Audacity and GarageBand on macOS. On
+Windows and Linux only the automated tests have run them so far
+([status](docs/project/status.md#what-the-tests-do-not-establish)).
 
 <img src="docs/use/images/window-reaper-stereo.jpg" alt="Convolver playing the stereo echo in REAPER on macOS" width="560">
 
@@ -42,7 +46,7 @@ introduce [delay](docs/use/plugin-settings.md#latency-and-tail).
 
 ## Quick start
 
-1. [Install the plug-in](docs/use/install.md) and add Convolver to a stereo
+1. [Install the plug-in](https://github.com/jrp2014/convolver/blob/v1.4.14/docs/use/install.md) and add Convolver to a stereo
    track in your audio application.
 2. On macOS or Windows, select **Choose Filter → Try an Example → Echo**.
    On Linux, [load a preset or use the LV2 file chooser](docs/use/first-sound-in-a-host.md#on-linux).
@@ -62,7 +66,7 @@ list. Match the project sample rate to the filter. Convolver doesn't resample.
 
 <a id="try-it"></a>
 Extract the ZIP for your system and open a terminal in the extracted folder.
-On Windows, [install the Visual C++ runtime](docs/use/install.md) and use
+On Windows, [install the Visual C++ runtime](https://github.com/jrp2014/convolver/blob/v1.4.14/docs/use/install.md#windows) and use
 `.\bin\convolver.exe` in PowerShell. Try the bundled stereo
 example and check the result against the reference recording.
 
@@ -71,7 +75,7 @@ example and check the result against the reference recording.
 ./bin/convolver --compare stereo.wav examples/first-use/stereo/expected.wav
 ```
 
-The second command should print `Match`. You can also compare a render from
+The second command should end with a line starting `Match`. You can also compare a render from
 your audio application with one made by the command-line tool.
 
 ### Filter a stream

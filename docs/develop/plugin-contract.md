@@ -259,7 +259,8 @@ before they set the sample rate and channel layout (VST3 `setState` before
   host's configuration is kept whole the same way. The
   log adds "No other filter was playing, so it was not refused: it waits
   for audio settings that suit it, ..." and the window's report "The
-  filter is kept and waits for audio settings that suit it". The latest
+  filter is kept and waits until the host next starts the plug-in with
+  matching settings". The latest
   request is the one kept. Found by HOST-10: Ardour 8.4 restarts the
   plug-in with the outputs set in its Pin Connections a little after they
   are set, and a preset loaded in between was refused, never tried at the

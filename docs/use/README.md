@@ -1,11 +1,14 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Using Convolver
 
+For anyone who wants to apply a filter to audio with Convolver: how to
+choose a way to run it, and which page covers each step.
+
 [Download Convolver](https://github.com/jrp2014/convolver/releases/latest) ·
 [Install](install.md) · [Troubleshooting](troubleshooting.md) ·
 [A to Z](index-of-terms.md)
 
-**New to Convolver?** [Try the built-in echo](first-sound-in-a-host.md)
+**In short:** new to Convolver? [Try the built-in echo](first-sound-in-a-host.md)
 or [filter a recording from the command line](first-filter.md).
 Both examples come with Convolver.
 
@@ -14,6 +17,10 @@ impulse response for reverb or room correction. Use a [configuration
 file](configuration.md) for a crossover, or a [list](plugin-filters.md#configuration-lists)
 to switch filters with the sample rate. Convolver applies filters you
 [make or obtain elsewhere](concepts.md#where-each-comes-from).
+
+**Status:** people have tried the plug-ins in only a few hosts, all on
+macOS; on Windows and Linux only the automated tests have run them so far.
+The [status page](../project/status.md) says which, and what is ready.
 
 ## Choose how to run it
 

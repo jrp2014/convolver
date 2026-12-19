@@ -3,15 +3,18 @@
 
 [Using Convolver](README.md) · [How the plug-ins behave](plugins.md)
 
-Read **Status** in your host (VST® 3 or Audio Unit) or in
+For anyone who needs to know what Convolver is doing in a plug-in host, or
+why it is silent.
+
+**In short:** read **Status** in your host (VST® 3 or Audio Unit) or in
 [Convolver's window](plugin-window.md) on macOS and Windows.
 
 | Status | What to check |
 | --- | --- |
 | Active | The filter is running. If you hear nothing, [check the track routing](troubleshooting.md#a-plug-in-plays-silence). |
-| Mismatch | The filter is still saved. Match the project sample rate and track channels to it. |
+| Mismatch | The filter is kept, and plays once the host suits it. Match the project sample rate and track channels to it. |
 | Load failed | Check which file failed. A previous filter may still be playing. |
-| Silent | Check the impulse response files and Gain mode. |
+| Silent | Check the filter's IR files and the Gain mode. |
 
 If the sound differs from what the window shows, look for `Started at` in
 the [log](#the-convolver-log). It shows the sample rate used for playback.

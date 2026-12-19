@@ -3,9 +3,13 @@
 
 [Using Convolver](README.md)
 
-**[No sound?](#a-plug-in-plays-silence)** Check the loaded filter, the
-project sample rate and the track's channels. If a new filter failed to
-load, **Still playing** identifies the previous filter you can hear.
+For anyone whose filter does not load, play or sound as expected.
+
+**In short:** if a plug-in [plays no sound](#a-plug-in-plays-silence),
+check the loaded filter, the project sample rate and the track's channels.
+If a new filter failed to load, **Still playing** identifies the previous
+filter you can hear. Convolver's own messages say what differs and what to
+change; read them first.
 
 Contents: [reading Convolver's messages](#reading-convolvers-messages) ·
 [the host does not list Convolver](#the-host-does-not-list-convolver) ·
@@ -77,7 +81,7 @@ VST3 plug-ins, `Convolver.vst3`
 
 **Crossover safety.** Convolver can mute the outputs to protect your
 speakers. The host's own bypass can send full-range audio to individual
-drivers. Leave it off while checking the [routing](plugin-settings.md#bypass).
+drivers. Don't use the host's bypass while you check the [routing](plugin-settings.md#bypass).
 
 <details markdown="1">
 <summary>Other causes, channel exceptions and log messages</summary>

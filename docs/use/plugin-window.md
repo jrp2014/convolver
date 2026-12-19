@@ -3,14 +3,18 @@
 
 [Using Convolver](README.md) · [How the plug-ins behave](plugins.md)
 
-On macOS and in VST® 3 on Windows, the window shows the active filter,
+For anyone using the Audio Unit, or the VST® 3 plug-in on macOS or Windows,
+who wants to know what each part of Convolver's own window shows and does.
+
+**In short:** on macOS and in VST3 on Windows, the window shows the active filter,
 its routing and the current [settings](plugin-settings.md). After a failed
 change, check **Still playing** before adjusting the filter. **Fix** tells
 you what to try next. Expand **Technical details** for paths and routing.
 
 On Linux, use the [host's controls](first-sound-in-a-host.md#on-linux).
-See [host testing](../project/status.md#what-the-tests-do-not-establish)
-for platform coverage.
+The Windows window has so far been opened only by the automated tests'
+host, not yet by a person in a named host
+([what the tests do not establish](../project/status.md#what-the-tests-do-not-establish)).
 
 Contents: [opening it](#opening-the-window) · [what it shows](#what-the-window-shows) ·
 [in VST3](#in-vst3) · [on Windows](#on-windows)
@@ -289,8 +293,8 @@ From the top, the window has:
 
   For example, a stereo preset on a GarageBand mono track reads "**The saved
   filter has 2 inputs and 2 outputs, and the host gives the plug-in 1 input
-  and 1 output.** Convolver plays silence.", then Cause: "A filter plays only with
-  the outputs it was made for, and with at least its inputs…", **Fix**: "Put
+  and 1 output.** Convolver plays silence.", then Cause: "The track must match the
+  filter's outputs and provide at least its inputs…", **Fix**: "Put
   Convolver on a stereo track, or load a filter made for 1 input and 1
   output." (with Choose Filter highlighted), and Note: "Hosts run an effect
   with one channel on a mono track (GarageBand does). A host that can give
