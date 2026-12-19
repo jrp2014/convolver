@@ -961,7 +961,7 @@ void cases() {
     require(mono_window.fix ==
                     "Choose a mono filter for this mono track, or put Convolver on a stereo "
                     "track." &&
-                contains(mono_window.cause, "only with the outputs it was made for"),
+                contains(mono_window.cause, "match the filter's outputs"),
             "a stereo file on a mono track: " + mono_window.fix + " / " + mono_window.cause);
     // A filter no stereo track takes either: a mono filter only.
     HostFilter six_on_mono(8);
@@ -1269,7 +1269,8 @@ void cases() {
         const auto ru = host_report(unreadable, facts(stereo));
         const auto dry = host_report(unreadable, facts(stereo, HostSettings{0, 0, 0}));
         require(!contains(dry.filter_note, "Still playing") &&
-                    contains(dry.plays, "“room.cfg” is still selected. Only the dry signal plays"),
+                    contains(dry.plays,
+                             "“room.cfg” is still selected. Only the unfiltered input plays"),
                 "refusal at Mix 0%: " + dry.filter_note + " / " + dry.plays);
         auto stopped = facts(stereo);
         stopped.running = false;
@@ -2152,7 +2153,8 @@ void kept_list() {
                 r.audio.begin(), r.audio.end(),
                 [](const HostFact& a) { return a.label == "Routing" || a.label == "Tail"; }) &&
             r.gain_played.empty() && r.mix_note.empty() && r.bypass_silence.empty() &&
-            contains(r.plays, "The list's entry for the host's sample rate and channels"),
+            contains(r.plays, "Waiting for the host's sample rate and channels to select a list "
+                              "entry"),
         "the window before the host is known: " + fact("List entry") + "; " + r.filter_channels);
     // A list of crossovers, one per rate, has no dry signal whichever entry
     // plays, so that is said before the start too; its length is its
@@ -2870,10 +2872,9 @@ void window_warnings() {
                 sw.tone == view::StatusTone::warning &&
                 sw.message_tone() == view::StatusTone::warning &&
                 sw.symbol == view::StatusSymbol::fault && sw.boxed() &&
-                sw.problem.rfind("The filter plays as silence: every value in its IR files is "
-                                 "zero, or too small to play",
-                                 0) == 0 &&
-                contains(sw.fix, "exported or scaled"),
+                sw.problem == "The filter produces no sound." &&
+                sw.cause == "Every impulse response sample is zero or too small to play." &&
+                sw.fix == "Check the impulse response files and their export levels.",
             "a silent filter: " + sw.problem + " / tone " +
                 std::to_string(static_cast<int>(sw.tone)));
     // DIAG-40: where Mix lets the dry signal through, the outputs are not
@@ -2887,7 +2888,7 @@ void window_warnings() {
             "a silent filter at Mix 50%: " + dw.status_name);
     // The message and the Status line say what is heard (second outside
     // review of #656).
-    require(dw.plays == "Only the dry signal plays, as Mix lets it through." &&
+    require(dw.plays == "Only the unfiltered input plays." &&
                 contains(dry.status.text, "The filter plays as silence: only the dry signal plays"),
             "a silent filter at Mix 50% does not say the dry signal plays: " + dw.plays + " / " +
                 dry.status.text);
@@ -2911,13 +2912,13 @@ void window_warnings() {
                 !contains(kw.filter_note, "Still playing") && contains(kw.plays, "plays silence"),
             "a refusal while a silent filter is kept: " + kw.status_name + " / " + kw.plays);
     const auto dry_kept = host_report(silent, facts(stereo, HostSettings{0, .5, 0}));
-    require(
-        dry_kept.playback_status == HostStatus::active &&
-            !contains(dry_kept.filter_note, "Still playing") &&
-            contains(dry_kept.plays, "“zeros.wav” is still selected. Only the dry signal plays") &&
-            !contains(dry_kept.explanation, "keeps playing"),
-        "refusal with a silent filter at Mix 50%: " + dry_kept.filter_note + " / " +
-            dry_kept.plays);
+    require(dry_kept.playback_status == HostStatus::active &&
+                !contains(dry_kept.filter_note, "Still playing") &&
+                contains(dry_kept.plays,
+                         "“zeros.wav” is still selected. Only the unfiltered input plays") &&
+                !contains(dry_kept.explanation, "keeps playing"),
+            "refusal with a silent filter at Mix 50%: " + dry_kept.filter_note + " / " +
+                dry_kept.plays);
     // A filter that plays: Active stays green, with no box.
     HostFilter plays(8);
     plays.load(HostState{filter(48000, 2)}, stereo, [](const HostPlayback&) {});
@@ -2971,7 +2972,7 @@ void window_warnings() {
     require(half_report.status.status == HostStatus::active &&
                 contains(half_report.status.text, "only the dry signal plays") &&
                 view::window_content(&half_report, true, true).plays ==
-                    "Only the dry signal plays, as Mix lets it through.",
+                    "Only the unfiltered input plays.",
             "no gain at Mix 50%: " + half_report.status.text);
     const auto manual = host_report(loud, facts(mono));
     require(manual.problem.empty() && manual.gain_note.empty(),

@@ -3,28 +3,19 @@
 
 [Using Convolver](README.md) · [How the plug-ins behave](plugins.md)
 
-For anyone who needs to know what Convolver is doing in a plug-in host, or
-why it is silent: what each value of the Status parameter means, what the
-Convolver log records and where to find it.
+Read **Status** in your host (VST® 3 or Audio Unit) or in
+[Convolver's window](plugin-window.md) on macOS and Windows.
 
-**In short:**
+| Status | What to check |
+| --- | --- |
+| Active | The filter is running. If you hear nothing, [check the track routing](troubleshooting.md#a-plug-in-plays-silence). |
+| Mismatch | The filter is still saved. Match the project sample rate and track channels to it. |
+| Load failed | Check which file failed. A previous filter may still be playing. |
+| Silent | Check the impulse response files and Gain mode. |
 
-- The VST® 3 plug-in and the Audio Unit say what they are doing in a read-only
-  **Status** parameter, and explain every failure in full, with what to
-  change, in the **Convolver log**. On macOS, and in the VST3 plug-in on
-  Windows, [Convolver's window](plugin-window.md) shows the same.
-- Active means a filter is loaded and suits the host. Mismatch means a kept
-  filter is silent until the host's rate or channels suit it. Load failed
-  means a request was refused or a filter could not start.
-- The log is `~/Library/Logs/Convolver/Convolver.log` on macOS,
-  `%LOCALAPPDATA%\Convolver\Convolver.log` on Windows and
-  `~/.local/state/convolver/convolver.log` on Linux. The LV2 plug-in writes
-  to the host's log instead.
-- When the window and the sound disagree, trust the log: the copy of the
-  plug-in that plays logs `Started at` with the rate the host plays at.
-
-Contents: [the Status parameter](#the-status-parameter) ·
-[the Convolver log](#the-convolver-log)
+If the sound differs from what the window shows, look for `Started at` in
+the [log](#the-convolver-log). It shows the sample rate used for playback.
+LV2 writes to the host's log.
 
 ## The Status parameter
 

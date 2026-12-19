@@ -1,35 +1,19 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Using Convolver
 
-For anyone who wants to apply a filter to audio with Convolver. This page
-helps you choose how to run it and points to the page for each step.
+[Download Convolver](https://github.com/jrp2014/convolver/releases/latest) ·
+[Install](install.md) · [Troubleshooting](troubleshooting.md) ·
+[A to Z](index-of-terms.md)
 
-**In short:**
+**New to Convolver?** [Try the built-in echo](first-sound-in-a-host.md)
+or [filter a recording from the command line](first-filter.md).
+Both examples come with Convolver.
 
-- Convolver applies filters you supply: room correction, crossovers, channel
-  routing. It does not measure a room or design filters.
-- There are four ways to run it: the **command-line tool** filters files and
-  streams, the **plug-ins** filter audio inside a plug-in host such as a
-  digital audio workstation (DAW), an **Equalizer APO export** filters
-  everything a Windows computer plays, and the LV2 plug-in in **PipeWire**
-  filters everything a Linux computer plays.
-- A filter is an IR file (an impulse response in a sound file such as WAV), a
-  `.cfg` configuration that routes channels through IRs, or a configuration
-  list naming several of them. The same files work in all four
-  ([words Convolver uses](concepts.md#words-convolver-uses)).
-- A room-correction or crossover program designs the filter, and a reverb's
-  impulse response is recorded in a real space; the download has examples to
-  try first ([where each comes from](concepts.md#where-each-comes-from)). A
-  host's preset or project keeps a copy of the filter; you need a preset
-  only where the plug-in has no file chooser ([plug-in presets](presets.md)).
-- The filter must be made for the audio's sample rate and channel counts.
-  Convolver never resamples or adapts a filter's channels.
-- Download it from the
-  [releases page](https://github.com/jrp2014/convolver/releases/latest), then
-  [install](install.md) it.
-
-**Status:** the release notes identify signed Mac downloads. The project has tried the plug-ins in only a few hosts. The
-[status page](../project/status.md) says which, and what is ready.
+Use the same filters in the plug-ins and command-line tools. Open a WAV
+impulse response for reverb or room correction. Use a [configuration
+file](configuration.md) for a crossover, or a [list](plugin-filters.md#configuration-lists)
+to switch filters with the sample rate. Convolver applies filters you
+[make or obtain elsewhere](concepts.md#where-each-comes-from).
 
 ## Choose how to run it
 

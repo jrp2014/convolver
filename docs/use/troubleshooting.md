@@ -3,13 +3,9 @@
 
 [Using Convolver](README.md)
 
-For anyone whose filter does not load, play or sound as expected. Find the
-symptom, then follow the fix.
-
-**In short:** most problems are a sample rate or channel count that does not
-match the filter, a file path in a `.cfg` that does not lead to the IR, or a
-plug-in the system or host has refused to load. Convolver's own messages say
-what differs and what to change; read them first.
+**[No sound?](#a-plug-in-plays-silence)** Check the loaded filter, the
+project sample rate and the track's channels. If a new filter failed to
+load, **Still playing** identifies the previous filter you can hear.
 
 Contents: [reading Convolver's messages](#reading-convolvers-messages) ·
 [the host does not list Convolver](#the-host-does-not-list-convolver) ·
@@ -72,8 +68,19 @@ VST3 plug-ins, `Convolver.vst3`
 
 ## A plug-in plays silence
 
-A plug-in plays silence, rather than unfiltered audio, whenever its filter
-cannot be used ([when a filter does not fit](plugin-filters.md#when-a-filter-does-not-fit)):
+1. **Check the filter.** Look at **Status**. If no filter is loaded,
+   choose a file or load a preset.
+2. **Compare sample rates.** A 48 kHz filter needs a 48 kHz project.
+   Change the project rate or choose a filter for the current rate.
+3. **Check the track routing.** A stereo-to-six-channel crossover needs
+   two inputs and six outputs. A stereo track alone won't work.
+
+**Crossover safety.** Convolver can mute the outputs to protect your
+speakers. The host's own bypass can send full-range audio to individual
+drivers. Leave it off while checking the [routing](plugin-settings.md#bypass).
+
+<details markdown="1">
+<summary>Other causes, channel exceptions and log messages</summary>
 
 | Cause | Fix |
 | --- | --- |
@@ -104,12 +111,15 @@ output and writes the reason to the host's log.
 Above, a project saved at 48000 Hz and reopened at 44100 Hz: the filter is
 kept, plays silence, and returns once the host runs at 48000 Hz again.
 
-If Status shows **Audio fault**, the audio itself went wrong while it played: the
-output became too large (lower the input level or the filter's gain), the
-host sent invalid samples (check the plug-ins before Convolver), the host
-passed buffers that do not match its setup (report it to the host's
-developers). The log says which, and how often. Audio fault clears when a filter loads or the host restarts
-the plug-in, for example when the sample rate changes.
+For **Audio fault**, check the log for the cause and number of occurrences.
+
+- Output too large — lower the input level or the filter gain.
+- Invalid samples — check the source and preceding plug-ins.
+- Unexpected buffer size or channels — report the issue to the host developer.
+
+The warning clears when you load a filter or the host restarts the plug-in.
+
+</details>
 
 ## A plug-in refuses a filter, or the output clips
 

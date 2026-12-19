@@ -67,39 +67,27 @@ std::string status_help_of(int status, const std::string& silence) {
     const bool passes = silence.empty();
     switch (status) {
     case status_number(HostStatus::active):
-        return "Active: the filter plays whenever the host sends audio through this track.";
+        return "Active: the filter processes audio on this track.";
     case status_number(HostStatus::no_filter):
-        return (passes ? std::string("No filter: none is loaded, so the input passes through "
-                                     "at the Gain and Mix settings, unchanged at their "
-                                     "defaults.")
-                       : std::string("No filter: none is loaded, and the outputs are silent, "
-                                     "as ") +
-                             silence + ".") +
-               " Choose a filter, or drop its file on this window.";
+        return (passes ? std::string(
+                             "No filter: the input passes through at the current Gain and Mix.")
+                       : std::string("No filter: the outputs are silent, as ") + silence + ".") +
+               " Choose a filter or drop its file here.";
     case status_number(HostStatus::load_failed):
-        return "Load failed: the newest filter could not be used, or the filter could not "
-               "start. The message says what plays and how to put it right; this clears when "
-               "a filter loads and plays.";
+        return "Load failed: Convolver couldn't load or start the filter. Check the message "
+               "to see what is playing and how to fix it.";
     case status_number(HostStatus::unchecked):
-        return "Waiting for host: the filter is loaded, and the host has not sent its audio "
-               "settings yet, so Convolver cannot check it. Hosts send them when they set the "
-               "plug-in up; it plays as soon as they suit it.";
+        return "Waiting for host: Convolver will check the filter when the host sends its "
+               "sample rate and channels.";
     case status_number(HostStatus::mismatch):
-        return "Mismatch: the filter is loaded, but the host's sample rate or channels do not "
-               "suit it, so it does not play: the outputs are silent, whatever Mix and bypass "
-               "say. It clears by itself when the host's settings change to suit the filter; "
-               "otherwise choose a filter made for them.";
+        return "Mismatch: Convolver stays silent even at 0% Mix or with its bypass on. Match the "
+               "host's sample rate and channels to the filter or choose another filter.";
     case status_number(HostStatus::fault):
-        return "Audio fault: the audio met a problem while it played, and Convolver silenced "
-               "the samples affected. The message says what plays; Copy Diagnostics gives the "
-               "details for a problem report. It clears when a filter loads or the host restarts "
-               "the plug-in.";
+        return "Audio fault: check the message and use Copy Diagnostics to report the problem. "
+               "Reloading the filter or restarting the plug-in clears the warning.";
     case status_number(HostStatus::silent):
-        return "Silent: the filter suits the host and runs, but its outputs are silent: every "
-               "value in its IR files is zero or too small to play, or the Gain mode cannot "
-               "work out a gain for it, and Mix lets no dry signal through. The message says "
-               "which and what to do. It clears when a filter that sounds loads, or the Gain "
-               "mode or Mix lets sound through.";
+        return "Silent: the filter produces no sound and Mix passes no unfiltered audio. "
+               "Check the impulse response files and Gain mode.";
     case status_number(HostStatus::bypassed):
         return passes ? std::string("Bypassed: the input plays unfiltered until bypass is "
                                     "turned off.")

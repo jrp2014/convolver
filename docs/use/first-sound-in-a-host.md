@@ -3,29 +3,18 @@
 
 [Using Convolver](README.md) · [Install](install.md)
 
-For anyone who has [installed](install.md) the Convolver plug-in and wants to
-hear it work. You will choose an example in Convolver's window, check that
-it plays, and save the project.
+1. [Add Convolver to a stereo track](add-to-a-track.md) in REAPER,
+   GarageBand or another compatible audio application.
+2. On macOS or Windows, select **Choose Filter → Try an Example → Echo**.
+   On [Linux](#on-linux), use a preset or the LV2 file chooser.
+3. Play a short sound. Listen for three fading repeats.
+4. Save and reopen the project. The echo should still be there.
 
-**In short:** on macOS or Windows, add Convolver to a track as an effect
-([in your host](add-to-a-track.md)) and choose **Choose Filter** >
-**Try an Example** > **Echo** in its window: each sound comes back three
-times, fading. Echo, like every example but the stereo-only Reservoir,
-plays at 44100, 48000, 88200 and 96000 Hz on a track with any number of
-channels, so there is nothing to set first. Try
-the others ([the examples](#try-an-example)), then save, close and reopen
-the project: the filter is still there. Your own IR file, `.cfg` or
-configuration list loads with **Choose Filter** > **Choose File…**, from
-any folder ([example files](#example-files)). Presets are an
-[optional route](#optional-load-a-preset). Audacity needs a few extra
-steps ([use Convolver in Audacity](audacity.md)).
+Echo works at 44.1, 48, 88.2 and 96 kHz. For your own filter, match the
+project sample rate to the file first. Then use **Choose Filter → Choose
+File…** in Convolver's window.
 
-You need a plug-in host that loads VST® 3, such as REAPER or Audacity
-(version 4 or later), or one that loads Audio Units, such as GarageBand or
-Logic. On macOS both formats have the same window, and the VST3 plug-in on
-Windows has it too, so the steps are the same. On Linux, see
-[on Linux](#on-linux). For your own filter, set the host to the filter's
-sample rate first: Convolver never resamples.
+[Using Audacity](audacity.md) · [Loading a preset](#optional-load-a-preset)
 
 ## 1. Choose a filter
 

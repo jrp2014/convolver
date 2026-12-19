@@ -3,40 +3,25 @@
 
 [Using Convolver](README.md) · [Concepts](concepts.md) · [Configuration files](configuration.md)
 
-For anyone filtering files or streams with `convolver`: how to render, set
-the gain, read input and write to a pipe. New to it? Start with
-[your first filter](first-filter.md). To build it, see
-[build from source](../develop/build.md).
+Use `convolver` to process a file, filter a stream or check a recording.
+The examples below assume `convolver` is on your path. If you're using the
+ZIP download, see [your first filter](first-filter.md).
 
-**In short:**
+| Task | Command |
+| --- | --- |
+| [Render a file](#file-rendering) | `convolver --filter room.cfg --input music.wav --output corrected.wav` |
+| [Check files and routing](command-line-checks.md) | `convolver --inspect room.cfg` |
+| [Validate in a script](command-line-checks.md) | `convolver --validate room.cfg --json` |
+| [Compare two renders](command-line-checks.md#comparing-two-files) | `convolver --compare render.wav reference.wav` |
+| [Set up a Linux audio device](#pipewire-configuration) | `convolver --pipewire-config room.cfg` |
 
-- `convolver --filter FILTER --input IN --output OUT` renders a file. The
-  output lines up with the input (processing latency removed) and keeps the
-  whole filter tail. Rate and channel counts must match; nothing is resampled.
-- The output's name picks the file type: `out.flac` is 24-bit FLAC, `out.caf`
-  32-bit float CAF, and `out.wav` or a name without a known extension 32-bit
-  float WAV.
-  `--output-format` chooses any of WAV, RF64, W64, AIFF, CAF, FLAC and raw, in
-  8- to 32-bit integer or 32- and 64-bit float. Integer output below 20 bits (pcm8, pcm16) gets triangular dither
-  unless you give `--dither none`; from 20 bits it is plainly rounded, because
-  plain rounding is already inaudible there. Convolver says when a dither or
-  noise-shaping choice is pointless or clearly beaten at the sample rate
-  ([output formats and dither](command-line-formats.md)).
-- `--gain-db` takes a fixed decibel value, `auto` (noise-based estimate) or
-  `no-clip` (worst-case filter bound). Neither estimate is a limiter.
-- `--inspect` and `--validate` explain what a configuration resolves to without
-  rendering; `--json` gives a machine-readable report
-  ([inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations)).
-- `--pipewire-config FILTER` prints the PipeWire configuration that adds a
-  Linux sound device filtering everything played through it
-  ([PipeWire configuration](#pipewire-configuration)).
-- `--compare OUTPUT EXPECTED` checks a render, such as a plug-in host's,
-  against the file it should match, and says why when it does not
-  ([comparing two files](command-line-checks.md#comparing-two-files)).
-- FFTW builds can save tuned FFT plans ("wisdom") with `--tune-fft` and reuse
-  them with `--fft-wisdom`. On macOS the tool uses Apple's Accelerate unless it
-  was built with FFTW, and the Linux and Windows packages' tools use PFFFT
-  ([FFTW plan tuning](command-line-fft-tuning.md)).
+For a [pipe](#raw-streams), use `-` for standard input or output. Supply
+the input sample rate and channel count. [FFmpeg](#with-ffmpeg) can
+decode the source and encode the result.
+
+File renders keep the filter tail and remove processing latency. Convolver
+doesn't resample. Check the [gain](#gain-and-attenuation) before writing
+integer audio. Neither automatic gain setting limits peaks during playback.
 
 ## Pages about the command line
 

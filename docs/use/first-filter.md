@@ -3,13 +3,9 @@
 
 [Using Convolver](README.md)
 
-For anyone trying the command-line tool for the first time. You will filter
-three example recordings that come with Convolver and check the results, then
-filter your own file.
-
-**In short:** download a package, run its `convolver` on `examples/first-use/stereo`, and
-compare the output with the expected file. Then give it your own IR or `.cfg`
-and your own WAV file.
+Start with a recording from the download. You'll filter it, compare it
+with a reference file and then [try your own audio](#4-filter-your-own-file).
+For streaming audio, see [pipes and FFmpeg](command-line.md#raw-streams).
 
 ## 1. Get the command-line tool
 

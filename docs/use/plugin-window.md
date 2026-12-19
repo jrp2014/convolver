@@ -3,14 +3,14 @@
 
 [Using Convolver](README.md) · [How the plug-ins behave](plugins.md)
 
-For anyone using the Audio Unit, or the VST® 3 plug-in on macOS or Windows,
-who wants to know what each part of Convolver's own window shows and does.
-How the plug-ins load filters, report problems and use their settings, in
-every format, is in [how the plug-ins behave](plugins.md). What has been
-tried by a person in a host, and what only by automated tests, is on the
-[status page](../project/status.md#what-the-tests-do-not-establish):
-the Windows window, above all, has so far been opened only by the automated
-tests' host.
+On macOS and in VST® 3 on Windows, the window shows the active filter,
+its routing and the current [settings](plugin-settings.md). After a failed
+change, check **Still playing** before adjusting the filter. **Fix** tells
+you what to try next. Expand **Technical details** for paths and routing.
+
+On Linux, use the [host's controls](first-sound-in-a-host.md#on-linux).
+See [host testing](../project/status.md#what-the-tests-do-not-establish)
+for platform coverage.
 
 Contents: [opening it](#opening-the-window) · [what it shows](#what-the-window-shows) ·
 [in VST3](#in-vst3) · [on Windows](#on-windows)
