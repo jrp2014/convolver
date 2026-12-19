@@ -229,7 +229,8 @@ void cases() {
         {"failed first load, Mix 50%",
          [&] {
              HostFilter f(8);
-             f.reject(HostFailureKind::state_unreadable, {"The saved state could not be read."});
+             f.reject(HostFailureKind::state_unreadable,
+                      {.problem = "The saved state could not be read."});
              return host_report(f, facts(stereo, {0, .5}));
          },
          HostStatus::load_failed,
@@ -365,7 +366,8 @@ void cases() {
         {"failed first load, bypassed",
          [&] {
              HostFilter f(8);
-             f.reject(HostFailureKind::state_unreadable, {"The saved state could not be read."});
+             f.reject(HostFailureKind::state_unreadable,
+                      {.problem = "The saved state could not be read."});
              auto bypassed = facts(stereo, {0, .5});
              bypassed.bypassed = true;
              return host_report(f, bypassed);
@@ -478,7 +480,7 @@ void cases() {
                  HostState{filter(44100, 1)}, mono, [](const HostPlayback&) {},
                  HostRequest{HostFilterSource::file, "room.wav"});
              f.fail_activation(nullptr);
-             f.reject(HostFailureKind::state_unreadable, {"Unreadable preset."});
+             f.reject(HostFailureKind::state_unreadable, {.problem = "Unreadable preset."});
              auto bypassed = facts(mono);
              bypassed.running = false;
              bypassed.bypassed = true;
@@ -983,9 +985,109 @@ void cases() {
                     contains(cw.reference.front().second, "Cause: "),
                 "a channel refusal after the host changed: " + cw.fix + " / " + cw.cause);
     }
+    const auto shown = [](const HostFilter& filter, const HostLayout& now) {
+        const auto report = host_report(filter, facts(now));
+        return view::window_content(&report, true, true);
+    };
+    // DIAG-41: also when the new settings still refuse the filter. A
+    // four-channel filter refused on a stereo track, which then becomes
+    // mono: the box answers the mono track, its problem says the stereo
+    // track was then, and the cause, which explained the stereo track, is
+    // left to the details, which keep the refusal as it was explained.
+    HostFilter four_on_stereo(8);
+    four_on_stereo.load(HostState{filter(48000, 2)}, HostLayout{48000, 2, 2},
+                        [](const HostPlayback&) {});
+    try {
+        four_on_stereo.load(
+            HostState{filter(48000, 4)}, HostLayout{48000, 2, 2}, [](const HostPlayback&) {},
+            HostRequest{HostFilterSource::file, "/filters/quad.cfg"});
+    } catch (const std::invalid_argument&) {
+    }
+    const auto still_stereo = shown(four_on_stereo, HostLayout{48000, 2, 2});
+    require(contains(still_stereo.problem, "2 inputs and 2 outputs") && !still_stereo.cause.empty(),
+            "the refusal as the host still is: " + still_stereo.problem);
+    const auto now_mono = shown(four_on_stereo, HostLayout{48000, 1, 1});
+    require(now_mono.fix == "Choose a mono filter for this mono track." && now_mono.cause.empty() &&
+                contains(now_mono.problem, "has 4 inputs and 4 outputs") &&
+                contains(now_mono.problem, "2 inputs and 2 outputs at the time") &&
+                contains(now_mono.problem, "changed since") &&
+                contains(now_mono.reference.front().second, "2 inputs and 2 outputs"),
+            "a channel refusal after the track became mono: " + now_mono.problem + " / " +
+                now_mono.cause + " / " + now_mono.fix);
+    // A rate refusal at 44100 Hz, then a host at 96000 Hz: a filter made for
+    // 96000 Hz, and 44100 Hz only as the rate then.
+    const auto now_96k = shown(refused, HostLayout{96000, 2, 2});
+    require(now_96k.fix == "Choose a filter made for 96000 Hz." && now_96k.cause.empty() &&
+                contains(now_96k.problem, "is for 48000 Hz") &&
+                contains(now_96k.problem, "44100 Hz at the time") &&
+                contains(now_96k.problem, "changed since") &&
+                contains(now_96k.reference.front().second, "44100 Hz"),
+            "a rate refusal after the host changed rate: " + now_96k.problem + " / " +
+                now_96k.cause + " / " + now_96k.fix);
+    // Only the settings the refusal named: a rate refusal still describes
+    // a host whose channels alone changed.
+    const auto more_channels = shown(refused, HostLayout{44100, 4, 4});
+    require(contains(more_channels.problem, "44100 Hz") && !more_channels.cause.empty(),
+            "a rate refusal after a channel change: " + more_channels.problem);
+    // A list's problem names the rate and the channels.
+    HostFilter list_refused(8);
+    list_refused.load(HostState{filter(48000, 2)}, HostLayout{48000, 2, 2},
+                      [](const HostPlayback&) {});
+    HostState fast_list;
+    fast_list.list = std::make_shared<const HostList>(HostList{
+        {1, false, false, "fast.cfg", std::make_shared<const Configuration>(filter(96000, 2))},
+        {2, false, false, "faster.cfg", std::make_shared<const Configuration>(filter(192000, 2))}});
+    try {
+        list_refused.load(
+            fast_list, HostLayout{48000, 2, 2}, [](const HostPlayback&) {},
+            HostRequest{HostFilterSource::file, "/filters/rates.txt"});
+    } catch (const std::invalid_argument&) {
+    }
+    const auto list_now = shown(list_refused, HostLayout{44100, 2, 2});
+    require(list_refused.rejection() && list_refused.rejection()->list &&
+                list_now.problem == "No entry in the list fitted 48000 Hz with 2 inputs and 2 "
+                                    "outputs, the host's settings at the time; the host's "
+                                    "settings have changed since." &&
+                list_now.cause.empty(),
+            "a refused list after the host changed rate: " + list_now.problem);
+    // A refusal for the plug-in's own limit, not the host's settings: the
+    // same problem and cause whatever the host has since (review of
+    // 02bfa6e).
+    HostFilter too_wide(8);
+    too_wide.load(HostState{filter(48000, 2)}, HostLayout{48000, 2, 2}, [](const HostPlayback&) {});
+    try {
+        too_wide.load(
+            HostState{filter(48000, 10)}, HostLayout{48000, 2, 2}, [](const HostPlayback&) {},
+            HostRequest{HostFilterSource::file, "/filters/ten.cfg"});
+    } catch (const std::invalid_argument&) {
+    }
+    const auto wide_before = shown(too_wide, HostLayout{48000, 2, 2});
+    const auto wide_mono = shown(too_wide, HostLayout{48000, 1, 1});
+    require(contains(wide_mono.problem, "which this plug-in cannot take") &&
+                wide_mono.problem == wide_before.problem &&
+                contains(wide_mono.cause, "1 to 8 channels") &&
+                !contains(wide_mono.problem, "at the time"),
+            "a refusal for the plug-in's limit after the track became mono: " + wide_mono.problem +
+                " / " + wide_mono.cause);
+    // A refusal an adapter records (a file read for the host's settings)
+    // carries those its message names too: here the channels.
+    HostFilter rejected(8);
+    rejected.load(HostState{filter(48000, 2)}, HostLayout{48000, 2, 2}, [](const HostPlayback&) {});
+    const auto quad = filter(48000, 4);
+    rejected.reject(
+        HostFailureKind::channels,
+        {.problem = "the filter has 4 inputs and 4 outputs, and the host gives the plug-in 2 "
+                    "inputs and 2 outputs",
+         .cause = "A filter plays only with the outputs it was made for.",
+         .fix = "Load a filter made for 2 inputs and 2 outputs."},
+        HostRequest{HostFilterSource::file, "/filters/quad.cfg"}, &quad, HostLayout{0, 2, 2});
+    const auto rejected_mono = shown(rejected, HostLayout{48000, 1, 1});
+    require(rejected_mono.cause.empty() && contains(rejected_mono.problem, "at the time"),
+            "an adapter's refusal after the track became mono: " + rejected_mono.problem);
     HostRequest other_file{HostFilterSource::file, "/presets/Alternative.vstpreset"};
     other_file.preset = "Stereo echo";
-    refused.reject(HostFailureKind::state_unreadable, {"Unreadable preset."}, other_file);
+    refused.reject(HostFailureKind::state_unreadable, {.problem = "Unreadable preset."},
+                   other_file);
     require(host_report(refused, facts(stereo)).filter_note ==
                 "Could not load “Alternative.vstpreset”.",
             "the refusal must name the file that was chosen");
@@ -1009,12 +1111,11 @@ void cases() {
         same.load(
             HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {},
             HostRequest{HostFilterSource::file, "/Users/me/Music/Convolver/filter.cfg"});
-        const detail::Advice unreadable{
-            "filter.cfg: cannot read this file",
-            "The host runs plug-ins in Apple's Audio Unit hosting process, which macOS never lets "
-            "read the Downloads folder.",
-            "Copy the file into your Music folder.",
-            {}};
+        const detail::Advice unreadable{.problem = "filter.cfg: cannot read this file",
+                                        .cause = "The host runs plug-ins in Apple's Audio Unit "
+                                                 "hosting process, which macOS never lets "
+                                                 "read the Downloads folder.",
+                                        .fix = "Copy the file into your Music folder."};
         same.reject(HostFailureKind::filter_file, unreadable,
                     HostRequest{HostFilterSource::file, "/Users/me/Downloads/filter.cfg"});
         const auto r1 = host_report(same, facts(stereo));
@@ -1068,7 +1169,7 @@ void cases() {
     {
         HostFilter host_preset(8);
         host_preset.load(HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {});
-        host_preset.reject(HostFailureKind::state_unreadable, {"Unreadable preset."},
+        host_preset.reject(HostFailureKind::state_unreadable, {.problem = "Unreadable preset."},
                            HostRequest{HostFilterSource::state, "", 3});
         const auto rs = host_report(host_preset, facts(stereo));
         require(reference(rs, "Refused preset") == "the project or preset (request 3 in the log)" &&
@@ -1088,7 +1189,8 @@ void cases() {
         unreadable.load(
             HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {},
             HostRequest{HostFilterSource::file, "/filters/room.cfg"});
-        unreadable.reject(HostFailureKind::filter_file, {"/filters/broken.wav could not be read."},
+        unreadable.reject(HostFailureKind::filter_file,
+                          {.problem = "/filters/broken.wav could not be read."},
                           HostRequest{HostFilterSource::file, "/filters/broken.wav"});
         const auto ru = host_report(unreadable, facts(stereo));
         auto stopped = facts(stereo);
@@ -1405,7 +1507,9 @@ void actions() {
     const std::string path = "/Users/me/Filters/room.cfg";
     HostFilter named(8);
     named.reject(HostFailureKind::filter_file,
-                 {path + ":2:1: the delay line has 3 values", "A cause.", "A fix.", {}},
+                 {.problem = path + ":2:1: the delay line has 3 values",
+                  .cause = "A cause.",
+                  .fix = "A fix."},
                  {HostFilterSource::file, path, 1});
     const auto shown = host_report(named, choosing);
     require(shown.problem == "room.cfg:2:1: the delay line has 3 values." &&
@@ -1415,8 +1519,10 @@ void actions() {
     // the path.
     HostFilter caused(8);
     caused.reject(HostFailureKind::filter_file,
-                  {path + " is for 48000 Hz", path + " is an IR file used directly as the filter.",
-                   "Replace " + path + ".", "Or rename " + path + "."},
+                  {.problem = path + " is for 48000 Hz",
+                   .cause = path + " is an IR file used directly as the filter.",
+                   .fix = "Replace " + path + ".",
+                   .note = "Or rename " + path + "."},
                   {HostFilterSource::file, path, 1});
     const auto parts = host_report(caused, choosing);
     require(parts.cause == "room.cfg is an IR file used directly as the filter." &&
@@ -1492,6 +1598,12 @@ std::string stream_text(double value, int precision, bool fixed, bool plus) {
     out << value;
     return out.str();
 }
+// The format is one of four literals, which GCC and Clang cannot follow
+// through the variable (-Wformat-nonliteral, part of -Wformat=2; CI-107).
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+#endif
 std::string printf_reference(double value, int precision, bool fixed, bool plus) {
     const char* format = fixed ? (plus ? "%+.*f" : "%.*f") : (plus ? "%+.*g" : "%.*g");
     // On the stack: a std::vector here cost about 13 microseconds a call
@@ -1500,6 +1612,9 @@ std::string printf_reference(double value, int precision, bool fixed, bool plus)
     const int length = std::snprintf(text.data(), text.size(), format, precision, value);
     return {text.data(), static_cast<std::size_t>(length)};
 }
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 void decimal_text(bool c_locale) {
     std::vector<double> values{0.0,
                                -0.0,
@@ -1653,7 +1768,7 @@ void wider_inputs() {
             "a kept crossover that does not suit the host: " + rk.mix_note + " | " +
                 rk.explanation + " | " + rk.settings);
     HostFilter failed(8);
-    failed.reject(HostFailureKind::filter_file, {"The filter file could not be read."});
+    failed.reject(HostFailureKind::filter_file, {.problem = "The filter file could not be read."});
     const auto rf = host_report(failed, facts(six, {0, .5}));
     require(view::window_content(&rf, true, true).status_name == "Load failed" &&
                 rf.mix_note ==
@@ -1779,7 +1894,7 @@ void awaiting_validation() {
     // under the heading and in the file lines, not only in the log; the
     // status line keeps the kept filter's reason (jrp, 21 November 2026,
     // PLUG-44).
-    restored.reject(HostFailureKind::filter_file, {"The file could not be read."},
+    restored.reject(HostFailureKind::filter_file, {.problem = "The file could not be read."},
                     HostRequest{HostFilterSource::file, "/filters/broken.wav"});
     r = host_report(restored, facts(placeholder));
     s = host_status(restored, placeholder, true, {});
@@ -1802,7 +1917,7 @@ void awaiting_validation() {
         g.load(HostState{filter(48000, 2)}, std::nullopt, {}, chosen, nullptr,
                HostLoadCheck::keep_until_suited);
         static_cast<void>(test::started(g, placeholder));
-        g.reject(HostFailureKind::filter_file, {"The file could not be read."},
+        g.reject(HostFailureKind::filter_file, {.problem = "The file could not be read."},
                  HostRequest{HostFilterSource::file, "/filters/broken.wav"});
         const auto gr = host_report(g, facts(placeholder));
         const auto window = view::window_content(&gr, true, true);
@@ -1815,7 +1930,7 @@ void awaiting_validation() {
     // kHz host, then broken.wav is refused. The message explains broken.wav,
     // the latest action, and says the filter is still selected and what it
     // plays at, rather than telling the user to change the rate as the fix.
-    f.reject(HostFailureKind::filter_file, {"/filters/broken.wav could not be read."},
+    f.reject(HostFailureKind::filter_file, {.problem = "/filters/broken.wav could not be read."},
              HostRequest{HostFilterSource::file, "/filters/broken.wav"});
     r = host_report(f, facts(placeholder));
     require(r.problem.rfind("broken.wav could not be read", 0) == 0 &&
@@ -2315,7 +2430,8 @@ void bypass_follows_status() {
     {
         // A failed first load keeps no filter, so nothing plays.
         HostFilter f(8);
-        f.reject(HostFailureKind::state_unreadable, {"The saved state could not be read."});
+        f.reject(HostFailureKind::state_unreadable,
+                 {.problem = "The saved state could not be read."});
         all.push_back({"failed first load", host_report(f, bypassed(stereo, {0, .5})), true});
     }
     {
@@ -2421,7 +2537,7 @@ void report_count() {
     static_cast<void>(f.observe(totals)); // The same totals: nothing new.
     require(count(f, given) == last, "the count moved for faults already taken");
     // A refusal.
-    f.reject(HostFailureKind::filter_file, {"/filters/x.wav: not found", {}, {}, {}});
+    f.reject(HostFailureKind::filter_file, {.problem = "/filters/x.wav: not found"});
     moved("a refusal");
     r = host_report(f, given);
     require(contains(r.explanation, "not found"), "the refusal not reported: " + r.explanation);
@@ -2472,7 +2588,7 @@ void revision_moves() {
     moves("reject()", [&] {
         HostRequest file{HostFilterSource::file, "/filters/rates.txt", 0};
         file.kind = HostRequestKind::chosen_file;
-        f.reject(HostFailureKind::filter_file, {"unreadable", {}, {}, {}}, file);
+        f.reject(HostFailureKind::filter_file, {.problem = "unreadable"}, file);
     });
     // fail_request() changes only a filter with none accepted.
     HostFilter none(8);
@@ -2553,6 +2669,106 @@ void meters_words() {
     require(contains(busy, "Output meters: not read, as a filter was loading") &&
                 !contains(busy, "has not started"),
             "meters not read:\n" + busy);
+}
+
+// EDGE-23: the Processing time lines, in Technical details and Copy
+// Diagnostics, short labelled figures with the explanation under them
+// (jrp's review of PR 697), and through the Audio Unit's encoding.
+void processing_time_words() {
+    HostMeters m;
+    m.sample_rate = 48000;
+    m.outputs = {{}};
+    // No block size (no processor has said it): no lines.
+    require(processing_time_lines(m).empty() && !contains(meters_text(m), "Processing time"),
+            "processing time without a block");
+    m.processing.block = 512;
+    const std::string since = "since the host last started the plug-in, a filter was loaded or "
+                              "Reset Peaks was pressed";
+    const HostReference about{
+        "About these figures",
+        "Convolver's own processing time, measured by the clock, so it includes any time the "
+        "system took the processor away; the host, other plug-ins and the audio device can still "
+        "cause dropouts. The average percentage uses the duration of the audio processed. "
+        "The longest block and the overrun count use the host's largest block ("
+        "512 frames, 10.67 ms). Many hosts send smaller blocks, which allow less time each."};
+    const auto text = [](const std::vector<HostReference>& lines) {
+        std::string t;
+        for (const auto& [label, value] : lines)
+            t += label + ": " + value + "\n";
+        return t;
+    };
+    require(processing_time_lines(m) ==
+                std::vector<HostReference>{
+                    {"Processing time", "no real-time blocks measured " + since}, about},
+            "none measured:\n" + text(processing_time_lines(m)));
+    m.processing.offline = true;
+    require(processing_time_lines(m) ==
+                std::vector<HostReference>{
+                    {"Processing time", "no real-time blocks measured " + since},
+                    {"Offline render", "not measured: it runs at whatever speed the host chooses."},
+                    about},
+            "offline only:\n" + text(processing_time_lines(m)));
+    m.processing = {.calls = 1000,
+                    .nanoseconds = 800'000'000,
+                    .longest = 6'000'000,
+                    .overruns = 0,
+                    .frames = 512'000,
+                    .block = 512};
+    const auto busy = processing_time_lines(m);
+    require(busy ==
+                std::vector<HostReference>{
+                    {"Processing time", "1000 blocks, 11 s of audio, " + since},
+                    {"Average block", "0.80 ms (7.5% of the audio's time)"},
+                    {"Longest block", "6.00 ms (56% of 10.67 ms, the host's largest block)"},
+                    {"Blocks over 10.67 ms", "none"},
+                    {"Suggestion", "the longest block took more than half of 10.67 ms: a "
+                                   "larger Latency uses less processor time per block."},
+                    about},
+            "processing time:\n" + text(busy));
+    require(contains(meters_text(m), "\n" + text(busy)),
+            "Copy Diagnostics' lines:\n" + meters_text(m));
+    // A host may send less than its maximum. At 48 kHz, 240 frames take
+    // 5 ms, but the host allows up to 480 frames (10 ms).
+    m.processing = {
+        .calls = 1, .nanoseconds = 1'000'000, .longest = 1'000'000, .frames = 240, .block = 480};
+    const auto small = meters_text(m);
+    require(
+        contains(small, "Average block: 1.00 ms (20% of the audio's time)") &&
+            contains(small, "Longest block: 1.00 ms (10% of 10.00 ms, the host's largest block)") &&
+            contains(small, "Blocks over 10.00 ms: none"),
+        "short block percentages:\n" + small);
+    // Light work, overruns and an offline render too.
+    m.processing = {.calls = 1,
+                    .nanoseconds = 42'000,
+                    .longest = 42'000,
+                    .overruns = 1,
+                    .frames = 64,
+                    .block = 64,
+                    .offline = true};
+    m.sample_rate = 1'000'000; // 64 µs allowed: 42 µs is 66% of it.
+    auto one = text(processing_time_lines(m));
+    require(
+        contains(one, "Processing time: 1 block, ") &&
+            contains(one, "Average block: 0.042 ms (66% of the audio's time)\n") &&
+            contains(one, "Longest block: 0.042 ms (66% of 0.064 ms, the host's largest block)") &&
+            contains(one, "Blocks over 0.064 ms: 1 of 1\n") && contains(one, "Suggestion: ") &&
+            contains(one, "Offline render: not measured"),
+        "one block:\n" + one);
+    m.processing.overruns = 2;
+    m.processing.calls = 3;
+    m.processing.longest = 20'000;
+    m.processing.nanoseconds = 27'000;
+    m.processing.frames = 192;
+    const auto two = text(processing_time_lines(m));
+    require(contains(two, "Blocks over 0.064 ms: 2 of 3\n") &&
+                contains(two, "(14% of the audio's time)") && contains(two, "(31% of 0.064 ms") &&
+                !contains(two, "Suggestion"),
+            "two overruns:\n" + two);
+    // Through the Audio Unit's encoding, whole or not at all.
+    require(decode_meters(encode_meters(m)) == m, "processing time through the encoding");
+    auto huge = m;
+    huge.processing.block = max_block_frames + 1;
+    require(!decode_meters(encode_meters(huge)), "an impossible block decoded");
 }
 
 // DIAG-39 (an outside walkthrough of the window, 13 December 2026): a
@@ -2687,6 +2903,9 @@ int main() {
             {"log_agrees", log_agrees},
             {"diagnostics", diagnostics},
             {"meters_words", meters_words},
+            {"processing_time_words", processing_time_words},
+            {"processing_time_words_in_comma_locale",
+             [] { convolver::test::in_comma_locale("processing time", processing_time_words); }},
             {"meters_words_in_comma_locale",
              [] { convolver::test::in_comma_locale("meters", meters_words); }},
             {"wider_inputs", wider_inputs},

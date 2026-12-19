@@ -11,8 +11,14 @@ text of those [cut back on 12 December 2026](docs/archive/todo/2026-12-12-open-i
 and finished items are listed under [done](#done).
 
 **In short:** jrp published
-[1.2.19](https://github.com/jrp2014/convolver/releases/tag/v1.2.19) on
-12 December 2026, a maintenance release after
+[1.4.14](https://github.com/jrp2014/convolver/releases/tag/v1.4.14) on
+19 December 2026, after the
+[1.3.32](https://github.com/jrp2014/convolver/releases/tag/v1.3.32) preview
+(17 December),
+[1.3.22](https://github.com/jrp2014/convolver/releases/tag/v1.3.22)
+(13 December),
+[1.2.19](https://github.com/jrp2014/convolver/releases/tag/v1.2.19)
+(12 December) and
 [1.2.7](https://github.com/jrp2014/convolver/releases/tag/v1.2.7)
 (10 December), the first full release after
 [1.0.0](https://github.com/jrp2014/convolver/releases/tag/v1.0.0) (6 December,
@@ -87,14 +93,15 @@ request unless it says otherwise, with one commit and fragment for each
 item ([full CI runs](docs/develop/workflow.md#full-ci-runs), rule 3).
 Step 1, EDGE-1's part 2 with HOST-17's list checks and IO-2's documented
 route, is done: merged in #581, and jrp's REAPER check of a list passed in
-the 1.2.7 smoke test. Step 2, PERF-68, is parked (see [parked](#parked)).
+the 1.2.7 smoke test. For step 2, PERF-68, jrp accepted the scheduler
+after the [M5 Max comparison](docs/develop/fft-measurements.md#m5-max-scheduler-results).
 Step 3 goes one item at a time, and step 4
 fits into free CI slots beside any step. A correctness regression still
 goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-101 and PLUG-102 (the Option E window: its design, then today's window in it), then EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23; EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
+| 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-101 and PLUG-102 (the Option E window: its design, then today's window in it), then EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 
 ### Depends on
@@ -113,6 +120,7 @@ goes first whenever one is found.
 | **VST3-13**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
 | **HOST-17** | A host's exported tail (the deadlines at 64 and 128 frames passed on jrp's Mac, 13 December 2026) | jrp's Mac session after the checks left |
+| **PERF-68** | Recheck the PFFFT short filter and eight-channel timings | A quiet Intel Mac |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
 | **PERF-29** | A quicker start for long filters in Audacity: Audacity's start timed again on the current release (the restore benchmark on jrp's Mac, 13 December 2026, put Convolver's part of a 120 s restore at 53 ms), then, if preparation still dominates, shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76** | The new window layout, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
@@ -120,6 +128,7 @@ goes first whenever one is found.
 | **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
 | **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
 | **CI-101** | Candidates after a merge only when the pull request rules would build them | A week of overnight full CI beside the full post-merge runs, and jrp's review of it |
+| **CI-112** | Speed budgets and Mac loading responsiveness in the overnight full CI | Measurements repeatable enough on shared runners that a slow night is not mistaken for a regression (jrp, 15 December 2026) |
 
 ### Needs a decision
 
@@ -129,9 +138,11 @@ goes first whenever one is found.
 | **CFG-4** | A structured configuration format such as YAML, to think about (jrp, 6 December 2026) | Whether to add one, and which |
 | **CI-91** | A merge of documentation alone carrying the previous merge's run on `main` while it is still going ([CI throughput](docs/archive/reviews/2026-12-06-ci-throughput.md)) | Whether a commit on `main` may show as passed before the run it relies on has finished |
 | The rest of **PLUG-25** | Marking a host rate as not yet confirmed | Whether to mark it |
+| **EDGE-25** | Optional SOFA import for binaural listening | Which data sets, positions and reader to support |
 | **IO-2**'s conversion | Offline resampling of an IR for a rate it was not made for, beyond the [documented route](docs/use/configuration.md#a-filter-for-another-sample-rate) | Whether Convolver resamples |
 | **REL-42** | Windows code signing and Linux packaging after 1.0, which ships unsigned Windows installers and a Linux ZIP copied by hand | Whether to sign the Windows files, and how; whether to offer a Linux package, and which |
 | **LV2-12** | Mismatch shown on the LV2 status port, which shows Load failed for it today | Whether to add a sixth value to the port |
+| **EDGE-26** | Optional stereo width for reverb | Which channel layouts, control and saved settings to support |
 | **PLUG-88** | Whether VST3 could be a single component ([plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#8-vst3s-processor-and-controller)) | Whether to change the VST3 plug-in's classes and saved state, once the report shows what hosts and 1.0 projects do |
 
 ### Parked
@@ -146,9 +157,8 @@ Media Foundation items are parked by owner decision instead.
 | Items | Note |
 | --- | --- |
 | **PERF-17** | Profiling and measurement-only work |
-| **PERF-68** | A lone instance's costliest callbacks: neither measured design helps every supported workload, and both change output by float rounding (jrp, 13 December 2026) |
-| **PERF-72** | One preparation for a restore that changes Latency, found by the external review of 1.2.24: optimisation, so parked until jrp places it |
 | **PERF-75** | Why loads broke the hold limit in REL-44's macOS qualification runs before passing on a retry, cold and warm, first loads and a replacement: for later investigation (jrp, 13 December 2026) |
+| **PERF-80** | Compare partition choices at different routing densities |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
@@ -162,10 +172,10 @@ Media Foundation items are parked by owner decision instead.
   and for each step whether it worked, where they hesitated and what needed
   help; and each finding has fixed the guides or the product, with the
   affected steps repeated.
-- [ ] **REL-4 — Make each release findable.** The
-  [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable)
-  after each release, with the community posts and the LV2 list proposal
-  those steps name. Recurs with each release.
+- [ ] **REL-4 — Make Convolver findable.** The
+  [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable):
+  the listings after each release, and the community posts and the LV2 list
+  proposal once, linking the README rather than a release.
 - [ ] **REL-42 — Decide Windows signing and Linux packaging.** The
   releases ship unsigned Windows installers, so Windows shows a SmartScreen
   warning, and a Linux ZIP whose plug-ins are copied by hand; jrp's decision
@@ -357,8 +367,9 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   from the keyboard with macOS's *Keyboard navigation* on (on 1.2.19, 13
   December 2026, REAPER and GarageBand kept the name and Choose Filter in
   place and recovered from the menu; with it off, Tab never reaches Choose
-  Filter, [record](docs/archive/reviews/2026-12-13-mac-todo-session.md)), and a new `docs/use/images/window-refused-rate.jpg`
-  (the guide's shows a refused file's wording from before 1.2.19). **Done
+  Filter, [record](docs/archive/reviews/2026-12-13-mac-todo-session.md)).
+  The guide's `docs/use/images/window-refused-rate.jpg` was retaken on
+  1.3.22, 13 December 2026, with the refusal's current wording. **Done
   when** loading a valid filter, refusing a replacement and loading a valid
   one again keeps the name and Choose Filter in place, says what is audible
   after the refusal and leaves no empty space; ordinary stereo bypass shows
@@ -413,9 +424,13 @@ upstream, or state support in FFmpeg's `lv2` filter
   ([a filter for another sample rate](docs/use/configuration.md#a-filter-for-another-sample-rate),
   7 December 2026). **Remains:** whether Convolver resamples, jrp's
   decision ([edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#1-a-filter-for-every-sample-rate)).
+  If approved, verify an offline converter against reference
+  signals, then add file output and document how to select the converted IR.
   **Done when** he has decided and any conversion is an explicit operation
-  tested for gain, delay, length and metadata, with a mismatch still
-  refused by default.
+  that writes a separate IR at a chosen rate. Check gain, delay, length
+  and metadata when converting 44.1 and 96 kHz IRs to 48 kHz, including alias
+  rejection when downsampling.
+  Playback still refuses a rate mismatch by default. Effort M if approved.
 
 ## VST3 SDK features not yet used
 
@@ -467,6 +482,15 @@ relevant to a convolver unless the product changes.
 
 ## FFT libraries and performance
 
+- [ ] **PERF-80 — Choose partitions by matrix density.** Compare the current
+  layout with one costed by active routes, shared input transforms and
+  outputs ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#sound-aware-and-platform-aware-optimisation)).
+  Measure the current layout, then test a candidate with the same filters
+  and shared inputs. Vary the active pairs (8, 16, 32, 64) in an 8×8 matrix at
+  48 kHz with 65,536 taps and 64- and 256-frame callbacks. **Done when** CPU,
+  p99 callback time, memory and oracle error show where the choice helps
+  or hurts. Keep the current layout unless the measurements justify a change.
+  Effort S for the study, M for a planner change if justified.
 - [ ] **PERF-2 — Inverse-transform sharing or nonuniform partitions.** The
   non-uniform engine shipped in 0.13.2. **Remains:** of check 9's session,
   listening by a person and projects from 0.12.12 (the 30 s reverb played in
@@ -509,32 +533,33 @@ relevant to a convolver unless the product changes.
   whose L1 data cache is larger, or another CPU shows a gain. **Done
   when** a measured gain, bit-identical output and the kernel divergence
   tests.
-- [ ] **PERF-68 — Smoother callbacks for a lone instance.** One instance's
-  costliest callback is still the one before each largest-block boundary,
-  with its inverse transforms
-  ([staggered instances](docs/develop/fft-measurements.md#staggered-instances)).
-  Two designs are measured: finishing each block size's work early (7
-  December 2026), and doing each spread unit once half its cost is due
-  (13 December 2026), which lowered long reverbs' costliest callback by
-  12–18% but left a stereo room correction's unchanged or up to 17% worse
-  ([measurements](docs/develop/fft-measurements.md#staggered-instances)).
-  A lone instance's p99 is set by the largest transforms, which no
-  placement splits. Either changes output by float rounding, the command
-  line's too. Parked. **Worth doing when** dropouts at small buffers are
-  reported for a lone instance, or a design that keeps different stages'
-  transforms off the same callback lowers the costliest callback for
-  every supported workload. **Done when** that design does so at
-  64-frame callbacks, measured with PFFFT and Accelerate, with the oracle
-  tests passing and jrp's choice on rounding recorded.
+- [ ] **PERF-68 — Check the remaining Intel Mac timings.** jrp accepted
+  the scheduler on 17 December after the
+  [M5 Max comparison](docs/develop/fft-measurements.md#m5-max-scheduler-results).
+  The [14-job rerun](docs/develop/fft-measurements.md#native-windows-arm64-msvc-after-fft-11)
+  passed, including native Windows ARM64 MSVC after
+  [#691](https://github.com/jrp2014/convolver/pull/691). On MSVC the
+  median recurring peak fell 6.23% and p99 fell 9.70%, with mean time
+  up 0.03%. Across the original 13 jobs the peak fell 11.83%
+  (previously 11.20%) and p99 fell 5.68% (6.00%).
+  On hosted Intel Mac PFFFT the short filter mean fell 0.75%, but
+  p99 rose 1.70% and the eight-channel mean rose 2.50%. All three
+  changed direction across runs.
+  **Done when** the 2,048-tap filter's mean and p99 and the eight-channel
+  correction's mean have been checked on a quiet Intel Mac with moves
+  on and off, and any repeatable increase recorded.
 
 ### Kernel rounding
 
-Guidance, not an item (jrp, 5 November 2026): when
-[`kernels.inc`](portable/kernels.inc) next changes, try whether ordinary
-compiler arithmetic can replace its special rounding while staying within
+Guidance (jrp, 5 November 2026): try whether ordinary compiler arithmetic
+can replace [`kernels.inc`](portable/kernels.inc)'s special rounding within
 the oracle and `native.kernel_divergence` bounds and the performance
-targets. The AVX2 kernels stay; routing, gain, delay and scaling stay exact;
-nothing changes before then. The reasoning is in the
+targets. Tried on 17 December 2026: plain loops kept accuracy but gained no
+speed (0–7% slower with several compilers, up to 20% with ClangCL), and jrp
+kept the fused multiply-add intrinsics
+([measurements](docs/develop/fft-measurements.md#plain-arithmetic-in-the-avx2-kernels)).
+Try again only with a compiler or target that changes that picture. The
+reasoning is in the
 [archived text](docs/archive/todo/2026-11-20-open-item-history.md#kernel-rounding).
 
 ### Loading responsiveness
@@ -545,18 +570,6 @@ was set and the measurements behind it are in the
 the test in [load timing](docs/develop/load-timing.md) and the procedure in
 [responsiveness qualification](docs/develop/releasing.md#responsiveness-qualification).
 
-- [ ] **PERF-72 — One preparation for a restore that changes Latency.**
-  While audio plays, restored state whose Latency differs from the one
-  playing prepares its filter twice: at the old Latency, as any restore
-  does, then again for the new one (VST3's `Processor::install()` then
-  `choose_latency()`; the Audio Unit's `install()` then its Latency queue,
-  which also leaves the old Latency playing, and reported, until the queue
-  has built the new processor). Found by the external review of 1.2.24
-  and verified in ROBUST-21, which left it for its own change: the fix
-  passes the filter to the new Latency's processor only, and must fall
-  back to preparing it at the old Latency when that processor cannot be
-  built. **Done when** such a restore prepares the filter once in each
-  format, with a test that counts the preparations.
 - [ ] **PERF-75 — Find why a load sometimes holds the host's thread far
   longer on the qualification's Mac.** For later investigation (jrp, 13 December 2026). In
   both test runs of the release's macOS qualification (REL-44; candidate
@@ -574,9 +587,18 @@ the test in [load timing](docs/develop/load-timing.md) and the procedure in
   their first attempt and passed on a retry, the Audio Unit's "load
   property" with the 1 s filter both cold (first load 328.0 ms) and warm
   (397.4 ms), and VST3 "window file" with the 10 s filter warm, whose
-  replacement, not its first load, took 519.2 ms. The AU case has now
-  recurred in three qualification runs; whether the runner or Convolver
-  causes it is not known. A pause when loading or replacing a filter in
+  replacement, not its first load, took 519.2 ms. The AU case
+  recurred in all three qualification runs up to 1.3.22; whether the runner or Convolver
+  causes it is not known. Later runs kept the pattern: the unpublished
+  v1.4.12's first attempt broke the limit with the Audio Unit's first load
+  of the 1 s filter (174.6 ms; 2.3 ms on the retry, 42.5 ms on jrp's
+  M5 Max) and a warm VST3 replacement with the 10 s filter (121.1 ms;
+  41.8 ms on the retry), and v1.4.14's candidate run 50408591307 retried
+  six cases: VST3 "window file" with the 1 s filter cold (129.8 ms) and
+  warm (149.2 ms), the Audio Unit's "load property" with the 1 s filter
+  cold (278.1 ms) and warm (169.2 ms), its warm RestoreState with the 10 s
+  filter (115.8 ms), and its warm RestoreState with the 1 s filter, not
+  judged after a late callback. A pause when loading or replacing a filter in
   jrp's Mac sessions is worth noting against it. **Done when** the
   cost is found and either removed or kept off the host's thread, or
   shown to come from the runner, with the evidence in
@@ -598,15 +620,21 @@ and the owner's decision its row names, and keeps its
 
 - [ ] **EDGE-2 — Show what a filter does.** Steps 5 to 7 of the
   [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-filter-display).
+  Verify the command-line analysis against a direct DFT, then
+  use one display model on macOS and Windows, in that order. Check
+  keyboard and screen reader access on both.
   **Done when** `--inspect --response` reports each
   input-to-output pair's impulse response, magnitude, phase, group delay,
   decay, decay times and routing, with text and JSON output checked
-  against independent double-precision calculations; the macOS and
-  Windows plug-in windows present the same information graphically and
-  accessibly, including comparisons between filters; individual
-  contributing paths remain identifiable where the source information is
-  available (jrp, 12 December 2026). The installed library API is
-  considered separately after API-1. Effort M.
+  against independent double-precision calculations for a delayed impulse,
+  opposite taps, silence, spectral nulls and a routed stereo response. The macOS and
+  Windows plug-in windows show the same information graphically, including
+  the impulse waveform and frequency response with labelled time,
+  frequency and level axes. The displays are accessible and allow
+  comparisons between filters, and agree with the text and JSON results,
+  silence and spectral nulls included. Individual contributing paths remain
+  identifiable where the source information is available (jrp, 12 December
+  2026). The installed library API is considered separately after API-1. Effort M.
 - [ ] **EDGE-4 — Selectable filter banks, level-matched.** Rank 1 since
   12 December 2026, with VST3-2
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#9-compare-two-filters-level-matched)):
@@ -635,8 +663,12 @@ and the owner's decision its row names, and keeps its
 - [ ] **EDGE-7 — Decay and damping.** Per-band decay reshaping, only after
   EDGE-6 is in use and jrp decides. Effort L.
 - [ ] **EDGE-8 — Immersive layouts beyond 8 channels.** **Done when**
-  7.1.4, 9.1.6 or up to 16 × 16 load in the plug-ins with existing
-  identities and sessions kept. Effort M to L.
+  a host opens 7.1.4 and 9.1.6 on a single bus with the intended channels
+  in order, and existing stereo and eight-channel projects reopen and
+  play unchanged. VST3 and AU now take up to 16 × 16 in adapter tests,
+  and LV2 has fixed 12→12 and 16→16 layouts (LV2-16).
+  [Host checks](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#13-layouts-beyond-8-channels)
+  remain open.
 - [ ] **EDGE-9 — Delays finer than a sample.** **Done when** an opt-in
   fractional delay is baked into the filter, its cost, bandwidth and error
   stated and tested independently, and the applied delay is shown in
@@ -720,29 +752,52 @@ and the owner's decision its row names, and keeps its
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#17-combine-filters-offline)):
   filters in series (room correction, then a level correction, then a
   crossover's per-driver corrections) written as one equivalent filter or
-  configuration, beside CFG-4. **Done when** the result matches the
-  series computed independently in double precision within the engine
-  oracle tests' bound; needs jrp's decision
-  on the tool and its output. Effort M.
-- [ ] **EDGE-23 — Show whether the computer keeps up.** Rank 8
-  ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#18-show-whether-the-computer-keeps-up)):
-  the buffer's time, average and longest processing time, peak share and
-  overruns of Convolver's own processing under Technical details, saying
-  that it cannot see the host or the device; complements PERF-2's planned
-  indication beside the Latency menu. **Done when** the figures match an
-  external timing within a stated margin and measuring them neither
-  allocates nor locks
-  ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#processing-time),
-  step 9: a Processing time line of figures, no gauge, jrp,
-  12 December 2026). Effort S to M.
+  configuration, beside CFG-4. Agree on the tool and output with
+  jrp, build the offline cascade, then check it against the separate
+  filters: cascade two delayed IRs of lengths N and M and check all
+  N + M − 1 taps and their channel routing. **Done when** the result
+  matches the series computed independently in double precision within
+  the engine oracle tests' bound. Effort M.
 - [ ] **EDGE-24 — Volume-dependent correction.** Beside the ranks
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#19-volume-dependent-correction)):
   loudness filters for quiet listening, chosen first as filter banks
   (EDGE-4). **Worth doing when** banks are in use and a player can give
   the playback volume, which a plug-in cannot infer from its input.
   Effort M.
+- [ ] **EDGE-25 — Optional SOFA import.** Let a listener choose a measured
+  direction and distance from a SOFA file. Agree on the supported
+  conventions and reader with jrp, map one position to two ear responses,
+  then check import and refusal cases
+  ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#20-sofa-import-for-binaural-listening)).
+  Use a redistributable fixture with unequal ear delays.
+  **Done when** the left and right head-related impulse responses match
+  the source, including relative delay, and unsupported conventions or
+  rates give a clear error. Effort M to L, depending on the reader and
+  packaging work.
+- [ ] **EDGE-26 — Optional stereo width for reverb.** Adjust the wet stereo
+  image independently of the dry signal
+  ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#21-stereo-width-for-reverb)).
+  Agree on the true-stereo mapping, range and saved settings with jrp.
+  Test the wet channel mix before exposing the control and its automation
+  to hosts. **Done when** the neutral setting preserves existing renders, mono and hard-panned inputs verify the
+  channel mapping, a four-path true-stereo test verifies the wet mix, and
+  changing width during playback causes no clicks. Effort M.
 
 ## Developer tooling
+
+- [ ] **CI-112 — Watch speed and loading responsiveness overnight.** The
+  workloads' everyday budget (PERF-21), loading responsiveness on macOS
+  (REL-44) and the small-block timings (HOST-17) run only on release tags
+  or by hand, so a regression shows first on release day. jrp chose on
+  15 December 2026 to leave them out of the
+  [overnight full CI](docs/develop/ci.md#overnight-full-ci) until their
+  measurements are repeatable: recent benchmarking showed how easily a
+  shared runner's timing noise, up to twice as slow, could raise a false
+  failure. **Worth doing when** repeated runs of one commit on GitHub's
+  runners agree closely enough to set a threshold that a slow runner does
+  not cross. **Done when** the night runs them, reports a regression past
+  that threshold as an incident and records each night's figures for
+  comparison, within the night's hour.
 
 - [ ] **CI-85 — Check what the portable pull request scope saves.** Since
   CI-84 (6 December 2026) a ready pull request that changes only portable
@@ -819,7 +874,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
 | An input from a pipe must be WAV or AIFF and is not checked for a cut-short end; `--inspect` reads a filter from a pipe only when it is a WAV or AIFF IR file needing no default routing; a configuration from a pipe must name its files by full path | None | [Input files](docs/use/command-line.md#input-files) |
 | No IR resampling or automatic channel adaptation | IO-2 | [Configuration](docs/use/configuration.md) |
-| One VST3 input and output bus of 1–8 channels; no window on Linux | VST3-13, VST3-2 | [Loading a filter](docs/use/plugin-filters.md#loading-a-filter) |
+| One VST3 input and output bus of 1–16 channels; no window on Linux | VST3-13, VST3-2 | [Loading a filter](docs/use/plugin-filters.md#loading-a-filter) |
 | No migration of old VST2 project state | VST3-6 | [Identities](docs/use/plugins.md#identities) |
 | No device playback or clock management | None | [Concepts](docs/use/concepts.md#files-and-continuous-streams) |
 | One FFT backend per binary; only FFTW has measured plans and wisdom | None | [FFT guide](docs/develop/fft-backends.md#selection-and-contract) |
@@ -856,6 +911,100 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **ROBUST-23 — Find why one audio file took over 2 s to open.** 18
+  December 2026, PR #705: the time was spent in the fuzz harness's `open()`
+  of its scratch file, before libsndfile read anything, most likely a disk
+  stall; the input itself reads in under a millisecond
+  ([overnight fuzzing](docs/develop/testing.md#overnight-fuzzing)).
+- [x] **REL-46 — Ship the Try an Example filters once per download.**
+  15 December 2026 ([where to find them](docs/use/first-sound-in-a-host.md#where-the-examples-are)).
+- [x] **DOC-98 — Document Bypass and Mix in 32-bit VSTHost.**
+  18 December 2026, PR #704
+  ([waveforms and traces](docs/archive/test-results/2026-12-18-vsthost-parameters/README.md)).
+- [x] **EDGE-23 — Show whether the computer keeps up.** 17 December 2026
+  ([the plug-in window](docs/use/plugin-window.md#what-the-window-shows)).
+- [x] **PERF-72 — One preparation for a restore that changes Latency.**
+  17 December 2026 ([Latency and tail](docs/use/plugin-settings.md#latency-and-tail)).
+- [x] **PERF-83 — Try plain arithmetic in the AVX2 kernels.** 17 December
+  2026, on jrp's request to try TODO's kernel rounding guidance
+  ([measurements](docs/develop/fft-measurements.md#plain-arithmetic-in-the-avx2-kernels)).
+- [x] **PERF-82 — The direct sum's full-chunk path for every kernel set.**
+  17 December 2026, PR #701, on jrp's request to try NEON after PERF-81
+  ([measurement](docs/develop/fft-measurements.md#every-kernel-set)).
+- [x] **PERF-81 — Sum full 64-frame chunks of the direct sum in
+  registers.** 17 December 2026, PR #698, split from PR #686 on jrp's
+  request
+  ([measurement](docs/develop/fft-measurements.md#the-direct-sum-of-full-chunks)).
+- [x] **FFT-11 — Investigate Windows ARM64 MSVC output mismatches.**
+  16 December 2026, PR #691
+  ([results and reproduction](docs/develop/fft-backends.md#windows-arm64-and-msvc-1952)).
+- [x] **DIAG-43 — Trace VST3 Bypass, Mix and Gain from editor to audio in Copy
+  Diagnostics.** 16 December 2026, PR #694
+  ([VST3 tests](docs/develop/plugin-testing.md#vst3-tests)).
+- [x] **PERF-79 — Compare the engine with Zita.** 15 December 2026
+  ([method and results](docs/develop/fft-measurements.md#comparison-with-zita-convolver)).
+- [x] **FFT-10 — Keep PFFFT's own bin order for the engine's products.**
+  15 December 2026, split from PR #686
+  ([PFFFT adapter](docs/develop/fft-backends.md#pffft-on-linux-and-windows),
+  [measurement](docs/develop/fft-measurements.md#pffft-bin-order)).
+- [x] **API-3 — Use the C++20 library where it reads better.** 16 December
+  2026, PR #692, from jrp's question whether Convolver makes full use of
+  newer standard library features
+  ([dependency choices](docs/develop/architecture.md#dependency-choices)).
+- [x] **CI-111 — Build with the newest GCC release and the next Clang
+  overnight.** 16 December 2026, PR #688
+  ([compilers](docs/develop/build.md#compilers-and-ci-machines)).
+- [x] **CI-110 — Run the night's packages on the release's clean
+  machines.** 16 December 2026, PR #688
+  ([overnight full CI](docs/develop/ci.md#overnight-full-ci)).
+- [x] **CI-109 — Fuzz for longer overnight and keep the corpus between
+  nights.** 16 December 2026, PR #688
+  ([overnight fuzzing](docs/develop/testing.md#overnight-fuzzing)).
+- [x] **CI-108 — Run the stress and soak tests overnight, under ASan and
+  ThreadSanitizer, with a new seed each night.** 16 December 2026, PR #688
+  ([overnight soaks](docs/develop/testing.md#overnight-soaks)).
+- [x] **LV2-16 — Port groups and wider LV2 layouts.** 15 December 2026:
+  port groups on every fixed layout, and 4→4, 9→9, 12→12, 16→16 and
+  Ambisonic 4→4, 9→9 and 16→16
+  ([plug-in identities](docs/develop/plugin-identities.md#channel-layouts)).
+- [x] **DOC-97 — Mention ZestBay in the user guides.** 15 December 2026,
+  PR #678 ([ZestBay](docs/use/plugin-hosts.md#zestbay)).
+- [x] **HOST-23 — Play every LV2 layout in headless Jalv, and the LV2 and
+  VST3 plug-ins in headless Carla, in the overnight CI.** 15 December 2026,
+  PR #677 ([Jalv, headless](docs/develop/plugin-testing.md#jalv-headless),
+  [Carla, headless](docs/develop/plugin-testing.md#carla-headless)).
+- [x] **CI-107 — Maximise compiler warnings and fix them.** 15 December
+  2026, PR #679 ([build](docs/develop/build.md#compilers-and-ci-machines)).
+- [x] **TEST-2 — A faster sanitizer test run.** From jrp's request of 13
+  December 2026 for a codebase review that removes redundancy and
+  verbosity and sets speed targets. 13 December 2026.
+- [x] **PERF-76 — Faster command-line renders.** From jrp's codebase
+  review of 13 December 2026. 13 December 2026
+  ([measurements](docs/develop/fft-measurements.md#command-line-renders)).
+- [x] **API-2 — One scratch and accessor path for the FFT backends.** From jrp's codebase review of
+  13 December 2026: the backends' four copies of the scratch check became
+  one, with output, saved state and messages unchanged. 13 December 2026.
+- [x] **TEST-3 — Reuse adapter test setup.** 14 December 2026, PR #670
+  ([plug-in format tests](docs/develop/plugin-testing.md#plug-in-format-tests)).
+- [x] **PERF-77 — Simplify inspection and comparison reports.** 14 December
+  2026, PR #669 ([inspecting and comparing files](docs/use/command-line-checks.md)).
+- [x] **DOC-96 — Bring the convolver comparisons up to date.**
+  14 December 2026, PR #672
+  ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#the-products-compared)).
+- [x] **PERF-78 — Find shared filters by binary search.** 14 December 2026,
+  PR #671 ([engine preparation](docs/develop/architecture.md#processing-data-flow)).
+- [x] **CI-106 — No eval in workspace.sh.** From a Skylos scan of 13
+  December 2026, whose other findings were false positives. 13 December
+  2026, PR #667 ([maintenance scripts](scripts/maintenance/README.md#the-local-workspace)).
+- [x] **CI-105 — Recognise squash merges in update-main.** 13 December
+  2026, PR #666 ([maintenance scripts](scripts/maintenance/README.md#the-local-workspace)).
+- [x] **DIAG-42 — Say "gain", not "figure", in the Status text.** Found
+  by an outside review of 13 December 2026. 13 December 2026, PR #662
+  ([status and the Convolver log](docs/use/plugin-status.md)).
+- [x] **DIAG-41 — Leave out a refusal's reason once the host's settings
+  have changed.** Found by an outside review of 13 December 2026, deferred
+  from DIAG-39. 13 December 2026, PR #662
+  ([plug-in window](docs/use/plugin-window.md)).
 - [x] **ROBUST-22 — Let Auto-Reload follow an edited `.cfg` whose old IR
   has gone.** 13 December 2026
   ([plug-in window](docs/use/plugin-window.md)).

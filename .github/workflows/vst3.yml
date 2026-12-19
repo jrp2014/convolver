@@ -31,6 +31,11 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
+
+env:
+  # CI-107: a compiler warning in Convolver's own sources fails the build.
+  CONVOLVER_WARNINGS_AS_ERRORS: 'ON'
+
 jobs:
   # Pull requests that change only documentation, or only another plug-in
   # format's or workflow's own files (CI-13), skip the builds and tests
@@ -478,6 +483,57 @@ jobs:
       - name: Explain a failure that may come from a new upstream release
         if: failure()
         run: python scripts/release/resolve.py explain-failure
+      # CI-22: a pass on re-run says so, so the earlier failure stays visible.
+      - name: Note a pass on re-run
+        if: success() && github.run_attempt != '1'
+        uses: ./.github/actions/note-retry
+
+  # HOST-23: Carla, whose VST3 host is its own, loads the plug-in from Carla
+  # projects holding a preset's state, plays it against the oracle, saves the
+  # project and reopens it (tests/plugins/carla_tests.py; the LV2 workflow
+  # runs it on the LV2 plug-in). Carla is the image's Ubuntu package (2.5.10,
+  # its newest release, on Ubuntu 26.04). jrp chose (15 December 2026) to
+  # run such host checks overnight: this job runs when the workflow is
+  # started by hand (the overnight full CI and the release tag runs start it
+  # so) and on the Monday run, never for pull requests or pushes to main.
+  carla:
+    # Skipped with the sdk job when the scope job finds nothing to build.
+    needs: sdk
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    name: Carla (headless)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Newest VST3 SDK
+        id: sdk
+        uses: ./.github/actions/locked-sources
+        with:
+          lock: vst3-sdk-lock
+          sources: vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk
+      - name: Carla, JACK and libraries
+        run: |
+          scripts/apt_install.sh --no-install-recommends carla jackd2 ninja-build libsndfile1-dev
+          python scripts/release/resolve.py packages carla jackd2
+      # The newest compiler on this image (docs/develop/build.md#compilers-and-ci-machines).
+      - uses: ./.github/actions/newest-compiler
+        with:
+          compiler: gcc
+      # Release, as a host would load it; the preset tool makes the presets.
+      - name: Convolver's VST3 bundle and preset tool (Release)
+        run: |
+          cmake -S . -B build-vst3 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_VST3=ON \
+            "-DCONVOLVER_VST3_SDK=${{ steps.sdk.outputs.vst3sdk }}" \
+            -DCONVOLVER_BUILD_TESTS=OFF -DCONVOLVER_LEGACY_TESTS=OFF
+          cmake --build build-vst3 --parallel --target convolver_vst3 convolver_preset_tool
+      - name: Carla loads, plays, saves and reopens the stereo, mono and crossover examples
+        run: python tests/plugins/carla_tests.py build-vst3/VST3/Release/Convolver.vst3 build-vst3/convolver-preset
+      - name: Explain a failure that may come from a new upstream release
+        if: failure()
+        run: python scripts/release/resolve.py explain-failure --suspect carla
       # CI-22: a pass on re-run says so, so the earlier failure stays visible.
       - name: Note a pass on re-run
         if: success() && github.run_attempt != '1'

@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
-# Archived macOS test results
+# Archived test results
 
 Look here for the measurements from a particular host session or benchmark.
 Each folder names the date and the test. The linked reports give the setup
@@ -19,6 +19,7 @@ and limits of each observation.
 | [22 November · HOST-11 REAPER](2026-11-22-host-11-reaper/) | Transport and plug-in state before saving and after reopening 0.18.10 in a new process. See the [eight-check result](../reviews/2026-11-22-host11-reaper-run2.md). |
 | [22 November · live session 0.18.10](2026-11-22-hosts-0.18.10/) | Render comparisons, finite-sample and peak checks, and saved versus restored settings. The [session report](../reviews/2026-11-22-live-session-0.18.10.md) explains the silent Audacity exports, the GarageBand metronome and the compatibility renders. |
 | [25 November · HOST-12 REAPER soak](2026-11-25-host-12-reaper-soak/) | Host readings from separate 120 s and 1,800 s runs with 0.18.23. The device reported zero as its last audio underrun time throughout. See the [30-minute run and reporting limitation](../reviews/2026-11-25-host12-reaper-soak.md). |
+| [18 December · VSTHost 1.57 and 1.58](2026-12-18-vsthost-parameters/README.md) | Windows x86 VST3 playback, reverb tails and the parameter IDs delivered after editor and host changes. |
 
 In the host files, `~` stands for the tester's home directory and
 `<scratch>` for the temporary build directory. Where several render

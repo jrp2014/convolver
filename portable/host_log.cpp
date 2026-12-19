@@ -167,18 +167,16 @@ ListChoices list_choices(const HostFilter& filter, const HostFailure& failure,
     for (const auto& entry : *list) {
         const auto& c = *entry.filter;
         if (failure.kind == HostFailureKind::sample_rate) {
-            if (std::find(choices.rates.begin(), choices.rates.end(), c.sample_rate) ==
-                choices.rates.end())
+            if (std::ranges::find(choices.rates, c.sample_rate) == choices.rates.end())
                 choices.rates.push_back(c.sample_rate);
         } else if (failure.kind == HostFailureKind::channels &&
                    (!host || c.sample_rate == host->sample_rate)) {
             const std::pair counts{c.input_channels, c.output_channels};
-            if (std::find(choices.counts.begin(), choices.counts.end(), counts) ==
-                choices.counts.end())
+            if (std::ranges::find(choices.counts, counts) == choices.counts.end())
                 choices.counts.push_back(counts);
         }
     }
-    std::sort(choices.rates.begin(), choices.rates.end());
+    std::ranges::sort(choices.rates);
     return choices;
 }
 
@@ -407,6 +405,11 @@ GainModeChange change_gain_mode(const HostFilter& filter, const HostSettings& ch
     return change;
 }
 
+std::string latency_changed_line(std::size_t before, std::size_t after) {
+    return "Latency changed from " + std::to_string(before) + " to " + std::to_string(after) +
+           " frames; the sound paused briefly while the filter engine restarted.";
+}
+
 LatencyChange change_latency(HostFilter& filter, const HostLayout& host, std::size_t max_frames,
                              const HostSettings& chosen, bool bypassed, std::size_t before,
                              void (*prepare)(), ProcessorOffer offer,
@@ -433,15 +436,11 @@ LatencyChange change_latency(HostFilter& filter, const HostLayout& host, std::si
     change.problem = !change.changed;
     try { // Best effort: out of memory for the line changes nothing else.
         const auto frames = chosen.latency;
-        change.line = change.changed
-                          ? "Latency changed from " + std::to_string(before) + " to " +
-                                std::to_string(frames) +
-                                " frames; the sound paused briefly while the filter engine "
-                                "restarted."
-                          : "Latency " + std::to_string(frames) +
-                                " frames could not be applied, so the plug-in keeps " +
-                                std::to_string(before) + " frames" +
-                                (why.empty() ? std::string(".") : ": " + why);
+        change.line = change.changed ? latency_changed_line(before, frames)
+                                     : "Latency " + std::to_string(frames) +
+                                           " frames could not be applied, so the plug-in keeps " +
+                                           std::to_string(before) + " frames" +
+                                           (why.empty() ? std::string(".") : ": " + why);
     } catch (...) {
     }
     return change;
@@ -475,16 +474,16 @@ detail::Advice gain_silence(const HostSettings& s, const FilterGains& gains) {
     // figure_db(): absent when the gain is not a finite float, as for a
     // filter whose taps add up beyond the largest float or, rarely, to so
     // little that the gain to match would be beyond it.
-    return {std::string("Gain mode ") + gain_mode_label(s.gain_mode) +
-                " has no gain for this filter, so the filtered sound is silent",
-            "This mode works out a gain from the filter's IR values, and for these it is "
-            "beyond the range of numbers Convolver plays with: the values add up to more than "
-            "about 3.4e38 or, rarely, to so little that the gain would be that large.",
-            s.gain_mode == GainMode::no_clipping && gains.estimate_db
-                ? "Choose Gain mode " + std::string(gain_mode_label(GainMode::estimate)) +
-                      ", which plays " + figure_text(*gains.estimate_db) + ", or check " + check
-                : "Check that the right IR files are named, and " + check,
-            {}};
+    return {
+        .problem = std::string("Gain mode ") + gain_mode_label(s.gain_mode) +
+                   " has no gain for this filter, so the filtered sound is silent",
+        .cause = "This mode works out a gain from the filter's IR values, and for these it is "
+                 "beyond the range of numbers Convolver plays with: the values add up to more than "
+                 "about 3.4e38 or, rarely, to so little that the gain would be that large.",
+        .fix = s.gain_mode == GainMode::no_clipping && gains.estimate_db
+                   ? "Choose Gain mode " + std::string(gain_mode_label(GainMode::estimate)) +
+                         ", which plays " + figure_text(*gains.estimate_db) + ", or check " + check
+                   : "Check that the right IR files are named, and " + check};
 }
 
 std::string gain_played(const HostSettings& s, const FilterGains& gains, bool has_filter) {
@@ -623,7 +622,7 @@ void host_log(const char* format, const std::string& lines, bool problem) noexce
     try {
         // DIAG-2: one line per event, whatever the message's own lines
         // (each message's parts are already on one line, advice_line()).
-        const auto message = detail::advice_line(Advice{lines});
+        const auto message = detail::advice_line(Advice{.problem = lines});
 #ifndef __APPLE__
         static_cast<void>(problem); // Only the unified log has levels.
 #else

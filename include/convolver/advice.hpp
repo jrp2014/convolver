@@ -15,8 +15,10 @@ namespace convolver {
 // exceptions give the same parts as text in what(), one labelled line each
 // ("Cause: ", "Fix: ", "Note: ") after the problem.
 struct Advice {
-    // The empty initializers let `Advice{"problem"}` name only the problem
-    // without a missing-field warning.
+    // Built with designated initializers, which name each part, so a cause
+    // and a fix cannot be swapped unnoticed. The empty initializers let one
+    // leave out parts (`Advice{.problem = ..., .fix = ...}`) without a
+    // missing-field warning.
     std::string problem{}, cause{}, fix{}, note{};
     bool empty() const noexcept {
         return problem.empty() && cause.empty() && fix.empty() && note.empty();

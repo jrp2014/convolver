@@ -20,6 +20,7 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -129,7 +130,7 @@ class HostProcessor::Reclaimer {
         const std::lock_guard lock(mutex_);
         if (closed_) // At exit: collect() still frees it.
             return;
-        if (std::find(watched_.begin(), watched_.end(), impl) == watched_.end()) {
+        if (std::ranges::find(watched_, impl) == watched_.end()) {
             try {
                 watched_.push_back(impl);
             } catch (...) { // Out of memory: collect() still frees it.
@@ -219,7 +220,10 @@ class HostProcessor::Reclaimer {
             return;
         stopping_ = true;
         wake_.notify_one();
-        auto worker = std::move(worker_);
+        // FFT-11: move construction here led to std::terminate at shutdown
+        // with MSVC 19.52 on ARM64. Swap leaves worker_ empty under the lock.
+        std::thread worker;
+        worker.swap(worker_);
         joining_ = true;
         lock.unlock();
         worker.join();
@@ -262,15 +266,17 @@ struct HostProcessor::Impl {
         Prepared(const Configuration& c, bool dry_, std::size_t block, const FilterGains& gains,
                  std::uint64_t instance)
             : engine(c, block), dry(dry_) {
+            if (const auto hook = preparing_filter_for_tests)
+                hook();
             detail::EngineAccess::stagger_schedule(engine, instance);
             set_gains(gains);
         }
         // Control thread; the audio thread reads them (relaxed: each figure
         // stands alone, and the ramp hides when it is seen).
         void set_gains(const FilterGains& gains) noexcept {
-            const auto place = [&](GainMode mode, const std::optional<double>& db) {
-                const auto i = static_cast<std::size_t>(mode);
-                figure[i].store(db ? gain_from_db(*db) : 0.f, std::memory_order_relaxed);
+            const auto place = [&](GainMode which, const std::optional<double>& gain_db) {
+                const auto i = static_cast<std::size_t>(which);
+                figure[i].store(gain_db ? gain_from_db(*gain_db) : 0.f, std::memory_order_relaxed);
             };
             place(GainMode::estimate, gains.estimate_db);
             place(GainMode::no_clipping, gains.no_clipping_db);
@@ -333,7 +339,11 @@ struct HostProcessor::Impl {
     // (`meter_resets`); the audio thread starts the peaks, counts and frames
     // afresh at its next chunk and records that in `meter_resets_done`, and
     // until then a reader shows them as reset. A magnitude is held as its
-    // float's bits.
+    // float's bits. The writer stores each figure with release order and
+    // the reader loads it with acquire order, so a reader that sees one new
+    // figure then sees the sequence odd or moved. No fences: ThreadSanitizer
+    // cannot follow them (GCC's -Wtsan, CI-107). It costs nothing on x86 and
+    // a few ordered stores per chunk on Arm.
     struct OutputMeter {
         std::atomic<std::uint32_t> peak{0}, level{0};
         std::atomic<std::uint64_t> overs{0};
@@ -344,6 +354,39 @@ struct HostProcessor::Impl {
     std::atomic<std::uint64_t> metered{0}; // Frames since the last reset.
     std::atomic<std::uint64_t> meter_writes{0};
     std::atomic<std::uint64_t> meter_resets{0}, meter_resets_done{0};
+    // EDGE-23: HostMeters::processing, written only by the audio thread
+    // (count_time(), offline_call()) between two writes of `timing_writes`,
+    // a sequence lock as `meter_writes` is (and with the same release and
+    // acquire orders, without fences), so meters() reads every figure of
+    // one moment: never a call counted in one figure and not yet in
+    // another, or figures from both sides of a reset (jrp's audit of PR 697,
+    // 17 December 2026). A reset that reset_meters() asked for
+    // (`meter_resets`) is honoured at the next call and recorded in
+    // `timing_resets_done`; until then a reader shows the figures as reset.
+    std::atomic<std::uint64_t> timed_calls{0}, timed_ns{0}, longest_ns{0}, overruns{0},
+        timed_frames{0}, timing_resets_done{0}, timing_writes{0};
+    std::uint64_t budget_ns = 0; // The time of `maximum` frames at `rate`.
+    bool timing_reset_pending() const noexcept {
+        return meter_resets.load(std::memory_order_acquire) !=
+               timing_resets_done.load(std::memory_order_acquire);
+    }
+    // Audio thread: `change` to the figures, inside the sequence lock,
+    // after starting them afresh if a reset was asked for.
+    template <class Change> void write_timing(const Change& change) noexcept {
+        constexpr auto relaxed = std::memory_order_relaxed;
+        constexpr auto release = std::memory_order_release;
+        const auto sequence = timing_writes.load(relaxed);
+        timing_writes.store(sequence + 1, relaxed);
+        const auto asked = meter_resets.load(std::memory_order_acquire);
+        if (asked != timing_resets_done.load(relaxed)) {
+            for (auto* n : {&timed_calls, &timed_ns, &longest_ns, &overruns, &timed_frames})
+                n->store(0, release);
+            offline_seen.store(false, release);
+            timing_resets_done.store(asked, release);
+        }
+        change();
+        timing_writes.store(sequence + 2, release);
+    }
     // Audio thread: what each channel played in the chunk being made.
     std::vector<float> chunk_peak;
     std::vector<std::uint64_t> chunk_overs;
@@ -359,7 +402,6 @@ struct HostProcessor::Impl {
     void publish_meters(std::size_t n, float fall) noexcept {
         const auto sequence = meter_writes.load(std::memory_order_relaxed);
         meter_writes.store(sequence + 1, std::memory_order_relaxed);
-        std::atomic_thread_fence(std::memory_order_release);
         const auto asked = meter_resets.load(std::memory_order_acquire);
         const bool reset = asked != meter_resets_done.load(std::memory_order_relaxed);
         for (std::size_t c = 0; c < outputs; ++c) {
@@ -367,16 +409,16 @@ struct HostProcessor::Impl {
             const auto held =
                 reset ? 0.f : std::bit_cast<float>(m.peak.load(std::memory_order_relaxed));
             m.peak.store(std::bit_cast<std::uint32_t>(std::max(held, chunk_peak[c])),
-                         std::memory_order_relaxed);
+                         std::memory_order_release);
             const auto overs = reset ? 0 : m.overs.load(std::memory_order_relaxed);
-            m.overs.store(overs + chunk_overs[c], std::memory_order_relaxed);
+            m.overs.store(overs + chunk_overs[c], std::memory_order_release);
             const auto fallen =
                 std::bit_cast<float>(m.level.load(std::memory_order_relaxed)) * fall;
             m.level.store(std::bit_cast<std::uint32_t>(std::max(fallen, chunk_peak[c])),
-                          std::memory_order_relaxed);
+                          std::memory_order_release);
         }
         const auto frames = reset ? 0 : metered.load(std::memory_order_relaxed);
-        metered.store(frames + n, std::memory_order_relaxed);
+        metered.store(frames + n, std::memory_order_release);
         if (reset)
             meter_resets_done.store(asked, std::memory_order_release);
         meter_writes.store(sequence + 2, std::memory_order_release);
@@ -442,6 +484,9 @@ struct HostProcessor::Impl {
     // it replaces then, so only one published while audio plays is retired
     // later (after its crossfade) and needs the reclaimer.
     std::atomic<bool> playing{false};
+    // EDGE-23: an offline render's call came (offline_call()), with the
+    // timing figures above; here, beside `playing`, to keep the padding low.
+    std::atomic<bool> offline_seen{false};
     // PERF-50: counted among the living processors from here until the
     // destructor's first line; declared last, so a constructor that throws
     // leaves too.
@@ -475,9 +520,9 @@ struct HostProcessor::Impl {
         wet.resize(outputs * chunk);
         old_wet.resize(wet.size());
         input_at.resize(inputs);
-        for (std::size_t c = 0; c < outputs; ++c) {
-            wet_at.push_back(wet.data() + c * chunk);
-            old_at.push_back(old_wet.data() + c * chunk);
+        for (std::size_t channel = 0; channel < outputs; ++channel) {
+            wet_at.push_back(wet.data() + channel * chunk);
+            old_at.push_back(old_wet.data() + channel * chunk);
         }
         wet_share.resize(chunk);
         old_share.resize(chunk);
@@ -486,7 +531,9 @@ struct HostProcessor::Impl {
         meters = std::make_unique<OutputMeter[]>(outputs);
         chunk_peak.resize(outputs);
         chunk_overs.resize(outputs);
-        meter_fall = output_meter_fall_db / 20 * std::log(10.0) / rate;
+        meter_fall = output_meter_fall_db / 20 * std::numbers::ln10 / rate;
+        budget_ns = static_cast<std::uint64_t>(
+            std::llround(static_cast<double>(maximum) * 1e9 / static_cast<double>(rate)));
         tail.store(prepared->engine.tail_frames());
         current = latest = prepared.release();
         set_db = clamp_gain_db(settings.gain_db);
@@ -505,19 +552,20 @@ struct HostProcessor::Impl {
     void retarget() noexcept {
         if (const auto t = target_gain(*current); t != gain_target) {
             gain_target = t;
-            gain_step = (gain_target - gain) / setting_ramp;
+            gain_step = (gain_target - gain) / static_cast<float>(setting_ramp);
             gain_ramp = setting_ramp;
         }
         if (previous) {
             if (const auto t = target_gain(*previous); t != previous_gain_target) {
                 previous_gain_target = t;
-                previous_gain_step = (previous_gain_target - previous_gain) / setting_ramp;
+                previous_gain_step =
+                    (previous_gain_target - previous_gain) / static_cast<float>(setting_ramp);
                 previous_gain_ramp = setting_ramp;
             }
         }
         if (const auto t = target_mix(); t != mix_target) {
             mix_target = t;
-            mix_step = (t - mix) / setting_ramp;
+            mix_step = (t - mix) / static_cast<float>(setting_ramp);
             mix_ramp = setting_ramp;
         }
     }
@@ -596,7 +644,7 @@ struct HostProcessor::Impl {
         level_frames = muted ? 0 : setting_ramp;
         previous_level_frames = setting_ramp;
         previous_muted = false;
-        std::fill(dry.begin(), dry.end(), 0.f);
+        std::ranges::fill(dry, 0.f);
         dry_position = 0;
         warm = 0;
         fade = 0;
@@ -608,9 +656,8 @@ struct HostProcessor::Impl {
         // PLUG-10: nothing plays until the host starts again.
         const auto sequence = meter_writes.load(std::memory_order_relaxed);
         meter_writes.store(sequence + 1, std::memory_order_relaxed);
-        std::atomic_thread_fence(std::memory_order_release);
         for (std::size_t c = 0; c < outputs; ++c)
-            meters[c].level.store(0, std::memory_order_relaxed);
+            meters[c].level.store(0, std::memory_order_release);
         meter_writes.store(sequence + 2, std::memory_order_release);
     }
     // Audio thread. Before any audio since construction or reset there is
@@ -770,7 +817,7 @@ struct HostProcessor::Impl {
                         blend = 0;
                     } else {
                         fade = std::min(crossfade, fade + 1);
-                        blend = static_cast<float>(fade) / crossfade;
+                        blend = static_cast<float>(fade) / static_cast<float>(crossfade);
                     }
                 }
                 if (bypass && dry_frames < setting_ramp)
@@ -940,7 +987,7 @@ void HostProcessor::Reclaimer::run() noexcept {
 }
 namespace {
 std::size_t offered_latency(std::size_t frames) {
-    if (std::find(host_latencies.begin(), host_latencies.end(), frames) == host_latencies.end())
+    if (std::ranges::find(host_latencies, frames) == host_latencies.end())
         throw std::invalid_argument("the latency " + std::to_string(frames) +
                                     " frames is not one the plug-ins offer (0, or 64 to 4096 "
                                     "frames in powers of two)");
@@ -1122,21 +1169,45 @@ HostMeters HostProcessor::meters() const {
         for (std::size_t c = 0; c < impl_->outputs; ++c) {
             const auto& from = impl_->meters[c];
             auto& to = m.outputs[c];
-            to.peak = std::bit_cast<float>(from.peak.load(std::memory_order_relaxed));
-            to.level = std::bit_cast<float>(from.level.load(std::memory_order_relaxed));
-            to.overs = from.overs.load(std::memory_order_relaxed);
+            to.peak = std::bit_cast<float>(from.peak.load(std::memory_order_acquire));
+            to.level = std::bit_cast<float>(from.level.load(std::memory_order_acquire));
+            to.overs = from.overs.load(std::memory_order_acquire);
         }
-        m.frames = impl_->metered.load(std::memory_order_relaxed);
+        m.frames = impl_->metered.load(std::memory_order_acquire);
         pending = impl_->meters_reset_pending();
-        std::atomic_thread_fence(std::memory_order_acquire);
         if (impl_->meter_writes.load(std::memory_order_relaxed) == before)
             break;
     }
+    // EDGE-23: the processing time, all of one moment in the same way.
+    auto& time = m.processing;
+    for (;;) {
+        const auto before = impl_->timing_writes.load(std::memory_order_acquire);
+        if (before % 2) {
+            std::this_thread::yield();
+            continue;
+        }
+        constexpr auto acquire = std::memory_order_acquire;
+        time = {.calls = impl_->timed_calls.load(acquire),
+                .nanoseconds = impl_->timed_ns.load(acquire),
+                .longest = impl_->longest_ns.load(acquire),
+                .overruns = impl_->overruns.load(acquire),
+                .frames = impl_->timed_frames.load(acquire),
+                .offline = impl_->offline_seen.load(acquire)};
+        const bool reset = impl_->timing_reset_pending();
+        if (impl_->timing_writes.load(std::memory_order_relaxed) != before)
+            continue;
+        if (reset) // Asked for and not yet honoured: shown as reset.
+            time = {};
+        break;
+    }
+    time.block = impl_->maximum;
     // Reset Peaks was pressed and no audio has come since: as the audio
     // thread will start them, keeping only the level now.
     if (pending) {
-        for (auto& o : m.outputs)
-            o.peak = 0, o.overs = 0;
+        for (auto& o : m.outputs) {
+            o.peak = 0;
+            o.overs = 0;
+        }
         m.frames = 0;
     }
     return m;
@@ -1159,6 +1230,26 @@ std::uint64_t HostProcessor::output_overs() const noexcept {
 }
 void HostProcessor::reset_meters() noexcept {
     impl_->meter_resets.fetch_add(1, std::memory_order_release);
+}
+void HostProcessor::count_time(std::chrono::nanoseconds spent, std::size_t frames) noexcept {
+    auto& i = *impl_;
+    const auto ns = static_cast<std::uint64_t>(std::max<std::chrono::nanoseconds::rep>(
+        spent.count(), 0)); // The clock is monotonic; never negative.
+    i.write_timing([&] {
+        // One writer, so a load and a store suffice.
+        constexpr auto relaxed = std::memory_order_relaxed;
+        constexpr auto release = std::memory_order_release;
+        i.timed_calls.store(i.timed_calls.load(relaxed) + 1, release);
+        i.timed_ns.store(i.timed_ns.load(relaxed) + ns, release);
+        i.timed_frames.store(i.timed_frames.load(relaxed) + frames, release);
+        if (ns > i.longest_ns.load(relaxed))
+            i.longest_ns.store(ns, release);
+        if (ns > i.budget_ns)
+            i.overruns.store(i.overruns.load(relaxed) + 1, release);
+    });
+}
+void HostProcessor::offline_call() noexcept {
+    impl_->write_timing([&] { impl_->offline_seen.store(true, std::memory_order_release); });
 }
 std::uint64_t HostProcessor::silent_outputs() const noexcept {
     return impl_->silent;

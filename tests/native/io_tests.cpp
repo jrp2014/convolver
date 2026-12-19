@@ -54,14 +54,14 @@ void* operator new(std::size_t n) {
 }
 // GCC warns that free() here mismatches the operator new above once this
 // delete is inlined; both use malloc's heap, so the pair matches.
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmismatched-new-delete"
 #endif
 void operator delete(void* p) noexcept {
     std::free(p);
 }
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
 #pragma GCC diagnostic pop
 #endif
 #include "replaced_allocation.hpp"
@@ -237,7 +237,7 @@ WaveFormat wave_format(const fs::path& p) {
     const auto u = [&](std::size_t at, int n) {
         std::uint32_t v = 0;
         for (int i = n - 1; i >= 0; --i)
-            v = v << 8 | static_cast<unsigned char>(bytes.at(at + i));
+            v = v << 8 | static_cast<unsigned char>(bytes.at(at + static_cast<std::size_t>(i)));
         return v;
     };
     require((bytes.compare(0, 4, "RIFF") == 0 || bytes.compare(0, 4, "RF64") == 0) &&

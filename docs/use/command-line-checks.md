@@ -153,8 +153,10 @@ convolver --compare host-render.wav examples/first-use/stereo/expected.wav
   samples are read (the lengths it then shows are those the files declare,
   or none for a file whose header gives no length). Silent or empty output is told so at any
   length. For any other cause, it reads both files again whole, holding at
-  most 67,108,864 samples of each, counting every channel: about 11 minutes
+  most 67,108,864 samples of each, counting every channel, or about 11 minutes
   39 seconds of stereo or 2 minutes 55 seconds of 8 channels at 48 kHz.
+  Keep both files unchanged. If a rate, channel count or length changes
+  between reads, Convolver stops the diagnosis.
   For longer files it says it cannot look for a cause; compare a shorter
   excerpt of both to find one. A file from a pipe or device cannot be read
   twice, so when either file is one, each is read whole in turn, the output

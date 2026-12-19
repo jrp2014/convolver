@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <dispatch/dispatch.h>
 #include <exception>
@@ -31,7 +32,7 @@ std::string next_tag() {
     return "Audio Unit #" + std::to_string(++instances);
 }
 
-// Every pairing of 1 to 8 input and output channels (equal counts first), or
+// Every pairing of 1 to 16 input and output channels (equal counts first), or
 // equal counts only if the registry forbids unequal ones.
 const std::vector<AUChannelInfo>& channel_infos() {
     static const auto infos = [] {
@@ -298,7 +299,7 @@ bool Effect::StreamFormatWritable(AudioUnitScope, AudioUnitElement) {
     return !IsInitialized();
 }
 
-// Planar 32-bit float (AUBase's check), 1 to 8 channels, and a whole-number
+// Planar 32-bit float (AUBase's check), 1 to 16 channels, and a whole-number
 // sample rate the engine accepts.
 bool Effect::ValidFormat(AudioUnitScope scope, AudioUnitElement element,
                          const AudioStreamBasicDescription& format) {
@@ -527,6 +528,11 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
     flags &= ~kAudioUnitRenderAction_OutputIsSilence;
     if (const auto result = input.PullInput(flags, time, 0, frames); result != noErr)
         return refuse_render(host, refused_pull, frames, 0, 0, result), result;
+    // EDGE-23: Convolver's own time starts once the input is pulled, which
+    // runs the host's graph before this unit, not Convolver.
+    AUSDK_RT_UNSAFE_BEGIN("the monotonic clock is read without locking or allocating")
+    const auto began = std::chrono::steady_clock::now();
+    AUSDK_RT_UNSAFE_END
     // The source may mark its buffers silent instead of zeroing them.
     const bool silent_input = (flags & kAudioUnitRenderAction_OutputIsSilence) != 0;
     const auto in_list = input.GetBufferListOrError();
@@ -596,6 +602,16 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
         flags |= kAudioUnitRenderAction_OutputIsSilence;
     else
         flags &= ~kAudioUnitRenderAction_OutputIsSilence;
+    // EDGE-23: a render with frames is timed, unless the host said it renders
+    // offline (kAudioUnitProperty_OfflineRender), at its own speed.
+    if (frames) {
+        AUSDK_RT_UNSAFE_BEGIN("HostProcessor's audio functions are real-time safe, unannotated")
+        if (offline_.load(std::memory_order_relaxed))
+            host->offline_call();
+        else
+            host->count_time(std::chrono::steady_clock::now() - began, frames);
+        AUSDK_RT_UNSAFE_END
+    }
     return noErr;
 }
 
@@ -642,7 +658,7 @@ OSStatus Effect::render_entry(void* self, AudioUnitRenderActionFlags* flags,
     // As AudioUnitSDK 1.4.0's AUMethodRender (AUPlugInDispatch.cpp) does,
     // which a newer SDK may change: compare when updating it. The instance
     // as its AUInstance() finds it (ComponentBase.h).
-    auto& e = *reinterpret_cast<Effect*>( // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+    auto& e = *reinterpret_cast<Effect*>(
         &static_cast<ausdk::AudioComponentPlugInInstance*>(self)->mInstanceStorage);
     if (!time || !data) { // The SDK's answer, counted as a refusal too.
         e.refuse_render(e.core_.playing.hold<0>().get(), refused_incomplete, frames, 0, 0);
@@ -669,7 +685,7 @@ OSStatus Effect::render_entry(void* self, AudioUnitRenderActionFlags* flags,
 
 AudioComponentMethod EffectLookup::Lookup(SInt16 selector) {
     if (selector == kAudioUnitRenderSelect)
-        return reinterpret_cast<AudioComponentMethod>( // NOLINT: the SDK's own cast
+        return reinterpret_cast<AudioComponentMethod>( // The SDK's own cast.
             &Effect::render_entry);
     return ausdk::AUBaseLookup::Lookup(selector);
 }

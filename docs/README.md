@@ -178,7 +178,8 @@ guides and TODO.
   solo, a display of what a filter does (impulse, frequency, phase, decay
   and routing), and a processing-load line.
 - [Edges over the leading convolution plug-ins](project/plans/2026-11-06-edges-over-other-convolvers.md):
-  how Convolver compares with Altiverb, Reverberate, Space Designer, Hang Loose Convolver, CamillaDSP and X-MCFX,
+  how Convolver compares with Altiverb, Reverberate, Space Designer, Hang Loose Convolver, CamillaDSP, X-MCFX,
+  the players Roon, JRiver, HQPlayer and Equalizer APO, and the convolution plug-ins on Linux,
   the edges it already has, the ranked edges to build after the first
   walkthrough, and the rules each keeps. The engine that adds no delay
   (0.13.2) and the idle after the tail (0.14.0) are built from it.

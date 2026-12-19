@@ -78,10 +78,18 @@ RUN_MARKER = '<!-- nightly-run: {} -->'
 KIND_FAILED = '<!-- nightly-ci: failed -->'
 KIND_MISSING = '<!-- nightly-ci: missing -->'
 BOT = 'github-actions[bot]'
-# Inputs for a run started by hand that keep a workflow's everyday length:
-# the fuzz targets run 60 seconds each, as after a merge, not the 600 of a
-# manual campaign; Monday's scheduled run keeps the longer ones.
-INPUTS = {'fuzz': {'seconds': '60'}}
+# Inputs for each run the night starts. Every job a merge runs keeps its
+# everyday length: the fuzz targets' smoke run is 60 seconds each, as after a
+# merge, not the 600 of a manual campaign; Monday's scheduled run keeps the
+# longer ones. `overnight` adds the night's own jobs (jrp, 15 December 2026):
+# the soaks and the newest GCC and next Clang (CI-108, CI-111), 15-minute fuzz
+# campaigns that keep their corpus (CI-109) and the night's packages on the
+# release's clean machines (CI-110).
+INPUTS = {
+    'regression': {'overnight': 'true'},
+    'fuzz': {'seconds': '60', 'overnight': 'true'},
+    'release': {'overnight': 'true'},
+}
 # The nightly runs at 03:17 UTC; the watchdog allows a day and some delay.
 MISSING_HOURS = 27
 STUCK_HOURS = 6

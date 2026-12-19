@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -191,7 +192,7 @@ constexpr std::size_t histogram_bins = octaves * steps + 1;
 constexpr std::size_t few_taps = 8;
 constexpr double few_smallest = 1e-9; // Relative taps the exact form leaves out.
 constexpr std::size_t largest_transform = 65536;
-constexpr double pi = 3.14159265358979323846;
+constexpr double pi = std::numbers::pi;
 
 // What the figure needs of one output, its taps relative to the largest.
 struct OutputShape {
@@ -274,7 +275,7 @@ void add_taps(OutputShape& s, std::size_t length, const Tap& tap, Transforms& tr
     const float* window = whole ? nullptr : transforms.window(size).data();
     // Segment starts, from half a segment before the first tap.
     for (std::ptrdiff_t start = whole ? 0 : -static_cast<std::ptrdiff_t>(half);
-         start < static_cast<std::ptrdiff_t>(length); start += static_cast<std::ptrdiff_t>(half)) {
+         std::cmp_less(start, length); start += static_cast<std::ptrdiff_t>(half)) {
         // The taps this segment holds: time[first..last) from tap start + k.
         const auto first = static_cast<std::size_t>(std::max<std::ptrdiff_t>(-start, 0));
         const auto last = static_cast<std::size_t>(std::min<std::ptrdiff_t>(
@@ -313,7 +314,7 @@ void add_taps(OutputShape& s, std::size_t length, const Tap& tap, Transforms& tr
 }
 
 double upper_normal(double z) {
-    return 0.5 * std::erfc(z / std::sqrt(2.0));
+    return 0.5 * std::erfc(z / std::numbers::sqrt2);
 }
 // exp(-z^2 / 2) / upper_normal(z), for z >= 0, without underflow.
 double density_ratio(double z) {

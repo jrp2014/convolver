@@ -8,6 +8,7 @@
 #include "../native/require.hpp"
 #include "../native/riff_wave.hpp"
 #include "../native/temp_path.hpp"
+#include "../plugins/wide_filter.hpp"
 #include "au/au_host.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
@@ -97,7 +98,9 @@ Configuration crossover(int rate) {
     for (std::size_t o = 0; o < 6; ++o) {
         std::vector<float> taps(300 + 40 * o);
         for (std::size_t t = 0; t < taps.size(); ++t)
-            taps[t] = static_cast<float>(std::sin(0.01 * (t + 1) * (o + 1)) / (t + 1));
+            taps[t] = static_cast<float>(
+                std::sin(0.01 * static_cast<double>(t + 1) * static_cast<double>(o + 1)) /
+                static_cast<double>(t + 1));
         c.paths.push_back({taps, {{o % 2, 1}}, {{o, 1}}});
     }
     return c;
@@ -107,7 +110,8 @@ Configuration stereo(int rate, std::size_t length = 1000) {
     for (std::size_t ch = 0; ch < 2; ++ch) {
         std::vector<float> taps(length);
         for (std::size_t t = 0; t < taps.size(); ++t)
-            taps[t] = static_cast<float>(std::exp(-0.01 * t) * (ch ? -0.5 : 0.5));
+            taps[t] =
+                static_cast<float>(std::exp(-0.01 * static_cast<double>(t)) * (ch ? -0.5 : 0.5));
         c.paths.push_back({taps, {{ch, 1}}, {{ch, 1}}});
     }
     return c;
@@ -186,11 +190,11 @@ void channel_capabilities() {
     }
     require(crossover_listed, "2 to 6 channels is not offered");
 
-    // Formats the engine cannot take are refused when the host proposes them.
-    auto nine = au_test::format(48000, 9);
+    // Formats the plug-in cannot take are refused when the host proposes them.
+    auto oversized = au_test::format(48000, 17);
     require(AudioUnitSetProperty(unit.get(), kAudioUnitProperty_StreamFormat,
-                                 kAudioUnitScope_Output, 0, &nine, sizeof nine) != noErr,
-            "9 channels accepted");
+                                 kAudioUnitScope_Output, 0, &oversized, sizeof oversized) != noErr,
+            "17 channels accepted");
     auto fractional = au_test::format(44100.5, 2);
     require(AudioUnitSetProperty(unit.get(), kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input,
                                  0, &fractional, sizeof fractional) != noErr,
@@ -201,6 +205,25 @@ void channel_capabilities() {
     require(AudioUnitSetProperty(unit.get(), kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input,
                                  0, &interleaved, sizeof interleaved) != noErr,
             "interleaved stereo accepted");
+    // Restore the saved ClassInfo in a fresh instance before rendering all outputs.
+    for (UInt32 channels : {12U, 16U}) {
+        Unit source, wide;
+        check(source.configure(48000, channels, channels, 512), "wide source formats");
+        check(source.load(convolver::test::wide_filter(channels)), "load wide filter");
+        check(wide.configure(48000, channels, channels, 512), "wide formats");
+        const auto saved = source.class_info_now();
+        const auto status = wide.restore(saved);
+        CFRelease(saved);
+        check(status, "restore wide filter");
+        check(wide.initialize(), "wide initialization");
+        Buffers audio(channels, channels, 512);
+        for (UInt32 c = 0; c < channels; ++c)
+            audio.in[c][0] = static_cast<float>(c + 1) / 16;
+        bool silent = false;
+        check(render(wide, audio, 512, false, silent), "wide render");
+        for (UInt32 c = 0; c < channels; ++c)
+            convolver::test::check_wide_output(audio.out[c], c, channels);
+    }
     // Different input and output rates: Convolver does not resample.
     auto in = au_test::format(44100, 2), out = au_test::format(48000, 2);
     check(AudioUnitSetProperty(unit.get(), kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input,
@@ -778,7 +801,7 @@ void layout_probe_before_restore() {
                 unit.failure().kind == static_cast<UInt32>(HostFailureKind::sample_rate),
             "the kept 44.1 kHz restore was not judged against the 48 kHz formats");
     check(unit.load(state_of(filter)), "restoring the 48 kHz project again");
-    require(unit.load(state_of(too_wide(48000))) != noErr, "a 9-input filter accepted");
+    require(unit.load(state_of(too_wide(48000))) != noErr, "a 17-input filter accepted");
     require(encode_host_state(unit.saved()) == encode_host_state(state_of(filter)),
             "a rejected restore replaced the filter");
 }
@@ -822,7 +845,7 @@ void bypassed_log_lines() {
     const au_test::LogSince log(process_log);
     // PLUG-84: refused for itself (more inputs than the unit takes), since a
     // wrong-rate one would be kept.
-    require(unit.load(state_of(too_wide(48000))) != noErr, "a 9-input filter accepted");
+    require(unit.load(state_of(too_wide(48000))) != noErr, "a 17-input filter accepted");
     require(log.text().find("the previous filter is kept (bypass is on)") != std::string::npos &&
                 log.text().find("keeps playing") == std::string::npos,
             "a refused replacement while bypassed is logged as playing: " + log.text());
@@ -1001,7 +1024,7 @@ void settings_parameters() {
     const auto good_data =
         CFDictionaryGetValue(static_cast<CFDictionaryRef>(saved), CFSTR(kAUPresetDataKey));
     CFDictionarySetValue(wrong_copy, CFSTR(kAUPresetDataKey), good_data);
-    require(copy.restore(wrong_copy) != noErr, "a 9-input preset accepted");
+    require(copy.restore(wrong_copy) != noErr, "a 17-input preset accepted");
     require(parameter(copy, au::gain_parameter) == 3, "a rejected preset changed a setting");
     CFRelease(wrong_copy);
     CFRelease(wrong);
@@ -1486,6 +1509,130 @@ void latency_parameter() {
     unit.uninitialize();
 }
 
+// PERF-72: restored state with another filter and another Latency, while
+// the unit renders, prepares its filter once, for the new Latency (it used
+// to be prepared at the old Latency, then again by the Latency queue), and
+// the new Latency is reported as soon as the restore returns.
+int preparations = 0;
+void count_preparation() {
+    ++preparations;
+}
+void restore_latency_prepared_once() {
+    Configuration one{48000, 2, 2, 0, {}, {}, {}}, other = one;
+    for (std::size_t ch = 0; ch < 2; ++ch) {
+        one.paths.push_back({{1.f}, {{ch, 1}}, {{ch, 1}}});
+        other.paths.push_back({{.75f}, {{ch, 1}}, {{ch, 1}}});
+    }
+    // The state to restore: `other` at Latency 1024 frames (position 5).
+    Unit source;
+    check(source.configure(48000, 2, 2, 512), "prepared-once source formats");
+    check(source.load(state_of(other)), "prepared-once source filter");
+    set_parameter(source, au::latency_parameter, 5);
+    require(latency_settled(source), "the source's Latency work did not finish");
+    const auto saved = source.class_info_now();
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "prepared-once formats");
+    check(unit.load(state_of(one)), "prepared-once filter");
+    set_parameter(unit, au::latency_parameter, 3);
+    require(latency_settled(unit), "the Latency work for 256 frames did not finish");
+    check(unit.initialize(), "prepared-once initialization");
+    require(impulse_delay(unit) == 256, "the first filter does not play at 256 frames");
+    preparing_filter_for_tests = count_preparation;
+    preparations = 0;
+    const auto restored = unit.restore(saved);
+    const double reported = unit.seconds(kAudioUnitProperty_Latency);
+    const bool settled = latency_settled(unit); // The queue's run, which finds nothing to build.
+    const int prepared = preparations;
+    preparing_filter_for_tests = nullptr;
+    CFRelease(saved);
+    check(restored, "restore another filter at 1024 frames");
+    require(settled, "the restore's Latency work did not finish");
+    require(prepared == 1, "a restore that changes Latency prepared its filter " +
+                               std::to_string(prepared) + " times");
+    require(reported == 1024.0 / 48000,
+            "the restored Latency was not reported as soon as the restore returned");
+    require(impulse_delay(unit) == 1024 && unit.saved().configuration &&
+                unit.saved().configuration->paths[0].impulse[0] == .75f,
+            "the restored filter does not play at 1024 frames");
+    // The new Latency's processor cannot be built: the filter is prepared
+    // at the Latency playing, which stays reported and played.
+    check(source.load(state_of(one)), "prepared-once second source filter");
+    set_parameter(source, au::latency_parameter, 6);
+    require(latency_settled(source), "the second source's Latency work did not finish");
+    const auto failing = source.class_info_now();
+    au::latency_preparation_for_tests = [] { throw std::runtime_error("no memory for the test"); };
+    preparing_filter_for_tests = count_preparation;
+    preparations = 0;
+    const auto kept = unit.restore(failing);
+    const bool kept_settled = latency_settled(unit);
+    const int kept_prepared = preparations;
+    preparing_filter_for_tests = nullptr;
+    au::latency_preparation_for_tests = nullptr;
+    CFRelease(failing);
+    check(kept, "restore another filter at 2048 frames");
+    require(kept_settled, "the failed Latency's work did not finish");
+    require(kept_prepared == 1, "a restore whose Latency could not be built prepared its filter " +
+                                    std::to_string(kept_prepared) + " times");
+    require(unit.seconds(kAudioUnitProperty_Latency) == 1024.0 / 48000 &&
+                impulse_delay(unit) == 1024 && unit.saved().configuration &&
+                unit.saved().configuration->paths[0].impulse[0] == 1.f,
+            "a Latency that could not be built did not leave the filter playing at 1024 frames");
+    unit.uninitialize();
+}
+
+// PERF-72 (jrp's review of PR 696): a restore that brings another Latency
+// offers its new processor to Render only once the restored Gain is stored.
+// A slice rendered on another thread the moment it is offered
+// (au::offered_for_tests) plays the new filter at the restored −20 dB, never
+// at the old 0 dB.
+namespace offered {
+Unit* unit = nullptr;
+float heard = -1;
+void render_now() {
+    std::thread audio([] {
+        Buffers b(2, 2, 512);
+        b.in[0][100] = 1; // Past any gain ramp at the processor's start.
+        bool silent = false;
+        if (render(*unit, b, 512, false, silent) == noErr)
+            heard = b.out[0][100];
+    });
+    audio.join();
+}
+} // namespace offered
+void restored_settings_before_handover() {
+    Configuration one{48000, 2, 2, 0, {}, {}, {}};
+    for (std::size_t ch = 0; ch < 2; ++ch)
+        one.paths.push_back({{1.f}, {{ch, 1}}, {{ch, 1}}});
+    // The state to restore: the same filter at −20 dB and Latency 0.
+    Unit source;
+    check(source.configure(48000, 2, 2, 512), "handover source formats");
+    check(source.load(state_of(one)), "handover source filter");
+    set_parameter(source, au::gain_parameter, -20);
+    set_parameter(source, au::latency_parameter, 0);
+    require(latency_settled(source), "the source's Latency work did not finish");
+    const auto quieter = source.class_info_now();
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "handover formats");
+    check(unit.load(state_of(one)), "handover filter");
+    set_parameter(unit, au::latency_parameter, 3);
+    require(latency_settled(unit), "the Latency work for 256 frames did not finish");
+    check(unit.initialize(), "handover initialization");
+    require(impulse_delay(unit) == 256, "the first filter does not play at 256 frames");
+    offered::unit = &unit;
+    offered::heard = -1;
+    au::offered_for_tests = offered::render_now;
+    const auto restored = unit.restore(quieter);
+    au::offered_for_tests = nullptr;
+    const bool settled = latency_settled(unit);
+    CFRelease(quieter);
+    check(restored, "restore the quieter state at Latency 0");
+    require(settled, "the restore's Latency work did not finish");
+    require(std::abs(offered::heard - .1f) < 1e-4,
+            "the slice rendered as the processor was offered heard " +
+                std::to_string(offered::heard) + ", not the restored Gain's 0.1");
+    unit.uninitialize();
+}
+
 // The text a host shows for the Status parameter's current value.
 std::string status_text(Unit& unit) {
     AudioUnitParameterStringFromValue request{au::status_parameter, nullptr, nullptr};
@@ -1591,6 +1738,17 @@ void wider_inputs() {
 
 using ::convolver::test::write_impulse_wav;
 
+bool choose(Unit& unit, const std::string& path) {
+    const auto value =
+        CFStringCreateWithBytes(nullptr, reinterpret_cast<const UInt8*>(path.data()),
+                                static_cast<CFIndex>(path.size()), kCFStringEncodingUTF8, false);
+    check(value ? noErr : -1, "file path string");
+    const auto status = AudioUnitSetProperty(unit.get(), au::load_property, kAudioUnitScope_Global,
+                                             0, &value, sizeof value);
+    CFRelease(value);
+    return status == noErr;
+}
+
 // PLUG-42, jrp's review of #258: an IR file chosen in the window while the
 // host renders, with no filter that suits it playing, is kept as a preset
 // is (it was refused and saved as a failed load); one chosen while a
@@ -1599,16 +1757,6 @@ void chosen_file_kept() {
     const auto folder = ::convolver::test::create_temp_folder("convolver-au-chosen-kept");
     const auto wav = (folder / "slow.wav").string();
     write_impulse_wav(wav, 44100, 2, 8);
-    const auto choose = [](Unit& unit, const std::string& path) {
-        const auto value = CFStringCreateWithBytes(
-            nullptr, reinterpret_cast<const UInt8*>(path.data()), static_cast<CFIndex>(path.size()),
-            kCFStringEncodingUTF8, false);
-        check(value ? noErr : -1, "file path string");
-        const auto status = AudioUnitSetProperty(unit.get(), au::load_property,
-                                                 kAudioUnitScope_Global, 0, &value, sizeof value);
-        CFRelease(value);
-        return status == noErr;
-    };
     Unit unit;
     check(unit.configure(48000, 2, 2, 512), "formats");
     check(unit.initialize(), "initialization");
@@ -1642,16 +1790,6 @@ void chosen_file_notices() {
     const auto folder = ::convolver::test::create_temp_folder("convolver-au-chosen-notices");
     const auto wav = (folder / "room.wav").string();
     write_impulse_wav(wav, 48000, 2, 8);
-    const auto choose = [](Unit& unit, const std::string& path) {
-        const auto value = CFStringCreateWithBytes(
-            nullptr, reinterpret_cast<const UInt8*>(path.data()), static_cast<CFIndex>(path.size()),
-            kCFStringEncodingUTF8, false);
-        check(value ? noErr : -1, "file path string");
-        const auto status = AudioUnitSetProperty(unit.get(), au::load_property,
-                                                 kAudioUnitScope_Global, 0, &value, sizeof value);
-        CFRelease(value);
-        return status == noErr;
-    };
     Unit unit;
     Notifications seen;
     // AUBase's own notice that the property was set (au::load_property) too.
@@ -1722,16 +1860,6 @@ void chosen_preset() {
                   static_cast<std::streamsize>(bytes.size()));
         require(static_cast<bool>(out), "chosen preset: could not write a preset");
         return path.string();
-    };
-    const auto choose = [](Unit& unit, const std::string& path) {
-        const auto value = CFStringCreateWithBytes(
-            nullptr, reinterpret_cast<const UInt8*>(path.data()), static_cast<CFIndex>(path.size()),
-            kCFStringEncodingUTF8, false);
-        check(value ? noErr : -1, "file path string");
-        const auto status = AudioUnitSetProperty(unit.get(), au::load_property,
-                                                 kAudioUnitScope_Global, 0, &value, sizeof value);
-        CFRelease(value);
-        return status == noErr;
     };
     Unit unit;
     check(unit.configure(48000, 2, 2, 512), "formats");
@@ -1862,8 +1990,13 @@ void meters_property() {
     require(m && m->outputs.size() == 2 && m->frames == 8 * 512 && m->sample_rate == 48000 &&
                 m->outputs[0].peak > 0 && m->outputs[1].peak > 0,
             "meters after rendering");
+    // EDGE-23: each render was timed, against the largest slice (512 frames).
+    require(m->processing.calls == 8 && m->processing.frames == 8 * 512 &&
+                m->processing.block == 512 && !m->processing.offline &&
+                m->processing.longest <= m->processing.nanoseconds,
+            "processing time after rendering: " + std::to_string(m->processing.calls) + " calls");
     // Copy Diagnostics carries them, between the report and the log lines.
-    {
+    const auto diagnostics = [&] {
         CFTypeRef value = nullptr;
         UInt32 size = sizeof value;
         check(AudioUnitGetProperty(unit.get(), au::diagnostics_property, kAudioUnitScope_Global, 0,
@@ -1879,8 +2012,14 @@ void meters_property() {
                            kCFStringEncodingUTF8);
         CFRelease(value);
         text.resize(std::strlen(text.c_str()));
+        return text;
+    };
+    {
+        const auto text = diagnostics();
         require(text.find("Output meters, since") != std::string::npos &&
-                    text.find("Out 2: peak ") != std::string::npos,
+                    text.find("Out 2: peak ") != std::string::npos &&
+                    text.find("overrun count use the host's largest block (512 frames") !=
+                        std::string::npos,
                 "Copy Diagnostics without the meters:\n" + text);
     }
     const UInt32 any = 1;
@@ -1888,8 +2027,42 @@ void meters_property() {
                                &any, sizeof any),
           "Reset Peaks");
     m = read();
-    require(m && m->frames == 0 && m->outputs[0].peak == 0 && m->outputs[1].overs == 0,
+    require(m && m->frames == 0 && m->outputs[0].peak == 0 && m->outputs[1].overs == 0 &&
+                m->processing.calls == 0,
             "meters after Reset Peaks");
+    // EDGE-23: the time spent pulling the input (the host's graph before the
+    // unit) is not Convolver's.
+    unit.while_pulling = [] { std::this_thread::sleep_for(std::chrono::milliseconds(50)); };
+    check(render(unit, b, 512, false, silent), "render with a slow input");
+    unit.while_pulling = nullptr;
+    m = read();
+    require(m && m->processing.calls == 1 && m->processing.longest < 50'000'000,
+            "the input's time counted as Convolver's: " +
+                std::to_string(m ? m->processing.longest : 0) + " ns");
+    // An offline render (the host's kAudioUnitProperty_OfflineRender) is
+    // noted, not timed.
+    UInt32 offline = 1;
+    check(AudioUnitSetProperty(unit.get(), kAudioUnitProperty_OfflineRender, kAudioUnitScope_Global,
+                               0, &offline, sizeof offline),
+          "offline render on");
+    offline = 0;
+    UInt32 size = sizeof offline;
+    check(AudioUnitGetProperty(unit.get(), kAudioUnitProperty_OfflineRender, kAudioUnitScope_Global,
+                               0, &offline, &size),
+          "offline render property");
+    require(offline == 1, "the offline render property was not kept");
+    check(render(unit, b, 512, false, silent), "offline render");
+    m = read();
+    require(m && m->processing.calls == 1 && m->processing.offline &&
+                diagnostics().find("\nOffline render: not measured") != std::string::npos,
+            "an offline render timed, or not said");
+    offline = 0;
+    check(AudioUnitSetProperty(unit.get(), kAudioUnitProperty_OfflineRender, kAudioUnitScope_Global,
+                               0, &offline, sizeof offline),
+          "offline render off");
+    check(render(unit, b, 512, false, silent), "real-time render");
+    m = read();
+    require(m && m->processing.calls == 2, "a real-time render after an offline one not timed");
 }
 // PLUG-53 (jrp, 26 November 2026): a named preset's own name heads the
 // window, from the host's preset menu or Choose Filter, and survives saving
@@ -1929,16 +2102,6 @@ void preset_name_heading() {
         const auto status = unit.restore(plist);
         CFRelease(plist);
         return status;
-    };
-    const auto choose = [](Unit& unit, const std::string& path) {
-        const auto value = CFStringCreateWithBytes(
-            nullptr, reinterpret_cast<const UInt8*>(path.data()), static_cast<CFIndex>(path.size()),
-            kCFStringEncodingUTF8, false);
-        check(value ? noErr : -1, "file path string");
-        const auto status = AudioUnitSetProperty(unit.get(), au::load_property,
-                                                 kAudioUnitScope_Global, 0, &value, sizeof value);
-        CFRelease(value);
-        return status == noErr;
     };
     auto echo = state_of(stereo(48000));
     echo.preset_name = "Stereo echo";
@@ -2258,10 +2421,10 @@ void status_parameter() {
     require(value() == HostStatus::active, "the good preset again is not Active: " + shown());
     // A preset refused while a filter plays (PLUG-84: for itself, here more
     // inputs than the unit takes): it keeps playing, and both say so.
-    require(unit.load(state_of(too_wide(48000))) != noErr, "a 9-input replacement accepted");
-    require(contains(shown(), "Load failed, previous filter kept: the filter has 9 in") &&
+    require(unit.load(state_of(too_wide(48000))) != noErr, "a 17-input replacement accepted");
+    require(contains(shown(), "Load failed, previous filter kept: the filter has 17 in") &&
                 contains(log_text(),
-                         "Not loaded; the previous filter keeps playing: the filter has 9 inputs"),
+                         "Not loaded; the previous filter keeps playing: the filter has 17 inputs"),
             "refused replacement not shown or logged: " + shown());
     // A state refused before it reaches the filter is logged too, with why.
     require(unit.restore(CFSTR("not a preset")) != noErr, "a string accepted as ClassInfo");
@@ -2837,6 +3000,8 @@ int main(int argc, char** argv) {
             {"status_parameter", status_parameter},
             {"settings_parameters", settings_parameters},
             {"latency_parameter", latency_parameter},
+            {"restore_latency_prepared_once", restore_latency_prepared_once},
+            {"restored_settings_before_handover", restored_settings_before_handover},
             {"listeners_on_main_thread", listeners_on_main_thread},
             {"latency_queue_lifetime", latency_queue_lifetime},
             {"latency_witness_per_unit", latency_witness_per_unit},

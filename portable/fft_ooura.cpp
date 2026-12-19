@@ -26,33 +26,21 @@ struct RealFft::Impl {
     FftScratch owned;
     float* time = nullptr;
     float* spectrum = nullptr;
+    std::size_t bins = 0;
     std::optional<OouraTransform> transform;
-    explicit Impl(std::size_t length, FftOptions options, FftScratch* scratch) {
+    explicit Impl(std::size_t length, FftOptions options, FftScratch* scratch)
+        : bins(length / 2 + 1) {
         check_fft_options(options);
-        FftScratch* active = scratch;
-        if (!active) {
-            owned = FftScratch(length);
-            active = &owned;
-        }
-        if (active->capacity() < length)
-            throw std::invalid_argument("FFT scratch is smaller than transform length");
-        time = active->time();
-        spectrum = active->spectrum();
-        transform.emplace(length, active->work());
+        auto& active = scratch_for(length, scratch, owned);
+        time = active.time();
+        spectrum = active.spectrum();
+        transform.emplace(length, active.work());
     }
 };
 RealFft::RealFft(std::size_t n, FftOptions options, FftScratch* scratch)
-    : impl_(std::make_unique<Impl>(n, options, scratch)) {}
+    : impl_(std::make_unique<Impl>(n, options, scratch)), time_(impl_->time),
+      spectrum_(impl_->spectrum) {}
 RealFft::~RealFft() = default;
-float* RealFft::time() noexcept {
-    return impl_->time;
-}
-float* RealFft::frequency() noexcept {
-    return impl_->spectrum;
-}
-float* RealFft::sum() noexcept {
-    return impl_->spectrum;
-}
 void RealFft::forward() noexcept {
     impl_->transform->forward(impl_->time, impl_->spectrum);
 }
@@ -62,8 +50,15 @@ void RealFft::inverse() noexcept {
 void RealFft::forward_split(float* to, float scale) noexcept {
     impl_->transform->forward_split(impl_->time, to, scale);
 }
-void RealFft::inverse_split(float* re, float* im) noexcept {
-    impl_->transform->inverse_split(re, im, impl_->time);
+void RealFft::inverse_split(float* re, float* im, float* output) noexcept {
+    if (output == re) {
+        // Ooura packs directly into its time array before transforming in
+        // place. Stage the input in the existing spectrum when they alias.
+        join_spectrum(re, im, impl_->spectrum, impl_->bins);
+        impl_->transform->inverse(impl_->spectrum, output);
+    } else {
+        impl_->transform->inverse_split(re, im, output);
+    }
 }
 } // namespace detail
 } // namespace convolver

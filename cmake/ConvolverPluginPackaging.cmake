@@ -102,10 +102,11 @@ add_custom_target(convolver_plugin_examples ALL DEPENDS "${examples_dir}/example
 # file and a .cfg as well as a preset.
 install(DIRECTORY "${examples_dir}/" DESTINATION examples COMPONENT PluginDistribution)
 install(FILES "${PROJECT_SOURCE_DIR}/examples/plugin-presets/README.md" DESTINATION examples COMPONENT PluginDistribution)
-# PLUG-45: the Try an Example filters, the same files the plug-in windows
-# list from their bundles, for the command line, inspection and hosts
-# without the window.
-install(DIRECTORY "${CONVOLVER_TRY_EXAMPLES_DIR}/" DESTINATION examples/try COMPONENT PluginDistribution)
+# REL-46: Windows keeps the filters in its movable VST3 bundle. The Mac
+# plug-ins share the tools' copy. Linux has only the tools' copy.
+if(NOT WIN32)
+    install(DIRECTORY "${CONVOLVER_TRY_EXAMPLES_DIR}/" DESTINATION examples/try COMPONENT PluginDistribution)
+endif()
 install(FILES "${PROJECT_SOURCE_DIR}/examples/try/README.md" DESTINATION examples/try COMPONENT PluginDistribution)
 # The first-use examples (DOC-1) for the user journeys (REL-2): each folder's
 # filter, input.wav and expected.wav, plus a preset made from its filter and
@@ -205,18 +206,19 @@ if(CONVOLVER_BUILD_TESTS)
     add_test(NAME release.stage COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tests/release/staging.py" --build "${CMAKE_BINARY_DIR}"
         --cmake "${CMAKE_COMMAND}" --config "$<CONFIG>"
-        ${validator_argument} --probe "$<TARGET_FILE:convolver_vst3_package_probe>")
+        ${validator_argument} --probe "$<TARGET_FILE:convolver_vst3_package_probe>"
+        --try-examples "$<TARGET_FILE:convolver_try_examples_tests>")
     set_tests_properties(release.stage PROPERTIES LABELS "packaging;vst3;real-libraries" TIMEOUT 180)
     # Its probe starts the staged plug-in, which logs (DIAG-1, CI-76).
     convolver_test_logs(release.stage)
-    # PLUG-94: the installed examples/try, which on Linux no bundle copy
-    # builds first.
+    # The probe loads every staged list. Its dependency generates the files
+    # even where no bundle copy builds them first (PLUG-94).
     add_dependencies(check convolver_plugin_examples convolver_first_use_presets convolver_host_audio
-        convolver_vst3_package_probe convolver_try_examples)
+        convolver_vst3_package_probe convolver_try_examples_tests)
     # release.stage carries the vst3 label and installs the whole distribution.
     add_dependencies(convolver_vst3_suite convolver_vst3_package_probe convolver_plugin_examples
         convolver_first_use_presets convolver_host_audio convolver_packaged_guides ${convolver_packaged_plugins}
-        ${convolver_packaged_tools} convolver_try_examples)
+        ${convolver_packaged_tools} convolver_try_examples_tests)
 endif()
 set(CPACK_PACKAGE_NAME Convolver)
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")

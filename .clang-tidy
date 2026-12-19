@@ -3,3 +3,5 @@ Checks: '-*,clang-analyzer-*,bugprone-infinite-loop,bugprone-use-after-move,perf
 WarningsAsErrors: '*'
 HeaderFilterRegex: '(^|/)(include/convolver|portable)/'
 FormatStyle: file
+# A compile database from a GCC build names GCC-only warnings (CI-107).
+ExtraArgs: ['-Wno-unknown-warning-option']

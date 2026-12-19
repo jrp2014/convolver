@@ -132,25 +132,23 @@ Advice foreign(CFDictionaryRef dict, const AudioComponentDescription& desc) {
     constexpr auto fix = "Choose a preset saved from Convolver, or make one from a .vstpreset "
                          "with convolver-preset.";
     if (CFDictionaryContainsKey(dict, CFSTR(kAUPresetPartKey)))
-        return {"the preset is for one part of a multi-part instrument, not a whole effect",
-                "Only a preset saved for a whole effect can hold a Convolver filter.",
-                fix,
-                {}};
+        return {.problem =
+                    "the preset is for one part of a multi-part instrument, not a whole effect",
+                .cause = "Only a preset saved for a whole effect can hold a Convolver filter.",
+                .fix = fix};
     if (!number(CFSTR(kAUPresetVersionKey), version) || version != 0)
-        return {"it is not an Audio Unit preset in the form Convolver reads",
-                "Every Audio Unit preset says which form it takes, and this one names another "
-                "form or none, so it may be damaged or made by another program.",
-                fix,
-                {}};
+        return {.problem = "it is not an Audio Unit preset in the form Convolver reads",
+                .cause = "Every Audio Unit preset says which form it takes, and this one names "
+                         "another form or none, so it may be damaged or made by another program.",
+                .fix = fix};
     if (!number(CFSTR(kAUPresetSubtypeKey), subtype) ||
         !number(CFSTR(kAUPresetManufacturerKey), manufacturer) ||
         static_cast<UInt32>(subtype) != desc.componentSubType ||
         static_cast<UInt32>(manufacturer) != desc.componentManufacturer)
-        return {"the preset belongs to another plug-in",
-                "An Audio Unit preset names the plug-in that saved it, and this one names "
-                "another plug-in, or none.",
-                fix,
-                {}};
+        return {.problem = "the preset belongs to another plug-in",
+                .cause = "An Audio Unit preset names the plug-in that saved it, and this one "
+                         "names another plug-in, or none.",
+                .fix = fix};
     return {};
 }
 } // namespace
@@ -265,12 +263,12 @@ void Effect::fail_unrecorded() noexcept {
 }
 
 void Effect::reject(HostFailureKind kind, const Advice& why, const HostRequest& request,
-                    const Configuration* carried) {
+                    const Configuration* carried, const std::optional<HostLayout>& host) {
     bool latency = false;
     {
         const Locked lock(*this);
         observe_faults(); // Explained under the filter that played.
-        core_.filter.reject(kind, why, request, carried);
+        core_.filter.reject(kind, why, request, carried, host);
         // ROBUST-14: the line under the same lock as the rejection, so a load
         // or restore on another thread cannot change the failure it explains.
         core_.refuse(bypass_.load());
@@ -308,14 +306,36 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
         const auto now = layout();
         std::optional<HostInstance::Installed> installed;
         try {
-            installed.emplace(core_.install(std::move(next), request, now));
+            // PERF-72: settings that bring another Latency while a processor
+            // plays are played by a processor built for it, so the filter is
+            // prepared once and the Latency queue finds nothing to change.
+            // The restored parameters are stored first, so Render plays them
+            // from that processor's first slice (jrp's review of PR 696).
+            installed.emplace(
+                core_.install(std::move(next), request, now,
+                              {.max_frames = GetMaxFramesPerSlice(),
+                               .bypassed = bypass_.load(),
+                               .host_bypass = true,
+                               .prepare = latency_preparation_for_tests},
+                              [this, &latency](std::unique_ptr<HostProcessor> built,
+                                               const HostInstance::Installed& accepted) noexcept {
+                                  if (const auto& applied = accepted.change.settings)
+                                      store(*applied);
+                                  core_.playing.offer(std::move(built));
+                                  // GetLatency() gives the new latency at once
+                                  // (jrp's audit, 17 December 2026).
+                                  latency = publish_timing();
+                                  if (const auto hook = offered_for_tests)
+                                      hook();
+                              }));
         } catch (...) {
             core_.refuse(bypass_.load()); // Why this request failed.
         }
         accepted = installed.has_value();
         if (accepted) {
             if (const auto& applied = installed->change.settings) {
-                store(*applied);
+                if (!installed->restarted) // Restarted: stored before the offer.
+                    store(*applied);
                 // The restored mode is in place: the "Restored settings"
                 // below say so, not the Latency queue.
                 applied_gain_mode_ = applied->gain_mode;
@@ -323,7 +343,7 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
         }
         // ROBUST-21: after the restored settings, so that uninitialized the
         // restored Latency is what the host reads at once.
-        latency = publish_timing();
+        latency = publish_timing() || latency; // Either here or at the offer.
         if (accepted) {
             // PLUG-62: as every format says it, with the saved failure it
             // restored, not an older failure found at initialization. Hosts
@@ -384,7 +404,7 @@ OSStatus Effect::load_file(const std::string& path) {
     std::string preset_name;
     bool accepted = false;
     if (!next) {
-        reject(why.kind, why.message, request, why.filter());
+        reject(why.kind, why.message, request, why.filter(), why.host);
     } else {
         preset_name = next->preset_name;
         // PLUG-26: a preset's Gain, Mix and Latency apply with its filter.
@@ -502,10 +522,8 @@ bool Effect::read_state(CFPropertyListRef plist, HostState& next,
                         std::optional<SavedSettings>& saved, bool& settings_unreadable) {
     if (!plist || CFGetTypeID(plist) != CFDictionaryGetTypeID()) {
         reject(HostFailureKind::state_unreadable,
-               {"the saved project or preset is not an Audio Unit preset dictionary",
-                {},
-                "Load the filter again, then save the project or preset.",
-                {}});
+               {.problem = "the saved project or preset is not an Audio Unit preset dictionary",
+                .fix = "Load the filter again, then save the project or preset."});
         return false;
     }
     const auto dict = static_cast<CFDictionaryRef>(plist);
@@ -515,11 +533,11 @@ bool Effect::read_state(CFPropertyListRef plist, HostState& next,
         const auto value = CFDictionaryGetValue(dict, state_key());
         if (!value || CFGetTypeID(value) != CFDataGetTypeID())
             throw detail::AdvisedError<std::invalid_argument>(
-                {"the preset holds no Convolver filter",
-                 "It names Convolver but has no filter in it: it may be damaged or made by "
-                 "another program.",
-                 "Choose a preset saved from Convolver, or save one from Convolver in the host.",
-                 {}});
+                {.problem = "the preset holds no Convolver filter",
+                 .cause = "It names Convolver but has no filter in it: it may be damaged or made "
+                          "by another program.",
+                 .fix = "Choose a preset saved from Convolver, or save one from Convolver in the "
+                        "host."});
         const auto data = static_cast<CFDataRef>(value);
         const auto size = static_cast<std::size_t>(CFDataGetLength(data));
         if (size > max_host_state_bytes)

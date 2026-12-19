@@ -3,9 +3,8 @@
 
 [Using Convolver](README.md) · [How the plug-ins behave](plugins.md)
 
-For anyone using Convolver in Audacity, GarageBand, REAPER or Ardour: what
-sets each host apart, gathered from the other plug-in pages, which explain
-each point where it applies. Adding the plug-in to a track in each host is
+These notes explain how individual hosts handle Convolver's controls,
+audio channels and files. Adding the plug-in to a track in each host is
 in [add Convolver to a track](add-to-a-track.md). The hosts the project has
 tried, and with which version, are on the
 [status page](../project/status.md).
@@ -22,9 +21,18 @@ tried, and with which version, are on the
   a crossover reads the first inputs and ignores the rest.
 - In Ardour, the channels Convolver gets depend on the track's Pin Mode. On
   Linux, use the LV2 plug-in for a crossover.
+- Carla runs the VST3 plug-in with 2 inputs and 2 outputs, so use the LV2
+  plug-in there for a crossover, and Carla tells JACK no latency.
+- In [32-bit VSTHost 1.57](#vsthost), Convolver's own **Bypass** and **Mix**
+  don't change the sound: use the host's **PlugIn › Bypass**, or switch
+  to 1.58.
+- ZestBay 1.5.2, a PipeWire patchbay for Linux, can host the plug-in but
+  cannot give it a filter. Use it to link programs to the Room correction
+  device instead.
 
 Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
-[REAPER](#reaper) · [Ardour](#ardour)
+[REAPER](#reaper) · [Ardour](#ardour) · [Carla](#carla) ·
+[VSTHost](#vsthost) · [ZestBay](#zestbay)
 
 ## Audacity
 
@@ -101,12 +109,12 @@ names the channels Ardour gave it
   count through its plug-ins, so Convolver gets as many outputs as the
   track has inputs. A mono filter on a mono track and a stereo filter on a
   stereo track play, in the VST3 and the LV2 plug-in, and so does a mono
-  filter on a stereo track, on each channel. With the VST3 on a
-  mono track, Ardour 9's log first says `The host offered 0 input and
-  0 output channels; Convolver takes 1 to 8 of each, so it declined.`;
-  the `Started at` line after it, ending `1 out`, is what plays. A filter with more
-  outputs than inputs, such as a 2→6 crossover, cannot play on such a
-  track: use a Flexible-I/O track and the LV2 plug-in.
+  filter on a stereo track, on each channel. On a mono track, Ardour 9's
+  first request reaches the VST3 plug-in as an empty layout. Convolver
+  logs `The host offered 0 input and 0 output channels; Convolver takes
+  1 to 16 of each, so it declined.` The next `Started at` line ends with
+  `1 out`, the layout that plays. For a filter with more outputs than
+  inputs, such as a 2→6 crossover, use a Flexible-I/O track and LV2.
 - **Flexible-I/O track, LV2 plug-in.** Add the
   [layout](plugin-lv2.md#lv2-channel-layouts) that matches the filter, such as 1→1 for
   mono or 2→6 for a crossover, and choose the filter with its
@@ -117,11 +125,10 @@ names the channels Ardour gave it
   channel to both inputs. A mono filter plays on each of the two channels,
   so it filters a mono track's audio too. On a mono track,
   Ardour 9 first asks for one channel, but the request reaches Convolver as
-  a layout with no channels and the log says `The host offered 0 input
-  and 0 output channels; Convolver takes 1 to 8 of each, so it declined.`;
-  the `Started at` line after it names the channels that play. A filter with other outputs, such
-  as a 2→6 crossover, plays silence, because Convolver still gets only 2
-  outputs: use the LV2 plug-in for it.
+  a layout with no channels. Look for the same declined offer as on a
+  Strict-I/O track. The next `Started at` line names the channels that play.
+  A 2→6 crossover plays silence because Convolver still gets only 2
+  outputs. Use the LV2 plug-in for it.
 - **Settings.** Ardour leaves Gain mode and Latency out of its own controls
   for the VST3 plug-in, because they cannot be automated; Gain and Mix are
   there. On macOS and Windows, Convolver's window has all four. On Linux the VST3 plug-in has no window, so Ardour's
@@ -131,6 +138,74 @@ names the channels Ardour gave it
 - **Which to use.** On Linux, use the LV2 plug-in for a crossover or to
   reach every setting. Convolver's macOS and Windows packages have no LV2
   plug-in, and its VST3 plug-in cannot play a crossover in Ardour.
+
+## Carla
+
+Tried with Carla 2.5.10 on Linux, through its engine on JACK without its
+window, in CI.
+
+- **VST3 plug-in.** Carla shows 16 inputs and 16 outputs for Convolver's
+  VST3 plug-in but runs it with 2 of each, so a stereo filter plays, a
+  mono filter plays on each of the two channels, and a crossover plays
+  silence, with the reason in the plug-in's Status. Use the LV2 plug-in
+  ("Convolver (2 in, 6 out)") for a crossover.
+- **LV2 plug-in.** The mono, stereo and crossover examples play, Carla
+  shows Status, and a saved project reopens with its filter. Carla keeps the filter
+  file's path as a link in its own project folder; a `.cfg` reached that way
+  still finds its IR files beside the real file.
+- **Latency.** Carla tells JACK no latency for the plug-in, so programs
+  connected after it are not delayed to match: keep Latency at 0 when
+  Carla's outputs meet other JACK programs.
+- **VST3 controls.** On Linux, Convolver has no VST3 window. Look for
+  **Gain** and **Mix** in Carla's plug-in parameters. Carla 2.5.10's
+  native VST3 host leaves **Bypass** out of that list. We have not tested
+  Convolver's window in Carla on Windows or macOS.
+
+## VSTHost
+
+**In 32-bit VSTHost 1.57 on Windows, the filter can stay audible even
+when Convolver shows Bypassed or Mix at 0%.** To hear the dry signal,
+use VSTHost's **PlugIn › Bypass**. To use Convolver's own **Bypass**
+and **Mix**, switch to 32-bit VSTHost 1.58.
+Play a new note at 0% wet and release it. You should hear no reverb tail.
+
+In VSTHost 1.58 (32-bit), **PlugIn › Bypass** also ticks Convolver's
+checkbox. Ticking the checkbox in Convolver can leave the host's menu
+clear. Both controls passed dry audio in the stereo test. To return to
+the filtered sound, clear the control you used and check **Mix** is
+**100% wet**.
+
+With **Engine › Run** off, VSTHost can queue changes until the engine
+starts again. If the queue fills, Convolver puts a refused Bypass, Mix
+or Gain change back to its previous setting. Start the engine and try
+the change again. **Copy Diagnostics** shows a refused Bypass, Mix or Gain
+edit as **failed**.
+
+For a test with the built-in Wave Player, tick **Engine › Wave Recorder ›
+Add to Input**. Otherwise the player can feed the output directly. With
+a matching stereo filter active, play a new note after each change.
+Compare **Reset Peaks** readings and [Copy Diagnostics](report-a-problem.md#2-collect-convolvers-messages)
+from the same Convolver instance.
+
+## ZestBay
+
+[ZestBay](https://github.com/lemonxah/zestbay) is a PipeWire patchbay for
+Linux: a window that shows every sound device and program as a box, linked
+with the mouse. It can also host LV2 and VST3 plug-ins, each as a box of its
+own in the same graph. The project has not tried it; these notes are from
+ZestBay 1.5.2 (December 2026).
+
+- **It cannot give Convolver a filter.** Its plug-in controls show the LV2
+  plug-in's Gain, Mix, Latency and Gain mode, but not file parameters such
+  as **Filter** ([LV2 filter files](plugin-lv2.md#lv2-filter-files)). Its
+  preset menu holds only presets saved in ZestBay, not the LV2 presets
+  `convolver-preset` makes. On Linux the VST3 plug-in has no window. So
+  Convolver in ZestBay has no filter: audio passes unfiltered, or is silent
+  for a layout with more outputs than inputs.
+- **Use it as a patchbay instead.** Set up the Room correction device
+  ([system-wide filtering with PipeWire](pipewire.md)), which plays your
+  filter. ZestBay shows it like any other output device, so you can link
+  one program to it there and leave the rest on your usual output.
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
 

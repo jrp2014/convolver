@@ -379,12 +379,12 @@ void run(const fs::path& dir) {
                         "', the reader under test as '" + got + "'");
             continue;
         }
-        const auto from_reader = load(dir / name, reader);
-        require(compare(load(dir / name, reference), from_reader, name) == 0,
+        const auto decoded = load(dir / name, reader);
+        require(compare(load(dir / name, reference), decoded, name) == 0,
                 name + ": the readers' samples differ");
-        require(from_reader.paths.size() == c.channels, name + ": the wrong channels");
+        require(decoded.paths.size() == c.channels, name + ": the wrong channels");
         for (std::size_t ch = 0; ch < c.channels; ++ch)
-            require(from_reader.paths[ch].impulse == c.expected[ch],
+            require(decoded.paths[ch].impulse == c.expected[ch],
                     name + ": channel " + std::to_string(ch + 1) + " is not its own samples");
     }
     // EDGE-16 (review of PR #307): the Audio Unit's reader answers the
@@ -417,7 +417,7 @@ void run(const fs::path& dir) {
         std::ifstream whole(dir / name, std::ios::binary);
         std::string bytes((std::istreambuf_iterator<char>(whole)), {});
         const std::uint32_t rate = 800000; // Little-endian, at the WAV header's offset 24.
-        for (int b = 0; b < 4; ++b)
+        for (std::size_t b = 0; b < 4; ++b)
             bytes[24 + b] = static_cast<char>((rate >> (8 * b)) & 0xffU);
         text_file(dir / (name == "pcm16.wav"s ? "fast.wav" : "fast-unsized.wav"), bytes);
     }

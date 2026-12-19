@@ -63,9 +63,7 @@ CONVOLVER_SETTING* setting(const SharedLink& link, ParamID tag, ConvolverSetting
       Parameter* p = c ? c->getParameterObject(tag) : nullptr;
       if (!p)
           return;
-      const ParamValue normalized = p->toNormalized(plain);
-      c->setParamNormalized(tag, normalized);
-      c->performEdit(tag, normalized);
+      c->edit_from_window(tag, p->toNormalized(plain));
     };
     ConvolverSettingGesture begin = ^(void) {
       if (Controller* c = held->controller)

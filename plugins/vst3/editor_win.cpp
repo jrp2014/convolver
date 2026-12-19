@@ -331,6 +331,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void show(const WindowContent& c);
     void rebuild_audio(const std::vector<convolver::HostFact>& facts);
     void show_meters(); // PLUG-10: the Output section, read at every refresh.
+    bool show_time(const std::vector<HostReference>&); // EDGE-23.
     void read_settings();
     void read_bypass();
     double plain(const Setting& s);
@@ -390,6 +391,12 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     OutputMeterContent meter_content() const {
         return meters_ ? *meters_ : OutputMeterReader().read(std::nullopt);
     }
+    // EDGE-23: the Processing time lines Technical details show, and the
+    // details with them.
+    std::vector<HostReference> shown_time_;
+    std::wstring details_text() const {
+        return reference_text(technical_details(content_.reference, shown_time_));
+    }
     std::vector<Setting> settings_;
     std::size_t mix_ = SIZE_MAX;
     std::size_t gain_mode_ = SIZE_MAX; // PLUG-50: in the Gain row (the setting before it).
@@ -430,7 +437,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     const std::filesystem::path examples_ = examples_folder(); // PLUG-45: Try an Example's.
 };
 
-Editor::Editor(Controller& controller) : EditorView(&controller) {
+Editor::Editor(Controller& owner) : EditorView(&owner) {
     auto& s = shared();
     if (s.windows++ == 0) {
         const HMODULE module = own_module();
@@ -516,9 +523,7 @@ SettingEdits::Host Editor::host_edits() {
                 Parameter* p = i < settings_.size() ? parameter(settings_[i].tag) : nullptr;
                 if (!p)
                     return;
-                const ParamValue normalized = p->toNormalized(value);
-                owner().setParamNormalized(settings_[i].tag, normalized);
-                controller->performEdit(settings_[i].tag, normalized);
+                owner().edit_from_window(settings_[i].tag, p->toNormalized(value));
             }};
 }
 
@@ -647,6 +652,7 @@ void Editor::forget_controls() {
     reference_shown_ = false;
     shown_.reset();
     meters_.reset();
+    shown_time_.clear();
     meter_reader_ = {};
     // The tooltips belong to the host's top-level window, not the view (a
     // child window cannot own one), so the view going leaves them unless
@@ -966,7 +972,7 @@ void Editor::tell_screen_readers(HWND control, const MSAAPROPID& property,
     // bypass help), so a control is recorded once, to be cleared with the rest.
     if (SUCCEEDED(
             service->SetHwndPropStr(control, client_object, self_child, property, text.c_str())) &&
-        std::find(named_.begin(), named_.end(), control) == named_.end())
+        std::ranges::find(named_, control) == named_.end())
         named_.push_back(control);
 }
 
@@ -1594,7 +1600,7 @@ int Editor::arrange(bool place_controls, bool defer) {
         const auto dpi = static_cast<UINT>(px(96));
         const int h = reference_shown_
                           ? std::min(px(most_text),
-                                     wrapped_height(small_, reference_text(c.reference),
+                                     wrapped_height(small_, details_text(),
                                                     full - px(4) -
                                                         GetSystemMetricsForDpi(SM_CXVSCROLL, dpi)) +
                                          px(4))
@@ -1668,6 +1674,39 @@ void Editor::refresh() {
     read_ = std::move(report);
 }
 
+// EDGE-23: the Processing time lines in Technical details, which the meter
+// reader changes at most every 2 seconds. Remembered as shown (shown_time_),
+// not as read: while the reader has text selected there they wait, as a new
+// text would drop the selection, and are tried again at the next refresh.
+// Otherwise the details stay at the line the reader scrolled to. True when
+// the details now wrap to another height, at the width arrange() measures,
+// so the window must be laid out again.
+bool Editor::show_time(const std::vector<HostReference>& lines) {
+    if (lines == shown_time_)
+        return false;
+    DWORD from = 0, to = 0;
+    SendMessageW(reference_, EM_GETSEL, reinterpret_cast<WPARAM>(&from),
+                 reinterpret_cast<LPARAM>(&to));
+    if (from != to)
+        return false;
+    const std::wstring before = window_text(reference_);
+    shown_time_ = lines;
+    const std::wstring after = details_text();
+    bool moved = false;
+    if (reference_shown_) {
+        RECT r{};
+        GetWindowRect(reference_, &r);
+        const auto dpi = static_cast<UINT>(px(96));
+        const int wrap = r.right - r.left - px(4) - GetSystemMetricsForDpi(SM_CXVSCROLL, dpi);
+        moved = wrapped_height(small_, before, wrap) != wrapped_height(small_, after, wrap);
+    }
+    const auto first = SendMessageW(reference_, EM_GETFIRSTVISIBLELINE, 0, 0);
+    set_text(reference_, after);
+    if (first > 0)
+        SendMessageW(reference_, EM_LINESCROLL, 0, first);
+    return moved;
+}
+
 // PLUG-10: the Output section from the meters as they are now, read at
 // every refresh since they change while audio plays; the window is laid out
 // again only when a text needs another wrapped height.
@@ -1675,6 +1714,12 @@ void Editor::show_meters() {
     if (!hwnd_)
         return;
     const auto c = meter_reader_.read(controller ? owner().meters() : std::nullopt);
+    // EDGE-23: before the check below, so figures held back while text
+    // was selected are shown once it is not, even if playback has stopped.
+    if (show_time(c.processing_time)) {
+        arrange(true);
+        follow_size();
+    }
     if (meters_ && c == *meters_)
         return;
     meters_ = c;
@@ -1771,7 +1816,7 @@ void Editor::show(const WindowContent& c) {
         else
             colours_[mix.label] = grey_;
     }
-    set_text(reference_, reference_text(c.reference));
+    set_text(reference_, details_text());
     rebuild_audio(c.audio);
     read_settings(); // The Latency row's note uses the rate.
     arrange(true);
@@ -2034,8 +2079,7 @@ void Editor::command(int id, int code, HWND control) {
             // One click is one edit, so the host records it as one change.
             const bool on = SendMessageW(bypass_, BM_GETCHECK, 0, 0) == BST_CHECKED;
             controller->beginEdit(bypass_id);
-            owner().setParamNormalized(bypass_id, on ? 1.0 : 0.0);
-            controller->performEdit(bypass_id, on ? 1.0 : 0.0);
+            owner().edit_from_window(bypass_id, on ? 1.0 : 0.0);
             controller->endEdit(bypass_id);
         }
         refresh();
@@ -2068,8 +2112,7 @@ void Editor::command(int id, int code, HWND control) {
         // heading does nothing, as before. ROBUST-12: so does a command sent
         // with no control.
         if (control && control != status_ &&
-            std::find(fact_headings_.begin(), fact_headings_.end(), control) ==
-                fact_headings_.end())
+            std::ranges::find(fact_headings_, control) == fact_headings_.end())
             SetFocus(hwnd_);
         break;
     }

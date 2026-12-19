@@ -208,8 +208,51 @@ class HostInstance {
         HostChange change;
         HostLoadCheck check = HostLoadCheck::keep_until_suited;
         std::optional<HostLayout> known; // The host's configuration, if known.
+        // PERF-72: the request's Latency plays already, in a processor built
+        // for it (the overload below); the adapter applies no Latency change.
+        bool restarted = false;
     };
-    Installed install(HostState next, const HostRequest&, const HostLayout& now);
+    Installed install(HostState next, const HostRequest& request, const HostLayout& now) {
+        return install(std::move(next), request, now, nullptr, nullptr);
+    }
+    // PERF-72: what install() needs to build a new processor when the
+    // request's settings bring another Latency than the processor playing:
+    // the host's largest block, the adapter's bypass, used when the request
+    // brings none or the host owns bypass (host_bypass: the Audio Unit, which
+    // ignores a state's bypass, HostChange::bypass), and the adapter's test
+    // hook for a preparation that fails (prepare).
+    struct Restart {
+        std::size_t max_frames = 0;
+        bool bypassed = false;
+        bool host_bypass = false;
+        void (*prepare)() = nullptr;
+    };
+    // PERF-72: as install(), but a request whose settings bring another
+    // Latency while a processor plays, for the configuration of its last
+    // start, prepares the filter once, in a processor built for the new
+    // Latency, rather than in the one playing and then again for the
+    // Latency. Once the load is accepted, `offer(processor, installed)`
+    // applies the adapter's settings from `installed` (its HostChange) and
+    // then hands the processor to the audio thread, so that its first block
+    // already plays the restored Gain, Gain mode, Mix and bypass, never the
+    // old ones with the new filter (jrp's review of PR 696); the line that
+    // the Latency changed is logged and the result says so
+    // (Installed::restarted). If that processor cannot be built, the
+    // processor playing prepares the filter as install() does,
+    // and the adapter's Latency change then tries the new Latency again and
+    // says why it cannot be applied.
+    template <class Offer>
+    Installed install(HostState next, const HostRequest& request, const HostLayout& now,
+                      const Restart& restart, const Offer& offer) {
+        static_assert(std::is_nothrow_invocable_v<const Offer&, std::unique_ptr<HostProcessor>,
+                                                  const Installed&>,
+                      "handing the processor over must not fail (ROBUST-8)");
+        std::unique_ptr<HostProcessor> built;
+        auto installed = install(std::move(next), request, now, &restart, &built);
+        if (built)
+            offer(std::move(built), std::as_const(installed));
+        return installed;
+    }
     // After install() and the adapter's settings: the line that says what
     // was loaded (accepted_line()). A problem it repeats under another
     // request number is left out (HostLines::add()), as GarageBand restoring
@@ -241,6 +284,11 @@ class HostInstance {
     void change_gain_mode(const HostSettings& chosen) noexcept;
 
   private:
+    // install()'s work; with `restart`, `built` receives the processor built
+    // for the request's Latency, ready to offer.
+    Installed install(HostState next, const HostRequest&, const HostLayout& now,
+                      const Restart* restart, std::unique_ptr<HostProcessor>* built);
+
     const std::string tag_;
     std::chrono::steady_clock::time_point faults_at_{}; // Under control_.
 };

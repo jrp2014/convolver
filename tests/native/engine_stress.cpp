@@ -28,12 +28,14 @@
 // once a silent passage outlasts the filter, and reports callback times
 // (reported, not judged: a shared machine's timing is not evidence).
 #include "convolver/engine.hpp"
+#include "engine_access.hpp"
 #include "partitions.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <map>
 #include <random>
@@ -115,15 +117,16 @@ double reference(const Configuration& c, const Taps& taps, std::size_t latency,
                 if (t < shift)
                     continue;
                 const auto at = t - shift;
+                // Only taps from index at - frames + 1 to at meet input; raw
+                // pointers keep the sanitizer build's reference fast.
+                const auto* end = taps[p].data() + taps[p].size();
+                const auto* tap = std::ranges::lower_bound(
+                    taps[p].data(), end, at >= frames ? at - frames + 1 : 0, {}, &Tap::index);
+                const float* input = x.data() + in.channel;
                 double route = 0;
-                for (const auto& tap : taps[p]) {
-                    if (tap.index > at)
-                        break;
-                    const auto f = at - tap.index;
-                    if (f < frames)
-                        route +=
-                            static_cast<double>(x[f * c.input_channels + in.channel]) * tap.value;
-                }
+                for (; tap != end && tap->index <= at; ++tap)
+                    route += static_cast<double>(input[(at - tap->index) * c.input_channels]) *
+                             tap->value;
                 sum += route * in.gain * out.gain;
             }
         }
@@ -347,6 +350,108 @@ void observe(const detail::StageWork& w) noexcept {
     }
 }
 
+// PERF-68: the work of each 64-frame callback, all stages, in the engine's
+// cost weights, with and without moving the largest stage's transforms a
+// boundary early. Moving must never raise a callback above the larger of
+// itself and the next one as they were (on 15 December 2026, a 2-to-6
+// crossover moved 12 of 28 transforms onto the busier callback), must keep
+// the total, must lower the worst callback here, and must not change a
+// sample, including when paths sum into one output.
+double callback_work = 0;
+void count_work(const detail::StageWork& w) noexcept {
+    callback_work += w.cost;
+}
+
+void callback_peaks() {
+    std::mt19937 random(1701);
+    std::uniform_real_distribution<float> sample(-.25f, .25f);
+    struct Case {
+        const char* name;
+        std::size_t inputs, outputs, taps;
+        bool sum; // Every path into output 0.
+    };
+    for (const auto& c :
+         {Case{"stereo into one output", 2, 1, 65536, true},
+          Case{"2-to-6 crossover", 2, 6, 65536, false}, Case{"8x8", 8, 8, 65536, false},
+          Case{"stereo reverb", 2, 2, 480000, false}}) {
+        Configuration config{48000, c.inputs, c.outputs, 0, {}, {}, {}};
+        const auto paths = c.sum ? c.inputs : c.outputs;
+        for (std::size_t i = 0; i < paths; ++i) {
+            auto& p = config.paths.emplace_back();
+            p.inputs = {{i % c.inputs, 1}};
+            p.outputs = {{c.sum ? 0 : i, 1}};
+            p.impulse.resize(c.taps);
+            for (auto& t : p.impulse)
+                t = sample(random);
+        }
+        detail::probe_stage_work(&count_work);
+        Engine reference(config);
+        detail::EngineAccess::look_ahead(reference, false);
+        Engine candidate(config);
+        detail::probe_stage_work(nullptr);
+        std::vector<float> in(64 * c.inputs), a(64 * c.outputs), b(64 * c.outputs);
+        // Fill the whole history, then compare two cycles of the largest
+        // stage (at most 256 callbacks with the default layout).
+        const std::size_t warm = c.taps / 64 + 512, cycle = 512;
+        std::vector<double> before, after;
+        for (std::size_t i = 0; i < warm + cycle; ++i) {
+            for (auto& x : in)
+                x = sample(random);
+            callback_work = 0;
+            reference.process(in, a, 64);
+            if (i >= warm)
+                before.push_back(callback_work);
+            callback_work = 0;
+            candidate.process(in, b, 64);
+            if (i >= warm)
+                after.push_back(callback_work);
+            if (std::memcmp(a.data(), b.data(), a.size() * sizeof(float)))
+                throw std::runtime_error(std::string("early transform changed samples: ") + c.name);
+        }
+        double total_before = 0, total_after = 0;
+        for (std::size_t i = 0; i < cycle; ++i) {
+            total_before += before[i];
+            total_after += after[i];
+            if (i + 1 < cycle && after[i] > std::max(before[i], before[i + 1]) * (1 + 1e-12))
+                throw std::runtime_error(std::string("early transform made callback ") +
+                                         std::to_string(i) + " the busier one: " + c.name);
+        }
+        if (std::abs(total_after - total_before) > 1e-9 * total_before)
+            throw std::runtime_error(std::string("early transform changed the total: ") + c.name);
+        const auto peak_before = *std::max_element(before.begin(), before.end());
+        const auto peak_after = *std::max_element(after.begin(), after.end());
+        if (!(peak_after < peak_before))
+            throw std::runtime_error(std::string("early transform did not lower the peak: ") +
+                                     c.name);
+        std::cout << "PERF-68 " << c.name << ": worst callback " << peak_before << " -> "
+                  << peak_after << " (cost weights)\n";
+        // In calls longer than one first block a move could make the call
+        // heavier (found by review: a 2-to-6 crossover in 192-frame calls,
+        // +8.7%), so there the schedule must stay exactly as it was.
+        for (const std::size_t frames : {std::size_t{128}, std::size_t{192}, std::size_t{256}}) {
+            detail::probe_stage_work(&count_work);
+            Engine off(config), on(config);
+            detail::EngineAccess::look_ahead(off, false);
+            detail::probe_stage_work(nullptr);
+            std::vector<float> long_in(frames * c.inputs), x(frames * c.outputs),
+                y(frames * c.outputs);
+            for (std::size_t i = 0; i < (warm + cycle) * 64 / frames; ++i) {
+                for (auto& v : long_in)
+                    v = sample(random);
+                callback_work = 0;
+                off.process(long_in, x, frames);
+                const auto work_off = callback_work;
+                callback_work = 0;
+                on.process(long_in, y, frames);
+                if (callback_work != work_off ||
+                    std::memcmp(x.data(), y.data(), x.size() * sizeof(float)))
+                    throw std::runtime_error(std::string("early transform in ") +
+                                             std::to_string(frames) + "-frame calls: " + c.name);
+            }
+        }
+    }
+}
+
 void spreading(std::uint32_t seed) {
     std::mt19937 random(seed);
     std::uniform_real_distribution<float> sample(-.5f, .5f);
@@ -449,14 +554,15 @@ void soak(double seconds, std::uint32_t seed) {
         // longer than the filter.
         while (position < total) {
             const auto passage = (position / (rate * 4)) % 8;
+            // Passage 3 has clicks only, and the rest are silent.
             const float level = passage == 0   ? 1.f
                                 : passage == 1 ? 1e-3f
                                 : passage == 2 ? 1e-30f
-                                : passage == 3 ? 0.f // Clicks only.
                                                : 0.f;
             const bool silent = passage >= 4;
             const std::size_t n = std::min<std::size_t>(
-                random() % 4 == 0 ? 1 + random() % 1024 : 64 << (random() % 4), total - position);
+                random() % 4 == 0 ? 1 + random() % 1024 : std::size_t{64} << (random() % 4),
+                total - position);
             in.assign(n * 2, 0.f);
             if (!silent)
                 for (std::size_t i = 0; i < n; ++i) {
@@ -542,7 +648,8 @@ void soak(double seconds, std::uint32_t seed) {
         }
         std::sort(times.begin(), times.end());
         const auto at = [&](double q) {
-            return times[std::min(times.size() - 1, static_cast<std::size_t>(q * times.size()))];
+            return times[std::min(times.size() - 1,
+                                  static_cast<std::size_t>(q * static_cast<double>(times.size())))];
         };
         std::cout << "engine soak, latency " << latency << ": " << seconds
                   << " s of audio, 4 paths of " << length << " taps; " << checked
@@ -580,6 +687,7 @@ int main(int argc, char** argv) {
         if (soak_seconds > 0)
             soak(soak_seconds, seed);
         else {
+            callback_peaks();
             spreading(seed);
             stress(seed, trials, std::max<std::size_t>(longest, 2));
         }

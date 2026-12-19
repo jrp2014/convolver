@@ -47,6 +47,31 @@ ADVISORY_GATE = re.compile(
     r"^    if: needs\.scope\.outputs\.build == 'true' && github\.event_name != 'pull_request'$",
     re.MULTILINE,
 )
+# Jobs kept for runs started by hand (the overnight full CI and the release
+# tags start them so) and the weekly schedule: never pull requests or pushes
+# to main (HOST-23, jrp 15 December 2026).
+BY_HAND = {('lv2.yml', 'jalv'), ('vst3.yml', 'carla')}
+BY_HAND_GATE = re.compile(
+    r"^    if: >-\n      needs\.scope\.outputs\.build == 'true' &&\n"
+    r"      \(github\.event_name == 'workflow_dispatch' \|\| github\.event_name == 'schedule'\)$",
+    re.MULTILINE,
+)
+
+# The overnight full CI's own jobs (CI-108..CI-111, jrp 15 December 2026):
+# only when a run started by hand asks for them with the overnight input, as
+# scripts/nightly.py does; never for pull requests, pushes to main, release
+# tags or the weekly runs.
+OVERNIGHT = {
+    ('regression.yml', 'soak'),
+    ('regression.yml', 'next-compilers'),
+    ('fuzz.yml', 'overnight'),
+    ('release.yml', 'clean-machines'),
+}
+OVERNIGHT_GATE = re.compile(
+    r"^    if: needs\.scope\.outputs\.build == 'true' && "
+    r"github\.event_name == 'workflow_dispatch' && inputs\.overnight$",
+    re.MULTILINE,
+)
 
 
 LOGO = 'images/VST_Compatible_Logo_Steinberg.png'
@@ -661,7 +686,15 @@ class Workflows(unittest.TestCase):
                     needs = re.search(r'^    needs: (\S+|\[[a-z0-9_, -]+\])$', body, re.MULTILINE)
                     self.assertIsNotNone(needs, f'{name} must need scope or another job')
                     if needs.group(1) == 'scope':
-                        gate = ADVISORY_GATE if (workflow.name, name) in ADVISORY else GATE
+                        gate = (
+                            ADVISORY_GATE
+                            if (workflow.name, name) in ADVISORY
+                            else BY_HAND_GATE
+                            if (workflow.name, name) in BY_HAND
+                            else OVERNIGHT_GATE
+                            if (workflow.name, name) in OVERNIGHT
+                            else GATE
+                        )
                         self.assertRegex(body, gate, name)
                     # A job that runs despite a skipped dependency would undo the gate,
                     # unless it asks for the success of every job it needs besides
@@ -673,6 +706,38 @@ class Workflows(unittest.TestCase):
                         self.assertTrue(others, name)
                         for job in others:
                             self.assertIn(f"needs.{job}.result == 'success'", body, name)
+
+    def test_host_checks_run_only_by_hand_and_on_schedule(self):
+        """The headless Jalv and Carla jobs (HOST-23) never run for pull
+        requests or pushes to main: only when started by hand, as the
+        overnight full CI and the release tag runs start them, and weekly."""
+        for workflow_name, job in sorted(BY_HAND):
+            with self.subTest(workflow=workflow_name, job=job):
+                body = jobs((WORKFLOWS / workflow_name).read_text(encoding='utf-8'))[job]
+                guard = re.search(r'^    if: (?:>-\n      )?(.*(?:\n      .*)*)$', body, re.MULTILINE)
+                self.assertIsNotNone(guard, job)
+                condition = ' '.join(guard.group(1).split())
+                self.assertTrue(
+                    condition.endswith("(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')")
+                    or condition == "github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'",
+                    condition,
+                )
+
+    def test_overnight_jobs_run_only_when_asked(self):
+        """The overnight full CI's own jobs (CI-108..CI-111) run only when a
+        run started by hand sets the overnight input, which each workflow
+        declares as a boolean that is off unless set."""
+        for workflow_name, job in sorted(OVERNIGHT):
+            with self.subTest(workflow=workflow_name, job=job):
+                text = (WORKFLOWS / workflow_name).read_text(encoding='utf-8')
+                body = jobs(text)[job]
+                guard = re.search(r'^    if: (?:>-\n      )?(.*(?:\n      .*)*)$', body, re.MULTILINE)
+                self.assertIsNotNone(guard, job)
+                condition = ' '.join(guard.group(1).split())
+                self.assertIn("github.event_name == 'workflow_dispatch' && inputs.overnight", condition)
+                declared = text.split('  workflow_dispatch:\n', 1)[1].split('\n\n', 1)[0]
+                overnight = declared.split('      overnight:\n', 1)[1]
+                self.assertIn('        type: boolean\n        default: false', overnight)
 
     def test_scope_jobs_carry_and_limit_drafts(self):
         """Every gated workflow's scope job can read earlier runs, marks a full
@@ -777,8 +842,12 @@ class Workflows(unittest.TestCase):
         prepare, clean = workflow['prepare'], workflow['clean-machines']
         self.assertIn('machines: ${{ steps.machines.outputs.machines }}', prepare)
         self.assertIn('include: ${{ fromJSON(needs.prepare.outputs.machines) }}', clean)
-        listed = re.search(r'MACHINES: \|\n(.*?)\n        run:', prepare, re.DOTALL)[1]
-        machines = json.loads(listed)
+        # One list for the release's draft and the overnight run (CI-110).
+        self.assertIn('jq -c "$filter" tests/release/clean_machines.json', prepare)
+        machines = json.loads((ROOT / 'tests/release/clean_machines.json').read_text(encoding='utf-8'))
+        release = jobs((WORKFLOWS / 'release.yml').read_text(encoding='utf-8'))
+        self.assertIn('jq -c . tests/release/clean_machines.json', release['collect'])
+        self.assertIn('include: ${{ fromJSON(needs.collect.outputs.machines) }}', release['clean-machines'])
         self.assertEqual(len(machines), 9)
         self.assertEqual({machine['container'] != '' for machine in machines if 'ubuntu' in machine['os']}, {True})
         self.assertEqual({machine['container'] for machine in machines if 'ubuntu' not in machine['os']}, {''})
@@ -793,11 +862,10 @@ class Workflows(unittest.TestCase):
                 environment = dict(
                     CLEAN,
                     DRAFT=draft,
-                    MACHINES=listed,
                     GITHUB_OUTPUT=str(output),
                     GITHUB_STEP_SUMMARY=str(Path(temporary) / 'summary'),
                 )
-                subprocess.run(['bash', '-ec', script], env=environment, check=True)
+                subprocess.run(['bash', '-ec', script], env=environment, check=True, cwd=ROOT)
                 chosen = json.loads(output.read_text(encoding='utf-8').split('=', 1)[1])
                 self.assertEqual(len(chosen), count)
                 self.assertTrue(all(machine['os'] == 'ubuntu-latest' for machine in chosen[:4]))
@@ -863,6 +931,7 @@ FORMAT_REFERENCES = {
         '.github/workflows/publish.yml': 'a dry-run trigger path; runs only on its own paths and by hand from main',
         'tests/repository_checks_tests.py': 'made-up paths in its own test repository',
         'tests/identities_tests.py': 'a comment naming an LV2 specification file',
+        '.pre-commit-config.yaml': "runs the Jalv test's host-free parts, which build nothing (HOST-23)",
     },
 }
 
@@ -1021,7 +1090,7 @@ class UpgradeIsolation(unittest.TestCase):
         # its files pattern.
         config = (ROOT / '.pre-commit-config.yaml').read_text(encoding='utf-8')
         hooks = re.findall(r'^\s+entry: (.+)\n(?:\s+(?!- id:)\S.*\n)*?\s+files: (.+)$', config, re.MULTILINE)
-        for path in ci_scope.MANUAL:
+        for path in (*ci_scope.MANUAL, *ci_scope.HOST_CHECKS):
             with self.subTest(path=path):
                 self.assertEqual(ci_scope.needed([path]), set())
                 running = [entry for entry, files in hooks if re.search(files.strip(), path)]

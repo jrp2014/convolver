@@ -3,6 +3,7 @@
 #include "convolver/advice.hpp"
 #include "convolver/engine.hpp"
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -101,7 +102,7 @@ const char* gain_mode_label(GainMode) noexcept;
 // EDGE-1: one entry of a configuration list a plug-in keeps whole, so that
 // each host start chooses the entry that suits the host's rate and channel
 // counts again, with the original files gone (the list's import keeps each
-// entry that wins for some rate it lists and 1 to 8 inputs and outputs).
+// entry that wins for some rate it lists and a supported plug-in layout).
 struct HostListEntry {
     // Its place among the filters the list names, counted from 1 into nested
     // lists in reading order, so the window and log can tell apart entries
@@ -126,9 +127,9 @@ struct HostListEntry {
 using HostList = std::vector<HostListEntry>;
 inline constexpr std::size_t max_list_entries = 256;     // jrp, 7 December 2026.
 inline constexpr std::size_t max_list_label_bytes = 255; // jrp, 7 December 2026.
-// The channels on each side a list's import keeps entries for, the plug-ins'
-// bound (identity::max_channels, which host.cpp checks against it).
-inline constexpr std::size_t host_list_channels = 8;
+// List import defaults to the VST3 and AU bus limit (checked in host.cpp).
+// LV2 and PipeWire use the largest fixed layout instead.
+inline constexpr std::size_t host_list_channels = 16;
 // `name` cut to at most max_list_label_bytes at a UTF-8 character boundary,
 // or "entry" when nothing of it is left, so a label is never a reason to
 // refuse a list.
@@ -577,6 +578,11 @@ struct HostFailure {
     // EDGE-1: no entry of a configuration list fits the host; the rate and
     // counts above are those of the entry the message suggests.
     bool list = false;
+    // DIAG-41: the host's settings the message names, when it names any:
+    // the rate (sample_rate and fractional_rate), the channels (inputs and
+    // outputs), or both; a setting it does not name is 0. A report shows
+    // the message only while the host still has them.
+    std::optional<HostLayout> host;
     // What failed, why and what to change, as the CLI explains its errors.
     // Empty when memory ran out before it could be recorded (ROBUST-7).
     Advice message;
@@ -635,8 +641,26 @@ struct HostOutputMeter {
     bool operator==(const HostOutputMeter&) const = default;
 };
 inline constexpr double output_meter_fall_db = 20;
+// EDGE-23: Convolver's own time per host callback since the meters were
+// last reset, measured by the adapter (VST3's process(), the Audio Unit's
+// render after it has pulled its input) with the monotonic clock and
+// counted by HostProcessor::count_time() on the audio thread. A call that
+// is not real time (an offline render) or that has no frames is not
+// timed. LV2 does not measure it.
+struct HostProcessingTime {
+    std::uint64_t calls = 0;       // Host callbacks timed.
+    std::uint64_t nanoseconds = 0; // Their time in all.
+    std::uint64_t longest = 0;     // The longest one's, in nanoseconds.
+    // Calls that took longer than the time of the host's largest block.
+    std::uint64_t overruns = 0;
+    std::uint64_t frames = 0; // The audio they processed.
+    std::size_t block = 0;    // The host's largest block (the time allowed).
+    bool offline = false;     // An offline render's call came, and was not timed.
+    bool operator==(const HostProcessingTime&) const = default;
+};
 struct HostMeters {
     std::vector<HostOutputMeter> outputs; // One for each output the processor writes.
+    HostProcessingTime processing;        // EDGE-23.
     // Frames measured since the reset, so a reader can say how long the
     // peak was held and tell that the host has stopped calling process():
     // the count stays the same for a while (view::meter_stop_ms).
@@ -957,8 +981,12 @@ class HostFilter {
     // `carried`, when given, is the filter the request held (a readable file
     // made for another rate or other channels): the failure keeps its rate
     // and counts for the short status text. Its paths are not used.
+    // `host`, when given, is the host's settings `why` describes (DIAG-41):
+    // those a file was refused for, its rate or channels
+    // (FilterFileFailure::host).
     void reject(HostFailureKind, Advice why, HostRequest request = {},
-                const Configuration* carried = nullptr) noexcept;
+                const Configuration* carried = nullptr,
+                const std::optional<HostLayout>& host = std::nullopt) noexcept;
     // ROBUST-7: a request failed, recorded or not. Without an accepted filter
     // the instance now fails (failed()): it plays silence, and saved state
     // records the failure. Allocates nothing, so it cannot fail. reject() and
@@ -985,6 +1013,12 @@ class HostFilter {
     // counts from 0. Takes `failure` and `notice`, leaving `playback`.
     // Allocates nothing, so it cannot fail.
     void activate(HostActivation&&) noexcept;
+    // PERF-72: after a load whose playback went to a new processor built for
+    // its Latency (HostInstance::install()) rather than to the one playing.
+    // load() has recorded what activate() would for the same host, the
+    // failure and the notice, so only the fault count starts again, for the
+    // new processor, which counts from 0. Allocates nothing.
+    void restarted() noexcept;
     // EDGE-1: before a start, makes filter() the entry of list() that a start
     // under `host` plays, with its figures, before start(), which chooses the
     // same entry. Changes nothing without a list or when no entry fits. May
@@ -1036,17 +1070,19 @@ class HostFilter {
     HostRequest numbered(HostRequest);
     // `list`: the failure is that no entry of a list kept whole fits
     // (HostFailure::list).
+    // `host`: the settings the request was checked against (HostFailure::host).
     [[noreturn]] void refuse(HostFailureKind, Advice why, const HostRequest&, const Configuration*,
-                             bool list = false);
-    void record(HostFailureKind, Advice why, const HostRequest&, const Configuration*);
+                             const std::optional<HostLayout>& host, bool list = false);
+    void record(HostFailureKind, Advice why, const HostRequest&, const Configuration*,
+                const std::optional<HostLayout>& host);
     // ROBUST-9: fail_activation()'s record, without allocating, then its
     // message and full request, which may throw (the record stands).
     void fail_activation_unexplained() noexcept;
     // EDGE-1: makes entry `entry` of list(), as true stereo or as read,
     // filter(), with its figures; nothing without a list or such an entry.
     void take_entry(std::size_t entry, bool true_stereo) noexcept;
-    HostFailure& record_unexplained(HostFailureKind, const HostRequest&,
-                                    const Configuration*) noexcept;
+    HostFailure& record_unexplained(HostFailureKind, const HostRequest&, const Configuration*,
+                                    const std::optional<HostLayout>& host) noexcept;
     // PLUG-63: the accepted filter with the figures found for it when it
     // was accepted, replaced whole by an accepted load's commit. A new
     // figure is a member here, found in find_figures(), with its accessor.
@@ -1289,6 +1325,11 @@ inline bool dry_signal(const HostFilter& filter, const HostLayout& host) noexcep
 // signal" ("the filter's inputs and outputs differ"); empty when there is one.
 const char* no_dry_reason(HostDrySignal) noexcept;
 
+// PERF-72: tests count the filters HostProcessor prepares (each engine it
+// builds, for a new processor or a replacement) by setting this; called on
+// the thread that prepares, never on the audio thread.
+inline void (*preparing_filter_for_tests)() = nullptr;
+
 // Prepared planar host boundary. Float DSP with float/double host buffers.
 // Input and output channel counts follow the configuration and may differ.
 // PLUG-23: the processor may take more inputs than the configuration has
@@ -1322,7 +1363,7 @@ class HostProcessor {
     // than a bare count, so that HostProcessor(playback, 64, {}) means the
     // default settings, not a latency of 0 (found by PLUG-60's review).
     struct AnyLatency {
-        AnyLatency(std::size_t frames) noexcept : frames(frames) {} // Implicit by design.
+        AnyLatency(std::size_t count) noexcept : frames(count) {} // Implicit by design.
         std::size_t frames;
     };
     // The default settings at that latency.
@@ -1462,6 +1503,14 @@ class HostProcessor {
     // until then meters() and output_overs() give them as reset. The level
     // now carries on.
     void reset_meters() noexcept;
+    // EDGE-23, on the audio thread, without locking or allocating: one host
+    // callback took `spent` of Convolver's own processing for `frames`
+    // frames (HostMeters::processing). A call over the time of the largest
+    // block the processor was built for is an overrun. reset_meters() starts
+    // the counts afresh at the next call. offline_call(): a call of an
+    // offline render came and was not timed.
+    void count_time(std::chrono::nanoseconds spent, std::size_t frames) noexcept;
+    void offline_call() noexcept;
     // DIAG-1: the faults process() has counted since construction. Any thread,
     // also while audio runs: each count is read on its own, so a snapshot
     // taken during a call may show one count of it and not another.

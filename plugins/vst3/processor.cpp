@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -42,10 +43,10 @@ bool transfer(IBStream* stream, void* data, std::size_t size, bool writing) {
         // still report the end of the stream, but a write that reports an
         // error failed, however many bytes it counts (ROBUST-14).
         if (count <= 0 || count > n ||
-            (status != kResultOk && (writing || static_cast<std::size_t>(count) != size)))
+            (status != kResultOk && (writing || std::cmp_not_equal(count, size))))
             return false;
         p += count;
-        size -= count;
+        size -= static_cast<std::size_t>(count);
     }
     return true;
 }
@@ -147,7 +148,7 @@ std::size_t latency_frames(ParamValue v) noexcept {
     return host_latencies[i];
 }
 ParamValue normalized_latency(std::size_t frames) noexcept {
-    const auto at = std::find(host_latencies.begin(), host_latencies.end(), frames);
+    const auto at = std::ranges::find(host_latencies, frames);
     const auto i = at == host_latencies.end()
                        ? default_latency_index
                        : static_cast<std::size_t>(at - host_latencies.begin());
@@ -311,7 +312,8 @@ uint32 PLUGIN_API Processor::getTailSamples() {
             std::min(std::ceil(static_cast<double>(tail) * host_rate / own),
                      static_cast<double>(kInfiniteTail)));
     const auto latency = getLatencySamples();
-    return tail >= kInfiniteTail - latency ? kInfiniteTail - 1 : tail + latency;
+    return tail >= kInfiniteTail - latency ? kInfiniteTail - 1
+                                           : static_cast<uint32>(tail + latency);
 }
 void Processor::publish_timing() noexcept {
     const auto* const p = host();
@@ -340,7 +342,7 @@ tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) try {
                  setup.sampleRate > max_sample_rate)
             why = "the sample rate must be from 1 to " + std::to_string(max_sample_rate) + " Hz.";
         else if (setup.maxSamplesPerBlock < 1 ||
-                 static_cast<std::size_t>(setup.maxSamplesPerBlock) > max_block_frames)
+                 std::cmp_greater(setup.maxSamplesPerBlock, max_block_frames))
             why = "the largest block must be 1 to " + std::to_string(max_block_frames) + " frames.";
         else if (canProcessSampleSize(setup.symbolicSampleSize) != kResultOk)
             why = "samples must be 32-bit or 64-bit floating point.";
@@ -617,6 +619,11 @@ void Processor::reset_meters() {
     const Locked lock(*this);
     core_.reset_meters();
 }
+AudioTrace Processor::audio_trace() const noexcept {
+    // Braced initialisation reads in order: the count first (Trace).
+    return {segments_.load(std::memory_order_acquire), bypass_trace_.read(), mix_trace_.read(),
+            gain_trace_.read()};
+}
 void Processor::show_bypass(bool bypass) {
     shown_bypass_.store(bypass);
 }
@@ -764,7 +771,23 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
     // does not suit, and judged again at each activation
     // (HostSettling::check()).
     const auto now = layout();
-    const auto installed = core_.install(std::move(next), request, now);
+    // PERF-72: settings that bring another Latency while a processor plays
+    // are played by a processor built for it, so the filter is prepared
+    // once; the settings are in place before process() can play it.
+    const auto mode_before = gain_mode_.load();
+    const auto installed =
+        core_.install(std::move(next), request, now,
+                      {.max_frames = static_cast<std::size_t>(processSetup.maxSamplesPerBlock),
+                       .bypassed = bypass_.load(),
+                       .prepare = latency_preparation_for_tests},
+                      [this](std::unique_ptr<HostProcessor> built,
+                             const HostInstance::Installed& accepted) noexcept {
+                          take(accepted);
+                          core_.playing.offer(std::move(built));
+                          publish_timing(); // As choose_latency() does: the new latency at once.
+                          if (const auto hook = offered_for_tests)
+                              hook();
+                      });
     // Nothing from here on can throw: the request is accepted, and load()
     // has held the fault signal to match.
     publish_timing();
@@ -772,6 +795,24 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
     // VST3-26: the controller takes these settings and bypass.
     if (change.bypass || change.settings)
         ++generation_;
+    if (!installed.restarted) // Restarted: taken before the processor was offered.
+        take(installed);
+    if (const auto& saved = change.settings) {
+        if (mode_before != saved->gain_mode)
+            core_.lines.add(
+                [&] {
+                    return gain_mode_line(settings(), core_.filter.gains(),
+                                          core_.filter.filter() != nullptr);
+                },
+                false);
+        if (!installed.restarted) // Restarted: plays already, and logged.
+            choose_latency(saved->latency);
+    }
+    core_.log_accepted(installed, now, request.kind, settings(), bypass_.load());
+    return change.settings;
+}
+void Processor::take(const HostInstance::Installed& installed) noexcept {
+    const auto& change = installed.change;
     if (change.bypass) {
         bypass_.store(*change.bypass);
         shown_bypass_.store(*change.bypass);
@@ -780,17 +821,10 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
         gain_db_.store(saved->gain_db);
         mix_.store(saved->mix);
         shown_mix_.store(saved->mix);
-        if (gain_mode_.exchange(saved->gain_mode) != saved->gain_mode)
-            core_.lines.add(
-                [&] {
-                    return gain_mode_line(settings(), core_.filter.gains(),
-                                          core_.filter.filter() != nullptr);
-                },
-                false);
-        choose_latency(saved->latency);
+        gain_mode_.store(saved->gain_mode);
+        if (installed.restarted)
+            latency_.store(saved->latency);
     }
-    core_.log_accepted(installed, now, request.kind, settings(), bypass_.load());
-    return change.settings;
 }
 void Processor::refused() noexcept {
     core_.refuse(bypass_.load());
@@ -832,12 +866,9 @@ bool Processor::install_chosen(const std::string& path, std::optional<HostSettin
     if (!reader) {
         core_.filter.reject(
             HostFailureKind::filter_file,
-            {"this build of Convolver cannot read filter files in the plug-in, so " + path +
-                 " was not loaded",
-             {},
-             "Make a preset from it with convolver-preset, and load the preset "
-             "instead.",
-             {}},
+            {.problem = "this build of Convolver cannot read filter files in the plug-in, so " +
+                        path + " was not loaded",
+             .fix = "Make a preset from it with convolver-preset, and load the preset instead."},
             chosen_file_request(path));
         return false;
     }
@@ -847,7 +878,7 @@ bool Processor::install_chosen(const std::string& path, std::optional<HostSettin
     auto chosen = read_chosen_request(path, check, *reader);
     if (!chosen.state) {
         const auto& why = chosen.failure;
-        core_.filter.reject(why.kind, why.message, chosen.request, why.filter());
+        core_.filter.reject(why.kind, why.message, chosen.request, why.filter(), why.host);
         return false;
     }
     settings = install(std::move(*chosen.state), chosen.request);
@@ -936,7 +967,7 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
         // Input silence flags are not trusted: a flagged buffer must hold
         // zeros, so reading it costs nothing, and a host that flags audio by
         // mistake (the SDK validator's tail test does) is not silenced (VST3-8).
-        for (int c = 0; c < inputs_; ++c) {
+        for (std::size_t c = 0; c < static_cast<std::size_t>(inputs_); ++c) {
             if constexpr (std::is_same_v<T, float>) {
                 if (bus.channelBuffers32 && bus.channelBuffers32[c])
                     in[c] = bus.channelBuffers32[c] + start;
@@ -950,7 +981,7 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
         auto& bus = d.outputs[0];
         if (bus.numChannels != outputs_)
             return wrong_channels();
-        for (int c = 0; c < outputs_; ++c) {
+        for (std::size_t c = 0; c < static_cast<std::size_t>(outputs_); ++c) {
             if constexpr (std::is_same_v<T, float>) {
                 if (bus.channelBuffers32 && bus.channelBuffers32[c])
                     out[c] = bus.channelBuffers32[c] + start;
@@ -960,16 +991,33 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
             }
         }
     }
-    host.set_bypass(bypass_.load());
-    host.set_gain_db(gain_db_.load());
+    const bool bypass = bypass_.load();
+    host.set_bypass(bypass);
+    const double gain = gain_db_.load();
+    host.set_gain_db(gain);
     host.set_gain_mode(gain_mode_.load());
-    host.set_mix(mix_.load());
-    const bool processed =
-        host.process(std::span(in).first(inputs_), std::span(out).first(outputs_), count);
+    const double mix = mix_.load();
+    host.set_mix(mix);
+    const bool processed = host.process(std::span(in).first(static_cast<std::size_t>(inputs_)),
+                                        std::span(out).first(static_cast<std::size_t>(outputs_)),
+                                        static_cast<std::size_t>(count));
+    if (processed) {
+        constexpr auto relaxed = std::memory_order_relaxed;
+        bypass_trace_.last_audio.store(bypass ? 1 : 0, relaxed);
+        mix_trace_.last_audio.store(mix, relaxed);
+        gain_trace_.last_audio.store(gain, relaxed);
+        segments_.store(segments_.load(relaxed) + 1, std::memory_order_release);
+    }
     silent_outputs_ &= host.silent_outputs(); // PERF-7: for mark_silence().
     return processed;
 }
 tresult PLUGIN_API Processor::process(ProcessData& d) {
+    // EDGE-23: the call's time, from here to its end (HostMeters::processing);
+    // only a real-time call with frames is timed, so no other reads the
+    // clock (jrp's audit, 17 December 2026).
+    const bool timed = d.numSamples > 0 && d.processMode == kRealtime;
+    const auto began =
+        timed ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     // VST3-16: the processor this call plays, which a new Latency may
     // replace on another thread meanwhile (choose_latency()). Held before
     // the call is checked, so that a refusal is counted as one while active
@@ -1020,9 +1068,12 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
             if (points <= 0 || queue->getPoint(points - 1, offset, value) != kResultOk ||
                 !std::isfinite(value))
                 continue;
-            if (id == gain_id)
-                gain_db_.store(gain_db(value));
-            else {
+            if (id == gain_id) {
+                const double gain = gain_db(value);
+                gain_trace_.receive(gain);
+                gain_db_.store(gain);
+            } else {
+                mix_trace_.receive(std::clamp(value, 0.0, 1.0));
                 mix_.store(std::clamp(value, 0.0, 1.0));
                 shown_mix_.store(std::clamp(value, 0.0, 1.0));
             }
@@ -1042,6 +1093,7 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
                 if (!render(position, offset - position))
                     return signal_faults(host, d), kInvalidArgument;
                 position = offset;
+                bypass_trace_.receive(value);
                 bypass_.store(value >= .5);
                 shown_bypass_.store(value >= .5);
             }
@@ -1054,6 +1106,16 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
             count_missing_buffers(d);
     }
     signal_faults(host, d);
+    // EDGE-23: a call that played audio in real time; an offline render
+    // (kOffline, or kPrefetch, which renders ahead of playback) runs at the
+    // host's own speed, so it is noted, not timed.
+    if (rendered && d.numSamples) {
+        if (!timed)
+            host->offline_call();
+        else
+            host->count_time(std::chrono::steady_clock::now() - began,
+                             static_cast<std::size_t>(d.numSamples));
+    }
     return rendered ? kResultOk : kInvalidArgument;
 }
 void Processor::refuse_block(HostProcessor* host, const ProcessData& d, Refusal why) noexcept {

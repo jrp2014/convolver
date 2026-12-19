@@ -237,10 +237,11 @@ inline constexpr std::string_view damaged_file_advice =
     "program that made it";
 // A headerless file or stream whose length is not a whole number of frames.
 inline Advice raw_incomplete_frame() {
-    return {"RAW input ends with an incomplete frame",
-            "Its length is not a whole number of frames.",
-            "Check the channel count and sample type given for it, or whether it was cut short.",
-            {}};
+    return {
+        .problem = "RAW input ends with an incomplete frame",
+        .cause = "Its length is not a whole number of frames.",
+        .fix =
+            "Check the channel count and sample type given for it, or whether it was cut short."};
 }
 // Where a sample is, for messages: "at 0.100 s (frame 4800), channel 2".
 // Frames count from 0 and channels from 1.

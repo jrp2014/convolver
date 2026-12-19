@@ -44,9 +44,6 @@ TAB=$(printf '\t')
 # Separates the fields of a planned worktree; unlike a tab, an empty field
 # (a detached worktree's branch) survives read.
 SEP=$(printf '\037')
-# shellcheck disable=SC2034 # used through eval in add_line
-NL='
-'
 
 TMPLIST=$(mktemp "${TMPDIR:-/tmp}/convolver-workspace.XXXXXX")
 # The checkout in which bundle_refs has made temporary refs, listed in
@@ -72,9 +69,16 @@ confirm() {
   [ "$answer" = "yes" ]
 }
 
-add_line() { # add_line VAR VALUE: append VALUE as a line to the list in VAR
-  eval "_cur=\${$1}"
-  if [ -z "$_cur" ]; then eval "$1=\$2"; else eval "$1=\${_cur}\${NL}\$2"; fi
+# add_line VAR VALUE: append VALUE as a line to the list in VAR (ARGS,
+# VERIFY_MISSING or VERIFY_LOCAL). Nothing is evaluated: printf -v and
+# ${!VAR} both exist in macOS's bash 3.2.
+add_line() {
+  case "$1" in
+    ARGS | VERIFY_MISSING | VERIFY_LOCAL) ;;
+    *) die "add_line: $1 is not a list this script keeps" ;;
+  esac
+  _cur=${!1}
+  if [ -z "$_cur" ]; then printf -v "$1" '%s' "$2"; else printf -v "$1" '%s\n%s' "$_cur" "$2"; fi
 }
 
 parse() {
@@ -455,8 +459,25 @@ cmd_update_main() {
   fetch
   cur=$(git -C "$REPO" rev-parse --abbrev-ref HEAD)
   if [ "$cur" != main ]; then
-    n=$(git -C "$REPO" rev-list --count "origin/main..$cur")
-    [ "$n" -eq 0 ] || die "$cur has $n commit(s) not on origin/main; inspect them first"
+    tip=$(git -C "$REPO" rev-parse HEAD)
+    n=$(git -C "$REPO" rev-list --count "origin/main..$tip")
+    if [ "$n" -ne 0 ]; then
+      # Squash merges have different commit IDs. Never infer a merge from
+      # the upstream, a deleted branch or a detached HEAD.
+      pr=""
+      if [ "$cur" != HEAD ]; then
+        say "Checking the GitHub API for a merged pull request from $cur at this commit..."
+        if ! pr=$(cd "$REPO" && python3 "$SCRIPT_DIR/delete_merged_branches.py" \
+          --merged-into-main "$cur" "$tip" 2>"$TMPLIST.merr"); then
+          say "Could not confirm the merge: $(tail -1 "$TMPLIST.merr")."
+          pr=""
+        elif [ -z "$pr" ]; then
+          say "GitHub records no merged pull request into main from $cur at this commit."
+        fi
+      fi
+      [ -n "$pr" ] || die "$cur has $n commit(s) not on origin/main; inspect them first"
+      say "$cur at this commit was merged into main in #$pr. The local branch stays."
+    fi
   fi
   if git -C "$REPO" rev-parse -q --verify refs/heads/main >/dev/null; then
     n=$(git -C "$REPO" rev-list --count origin/main..main)

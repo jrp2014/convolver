@@ -38,10 +38,10 @@ Contents: [the identities](#the-identities) · [forks](#if-you-distribute-a-modi
 | AU | Parameter IDs | Gain `0`, Gain mode `1002`, Mix `1003`, Latency `1004` (global scope) | The [settings](plugin-contract.md#settings) (AU-7; Gain mode PLUG-10, its ID approved 25 October 2026). Gain takes ID 0, the 2006 VST2 Attenuation's, with a new range (−100 to +24 dB); the VST3 parameters have the same IDs. |
 | LV2 | URI base | `https://github.com/jrp2014/convolver/lv2#` | Plug-in URIs add a [fixed layout](#channel-layouts)'s id; state keys and the filter parameter use the same base |
 | LV2 | Bundle | `convolver.lv2` | |
-| macOS installer | Package identifiers | `io.github.jrp2014.convolver.pkg.vst3`, `….pkg.au`, `….pkg.tools` | Installer receipts (`pkgutil --pkgs`) |
+| macOS installer | Package identifiers | `io.github.jrp2014.convolver.pkg.vst3`, `….pkg.au`, `….pkg.tools`, `….pkg.examples` | Installer receipts (`pkgutil --pkgs`). `….pkg.examples` holds the shared Try an Example filters, installed with either plug-in or the tools (REL-46) |
 | macOS installer | Script package identifier | `….pkg.tidy` (`macos_installer_scripts`) | The choice that moves older copies in the account's own Library (REL-30). It installs no files, so hosts and projects never see it; not frozen |
 | Windows installer | Registry keys | `HKLM\Software\Convolver`, uninstall key `Convolver` | Used to find and remove a previous installation |
-| All | Host state | magic `CNVS`, versions 1 to 5 | The encoded filter inside presets and saved projects. Version 2 only marks a failed first load, version 3 (VST3 only) adds the settings, which the VST3 plug-in's own state always records (PLUG-35), version 4 (VST3 only) adds a Gain mode other than Manual, and version 5 (every format, PLUG-53) adds a preset's own name, with the settings behind it when there are any; everything else is still written as its older version |
+| All | Host state | magic `CNVS`, versions 1 to 6 | The encoded filter inside presets and saved projects. Version 2 only marks a failed first load, version 3 (VST3 only) adds the settings, which the VST3 plug-in's own state always records (PLUG-35), version 4 (VST3 only) adds a Gain mode other than Manual, version 5 (every format, PLUG-53) adds a preset's own name, with the settings behind it when there are any, and version 6 (every format, EDGE-1) holds a configuration list of two or more entries ([state format](plugin-state-format.md)); everything else is still written as its older version |
 | AU | Preset state key | `convolver-state` | Holds the host state in `.aupreset` files and `ClassInfo`, beside Apple's standard keys; defined in `portable/presets.hpp` ([presets](plugin-state-format.md#preset-files)). |
 | LV2 | State property | URI base + `state` | The host state as an `atom:Chunk` in saved state and preset bundles; defined in `portable/presets.hpp`. |
 | LV2 | Filter parameter and path state | URI base + `filter` | One URI for the **Filter** `lv2:Parameter` (`atom:Path`, set with `patch:Set`), the saved file path beside the state chunk (an `atom:Path` mapped with `state:mapPath`; a plain string or PipeWire's bare value is accepted on restore) and PipeWire `filter-chain` `config` keys; defined as `filter_suffix` in `plugins/lv2/plugin.hpp` (LV2-2). |
@@ -49,7 +49,7 @@ Contents: [the identities](#the-identities) · [forks](#if-you-distribute-a-modi
 
 **Status:** published previews have shipped these identities since the
 first, 0.12.12 (8 November 2026), so presets and projects saved with them
-exist, and changing one breaks them. The AU codes, the LV2 URI scheme, the eight fixed layouts and the move of the macOS
+exist, and changing one breaks them. The AU codes, the LV2 URI scheme, the fixed layouts and the move of the macOS
 identifiers from `org.convolver.*` (a domain the project does not control) to
 `io.github.jrp2014.convolver.*` are jrp's decisions, listed in the
 [decisions log](../project/decisions.md#identities-and-file-formats). The VST3 class IDs are the ones the
@@ -84,7 +84,7 @@ the code rely on their meaning.
 | `au.type` (`aufx`) | Apple's code for an effect, not a product identity |
 | `schema` | The registry's own format version |
 | `channels`, `fixed_layouts`, `speakers` | Supported channel counts and layout meanings; layout ids only follow your LV2 URI base |
-| `host_state` (`CNVS`, versions 1 to 5) | The state format; keep it as long as your state stays identical, so presets remain readable |
+| `host_state` (`CNVS`, versions 1 to 6) | The state format; keep it as long as your state stays identical, so presets remain readable |
 | `historical.vst2_unique_id` | A record of the 2005–2006 plug-in. If your build declares VST2 compatibility (VST3-6), declare your own ID or none instead of reusing it |
 
 `packaging/macos/Distribution.xml` and `packaging/windows/installer.nsi` repeat
@@ -116,7 +116,7 @@ wrong one for a project, or lets one installer remove the other.
 
 ## Channel layouts
 
-Each side of a filter, input and output independently, has one of two
+Each side of a filter, input and output independently, has one of three
 meanings:
 
 - **Discrete:** channels are numbered 1 to N in the host's bus order. What they
@@ -128,6 +128,11 @@ meanings:
   bit order: for example front left, front right, centre, LFE, back left, back
   right for mask `0x3F`. An adapter checks the host's arrangement against it, or
   maps it where the format defines a mapping.
+- **Ambisonic:** an Ambisonics stream of order 1, 2 or 3 (4, 9 or 16
+  channels) in ACN order, the same on both sides. Only LV2's fixed layouts
+  use it (LV2-16): it tells the host what the ports carry, and the plug-in
+  processes the channels exactly as discrete ones. Normalisation (SN3D,
+  N3D) is the filter's business; LV2 does not name it.
 
 The registry's `speakers` list names each mask bit for every format. Bits 0 to 17
 of a WAV mask, a VST3 `SpeakerArrangement` and an AU `AudioChannelBitmap` have
@@ -160,18 +165,32 @@ against the SDK headers.
   the existing ones, is `lv2:connectionOptional`, and needs a higher
   `lv2:minorVersion`, so a `version:minor` step
   ([LV2 versions](versioning.md#lv2-versions); PLUG-10's meter ports, 1.3.0).
-  Named layouts use port groups and
-  `lv2:designation` (for example `pg:FivePointOneGroup`); discrete ports have no
-  designation.
+  Every fixed layout declares an input and an output port group, the
+  plug-in's `pg:mainInput` and `pg:mainOutput`, the output's `pg:source`
+  being the input (LV2-16). A side with one channel is a `pg:MonoGroup`
+  (`pg:center`), with two a `pg:StereoGroup` (`pg:left`, `pg:right`), as the
+  VST3 adapter's default buses are; any other count is a `pg:DiscreteGroup`
+  whose ports have no designation. An Ambisonic side is the full-sphere
+  group of its order (`pg:AmbisonicBH1P1Group`, `BH2P2`, `BH3P3`), its
+  ports designated `pg:ACN0` onwards. The groups' URIs are the plug-in's with
+  `_in` or `_out` added (`…#discrete-2-6_in`); no host saves them, but do
+  not change them. Named layouts (LV2-3) would use a speaker group and
+  `lv2:designation` (for example `pg:FivePointOneGroup`).
 
-**Channel counts.** VST3 and the Audio Unit accept any input and output
-count from 1 to 8, and the counts may differ (2 in, 6 out for a crossover).
-LV2 plug-ins have fixed ports, so LV2 publishes one plug-in for each **fixed
-layout** in the registry: 1→1, 2→2, 1→2, 2→4, 2→6, 2→8,
-6→6 and 8→8, all discrete, with ids such as `discrete-2-6`, so the 2→6 plug-in
-is `https://github.com/jrp2014/convolver/lv2#discrete-2-6`. More are added only
-on request. Layout names give counts and meaning ("2→6 discrete"), never a
-speaker format such as "5.1", because six crossover outputs are not 5.1 speakers.
+**Channel counts.** VST3 and the Audio Unit accept any input and output count
+from 1 to 16, and the counts may differ (2 in, 6 out for a crossover). LV2
+plug-ins have fixed ports, so LV2 publishes one plug-in for each **fixed
+layout** in the registry: 1→1, 2→2, 1→2, 2→4, 2→6, 2→8, 4→4, 6→6, 8→8, 9→9,
+12→12 and 16→16, all discrete, with ids such as `discrete-2-6`, so the 2→6
+plug-in is `https://github.com/jrp2014/convolver/lv2#discrete-2-6`, and the
+Ambisonic `ambisonic-4-4`, `ambisonic-9-9` and `ambisonic-16-16` (4, 9, 12 and
+16 channels and Ambisonics added by jrp, 15 December 2026, LV2-16). An
+Ambisonic plug-in's name ends with its group's label in the port-groups
+extension, such as "Convolver (4 in, 4 out, Ambisonic BH1P1)". Where an Ambisonic and a
+discrete layout have the same counts, `convolver-preset` and
+`--pipewire-config` choose the discrete one. More are added only on request.
+Layout names give counts and meaning ("2→6 discrete"), never a speaker format
+such as "5.1", because six crossover outputs are not 5.1 speakers.
 
 ## Presets without a layout
 
@@ -202,10 +221,10 @@ channel mask, and no input layout. Hence:
   the VST3 settings of VST3-4, 4 by the Gain mode of PLUG-10 and 5 by the
   preset's own name of PLUG-53). jrp
   decided against both for now: layouts
-  are checked with a notice only, and VST3 buses stay at 1 to 8 channels;
-  either can be revisited on request. Decoders will keep reading versions 1 to 5, and
-  encoders keep writing version 1 whenever nothing new is recorded, so older
-  builds still read those presets.
+  are checked with a notice only. EDGE-8 raises the channel limit without
+  changing the speaker check or saving a layout. Encoders still write version
+  1 whenever nothing new is recorded. Older builds keep their own channel
+  limits, even for a state version they understand.
 
 The VST3 adapter test `version1_presets` loads a 2→6 version-1 preset with
 output masks 0, `0x3F` (5.1) and `0x60F` (5.1 with side speakers) on four
@@ -230,8 +249,9 @@ buses.
 - The Audio Unit adapter takes its channel bounds from the same header, and
   its build writes the AU codes and bundle identifier from the registry into
   the bundle. The LV2 build generates its `.ttl` files from the registry
-  (`plugins/lv2/generate_ttl.py`): the URI base and the fixed layouts, all
-  discrete; named layouts need port groups, which it does not write yet.
+  (`plugins/lv2/generate_ttl.py`): the URI base and the fixed layouts,
+  discrete or Ambisonic, with their port groups; named layouts need speaker designations,
+  which it does not write yet.
 
 ## Changing the registry
 

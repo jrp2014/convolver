@@ -167,7 +167,7 @@ int capture(const std::vector<std::string>& args) {
     // As a host saves a session into its own folder. The filter is already
     // inside the state folder, so lilv stores its path relative to the
     // state and needs no folders to copy or link files into.
-    PortContext context{p.get(), world.urids().map(atom_float_uri)};
+    PortContext context{p.get(), world.urids().map(atom_float_uri), {}};
     const std::string dir = state_dir.string() + "/";
     LilvState* state = lilv_state_new_from_instance(
         p->plugin(), p->instance(), world.urids().map_feature(), nullptr, nullptr, nullptr,
@@ -208,7 +208,7 @@ int render(const std::vector<std::string>& args) {
         throw std::runtime_error("the state is for " + saved + ", not " + wanted);
     }
     // As a host opening a session: restore, ports included, then activate.
-    PortContext context{p.get(), world.urids().map(atom_float_uri)};
+    PortContext context{p.get(), world.urids().map(atom_float_uri), {}};
     lilv_state_restore(state, p->instance(), set_port, &context, 0, nullptr);
     lilv_state_free(state);
     require(context.error.empty(), context.error);

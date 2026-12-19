@@ -27,12 +27,14 @@ Advice refusal(const std::string& path, const std::exception& e) {
 // made for `rate` can match.
 Advice fractional_rate_refusal(const std::string& path, const HostLayout& host, int rate) {
     const auto made = std::to_string(rate) + " Hz";
-    return {path + ": the filter is for " + made + ", and the host runs at " + host_rate_text(host),
+    return {
+        .problem =
+            path + ": the filter is for " + made + ", and the host runs at " + host_rate_text(host),
+        .cause =
             "Convolver never resamples, and filters are made for a whole number of hertz, so none "
             "plays at the host's rate.",
-            "Set the host's project or audio device to " + made + ". " +
-                std::string(detail::host_playback_rate_fix),
-            {}};
+        .fix = "Set the host's project or audio device to " + made + ". " +
+               std::string(detail::host_playback_rate_fix)};
 }
 // PLUG-27, EDGE-1: whether `path` is a configuration list, read as text
 // alone (no sound file is decoded). Anything that cannot be read or parsed
@@ -104,21 +106,22 @@ void report_sources(std::vector<std::string>* files,
 // channels.
 std::optional<HostState> read_list(const std::string& path, const std::optional<HostLayout>& known,
                                    const detail::SoundFiles& reader, FilterFileFailure& failure,
-                                   std::vector<std::string>* files) {
+                                   std::vector<std::string>* files, std::size_t list_channels) {
     try {
         std::vector<std::filesystem::path> sources;
         auto entries = detail::import_configuration_list(detail::utf8_path(path), reader,
-                                                         host_list_channels, &sources);
+                                                         list_channels, &sources);
         if (entries.size() > max_list_entries)
             throw detail::AdvisedError<std::invalid_argument>(
-                {path + ": the list keeps " + std::to_string(entries.size()) +
-                     " entries, more than a plug-in saves",
-                 "A plug-in keeps every entry that some sample rate the list names and 1 to " +
-                     std::to_string(host_list_channels) +
+                {.problem = path + ": the list keeps " + std::to_string(entries.size()) +
+                            " entries, more than a plug-in saves",
+                 .cause =
+                     "A plug-in keeps every entry that some sample rate the list names and 1 to " +
+                     std::to_string(list_channels) +
                      " inputs and outputs would play, and saves at most " +
                      std::to_string(max_list_entries) + " of them with the project.",
-                 "Split the list into smaller lists, for fewer sample rates or channel counts.",
-                 {}});
+                 .fix = "Split the list into smaller lists, for fewer sample rates or channel "
+                        "counts."});
         HostState state;
         if (entries.size() == 1) {
             auto& e = entries.front();
@@ -154,15 +157,34 @@ std::optional<HostState> read_list(const std::string& path, const std::optional<
     return std::nullopt;
 }
 
+// DIAG-41: the settings of `host` a selection's refusal names
+// (FilterFileFailure::host), the others 0; none when it names none.
+std::optional<HostLayout> named_settings(const HostLayout& host, detail::NamedSettings named) {
+    if (!named.rate && !named.channels)
+        return std::nullopt;
+    HostLayout layout;
+    if (named.rate) {
+        layout.sample_rate = host.sample_rate;
+        layout.fractional_rate = host.fractional_rate;
+    }
+    if (named.channels) {
+        layout.inputs = host.inputs;
+        layout.outputs = host.outputs;
+    }
+    return layout;
+}
+
 std::optional<HostState> read_for(const std::string& path, const std::optional<HostLayout>& known,
                                   const detail::SoundFiles& reader, FilterFileFailure& failure,
-                                  std::vector<std::string>* files, bool settled) {
+                                  std::vector<std::string>* files, bool settled,
+                                  std::size_t list_channels) {
     failure.kind = HostFailureKind::filter_file;
     failure.carried.reset();
+    failure.host.reset();
     if (files)
         files->clear();
     if (configuration_list(path))
-        return read_list(path, known, reader, failure, files);
+        return read_list(path, known, reader, failure, files, list_channels);
     // PLUG-27: while the host is not playing, a single filter is read as it
     // is, to be kept and checked when the host starts.
     if (!known || !settled) {
@@ -186,6 +208,7 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
                             e.candidates->begin(), e.candidates->end(),
                             [](const detail::SelectionCandidate& c) { return c.ambisonic; })) {
                         failure.kind = HostFailureKind::channels;
+                        failure.host = named_settings(*known, e.named);
                         throw;
                     }
                     sources.clear();
@@ -222,6 +245,8 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
             only.input_channels = c.input_channels;
             only.output_channels = c.output_channels;
             failure.carried = std::move(only);
+            failure.host = HostLayout{host.sample_rate, 0, 0}; // DIAG-41: the rate alone.
+            failure.host->fractional_rate = host.fractional_rate;
             failure.message = fractional_rate_refusal(path, host, c.sample_rate);
             return std::nullopt;
         }
@@ -229,6 +254,7 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
         return state;
     } catch (const detail::NoMatch& e) {
         // Readable, but made for another rate or other channels.
+        failure.host = named_settings(host, e.named);
         const auto& checked = *e.candidates;
         if (!checked.empty())
             failure.kind =
@@ -247,8 +273,11 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
         failure.message = refusal(path, e);
         // VST3-9: the selection looked for the whole part of a fractional
         // rate, which no filter can match; say so instead.
-        if (host.fractional_rate != 0 && !checked.empty())
+        if (host.fractional_rate != 0 && !checked.empty()) {
             failure.message = fractional_rate_refusal(path, host, checked.front().sample_rate);
+            failure.host = HostLayout{host.sample_rate, 0, 0};
+            failure.host->fractional_rate = host.fractional_rate;
+        }
     } catch (const std::exception& e) {
         failure.message = refusal(path, e);
     }
@@ -256,16 +285,18 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
 }
 } // namespace
 
-std::optional<HostState>
-read_filter_file(const std::string& path, const std::optional<HostLayout>& known,
-                 const detail::SoundFiles& reader, FilterFileFailure& failure,
-                 std::vector<std::string>* files, bool settled, bool keep_unsuited) {
-    auto state = read_for(path, known, reader, failure, files, settled);
+std::optional<HostState> read_filter_file(const std::string& path,
+                                          const std::optional<HostLayout>& known,
+                                          const detail::SoundFiles& reader,
+                                          FilterFileFailure& failure,
+                                          std::vector<std::string>* files, bool settled,
+                                          bool keep_unsuited, std::size_t list_channels) {
+    auto state = read_for(path, known, reader, failure, files, settled, list_channels);
     // PLUG-42: a single filter refused only for the host's rate or channels
     // (`carried` holds its own) is read as it is, for HostFilter::load() to
     // keep until a start suits it.
     if (state || !keep_unsuited || !settled || !failure.carried)
         return state;
-    return read_for(path, known, reader, failure, files, false);
+    return read_for(path, known, reader, failure, files, false, list_channels);
 }
 } // namespace convolver

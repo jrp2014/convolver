@@ -329,6 +329,10 @@
     "lilv": {
       "upstream": "https://gitlab.com/lv2/lilv.git",
       "tag_prefix": "v"
+    },
+    "jalv": {
+      "upstream": "https://gitlab.com/drobilla/jalv.git",
+      "tag_prefix": "v"
     }
   }
 }

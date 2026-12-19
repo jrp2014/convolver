@@ -58,8 +58,8 @@ When you save the project, each instance using Reservoir stores about
 may compress this data.
 
 Each example is a [configuration list](plugin-filters.md#configuration-lists)
-of filters made for 44100, 48000, 88200 and 96000 Hz, mono and stereo, held
-inside the plug-in, so Convolver plays the one for your track and plays
+of filters made for 44100, 48000, 88200 and 96000 Hz, mono and stereo.
+Convolver plays the one for your track and plays
 another if you change the host's rate. On a track with more than two
 channels each channel gets the mono version, and a mono track with stereo
 outputs gets a stereo one. Reservoir is stereo only, and no example plays
@@ -75,9 +75,9 @@ Choosing an example leaves **Recent Filters** as it was. The
 
 ### Example files
 
-The package's `examples/` folder holds the files of every example: the
-Try an Example lists in `examples/try/`, and 18 more examples, `identity`,
-`echo` and `repeat`, in mono and stereo, at 44100, 48000 and 96000 Hz. Each
+Alongside the [Try an Example lists](#where-the-examples-are), the package
+has 18 more examples in `examples/`. They cover `identity`, `echo` and
+`repeat`, in mono and stereo, at 44100, 48000 and 96000 Hz. Each
 of those folders is named `KIND-RATE-LAYOUT` (such as `echo-48000-stereo`)
 and holds the filter as `filter.cfg` and `impulse.wav`, and the same filter
 as a preset. Choose one with **Choose Filter** > **Choose File…**, or use
@@ -92,6 +92,14 @@ has no window ([on Linux](#on-linux)).
 | With the Mac installer, for you only | `~/Library/Application Support/Convolver/` (in your home folder) |
 | With the Windows installer | The tools folder you chose, or the [default for your Windows host](install.md#where-the-windows-installer-puts-the-files) |
 | From a ZIP archive | The folder you extracted it to |
+
+On macOS and Linux the **Try an Example** lists are in `examples/try/`.
+For a [manual Mac installation](install.md#copy-a-plug-in-by-hand), copy
+that folder too. On Windows the lists are inside
+`Convolver.vst3/Contents/Resources/Examples/` under the
+[shared VST3 folder](install.md#where-the-windows-installer-puts-the-files)
+or the ZIP's `VST3/` folder. Copy the whole Examples folder elsewhere
+before editing a filter.
 
 A Mac file dialog hides the Library folders: press **Command-Shift-G**,
 paste the folder's path and press Return.
@@ -136,9 +144,12 @@ symbol, when the filter fits and plays. The host's Status parameter reads
 has not sent its audio settings yet; hosts usually send them when you add
 the plug-in or open the project. If it stays, start playback once.
 
-<img src="images/window-reaper-stereo.jpg" alt="Convolver's window in REAPER on macOS playing the stereo echo example: echo-48000-stereo, Active, Sample rate 48000 Hz, Channels 2 in to 2 out, and Host audio settings 48000 Hz, 2 in to 2 out, matching the filter" width="560">
+<img src="images/window-reaper-stereo.jpg" alt="Convolver 1.3.22's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz, whose entry for that rate is the stereo echo: Active, Sample rate 48000 Hz, Channels 2 in to 2 out, Reloads when echo-48k-repeat-96k.txt changes, Host audio settings 48000 Hz, 2 in to 2 out, matching the filter, and in the Output section a peak of −24.1 dBFS on Out 1 with no samples over full scale and each output's level now" width="560">
 
-The window above plays `echo-48000-stereo/filter.cfg` in REAPER on macOS.
+The window above plays a [configuration list](plugin-filters.md#configuration-lists),
+`echo-48k-repeat-96k.txt`, in REAPER on macOS; at 48000 Hz it plays the
+stereo echo; with `echo-48000-stereo/filter.cfg` chosen itself, the heading
+reads `filter.cfg`.
 
 If the status reads **Mismatch** or **Load failed**, the message under the name says which value differs and
 what to change: set the host to the filter's rate, use a track with the
@@ -252,7 +263,8 @@ Active once the filter plays.
 - A host's own switch that turns an effect off or offline can route audio
   around Convolver unfiltered, unlike Convolver's bypass. With a crossover
   that can send full-range audio to a tweeter ([bypass](plugin-settings.md#bypass)).
-- Each side of a filter can have 1 to 8 channels.
+- VST3 and the Audio Unit take 1 to 16 channels per side. For LV2,
+  choose a [fixed layout](plugin-lv2.md#lv2-channel-layouts).
 - Processing is single precision, including in hosts that use 64-bit buffers.
 - After the input stops, the filter's tail still plays out.
 - A new filter chosen while audio plays fades over from the old one, and

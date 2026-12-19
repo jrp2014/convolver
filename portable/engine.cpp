@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <compare>
 #include <cstring>
 #include <limits>
 #include <stdexcept>
@@ -45,7 +46,7 @@ struct Delay {
         return samples[position];
     }
     void reset() noexcept {
-        std::fill(samples.begin(), samples.end(), 0.f);
+        std::ranges::fill(samples, 0.f);
         position = 0;
     }
 };
@@ -71,8 +72,7 @@ ActivePlan active_plan(const Configuration& c, std::size_t latency,
     plan.taps.reserve(c.paths.size());
     for (const auto& path : c.paths)
         plan.taps.push_back(active_taps(path.impulse));
-    plan.layout =
-        detail::partition(*std::max_element(plan.taps.begin(), plan.taps.end()), latency, sizes);
+    plan.layout = detail::partition(*std::ranges::max_element(plan.taps), latency, sizes);
     return plan;
 }
 struct DeclaredResources {
@@ -141,9 +141,8 @@ DeclaredResources validate(const Configuration& c, std::size_t latency,
     }
     for (std::size_t index = 0; index < c.paths.size(); ++index) {
         const auto& p = c.paths[index];
-        if (nonfinite_path == read_taps
-                ? !std::all_of(p.impulse.begin(), p.impulse.end(), detail::finite_sample)
-                : index == nonfinite_path)
+        if (nonfinite_path == read_taps ? !std::ranges::all_of(p.impulse, detail::finite_sample)
+                                        : index == nonfinite_path)
             throw std::invalid_argument("impulse contains nonfinite samples");
         auto routes = [&](const std::vector<Route>& values, std::size_t channels) {
             if (values.empty() || values.size() > max_routes)
@@ -288,7 +287,7 @@ void validate_configuration(const Configuration& c, std::size_t latency) {
 // Paths whose ordered input routes are identical (channel and gain bits) produce
 // the same mixed signal, so they share its forward transforms and spectrum history.
 bool same_mix(const std::vector<Route>& a, const std::vector<Route>& b) noexcept {
-    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const Route& x, const Route& y) {
+    return std::ranges::equal(a, b, [](const Route& x, const Route& y) {
         return x.channel == y.channel &&
                std::bit_cast<std::uint32_t>(x.gain) == std::bit_cast<std::uint32_t>(y.gain);
     });
@@ -364,7 +363,15 @@ struct Engine::Impl {
     struct Stage {
         std::size_t block = 0, bins = 0, offset = 0;
         std::unique_ptr<detail::RealFft> fft;
-        std::vector<float> re, im;
+        // The split sum (bins real, then bins imaginary). After its last
+        // use, the same storage holds an early inverse until the original
+        // boundary for adding it to the output rings.
+        detail::AlignedFloats sum;
+        bool inverse_ready = false;
+
+        double due(std::size_t step) const noexcept {
+            return total * static_cast<double>(step) / static_cast<double>(boundaries);
+        }
         // Cost weights in floating-point operations: a real transform of 2n
         // points is about 5 n log2(2n); a partition's complex multiply-add is
         // 8 per bin. They spread a block's work evenly over its slack.
@@ -395,7 +402,24 @@ struct Engine::Impl {
     // stage's RealFft (and any FFTW plan referencing these buffers).
     detail::FftScratch fft_scratch;
     std::vector<Stage> stages;
+    // PERF-68: the stages below the largest, whole or spread, repeat their
+    // work every `other_work.size()` boundaries (the second-largest block
+    // over the first). other_work holds what they did at each position of
+    // that cycle, in cost weights, and other_now what they did at the
+    // current boundary. `recorded` counts boundaries since a reset or an
+    // idle chunk; two cycles pass before the record is trusted, so every
+    // stage has begun a block and recorded a whole one. `short_call` holds
+    // whether the host's current call is at most one first block: only
+    // then is each boundary a callback of its own, so a move that lowers
+    // the busier boundary lowers the busier callback. In a longer call two
+    // neighbouring boundaries can share one callback or straddle two, and
+    // the schedule stays as it was.
+    std::vector<double> other_work;
+    double other_now = 0;
+    std::size_t recorded = 0;
+    bool short_call = false;
     const detail::Kernels& k = detail::kernels();
+    bool look_ahead = true; // detail::EngineAccess::look_ahead, for comparisons.
     const detail::StageWorkProbe probe = stage_work_probe; // Tests only.
     Impl(const Configuration& c, std::size_t l, const DeclaredResources& v, FftOptions options,
          const detail::PartitionLayout& sizes)
@@ -428,13 +452,15 @@ struct Engine::Impl {
             stage.whole = s.whole;
             stage.transform_cost = 5.0 * n * std::log2(2.0 * n);
             stage.partition_cost = 8.0 * static_cast<double>(stage.bins);
-            stage.re.assign(stage.bins, 0.f);
-            stage.im.assign(stage.bins, 0.f);
+            stage.sum = detail::AlignedFloats(2 * stage.bins);
             stage.fft = std::make_unique<detail::RealFft>(2 * s.block, options, &fft_scratch);
+            stage.fft->allow_permuted_bins();
         }
+        if (stages.size() > 1)
+            other_work.assign(stages[stages.size() - 2].block / first, 0.0);
         paths.reserve(c.paths.size());
-        bool finite = true;                  // Every filter spectrum (EDGE-11).
-        std::vector<std::size_t> first_path; // Per filter, the path it was prepared from.
+        bool finite = true; // Every filter spectrum (EDGE-11).
+        std::vector<FilterKey> prepared;
         for (std::size_t i = 0; i < c.paths.size(); ++i) {
             const auto& source = c.paths[i];
             std::size_t m = 0;
@@ -446,12 +472,10 @@ struct Engine::Impl {
             }
             auto& mix = mixes[m];
             const auto taps = plan.taps[i];
-            std::size_t f = 0;
-            while (f < filters.size() &&
-                   (sharing_disabled || !same_taps(c, plan, first_path[f], i)))
-                ++f;
+            const auto f = sharing_disabled
+                               ? filters.size()
+                               : filter_index(prepared, std::span(source.impulse).first(taps));
             if (f == filters.size()) {
-                first_path.push_back(i);
                 finite =
                     prepare_filter(filters.emplace_back(), source.impulse, taps, layout) && finite;
             }
@@ -472,16 +496,29 @@ struct Engine::Impl {
         idle_after = finite && !idle_disabled ? quiet_frames(c, layout)
                                               : std::numeric_limits<std::uint64_t>::max();
     }
-    // PERF-35: whether paths a and b hold the same bits up to their last
-    // nonzero tap (the padding after it is never prepared). Each path is
-    // compared with every distinct filter before it, and memcmp stops at the
-    // first difference, so this is cheap unless many long filters share a
-    // long identical start; it runs only while preparing.
-    static bool same_taps(const Configuration& c, const ActivePlan& plan, std::size_t a,
-                          std::size_t b) noexcept {
-        return plan.taps[a] == plan.taps[b] &&
-               std::memcmp(c.paths[a].impulse.data(), c.paths[b].impulse.data(),
-                           plan.taps[a] * sizeof(float)) == 0;
+    // PERF-78: sort only the keys. Each borrows the active taps from the
+    // configuration during preparation and remembers the first-use index.
+    // Stop at equality so a shared impulse needs no second full comparison.
+    struct FilterKey {
+        std::span<const float> taps;
+        std::size_t index;
+    };
+    static std::size_t filter_index(std::vector<FilterKey>& keys, std::span<const float> taps) {
+        auto first = keys.begin(), last = keys.end();
+        while (first != last) {
+            const auto mid = first + (last - first) / 2;
+            const auto other = mid->taps;
+            auto order = other.size() <=> taps.size();
+            if (std::is_eq(order) && !taps.empty())
+                order = std::memcmp(other.data(), taps.data(), taps.size_bytes()) <=> 0;
+            if (std::is_eq(order))
+                return mid->index;
+            if (std::is_lt(order))
+                first = mid + 1;
+            else
+                last = mid;
+        }
+        return keys.insert(first, {taps, keys.size()})->index;
     }
     // The taps summed directly and each stage's partition spectra; false if
     // any spectrum is not finite.
@@ -531,8 +568,7 @@ struct Engine::Impl {
             reach =
                 std::max<std::uint64_t>(reach, stage.offset + (stage.partitions + 2) * stage.block);
         const auto longest = [](const std::vector<std::size_t>& delays) {
-            return delays.empty() ? std::size_t(0)
-                                  : *std::max_element(delays.begin(), delays.end());
+            return delays.empty() ? std::size_t(0) : *std::ranges::max_element(delays);
         };
         return longest(c.input_delays) + 1 + reach + longest(c.output_delays) + layout.extra + 1 +
                first;
@@ -559,17 +595,14 @@ struct Engine::Impl {
     std::size_t used(std::size_t s, const Path& path) const noexcept {
         return std::min(filters[path.filter].stages[s].partitions, mixes[path.mix].stages[s].valid);
     }
-    void inverse(Stage& stage, const Path& path, std::size_t job) noexcept {
-        stage.fft->inverse_split(stage.re.data(), stage.im.data()); // PERF-8.
-        const float* data = stage.fft->time();
+    void add_output(const Path& path, std::size_t at, std::span<const float> data) noexcept {
         const std::size_t ring = ring_mask + 1;
-        const auto at = static_cast<std::size_t>(job * stage.block + stage.offset);
         for (const auto& route : path.outputs) {
             float* out = output_rings.data() + route.channel * ring;
             std::size_t i = 0;
-            while (i < 2 * stage.block) {
+            while (i < data.size()) {
                 const auto position = (at + i) & ring_mask;
-                const auto count = std::min(2 * stage.block - i, ring - position);
+                const auto count = std::min(data.size() - i, ring - position);
                 for (std::size_t j = 0; j < count; ++j)
                     out[position + j] += data[i + j] * route.gain;
                 i += count;
@@ -582,6 +615,7 @@ struct Engine::Impl {
     // completes at its first advance().
     void begin(Stage& stage, std::size_t s, std::size_t job, std::size_t boundaries) noexcept {
         stage.active = true;
+        stage.inverse_ready = false;
         stage.job = job;
         stage.boundaries = boundaries;
         stage.boundary = 0;
@@ -600,18 +634,67 @@ struct Engine::Impl {
                     static_cast<double>(count) * stage.partition_cost + stage.transform_cost;
         }
     }
-    // Do the units whose cumulative cost fits the share of the block due by
-    // this boundary; the last boundary before the next block finishes it.
+    // PERF-68: the work advance() would do on the next boundary, in cost
+    // weights, if nothing were moved: the units that fit its share, in
+    // order, as advance() decides them. Only a prediction, so a rounding
+    // difference changes which boundary does a unit, never the output.
+    double next_share(const Stage& stage, std::size_t s) const noexcept {
+        const bool last = stage.boundary + 1 == stage.boundaries;
+        const double target = stage.due(stage.boundary + 1);
+        double done = stage.done;
+        const auto take = [&](double cost, std::size_t units) {
+            const auto room = target - done;
+            const auto fit = last || units == 0 ? units
+                             : room < cost ? std::size_t{0}
+                                           : std::min(units, static_cast<std::size_t>(room / cost));
+            done += cost * static_cast<double>(fit);
+            return fit == units;
+        };
+        for (auto m = stage.next_mix; m < mixes.size(); ++m)
+            if (mixes[m].stages[s].partitions && !take(stage.transform_cost, 1))
+                return done - stage.done;
+        for (auto p = stage.next_path; p < paths.size(); ++p) {
+            const auto count = used(s, paths[p]);
+            const auto from = p == stage.next_path ? stage.next_partition : 0;
+            if (!take(stage.partition_cost, count - std::min(count, from)))
+                return done - stage.done;
+            // No inverse is saved here: a move needs done == before, and an
+            // early inverse leaves done past the target until the next job.
+            if (count && !take(stage.transform_cost, 1))
+                return done - stage.done;
+        }
+        return done - stage.done;
+    }
+    // PERF-68: do one of the largest stage's transforms, due on the next
+    // boundary, on this one instead, when that lowers the larger of the two
+    // boundaries' work, so no boundary's work rises above the larger of the
+    // pair's. Every other stage has already done its share of this boundary
+    // (the largest stage comes last); their share of the next is the one
+    // recorded a cycle ago. The largest stage has done nothing yet here.
+    bool early_transform(const Stage& stage, std::size_t s, double before) const noexcept {
+        if (s + 1 != stages.size() || s == 0 || stage.done != before || !look_ahead ||
+            !short_call || recorded < 2 * other_work.size())
+            return false;
+        // Only a unit due on the next boundary may move. On the last one
+        // all the rest is due, so rounding in due() must not refuse it.
+        if (stage.boundary + 1 != stage.boundaries &&
+            stage.done + stage.transform_cost > stage.due(stage.boundary + 1))
+            return false;
+        const auto next = static_cast<std::size_t>((time / first + 1) % other_work.size());
+        return other_now + stage.transform_cost < other_work[next] + next_share(stage, s);
+    }
+    // One boundary's share. An early transform puts done ahead of the
+    // target so no other unit can run on this stage until the next call.
     void advance(Stage& stage, std::size_t s) noexcept {
+        const auto before = stage.done;
         ++stage.boundary;
         const bool last = stage.boundary == stage.boundaries;
-        const double target = stage.total * static_cast<double>(stage.boundary) /
-                              static_cast<double>(stage.boundaries);
+        const double target = stage.due(stage.boundary);
         const auto fits = [&](double cost) { return last || stage.done + cost <= target; };
         while (stage.next_mix < mixes.size()) {
             auto& mix = mixes[stage.next_mix];
             if (mix.stages[s].partitions) {
-                if (!fits(stage.transform_cost))
+                if (!fits(stage.transform_cost) && !early_transform(stage, s, before))
                     return;
                 forward(stage, s, mix, stage.job);
                 stage.done += stage.transform_cost;
@@ -621,6 +704,8 @@ struct Engine::Impl {
         while (stage.next_path < paths.size()) {
             const auto& path = paths[stage.next_path];
             const auto count = used(s, path);
+            float* const re = stage.sum.data();
+            float* const im = re + stage.bins;
             if (stage.next_partition < count) {
                 // The partitions that fit, decided one at a time as for the
                 // other units, then summed by one kernel call (PERF-60).
@@ -632,18 +717,30 @@ struct Engine::Impl {
                 if (to == stage.next_partition)
                     return;
                 const auto& own = mixes[path.mix].stages[s];
-                k.accumulate(stage.re.data(), stage.im.data(), own.history.data(),
-                             stage.job % own.partitions, own.partitions,
+                k.accumulate(re, im, own.history.data(), stage.job % own.partitions, own.partitions,
                              filters[path.filter].stages[s].spectra.data(), stage.next_partition,
                              to, stage.bins);
                 stage.next_partition = to;
                 continue;
             }
             if (count) {
-                if (!fits(stage.transform_cost))
-                    return;
-                inverse(stage, path, stage.job);
-                stage.done += stage.transform_cost;
+                const auto at = stage.job * stage.block + stage.offset;
+                if (!stage.inverse_ready) {
+                    const bool early = !fits(stage.transform_cost);
+                    if (early && !early_transform(stage, s, before))
+                        return;
+                    // Smaller stages reuse time() before the next boundary.
+                    // Write an early inverse straight over its spent sum.
+                    stage.fft->inverse_split(re, im, early ? re : stage.fft->time());
+                    stage.done += stage.transform_cost;
+                    if (early) {
+                        stage.inverse_ready = true;
+                        return;
+                    }
+                }
+                add_output(path, at,
+                           {stage.inverse_ready ? re : stage.fft->time(), 2 * stage.block});
+                stage.inverse_ready = false;
             }
             ++stage.next_path;
             stage.next_partition = 0;
@@ -651,6 +748,8 @@ struct Engine::Impl {
         stage.active = false;
     }
     void boundary() noexcept {
+        const auto largest = stages.size() - 1;
+        double other = 0;
         for (std::size_t s = 0; s < stages.size(); ++s) {
             auto& stage = stages[s];
             if (time % stage.block)
@@ -664,6 +763,8 @@ struct Engine::Impl {
             // the order the output rings have always been added to.
             begin(stage, s, job, 1);
             advance(stage, s);
+            if (s != largest)
+                other += stage.done;
             if (probe)
                 probe({s, stage.block, job, 1, 1, true, stage.done, stage.total,
                        std::max(stage.transform_cost, stage.partition_cost)});
@@ -673,11 +774,20 @@ struct Engine::Impl {
             if (!stage.active)
                 continue;
             const auto before = stage.done;
+            if (s == largest)
+                other_now = other;
             advance(stage, s);
+            if (s != largest)
+                other += stage.done - before;
             if (probe)
                 probe({s, stage.block, stage.job, stage.boundary, stage.boundaries, false,
                        stage.done - before, stage.total,
                        std::max(stage.transform_cost, stage.partition_cost)});
+        }
+        if (!other_work.empty()) {
+            other_work[static_cast<std::size_t>((time / first) % other_work.size())] = other;
+            if (recorded < 2 * other_work.size())
+                ++recorded;
         }
     }
     // PERF-7: where the frames come from and go to: interleaved spans
@@ -717,7 +827,7 @@ struct Engine::Impl {
             return output[c][t];
         }
         bool silent(std::size_t at, std::size_t count) const noexcept {
-            return std::all_of(input.begin(), input.end(), [&](const float* channel) {
+            return std::ranges::all_of(input, [&](const float* channel) {
                 return !channel || std::all_of(channel + at, channel + at + count,
                                                [](float v) { return v == 0; });
             });
@@ -800,10 +910,12 @@ struct Engine::Impl {
         io.zero(at, frames);
         for (auto& s : stages)
             s.active = false;
+        recorded = 0;
         time += frames;
     }
     // Every frame, a chunk at a time, after the caller's checks.
     template <class IO> void run(const IO& io, std::size_t frames) noexcept {
+        short_call = frames <= first;
         for (std::size_t done = 0; done < frames;) {
             const auto count =
                 std::min(frames - done, first - static_cast<std::size_t>(time % first));
@@ -820,7 +932,7 @@ struct Engine::Impl {
     void reset() noexcept {
         time = start;
         silent_run = 0;
-        std::fill(output_rings.begin(), output_rings.end(), 0.f);
+        std::ranges::fill(output_rings, 0.f);
         for (auto& d : input_delays)
             d.reset();
         for (auto& d : output_delays)
@@ -828,13 +940,14 @@ struct Engine::Impl {
         // Invalidating the history instead of clearing it keeps the cost of a
         // reset independent of the filter length.
         for (auto& m : mixes) {
-            std::fill(m.recent.begin(), m.recent.end(), 0.f);
-            std::fill(m.head_history.begin(), m.head_history.end(), 0.f);
+            std::ranges::fill(m.recent, 0.f);
+            std::ranges::fill(m.head_history, 0.f);
             for (auto& s : m.stages)
                 s.valid = 0;
         }
         for (auto& s : stages)
             s.active = false;
+        recorded = 0;
     }
 };
 void tune_fft(std::size_t b, FftPlanning planning) {
@@ -868,6 +981,20 @@ namespace detail {
 void force_storage_limit(std::size_t floats) noexcept {
     forced_storage_limit = floats;
 }
+std::size_t offline_latency(const Configuration& c) {
+    constexpr std::size_t faster = 16384;
+    std::size_t longest = 0;
+    for (const auto& path : c.paths)
+        longest = std::max(longest, active_taps(path.impulse));
+    if (longest <= partition_layout().first)
+        return 0;
+    try {
+        validate_configuration(c, faster);
+        return faster;
+    } catch (const std::length_error&) {
+        return 0;
+    }
+}
 } // namespace detail
 Engine::Engine(const Configuration& c, std::size_t b, FftOptions options)
     : impl_([&] {
@@ -876,6 +1003,10 @@ Engine::Engine(const Configuration& c, std::size_t b, FftOptions options)
           detail::check_fft_options(options);
           return std::make_unique<Impl>(c, b, fitted.resources, options, fitted.sizes);
       }()) {}
+void detail::EngineAccess::look_ahead(Engine& e, bool on) noexcept {
+    if (e.impl_)
+        e.impl_->look_ahead = on;
+}
 // PERF-55: starting at frame `start` of the schedule is the same as having
 // processed `start` frames of silence after a reset, with the work on them
 // skipped: the history holds no spectra of them (PERF-5), the rings and
@@ -949,7 +1080,7 @@ void Engine::process(std::span<const float> input, std::span<float> output, std:
                                                    : in_start - out_start < out_bytes;
         if (overlap)
             throw std::invalid_argument("processing input and output overlap");
-        if (!std::all_of(input.begin(), input.begin() + in_samples, detail::finite_sample))
+        if (!std::ranges::all_of(input.first(in_samples), detail::finite_sample))
             throw std::invalid_argument("input contains nonfinite samples");
     }
     s.run(Impl::Interleaved{input, output, s.inputs, s.outputs}, frames);

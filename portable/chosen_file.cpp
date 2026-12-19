@@ -57,11 +57,13 @@ std::optional<HostState> read_chosen_file(const std::string& path,
         auto read = detail::advice_of(e);
         failure.kind = HostFailureKind::state_unreadable;
         failure.message = {
-            path + ": " + read.problem,
-            read.cause.empty() ? "The preset is damaged, or was not saved from Convolver: only a "
-                                 ".vstpreset that holds a Convolver filter can be loaded here."
-                               : std::move(read.cause),
-            read.fix.empty() ? use_instead : std::move(read.fix), std::move(read.note)};
+            .problem = path + ": " + read.problem,
+            .cause = read.cause.empty()
+                         ? "The preset is damaged, or was not saved from Convolver: only a "
+                           ".vstpreset that holds a Convolver filter can be loaded here."
+                         : std::move(read.cause),
+            .fix = read.fix.empty() ? use_instead : std::move(read.fix),
+            .note = std::move(read.note)};
         return std::nullopt;
     } catch (const std::exception& e) { // Cannot be opened, too large, or out of memory.
         failure.kind = HostFailureKind::filter_file;
@@ -76,11 +78,11 @@ std::optional<HostState> read_chosen_file(const std::string& path,
     }
     if (!state.configuration && !state.list) {
         failure.kind = HostFailureKind::state_unreadable;
-        failure.message = {path + " holds no filter",
-                           "It was saved from Convolver while no filter was loaded, or after a "
-                           "load had failed.",
-                           use_instead,
-                           {}};
+        failure.message = {.problem = path + " holds no filter",
+                           .cause =
+                               "It was saved from Convolver while no filter was loaded, or after a "
+                               "load had failed.",
+                           .fix = use_instead};
         return std::nullopt;
     }
     state.bypass = false;

@@ -545,7 +545,7 @@ OSStatus Effect::GetPropertyInfo(AudioUnitPropertyID id, AudioUnitScope scope,
     // Convolver's own properties are all global.
     if (scope != kAudioUnitScope_Global)
         return AUBase::GetPropertyInfo(id, scope, element, size, writable);
-    if (id == kAudioUnitProperty_BypassEffect) {
+    if (id == kAudioUnitProperty_BypassEffect || id == kAudioUnitProperty_OfflineRender) {
         size = sizeof(UInt32);
         writable = true;
         return noErr;
@@ -594,8 +594,9 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
                              void* data) {
     if (scope != kAudioUnitScope_Global)
         return AUBase::GetProperty(id, scope, element, data);
-    if (id == kAudioUnitProperty_BypassEffect) {
-        const UInt32 value = bypass_.load() ? 1 : 0;
+    if (id == kAudioUnitProperty_BypassEffect || id == kAudioUnitProperty_OfflineRender) {
+        const bool on = id == kAudioUnitProperty_BypassEffect ? bypass_.load() : offline_.load();
+        const UInt32 value = on ? 1 : 0;
         std::memcpy(data, &value, sizeof value);
         return noErr;
     }
@@ -809,10 +810,18 @@ OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
             notify_status();
         return noErr;
     }
+    if (id == kAudioUnitProperty_OfflineRender) { // EDGE-23: offline renders are not timed.
+        if (!data || size < sizeof(UInt32))
+            return kAudioUnitErr_InvalidPropertyValue;
+        UInt32 value = 0;
+        std::memcpy(&value, data, sizeof value);
+        offline_.store(value != 0);
+        return noErr;
+    }
     if (id == reset_meters_property) {
         if (!data || size < sizeof(UInt32))
             return kAudioUnitErr_InvalidPropertyValue;
-        return reset_meters() ? noErr : kAudioUnitErr_CannotDoInCurrentContext;
+        return reset_meters() ? noErr : OSStatus{kAudioUnitErr_CannotDoInCurrentContext};
     }
     if (id == load_property) {
         CFStringRef path = nullptr;

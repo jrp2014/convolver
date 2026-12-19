@@ -107,25 +107,37 @@ def check(nsis, platform, build):
         info = stage / 'VST3/Convolver.vst3/Contents/Resources/moduleinfo.json'
         info.parent.mkdir(parents=True)
         info.write_text(sdk_text(module_info(policy['version'], cid)) + '\n', encoding='utf-8')
-        generated = root / 'generated'
-        prepare(stage, generated, 'Windows', policy, architecture, moduleinfo_reader(build))
-        # Keep the fixed shared plug-in location inside this test's private tree.
-        for file in ('install-files.nsh', 'uninstall-files.nsh', 'architecture.nsh'):
-            path = generated / file
-            path.write_text(path.read_text().replace(folders['common'], str(shared)), encoding='utf-8')
-        # REL-30: and the account's own VST3 folder, which hosts scan first.
         user = root / 'User VST3'
-        path = generated / 'architecture.nsh'
         kept = root / 'Older copies'
-        path.write_text(
-            path.read_text()
-            .replace('$LOCALAPPDATA\\Programs\\Common\\VST3', str(user))
-            .replace('$LOCALAPPDATA\\Convolver\\Older copies', str(kept)),
-            encoding='utf-8',
-        )
-        assert str(user) in path.read_text() and str(kept) in path.read_text(), 'per-user folders not redirected'
-        setup = root / 'setup.exe'
-        run([nsis, '/DGENERATED=' + str(generated), '/DOUTPUT=' + str(setup), ROOT / 'packaging/windows/installer.nsi'])
+
+        def compile_setup(name, payload, version):
+            generated = root / name
+            prepare(payload, generated, 'Windows', {'version': version}, architecture, moduleinfo_reader(build))
+            # Keep the fixed shared plug-in location inside this test's private tree.
+            for file in ('install-files.nsh', 'uninstall-files.nsh', 'architecture.nsh'):
+                path = generated / file
+                path.write_text(path.read_text().replace(folders['common'], str(shared)), encoding='utf-8')
+            # REL-30: and the account's own VST3 folder, which hosts scan first.
+            path = generated / 'architecture.nsh'
+            path.write_text(
+                path.read_text()
+                .replace('$LOCALAPPDATA\\Programs\\Common\\VST3', str(user))
+                .replace('$LOCALAPPDATA\\Convolver\\Older copies', str(kept)),
+                encoding='utf-8',
+            )
+            assert str(user) in path.read_text() and str(kept) in path.read_text(), 'per-user folders not redirected'
+            setup = root / (name + '.exe')
+            run(
+                [
+                    nsis,
+                    '/DGENERATED=' + str(generated),
+                    '/DOUTPUT=' + str(setup),
+                    ROOT / 'packaging/windows/installer.nsi',
+                ]
+            )
+            return setup
+
+        setup = compile_setup('setup', stage, policy['version'])
         old, new = root / 'Install A', root / 'Install B'
         # REL-30: a file left in a bundle copied to Common Files, which goes
         # because the bundle is Convolver's for this architecture alone
@@ -270,6 +282,35 @@ def check(nsis, platform, build):
             kernel.CloseHandle(handle)
         run([new / 'Uninstall.exe', '/S', '_?=' + str(new)])
         assert not plugin.exists() and custom.read_bytes() == b'user'
+
+        # REL-46: run the old uninstaller with its own file list. Before
+        # Try an Example it owned neither folder, then it owned both.
+        current = build.parent / 'stage'
+        upgrade = compile_setup('upgrade', current, policy['version'])
+        (loader,) = build.rglob('convolver_try_examples_tests.exe')
+        info.write_text(sdk_text(module_info('0.0.1', cid)) + '\n', encoding='utf-8')
+        resources = Path('VST3/Convolver.vst3/Contents/Resources/Examples')
+        for had_examples in (False, True):
+            if had_examples:
+                for folder in (stage / resources, stage / 'examples/try'):
+                    folder.mkdir(parents=True)
+                    (folder / 'echo.txt').write_bytes(b'old list')
+                    (folder / 'obsolete.wav').write_bytes(b'old impulse')
+            previous = compile_setup(f'previous-{had_examples}', stage, '0.0.1')
+            target = root / f'Upgrade {had_examples}'
+            tools = target / 'examples/try'
+            bundled = shared / resources
+            run([previous, '/S', '/D=' + str(target)])
+            assert tools.exists() == bundled.exists() == had_examples
+            preset = target / 'my-room.vstpreset'
+            preset.write_bytes(b'user')
+            run([upgrade, '/S', '/D=' + str(target)])
+            assert contents(bundled) == contents(current / resources)
+            assert contents(tools) == {'README.md': (current / 'examples/try/README.md').read_bytes()}
+            run([loader, bundled])
+            run([target / 'Uninstall.exe', '/S', '_?=' + str(target)])
+            assert not bundled.exists() and not tools.exists() and preset.read_bytes() == b'user'
+            print(f'NSIS upgrade passed ({architecture}, previous examples: {had_examples})')
     print(f'NSIS changed-directory upgrade, locked-file recovery and per-user copies passed ({architecture})')
 
 

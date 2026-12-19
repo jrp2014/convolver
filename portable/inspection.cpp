@@ -28,8 +28,11 @@ std::vector<SourcePosition> chain(const detail::IncludeChain& c) {
     return result;
 }
 Diagnostic diagnostic(const ConfigurationError& e) {
-    return {e.code(), DiagnosticSeverity::error, e.reason(), position(e.location()),
-            chain(e.include_chain())};
+    return {.code = e.code(),
+            .severity = DiagnosticSeverity::error,
+            .message = e.reason(),
+            .location = position(e.location()),
+            .include_chain = chain(e.include_chain())};
 }
 std::string mismatch(int rate, std::size_t inputs, std::size_t outputs,
                      const InspectionOptions& o) {
@@ -76,13 +79,12 @@ class Inspector {
         else
             resolve();
         if (dropped_)
-            report_.diagnostics.push_back({"diagnostics-truncated",
-                                           DiagnosticSeverity::warning,
-                                           std::to_string(dropped_) +
-                                               " further diagnostics were not reported (limit " +
-                                               std::to_string(max_diagnostics) + ")",
-                                           {},
-                                           {}});
+            report_.diagnostics.push_back(
+                {.code = "diagnostics-truncated",
+                 .severity = DiagnosticSeverity::warning,
+                 .message = std::to_string(dropped_) +
+                            " further diagnostics were not reported (limit " +
+                            std::to_string(max_diagnostics) + ")"});
         report_.valid = !errors_ && (options_.all_configurations ? !report_.configurations.empty()
                                                                  : report_.selected.has_value());
         return std::move(report_);
@@ -126,6 +128,7 @@ class Inspector {
         for (const auto& d : p.output_delays)
             result.output_delays.push_back({d.token, d.milliseconds, d.frames});
         const auto owner = detail::real_owner(doc.source);
+        result.paths.reserve(p.paths.size());
         for (const auto& path : p.paths) {
             InspectedFilterPath f;
             f.reference = path.ir.spelling;
@@ -171,17 +174,23 @@ class Inspector {
     // Open and decode the IRs and run the engine's validation and accounting.
     void verify(InspectedConfiguration& leaf, Configuration cfg) {
         try {
-            const auto analysis = analyze_configuration(cfg, options_.latency_frames);
+            auto analysis = analyze_configuration(cfg, options_.latency_frames);
             for (std::size_t i = 0; i < leaf.paths.size(); ++i)
                 leaf.paths[i].partitions = analysis.partitions_per_path[i];
-            leaf.analysis = analysis;
+            leaf.analysis = std::move(analysis);
             leaf.coefficients_verified = true;
             if (decoded_)
                 verified_ = std::move(cfg);
         } catch (const std::invalid_argument& e) {
-            add({"engine", DiagnosticSeverity::error, e.what(), {leaf.file, 0, 0}, {}});
+            add({.code = "engine",
+                 .severity = DiagnosticSeverity::error,
+                 .message = e.what(),
+                 .location = {leaf.file, 0, 0}});
         } catch (const std::length_error& e) {
-            add({"limit", DiagnosticSeverity::error, e.what(), {leaf.file, 0, 0}, {}});
+            add({.code = "limit",
+                 .severity = DiagnosticSeverity::error,
+                 .message = e.what(),
+                 .location = {leaf.file, 0, 0}});
         }
     }
     bool visit(const detail::Resolver::Leaf& l) {
@@ -354,16 +363,18 @@ class Inspector {
         ++errors_;
         drop_decoded();
         report_.diagnostics.push_back(
-            {"limit",
-             DiagnosticSeverity::error,
-             detail::advice_text({"stopped before this entry: " + problem, cause,
-                                  "Check the rest of the list in smaller lists, or inspect the "
-                                  "entry a render would use with --sample-rate and the channel "
-                                  "counts instead of --all-configurations.",
-                                  "The check is incomplete: this entry and every entry after "
-                                  "it were not checked."}),
-             {l.path, 0, 0},
-             chain(l.chain)});
+            {.code = "limit",
+             .severity = DiagnosticSeverity::error,
+             .message = detail::advice_text(
+                 {.problem = "stopped before this entry: " + problem,
+                  .cause = cause,
+                  .fix = "Check the rest of the list in smaller lists, or inspect the "
+                         "entry a render would use with --sample-rate and the channel "
+                         "counts instead of --all-configurations.",
+                  .note = "The check is incomplete: this entry and every entry after "
+                          "it were not checked."}),
+             .location = {l.path, 0, 0},
+             .include_chain = chain(l.chain)});
         return true;
     }
     void resolve() {
@@ -405,13 +416,12 @@ class Inspector {
         if (!stopped) {
             const bool list =
                 !report_.traversal.empty() && report_.traversal.front().outcome == "list";
-            add({"no-match",
-                 DiagnosticSeverity::error,
-                 detail::advice_text(detail::explain_no_match(report_.path, list, candidates_,
-                                                              selection(options_),
-                                                              "the requested selection")),
-                 {report_.path, 0, 0},
-                 {}});
+            add({.code = "no-match",
+                 .severity = DiagnosticSeverity::error,
+                 .message = detail::advice_text(
+                     detail::explain_no_match(report_.path, list, candidates_, selection(options_),
+                                              "the requested selection")),
+                 .location = {report_.path, 0, 0}});
             report_.selection_reason = "no entry matches " + wanted;
             return;
         }
@@ -457,13 +467,12 @@ class Inspector {
                 refused = detail::advice_of(e);
         }
         auto scope = [&](const char* what) {
-            add({"syntax-only-scope",
-                 DiagnosticSeverity::error,
-                 std::string(what) +
-                     "; --syntax-only checks one configuration text file. Inspect without "
-                     "--syntax-only to verify IR files and lists",
-                 {path, 0, 0},
-                 {}});
+            add({.code = "syntax-only-scope",
+                 .severity = DiagnosticSeverity::error,
+                 .message = std::string(what) +
+                            "; --syntax-only checks one configuration text file. Inspect without "
+                            "--syntax-only to verify IR files and lists",
+                 .location = {path, 0, 0}});
         };
         if (audio) {
             scope("this is an IR file");
@@ -503,14 +512,13 @@ class Inspector {
                                      p.input_channels,
                                      p.output_channels});
         if (!outcome.empty())
-            add({"no-match",
-                 DiagnosticSeverity::error,
-                 detail::advice_text(detail::explain_no_match(
+            add({.code = "no-match",
+                 .severity = DiagnosticSeverity::error,
+                 .message = detail::advice_text(detail::explain_no_match(
                      path, false,
                      {{path, false, p.sample_rate, p.input_channels, p.output_channels}},
                      selection(options_), "the requested selection")),
-                 {path, p.header_line, 0},
-                 {}});
+                 .location = {path, p.header_line, 0}});
         else
             report_.selected = path;
         auto result = leaf(doc, {});
@@ -541,7 +549,11 @@ class Inspector {
                 .lexically_normal();
         const auto check = [&](const detail::ParsedReference& ref) {
             for (auto& [code, message] : portability_problems(owner, root, ref.spelling))
-                add({code, DiagnosticSeverity::warning, message, position(ref.location), chain(c)});
+                add({.code = code,
+                     .severity = DiagnosticSeverity::warning,
+                     .message = message,
+                     .location = position(ref.location),
+                     .include_chain = chain(c)});
         };
         if (doc.kind == ParsedDocument::Kind::list) {
             for (const auto& entry : doc.entries)
@@ -567,12 +579,15 @@ class Inspector {
                 message = "'" + p.ir.spelling + "' is a raw filter; Convolver reads it as mono " +
                           encoding + ", but " + others;
             if (!message.empty())
-                add({"raw-filter", DiagnosticSeverity::warning, message, position(p.ir.location),
-                     chain(c)});
+                add({.code = "raw-filter",
+                     .severity = DiagnosticSeverity::warning,
+                     .message = message,
+                     .location = position(p.ir.location),
+                     .include_chain = chain(c)});
         }
     }
     static std::filesystem::path lexical_reference(std::string spelling) {
-        std::replace(spelling.begin(), spelling.end(), '\\', '/');
+        std::ranges::replace(spelling, '\\', '/');
         return std::filesystem::path(std::u8string(spelling.begin(), spelling.end()));
     }
     // Opens the file to look for a sound-file header: not for syntax-only use.

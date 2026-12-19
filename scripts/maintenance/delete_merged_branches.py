@@ -25,6 +25,8 @@ deletion and its restore command are printed and appended to
 
 With --merged-heads it prints, for workspace.sh tidy, one line per merged
 pull request from this repository: branch, head commit and number.
+With --merged-into-main BRANCH TIP it prints the matching pull request
+number for workspace.sh update-main, or nothing if it cannot confirm it.
 """
 
 import argparse
@@ -34,6 +36,7 @@ import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -104,13 +107,17 @@ def stand_in():
     return json.loads(Path(path).read_text(encoding='utf-8')) if path else None
 
 
-def fetch_pulls(slug):
-    """Every pull request of the repository, newest first."""
+def fetch_pulls(slug, *, into_main_from=None):
+    """Pull requests newest first, optionally just one branch into main."""
     if stand_in():
         return stand_in()['pulls']
+    query = 'state=all'
+    if into_main_from is not None:
+        owner = slug.split('/')[0]
+        query = urllib.parse.urlencode({'state': 'closed', 'base': 'main', 'head': f'{owner}:{into_main_from}'})
     pulls = []
     for page in range(1, MAX_PAGES + 1):
-        batch = api(f'/repos/{slug}/pulls?state=all&sort=created&direction=desc&per_page=100&page={page}')
+        batch = api(f'/repos/{slug}/pulls?{query}&sort=created&direction=desc&per_page=100&page={page}')
         pulls.extend(batch)
         if len(batch) < 100:
             return pulls
@@ -155,14 +162,39 @@ def classify(branches, pulls, slug, protected):
     return verdicts
 
 
+def merged_here(pull, slug):
+    head = pull.get('head') or {}
+    return pull.get('merged_at') and (head.get('repo') or {}).get('full_name') == slug
+
+
 def merged_heads(pulls, slug):
     """(branch, head commit, number) for each merged pull request from the repository itself."""
     heads = []
     for pull in pulls:
         head = pull.get('head') or {}
-        if pull.get('merged_at') and (head.get('repo') or {}).get('full_name') == slug:
+        if merged_here(pull, slug):
             heads.append((head.get('ref'), head.get('sha'), pull['number']))
     return heads
+
+
+def merged_into_main(slug, branch, tip):
+    """A squash has a new ID. Verify both the original tip and the commit that landed."""
+    for pull in fetch_pulls(slug, into_main_from=branch):
+        if not merged_here(pull, slug) or (pull.get('base') or {}).get('ref') != 'main':
+            continue
+        head = pull['head']
+        merge = pull.get('merge_commit_sha')
+        if head.get('ref') != branch or head.get('sha') != tip or not merge:
+            continue
+        try:
+            git('merge-base', '--is-ancestor', merge, 'refs/remotes/origin/main')
+        except GitError:
+            raise SystemExit(
+                f'#{pull["number"]} merged {branch} into main as {merge[:9]}, '
+                'but that commit is not in the fetched origin/main'
+            ) from None
+        return pull['number']
+    return None
 
 
 def push_repository(slug):
@@ -201,6 +233,9 @@ def main(argv=None):
     parser.add_argument(
         '--merged-heads', action='store_true', help='print each merged pull request: branch, head commit, number'
     )
+    parser.add_argument(
+        '--merged-into-main', nargs=2, metavar=('BRANCH', 'TIP'), help='print the merged PR for this tip on origin/main'
+    )
     args = parser.parse_args(argv)
     try:
         return run(args)
@@ -218,6 +253,11 @@ def run(args):
     slug = stand_in()['repository'] if stand_in() else repo_slug(fetch_url)
     if not slug:
         raise SystemExit('origin is not a GitHub repository')
+    if args.merged_into_main:
+        number = merged_into_main(slug, *args.merged_into_main)
+        if number is not None:
+            print(number)
+        return 0
     if args.merged_heads:
         for name, sha, number in merged_heads(fetch_pulls(slug), slug):
             print(f'{name}\t{sha}\t{number}')

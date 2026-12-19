@@ -319,10 +319,9 @@ std::string cannot_read(const std::filesystem::path& path, const std::string& re
 AdvisedError<std::runtime_error> damaged(const std::filesystem::path& path,
                                          const std::string& reason) {
     return AdvisedError<std::runtime_error>(
-        {cannot_read(path, reason),
-         "The file is damaged or incomplete, or is not a sound file.",
-         "Export it again from the program that made it.",
-         {}});
+        {.problem = cannot_read(path, reason),
+         .cause = "The file is damaged or incomplete, or is not a sound file.",
+         .fix = "Export it again from the program that made it."});
 }
 // A Wave64 file's part of inspect_header(): whether it is B-format, and the
 // samples Convolver decodes itself (IO-12), from one read of its format chunk.
@@ -351,14 +350,15 @@ void inspect_wave64(const std::filesystem::path& path, std::istream& file, std::
         return; // PCM, which libsndfile reads correctly.
     if (!subtype.known() || subtype.sample != 3 || (bits != 32 && bits != 64))
         throw AdvisedError<std::runtime_error>(
-            {cannot_read(path, "its Wave64 header gives an encoding this program would decode "
-                               "wrongly"),
-             "It uses the extended format (WAVE_FORMAT_EXTENSIBLE) with samples that are neither "
-             "PCM nor 32- or 64-bit float, such as A-law or µ-law, which Convolver does not "
-             "read from a Wave64 file.",
-             "Convert it to WAV, RF64 or Wave64 with PCM or float samples, for example with SoX "
-             "or FFmpeg.",
-             {}});
+            {.problem =
+                 cannot_read(path, "its Wave64 header gives an encoding this program would decode "
+                                   "wrongly"),
+             .cause =
+                 "It uses the extended format (WAVE_FORMAT_EXTENSIBLE) with samples that are "
+                 "neither PCM nor 32- or 64-bit float, such as A-law or µ-law, which Convolver "
+                 "does not read from a Wave64 file.",
+             .fix = "Convert it to WAV, RF64 or Wave64 with PCM or float samples, for example with "
+                    "SoX or FFmpeg."});
     const unsigned width = bits / 8;
     if (!channels || block_align != channels * width)
         throw damaged(path, "its Wave64 format chunk gives a frame size that does not match "
@@ -421,11 +421,12 @@ HeaderInspection inspect_header(const std::filesystem::path& path) {
                 const auto* unsized = dynamic_cast<const UnsizedRefusal*>(&e);
                 found.refusal =
                     std::make_exception_ptr(convolver::detail::AdvisedError<std::runtime_error>(
-                        {cannot_read(path, e.what()),
-                         unsized ? unsized->cause
-                                 : "The file is damaged or incomplete, or is not a sound file.",
-                         unsized ? unsized->fix : "Export it again from the program that made it.",
-                         {}}));
+                        {.problem = cannot_read(path, e.what()),
+                         .cause =
+                             unsized ? unsized->cause
+                                     : "The file is damaged or incomplete, or is not a sound file.",
+                         .fix = unsized ? unsized->fix
+                                        : "Export it again from the program that made it."}));
             }
             // The B-format marking is looked for in the whole file, as before
             // PERF-40: a WAV whose RIFF size ends before its format chunk can
@@ -478,19 +479,19 @@ Advice unsupported_rate(const std::filesystem::path& path, double rate) {
     const auto hertz = whole && std::fabs(rate) < 1e15 ? std::to_string(std::int64_t(rate))
                                                        : general_text(rate, 9);
     if (!whole && rate > 0 && rate <= max_sample_rate)
-        return {"unsupported sound file " + detail::utf8_string(path) + ": its sample rate, " +
-                    hertz + " Hz, is not a whole number of hertz",
-                "Convolver reads sound files at a whole number of hertz.",
-                "Resample it, for example with SoX or FFmpeg.",
-                {}};
+        return {.problem = "unsupported sound file " + detail::utf8_string(path) +
+                           ": its sample rate, " + hertz + " Hz, is not a whole number of hertz",
+                .cause = "Convolver reads sound files at a whole number of hertz.",
+                .fix = "Resample it, for example with SoX or FFmpeg."};
     const auto most = std::to_string(max_sample_rate);
-    return {"unsupported sound file " + detail::utf8_string(path) + ": its sample rate, " + hertz +
-                " Hz, is outside 1 to " + most + " Hz",
-            "Convolver reads sound files from 1 to " + most +
-                " Hz; a rate outside that range usually means the file is damaged.",
+    return {
+        .problem = "unsupported sound file " + detail::utf8_string(path) + ": its sample rate, " +
+                   hertz + " Hz, is outside 1 to " + most + " Hz",
+        .cause = "Convolver reads sound files from 1 to " + most +
+                 " Hz; a rate outside that range usually means the file is damaged.",
+        .fix =
             "Export it again from the program that made it, or resample it, for example with SoX "
-            "or FFmpeg.",
-            {}};
+            "or FFmpeg."};
 }
 void validate_file_info(const std::filesystem::path& path, AudioInfo info) {
     // The file's own metadata is out of range: a data error, not a caller error.
@@ -499,21 +500,21 @@ void validate_file_info(const std::filesystem::path& path, AudioInfo info) {
     if (info.channels == 0 || info.channels > max_channel_count) {
         const auto most = std::to_string(max_channel_count);
         throw AdvisedError<std::runtime_error>(
-            {"unsupported sound file " + detail::utf8_string(path) +
-                 (info.channels ? ": it has " + std::to_string(info.channels) +
-                                      " channels, more than Convolver's " + most
-                                : std::string(": it has no channels")),
-             "Convolver reads sound files with 1 to " + most + " channels.",
-             info.channels ? "Split it into files with fewer channels, for example with SoX or "
-                             "FFmpeg, and name them in a .cfg."
-                           : "Export it again from the program that made it.",
-             {}});
+            {.problem = "unsupported sound file " + detail::utf8_string(path) +
+                        (info.channels ? ": it has " + std::to_string(info.channels) +
+                                             " channels, more than Convolver's " + most
+                                       : std::string(": it has no channels")),
+             .cause = "Convolver reads sound files with 1 to " + most + " channels.",
+             .fix = info.channels
+                        ? "Split it into files with fewer channels, for example with SoX or "
+                          "FFmpeg, and name them in a .cfg."
+                        : "Export it again from the program that made it."});
     }
 }
 Advice open_refusal(const std::filesystem::path& path, OpenRefusal why, std::string_view reason,
                     std::string_view hint) {
     const auto with_detail = [&](std::string cause) { return cause + system_words(reason) + "."; };
-    Advice a{"cannot open sound file " + detail::utf8_string(path), {}, {}, {}};
+    Advice a{.problem = "cannot open sound file " + detail::utf8_string(path)};
     std::error_code ec;
     switch (why) {
     case OpenRefusal::missing:
@@ -575,20 +576,19 @@ std::string system_words(std::string_view reason) {
 Advice read_failure(const std::filesystem::path& path, std::string_view reason, bool closing) {
     const auto system = system_words(reason);
     if (path == "-")
-        return {closing ? "cannot finish reading standard input"
-                        : "cannot read standard input: reading stopped part way",
-                "The system reported a fault while reading it" + system + ".",
-                "Check the command that sends the audio to standard input, then run it again.",
-                {}};
+        return {.problem = closing ? "cannot finish reading standard input"
+                                   : "cannot read standard input: reading stopped part way",
+                .cause = "The system reported a fault while reading it" + system + ".",
+                .fix =
+                    "Check the command that sends the audio to standard input, then run it again."};
     const auto name = detail::utf8_string(path);
-    return {closing ? "cannot finish reading sound file " + name
-                    : "cannot read sound file " + name + ": reading stopped part way",
-            (closing ? "The system reported a fault as the file was closed"
-                     : "The system reported a fault while reading it") +
-                system + ".",
-            "Check that the file is still there and its drive still connected, then load it "
-            "again.",
-            {}};
+    return {.problem = closing ? "cannot finish reading sound file " + name
+                               : "cannot read sound file " + name + ": reading stopped part way",
+            .cause = (closing ? "The system reported a fault as the file was closed"
+                              : "The system reported a fault while reading it") +
+                     system + ".",
+            .fix = "Check that the file is still there and its drive still connected, then load it "
+                   "again."};
 }
 namespace {
 // Samples read with the standard library and decoded by decode_raw_samples().
@@ -686,13 +686,11 @@ Advice invalid_sample_message(const std::filesystem::path& path, std::uint64_t f
                               std::size_t channel, int sample_rate,
                               std::optional<RawEncoding> raw) {
     const bool stream = path == "-";
-    Advice a{std::string(stream ? "cannot read audio from standard input"
-                                : "cannot read sound file " + detail::utf8_string(path)) +
+    Advice a{.problem =
+                 std::string(stream ? "cannot read audio from standard input"
+                                    : "cannot read sound file " + detail::utf8_string(path)) +
                  ": invalid sample (not a number, or infinite) " +
-                 sample_position(frame, channel, sample_rate),
-             {},
-             {},
-             {}};
+                 sample_position(frame, channel, sample_rate)};
     if (raw) {
         a.cause = "Headerless samples were read as " + raw_encoding_name(*raw) +
                   ", and these bytes are not a valid sample of that type.";

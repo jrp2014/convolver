@@ -1123,19 +1123,20 @@ void status_names_settings() {
     HostSettings no_clipping;
     no_clipping.gain_mode = GainMode::no_clipping;
     line = host_status(no_figure, layout, true, no_clipping);
-    require(contains(line.text, " Silent: no gain figure for this filter."),
+    require(contains(line.text, " Silent: the Gain mode has no gain for this filter."),
             "no figure: " + line.text);
     // Mix's dry share still plays: not "Silent", and at Mix 0% only Mix's
     // own note.
     no_clipping.mix = .5;
     line = host_status(no_figure, layout, true, no_clipping);
-    require(contains(line.text, " No gain figure for this filter: only the dry signal plays.") &&
+    require(contains(line.text,
+                     " The Gain mode has no gain for this filter: only the dry signal plays.") &&
                 !contains(line.text, "Silent"),
             "no figure, Mix 50%: " + line.text);
     no_clipping.mix = 0;
     line = host_status(no_figure, layout, true, no_clipping);
     require(contains(line.text, " Mix 0%: only the dry signal plays.") &&
-                !contains(line.text, "gain figure") && !contains(line.text, "Silent"),
+                !contains(line.text, "has no gain") && !contains(line.text, "Silent"),
             "no figure, Mix 0%: " + line.text);
 }
 } // namespace

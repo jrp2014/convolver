@@ -115,8 +115,8 @@ before they set the sample rate and channel layout (VST3 `setState` before
 `Initialize`). Two kinds of check are therefore kept apart:
 
 - **Checks on the state itself** run immediately: decoding, the version, the
-  resource limits and the 1–8 channel bound. Malformed state is rejected at
-  once, and the previously accepted state is unchanged.
+  resource limits and the channel bound (1–16 in every format). Malformed state is rejected at once, leaving the
+  previously accepted state unchanged.
 - **Checks against the host's configuration** (sample rate, channel counts,
   layout) run as soon as that configuration is known.
 - **Every format keeps well-formed restored state whatever the host's
@@ -309,9 +309,11 @@ format changes without being chosen again.
 
 - **Import** (`read_filter_file()`, `detail::import_configuration_list()`).
   A first walk reads every entry's rate and channel counts from the lists,
-  the `.cfg` text and the IR files' headers. The entries kept are those
-  some host would play: for each rate the list names and every count from
-  1 to 8 inputs and outputs, the winner of the rule below. A second walk
+  the `.cfg` text and the IR files' headers. For each rate the list names,
+  import keeps the winner of the rule below for each input and output count
+  from 1 to the format's limit. VST3 and AU use 16. LV2 and
+  `--pipewire-config` use the largest count on either side of any fixed
+  layout (8), independent of the current instance. A second walk
   decodes only those, as a chosen entry is decoded; a file that changed in
   between refuses the list. So every entry file must be there and
   readable (the first walk reads each `.cfg` and each IR file used
@@ -320,9 +322,9 @@ format changes without being chosen again.
   counts need not be there, while a missing or unreadable one in an entry
   some host would play refuses the list. Before EDGE-1 a plug-in, like the
   command line, stopped at the chosen entry, so a missing entry file after
-  it stopped nothing. A
-  list with no entry for 1 to 8 channels is refused naming its entries,
-  and one that keeps more than 256 is refused (the state's cap). A list
+  it stopped nothing. If no entry fits the format's channel limits, the
+  refusal names the entries. The saved state can hold at most 256 entries.
+  The plug-in refuses lists that would keep more. A list
   that keeps one entry is that filter, saved as a single filter; a
   four-channel IR file kept alone is laid out as true stereo when the
   host is known to give two inputs and two outputs, as a file chosen alone.
@@ -501,7 +503,23 @@ place.
 | Saving | Encodes the state | Playback |
 
 A request can hold several changes (restored state holds a filter and the
-settings), and each part takes its own row.
+settings), and each part takes its own row. A different filter and a
+different Latency together, while a processor plays, take both rows in one
+step (PERF-72): VST3 and the Audio Unit pass `HostInstance::install()` a
+`Restart`, so the new Latency's processor is built with the new filter and
+the filter is prepared once, not for the old processor and then again. The
+new processor is offered only once the load is accepted, and the Latency
+line is logged then. The adapter stores the accepted Gain, Gain mode, Mix
+and, in VST3, bypass (the Audio Unit's host owns it) where its audio
+callback reads them before it offers the
+processor, so the new filter's first block never plays the old settings
+(jrp's review of PR 696; `restored_settings_before_handover` in both
+adapters' tests plays a block on another thread at the moment of the
+offer). If it cannot be built, the processor playing prepares
+the filter as before, and the Latency row then fails as a Latency choice
+that cannot be built does. `native.host_instance`,
+`vst3.adapter`'s `restore_latency_prepared_once` and `au.adapter`'s case of
+the same name count the preparations.
 
 The rows are the specification of `HostChange` (PLUG-39 step 1b): one
 decision for each accepted request, made in `HostFilter::load()` inside its
@@ -1005,7 +1023,8 @@ after the reported latency (the Latency setting, none by default,
 independent of the callback length). Instances playing at the same time
 spread their costliest callbacks apart (PERF-55), so two of them playing one
 filter agree only to float rounding. An instance started while no other is
-playing plays as the command line renders, sample for sample, and keeps
+playing plays as the command line renders with `--block-size 0`, sample
+for sample, and keeps
 doing so when its filter is replaced; after a Latency change, whose new
 processor is built while the old one still plays, it agrees only to float
 rounding

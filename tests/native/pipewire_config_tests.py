@@ -134,6 +134,9 @@ def made_here():
         # Quotes and backslashes in names are escaped.
         out = config(['mono.cfg', '--name', 'My "room" \\ PC'], cwd=d)
         assert value(out, 'node.description') == '"My \\"room\\" \\\\ PC"', out
+        # SPA uses short escapes for backspace and form feed and passes DEL through.
+        out = config(['mono.cfg', '--target', 'A\b\f\x1f\x7fB'], cwd=d)
+        assert value(out, 'target.object') == '"A\\b\\f\\u001f\x7fB"', out
         # A newline in a name cannot end a comment line and start configuration.
         out = config(['mono.cfg', '--name', 'Room\ncontext.modules = [ ]'], cwd=d)
         assert not any(line.lstrip().startswith('context.modules = [ ]') for line in out.splitlines()), out
@@ -167,7 +170,27 @@ def made_here():
         assert 'four.cfg (4->6)' in err, err
         out, err = call(['--pipewire-config', 'six.txt', '--input-channels', '3'], 1, cwd=d)
         assert not out and 'four.cfg (4->6)' in err and 'three.cfg (3->6)' in err, err
-        # An entry the plug-in cannot read refuses the whole list, as it does.
+        # A 17-output entry, wider than every plug-in (the command line plays
+        # it): LV2 never opens its IR.
+        (d / 'wide.cfg').write_text(cfg(2, 17, 0).replace('ir.wav', 'absent.wav'), encoding='utf-8')
+        (d / 'mixed.txt').write_text('four.cfg\nwide.cfg\n', encoding='utf-8')
+        out, _ = call(['--pipewire-config', 'mixed.txt'], 0, cwd=d)
+        assert value(out, 'plugin') == f'"{BASE}discrete-6-6"', out
+        # LV2-16: a discrete layout comes before an Ambisonic one with the
+        # same counts, and a filter with fewer inputs plays on the layout with
+        # its outputs.
+        for inputs, outputs, layout in (
+            (16, 16, 'discrete-16-16'),
+            (4, 4, 'discrete-4-4'),
+            (2, 9, 'discrete-9-9'),
+            (12, 16, 'discrete-16-16'),
+            (12, 12, 'discrete-12-12'),
+        ):
+            name = f'wide-{inputs}-{outputs}.cfg'
+            (d / name).write_text(cfg(inputs, outputs, 0), encoding='utf-8')
+            out, _ = call(['--pipewire-config', name], 0, cwd=d)
+            assert value(out, 'plugin') == f'"{BASE}{layout}"', (name, out)
+        # A missing entry file still refuses the whole list.
         (d / 'gone.txt').write_text('mono.cfg\nabsent.cfg\n', encoding='utf-8')
         out, err = call(['--pipewire-config', 'gone.txt'], 1, cwd=d)
         assert not out and 'absent.cfg' in err, err

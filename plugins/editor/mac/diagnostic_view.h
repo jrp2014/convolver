@@ -139,12 +139,13 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // room.cfg"), Auto-Reload While Window Is Open (ticked by default), then
 // the recent files under a Recent Filters heading and Clear Recent Filters.
 // PLUG-45: Try an Example, after Choose File…, a submenu of the examples in
-// examplesFolder (view::try_entries()), hidden when it has none.
+// examplesFolder (view::try_entries()). With none, a disabled item names
+// the folder if known.
 @property(readonly, nonatomic) NSPopUpButton* chooseButton;
 @property(readonly, nonatomic) NSMenuItem* tryItem;
-// The folder Try an Example lists: Examples in the resources of the bundle
-// that holds this view's class (the VST3 plug-in or the Audio Unit). Set by
-// tests; the menu reads it each time it opens (updateFilterMenu).
+// The folder Try an Example lists, resolved from this view's bundle
+// (example_paths.hpp). Tests can override it. The menu reads it each time
+// it opens (updateFilterMenu).
 @property(copy, nonatomic, nullable) NSString* examplesFolder;
 @property(readonly, nonatomic) NSMenuItem* reloadItem;
 @property(readonly, nonatomic) NSMenuItem* watchItem;

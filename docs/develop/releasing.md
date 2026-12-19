@@ -139,13 +139,15 @@ against the lv2 headers in the corresponding source, with their notice
 `licenses/lv2.txt`; there is no Linux installer. The LV2 tests run in the
 Linux candidate with the build machine's lilv, which is not shipped.
 
-The macOS installer (`.pkg`) has three packages, each with a
+The macOS installer (`.pkg`) has four payloads, each with a
 permanent receipt identity in
 [`identities.json`](../../plugins/identities.json): the VST3 plug-in in
-`Audio/Plug-Ins/VST3`, the Audio Unit in `Audio/Plug-Ins/Components`, and
-the tools with `uninstall.sh` in `Application Support/Convolver`. The
-destination selected in Installer places all three under either `~/Library`
-or `/Library`. A fourth package holds only a script: after an installation
+`Audio/Plug-Ins/VST3`, the Audio Unit in `Audio/Plug-Ins/Components`,
+the tools with `uninstall.sh` and the shared Try an Example filters with
+`uninstall-examples.sh` in `Application Support/Convolver`. Choosing
+either plug-in or the tools selects the filters once. Installer places
+the selected files under either `~/Library` or `/Library`.
+A fifth package holds only a script. After an installation
 for all users it moves the installing account's own copies that are no
 newer to its Trash and removes that account's tools (REL-30;
 `write_tidy_script` in `scripts/release/installers.py`, the behaviour in
@@ -176,9 +178,17 @@ What the candidates check automatically, on the runner that built each one unles
 | `verify_artifact.py` | The file inventory and checksums, the architecture, macOS 15, or on Linux glibc 2.35 and GCC 12's libstdc++, as the floor, no libraries beyond the system's in any binary (the component's included), the corresponding-source archive, and the required notices for the platform's formats; a Release build whose global flags, and the compile commands of everything the packaged binaries are built from (CMake's file API report for Release, which `candidate.py` asks for: each binary's own sources, its Release link line and the OBJECT libraries it takes; `compile_options_tests.py` tests the report and the check together), ask for no particular processor: no `-march`, `-mcpu`, AVX, FMA, other extension beyond the x86-64 baseline that the check lists, or `/arch:AVX*`, except AVX2 and FMA on the AVX2 kernels' one file, chosen at run time (REL-29) |
 | `without_avx2.py` (Linux only, in its own job on Ubuntu 24.04 after the candidate is built: Ubuntu 22.04's QEMU 6.2 does not stop at AVX2 instructions, and Ubuntu 26.04's amd64v3 libraries need AVX2 themselves) | The packaged `convolver` on an emulated x86-64 processor without AVX, AVX2 or FMA (QEMU user mode, which stops at any such instruction) chooses the baseline kernels and renders the first-use examples to their expected output (REL-29) |
 | `symbols.py` | Each packaged binary's [debugging symbols](#debugging-symbols) match it |
-| `macos_installer.py` (macOS only) | The `.pkg` installs exactly the ZIP's files in the places above, byte for byte, with three receipts in the chosen domain; both plug-ins and tools are selected in both domains; a per-user update replaces mixed older plug-ins while a system installation is present; the installed bundles' signatures hold; the installed Audio Unit passes `au.bundle`'s checks and `auval -strict`, which also lists its window; the installed CLI runs; with a per-user installation in place, an installation for all users moves the per-user plug-ins to the runner account's Trash and removes its tools, leaving its own file and no receipt, and the installation log reports each move and the removal (REL-30); `uninstall.sh` removes every installed file and itself, leaving no `/Library/Application Support/Convolver` (REL-22) |
+| `macos_installer.py` (macOS only) | The `.pkg` installs exactly the ZIP's files in the places above, byte for byte, with four receipts in the chosen domain; both plug-ins and tools are selected in both domains; a per-user update replaces mixed older plug-ins while a system installation is present; the installed bundles' signatures hold; the installed Audio Unit passes `au.bundle`'s checks and `auval -strict`, which also lists its window; the installed CLI runs; with a per-user installation in place, an installation for all users moves the per-user plug-ins to the runner account's Trash and removes its tools, leaving its own file and no receipt, and the installation log reports each move and the removal (REL-30); `uninstall.sh` removes every installed file and itself, leaving no `/Library/Application Support/Convolver` (REL-22) |
 | `windows_installer.py` (Windows only, after the build, whose `moduleinfo.json` reader the installer carries) | Upgrade and locked-file recovery of the NSIS installer; a copied bundle replaced whole; an older per-user copy (its `moduleinfo.json` on one line, classes first, or in commented JSON5) moved whole out of the hosts' way, and a newer one, another product's, one that also serves the other architecture, or one whose version or file the SDK's parser cannot read left in place (REL-30, REL-31) |
 | `clean_machine.py --install --validator --summary` (Windows only, in its own job once every platform is built, on the newest Windows image and on Windows Server 2022) | Each Windows package installs silently with exactly the ZIP's files; its installed CLI renders a first-use example; the installed plug-in loads, and the VST3 SDK validator built for the package's architecture processes audio through it, as a host of that architecture does; the uninstaller removes it all. Each case's job summary records the image, the Microsoft C++ runtime installed, the files' SHA-256 and the result (CI-88) |
+
+The native upgrade checks cover installations with and without Try an
+Example filters (REL-46). On macOS, each plug-in upgrades separately
+without the tools, and an all-users upgrade restores missing filters.
+On Windows, NSIS upgrades from both earlier file lists and removes the
+old tools copy. On Linux, the test unpacks a fresh ZIP, replaces the
+VST3 and LV2 bundles and loads the new lists. The checks preserve a
+user preset in each case.
 
 These are package checks on CI runners. They do not replace a clean
 installation from a download on a Mac or PC that never had Convolver (with
@@ -608,7 +618,9 @@ full releases only. Its merge makes the tag.
    run 47640702187; 1.0.0's at commit 51713259, #571, run 47693191048;
    1.2.7's, printed in the log, at commit b8814a00, #600, run
    48661645320; 1.2.19's likewise at commit d263126e, #623, run
-   49007051135). On a draft, start the workflow by hand ("Run workflow" on
+   49007051135; 1.3.22's likewise at commit f5f7a428, #664, run
+   49155586999; 1.4.14's likewise at commit 941a105d, #711, run
+   50423102626). On a draft, start the workflow by hand ("Run workflow" on
    the branch), remove the job before the pull request is marked ready, and
    leave any scratch branches for the fortnightly deletion of merged
    branches.
@@ -638,9 +650,12 @@ For the [independent walkthrough (REL-3)](../project/status.md#next-milestone-an
 send the tester to the newest published package on GitHub Releases.
 
 People who already use the `.cfg` format find Convolver through search, the
-old SourceForge site and the forums where room correction is discussed. After
-each preview is published, jrp does the following; each step needs repository
-settings or jrp's own accounts:
+old SourceForge site and the forums where room correction is discussed. Posts
+and listings announce Convolver, not a release, and link the
+[README](../../README.md), whose Download line names the latest release, so
+they stay true after the next one. After each release jrp does steps 1, 2
+and 4; the others are done once. Each step needs repository settings or
+jrp's own accounts:
 
 1. In the [README](../../README.md), point the Download line, the quick
    start's release page and its links to the installation guide at the
@@ -652,18 +667,21 @@ settings or jrp's own accounts:
 2. Check that the repository description, topics, Website field and
    [social preview](../../.github/social-preview.html) still list the formats
    and platforms the project offers; regenerate and upload the image if not.
-3. Add a link to the release to the old [SourceForge project](https://sourceforge.net/projects/convolver/)
+3. Add a note linking to the README to the old
+   [SourceForge project](https://sourceforge.net/projects/convolver/)'s
    files, keeping the 4.4 Windows download available for Windows Media Player
    users. Uploading the packages there instead is redistribution, so the
    source bundle goes with them ([licences](#licences-and-corresponding-source)).
 4. Update the [KVR Audio listing](https://www.kvraudio.com/product/convolver_by_convolver_sf_net)
-   (formats, platforms, version) and post the release in KVR's news.
-5. For the first preview, and later for a preview that adds a format, post
-   once in each community where `.cfg` users ask questions: Roon
+   (formats, platforms, version; its download link goes to the README). Post
+   in KVR's news once, and again only when a release adds a format.
+5. Post once in each community where `.cfg` users ask questions: Roon
    Community (DSP), AV Nirvana (REW and Audiolense), JRiver Interact, diyAudio
-   (PC Based), Audio Science Review and Hydrogenaudio.
-6. Once a release includes LV2, propose it to
-   [awesome-linuxaudio](https://gitlab.com/nodiscc/awesome-linuxaudio).
+   (PC Based), Audio Science Review and Hydrogenaudio. Post again only when a
+   release adds a format.
+6. Propose the LV2 plug-in to
+   [awesome-linuxaudio](https://codeberg.org/nodiscc/awesome-linuxaudio),
+   which takes additions as pull requests on Codeberg.
 7. Once CFG-1 has tested Roon, ask Roon to link the repository from its
    [convolution help page](https://help.roonlabs.com/portal/en/kb/articles/dsp-engine-convolution),
    which links only to the old site's format pages.

@@ -99,6 +99,69 @@ void run(const fs::path& dir) {
             "channel counts: " + channels);
     const auto rate = refused(dir / "fast.wav", stereo, HostFailureKind::sample_rate);
     require(has(rate, "the filter is for 48000 Hz, the host runs at 44100 Hz."), "rate: " + rate);
+    // DIAG-41: a file refused for the host's rate or channels carries the
+    // settings its message names, the others 0, for HostFilter::reject():
+    // the channels alone for three.wav, the rate alone for fast.wav.
+    for (const auto& [file, named] : {std::pair{"three.wav", HostLayout{0, 2, 2}},
+                                      std::pair{"fast.wav", HostLayout{44100, 0, 0}}}) {
+        FilterFileFailure why;
+        require(!read_filter_file((dir / file).string(), stereo, detail::libsndfile_files(), why) &&
+                    why.host == named,
+                std::string(file) + ": refused without the settings its message names");
+    }
+    // A file for another rate and other channels is explained with both, so
+    // once the track becomes mono at the same rate the window says the two
+    // channels were the host's then, not now (review of fdae668).
+    {
+        impulse(dir / "fast-odd.wav", 48000, 3);
+        HostFilter filter(8);
+        Configuration playing{44100, 2, 2, 0, {}, {}, {}};
+        for (std::size_t ch = 0; ch < 2; ++ch)
+            playing.paths.push_back({{1.f}, {{ch, 1}}, {{ch, 1}}});
+        filter.load(HostState{playing}, stereo);
+        FilterFileFailure why;
+        const auto path = (dir / "fast-odd.wav").string();
+        require(!read_filter_file(path, stereo, detail::libsndfile_files(), why) &&
+                    why.kind == HostFailureKind::sample_rate,
+                "a file for another rate and other channels was not refused for its rate");
+        HostRequest request{HostFilterSource::file, path, 0};
+        request.kind = HostRequestKind::chosen_file;
+        filter.reject(why.kind, why.message, request, why.filter(), why.host);
+        HostReportFacts facts;
+        facts.format = "Test";
+        facts.host = HostLayout{44100, 1, 1};
+        facts.running = true;
+        const auto report = host_report(filter, facts);
+        require(!has(report.problem, "not 2") &&
+                    has(report.problem, "is for 48000 Hz and has 3 inputs and 3 outputs") &&
+                    has(report.problem, "ran at 44100 Hz and gave the plug-in 2 inputs and 2 "
+                                        "outputs at the time") &&
+                    report.cause.empty(),
+                "a rate and channel refusal after the track became mono: " + report.problem +
+                    " / " + report.cause);
+        // And a rate change alone, which the message names too.
+        facts.host = HostLayout{48000, 2, 2};
+        const auto faster = host_report(filter, facts);
+        require(has(faster.problem, "at the time"),
+                "a rate and channel refusal after a rate change: " + faster.problem);
+        // A file refused for its rate alone keeps its reason and cause when
+        // only the channels change (review of 41182c7).
+        FilterFileFailure rate_only;
+        const auto fast = (dir / "fast.wav").string();
+        require(!read_filter_file(fast, stereo, detail::libsndfile_files(), rate_only),
+                "fast.wav accepted");
+        HostRequest fast_request{HostFilterSource::file, fast, 0};
+        fast_request.kind = HostRequestKind::chosen_file;
+        filter.reject(rate_only.kind, rate_only.message, fast_request, rate_only.filter(),
+                      rate_only.host);
+        facts.host = stereo;
+        const auto before = host_report(filter, facts);
+        facts.host = HostLayout{44100, 1, 1};
+        const auto mono = host_report(filter, facts);
+        require(mono.problem == before.problem && !mono.cause.empty() &&
+                    !has(mono.problem, "at the time"),
+                "a rate refusal after only the channels changed: " + mono.problem);
+    }
     // PLUG-25: a chosen file refused for its rate carries the agreed line in
     // its fix (decisions log, 8 November 2026); one refused for its channels
     // does not.
@@ -175,6 +238,12 @@ void run(const fs::path& dir) {
                         "Set the host's project or audio device to 48000 Hz. The host may play at "
                         "a different rate from the one it exports at.",
                 "a file at a fractional rate not refused with both rates");
+        // DIAG-41: that message names the rate alone, so only a change of
+        // rate makes it stale.
+        require(why.host && why.host->sample_rate == pulled.sample_rate &&
+                    why.host->fractional_rate == pulled.fractional_rate && why.host->inputs == 0 &&
+                    why.host->outputs == 0,
+                "a fractional rate refusal records the host's channels too");
         // A filter for the rate's whole part is refused when the file is
         // read, so it cannot slip in before the host is known (when a load
         // is not checked against the host).
@@ -331,7 +400,7 @@ void run(const fs::path& dir) {
     // A rejection that carries no filter says only what is known.
     for (const auto kind : {HostFailureKind::channels, HostFailureKind::sample_rate}) {
         HostFilter filter;
-        filter.reject(kind, {"unreadable"}, {});
+        filter.reject(kind, {.problem = "unreadable"}, {});
         const auto line = host_status(filter, stereo).text;
         std::cout << "no filter carried: " << line << '\n';
         require(!has(line, "0 in, 0 out") && !has(line, " 0 Hz"), "unknown values shown: " + line);
@@ -498,7 +567,7 @@ void wider_bus(const fs::path& dir) {
 
 // EDGE-1 (jrp, 6 December 2026): a list's import keeps, in list order and
 // counting into nested lists, each entry that some host at a rate it names
-// with 1 to 8 inputs and outputs would play, and no other: not one after
+// with 1 to 16 inputs and outputs would play, and no other: not one after
 // another with the same rate and channels (whose IR need not be there), nor
 // one with more channels than a plug-in takes. A four-channel IR file that
 // plays only as true stereo is kept for that. The control side then chooses
@@ -516,10 +585,16 @@ void list_import(const fs::path& dir) {
     write("imp-x48.cfg", "48000 2 6 0\n0 0\n0 0 0 0 0 0\nimp48.wav\n0\n0\n0\nimp48.wav\n0\n1\n5\n");
     write("imp-q44.cfg", "44100 4 4 0\n0 0 0 0\n0 0 0 0\nimp44.wav\n0\n0\n0\nimp44.wav\n0\n1\n1\n"
                          "imp44.wav\n0\n2\n2\nimp44.wav\n0\n3\n3\n");
-    write("imp-wide.cfg", "48000 1 9 0\n0\n0 0 0 0 0 0 0 0 0\nimp48.wav\n0\n0\n0\n");
+    const auto write_16 = [&](const std::string& ir) {
+        write("imp-16.cfg",
+              "48000 2 16 0\n0 0\n0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n" + ir + "\n0\n1\n15\n");
+    };
+    write_16("imp48.wav");
+    write("imp-wide.cfg",
+          "48000 1 17 0\n0\n0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\nimp48.wav\n0\n0\n0\n");
     write("imp-inner.txt", "imp-x48.cfg\nimp-s48b.cfg\n");
     write("imp-list.txt",
-          "imp-s48.cfg\nimp-inner.txt\nimp-q44.cfg\nimp-hall44.wav\nimp-wide.cfg\n");
+          "imp-s48.cfg\nimp-inner.txt\nimp-q44.cfg\nimp-hall44.wav\nimp-wide.cfg\nimp-16.cfg\n");
     FilterFileFailure why;
     std::vector<std::string> files;
     auto state = read_filter_file((dir / "imp-list.txt").string(), std::nullopt,
@@ -529,7 +604,8 @@ void list_import(const fs::path& dir) {
     std::string kept;
     for (const auto& e : list)
         kept += std::to_string(e.position) + ":" + e.label + (e.sound_file ? "(file)" : "") + " ";
-    require(kept == "1:imp-s48.cfg 2:imp-x48.cfg 4:imp-q44.cfg 5:imp-hall44.wav(file) ",
+    require(kept ==
+                "1:imp-s48.cfg 2:imp-x48.cfg 4:imp-q44.cfg 5:imp-hall44.wav(file) 7:imp-16.cfg ",
             "the entries kept: " + kept);
     // What plays for each host: the entry, and how.
     HostFilter filter;
@@ -549,6 +625,7 @@ void list_import(const fs::path& dir) {
                 label + ": not playing with its own figures");
     };
     plays(HostLayout{48000, 2, 2}, "imp-s48.cfg", false);
+    plays(HostLayout{48000, 2, 16}, "imp-16.cfg", false);
     plays(HostLayout{48000, 2, 6}, "imp-x48.cfg", false);
     plays(HostLayout{48000, 6, 6}, "imp-x48.cfg", false); // PLUG-33's fewer inputs.
     plays(HostLayout{44100, 4, 4}, "imp-q44.cfg", false);
@@ -568,13 +645,25 @@ void list_import(const fs::path& dir) {
                 [&](const HostPlayback& p) { installed = p; },
                 {HostFilterSource::file, (dir / "imp-list.txt").string(), 0});
     require(installed && installed->playing, "the same list imported again restarts its entry");
+    // A stereo host still needs the IR of a newly reachable 16-output entry.
+    write_16("missing-16.wav");
+    require(!read_filter_file((dir / "imp-list.txt").string(), HostLayout{48000, 2, 2},
+                              detail::libsndfile_files(), why) &&
+                has(detail::advice_text(why.message), "missing-16.wav"),
+            "an incomplete wide entry was silently lost: " + detail::advice_text(why.message));
     // A list with nothing a plug-in takes is refused, saying why.
     write("imp-none.txt", "imp-wide.cfg\n");
     require(!read_filter_file((dir / "imp-none.txt").string(), std::nullopt,
                               detail::libsndfile_files(), why) &&
-                has(why.message.problem, "no entry plays with 1 to 8 inputs and outputs") &&
-                has(why.message.cause, "imp-wide.cfg (configuration, 48000 Hz, 1 in, 9 out)"),
+                has(why.message.problem, "no entry plays with 1 to 16 inputs and outputs") &&
+                has(why.message.cause, "imp-wide.cfg (configuration, 48000 Hz, 1 in, 17 out)"),
             "a list with no entry a plug-in takes: " + detail::advice_text(why.message));
+    // DIAG-41: refused for the plug-in's limit, whatever the host: no host
+    // settings, so a report never says the host's settings refused it.
+    require(!read_filter_file((dir / "imp-none.txt").string(), HostLayout{48000, 2, 2},
+                              detail::libsndfile_files(), why) &&
+                why.kind == HostFailureKind::channels && !why.host,
+            "a list refused for the plug-in's limit carries the host's settings");
     // ROBUST-18: with many such entries, the message names ten and counts the rest.
     std::string wide;
     for (int i = 0; i < 12; ++i)
@@ -582,9 +671,9 @@ void list_import(const fs::path& dir) {
     write("imp-wide-many.txt", wide);
     require(!read_filter_file((dir / "imp-wide-many.txt").string(), std::nullopt,
                               detail::libsndfile_files(), why) &&
-                has(why.message.cause, "imp-wide.cfg (configuration, 48000 Hz, 1 in, 9 out); "
+                has(why.message.cause, "imp-wide.cfg (configuration, 48000 Hz, 1 in, 17 out); "
                                        "and 2 more.") &&
-                why.message.cause.find("9 out); imp-wide.cfg") != std::string::npos &&
+                why.message.cause.find("17 out); imp-wide.cfg") != std::string::npos &&
                 why.message.cause.size() < 1000,
             "twelve entries no plug-in takes: " + detail::advice_text(why.message));
     // More than 256 entries kept: refused, saying how many.
@@ -616,24 +705,24 @@ void list_import(const fs::path& dir) {
         {"an entry without a filter", {{1, false, false, "a.cfg", nullptr}, second}},
         {"one entry", {second}},
         {"no entries", {}}};
-    for (const auto& [what, list] : damaged) {
-        HostFilter kept;
+    for (const auto& [what, entries] : damaged) {
+        HostFilter holding;
         HostState before;
         before.configuration = *mono_filter;
-        kept.load(std::move(before), std::nullopt, {}, {}, nullptr,
-                  HostLoadCheck::keep_until_suited);
-        HostState state;
-        state.list = std::make_shared<const HostList>(list);
+        holding.load(std::move(before), std::nullopt, {}, {}, nullptr,
+                     HostLoadCheck::keep_until_suited);
+        HostState damaged_state;
+        damaged_state.list = std::make_shared<const HostList>(entries);
         bool refused = false;
         try {
-            kept.load(std::move(state), HostLayout{44100, 2, 2}, {}, {}, nullptr,
-                      HostLoadCheck::keep_until_suited);
+            holding.load(std::move(damaged_state), HostLayout{44100, 2, 2}, {}, {}, nullptr,
+                         HostLoadCheck::keep_until_suited);
         } catch (const std::invalid_argument&) {
             refused = true;
         }
-        require(refused && kept.rejection() &&
-                    kept.rejection()->kind == HostFailureKind::state_unreadable && !kept.list() &&
-                    kept.filter() && kept.filter()->sample_rate == 48000,
+        require(refused && holding.rejection() &&
+                    holding.rejection()->kind == HostFailureKind::state_unreadable &&
+                    !holding.list() && holding.filter() && holding.filter()->sample_rate == 48000,
                 "a list with " + what + " was not refused, or the filter before did not stay");
     }
 }

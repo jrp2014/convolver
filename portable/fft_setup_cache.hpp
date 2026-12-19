@@ -15,7 +15,7 @@ template <auto build> auto shared_fft_setup(std::size_t length) {
     static std::mutex mutex;
     static std::array<decltype(build(length)), max_cached_log2 + 1> entries;
     std::lock_guard lock(mutex);
-    auto& slot = entries[std::bit_width(length) - 1];
+    auto& slot = entries[static_cast<std::size_t>(std::bit_width(length)) - 1];
     if (!slot)
         slot = build(length);
     return slot;

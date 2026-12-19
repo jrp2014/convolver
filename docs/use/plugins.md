@@ -14,8 +14,8 @@ Installing is in [install](install.md); making presets is in
 - Convolver comes as a VST® 3 plug-in (Windows, macOS, Linux), an Audio Unit
   (macOS) and an LV2 plug-in (Linux). They behave the same way; the table
   below lists the differences.
-- One input and one output of 1 to 8 channels each; the counts may differ,
-  for example 2 in and 6 out for a crossover.
+- VST3 and the Audio Unit take 1 to 16 channels on each side. The counts
+  may differ, for example 2 in and 6 out for a crossover. LV2 has fixed layouts.
 - You choose the filter file itself (an IR file, a `.cfg` or a
   configuration list) with **Choose Filter** in Convolver's window (the Audio
   Unit, and the VST3 plug-in on macOS and Windows), which also opens a
@@ -51,7 +51,7 @@ Installing is in [install](install.md); making presets is in
 | [Settings, latency and bypass](plugin-settings.md) | Gain, Gain mode, Mix and Latency, which Gain mode suits a filter, the tail, and what bypass plays |
 | [Status and the Convolver log](plugin-status.md) | What each Status means, what the log records and where to find it |
 | [Convolver's window](plugin-window.md) | Each part of the window of the Audio Unit and of the VST3 plug-in on macOS and Windows |
-| [Notes for particular hosts](plugin-hosts.md) | What sets Audacity, GarageBand, REAPER and Ardour apart |
+| [Notes for particular hosts](plugin-hosts.md) | What sets Audacity, GarageBand, REAPER, Ardour, Carla, VSTHost and ZestBay apart |
 | [The LV2 plug-in](plugin-lv2.md) | Its channel layouts, ports and Filter parameter |
 
 Contents: [formats](#formats) · [channels](#channels) · [audio](#audio) ·
@@ -64,7 +64,7 @@ Contents: [formats](#formats) · [channels](#channels) · [audio](#audio) ·
 | --- | --- | --- | --- |
 | Systems | Windows, macOS, Linux | macOS | Linux |
 | How to get it | Package, or build | Package (macOS), or build | Package (Linux), or build |
-| Channel counts | Any pairing of 1 to 8 in and out | Any pairing of 1 to 8 in and out | [Fixed layouts](plugin-lv2.md#lv2-channel-layouts) |
+| Channel counts | Any pairing of 1 to 16 in and out | Any pairing of 1 to 16 in and out | [Fixed layouts](plugin-lv2.md#lv2-channel-layouts) |
 | Preset file | `.vstpreset` | `.aupreset` | A `NAME.preset.lv2` folder |
 | Libraries it needs on macOS | None beyond macOS: Accelerate for the FFT, AudioToolbox to read the files chosen in its window | None beyond macOS: Accelerate for the FFT, AudioToolbox to read the files chosen in its window | Not on macOS |
 | Choose a `.cfg` or IR file directly | [On macOS and Windows](plugin-window.md), in its window | [Yes](plugin-window.md), in its window | [Yes](plugin-lv2.md#lv2-filter-files) |
@@ -75,9 +75,14 @@ Contents: [formats](#formats) · [channels](#channels) · [audio](#audio) ·
 
 ## Channels
 
-The plug-in has one input and one output. Each has 1 to 8 channels, and the
-counts may differ. More channels, or more inputs and outputs, are refused; use
-the [command-line tool](command-line.md) for wider filters.
+VST3 and the Audio Unit have one input bus and one output bus, each with
+1 to 16 channels. LV2 has [fixed layouts](plugin-lv2.md#lv2-channel-layouts)
+up to 16 in and 16 out. For wider filters use the [command-line tool](command-line.md).
+
+For 7.1.4 or 9.1.6, check that the host gives the plug-in all 12 or 16
+outputs on one bus. Route the filter in the host's channel order. Convolver
+does not move a channel to match a speaker name. Check each output at low
+level before playing the mix.
 
 **More inputs than the filter needs.** A filter plays on its own number of
 outputs, exactly, and on at least its number of inputs: it reads the first
@@ -184,6 +189,17 @@ differences and the one exception below:
 
 A project saved by this version may not open in an earlier one:
 
+- VST3 and the Audio Unit up to 1.3.22, and LV2 up to 1.3.32, take at
+  most eight inputs and eight outputs, so they refuse a project or preset
+  whose filter, or any entry of whose configuration list, has more. Later
+  versions keep a list's entries for 9 to 16 channels even on a stereo
+  track, so a stereo project that holds such a list opens only in a later
+  version. To open it in an earlier version, choose the list again there,
+  which keeps only the entries it can play.
+- Versions up to 1.3.32 have only the LV2 layouts 1→1, 2→2, 1→2, 2→4,
+  2→6, 2→8, 6→6 and 8→8, so an LV2 session that uses one of the
+  [newer layouts](plugin-lv2.md#lv2-channel-layouts) (4→4, 9→9, 12→12,
+  16→16 or an Ambisonic one) cannot find that plug-in there.
 - A project or preset that holds a preset's own name opens only in this
   version of Convolver or later: the previews up to 0.18.29 refuse it as
   saved by a newer version. Projects and presets without one still open in

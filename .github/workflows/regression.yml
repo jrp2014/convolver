@@ -11,6 +11,14 @@ name: Native and historical tests
     # ready_for_review: a draft runs Lint and the Linux jobs only (CI-54).
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+    inputs:
+      overnight:
+        description: >-
+          Also the overnight full CI's own jobs: long soaks under ASan and
+          ThreadSanitizer (CI-108), and the newest GCC release and the next
+          Clang (CI-111), about 25 minutes
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,6 +28,10 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
+
+env:
+  # CI-107: a compiler warning in Convolver's own sources fails the build.
+  CONVOLVER_WARNINGS_AS_ERRORS: 'ON'
 
 jobs:
   # Pull requests that change only documentation, or only another plug-in
@@ -277,6 +289,249 @@ jobs:
       - name: Note a pass on re-run
         if: success() && github.run_attempt != '1'
         uses: ./.github/actions/note-retry
+  # CI-108 (jrp, 15 December 2026): the overnight full CI runs the stress
+  # programs for far longer than their CTest runs, with a new seed each
+  # night, which the job prints with the command that replays it
+  # (docs/develop/testing.md#overnight-soaks). The shipped Linux backend
+  # (PFFFT, AUTO), Debug, as the native sanitizer jobs build.
+  soak:
+    needs: scope
+    if: needs.scope.outputs.build == 'true' && github.event_name == 'workflow_dispatch' && inputs.overnight
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The engine at its production partition layout against a direct
+          # reference: many trials of filters up to 400,000 taps, then three
+          # minutes of audio through one engine (engine_stress.cpp).
+          - name: Overnight soak, engine (ASan and UBSan)
+            configure: -DCONVOLVER_SANITIZERS=ON
+            targets: convolver_engine_stress
+            cache: soak-asan-engine-ubuntu-latest
+            tsan: false
+            commands: |-
+              convolver_engine_stress --trials 60 --longest 400000 --seed SEED
+              convolver_engine_stress --soak 180 --seed SEED
+          # Filter changes while an audio thread plays, under the allocation
+          # guard (transition_stress.cpp): 15 minutes instead of 4 seconds.
+          - name: Overnight soak, filter changes while playing (ASan and UBSan)
+            configure: -DCONVOLVER_SANITIZERS=ON
+            targets: convolver_transition_stress
+            cache: soak-asan-transition-ubuntu-latest
+            tsan: false
+            commands: |-
+              convolver_transition_stress --seconds 900 --seed SEED
+          # The same under ThreadSanitizer, which no other native job uses,
+          # and the playing processor's and settling tests, which run threads
+          # too. Its runtime defines operator new, so there the allocation
+          # guard is off (audio_thread_allocation.hpp).
+          - name: Overnight soak, filter changes while playing (ThreadSanitizer)
+            configure: >-
+              -DCMAKE_C_FLAGS=-fsanitize=thread -DCMAKE_CXX_FLAGS=-fsanitize=thread
+              -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread
+            targets: convolver_transition_stress convolver_playing_processor_tests convolver_host_settling_tests
+            cache: soak-tsan-ubuntu-latest
+            tsan: true
+            commands: |-
+              convolver_playing_processor_tests
+              convolver_host_settling_tests
+              convolver_transition_stress --seconds 900 --seed SEED
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      # Every race is reported, with both threads' stacks, and any report
+      # fails the program when it exits.
+      TSAN_OPTIONS: halt_on_error=0 second_deadlock_stack=1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/use-every-cpu
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Linux dependencies
+        run: scripts/apt_install.sh libfftw3-dev libsndfile1-dev
+      # The newest Clang release (docs/develop/build.md#compilers-and-ci-machines).
+      - uses: ./.github/actions/newest-compiler
+        with:
+          compiler: clang
+      - name: Compiler cache
+        uses: ./.github/actions/compiler-cache
+        with:
+          key: ${{ matrix.cache }}
+      # ThreadSanitizer cannot map its shadow memory with the kernel's default
+      # address-space randomisation on this image, so it is reduced first.
+      - name: Reduce address-space randomisation
+        if: matrix.tsan
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Configure
+        run: >-
+          cmake -S . -B build-soak -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          -DCMAKE_BUILD_TYPE=Debug -DCONVOLVER_LEGACY_TESTS=OFF -DCONVOLVER_DOCUMENTATION_TESTS=OFF
+          ${{ matrix.configure }}
+      - name: Build
+        run: cmake --build build-soak --target ${{ matrix.targets }}
+      # A run without instrumentation would pass without checking anything.
+      - name: Check that the programs are instrumented for ThreadSanitizer
+        if: matrix.tsan
+        run: |
+          for target in ${{ matrix.targets }}; do
+            nm "build-soak/$target" | grep -q '__tsan_func_entry'
+          done
+      # The night's seed is the run's ID, which differs every night, taken
+      # modulo 2^32 for the engine stress program's 32-bit seed. Each
+      # command runs in turn, all of them even after a failure, and the job
+      # summary gives the seed and the commands that replay the night.
+      - name: Run with the night's seed
+        env:
+          COMMANDS: ${{ matrix.commands }}
+          CONFIGURE: ${{ matrix.configure }}
+          SEED: ${{ github.run_id }}
+          TSAN: ${{ matrix.tsan }}
+        run: |
+          seed=$((SEED % 4294967296))
+          {
+            echo "### ${{ matrix.name }}"
+            echo
+            echo "Seed $seed. To replay, configure as this job does (Clang, Debug, \`$CONFIGURE\`), build the"
+            echo "programs and run, from the build folder:"
+            echo
+            echo '```sh'
+            if [ "$TSAN" = true ]; then
+              echo 'sudo sysctl vm.mmap_rnd_bits=28'
+              echo "export TSAN_OPTIONS='$TSAN_OPTIONS'"
+            fi
+            sed "s|^|./|; s|SEED|$seed|g" <<<"$COMMANDS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          failed=0
+          while read -r program arguments; do
+            [ -n "$program" ] || continue
+            command="./build-soak/$program ${arguments//SEED/$seed}"
+            echo "::group::$command"
+            start=$SECONDS
+            # shellcheck disable=SC2086 # The arguments are words.
+            if ./build-soak/"$program" ${arguments//SEED/$seed} </dev/null; then
+              echo "::endgroup::"
+              echo "Passed in $((SECONDS - start)) s: $command"
+            else
+              status=$?
+              echo "::endgroup::"
+              took=$((SECONDS - start))
+              echo "::error title=Overnight soak failed::$command exited with $status after $took s (seed $seed)"
+              failed=1
+            fi
+          done <<<"$COMMANDS"
+          exit "$failed"
+  # CI-111 (jrp, 15 December 2026): the newest GCC release, which reaches
+  # Ubuntu's images only with a later Ubuntu, from GCC's official container
+  # image, as a gate like any newest formal release; and the next Clang,
+  # apt.llvm.org's build of LLVM's main branch, as advice only, since it is
+  # not a release (docs/develop/build.md#compilers-and-ci-machines). Both
+  # build everything with warnings as errors and run the tests.
+  next-compilers:
+    needs: scope
+    if: needs.scope.outputs.build == 'true' && github.event_name == 'workflow_dispatch' && inputs.overnight
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    container: ${{ matrix.container }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Release with FFTW, as the image's GCC builds it in the g++ job.
+          - name: Newest GCC release
+            container: gcc:latest
+            compiler: gcc-container
+            configure: -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_FFT_BACKEND=FFTW
+            advisory: false
+          # Debug with ASan and UBSan, as the image's newest Clang builds it.
+          - name: Next Clang (advisory)
+            container: ''
+            compiler: clang-next
+            configure: -DCMAKE_BUILD_TYPE=Debug -DCONVOLVER_SANITIZERS=ON -DCONVOLVER_FFT_BACKEND=FFTW
+            advisory: true
+    steps:
+      # GCC's image is Debian with the compiler and the usual build
+      # libraries; it lacks CMake, Python, Git and the audio libraries.
+      - name: Add the build tools and libraries to GCC's image
+        if: matrix.container != ''
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends cmake git python3 serdi libfftw3-dev libsndfile1-dev
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/use-every-cpu
+      - name: Linux dependencies
+        if: matrix.container == ''
+        run: scripts/apt_install.sh libfftw3-dev libsndfile1-dev serdi
+      - name: The next Clang
+        id: clang
+        if: matrix.compiler == 'clang-next'
+        continue-on-error: true
+        uses: ./.github/actions/newest-compiler
+        with:
+          compiler: clang-next
+      - name: The compiler
+        id: compiler
+        continue-on-error: ${{ matrix.advisory }}
+        run: |
+          if [ "${{ matrix.compiler }}" = gcc-container ]; then
+            echo "cxx=g++" >> "$GITHUB_OUTPUT"
+            g++ --version | head -n 1
+            echo "Compiler: GCC $(g++ -dumpfullversion), image gcc:latest" >> "$GITHUB_STEP_SUMMARY"
+          else
+            test "${{ steps.clang.outcome }}" = success
+            echo "cxx=clang++" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Configure
+        id: configure
+        if: steps.compiler.outcome == 'success'
+        continue-on-error: ${{ matrix.advisory }}
+        run: >-
+          cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ steps.compiler.outputs.cxx }}
+          -DCONVOLVER_LEGACY_TESTS=OFF ${{ matrix.configure }}
+      - name: Build
+        id: build
+        if: steps.configure.outcome == 'success'
+        continue-on-error: ${{ matrix.advisory }}
+        run: cmake --build build
+      - name: Test
+        id: test
+        if: steps.build.outcome == 'success'
+        continue-on-error: ${{ matrix.advisory }}
+        run: ctest --test-dir build --output-on-failure -LE repository
+      # CI-107 (jrp, 15 December 2026): whether the newest GCC still gives
+      # each false warning that a pragma silences; one it no longer gives is
+      # a warning here, and its workaround can go once no compiler CI uses
+      # gives it.
+      - name: Known false warnings (advisory)
+        if: always() && matrix.compiler == 'gcc-container'
+        continue-on-error: true
+        run: python3 scripts/check_false_warnings.py --build build-false-warnings -DCMAKE_CXX_COMPILER=g++
+      - name: Report the advisory result
+        if: always() && matrix.advisory
+        env:
+          OUTCOMES: >-
+            ${{ steps.compiler.outcome }} ${{ steps.configure.outcome }} ${{ steps.build.outcome }}
+            ${{ steps.test.outcome }}
+        run: |
+          if grep -q failure <<<"$OUTCOMES"; then
+            echo "::warning title=Next Clang (advisory)::The next Clang could not be installed," \
+              "or did not build or pass the tests; see this job's log. It is advice, not a gate (CI-111)."
+          else
+            echo "The next Clang built everything and passed the tests."
+          fi
+      - name: Keep test evidence
+        if: failure()
+        uses: ./.github/actions/test-evidence
+        with:
+          builds: build
+          job-index: ${{ strategy.job-index }}
   windows:
     needs: scope
     # A draft pull request runs the Linux jobs only (CI-54).

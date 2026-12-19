@@ -346,7 +346,8 @@ x64:
 | `CONVOLVER_DISTRIBUTION_LICENSE_DIR` | empty | Dependency notices from `build_dependencies.py`, for packaging |
 | `CONVOLVER_DEBUG_SYMBOLS` | OFF | Compile Release code with debug information and keep the packaged binaries' symbols in `symbols/` in the build folder, outside everything installed; release candidates set it ([debugging symbols](releasing.md#debugging-symbols)) |
 | `CONVOLVER_BUILD_FUZZERS` | OFF | Clang libFuzzer targets; requires I/O |
-| `CONVOLVER_BUILD_BENCHMARKS` | OFF | Build `convolver_benchmark`, `convolver_kernel_benchmark`, `convolver_estimate_benchmark` (the noise estimate, PERF-23) and the PERF-2 experiment `convolver_long_reverb_benchmark`, and `convolver_callback_benchmark` when the I/O adapter is built; in a VST3 build with tests, also `convolver_vst3_restore_benchmark` (a host's playback start step by step, PERF-22) |
+| `CONVOLVER_BUILD_BENCHMARKS` | OFF | Build `convolver_benchmark`, `convolver_kernel_benchmark`, `convolver_fft_order_benchmark` (FFT-10), `convolver_estimate_benchmark` (the noise estimate, PERF-23) and the PERF-2 experiment `convolver_long_reverb_benchmark`, and `convolver_callback_benchmark` when the I/O adapter is built; in a VST3 build with tests, also `convolver_vst3_restore_benchmark` (a host's playback start step by step, PERF-22) |
+| `CONVOLVER_BENCHMARK_ZITA` | OFF | With `CONVOLVER_BUILD_BENCHMARKS` on, build [`convolver_zita_benchmark`](fft-measurements.md#comparison-with-zita-convolver) on Linux. Requires the zita-convolver 4 development package. zita-convolver is GPL-3.0-or-later, so this benchmark binary is too; it is never installed or packaged |
 | `CONVOLVER_FFTCONVOLVER_DIR` | empty | A checkout of FFTConvolver (KlangFalter's engine, MIT) to compare in `convolver_long_reverb_benchmark`; [`run_long_reverb.sh`](../../tests/native/benchmarks/run_long_reverb.sh) fetches a pinned copy |
 | `CONVOLVER_AVX2_KERNELS` | ON when targeting x86-64 | Also compile the multiply-accumulate kernels for AVX2 with FMA and use them on CPUs that have both; output then differs from the baseline kernels by float rounding only, below -120 dBFS ([measurements](fft-backends.md#compiler-flags-and-avx2-kernels)) |
 | `CMAKE_OSX_DEPLOYMENT_TARGET` | 15.0 on macOS, unless `MACOSX_DEPLOYMENT_TARGET` is set | The oldest macOS the binaries run on, the same for every target and the packages ([candidates](releasing.md#candidates)); set it on the first configure, as CMake reads it before `project()` |
@@ -355,6 +356,7 @@ x64:
 | `CONVOLVER_PACKAGE_TESTS` | ON | Installed, relocated and source-tree C++ consumer tests |
 | `CONVOLVER_DOCUMENTATION_TESTS` | Same as I/O on first configure | Historical documentation checks; requires Python |
 | `CONVOLVER_SANITIZERS` | OFF | ASan and UBSan for native targets with GCC or Clang, and for the plug-in adapters and their tests (`convolver_sanitize()`): the Audio Unit's component and AudioUnitSDK too; for VST3, the adapter as its tests compile it (the bundle's own sources and the SDK are not compiled with them, but the bundle links the instrumented core), and the SDK tools that load the bundle do not run, whatever `CONVOLVER_VST3_RUNTIME_VALIDATION` says, since they cannot load an instrumented one |
+| `CONVOLVER_WARNINGS_AS_ERRORS` | ON when the environment variable of that name is ON on first configure, as CI sets it; OFF otherwise | A compiler warning in Convolver's own sources fails the build (`-Werror`, `/WX`); see [compilers and CI machines](#compilers-and-ci-machines) |
 | `CONVOLVER_LEGACY_TESTS` | ON with I/O and native Clang on macOS/Linux; OFF elsewhere | Historical extraction harnesses |
 | `CONVOLVER_EQUALIZER_APO_BENCHMARK`, `CONVOLVER_EQUALIZER_APO_CONFIG` | empty | Optional Equalizer APO `Benchmark.exe` and its config folder, for `export.equalizer_apo.runtime` on Windows |
 
@@ -370,6 +372,7 @@ off too, or use the `core-only` preset.
 | `convolver_host` | The plug-ins' host layer, a static library used inside the source build only |
 | `convolver_cli` | The `convolver` executable |
 | `convolver_preset_tool`, `convolver_equalizer_apo` | The `convolver-preset` and `convolver-equalizer-apo` tools; built with the CLI |
+| `convolver_callback_peaks_benchmark` | [Compare callback schedules](fft-measurements.md#avoiding-simultaneous-transforms) (PERF-68) with `CONVOLVER_BUILD_BENCHMARKS=ON` |
 | `check` | The native tests, then runs CTest |
 
 `cmake --install build --prefix /desired/prefix` installs the three tools,
@@ -538,7 +541,9 @@ releases, and where its archive is downloaded.
 | NSIS | `kichik/nsis` tags (`v313` is 3.13); the archive from SourceForge | The Windows installer | Job summary, candidate record |
 | pluginval | `Tracktion/pluginval` tags (1.0.4 in October 2026); the newest 2.0 beta in an advisory run | VST3, Audio Unit and LV2 validation | Job summary |
 | `lv2lint` | Its own Git host; when that does not answer, the newest version FreeBSD's ports list | LV2 validation | Job summary |
-| `lilv` (test host) and its libraries | The newest Ubuntu runner image's packages, with updates; the newest upstream releases in an advisory job | LV2 tests | Job summary |
+| `lilv` (test host) and its libraries | The newest Ubuntu runner image's packages, with updates; the newest upstream releases in an advisory job, and in the Jalv job | LV2 tests | Job summary |
+| Jalv (test host) | `drobilla/jalv` tags on GitLab, built from source, and the newest Ubuntu runner image's package | The [headless Jalv job](plugin-testing.md#jalv-headless) | Job summary |
+| Carla (test host) | The newest Ubuntu runner image's package (2.5.10, Carla's newest release, on Ubuntu 26.04) | The [headless Carla jobs](plugin-testing.md#carla-headless) | Job summary |
 | `auval` | Ships with macOS on the `macos-26` image | AU validation | Each run logs the macOS and Xcode versions |
 
 The other CI jobs (native, VST3, LV2 and regression) take FFTW and libsndfile
@@ -665,6 +670,11 @@ exception below).
   including a failed download or build, as a warning. Like the advisory
   pluginval runs, it runs on pushes to `main`, the weekly and manual runs,
   not for pull requests (CI-49).
+- Jalv: the [headless Jalv job](plugin-testing.md#jalv-headless) builds the
+  newest releases of Jalv, lilv, zix, serd, sord and sratom
+  (`resolve.py checkout --releases`, which never takes a pre-release), as
+  Ubuntu's Jalv lags and its lilv is too old for the newest Jalv, and also
+  runs Ubuntu's `jalv` package, the one Ubuntu users have.
 
 When an advisory run's tests report a problem, the job keeps their evidence,
 as a failed job does, in an artifact named `advisory-evidence-…` (CI-8;
@@ -703,13 +713,60 @@ run only as advice, as for the libraries
 ([pre-releases](#pre-releases-and-newer-upstream-versions)). Output may change
 with a newer compiler, within the stated tolerance
 ([decisions](../project/decisions.md#licences-and-dependencies)). A newer
-compiler's warnings in Convolver's own sources are fixed; where the compiler
-is wrong or its advice does not apply, the warning is silenced at that line
-with the reason, as for a clang-tidy false positive. The core, each
-plug-in, the programs built from plug-in sources and the plug-ins' tests
-build with `-Wall -Wextra -Wpedantic` (GCC
-and Clang) or `/W4 /permissive- /utf-8` (MSVC); the plug-in SDKs' headers
-are included as system headers. Warnings in the SDKs and libsndfile are theirs.
+compiler's warnings in Convolver's own sources are fixed, not silenced
+(CI-107), where the fix is simple and plain to read. Where the compiler is
+wrong, or the only fix would bend the code out of shape, the code stays as
+it was and the warning is silenced at that function or line with a pragma
+and the reason, as for a clang-tidy false positive (jrp, 15 December 2026).
+The core, the CLI and
+tools, each plug-in, the programs built from plug-in sources and every test
+build with the warnings `convolver_warnings()` in `CMakeLists.txt` lists:
+
+- **GCC and Clang:** `-Wall -Wextra -Wpedantic -Wshadow -Wconversion
+  -Wsign-conversion -Wcast-qual -Wformat=2 -Wimplicit-fallthrough -Wundef`,
+  and for C++ `-Woverloaded-virtual -Wold-style-cast -Wextra-semi
+  -Wzero-as-null-pointer-constant`. Clang adds `-Wcomma -Wunreachable-code
+  -Wnon-virtual-dtor`; GCC adds `-Wduplicated-cond -Wduplicated-branches
+  -Wlogical-op`. GCC's `-Wnon-virtual-dtor` is left out because it also
+  blames the VST3 SDK's interfaces, which are released through their
+  reference count and never deleted through a base pointer.
+- **MSVC:** `/W4 /permissive- /utf-8`, and the off-by-default warnings for
+  narrowing (C4242, C4254), hidden virtual functions and non-virtual
+  destructors (C4263, C4265), an unsigned test against a negative constant
+  (C4287), sign extension (C4826) and casts of string literals (C4905,
+  C4906).
+- **Left off as noise:** `-Wfloat-equal` (the bit-exact tests compare
+  exactly on purpose), `-Wdouble-promotion` (the oracle computes in double)
+  and `-Wmissing-prototypes` or `-Wmissing-declarations` (test helpers).
+  Measured on 15 December 2026 they gave about 500 of 620 warnings with
+  Clang 23 and no defect. MSVC's C4296 is left off too: it calls
+  `t >= latency` always true while the default latency is 0, in code
+  written for any latency.
+
+Every workflow that compiles sets `CONVOLVER_WARNINGS_AS_ERRORS=ON` in its
+environment, which turns on the CMake option of that name: a warning in
+Convolver's own sources then fails the build (`-Werror`, `/WX`). Builds
+elsewhere only warn, so a newer compiler never stops a user's build. The
+plug-in SDKs' headers are included as system headers, and the SDK sources,
+PFFFT and Ooura that Convolver's targets compile build with `-w` (`/w`):
+warnings in the SDKs, those libraries and libsndfile are theirs.
+
+A false warning is silenced with a `#pragma GCC diagnostic ignored` (or
+`clang`) inside `#if ... !defined(CONVOLVER_CHECK_FALSE_WARNINGS)`, with a
+comment that says why. A correct warning that the code is right to ignore,
+such as `-Wformat-nonliteral` where a format is one of several literals, or
+`-Wold-style-cast` on an Objective-C object cast, has its pragma and reason
+without that guard, since no compiler will stop giving it. The overnight full CI's newest-GCC job runs
+`scripts/check_false_warnings.py`, which builds the native targets with
+that macro defined, in Debug and Release, with the newest GCC, and lists in
+its summary whether each silenced warning is still given; one that no longer
+is becomes a warning on the run, and its workaround goes once no compiler CI
+builds with gives it. Each workaround today is GCC's. The check builds no
+plug-in, so it reports the one in the VST3 adapter tests as not built; judge
+that one by hand, with the SDK, through the script's CMake arguments
+(`python3 scripts/check_false_warnings.py -DCONVOLVER_BUILD_VST3=ON
+-DCONVOLVER_VST3_SDK=PATH`). An older GCC goes through `CXX`
+(`CXX=g++-12 python3 scripts/check_false_warnings.py`).
 
 - **Runner images:** each job uses the newest generally available image:
   `ubuntu-latest`, `macos-latest` and `windows-latest`, or the label of the
@@ -727,7 +784,14 @@ are included as system headers. Warnings in the SDKs and libsndfile are theirs.
   older one; that site builds the branch every few days, so the compiler can
   be a few commits past the release tag, and the job summary gives the exact
   version. When that host does not answer, the job warns and uses the
-  image's Clang. Claude Code cloud sessions install the same Clang through
+  image's Clang. The [overnight full CI](ci.md#overnight-full-ci) adds
+  two builds (CI-111, jrp 15 December 2026), each of every native target
+  with its tests: the newest GCC release, from GCC's official container
+  image (`gcc:latest`), in Release, a gate like the other jobs; and the
+  next Clang, apt.llvm.org's build of LLVM's main branch, with ASan and
+  UBSan, which only warns, since it is not a release. A new compiler's
+  warnings and failures so show before an image or a contributor has it.
+  Claude Code cloud sessions install the same Clang through
   `.claude/hooks/session-start.sh` and link it as `/usr/local/bin/clang++`,
   so a local sanitizer build uses CI's compiler; the cloud environment's
   network must allow `apt.llvm.org`, and where it does not, the session
@@ -760,14 +824,16 @@ clean-machine jobs a third:
 | Windows | `windows-2022`, Visual Studio 2022 | The packages use the Microsoft C++ runtime installed on the user's machine (`MultiThreadedDLL`); a Visual Studio 2026 build would need that runtime's 2026 version there. jrp kept Visual Studio 2022 for the packages when he chose the CI-43 changes (19 November 2026) |
 | Clean machines (macOS) | `macos-15` and `macos-15-intel` | Both run the minimum system for their package ([candidates](releasing.md#candidates)). Revisit the minimum and its evidence when GitHub retires either image |
 
-The Linux job's GCC 12.3 sometimes warns `-Wrestrict` inside libstdc++'s
-string copy, where an optimised build puts text in front of a temporary
-`std::string` (`"<" + name()`) or replaces part of a string in place. The
-warning is wrong (GCC 12.4 does not give it) and points into libstdc++, not
-at a line that could carry the reason, so where it appears the string is
-built front to back instead: `+=` and `append` in order, or a named string
-before the `+` (CI-48). It depends on what GCC inlines, so other joins of
-that shape that it does not warn about are left as they are.
+The Linux candidate's GCC 12.3 sometimes warns `-Wrestrict` inside
+libstdc++'s string copy, where an optimised build puts text in front of a
+temporary `std::string` (`" " + std::to_string(u)`). The warning is wrong
+(GCC 12.4 and later do not give it). It points into libstdc++, but GCC 12.3
+honours a pragma around the function the string code is inlined into, so
+that function carries the pragma and the reason, as any false warning does
+(CI-48). The newest GCC does not give it, so the overnight check lists
+these as no longer given; they go once the Linux candidate builds with GCC
+12.4 or later. It depends on what GCC inlines, so other joins of that shape
+carry no pragma until GCC warns about them.
 
 Contributors' own machines are not held to this; the
 [dependencies](#dependencies) above say what a source build needs.

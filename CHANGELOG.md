@@ -24,6 +24,445 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [1.4.14] - 2026-12-19
+
+### Added
+
+- Plug-ins (EDGE-23): the VST3 and Audio Unit windows show **Processing
+  time** figures under Technical details, and Copy Diagnostics includes
+  them: Convolver's average and longest time per block, the longest as a
+  share of the host's largest block's time, and how many blocks took
+  longer, with a note on what they cannot see. It measures Convolver's own processing
+  only, and not offline renders. The Audio Unit now takes the host's
+  offline render property. See [the plug-in window](docs/use/plugin-window.md#what-the-window-shows).
+- VST3 (DIAG-43) reports the last Bypass, Mix and Gain edits, the changes the
+  host delivered to the processor and the targets used for the last audio
+  in **Copy Diagnostics**. It flags differences between the controls and
+  the last audio. See [Report a problem](docs/use/report-a-problem.md).
+- LV2 plug-ins (LV2-16): each plug-in now groups its inputs and its outputs
+  as LV2 port groups, so a host can tell a stereo pair from separate
+  channels. One channel is a mono group, two a stereo group (left, right),
+  and any other count a discrete group that names no speakers. Port
+  numbers, symbols, names and plug-in URIs are unchanged. See
+  [LV2 channel layouts](docs/use/plugin-lv2.md#lv2-channel-layouts).
+- LV2 plug-ins (LV2-16): seven new layouts: 4→4, 9→9, 12→12 and 16→16,
+  and Ambisonic 4→4, 9→9 and 16→16 (Ambisonic BH1P1, BH2P2 and BH3P3, the
+  LV2 names) for streams of order 1 to 3 in ACN order. `convolver-preset`
+  and `convolver --pipewire-config` now accept filters with those counts,
+  choosing the discrete plug-in. See
+  [LV2 channel layouts](docs/use/plugin-lv2.md#lv2-channel-layouts).
+
+### Changed
+
+- Documentation (REL-3, LV2-16): projects from earlier versions and
+  configuration lists say that LV2 now also keeps a list's entries for 9
+  to 16 channels, so LV2 versions up to 1.3.32 refuse a session that holds
+  them, as VST3 and the Audio Unit up to 1.3.22 do
+  ([plug-ins](docs/use/plugins.md#projects-from-earlier-versions)).
+  The plug-in pages' table names VSTHost among the host notes.
+- Downloads (REL-46) carry one set of all nine Try an Example filters.
+  The Windows plug-in carries the files. On macOS both plug-ins share
+  one copy. The Mac installer includes it when you install or update
+  either plug-in, even without the tools. [Copy the folder once](docs/use/install.md#copy-a-plug-in-by-hand)
+  when installing by hand. If a plug-in finds no examples, the Mac
+  menu dims Try an Example and shows the folder it checked when known.
+- The [VSTHost guide](docs/use/plugin-hosts.md#vsthost) (DOC-98)
+  warns that 32-bit VSTHost 1.57 can leave a reverb audible when
+  Convolver shows Bypassed or Mix at 0%. Use the host's **PlugIn › Bypass**
+  or switch to 32-bit VSTHost 1.58.
+- Documentation (REL-3, LV2-16): projects from earlier versions says that
+  versions up to 1.3.32 have only the eight earlier LV2 layouts, so an LV2
+  session that uses a newer one cannot find its plug-in there
+  ([plug-ins](docs/use/plugins.md#projects-from-earlier-versions)).
+- Performance (PERF-68): in calls of up to 64 frames, the engine can
+  move a transform one boundary earlier when it predicts a smaller peak.
+  Larger calls keep the original schedule. Across 12 workloads on the
+  [M5 Max](docs/develop/fft-measurements.md#m5-max-scheduler-results),
+  median recurring peak time fell 7.29% with Accelerate and 10.95% with
+  PFFFT. Mean time changed little and the samples matched bit for bit.
+  The Accelerate 2-to-6 crossover's recurring peak rose by 167 ns.
+- Plug-ins (PERF-72): a project or preset whose Latency differs from the
+  one playing prepares its filter once, for the new Latency, instead of
+  first for the old one. In the Audio Unit the new Latency also plays and
+  is reported as soon as the restore returns, rather than after a second
+  preparation. See [Latency and tail](docs/use/plugin-settings.md#latency-and-tail).
+- Performance (PERF-82): the direct sum of a filter's first taps now takes
+  the full-chunk path of PERF-81 with every kernel set, not only AVX2, with
+  the same output bit for bit. A full 64-frame chunk takes 67–68% less time
+  in the Mac's arm64 build (measured on a hosted runner) and 1–12% less in
+  the 32-bit Windows package, measured with both Visual Studio 2022 and
+  the newer MSVC on hosted runners; with GCC and Clang it takes 17–52%
+  less on ARM64 and 30–50% less with the SSE2 kernels of x86-64 CPUs
+  without AVX2. See
+  [every kernel set](docs/develop/fft-measurements.md#every-kernel-set).
+- Performance (PERF-81): with the AVX2 kernels on x86-64, the direct sum
+  of a filter's first taps takes 29–47% less time for each full 64-frame
+  chunk, with the same output bit for bit (measured on Linux with GCC 13.3
+  and Clang 23; MSVC and Apple Clang not measured). At Latency 0 in
+  64-frame callbacks the median callback took 3.6–7.7% less time. See
+  [the direct sum of full chunks](docs/develop/fft-measurements.md#the-direct-sum-of-full-chunks).
+- The [VSTHost guide](docs/use/plugin-hosts.md#vsthost) explains why
+  the host's Bypass menu can stay clear when Convolver passes dry audio.
+- The [Carla notes](docs/use/plugin-hosts.md#carla) explain where to
+  find Gain and Mix on Linux. Carla 2.5.10's native VST3 host leaves
+  Bypass out of its parameter list.
+- Performance (FFT-10): the Linux and Windows plug-ins' FFT (PFFFT) no
+  longer puts each spectrum into frequency order before the engine's
+  products, which only need every spectrum in the same order. A forward
+  and inverse transform pair took 2–9% less time on Linux x86-64 (GCC
+  and Clang; Windows and ARM not measured, and the whole engine's
+  difference was within the test machine's noise); the output is the
+  same bit for bit. See
+  [PFFFT bin order](docs/develop/fft-measurements.md#pffft-bin-order).
+- Documentation (DOC-97): the host notes say what ZestBay, a PipeWire
+  patchbay for Linux that hosts plug-ins, does with Convolver: version 1.5.2
+  cannot give it a filter, so use it to link programs to the Room correction
+  device. See [ZestBay](docs/use/plugin-hosts.md#zestbay).
+- Plug-in guide (HOST-23): Jalv 1.8 and 1.10 crash when given a filter file
+  for Convolver (1 in, 2 out), a fault in Jalv; the guide says to start Jalv
+  with a preset for that layout, and that Jalv 1.8.0, Ubuntu 26.04's
+  package, plays. See [Jalv](docs/use/plugin-lv2.md).
+- Plug-in hosts (HOST-23): a Carla section. Carla 2.5.10 runs the VST3
+  plug-in with 2 inputs and 2 outputs, so a crossover needs the LV2
+  plug-in there, and it tells JACK no latency. See
+  [Carla](docs/use/plugin-hosts.md#carla).
+
+### Fixed
+
+- Windows ARM64 (FFT-11). Native MSVC builds now compute the 16- and
+  32-point Ooura inverse transforms correctly and flush subnormal audio
+  samples while processing. This also fixes the short-transform fallback
+  in PFFFT. The caller's floating-point mode is restored on return.
+  See the [Windows ARM64 tests](docs/develop/fft-backends.md#windows-arm64-and-msvc-1952).
+- Host (FFT-11). Closing the last processor after a filter change could
+  terminate a native MSVC ARM64 host. The processor now swaps the cleanup
+  thread into an empty thread before joining it.
+- VST3 (DIAG-43) restores Bypass, Mix and Gain in the window when the
+  host refuses an edit. A full queue in VSTHost could leave Bypass ticked
+  and Mix at 0% while the filter still played. See
+  [VSTHost](docs/use/plugin-hosts.md#vsthost).
+
+### For contributors
+
+- Releases (REL-3): the notes for the release after 1.3.32 add the shared
+  Try an Example filters (REL-46) and the VSTHost 1.57 warning (DOC-98).
+  The v1.4.12 tag, made by the first notes pull request (#703), is left
+  unpublished.
+- Tests (ROBUST-23): `fuzz_ir_file` writes each input to a file in memory
+  (`/dev/shm`) where the system has one, instead of the temporary folder on
+  disk. The overnight campaign's one slow input (run 49683993494) was not
+  slow to read: with ASan, writing, opening and decoding it takes about
+  0.6 ms (20,000 runs on a Linux cloud VM). Its report shows the harness
+  still opening its scratch file to write the input after 3 seconds, before
+  libsndfile read a byte, most likely a stall of the runner's disk. Memory
+  makes another such stall less likely, though it cannot be shown to
+  prevent one. The input is kept as the regression case
+  `tests/fuzz/regressions/ir_file/corrupt-riff-id.wav`
+  ([the fuzz guide](tests/fuzz/README.md)).
+- DSP (PERF-68): an early inverse now writes directly into its stage's
+  spent sum. This saves a copy without increasing the buffer size.
+  `native.fft` checks the result bit for bit after reusing FFT scratch
+  and checks the saved product in PFFFT's own bin order (FFT-10).
+- Tests (PERF-68): for four workloads, `native.engine_stress` checks
+  that moving a transform preserves the output bits and total modelled
+  work, lowers the modelled peak and never exceeds the larger cost of
+  the two adjacent callbacks. Calls of 128, 192 and 256 frames retain
+  the original schedule. `convolver_callback_peaks_benchmark` times
+  both schedules in one engine, switching every cycle.
+- Benchmarks (PERF-68): select `peaks` in Workload measurements to compare
+  the schedules on Linux, macOS and Windows, including VS 2022 and
+  2026 on x64 and Win32, and native MSVC and ClangCL on Windows
+  ARM64. Each job checks sample equality
+  and saves the trial CSV and per-workload medians. See the
+  [hosted measurements](docs/develop/fft-measurements.md#hosted-callback-comparisons)
+  and the [Mac controls](docs/develop/fft-measurements.md#tracing-the-mac-regressions)
+  for the original copy cost and the variation between identical
+  schedules. The [rerun](docs/develop/fft-measurements.md#writing-early-inverses-directly)
+  covers the direct write and the comparison with Zita. See also
+  [the same matrix after FFT-10](docs/develop/fft-measurements.md#callback-comparison-after-fft-10)
+  with the merged Zita benchmark and the
+  [last boundary and Ooura checks](docs/develop/fft-measurements.md#last-boundary-and-ooura).
+  The [Windows ARM64 comparison](docs/develop/fft-measurements.md#native-windows-arm64-msvc-after-fft-11)
+  covers both compilers after FFT-11.
+- Measurements (PERF-83): plain C++ arithmetic in place of the AVX2
+  kernels' fused multiply-add intrinsics kept accuracy but gained no speed,
+  so the intrinsics stay. See
+  [plain arithmetic in the AVX2 kernels](docs/develop/fft-measurements.md#plain-arithmetic-in-the-avx2-kernels).
+- Releases (REL-3): 1.3.32 was published on 17 December 2026 as a preview
+  (a pre-release), so 1.3.22 stays the latest full release. The changelog
+  gives it a heading; the README, the status page and the signing guide
+  name it. jrp skipped its Mac smoke test, so the status page says its
+  packages were checked only automatically. It changes no saved state, so
+  no files are kept for the upgrade tests (COMPAT-1).
+- Benchmarks (PERF-81): `convolver_kernel_benchmark --direct TAPS FRAMES
+  SECONDS [--baseline]` times the direct sum of one chunk.
+- Tests (PERF-81): `native.engine` checks that both kernel sets give the
+  same direct sum bit for bit for chunks of 1, 33, 63, 64, 65 and 128
+  frames, and that a full 64-frame chunk matches two 32-frame chunks.
+- VST3 (DIAG-43) tests a host that delays, omits or rejects an edit and
+  compares the diagnostics with an impulse and its echo. See
+  [VST3 tests](docs/develop/plugin-testing.md#vst3-tests).
+- Added a [Linux comparison with Zita](docs/develop/fft-measurements.md#comparison-with-zita-convolver)
+  for the FFTW and PFFFT builds, with impulse checks, paced callbacks and
+  offline renders. Only the optional benchmark needs zita-convolver,
+  which is GPL-3.0-or-later, so that benchmark binary is too; it is never
+  installed or packaged.
+- Benchmarks (FFT-10): `convolver_fft_order_benchmark` times a transform
+  pair in frequency order and in the backend's own order, taking turns in
+  one process. `native.fft` checks that both orders give the same product
+  bit for bit.
+- Code (API-3): diagnostics, in the code and its tests, name their parts
+  (`Advice{.problem = ..., .cause = ..., .fix = ...}`), so a swapped cause
+  and fix no longer compiles; algorithms take whole ranges (`std::ranges::find(list, x)`);
+  integer range checks use `std::in_range` and `std::cmp_equal`, prefix
+  checks `starts_with`, and pi, the square root of 2 and the natural
+  logarithm of 10 come from `std::numbers`. Audio, saved state and every
+  diagnostic's text are unchanged. Why the code stays on C++20 is in
+  [dependency choices](docs/develop/architecture.md#dependency-choices).
+- Build (CI-111): the overnight full CI builds every native target and runs
+  the tests with the newest GCC release, from GCC's official container image,
+  which Ubuntu's images reach only with a later Ubuntu (GCC 16.2 where the
+  image has 15.2, 15 December 2026), and with the next Clang from
+  apt.llvm.org, as advice only. The check of known false warnings moves to
+  the newest GCC. See
+  [compilers and CI machines](docs/develop/build.md#compilers-and-ci-machines).
+- CI (CI-110): the overnight full CI runs the night's own unsigned packages
+  on the nine clean machines a release's draft uses (stock Linux images,
+  Windows Server 2025 and Windows 11 on Arm with the installers, macOS 15 on
+  both architectures with the .pkg), so a package that will not install or
+  run shows the next morning rather than on release day. Both workflows read
+  the list from `tests/release/clean_machines.json`. See
+  [overnight full CI](docs/develop/ci.md#overnight-full-ci).
+- CI (CI-109): the overnight full CI fuzzes each target for 15 minutes on
+  three runners, beside the 60-second smoke run, starting from the corpus
+  earlier nights kept; each night merges the corpus to the smallest set
+  with the same coverage and bounds it at 8 MiB per target
+  (`scripts/fuzz_keep_corpus.sh`), and a finding is kept with the command
+  that replays it. See [overnight fuzzing](docs/develop/testing.md#overnight-fuzzing).
+- CI (CI-108): the overnight full CI runs the stress programs far longer
+  than CTest does, with a new seed each night that the job summary gives
+  with the commands that replay it: 60 engine trials with filters up to
+  400,000 taps and a three-minute soak, and 15 minutes of filter changes
+  while playing, under ASan and UBSan, and the filter changes again under
+  ThreadSanitizer, which no other native job used. The allocation guard of
+  the native tests steps aside under ThreadSanitizer, whose runtime defines
+  `operator new`. See [overnight soaks](docs/develop/testing.md#overnight-soaks).
+- Tests (LV2-16): `lv2.adapter` reads each plug-in's groups through lilv:
+  the main input and output, the output's source, each group's classes and
+  symbol, and every audio port's group and designation. The registry test
+  checks Ambisonic layouts (4, 9 or 16 channels, N to N, `ambisonic-N-N`).
+  Tests that used a 16-channel entry as wider than every LV2 layout use 17
+  channels. The release package check (`tests/release/lv2_bundle.py`) lets a
+  package older than the checkout, which a publish dry run checks, list only
+  the layouts released by then. The overnight Jalv check (HOST-23) plays
+  the seven new layouts too, the Ambisonic ones on their own URIs, and
+  checks that each preset names its case's plug-in.
+- Tests (HOST-23): the LV2 workflow plays every LV2 layout in headless
+  Jalv, the LV2 reference host, on JACK's dummy driver, the filter given by
+  path and as a preset, against the oracle; on Jalv's newest release, built
+  from source with the newest lilv, and on Ubuntu's package. Jalv's known
+  bugs are named and accepted only in the form seen. It runs on the
+  overnight, release tag, weekly and manual runs, never for pull requests
+  or pushes to `main`. `resolve.py checkout --releases` takes releases only,
+  for a formal test. See
+  [Jalv, headless](docs/develop/plugin-testing.md#jalv-headless).
+- Tests (HOST-23): the LV2 job and a new job of the VST3 workflow load the
+  first-use examples in headless Carla, Ubuntu's 2.5.10, check Status and
+  Latency, play them against the oracle, save the project with Carla,
+  reopen it and play again; on the same runs as the Jalv test. See
+  [Carla, headless](docs/develop/plugin-testing.md#carla-headless).
+- Build (CI-107): Convolver's own sources build with stricter warnings
+  (`-Wshadow`, `-Wconversion`, `-Wsign-conversion`, `-Wold-style-cast` and
+  more on GCC and Clang, and extra MSVC warnings), with each warning they
+  gave fixed in the code where the fix is simple, or else silenced at that
+  function with a pragma and the reason, and every workflow that
+  compiles treats a warning in them as an error. An overnight check reports
+  when the newest GCC stops giving a warning that a pragma silences. See
+  [compilers and CI machines](docs/develop/build.md#compilers-and-ci-machines).
+- Plug-ins (CI-107): the output meters' sequence lock orders each figure
+  with release and acquire operations instead of fences, which
+  ThreadSanitizer cannot follow; meters read the same, and audio is
+  unchanged.
+
+## [1.3.32] - 2026-12-17
+
+### Added
+
+- Plug-ins (EDGE-8): the VST3 and Audio Unit plug-ins take up to 16 inputs
+  and 16 outputs on a single bus each way. Channels follow the host's order.
+  In these two formats, reloading a list from disk can now bring in entries
+  with 9 to 16 channels, which count towards the same 64 MiB limit.
+  LV2 and PipeWire keep their eight-channel limit.
+  See [channels](docs/use/plugins.md#channels).
+
+### Changed
+
+- Documentation (REL-3, EDGE-8): projects from earlier versions says that
+  1.3.22 and earlier refuse a project whose filter, or any entry of whose
+  list, has more than eight channels, which VST3 and the Audio Unit can
+  now save even on a stereo track, and that choosing the list again there
+  keeps the entries they can play
+  ([plug-ins](docs/use/plugins.md#projects-from-earlier-versions)). The
+  status page's checks left gain the 7.1.4 and 9.1.6 host check.
+- Command line (PERF-76): a file render without `--block-size` was 1.2 to
+  3.1 times faster in the measured renders (Linux with FFTW and macOS with
+  Accelerate, filters of 65 taps to 30 s). It uses a latency of 16384
+  frames, which it trims as before, so the output has the same length and
+  alignment and differs from the plug-ins' Latency 0 only by float
+  rounding: 127 to 130 dB below the output's peak for the measured reverbs,
+  less for a filter that makes its output much quieter than its input
+  (87 dB for a 4,096-tap moving average fed a 12 kHz tone). `--block-size 0` still gives the
+  plug-ins' output sample for sample. A render stays at 0, as before, for a
+  filter of at most 64 taps (a gain, delay or routing alone, which is exact
+  there), a filter set that fits in memory only at 0, measured planning or
+  `--fft-wisdom`, and pipes, whether `-` or a path such as `/dev/stdin`. `--keep-latency` keeps only the latency
+  `--block-size` asks for. See
+  [file rendering](docs/use/command-line.md#file-rendering).
+- Documentation (DOC-96): the page on other programs says what JRiver's
+  `.cfg` reading leaves out, from its own wiki. See
+  [other programs](docs/use/other-programs.md#what-other-programs-read).
+- Convolver searches fewer filters when preparing large matrices (PERF-78).
+  A 32-input, 32-output Eigenmike matrix took 12% less time to prepare on
+  an Apple M5 Max. The output stayed bit-identical
+  ([measurements](docs/develop/fft-measurements.md#finding-shared-filters)).
+- Plug-ins (DIAG-42): the Status text for a filter the Gain mode has no
+  gain for says so in the window's words: `Silent: the Gain mode has no
+  gain for this filter.`, or `The Gain mode has no gain for this filter:
+  only the dry signal plays.` when Mix lets the dry signal through. It
+  said "no gain figure", a word DIAG-39 removed from the window. The Gain
+  mode and Mix rows of the settings page speak of gains too. See
+  [status and the Convolver log](docs/use/plugin-status.md).
+
+### Fixed
+
+- When `--compare` rereads files to explain a difference, it stops if a
+  sample rate, channel count or length has changed (PERF-77).
+- Plug-in window (DIAG-41): after a refused filter, the box no longer
+  describes host settings that have gone. A four-channel filter refused on
+  a stereo track that then became mono showed the stereo track's reason
+  ("the host gives the plug-in 2 inputs and 2 outputs") and cause above a
+  fix for the mono track, and a filter refused at 44100 Hz still named
+  44100 Hz after the host moved to 96000 Hz. Once the rate or the channels
+  the refusal named have changed, the reason says what the host had then
+  (`The filter has 4 inputs and 4 outputs, and the host gave the plug-in 2
+  inputs and 2 outputs at the time; the host's settings have changed
+  since.`), the cause is left to Technical details, and the fix answers the
+  settings the host has now. Found by an outside review of 13 December
+  2026. See the [plug-in window](docs/use/plugin-window.md).
+
+### For contributors
+
+- Releases (REL-3): the notes' Report a problem section names Try an
+  Example among the ways to load a filter, and the plug-in identities page
+  lists the host state's version 6, a configuration list, which 1.2.7
+  introduced ([plug-in identities](docs/develop/plugin-identities.md)).
+- Tests (TEST-2): the sanitizer CTest run takes about 75 s rather than
+  92 s on a 4-core Linux machine. `native.engine_stress` takes 18 s rather
+  than 36 s: its direct reference skips the taps that meet no input and
+  reads through pointers, giving the same sums in the same order.
+  `native.engine` still plans FFTW's measured, patient and exhaustive modes
+  under every partition layout, but exhaustive plans run unlimited only
+  under the smallest layout (up to 32 points) and with a 0.02 s limit under
+  the others, where the wisdom-only exhaustive case cannot run (a
+  time-limited plan is no exhaustive wisdom); `native.fft` limits all its
+  exhaustive plans. Unlimited exhaustive planning above 32 points, which
+  took 11 s and 12 s of those programs, no longer runs in any test.
+  `packaging.consumer.source-core` counts as one CPU, builds with one job
+  and starts first, rather than waiting for two free CPUs at the end of
+  the run.
+- Tests (PERF-76): `examples.first_use` renders each fixture again with
+  `--block-size 0`, and the plug-in harness compares every format with that
+  render, so a fresh plug-in must still reproduce the CLI sample for sample
+  ([plug-in comparisons](docs/develop/plugin-testing.md#plug-in-comparisons)).
+- FFT backends (API-2): the four backends share one way to borrow or own
+  their scratch (`scratch_for()`), and `RealFft::time()` and `frequency()`
+  are inline. `RealFft::sum()`, which every backend made the same buffer as
+  `frequency()` since PERF-51, is gone. Output is bit-identical.
+- The adapter tests share the setup for VST3 audio buffers, state snapshots
+  and paired restores, and for choosing files in an Audio Unit (TEST-3).
+- Inspection checks UTF-8 while writing JSON. Single-digit unsigned routes
+  and delays no longer need a stream to read a number (PERF-77).
+- Plans (DOC-96): the comparison with other convolvers describes Hang
+  Loose Convolver 2.14 instead of its 2022 review, rechecks every other
+  row, adds the players that read the same filters (Roon, JRiver,
+  HQPlayer, Equalizer APO) and the convolution plug-ins on Linux, and says
+  what they show for the ranked edges. See
+  [the products compared](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#the-products-compared).
+- `workspace.sh` (CI-106) appends to its lists with `printf -v` instead of
+  `eval`, and stops if asked to append to any list but its own three. No
+  argument ever reached `eval` before, but a Skylos scan of 13 December
+  2026 rated it a critical command injection.
+- `workspace.sh update-main` (CI-105) recognises a squash merge when the
+  pull request records the current branch and exact commit and its merge
+  is on `origin/main`. A later local commit still stops the update.
+- Plug-ins (DIAG-41): `HostFailure::host` records the host's settings a
+  refusal's message names: the rate, the channels or both, with any it
+  does not name left at 0. `HostFilter::load()` passes them for its
+  `fit()` refusal (the rate or the channels by the refusal's kind, both
+  for a list) through `refuse()`, `record()` and `record_unexplained()`,
+  and `HostFilter::reject()` takes them from the adapters, which pass
+  `FilterFileFailure::host` from `read_filter_file()` in VST3, LV2 and the
+  Audio Unit: for a file the selection refused, the settings its message
+  names, which the selection reports (`NoMatch::named`,
+  `no_match_names()`: for one filter only those that differ, for a list
+  all it asked for); the rate alone at a fractional rate.
+  Refusals that hold whatever the host (the plug-in's channel limit,
+  damaged state, size, preparation) record none, so they read as before.
+  `host_report()` compares only the settings named. Tests: `cases` in
+  `native.host_report` (a channel refusal after the track became mono, a
+  rate refusal after a rate change, a rate refusal after only a channel
+  change, a refused list, an adapter's refusal, and a refusal for the
+  plug-in's channel limit, which keeps its reason) and `native.filter_file`
+  (which settings `FilterFileFailure::host` holds; a file for another rate
+  and other channels after the track became mono, and one for another rate
+  alone, which keeps its reason, each read and reported as the adapters
+  do). The first two failed on `main`, the channel-limit and
+  `FilterFileFailure::host` checks on 02bfa6e, the rate-and-channels case
+  on fdae668, and the settings held on 41182c7.
+- Releases (REL-4): the steps after publishing make the community posts,
+  the KVR news item and the SourceForge note once, announcing Convolver
+  rather than a release and linking the README; awesome-linuxaudio now
+  takes additions on Codeberg. See
+  [releasing](docs/develop/releasing.md#after-publishing-make-it-findable).
+- Releases (REL-3): 1.3.22 was published on 13 December 2026. The README,
+  the status page, TODO and the signing guide name it; the status page keeps
+  its results, and 1.2.19's moved to the
+  [earlier host results](docs/archive/releases/2026-12-08-earlier-host-results.md)
+  and [candidate runs](docs/archive/releases/2026-11-30-candidate-runs.md).
+  The README's quick start plays Try an Example's Echo instead of a file
+  found in the installed examples, and the status page counts saved state
+  versions up to 6. The guides' three Mac screenshots (the installer's
+  Destination Select, the window in REAPER with its Output section, and a
+  file refused for its sample rate) show 1.3.22, from jrp's smoke test,
+  cropped to the window's content, without the title bar or the pointer
+  of the tool that took them.
+- Tests (COMPAT-1): the upgrade tests keep the files of the published
+  1.3.22, its LV2 and Audio Unit state included, which match 1.2.19's byte
+  for byte, their records and the examples' README apart, and a REAPER
+  project saved with the published 1.2.19 in the 1.3.22 smoke test, which
+  `vst3.upgrade` restores and compares with 1.2.19's own render.
+  `capture.py` leaves out the package's Try an Example filters (about
+  60 MiB), which no upgrade case plays
+  ([files from released builds](tests/upgrade/README.md)).
+- Releases (REL-3): 1.3.22's release evidence, from jrp's run of the guided
+  Mac smoke test on the signed candidates (run 49138559141), is in
+  `packaging/evidence/1.3.22.json` and its
+  [record](docs/archive/reviews/2026-12-13-release-evidence-1.3.22.md).
+  It includes the owed Reservoir save and reopen (PLUG-45): REAPER saved
+  in 0.07 s and reopened from a cold start in about 1.6 s, GarageBand in
+  about 0.8 s and 2.5 s. The smoke test's F6 now mutes F5's six-channel
+  track first, and a skipped screenshot no longer leaves an earlier run's
+  file behind. PERF-75 now covers all three of the release qualification's
+  retried cases, warm ones and a replacement included.
+- Releases (REL-3): the Mac smoke test captures three windows for the user
+  guides into `screenshots/`: the installer's Destination Select (part C),
+  Convolver's window in REAPER playing with its Output meters (part F) and
+  a file refused for its sample rate (part I), each named after the Mac
+  image it replaces. A skipped or refused capture never fails the test. See
+  [smoke test for a release](docs/develop/host-testing.md#smoke-test-for-a-release).
+
+## [1.3.22] - 2026-12-13
+
 ### Added
 
 - Guides (DOC-95): answers the review found missing. Troubleshooting has a
@@ -8955,7 +9394,10 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.2.19...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.4.14...HEAD
+[1.4.14]: https://github.com/jrp2014/convolver/compare/v1.3.32...v1.4.14
+[1.3.32]: https://github.com/jrp2014/convolver/compare/v1.3.22...v1.3.32
+[1.3.22]: https://github.com/jrp2014/convolver/compare/v1.2.19...v1.3.22
 [1.2.19]: https://github.com/jrp2014/convolver/compare/v1.2.7...v1.2.19
 [1.2.7]: https://github.com/jrp2014/convolver/compare/v1.0.0...v1.2.7
 [1.0.0]: https://github.com/jrp2014/convolver/compare/v0.23.2...v1.0.0
