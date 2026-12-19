@@ -30,8 +30,9 @@ class ArtifactTests(unittest.TestCase):
     def test_build_info_strings_are_escaped_json(self):
         # REL-52: release-build-info-<config>.json holds the compiler flags,
         # which may hold quotes and backslashes (-DNAME="a\\b" on Windows).
+        # Script mode leaves generator expressions alone, so none is tested here.
         script = ROOT / 'cmake/ConvolverJson.cmake'
-        values = ('/DWIN32 /D_WINDOWS /EHsc', '-DNAME="a\\b" -O3', 'tab\tnew\nreturn\rend', 'bell\x07', 'ü $<CONFIG>;x')
+        values = ('/DWIN32 /D_WINDOWS /EHsc', '-DNAME="a\\b" -O3', 'tab\tnew\nreturn\rend', 'bell\x07', 'ü;x')
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / 'value.json'
             for value in values:

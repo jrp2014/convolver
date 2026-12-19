@@ -103,7 +103,7 @@ goes first whenever one is found.
 | --- | --- | --- | --- |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
-| 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: AU-23; DIAG-46 and DIAG-47; PERF-84, then PERF-85; API-4, PLUG-104 (after PLUG-102) and TEST-4; PLUG-105 after the Option E windows have run in hosts. The others (API-5, PLUG-106, PERF-86, VST3-36 to VST3-38, LV2-17, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
+| 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: AU-23; DIAG-46 and DIAG-47; PERF-84, then PERF-85; API-4, PLUG-104 (after PLUG-102) and TEST-4; PLUG-105 after the Option E windows have run in hosts. The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
 
 ### Depends on
 
@@ -806,13 +806,14 @@ and weaker atomics without a measurement and a correctness argument.
 - [ ] **PLUG-104 — Report assembly, codec and text apart.**
   `host_report.cpp` holds the report's assembly, the Audio Unit's byte codec
   and the text formatting. **Done when**, after PLUG-102, they are separate
-  with audio, state and messages unchanged, and the decision of
-  11 December 2026 against splitting is updated. Split `host.hpp` only
-  around a dependency boundary shown the same way.
+  with audio, state and messages unchanged (jrp narrowed the 11 December
+  2026 decision against splitting for this, 19 December 2026). Split
+  `host.hpp` only around a dependency boundary shown the same way.
 - [ ] **PLUG-105 — Shared editor behaviour after Option E.** Once both new
   windows have run in real hosts, extract behaviour shown to be the same in
   both, a piece at a time and without one large coordinating class, and
-  split `editor_win.cpp` after the Windows port.
+  split `editor_win.cpp` after the Windows port. **Done when** the behaviour
+  both windows share has one home, tested without a window.
 - [ ] **PLUG-106 — Reuse a healthy file-check worker.** `FileWatch` starts
   a thread for every new selection. **Done when** an idle worker is reused,
   with the join at unload kept until a proper lifetime solution exists.
@@ -820,15 +821,16 @@ and weaker atomics without a measurement and a correctness argument.
   builds a whole `HostReport` when the Status changes, though the controller
   without a window reads four fields of it. After PLUG-102, which changes
   the report. **Done when** a measurement shows it matters.
-- [ ] **VST3-36 — VST3 text without the SDK's shared converter.**
+- [ ] **VST3-39 — VST3 text without the SDK's shared converter.**
   `to_string128` converts through the SDK's module-wide
   `std::wstring_convert` and a heap string. **Done when** it writes UTF-16
   directly, with the same text for every input (tests compare it with the
   SDK's). Not a threading fix: Steinberg makes these UI-thread calls.
-- [ ] **VST3-37 — Controller calls off the UI thread.** Only with evidence
-  that a host calls `setParamNormalized` off the UI thread; then a design,
-  as the SDK's own parameters are not thread-safe either.
-- [ ] **VST3-38 — The bridge table at unload.** `Bridges::table()` is a
+- [ ] **VST3-40 — Controller calls off the UI thread.** **Worth doing
+  when** a host is shown to call `setParamNormalized` off the UI thread.
+  **Done when** a design for it, which must cover the SDK's own parameters
+  (not thread-safe either), is tested against that host's calls.
+- [ ] **VST3-41 — The bridge table at unload.** `Bridges::table()` is a
   plain static, unlike the `Immortal` ones ROBUST-21 made. **Done when** its
   teardown order is shown safe or it is made `Immortal`.
 - [ ] **LV2-17 — LV2 on `HostInstance`, investigated.** LV2 keeps its own

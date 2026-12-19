@@ -420,8 +420,10 @@ def check_python_versions(root, files, errors):
 
 
 # REL-53: modules whose open() is not a text file's (an archive, a URL, a
-# descriptor), so it takes no encoding.
-NOT_TEXT_OPEN = {'bz2', 'codecs', 'gzip', 'io', 'lzma', 'os', 'tarfile', 'webbrowser', 'wave', 'zipfile'}
+# descriptor), so it takes no encoding, and those whose open() is text only
+# in a 't' mode. io.open() and codecs.open() are text and checked as open().
+NOT_TEXT_OPEN = {'os', 'tarfile', 'webbrowser', 'wave', 'zipfile'}
+COMPRESSED_OPEN = {'bz2', 'gzip', 'lzma'}
 FILE_MODE = re.compile(r'[rwxat+U]*')
 
 
@@ -440,9 +442,17 @@ def implicit_encoding_calls(tree):
         if isinstance(function, ast.Name) and function.id == 'open':
             mode = node.args[1] if len(node.args) > 1 else None
         elif isinstance(function, ast.Attribute) and function.attr == 'open':
-            if isinstance(function.value, ast.Name) and function.value.id in NOT_TEXT_OPEN:
+            module = function.value.id if isinstance(function.value, ast.Name) else None
+            if module in NOT_TEXT_OPEN:
                 continue
-            mode = node.args[0] if node.args else None
+            # These take the file, then the mode, as the built-in open() does;
+            # Path.open() takes the mode first.
+            first = 1 if module in COMPRESSED_OPEN or module in ('codecs', 'io') else 0
+            mode = node.args[first] if len(node.args) > first else None
+            if module in COMPRESSED_OPEN:
+                mode = next((k.value for k in node.keywords if k.arg == 'mode'), mode)
+                if not (isinstance(mode, ast.Constant) and isinstance(mode.value, str) and 't' in mode.value):
+                    continue
         else:
             continue
         mode = next((k.value for k in node.keywords if k.arg == 'mode'), mode)

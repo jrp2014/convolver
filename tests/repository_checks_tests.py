@@ -285,6 +285,9 @@ class RepositoryChecks(unittest.TestCase):
                     + 'stream = open(name)\n'
                     + "stream = open(name, 'w')\n"
                     + "stream = path.open(mode='a')\n"
+                    + 'stream = io.open(name)\n'
+                    + "stream = codecs.open(name, 'w')\n"
+                    + "stream = gzip.open(name, 'rt')\n"
                 }
             ),
             'tests/new.py:2: read_text() names no encoding',
@@ -292,6 +295,9 @@ class RepositoryChecks(unittest.TestCase):
             'tests/new.py:4: open() names no encoding',
             'tests/new.py:5: open() names no encoding',
             'tests/new.py:6: open() names no encoding',
+            'tests/new.py:7: open() names no encoding',
+            'tests/new.py:8: open() names no encoding',
+            'tests/new.py:9: open() names no encoding',
         )
         # Binary files, archives, a mode chosen at run time, and records.
         allowed = (
@@ -300,6 +306,8 @@ class RepositoryChecks(unittest.TestCase):
             "stream = path.open('wb')\n"
             'stream = open(name, mode)\n'
             'archive = tarfile.open(name)\n'
+            'archive = gzip.open(name)\n'
+            "stream = io.open(name, 'rb')\n"
             'member = package.open(info)\n'
         )
         result = self.run_check({'scripts/new.py': script + allowed, 'docs/archive/old.py': script + 'open(x)\n'})
