@@ -1115,8 +1115,14 @@ void meters_never_move_the_window() {
     // scroll in the height they have (decision 25).
     const NSRect details_frame = view.frame;
     tick(.5f, 0);
+    const CGFloat details_needs =
+        ceil([view.referenceField.cell
+                 cellSizeForBounds:NSMakeRect(0, 0, view.referenceField.preferredMaxLayoutWidth,
+                                              CGFLOAT_MAX)]
+                 .height);
     require(view.fitCount == details_fits && NSEqualRects(view.frame, details_frame) &&
-                contains(view.referenceField.stringValue, "Average block"),
+                contains(view.referenceField.stringValue, "Average block") &&
+                NSHeight(view.referenceField.frame) >= details_needs,
             "Processing time after the selection fitted the window or was not shown: " +
                 text(view.referenceField.stringValue));
     // "Copied" on the fix gives way when Copy Diagnostics in Details is

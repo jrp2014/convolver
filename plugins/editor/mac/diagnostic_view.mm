@@ -190,6 +190,16 @@ NSAttributedString* speaker_rows_text(const std::vector<SpeakerRow>& rows) {
     return text;
 }
 
+// Sizes a scrolling part's text field, whose frame is set by hand, to the
+// height its text needs at its width; returns that height.
+CGFloat size_to_text(NSTextField* field) {
+    const CGFloat wide = field.preferredMaxLayoutWidth;
+    const auto size = [field.cell cellSizeForBounds:NSMakeRect(0, 0, wide, CGFLOAT_MAX)];
+    const CGFloat height = std::max(CGFloat{17}, ceil(size.height));
+    [field setFrameSize:NSMakeSize(wide, height)];
+    return height;
+}
+
 // The file, software and log lines: each "Label: value" as a row, the label
 // before a tab stop, wrapped lines indented under the value.
 NSAttributedString* reference_text(const std::vector<convolver::HostReference>& lines) {
@@ -889,13 +899,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [layout ensureLayoutForTextContainer:view.textContainer];
         return ceil(NSHeight([layout usedRectForTextContainer:view.textContainer]));
     };
-    const auto field_height = [](NSTextField* field) {
-        const CGFloat wide = field.preferredMaxLayoutWidth;
-        const auto size = [field.cell cellSizeForBounds:NSMakeRect(0, 0, wide, CGFLOAT_MAX)];
-        const CGFloat height = std::max(CGFloat{17}, ceil(size.height));
-        [field setFrameSize:NSMakeSize(wide, height)];
-        return height;
-    };
     // Each scrolling part: its constraint, and what its text needs.
     struct Part {
         NSLayoutConstraint* height;
@@ -905,9 +908,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (!_problemsArea.hidden && !scroll_.hidden)
         parts.push_back({scrollHeight_, std::max(text_height(_explanationView), CGFloat{17})});
     if (!_speakersWorkspace.hidden && !rowsScroll_.hidden)
-        parts.push_back({rowsHeight_, field_height(_outputRowsField)});
+        parts.push_back({rowsHeight_, size_to_text(_outputRowsField)});
     if (!_detailsWorkspace.hidden && !detailsScroll_.hidden)
-        parts.push_back({detailsHeight_, field_height(_referenceField)});
+        parts.push_back({detailsHeight_, size_to_text(_referenceField)});
     for (auto& part : parts)
         part.height.constant = message_height(part.needs, most_text);
     [stack_ layoutSubtreeIfNeeded];
@@ -1269,8 +1272,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // next refresh. Otherwise the details keep the place the reader scrolled to
 // (only a new report or opening them shows the first line, showFirstDetail).
 // PLUG-102: never fitted from here, so a refresh never resizes the window
-// (decision 25): lines that need more room scroll in the height the
-// details have, and take it at the next fit (a report, or opening them).
+// (decision 25): the text's own frame grows or shrinks with its lines, so
+// all of it can be scrolled to in the height the details have, and the
+// details take the room at the next fit (a report, or opening them).
 - (void)showTime:(const std::vector<convolver::HostReference>&)lines {
     if (lines == timeShown_)
         return;
@@ -1279,6 +1283,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     timeShown_ = lines;
     [self keepingDetailsPlace:^{
       [self showDetails];
+      size_to_text(self->_referenceField);
     }];
 }
 
