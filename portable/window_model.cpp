@@ -870,25 +870,49 @@ std::vector<HostReference> technical_details(const std::vector<HostReference>& r
 
 namespace policy {
 
-bool speakers_beside(double width) {
-    return width >= speakers_beside_from;
+bool speakers_can_go_beside(double width, const WidthNeeds& needs) {
+    return width >= needs.analysis + needs.gap + needs.speakers;
 }
 
-std::vector<Workspace> offered_workspaces(double width) {
-    if (speakers_beside(width))
+Columns columns(double width, bool beside_preferred, const WidthNeeds& needs) {
+    if (beside_preferred && speakers_can_go_beside(width, needs))
+        return {true, width - needs.gap - needs.speakers, needs.speakers};
+    return {false, width, 0};
+}
+
+std::vector<Workspace> offered_workspaces(const Columns& columns) {
+    if (columns.speakers_beside)
         return {Workspace::analysis, Workspace::details};
     return {Workspace::analysis, Workspace::speakers, Workspace::details};
 }
 
-Workspace shown_workspace(Workspace chosen, double width) {
-    return chosen == Workspace::speakers && speakers_beside(width) ? Workspace::analysis : chosen;
+Workspace shown_workspace(Workspace chosen, const Columns& columns) {
+    return chosen == Workspace::speakers && columns.speakers_beside ? Workspace::analysis : chosen;
 }
 
-std::vector<Problem> most_serious_first(std::vector<Problem> problems) {
-    std::stable_sort(problems.begin(), problems.end(), [](const Problem& a, const Problem& b) {
-        return static_cast<int>(a.severity) < static_cast<int>(b.severity);
+std::vector<std::string> Problems::update(const std::vector<Problem>& current) {
+    std::vector<std::string> arrived;
+    std::vector<Seen> seen;
+    for (const Problem& p : current) {
+        const auto was = std::ranges::find(first_seen_, p.id, &Seen::first);
+        if (was != first_seen_.end()) {
+            seen.push_back(*was);
+        } else {
+            seen.emplace_back(p.id, next_++);
+            arrived.push_back(p.id);
+        }
+    }
+    const auto order = [&](const Problem& p) {
+        return std::ranges::find(seen, p.id, &Seen::first)->second;
+    };
+    ordered_ = current;
+    std::ranges::stable_sort(ordered_, [&](const Problem& a, const Problem& b) {
+        if (a.severity != b.severity)
+            return static_cast<int>(a.severity) < static_cast<int>(b.severity);
+        return order(a) < order(b);
     });
-    return problems;
+    first_seen_ = std::move(seen);
+    return arrived;
 }
 
 ProblemsArea problems_area(const std::vector<Problem>& ordered, int headline_needs,
@@ -908,26 +932,29 @@ ProblemsArea problems_area(const std::vector<Problem>& ordered, int headline_nee
     return area;
 }
 
-Vertical fit_height(const Heights& needs, double offered, bool can_grow, double screen) {
-    const double content = needs.top + needs.workspace + needs.playback;
-    const double least = needs.top + needs.workspace_least + needs.playback;
-    Vertical v;
-    v.window = offered;
-    if (content > offered && can_grow)
-        v.window = std::max(offered, std::min(content, screen));
-    if (content <= v.window) {
-        v.workspace = v.window - needs.top - needs.playback;
-        return v;
-    }
-    if (least <= v.window) {
-        v.scrolls = Scrolls::workspace;
-        v.workspace = v.window - needs.top - needs.playback;
-        return v;
-    }
-    // The top, the workspace's least and playback scroll as one.
-    v.scrolls = Scrolls::window;
-    v.workspace = needs.workspace_least;
-    return v;
+namespace {
+double content_height(const Heights& needs) {
+    return needs.first_line + needs.top + needs.workspace + needs.playback;
+}
+} // namespace
+
+double wanted_height(const Heights& needs, double current, bool can_resize, double screen,
+                     Cause cause) {
+    if (cause != Cause::user || !can_resize)
+        return 0;
+    const double wanted = std::min(content_height(needs), screen);
+    return wanted > current ? wanted : 0;
+}
+
+Vertical fit_height(const Heights& needs, double granted) {
+    const double fixed = needs.first_line + needs.top + needs.playback;
+    if (content_height(needs) <= granted)
+        return {granted - fixed, Scrolls::nothing};
+    if (fixed + needs.workspace_least <= granted)
+        return {granted - fixed, Scrolls::workspace};
+    // Below the first line, the top, the workspace's least and playback
+    // scroll as one.
+    return {needs.workspace_least, Scrolls::window};
 }
 
 } // namespace policy
