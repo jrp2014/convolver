@@ -240,7 +240,13 @@ class LogTests(unittest.TestCase):
             workflow,
         )
         candidate = {'schema': 1, 'version': '1.2.3', 'assets': [{'name': 'a.zip', 'sha256': 'b' * 64}]}
-        printed = [evidence.MARKER + json.dumps(candidate, separators=(',', ':')), 'b' * 64 + '  a.zip']
+        printed = [
+            # The step's command as the log shows it, then its output.
+            '##[group]Run echo "' + evidence.MARKER + '$(jq -cS . build/assets/candidate.json)"',
+            '\x1b[36;1mecho "' + evidence.MARKER + '$(jq -cS . build/assets/candidate.json)"\x1b[0m',
+            evidence.MARKER + json.dumps(candidate, separators=(',', ':')),
+            'b' * 64 + '  a.zip',
+        ]
         log = ''.join(f'2026-12-19T00:00:0{n}.0000000Z {line}\n' for n, line in enumerate(printed))
         self.assertEqual(evidence.candidate_from_log(log), candidate)
         with self.assertRaisesRegex(ValueError, 'two different'):

@@ -89,7 +89,9 @@ def candidate_from_log(text):
     found = []
     for line in text.splitlines():
         at = line.find(MARKER)
-        if at >= 0:
+        # The log also shows the step's own command, which names the marker
+        # before "$(jq ...", not before a record.
+        if at >= 0 and line[at + len(MARKER) :].startswith('{'):
             found.append(json.loads(line[at + len(MARKER) :]))
     if not found:
         raise ValueError(
