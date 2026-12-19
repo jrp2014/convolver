@@ -70,10 +70,10 @@ std::string short_paths(std::string text, const HostFailure& failure) {
 // examples are, which only the window knows (window_content()).
 std::string load_fix(bool chooses_files) {
     return chooses_files
-               ? "Choose an IR file, .cfg, configuration list or Convolver .vstpreset (or drop "
-                 "one on this window), or load a Convolver preset from the host's preset menu."
-               : "Load a Convolver preset from the host's preset menu (convolver-preset makes "
-                 "one from an IR file, .cfg or configuration list).";
+               ? "Choose an IR file, .cfg, configuration list or Convolver .vstpreset. "
+                 "Drop a file here or load a Convolver preset from the host's preset menu."
+               : "Load a Convolver preset from the host's preset menu. "
+                 "Use convolver-preset to make one from an IR file, .cfg or configuration list.";
 }
 // Failures the window's Choose Filter menu puts right.
 bool chosen_away(HostFailureKind kind) {
@@ -339,7 +339,7 @@ std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
     if (!host || !facts.running)
         return name + " is still selected.";
     if (dry_only(filter, facts))
-        return name + " is still selected. Only the dry signal plays, as Mix lets it through.";
+        return name + " is still selected. Only the dry signal plays.";
     if (silent_filter(filter, facts.settings))
         return name + " is still selected. Convolver plays silence.";
     return name + " keeps playing.";
@@ -395,8 +395,8 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
             // PLUG-42 (jrp, 21 November 2026): a filter kept although it
             // does not suit the host plays at the next start that suits it.
             if (filter.kept_unsuited())
-                m.plays += " The filter is kept and waits for audio settings that suit it: it "
-                           "plays when the host next starts the plug-in with them.";
+                m.plays += " The filter is kept and waits until the host next starts "
+                           "the plug-in with matching settings.";
         }
         // DIAG-28 (jrp, 4 December 2026): a restored failure says first what
         // the user hears, in jrp's words; the log keeps the full message.
@@ -438,7 +438,7 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
         // no dry signal (such as a crossover) or the host layout is unknown.
         const auto& c = *filter.filter();
         if (!host) {
-            m.plays = "No filter is applied while bypassed. Turn bypass off to hear the filter.";
+            m.plays = "No filter is applied. Turn bypass off to hear the filter.";
         } else if (!dry_signal(filter, *host)) {
             m.plays = "The outputs are silent: with " + ports(c.input_channels, c.output_channels) +
                       ", the filter has no unfiltered signal to play. Turn bypass off to hear the "
@@ -452,11 +452,9 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
             m.plays = "Filter selected. Waiting for the host's audio settings. Convolver checks "
                       "the filter when the host plays audio through the plug-in.";
         else if (!host && filter.list()) // EDGE-1.
-            m.plays = "Waiting for audio settings from the host. The list's entry for the host's "
-                      "sample rate and channels then plays.";
+            m.plays = "Waiting for the host's sample rate and channels to select a list entry.";
         else if (!host)
-            m.plays = "Waiting for audio settings from the host. The filter then plays if it fits "
-                      "the host's sample rate and channels.";
+            m.plays = "Waiting for the host's sample rate and channels to check the filter.";
         // DIAG-39: a Gain mode with no gain for the filter silences it,
         // which matters more than a notice; not for a list's provisional
         // entry, which the Gain row does not judge either (`unchosen`).
@@ -469,7 +467,7 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
         // signal through, is Active, not Silent: the message says so.
         if (status == HostStatus::active && filter.filter() &&
             silent_filter(filter, facts.settings) && dry_only(filter, facts))
-            m.plays = "Only the dry signal plays, as Mix lets it through.";
+            m.plays = "Only the dry signal plays.";
     } else if (status == HostStatus::load_failed) {
         m.plays = host ? playing_words(filter, *host, facts.settings, facts.bypassed)
                        : std::string("Silent after a failed load.");

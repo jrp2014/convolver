@@ -43,6 +43,7 @@ markdown_extensions:
       permalink: true
 nav:
   - Using Convolver: index.md
+  - Features and performance: features.md
   - Concepts: concepts.md
   - How Convolver processes audio: processing.md
   - Get started:

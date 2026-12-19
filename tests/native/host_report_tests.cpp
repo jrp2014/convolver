@@ -125,7 +125,8 @@ void cases() {
          // PLUG-44: the heading's "No filter loaded" and the status say there is no
          // filter, so the message does not repeat it.
          // PLUG-52: the part for what plays says nothing plays yet.
-         {.plays = {"Nothing plays", "host starts"}, .fix = {"Convolver preset"}},
+         {.plays = {"Nothing plays", "host starts"},
+          .fix = {"Convolver preset", "host's preset menu", "convolver-preset"}},
          {"Silent", "No filter is loaded.", "The host has not sent"}},
         // The Audio Unit's window has Choose Filter.
         {"empty, the window chooses files",
@@ -142,7 +143,8 @@ void cases() {
              return r;
          },
          HostStatus::no_filter,
-         {.fix = {"IR file", ".cfg", "configuration list", ".vstpreset", "Convolver preset"}},
+         {.fix = {"IR file", ".cfg", "configuration list", ".vstpreset", "Convolver preset",
+                  "host's preset menu"}},
          // PLUG-94: only the window, which sees its menu, names Try an Example.
          {"Silent", "Try an Example"}},
         // DIAG-28 (jrp, 4 December 2026): a restored failure says what is
@@ -961,7 +963,7 @@ void cases() {
     require(mono_window.fix ==
                     "Choose a mono filter for this mono track, or put Convolver on a stereo "
                     "track." &&
-                contains(mono_window.cause, "only with the outputs it was made for"),
+                contains(mono_window.cause, "match the filter's outputs"),
             "a stereo file on a mono track: " + mono_window.fix + " / " + mono_window.cause);
     // A filter no stereo track takes either: a mono filter only.
     HostFilter six_on_mono(8);
@@ -2152,7 +2154,8 @@ void kept_list() {
                 r.audio.begin(), r.audio.end(),
                 [](const HostFact& a) { return a.label == "Routing" || a.label == "Tail"; }) &&
             r.gain_played.empty() && r.mix_note.empty() && r.bypass_silence.empty() &&
-            contains(r.plays, "The list's entry for the host's sample rate and channels"),
+            contains(r.plays, "Waiting for the host's sample rate and channels to select a list "
+                              "entry"),
         "the window before the host is known: " + fact("List entry") + "; " + r.filter_channels);
     // A list of crossovers, one per rate, has no dry signal whichever entry
     // plays, so that is said before the start too; its length is its
@@ -2870,10 +2873,9 @@ void window_warnings() {
                 sw.tone == view::StatusTone::warning &&
                 sw.message_tone() == view::StatusTone::warning &&
                 sw.symbol == view::StatusSymbol::fault && sw.boxed() &&
-                sw.problem.rfind("The filter plays as silence: every value in its IR files is "
-                                 "zero, or too small to play",
-                                 0) == 0 &&
-                contains(sw.fix, "exported or scaled"),
+                sw.problem == "The filter produces no sound." &&
+                sw.cause == "Every value in its IR files is zero or too small to play." &&
+                sw.fix == "Check the IR files and their export levels.",
             "a silent filter: " + sw.problem + " / tone " +
                 std::to_string(static_cast<int>(sw.tone)));
     // DIAG-40: where Mix lets the dry signal through, the outputs are not
@@ -2887,7 +2889,7 @@ void window_warnings() {
             "a silent filter at Mix 50%: " + dw.status_name);
     // The message and the Status line say what is heard (second outside
     // review of #656).
-    require(dw.plays == "Only the dry signal plays, as Mix lets it through." &&
+    require(dw.plays == "Only the dry signal plays." &&
                 contains(dry.status.text, "The filter plays as silence: only the dry signal plays"),
             "a silent filter at Mix 50% does not say the dry signal plays: " + dw.plays + " / " +
                 dry.status.text);
@@ -2971,7 +2973,7 @@ void window_warnings() {
     require(half_report.status.status == HostStatus::active &&
                 contains(half_report.status.text, "only the dry signal plays") &&
                 view::window_content(&half_report, true, true).plays ==
-                    "Only the dry signal plays, as Mix lets it through.",
+                    "Only the dry signal plays.",
             "no gain at Mix 50%: " + half_report.status.text);
     const auto manual = host_report(loud, facts(mono));
     require(manual.problem.empty() && manual.gain_note.empty(),

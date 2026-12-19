@@ -3,14 +3,14 @@
 
 [Using Convolver](README.md) · [How the plug-ins behave](plugins.md)
 
-For anyone using the Audio Unit, or the VST® 3 plug-in on macOS or Windows,
-who wants to know what each part of Convolver's own window shows and does.
-How the plug-ins load filters, report problems and use their settings, in
-every format, is in [how the plug-ins behave](plugins.md). What has been
-tried by a person in a host, and what only by automated tests, is on the
-[status page](../project/status.md#what-the-tests-do-not-establish):
-the Windows window, above all, has so far been opened only by the automated
-tests' host.
+On macOS and in VST® 3 on Windows, the window shows the active filter,
+its routing and the current [settings](plugin-settings.md). After a failed
+change, check **Still playing** before adjusting the filter. **Fix** tells
+you what to try next. Expand **Technical details** for paths and routing.
+
+On Linux, use the [host's controls](first-sound-in-a-host.md#on-linux).
+On Windows, only the [automated test host](../project/status.md#what-the-tests-do-not-establish)
+has opened the window so far.
 
 Contents: [opening it](#opening-the-window) · [what it shows](#what-the-window-shows) ·
 [in VST3](#in-vst3) · [on Windows](#on-windows)
@@ -287,15 +287,13 @@ From the top, the window has:
   The picture shows the earlier wording in 1.3.22. The badge stays Active
   because the list’s 48 kHz entry keeps playing.
 
-  For example, a stereo preset on a GarageBand mono track reads "**The saved
-  filter has 2 inputs and 2 outputs, and the host gives the plug-in 1 input
-  and 1 output.** Convolver plays silence.", then Cause: "A filter plays only with
-  the outputs it was made for, and with at least its inputs…", **Fix**: "Put
-  Convolver on a stereo track, or load a filter made for 1 input and 1
-  output." (with Choose Filter highlighted), and Note: "Hosts run an effect
-  with one channel on a mono track (GarageBand does). A host that can give
-  the plug-in 2 inputs and 2 outputs in its track or routing settings plays
-  the filter that way too." While a filter simply plays,
+  On a mono track in GarageBand, a stereo preset needs two channels but
+  gets one. Convolver stays silent and highlights **Choose Filter**.
+  The **Fix** reads “Put Convolver on a stereo track, or load a filter
+  made for 1 input and 1 output.” In other hosts, check the track or
+  routing settings for stereo input and output.
+
+  While a filter simply plays,
   there is no message: the heading and the Host and signal section say what plays.
   With no filter loaded, Choose Filter is highlighted and the message says
   what plays at the current settings, and where the filters to try are:

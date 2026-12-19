@@ -36,6 +36,10 @@
 // exception that is not advised (the standard library's, a decoder's) is
 // all problem. Internal to Convolver's tools and adapters.
 namespace convolver::detail {
+
+inline constexpr char mono_track_note[] =
+    "GarageBand uses one channel on a mono track. In other hosts, check the track or routing "
+    "settings for stereo input and output.";
 using convolver::Advice;
 
 inline constexpr std::string_view advice_labels[] = {"Cause: ", "Fix: ", "Note: "};

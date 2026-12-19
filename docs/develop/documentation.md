@@ -58,9 +58,10 @@ kinds; the index labels them **Record**.
 Write for a reader who has not seen the development conversations. Short
 pages help only if each sentence can be understood on its own.
 
-1. Open with one line saying who the page is for and what they will be able to
-   do, then an **In short** summary in full sentences. Longer pages add a
-   contents line. When a change alters a summarized fact, update the summary too.
+1. Lead with what the reader needs most. Name the audience when the title
+   and opening leave it unclear. On a longer page, add a short summary or
+   contents list if it helps readers find their starting point. Keep any
+   summary current when the facts change.
 2. Cover one reader and one kind. If a section is for someone else, move it and
    leave a one-line link.
 3. Define a term the first time it is used, or link to [concepts](../use/concepts.md).
