@@ -263,9 +263,9 @@ From the top, the window has:
   or waiting for the host, or you hear only the dry signal, the message
   explains what you hear instead.
 
-  The red box gives the reason in bold (“The new filter is for 44.1 kHz.
-  REAPER is running at 48 kHz.”) and the quickest fix (“Choose a filter
-  made for 48 kHz.”). For a channel mismatch, the fix depends on the track.
+  The red box gives the reason in bold (“The new filter is for 44100 Hz.
+  REAPER is running at 48000 Hz.”) and the quickest fix (“Choose a filter
+  made for 48000 Hz.”). For a channel mismatch, the fix depends on the track.
   A stereo track takes a mono, stereo or true-stereo filter. On a mono
   track, choose a mono filter or put Convolver on a stereo track. If
   macOS prevents GarageBand from reading Downloads, the box tells you
