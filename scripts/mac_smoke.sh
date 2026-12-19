@@ -507,7 +507,7 @@ ask "G2. Window: badge Active, Sample rate 44100 Hz? Each click back 3 times, a 
 # that folder is removed.
 if DOWNLOADS_COPY=$(mktemp -d "$HOME/Downloads/convolver-g3.XXXXXX") && run cp -R "$WORK/echo-44100-stereo" "$DOWNLOADS_COPY/"; then
   pause "Turn the plug-in's bypass off. In the window, Choose File..., press Command-Shift-G and open $DOWNLOADS_COPY/echo-44100-stereo/filter.cfg. Then play the first 7 s again."
-  ask "G3. Did the window refuse it, the red box saying that macOS never lets read the Downloads folder and suggesting a copy in Music/Convolver? Badge still Active, and each click back 3 times on the meter? Open Technical details: does Failed load details give the same reason? Type the red box's Cause line."
+  ask "G3. Does Could not load identify the copy in Downloads and Still playing the installed example? Does the red box say macOS prevents this Audio Unit from reading Downloads and suggest copying the folder to Music/Convolver? Badge still Active and each click back 3 times on the meter? Open Technical details and record the reason under Failed load details."
   run rm -rf "$DOWNLOADS_COPY"
 else
   say "Could not copy the example into a new folder in $HOME/Downloads: G3 skipped."
@@ -575,7 +575,7 @@ ask "I1. At 44.1 kHz: silence on the meter, the badge Mismatch (orange), and a m
 pause "Stop, $(rate_steps 48000), and play 7 s."
 ask "I2. Back at 48 kHz: the staircase again and the badge Active, without choosing the list again?"
 pause "While the staircase plays, Choose File... > $WORK/echo-44100-stereo/filter.cfg in Convolver's window (a 44.1 kHz filter)."
-ask "I3. The staircase kept playing? The badge still Active, a note Could not load filter.cfg (the name in quotes), and a red box: filter.cfg cannot be used with this host: its sample rate is 44100 Hz, not 48000 Hz, the list keeps playing, and to choose a filter made for 48000 Hz?"
+ask "I3. Staircase still playing and badge Active? Does Could not load name echo-44100-stereo/filter.cfg and Still playing name echo-48000-stereo/filter.cfg from echo-48k-repeat-96k.txt? Does the red box say 'The new filter is for 44.1 kHz. REAPER is running at 48 kHz.' and suggest 'Choose a filter made for 48 kHz.'?"
 shot window-refused-rate "Keep the refusal showing in Convolver's window (the red box and the note)."
 pause "Quit REAPER (don't save)."
 

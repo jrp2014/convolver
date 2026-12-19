@@ -77,7 +77,6 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published releases | No code |
-| **DIAG-44** | Tell a refused file apart from the filter that keeps playing | Mac smoke test, 1.4.14 |
 | **PLUG-99** | Make the two diagnostic buttons less prominent than Choose Filter on macOS | Check REAPER and GarageBand |
 
 ### Order after 1.0
@@ -289,11 +288,6 @@ done once for all three formats:
   pairs its halves. **Done when** jrp has the report and has decided, and
   the plan is archived; a plug-in identity or saved state changes only by
   his decision.
-- [ ] **DIAG-44 — Tell a refused file apart from the filter that keeps
-  playing.** In the [plug-in window](docs/use/plugin-window.md), show the
-  two names on separate lines. **Done when** a refused `filter.cfg` can be
-  told from a playing list entry or a second file of the same name, and
-  the window never says a stopped or bypassed filter plays.
 - [ ] **PLUG-99 — Make the two diagnostic buttons a little smaller on
   macOS.** In the Technical details row, try one size smaller for the text
   and padding of Copy Diagnostics and Show Log in Finder. Leave the
@@ -352,7 +346,8 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   place and recovered from the menu; with it off, Tab never reaches Choose
   Filter, [record](docs/archive/reviews/2026-12-13-mac-todo-session.md)).
   The guide's `docs/use/images/window-refused-rate.jpg` was retaken on
-  1.3.22, 13 December 2026, with the refusal's current wording. **Done
+  1.3.22, 13 December 2026, before DIAG-44 changed the refusal. Retake it
+  with both file names visible. **Done
   when** loading a valid filter, refusing a replacement and loading a valid
   one again keeps the name and Choose Filter in place, says what is audible
   after the refusal and leaves no empty space; ordinary stereo bypass shows

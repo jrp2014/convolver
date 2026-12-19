@@ -1035,7 +1035,6 @@ void Editor::create_controls() {
     watch_note_ = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::watch_note);
     colours_[watch_note_] = grey_;
     filter_note_ = make(L"STATIC", L"", label | SS_NOTIFY, win::filter_note);
-    colours_[filter_note_] = grey_;
     // DIAG-2's message: read-only text the user can select and copy, in a
     // box tinted with the status colour when it states a problem; hidden when empty.
     message_ =
@@ -1261,9 +1260,10 @@ void Editor::scale_to(double scale) {
             font(fact_headings_[i], small_);
             font(fact_values_[i], small_);
         }
-        for (HWND control : {watch_note_, filter_note_, note_label_, note_, mix_note_, reference_})
+        for (HWND control : {watch_note_, note_label_, note_, mix_note_, reference_})
             font(control, small_);
-        for (HWND control : {message_, choose_, reference_toggle_, diagnostics_, log_})
+        for (HWND control :
+             {filter_note_, message_, choose_, reference_toggle_, diagnostics_, log_})
             font(control, body_);
         font(audio_heading_, strong_);
         font(output_heading_, strong_);
@@ -1417,7 +1417,7 @@ int Editor::arrange(bool place_controls, bool defer) {
 
     // A refused file's note immediately below Choose Filter, hidden when empty.
     if (has_refusal) {
-        const int note_height = wrapped_height(small_, refused, full);
+        const int note_height = wrapped_height(body_, refused, full);
         put(filter_note_, left, y, full, note_height, true);
         y += note_height + px(has_message ? 8 : 12);
     } else {

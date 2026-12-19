@@ -989,7 +989,8 @@ void files() {
                 contains(reference_text(r), ("Refused file: " + three.string()).c_str()),
             "three-channel file refusal: " + text(r.explanation));
     require([view.filterNameField.stringValue isEqualToString:@"stereo.wav"] &&
-                [view.filterNoteField.stringValue hasPrefix:@"Could not load “three.wav”."] &&
+                [view.filterNoteField.stringValue
+                    isEqualToString:@"Could not load “three.wav”.\nStill playing “stereo.wav”."] &&
                 contains(reference_text(r), "Refused file: "),
             "Filter row after a refused file: " + text(view.filterNameField.stringValue) + " / " +
                 text(view.filterNoteField.stringValue));
@@ -1083,6 +1084,9 @@ void files() {
     const NSRect refusal_frame = in_view(view.filterNoteField);
     const NSRect message_frame = in_view(view.explanationView.enclosingScrollView);
     const NSRect name_now = in_view(view.filterNameField);
+    NSString* expected_note =
+        [NSString stringWithFormat:@"Could not load “three.wav”.\nStill playing “%@”.",
+                                   @(long_named.filename().c_str())];
     require(report(unit).status_name == "Load failed" &&
                 [view.statusField.stringValue isEqualToString:@"Active"] &&
                 // DIAG-28: the reason first, in bold, and the quickest fix in its row.
@@ -1096,7 +1100,7 @@ void files() {
                 std::abs(NSMinY(name_now) - NSMinY(name_then)) <= 1 &&
                 NSEqualRects(in_view(view.chooseButton), chooser_then) &&
                 [view.watchNoteField.stringValue isEqualToString:expected_watch] &&
-                [view.filterNoteField.stringValue isEqualToString:@"Could not load “three.wav”."] &&
+                [view.filterNoteField.stringValue isEqualToString:expected_note] &&
                 !view.filterNoteField.superview.hidden &&
                 NSMinY(refusal_frame) > NSMaxY(chooser_then) &&
                 NSMinY(message_frame) > NSMaxY(refusal_frame),
