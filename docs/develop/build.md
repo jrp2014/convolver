@@ -371,6 +371,7 @@ off too, or use the `core-only` preset.
 | `convolver_core`, `convolver_io` | The static libraries the package installs |
 | `convolver_host` | The plug-ins' host layer, a static library used inside the source build only |
 | `convolver_cli` | The `convolver` executable |
+| `convolver_stream` | [Live PCM and local control](#live-pcm-and-local-control) on Unix, built with the CLI, excluded from installation |
 | `convolver_preset_tool`, `convolver_equalizer_apo` | The `convolver-preset` and `convolver-equalizer-apo` tools; built with the CLI |
 | `convolver_callback_peaks_benchmark` | [Compare callback schedules](fft-measurements.md#avoiding-simultaneous-transforms) (PERF-68) with `CONVOLVER_BUILD_BENCHMARKS=ON` |
 | `check` | The native tests, then runs CTest |
@@ -382,6 +383,68 @@ layer), with the licences of what they contain in `share/doc/Convolver/licenses/
 dependencies must stay installed: this is a development install, not a
 self-contained application. Using the libraries from another project is in the
 [library guide](library.md).
+
+### Live PCM and local control
+
+The experimental `convolver-stream` processes audio as it arrives. On
+macOS or Linux, build the [everyday configuration](#everyday-build).
+To try the local controls with silence, run this from the source root
+and open the link printed on standard error. Stop with Ctrl-C.
+
+```sh
+python3 scripts/stream_player.py 48000 2 2 examples/first-use/stereo/filter.cfg examples/first-use/mono/impulse.wav < /dev/zero > /dev/null
+```
+
+This check runs at the speed of the pipes. For listening, replace the
+input and output redirections with pipes from a paced source and to a
+player that takes interleaved little-endian 32-bit float PCM. The three
+numbers are the rate in Hz and the input and output channel counts.
+The first filter plays immediately. Further paths are choices for a
+replacement. Check the output routing and start at low volume.
+
+The [Python launcher](../../scripts/stream_player.py) uses the standard
+library. It leaves both PCM streams with the child process and hosts
+the page on 127.0.0.1 on a system-assigned port. Keep the link private.
+The page sends control messages only. It shows the accepted controls,
+active filter, frame count, levels and peak holds. Apply together sends
+the edited controls in one group. The source and sink handle transport
+and device selection.
+
+**Local NDJSON protocol, first draft.** Launch
+`convolver-stream --control-fd FD RATE INPUTS OUTPUTS FILTER [FILTER ...]`
+with one end of a local stream socket pair inherited as FD (at least 3).
+Use the other end for requests and replies. See the
+[stream tests](../../tests/native/stream_tests.py) for a Python client.
+Each request is one flat JSON object on one line, at most 4096 bytes
+before LF or CRLF. Use literal ASCII field names and mode names without
+escapes. Each line gets one reply, in order.
+
+```json
+{"status":true}
+{"load":1,"gain_db":-6,"gain_mode":"manual","mix":0.75,"bypass":false}
+```
+
+- Send `status` alone. The reply includes `revision` (initially 0),
+  `pending`, `filter` (zero-based index in the command line), the four
+  settings, `frames`, and linear per-output `peaks` (held) and `levels`
+  (decaying). A value of 1 is full scale.
+- Send any nonempty subset of the second line. `load` reads a listed
+  file afresh on the control thread. `gain_db` is the manual setting
+  from −100 to +24. `gain_mode` takes `manual`, `estimated` or `clip-safe`.
+  `mix` is the wet share from 0 to 1. `bypass` is a boolean. The shared
+  processor's [settings](plugin-contract.md#settings) and dry signal
+  rules apply, including silence on bypass for a crossover.
+- A reply such as `{"ok":true,"queued":1}` accepts the entire update.
+  The pump applies it immediately before the next block. The revision
+  advances after that block, with the processor's ordinary ramps and
+  crossfade. Only one group can wait. A busy channel, bad value, repeated
+  field, unknown field or failed load returns `ok` false and an `error`
+  string without queuing any part of the new group.
+- At zero processing latency each block holds the greater of 256 frames
+  and the duration of the replacement fade rounded up to whole frames
+  (256 at 48 kHz). The final block may be shorter. EOF ends the stream
+  after the last complete frame. Supply zeros to drain the tail. A partial
+  frame is an error. Closing the controller leaves streaming active.
 
 ## Plug-ins
 

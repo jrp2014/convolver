@@ -1,6 +1,12 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # EDGE-21
 
+## For contributors
+
+- [Stream PCM and control it locally](../docs/develop/build.md#live-pcm-and-local-control)
+  from Python or a browser with the experimental Unix source build
+  (EDGE-21).
+
 ## Decisions: Direction
 
 - **19 December 2026.** jrp chose a standalone C++ engine streaming raw

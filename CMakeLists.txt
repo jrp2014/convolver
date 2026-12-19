@@ -394,6 +394,13 @@ if(CONVOLVER_BUILD_NATIVE)
         list(APPEND native_targets convolver_io)
     endif()
     if(CONVOLVER_BUILD_CLI)
+        if(UNIX)
+            # EDGE-21: local socket transport, built from source only.
+            add_executable(convolver_stream portable/stream_main.cpp portable/stream_control.cpp)
+            set_target_properties(convolver_stream PROPERTIES OUTPUT_NAME convolver-stream)
+            target_link_libraries(convolver_stream PRIVATE Convolver::host Convolver::io Threads::Threads)
+            list(APPEND native_targets convolver_stream)
+        endif()
         add_executable(convolver_cli portable/cli_entry.cpp portable/main.cpp portable/inspection_cli.cpp
             portable/cli_files.cpp portable/compare_cli.cpp portable/dither_advice.cpp)
         add_dependencies(convolver_cli convolver_build_version)
@@ -806,6 +813,11 @@ if(CONVOLVER_BUILD_TESTS)
         add_test(NAME identities COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/identities_tests.py")
         set_tests_properties(identities PROPERTIES LABELS "build;identities;repository")
+        if(TARGET convolver_stream)
+            add_test(NAME native.stream COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/stream_tests.py" "$<TARGET_FILE:convolver_stream>")
+            set_tests_properties(native.stream PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 60)
+        endif()
         add_test(NAME native.cli COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/cli_tests.py" "$<TARGET_FILE:convolver_cli>")
         set_tests_properties(native.cli PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 120)
