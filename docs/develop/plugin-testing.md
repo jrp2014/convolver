@@ -1126,17 +1126,19 @@ the Latency cases and the VST3, in CI with Ardour 9.0 on 21 November 2026
 
 Ardour 9 takes the new track's route group as an empty `ARDOUR.RouteGroup()`,
 as its own scripts pass, where Ardour 8 took `nil`; given `nil`, Ardour 9's
-Lua tool crashed (HOST-7), so the script passes each version its form. Ardour
-9.0's `new_session` writes the session and then aborts as it exits ("FATAL:
-exception not rethrown") before Convolver is loaded: for 7 of 11 sessions
-in five CI runs on 20 November 2026. The test accepts that abort, with a
-warning, only on Ardour 9.0 (from `ardourN-lua --version`), with exactly
-that message after `new_session` has said it created the session, and with
-the session file present; any other abort fails. The Lua script then opens
-the session, so a damaged one fails there.
-[`ardour_harness_tests.py`](../../tests/plugins/ardour_harness_tests.py) (in
-pre-commit) checks that rule both ways. HOST-8 drops it once a fixed Ardour
-ships.
+Lua tool crashed (HOST-7), so the script passes each version its form.
+
+The LV2 and VST3 tests set `ARDOUR_NO_PATCHFILES=1` only for
+`ardourN-new_session` (HOST-8). These audio sessions need no MIDI instrument
+names. Ardour 9.0 can abort while shutting down its MIDI patch loader after
+writing the session, before loading Convolver. This happened for 7 of 11
+sessions in five CI runs on 20 November 2026. Session creation must now
+exit successfully. The test also fails if glibc prints
+`FATAL: exception not rethrown` on standard error even when the main thread
+exits with status zero.
+[`ardour_harness_tests.py`](../../tests/plugins/ardour_harness_tests.py)
+checks these rules in pre-commit. Scanning, recording, reopening and
+exporting keep their usual environment.
 
 Ardour 8.4's export sometimes corrupts its heap and aborts at the end
 ("double free or corruption") when a track has a plug-in, whichever plug-in

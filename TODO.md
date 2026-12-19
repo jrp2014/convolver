@@ -114,7 +114,6 @@ goes first whenever one is found.
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
 | **LV2-4** | The Jalv and Carla windows, REAPER and Qtractor on a Linux desktop; PipeWire on a real sound card | A Linux tester |
 | **HOST-20**, **HOST-21**, **HOST-22** | Convolver without a plug-in host: a JACK client, a PipeWire device, then ALSA alone | A user whom Jalv and PipeWire's `filter-chain` do not serve; for HOST-22, a user with a dedicated ALSA installation |
-| **HOST-8** | Ardour 9.0's abort as `new_session` exits | A fixed Ardour on `ubuntu-latest` |
 | **CFG-1**, then **CFG-2** | Other `.cfg` readers, then importing and exporting their formats | Access to Roon, JRiver or Audiolense workflows |
 | **VST3-5** | Progress for slow filter preparation | A workload that needs it; PERF-3's [measurements](docs/develop/fft-measurements.md#supported-workloads) showed none, though 60 s and large 96 kHz multichannel filters may |
 | **VST3-13**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
@@ -205,10 +204,6 @@ Media Foundation items are parked by owner decision instead.
   check on a real Windows device in the
   [guide](docs/develop/testing.md#equalizer-apo-export-tests). **Done when**
   its result is recorded there.
-- [ ] **HOST-8 — Ardour 9.0's abort as `new_session` exits.**
-  `known_new_session_abort()` in `tests/plugins/ardour_tests.py` accepts it on
-  9.0 only; jrp may report it upstream. **Done when** the Ardour on
-  `ubuntu-latest` no longer aborts and the test stops accepting it.
 - [ ] **HOST-13 — More of the REAPER checks from one command.** What
   HOST-11's [script](docs/develop/host-testing.md#reaper-from-one-command)
   does not cover yet: the other packaged presets, a refused preset with
