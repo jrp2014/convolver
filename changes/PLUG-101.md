@@ -1,6 +1,21 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # PLUG-101
 
+## For contributors
+
+- Design (PLUG-101): Option E, the window that filter banks, the speakers
+  and the display build on, was measured with each system's own controls
+  on macOS and Windows and walked through in an interactive mock-up, and
+  jrp agreed it on 19 December 2026. The final measurements, pictures and
+  checks are [archived](../docs/archive/test-results/2026-12-19-option-e-design/README.md)
+  for checking the production window against; the mock-ups and their CI
+  steps were removed.
+
+## Done
+
+- [x] **PLUG-101 — Validate the Option E window's design.** 19 December
+  2026, PR #663 ([filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery)).
+
 ## Decisions: Plug-in behaviour
 
 - **13 December 2026.** After the first native measurements of Option E
@@ -89,7 +104,7 @@
   [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes).
 - **19 December 2026.** After the second walkthrough of the mock-up, jrp
   let the Speakers workspace scroll at 560 × 640 where it must (Windows at
-  125% and 150% needs 22 points more), keeping "These settings apply to
+  125% to 200% needs up to 22 points more), keeping "These settings apply to
   every filter in the bank." immediately below the Adjusting heading on
   every system and display scale, provided the fade cue shows, every
   control and explanatory line stays reachable and no text is cut at the

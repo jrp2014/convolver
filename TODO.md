@@ -292,15 +292,6 @@ done once for all three formats:
   pairs its halves. **Done when** jrp has the report and has decided, and
   the plan is archived; a plug-in identity or saved state changes only by
   his decision.
-- [ ] **PLUG-101 — Validate the Option E window's design.** Step 0 of
-  the [filter banks plan](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery):
-  native mock-ups of the complete window (`tests/design/`), laid out with
-  each system's own controls on macOS (Light and Dark) and Windows (100% to
-  200%), with today's controls, every everyday state and legitimate
-  extremes, the accessible names the systems read, and a short usability
-  walkthrough; no plug-in code changes. **Done when** jrp has agreed the
-  measured design, the measurements and pictures are archived, and the
-  probes and their CI steps are removed.
 - [ ] **PLUG-102 — Today's window in the Option E layout.** Step 1 of the
   [filter banks plan](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery),
   after PLUG-101: both windows rebuilt to the agreed layout with today's
@@ -309,8 +300,11 @@ done once for all three formats:
   levels, playback with today's controls, Technical details), nothing
   removed and no bank, speaker or display feature yet. **Done when** both
   windows follow the agreed layout at its sizes, with their tests,
-  accessible names, Light and Dark screenshots and host checks in REAPER
-  and GarageBand (VoiceOver included) and a Windows tester's check.
+  accessible names, Light and Dark screenshots checked against
+  [the agreed design](docs/archive/test-results/2026-12-19-option-e-design/README.md),
+  host checks in REAPER and GarageBand (VoiceOver included), a Windows
+  tester's check and a usability walkthrough with a listener new to
+  Convolver, without coaching.
 - [ ] **PLUG-99 — Make the two diagnostic buttons a little smaller on
   macOS.** In the Technical details row, try one size smaller for the text
   and padding of Copy Diagnostics and Show Log in Finder. Leave the
