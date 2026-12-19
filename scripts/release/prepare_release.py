@@ -114,9 +114,13 @@ def check_run(run, tag):
         raise ValueError('; '.join(problems))
 
 
-# A reference machine's responsiveness result (REL-48): one line, the
-# machine's name starting and ending with a visible character.
-REFERENCE_RESULT = re.compile(r'(?:Qualified|Not qualified) on [^:\s](?:[^:\r\n]*[^:\s])?: \S[^\r\n]*')
+# A reference machine's responsiveness result (REL-48): one line (no break
+# that str.splitlines() sees), the machine's name starting and ending with a
+# visible character.
+LINE_BREAKS = r'\n\r\v\f\x1c-\x1e\x85\u2028\u2029'
+REFERENCE_RESULT = re.compile(
+    rf'(?:Qualified|Not qualified) on [^:\s](?:[^:{LINE_BREAKS}]*[^:\s])?: \S[^{LINE_BREAKS}]*'
+)
 
 
 def responsiveness_text(responsiveness, qualification, commit, jobs=()):

@@ -637,6 +637,7 @@ class PrepareReleaseTests(Fixture):
             'Qualified on a named Mac : every entry passed.',
             'Qualified on a named Mac: every entry passed.\nAU warm was slow.',
             'Qualified on a named\nMac: every entry passed.',
+            'Qualified on a named Mac: every entry passed.\u2028AU warm was slow.',
         ):
             with self.subTest(sentence=sentence), self.assertRaisesRegex(ValueError, 'REL-48'):
                 self.prepare(qualification=sentence)
