@@ -23,7 +23,8 @@ name: Plug-in distribution candidates
       overnight:
         description: >-
           Also the overnight full CI's clean machines (CI-110): this run's own
-          packages run on every machine a release checks them on
+          packages run on every machine a release checks them on (always on a
+          vX.Y.Z tag; REL-47)
         type: boolean
         default: false
   # Each Monday, so that a new upstream release of a library or NSIS shows up
@@ -525,11 +526,15 @@ jobs:
   # Server 2025 and Windows 11 on Arm with the installers, and macOS 15,
   # the Mac packages' minimum, with the .pkg. The steps are publish.yml's,
   # with the candidate from this run instead of a tag's
-  # (docs/develop/ci.md#overnight-full-ci).
+  # (docs/develop/ci.md#overnight-full-ci). REL-47: a manual run on a
+  # vX.Y.Z tag runs them too, on the files it will publish (signed, when
+  # it signs), so that the run itself holds the release's installation,
+  # uninstall and download evidence (scripts/release/evidence.py).
   clean-machines:
     needs: [scope, collect]
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.overnight && needs.collect.result == 'success' &&
+      github.event_name == 'workflow_dispatch' && (inputs.overnight || startsWith(github.ref, 'refs/tags/v')) &&
+      needs.collect.result == 'success' &&
       !cancelled()
     name: Clean machine (${{ matrix.name }})
     strategy:
@@ -601,6 +606,13 @@ jobs:
         run: >-
           python scripts/release/collect_candidate.py
           --root build/assets --output build/assets/candidate.json
+      # REL-47: the candidate record and SHA256SUMS in the log, which
+      # scripts/release/evidence.py reads through the API (a cloud session
+      # can read a job's log but not download an artifact).
+      - name: Print the candidate record and its sums
+        run: |
+          echo "CONVOLVER-CANDIDATE-RECORD $(jq -cS . build/assets/candidate.json)"
+          cat build/assets/SHA256SUMS
       - uses: actions/upload-artifact@v7
         with:
           name: complete-preview-candidate

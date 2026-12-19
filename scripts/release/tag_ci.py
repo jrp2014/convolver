@@ -9,12 +9,19 @@ import sys
 from urllib.parse import urlencode
 
 REQUIRED_WORKFLOWS = ('regression', 'vst3', 'lv2', 'au', 'fuzz', 'lint')
+# REL-48: run on the tag by the release steps but not required, because its
+# budget is measured on shared runners whose CPUs differ from run to run; a
+# failure or a missing run is reported for a person to investigate and
+# record (docs/develop/releasing.md#publishing-an-unsigned-preview, step 1).
+REPORTED_WORKFLOWS = ('workloads',)
 
 
-def check_tag_ci(repository, tag, sha, *, rehearsal=False):
+def latest_tag_runs(repository, tag, sha, workflows):
+    """The newest manual run of each workflow on the tag at that commit, or
+    None where there is none: {workflow: run}."""
     query = urlencode({'branch': tag, 'head_sha': sha, 'event': 'workflow_dispatch', 'per_page': 100})
-    problems = []
-    for workflow in REQUIRED_WORKFLOWS:
+    latest = {}
+    for workflow in workflows:
         endpoint = f'repos/{repository}/actions/workflows/{workflow}.yml/runs?{query}'
         pages = json.loads(subprocess.check_output(['gh', 'api', '--paginate', '--slurp', endpoint], text=True))
         runs = (
@@ -23,14 +30,35 @@ def check_tag_ci(repository, tag, sha, *, rehearsal=False):
             for run in page['workflow_runs']
             if run['event'] == 'workflow_dispatch' and run['head_branch'] == tag and run['head_sha'] == sha
         )
-        latest = max(runs, key=lambda run: (run['run_number'], run['run_attempt']), default=None)
-        if latest is None:
-            problems.append(f'{workflow}: no manual run')
-        elif latest['status'] != 'completed' or latest['conclusion'] != 'success':
-            problems.append(
-                f'{workflow}: run {latest["id"]} attempt {latest["run_attempt"]} '
-                f'({latest["status"]}, {latest["conclusion"] or "no conclusion"})'
+        latest[workflow] = max(runs, key=lambda run: (run['run_number'], run['run_attempt']), default=None)
+    return latest
+
+
+def run_problem(workflow, run):
+    """What keeps a workflow's newest tag run from counting as passed, or None."""
+    if run is None:
+        return f'{workflow}: no manual run'
+    if run['status'] != 'completed' or run['conclusion'] != 'success':
+        return (
+            f'{workflow}: run {run["id"]} attempt {run["run_attempt"]} '
+            f'({run["status"]}, {run["conclusion"] or "no conclusion"})'
+        )
+    return None
+
+
+def check_tag_ci(repository, tag, sha, *, rehearsal=False):
+    latest = latest_tag_runs(repository, tag, sha, REQUIRED_WORKFLOWS + REPORTED_WORKFLOWS)
+    problems = [p for w in REQUIRED_WORKFLOWS if (p := run_problem(w, latest[w]))]
+    for workflow in REPORTED_WORKFLOWS:
+        problem = run_problem(workflow, latest[workflow])
+        if problem:
+            print(
+                f'::warning::{problem} on {tag}. It does not block the draft, but investigate it before '
+                'Publish and record what you found in the release evidence '
+                '(docs/develop/releasing.md#publishing-an-unsigned-preview, step 1).'
             )
+        else:
+            print(f'{workflow}: run {latest[workflow]["id"]} passed on {tag}.')
     if problems:
         severity = 'warning' if rehearsal else 'error'
         print(

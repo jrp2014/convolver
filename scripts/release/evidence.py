@@ -1,0 +1,482 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Draft a release's evidence file and its report from what CI and the smoke test recorded (REL-47).
+
+Before this, a person copied each file's SHA-256 into
+packaging/evidence/X.Y.Z.json by hand, 66 times for 1.3.22's nine downloads,
+and 1.4.14's hashes came from a temporary edit to the publish workflow. This
+script writes the file and a skeleton of its record from the candidate run on
+the tag:
+
+- The candidate record and SHA256SUMS, which the run's collect job prints
+  in its log: every entry is bound to those hashes.
+- The tag's required CI (tag_ci.py): automated and sanitizer evidence.
+- The candidate run's own clean-machine jobs, which a manual run on a tag
+  runs: clean installation, download (each file's sum checked) and, for the
+  installers, uninstall. Its check-signed jobs, which install the signed Mac
+  packages over seeded older installations: upgrade on macOS.
+- The guided smoke test's log (scripts/mac_smoke.sh, `--smoke`): the host
+  tests' system build, host versions and the installers' hashes. A host
+  test is drafted only when its part of the smoke test ran, was not
+  skipped and had no failed check, and its automatic checks passed; every
+  failed check in the log is listed as missing evidence.
+
+A check that did not run, or did not pass, is left out and listed in the
+report, so the production gate refuses it too. What only a person can judge
+is written as "pending", which the gate refuses until someone who has read
+it writes "passed": each host test (the guided answers, which the report
+lists) and the licence review. Nothing that was not performed is ever
+written as passed. See docs/develop/releasing.md#production-gates.
+"""
+
+import argparse
+import datetime as dt
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from contract import load_policy  # noqa: E402
+from promotion_gate import production_problems, with_evidence  # noqa: E402
+from tag_ci import REPORTED_WORKFLOWS, REQUIRED_WORKFLOWS, latest_tag_runs, run_problem  # noqa: E402
+
+# The line in the collect job's log that carries the candidate record, on
+# one line after it (release.yml's "Print the candidate record and its sums").
+MARKER = 'CONVOLVER-CANDIDATE-RECORD '
+PENDING = 'pending'
+
+# Where each kind's record is written down in the report.
+SECTIONS = {
+    'host': 'host-smoke-test',
+    'license_review': 'dependency-recheck',
+    'automated': 'automated-checks-on-the-tag',
+    'sanitizers': 'automated-checks-on-the-tag',
+    'source_rebuild': 'automated-checks-on-the-tag',
+    'clean_install': 'installation-upgrade-uninstall-and-download',
+    'download': 'installation-upgrade-uninstall-and-download',
+    'uninstall': 'installation-upgrade-uninstall-and-download',
+    'upgrade': 'installation-upgrade-uninstall-and-download',
+}
+
+# What scripts/mac_smoke.sh tests, as docs/develop/host-testing.md's parts D
+# to H describe it: each host and format on the files an installer
+# installed, on Apple silicon, with the Intel package under Rosetta. Each
+# test is drafted only when its part ran, was not skipped and had no failed
+# check, and the automatic checks it names (by the start of their names)
+# passed. A change to the smoke test's coverage changes this table in the
+# same pull request.
+SMOKE_TESTS = (
+    {
+        'platform': 'macos-arm64',
+        'host': 'REAPER',
+        'formats': ['vst3'],
+        'sample_rates': [48000, 96000],
+        'part': 'D',
+        'requires': ['HOST vst3 arm64 run'],
+    },
+    {
+        'platform': 'macos-arm64',
+        'host': 'GarageBand',
+        'formats': ['au'],
+        'sample_rates': [44100],
+        'part': 'G',
+        'requires': [],
+    },
+    {
+        'platform': 'macos-x86_64',
+        'host': 'REAPER',
+        'formats': ['vst3'],
+        'host_execution': 'rosetta',
+        'sample_rates': [48000],
+        'part': 'H',
+        'requires': ['HOST vst3 x86_64 rosetta'],
+    },
+    {
+        'platform': 'macos-x86_64',
+        'host': 'REAPER',
+        'formats': ['au'],
+        'host_execution': 'rosetta',
+        'sample_rates': [48000],
+        'part': 'H',
+        'requires': ['auval passes the Intel Audio Unit under Rosetta'],
+    },
+)
+ARCHITECTURES = {'macos-arm64': 'arm64', 'macos-x86_64': 'x86_64'}
+
+
+def candidate_from_log(text):
+    """The candidate record a collect job's log carries. A job log prefixes
+    each line with a time stamp, so the record is whatever follows MARKER."""
+    found = []
+    for line in text.splitlines():
+        at = line.find(MARKER)
+        # The log also shows the step's own command, which names the marker
+        # before "$(jq ...", not before a record.
+        if at >= 0 and line[at + len(MARKER) :].startswith('{'):
+            found.append(json.loads(line[at + len(MARKER) :]))
+    if not found:
+        raise ValueError(
+            'the collect job printed no candidate record: a run made before REL-47, '
+            'or one whose collect job did not get that far'
+        )
+    if any(each != found[0] for each in found):
+        raise ValueError('the collect job printed two different candidate records')
+    return found[0]
+
+
+def smoke_facts(text):
+    """What a smoke-log.txt says: the system, the host versions, the
+    installers' SHA-256, and the automatic checks and guided answers."""
+    facts = {'files': {}, 'passed': [], 'failed': [], 'answers': [], 'parts': {}, 'skipped': set()}
+    question = None
+    part = None
+    for line in text.splitlines():
+        if m := re.fullmatch(r'== ([A-J])\d*\. .*', line):
+            part = m[1]
+            facts['parts'].setdefault(part, {'passed': [], 'failed': []})
+        if m := re.search(r'\b[Pp]art ([A-J])(?: will be)? skipped', line):
+            facts['skipped'].add(m[1])
+        elif line == 'Skipped (no checker or no REAPER).' and part:
+            facts['skipped'].add(part)
+        if m := re.fullmatch(r'EVIDENCE os_build (\S+) \(macOS ([^)]*)\), (\S+), ?(.*)', line):
+            facts.update(os_build=m[1], macos=m[2], architecture=m[3], cpu=m[4].strip())
+        elif m := re.fullmatch(r'EVIDENCE REAPER (\S+), GarageBand (\S+)', line):
+            facts['versions'] = {'REAPER': m[1], 'GarageBand': m[2]}
+        elif m := re.fullmatch(r'EVIDENCE file (\S+) ([0-9a-f]{64})', line):
+            facts['files'][m[1]] = m[2]
+        elif m := re.fullmatch(r'PASS  (.+)', line):
+            facts['passed'].append(m[1])
+            if part:
+                facts['parts'][part]['passed'].append(m[1])
+        elif m := re.fullmatch(r'FAIL  (.+?)(?: \(details above in .*\))?', line):
+            facts['failed'].append(m[1])
+            if part:
+                facts['parts'][part]['failed'].append(m[1])
+        elif m := re.fullmatch(r'MANUAL: (.+)', line):
+            question = m[1]
+        elif (m := re.fullmatch(r'  -> (.*)', line)) and question is not None:
+            facts['answers'].append((question, m[1]))
+            question = None
+    for key, what in [('os_build', 'EVIDENCE os_build'), ('versions', 'EVIDENCE REAPER')]:
+        if key not in facts:
+            raise ValueError(f'the smoke log has no "{what}" line: is it smoke-log.txt from scripts/mac_smoke.sh?')
+    return facts
+
+
+def smoke_gap(smoke, test):
+    """Why the smoke log holds no host test for `test`, or None."""
+    part = test['part']
+    if part in smoke['skipped']:
+        return f'part {part} was skipped'
+    if part not in smoke['parts']:
+        return f'part {part} did not run'
+    if failed := smoke['parts'][part]['failed']:
+        return f'part {part} had a failed check ({"; ".join(failed)})'
+    for check in test['requires']:
+        if not any(name.startswith(check) for name in smoke['parts'][part]['passed']):
+            return f'part {part} has no passed check "{check}"'
+    return None
+
+
+def host_version(bundle_version):
+    """The version as the release notes name it: REAPER's bundle says
+    "7.86.0_f6d0464u" for REAPER 7.86 (1.4.14's smoke test)."""
+    m = re.match(r'\d+(?:\.\d+)*', bundle_version)
+    if not m:
+        return bundle_version
+    parts = m[0].split('.')
+    while len(parts) > 2 and parts[-1] == '0':
+        parts.pop()
+    return '.'.join(parts)
+
+
+def platform_files(candidate):
+    """{platform id: [its ZIP, then its installers]}."""
+    return {record['id']: [record['artifact'], *record.get('installers', [])] for record in candidate['platforms']}
+
+
+def latest_jobs(repository, run_id, gh):
+    """The jobs of the run's latest attempt, paged by hand (--paginate can
+    stop after the first page)."""
+    jobs = []
+    for page in range(1, 11):
+        reply = json.loads(gh(f'repos/{repository}/actions/runs/{run_id}/jobs?filter=latest&per_page=100&page={page}'))
+        jobs += reply['jobs']
+        if len(reply['jobs']) < 100:
+            break
+    return jobs
+
+
+def all_attempts(repository, run_id, gh, name):
+    jobs = []
+    for page in range(1, 11):
+        reply = json.loads(gh(f'repos/{repository}/actions/runs/{run_id}/jobs?filter=all&per_page=100&page={page}'))
+        jobs += [job for job in reply['jobs'] if job['name'] == name]
+        if len(reply['jobs']) < 100:
+            break
+    return jobs
+
+
+def entry(kind, files, digests, record, result='passed', **fields):
+    return {'kind': kind, 'result': result, 'record': record, **fields, 'files': {n: digests[n] for n in files}}
+
+
+def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, record):
+    """The evidence file and what the report says of each kind: (evidence,
+    facts). `jobs` are the candidate run's latest jobs; `tag_runs` the newest
+    manual run of each tag workflow (tag_ci.latest_tag_runs); `machines` the
+    clean machines a tag's run runs (tests/release/clean_machines.json)."""
+    digests = {asset['name']: asset['sha256'] for asset in candidate['assets']}
+    by_platform = platform_files(candidate)
+    every = [name for files in by_platform.values() for name in files]
+    installers = [name for record_ in candidate['platforms'] for name in record_.get('installers', [])]
+    links = {kind: f'{record}#{section}' for kind, section in SECTIONS.items()}
+    entries, missing, notes = [], [], {}
+
+    def held(name):
+        return [job for job in jobs if job['name'] == name or job['name'].startswith(name + ' (')]
+
+    def all_passed(found):
+        return bool(found) and all(job['conclusion'] == 'success' for job in found)
+
+    run_passed = run['status'] == 'completed' and run['conclusion'] == 'success'
+    ci_problems = [p for w in REQUIRED_WORKFLOWS if (p := run_problem(w, tag_runs.get(w)))]
+    if not run_passed:
+        missing.append(f'the candidate run is {run["status"]} ({run["conclusion"] or "no conclusion"})')
+    if ci_problems:
+        missing.append('full CI on the tag: ' + '; '.join(ci_problems))
+    if run_passed and not ci_problems:
+        entries += [entry(kind, every, digests, links[kind]) for kind in ('automated', 'sanitizers')]
+    if run_passed:
+        entries.append(entry('source_rebuild', every, digests, links['source_rebuild']))
+
+    # The clean machines: every one listed, on its latest attempt, passed,
+    # and each holds only for its own platform's files.
+    clean = {machine['name']: held(f'Clean machine ({machine["name"]})') for machine in machines}
+    absent = [name for name, found in clean.items() if not found]
+    unfinished = [n for n, found in clean.items() if found and any(j['status'] != 'completed' for j in found)]
+    failed = [n for n, found in clean.items() if found and n not in unfinished and not all_passed(found)]
+    notes['clean_machines'] = clean
+    covered = {machine['platform'] for machine in machines}
+    uncovered = sorted(set(by_platform) - covered)
+    if uncovered:
+        missing.append(f'clean machines: none listed for {", ".join(uncovered)}')
+    if absent or unfinished or failed:
+        missing.append(
+            'clean machines: '
+            + '; '.join(
+                [f'{name} did not run' for name in absent]
+                + [f'{name} has not finished' for name in unfinished]
+                + [f'{name} did not pass' for name in failed]
+            )
+        )
+    else:
+        tested = [name for platform in sorted(covered & set(by_platform)) for name in by_platform[platform]]
+        entries.append(entry('clean_install', tested, digests, links['clean_install']))
+        entries.append(entry('download', tested, digests, links['download']))
+        entries.append(entry('uninstall', [n for n in tested if n in installers], digests, links['uninstall']))
+
+    # Upgrade on macOS: the signed packages installed over seeded older
+    # installations in the check-signed jobs (REL-46's upgrade checks).
+    signed = held('check-signed')
+    notes['check_signed'] = signed
+    mac = [name for platform, files in by_platform.items() if platform.startswith('macos-') for name in files]
+    if all_passed(signed) and len(signed) == sum(1 for p in by_platform if p.startswith('macos-')):
+        entries.append(entry('upgrade', mac, digests, links['upgrade']))
+    else:
+        missing.append('upgrade on macOS: the run has no passed check-signed job for each Mac package')
+
+    entries.append(entry('license_review', every, digests, links['license_review'], result=PENDING))
+
+    if smoke is not None:
+        if smoke['architecture'] != 'arm64':
+            raise ValueError(
+                f'the smoke test ran on {smoke["architecture"]}; this script knows its coverage on Apple silicon only'
+            )
+        for test in SMOKE_TESTS:
+            installer = next(n for n in by_platform[test['platform']] if n.endswith('.pkg'))
+            given = smoke['files'].get(installer)
+            if given is None:
+                raise ValueError(f'the smoke log gives no SHA-256 for {installer}: it tested other files')
+            if given != digests[installer]:
+                raise ValueError(f"the smoke log tested {installer} with SHA-256 {given}, not this candidate's")
+            label = f'host test {test["host"]} {"/".join(test["formats"])} {ARCHITECTURES[test["platform"]]}'
+            version = host_version(smoke['versions'][test['host']])
+            if version == 'none':
+                missing.append(f"{label}: {test['host']} was not installed on the smoke test's Mac")
+                continue
+            if reason := smoke_gap(smoke, test):
+                missing.append(f'{label}: {reason}')
+                continue
+            fields = {
+                'formats': test['formats'],
+                'host': test['host'],
+                'host_version': version,
+                'os_build': smoke['os_build'],
+                'architecture': ARCHITECTURES[test['platform']],
+                **({'host_execution': test['host_execution']} if 'host_execution' in test else {}),
+                'sample_rates': test['sample_rates'],
+                'channels': [2],
+            }
+            entries.append(entry('host', [installer], digests, links['host'], result=PENDING, **fields))
+        missing += [f'smoke test: "{name}" failed' for name in smoke['failed']]
+    else:
+        missing.append('host tests: no smoke log given (--smoke)')
+
+    evidence = {'schema': 1, 'version': candidate['version'], 'evidence': entries}
+    # What the gate would still refuse once a person has marked the pending
+    # entries passed: what this script could not show.
+    reviewed = dict(
+        evidence,
+        evidence=[dict(e, result='passed') if e['result'] == PENDING else e for e in evidence['evidence']],
+    )
+    notes['after_review'] = production_problems(with_evidence(candidate, reviewed, policy), policy)
+    notes['missing'] = missing
+    notes['ci_problems'] = ci_problems
+    return evidence, notes
+
+
+def report(candidate, notes, *, run, tag, tag_runs, smoke, responsiveness, today):
+    """The Markdown skeleton of the evidence record, with what CI showed
+    filled in and what a person writes marked **To write**."""
+    version = candidate['version']
+    digests = {asset['name']: asset['sha256'] for asset in candidate['assets']}
+    run_link = f'[run {run["id"]}]({run["html_url"]})'
+    lines = [
+        '<!-- SPDX-License-Identifier: GPL-2.0-or-later -->',
+        f'# Release evidence for {version}, {today.day} {today:%B %Y}',
+        '',
+        f'What [`packaging/evidence/{version}.json`](../../../packaging/evidence/{version}.json)',
+        f'links to, drafted by `scripts/release/evidence.py` from the candidate {run_link}',
+        f'on `{tag}` (commit `{candidate["source_commit"][:8]}`), its tag CI and the smoke log.',
+        'Entries marked `pending` in the file wait for a person to read what this',
+        'page lists and write `passed`.',
+        '',
+        '## Host smoke test',
+        '',
+    ]
+    if smoke is None:
+        lines += ['No smoke log was given: the file has no host tests yet.', '']
+    else:
+        lines += [
+            f'macOS {smoke["macos"]} ({smoke["os_build"]}), {smoke["architecture"]}, {smoke["cpu"]};',
+            f'REAPER {smoke["versions"]["REAPER"]}, GarageBand {smoke["versions"]["GarageBand"]}.',
+            f'{len(smoke["passed"])} automatic checks passed and {len(smoke["failed"])} failed.',
+            '',
+            '**To write:** who ran it, when, and what the guided answers below show.',
+            '',
+        ]
+        if smoke['failed']:
+            lines += ['Failed automatic checks:', ''] + [f'- {name}' for name in smoke['failed']] + ['']
+        if smoke['answers']:
+            lines += ['<details><summary>Guided answers</summary>', '']
+            lines += [f'- {question}: {answer or "(no answer)"}' for question, answer in smoke['answers']]
+            lines += ['', '</details>', '']
+    lines += ['### Files', '', '| File | SHA-256 |', '| --- | --- |']
+    lines += [f'| `{name}` | `{digest}` |' for name, digest in sorted(digests.items())]
+    lines += ['', '## Dependency recheck', '']
+    lines += [
+        '**To write:** compare these with the last signed-off licence review, and name any',
+        'dependency added or changed since the previous release.',
+        '',
+        '| Platform | Dependency | Version |',
+        '| --- | --- | --- |',
+    ]
+    for record in candidate['platforms']:
+        for name, dep in sorted(record.get('dependencies', {}).items()):
+            lines.append(f'| {record["id"]} | {name} | {dep.get("version", "")} |')
+    lines += ['', '## Installation, upgrade, uninstall and download', '']
+    for name, found in notes['clean_machines'].items():
+        lines.append(f'- Clean machine {name}: ' + (_jobs(found) or 'did not run'))
+    for job in notes['check_signed']:
+        lines.append(f'- {job["name"]}: {_jobs([job])}')
+    lines += ['', '## Automated checks on the tag', '', '| Workflow | Run | Result |', '| --- | --- | --- |']
+    lines.append(f'| Candidates | {run_link} | {run["conclusion"] or run["status"]} |')
+    for workflow in REQUIRED_WORKFLOWS + REPORTED_WORKFLOWS:
+        each = tag_runs.get(workflow)
+        if each is None:
+            lines.append(f'| {workflow} | none | no manual run |')
+        else:
+            result = each['conclusion'] or each['status']
+            lines.append(
+                f'| {workflow} | [run {each["id"]}]({each["html_url"]}), attempt {each["run_attempt"]} | {result} |'
+            )
+    lines += ['']
+    if any(run_problem(w, tag_runs.get(w)) for w in REPORTED_WORKFLOWS):
+        lines += ['**To write:** what the workloads run showed and what was decided about it.', '']
+    lines += ["Loading responsiveness, every attempt of the candidate run's job:", '']
+    lines += [f'- attempt {job["run_attempt"]}: {job["conclusion"] or job["status"]}' for job in responsiveness] or [
+        '- the run has no responsiveness job'
+    ]
+    lines += ['', '## Missing evidence', '']
+    gaps = notes['missing'] + [f'gate: {problem}' for problem in notes['after_review']]
+    lines += [f'- {gap}' for gap in dict.fromkeys(gaps)] or ['None.']
+    return '\n'.join(lines) + '\n'
+
+
+def _jobs(found):
+    return ', '.join(f'[{job["conclusion"] or job["status"]}]({job["html_url"]})' for job in found)
+
+
+def gh_api(endpoint):
+    return subprocess.check_output(['gh', 'api', endpoint], text=True)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('run_id', help='the candidate run on the vX.Y.Z tag (the number in its address)')
+    parser.add_argument('--smoke', type=Path, help="the guided smoke test's smoke-log.txt")
+    parser.add_argument('--repository', default='jrp2014/convolver')
+    parser.add_argument('--date', type=dt.date.fromisoformat, default=dt.datetime.now(dt.timezone.utc).date())
+    parser.add_argument('--force', action='store_true', help='replace files that exist')
+    args = parser.parse_args(argv)
+    run = json.loads(gh_api(f'repos/{args.repository}/actions/runs/{args.run_id}'))
+    tag = run['head_branch']
+    if run['event'] != 'workflow_dispatch' or not re.fullmatch(r'v\d+\.\d+\.\d+', tag or ''):
+        parser.error(f'run {args.run_id} was not started by hand on a vX.Y.Z tag ({run["event"]} on {tag})')
+    jobs = latest_jobs(args.repository, args.run_id, gh_api)
+    collect = [job for job in jobs if job['name'] == 'collect']
+    if not collect:
+        parser.error(f'run {args.run_id} has no collect job yet')
+    candidate = candidate_from_log(gh_api(f'repos/{args.repository}/actions/jobs/{collect[0]["id"]}/logs'))
+    if f'v{candidate["version"]}' != tag or candidate['source_commit'] != run['head_sha']:
+        parser.error(f'run {args.run_id} built {candidate["version"]} at {candidate["source_commit"]}, not {tag}')
+    policy = load_policy(ROOT / 'packaging/release-policy.json')
+    machines = json.loads((ROOT / 'tests/release/clean_machines.json').read_text(encoding='utf-8'))
+    tag_runs = latest_tag_runs(args.repository, tag, run['head_sha'], REQUIRED_WORKFLOWS + REPORTED_WORKFLOWS)
+    smoke = smoke_facts(args.smoke.read_text(encoding='utf-8', errors='replace')) if args.smoke else None
+    page = f'docs/archive/reviews/{args.date:%Y-%m-%d}-release-evidence-{candidate["version"]}.md'
+    record = f'https://github.com/{args.repository}/blob/main/{page}'
+    evidence, notes = draft(
+        candidate, policy, run=run, jobs=jobs, tag_runs=tag_runs, machines=machines, smoke=smoke, record=record
+    )
+    responsiveness = all_attempts(args.repository, args.run_id, gh_api, 'responsiveness')
+    text = report(
+        candidate,
+        notes,
+        run=run,
+        tag=tag,
+        tag_runs=tag_runs,
+        smoke=smoke,
+        responsiveness=responsiveness,
+        today=args.date,
+    )
+    outputs = {ROOT / f'packaging/evidence/{candidate["version"]}.json': json.dumps(evidence, indent=2) + '\n'}
+    outputs[ROOT / page] = text
+    for path in outputs:
+        if path.exists() and not args.force:
+            parser.error(f'{path.relative_to(ROOT)} exists; give --force to replace it')
+    for path, content in outputs.items():
+        path.write_text(content, encoding='utf-8')
+        print(f'Wrote {path.relative_to(ROOT)}')
+    pending = sorted({e['kind'] for e in evidence['evidence'] if e['result'] == PENDING})
+    print(f'For a person to read and mark passed: {", ".join(pending)}.')
+    for gap in dict.fromkeys(notes['missing'] + notes['after_review']):
+        print(f'::warning::Missing evidence: {gap}')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

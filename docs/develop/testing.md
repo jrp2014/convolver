@@ -1169,7 +1169,8 @@ the production checks on the same candidate (REL-1,
 [production gates](releasing.md#production-gates)) and lists every gate not
 yet met, with the production notes; it runs too when the release policy or
 an evidence file changes.
-`tests/release/prepare_release_tests.py`, `gate_tests.py` and
+`tests/release/prepare_release_tests.py`, `gate_tests.py`,
+`evidence_tests.py` (the drafted evidence, REL-47) and
 `clean_machine_tests.py`, in the
 candidate workflow's contract checks, cover the refusals on a made-up
 candidate, and `candidate_tests.py` that the package phase takes only its
