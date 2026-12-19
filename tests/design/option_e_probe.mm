@@ -1176,8 +1176,14 @@ NSView* workspace_bar(const e::Scenario& s, CGFloat wide) {
     NSView* holder = [[NSView alloc] init];
     holder.translatesAutoresizingMaskIntoConstraints = NO;
     [holder addSubview:group];
+    // Centred where there is room; moved towards the start where the
+    // choice of Speakers beside needs it.
+    NSLayoutConstraint* centred =
+        [group.centerXAnchor constraintEqualToAnchor:holder.centerXAnchor];
+    centred.priority = NSLayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
-        [group.centerXAnchor constraintEqualToAnchor:holder.centerXAnchor],
+        centred,
+        [group.leadingAnchor constraintGreaterThanOrEqualToAnchor:holder.leadingAnchor],
         [group.topAnchor constraintEqualToAnchor:holder.topAnchor],
         [group.bottomAnchor constraintEqualToAnchor:holder.bottomAnchor],
     ]];

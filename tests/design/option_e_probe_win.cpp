@@ -1053,15 +1053,22 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         Item show = p.text("Show:", body, true);
         bar.insert(bar.begin(), show);
         total += show.w + px(6);
+        // At the bar's end, where both columns fit: the user's choice of
+        // Speakers beside Response (decision 21). The bar is centred where
+        // there is room, and moves towards the start where the choice
+        // needs it.
+        const bool offered = e::beside_offered(s);
+        Item choice{};
+        if (offered)
+            choice = p.check(L"Speakers beside Response", beside);
         int x = (wide_px - total) / 2;
+        if (offered)
+            x = std::max(0, std::min(x, wide_px - choice.w - px(8) - total));
         for (Item& b : bar) {
             b.at = x;
             x += b.w + (b.hwnd == show.hwnd ? px(6) : 0);
         }
-        // At the bar's end, where both columns fit: the user's choice of
-        // Speakers beside Response (decision 21).
-        if (e::beside_offered(s)) {
-            Item choice = p.check(L"Speakers beside Response", beside);
+        if (offered) {
             SetWindowLongW(choice.hwnd, GWL_STYLE,
                            GetWindowLongW(choice.hwnd, GWL_STYLE) | WS_GROUP);
             Probe::name(choice.hwnd, L"Show Speakers beside Response");
