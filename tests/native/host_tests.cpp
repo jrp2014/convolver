@@ -3871,6 +3871,18 @@ void processing_time() {
     f.load(HostState{mono(2)}, layout, [&](const HostPlayback& p) { host.play(p); }, {}, &host);
     require(host.meters().processing == HostProcessingTime{.block = 480},
             "processing time after a load");
+    // HOST-24: the callback budget follows the negotiated maximum, even
+    // when the processor keeps using its original scratch buffers.
+    require(host.set_max_frames(960) && !host.set_max_frames(0) &&
+                !host.set_max_frames(max_block_frames + 1) && host.max_frames() == 960,
+            "invalid block limit replaced the accepted one");
+    host.count_time(15ms, 960);
+    require(host.meters().processing.block == 960 && !host.meters().processing.overruns,
+            "growing the block did not raise its budget");
+    require(host.set_max_frames(240), "smaller callback limit refused");
+    host.count_time(6ms, 240);
+    require(host.meters().processing.block == 240 && host.meters().processing.overruns == 1,
+            "smaller callback did not lower its budget");
 }
 // EDGE-23 (jrp's audit of PR 697, 17 December 2026): a reading while the
 // audio thread counts, and while Reset Peaks starts the figures afresh, is

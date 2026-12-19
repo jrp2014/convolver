@@ -106,7 +106,8 @@ bool HostInstance::start(const HostLayout& now, std::size_t max_frames,
                          const HostSettings& settings, bool bypassed) noexcept {
     try {
         filter.choose_entry(now); // EDGE-1: a list's entry for this start first.
-        // Not playing: the host does not process while it starts the instance.
+        // As for a latency change, an audio call in progress holds its
+        // processor until it returns. The next call takes this offer.
         playing.offer(filter.start(now, max_frames, settings, bypassed));
     } catch (const std::exception& e) {
         fail_activation(&e);
