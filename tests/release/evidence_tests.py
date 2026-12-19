@@ -73,10 +73,17 @@ class EvidenceTests(Fixture):
                 'EVIDENCE REAPER 7.86.0_f6d0464u, GarageBand 10.4.15',
                 f'EVIDENCE file {self.pkgs["macos-arm64"]} {self.digests[self.pkgs["macos-arm64"]]}',
                 f'EVIDENCE file {self.pkgs["macos-x86_64"]} {self.digests[self.pkgs["macos-x86_64"]]}',
+                '== A1. Checksums, signatures, notarization and Gatekeeper',
                 'PASS  A1 checksums',
-                'FAIL  H2 REAPER under Rosetta (details above in /tmp/x/smoke-log.txt)',
+                '== D. VST3 on Apple silicon: REAPER from one command, three times (about 6 minutes)',
+                'PASS  HOST vst3 arm64 run 1 of 3: REAPER render, save and reopen match the CLI',
+                '== G. Audio Unit on Apple silicon: GarageBand (about 9 minutes)',
                 'MANUAL: Did the echo fade three times?',
                 '  -> yes, three repeats',
+                '== H. The Intel installer, in REAPER under Rosetta (about 8 minutes)',
+                'PASS  auval passes the Intel Audio Unit under Rosetta',
+                'PASS  HOST vst3 x86_64 rosetta: REAPER render, save and reopen match',
+                '== J. Your own copies back',
             ]
         )
 
@@ -173,6 +180,18 @@ class EvidenceTests(Fixture):
                 self.assertTrue(any(reason in gap for gap in notes['missing']), notes['missing'])
                 self.assertTrue(notes['after_review'])
 
+    def test_clean_machines_hold_only_for_their_platforms_and_once_finished(self):
+        machines = [m for m in MACHINES if m['platform'] != 'windows-x86']
+        drafted, notes = self.draft(machines=machines)
+        clean = next(e for e in drafted['evidence'] if e['kind'] == 'clean_install')
+        self.assertFalse(any('windows-x86.' in name for name in clean['files']), clean['files'])
+        self.assertIn('clean machines: none listed for windows-x86', notes['missing'])
+        running = dict(job(f'Clean machine ({MACHINES[0]["name"]})'), status='in_progress', conclusion=None)
+        jobs = [running if j['name'] == running['name'] else j for j in self.jobs]
+        drafted, notes = self.draft(jobs=jobs)
+        self.assertNotIn('clean_install', self.kinds(drafted))
+        self.assertTrue(any('has not finished' in gap for gap in notes['missing']), notes['missing'])
+
     def test_the_workloads_run_does_not_hold_the_evidence(self):
         drafted, notes = self.draft(tag_runs=dict(self.tag_runs, workloads=tag_run(98, 'failure')))
         self.assertEqual(self.kinds(drafted)['automated'], 'passed')
@@ -196,6 +215,54 @@ class EvidenceTests(Fixture):
         with self.assertRaisesRegex(ValueError, 'Apple silicon only'):
             self.draft()
 
+    def test_a_host_test_that_did_not_run_or_failed_is_left_out(self):
+        # The review of PR #712: every host test was drafted whatever the log said.
+        rosetta = 'Rosetta is not installed (softwareupdate --install-rosetta): part H will be skipped.'
+        cases = [
+            (
+                'failed in its part',
+                self.smoke_log.replace('== J.', 'FAIL  H9 the AU in REAPER (details above in /x/smoke-log.txt)\n== J.'),
+                {('REAPER', 'x86_64')},
+                'part H had a failed check (H9 the AU in REAPER)',
+            ),
+            ('no Rosetta', rosetta + '\n' + self.smoke_log, {('REAPER', 'x86_64')}, 'part H was skipped'),
+            (
+                'no REAPER checker',
+                self.smoke_log.replace(
+                    'PASS  HOST vst3 arm64 run 1 of 3: REAPER render, save and reopen match the CLI',
+                    'Skipped (no checker or no REAPER).',
+                ),
+                {('REAPER', 'arm64')},
+                'part D was skipped',
+            ),
+            (
+                'its check failed',
+                self.smoke_log.replace('PASS  HOST vst3 x86_64', 'FAIL  HOST vst3 x86_64'),
+                {('REAPER', 'x86_64')},
+                'part H had a failed check',
+            ),
+            (
+                'part missing',
+                self.smoke_log.replace('== G. Audio Unit', '== X. Audio Unit'),
+                {('GarageBand', 'arm64')},
+                'part G did not run',
+            ),
+        ]
+        for label, log, absent, reason in cases:
+            with self.subTest(label):
+                self.smoke_log = log
+                drafted, notes = self.draft()
+                hosts = {(e['host'], e['architecture']) for e in drafted['evidence'] if e['kind'] == 'host'}
+                self.assertFalse(hosts & absent, hosts)
+                self.assertTrue(any(reason in gap for gap in notes['missing']), notes['missing'])
+                # The gate then still refuses, after the pending entries are marked.
+                self.assertTrue(notes['after_review'])
+                self.setUp()
+        # Any failed check anywhere is named, even outside a host's part.
+        self.smoke_log = self.smoke_log.replace('PASS  A1 checksums', 'FAIL  A1 checksums')
+        _, notes = self.draft()
+        self.assertIn('smoke test: "A1 checksums" failed', notes['missing'])
+
     def test_a_host_that_was_not_installed_gives_no_test(self):
         self.smoke_log = self.smoke_log.replace('GarageBand 10.4.15', 'GarageBand none')
         drafted, notes = self.draft()
@@ -203,6 +270,9 @@ class EvidenceTests(Fixture):
         self.assertTrue(any('GarageBand was not installed' in gap for gap in notes['missing']))
 
     def test_report_lists_what_a_person_writes(self):
+        self.smoke_log = self.smoke_log.replace(
+            '== J.', 'FAIL  H2 REAPER under Rosetta (details above in /x/log)\n== J.'
+        )
         _, notes = self.draft()
         text = evidence.report(
             self.candidate,
@@ -222,7 +292,8 @@ class EvidenceTests(Fixture):
             for heading in re.findall(r'^## (.+)$', text, re.MULTILINE)
         }
         self.assertLessEqual(set(evidence.SECTIONS.values()), anchors)
-        self.assertIn('H2 REAPER under Rosetta', text)
+        self.assertIn('Failed automatic checks:\n\n- H2 REAPER under Rosetta', text)
+        self.assertIn('- smoke test: "H2 REAPER under Rosetta" failed', text)
         self.assertIn('Did the echo fade three times?: yes, three repeats', text)
         self.assertIn('what the workloads run showed', text)
         self.assertIn('- attempt 1: failure', text)
@@ -266,6 +337,14 @@ class LogTests(unittest.TestCase):
             'say "FAIL  $name (details above in $LOG)"',
             'say "MANUAL: $1"',
             'say "  -> $answer"',
+            'say "== D. VST3 on Apple silicon',
+            'say "== G. Audio Unit on Apple silicon',
+            'say "== H. The Intel installer',
+            'check "HOST vst3 arm64 run $attempt of 3',
+            'check "HOST vst3 x86_64 rosetta',
+            'check "auval passes the Intel Audio Unit under Rosetta"',
+            'part H will be skipped',
+            'say "Skipped (no checker or no REAPER)."',
         ]:
             self.assertIn(line, script)
 

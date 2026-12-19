@@ -30,7 +30,7 @@ measurements. CI's own results are listed on the pull request.
 
 ## Decisions and handoff
 
-<!-- Keep this current; replace rather than append. Once ready, with nothing left to hand over, keep only State and the review. -->
+<!-- Keep this current; replace rather than append. Once ready, with nothing left to hand over, keep only State and Independent review. -->
 
 - **State:** draft / ready for review / blocked on …
 - **Done:**

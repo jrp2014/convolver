@@ -440,8 +440,9 @@ candidate run is cancelled, nothing else merges to `main`. A merge in
 between makes a newer tag, which supersedes the release's: the next notes
 pull request has to fold it in, and every run on the older tag is wasted
 (1.4.12 and 1.4.13 each spent about 180 runner-minutes that way). Merges
-of records alone, such as the evidence and the records after publishing,
-make no tag and may go in.
+of the release evidence alone (`packaging/evidence/` and its record)
+make no tag and may go in; the records pull request after publishing
+does make one, so it waits until the release is published.
 
 1. Run every workflow by hand on the chosen tag (`vX.Y.Z`; the first preview
    comes from a 0.12.x tag): the "Plug-in distribution candidates" workflow
@@ -916,18 +917,23 @@ the candidate's hashes and linked to a section of that page:
 - **pending**, for a person: each host test from the smoke log (the
   system build, host versions and the installers' hashes from its
   `EVIDENCE` lines, and the formats, rates and channels the smoke test
-  covers), and the licence review. The gate refuses `pending`; whoever
+  covers), only when its part of the smoke test ran, was not skipped and
+  had no failed check; and the licence review. The gate refuses `pending`; whoever
   reads the guided answers, which the page lists, and the dependency table
   against the last licence review writes `passed`, and the page's
   **To write** lines.
 
 A check that did not run or did not pass is left out, so the gate refuses
 it too, and the page's **Missing evidence** section and the script's
-warnings name it, with what the gate would still refuse once the pending
-entries are marked. The page also lists the workloads run and every
-attempt of the responsiveness job. The script needs an authenticated `gh`;
-a candidate run made before REL-47 printed no record, and its evidence is
-written by hand as before.
+warnings name it, with every failed check in the smoke log and what the
+gate would still refuse once the pending entries are marked. The page also
+lists the workloads run and every attempt of the responsiveness job; add
+its row to the [reviews index](../archive/reviews/README.md). The script
+needs an authenticated `gh`. A candidate run made before REL-47 printed no
+record and ran no clean machine: its evidence is written by hand, and its
+clean-machine evidence comes from running "Draft preview release" by hand on
+a branch other than `main`, which runs every check and clean machine on the
+given run but drafts nothing.
 
 ## Licences and corresponding source
 

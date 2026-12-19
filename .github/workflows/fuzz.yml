@@ -127,7 +127,10 @@ jobs:
       # changes, so that list must name every repository file compiled into
       # the targets. The debug information lists them; a new dependency fails
       # here, on the pull request that adds it.
+      # A split job (CI-113) builds only its group's targets, which name
+      # only their own harnesses; the single job checks the whole list.
       - name: Check that the scope list names every source
+        if: matrix.group == 'all'
         shell: bash
         run: llvm-dwarfdump --show-sources build-fuzz/fuzz_* | python3 scripts/ci_scope.py --fuzz-sources -
       # CI-12: the campaigns run side by side, at most one per physical core,

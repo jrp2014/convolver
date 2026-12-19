@@ -161,8 +161,9 @@ def status(repository, tag, api=gh_api, text=gh_text, out=print):
         names = ', '.join(d['environment']['name'] for d in waiting) or 'an environment'
         out(f'The candidate run waits for your approval ({names}): {candidate["html_url"]}')
         out('Open it, choose Review deployments, and approve once the checks above have passed.')
-    if (problem := run_problem('workloads', runs['workloads'])) is not None:
-        out(f'Workloads: {problem}. Not required; investigate it before Publish (releasing.md step 1).')
+    workloads = run_problem('workloads', runs['workloads'])
+    if workloads is not None:
+        out(f'Workloads: {workloads}. Not required; investigate it before Publish (releasing.md step 1).')
     others = open_candidate_runs(repository, api, besides=tag)
     for run in others:
         out(f"Another tag's candidate run is still {run['status']}: {run['head_branch']}, {run['html_url']}")
@@ -184,6 +185,11 @@ def status(repository, tag, api=gh_api, text=gh_text, out=print):
         out('Not ready to publish: ' + '; '.join(verdict) + '.')
     elif draft is None:
         out('Every required run passed. Next: the smoke test, the evidence and the draft (releasing.md).')
+    elif workloads is not None:
+        out(
+            'Ready to publish once the workloads result above is investigated and recorded: every required run '
+            'passed on its latest attempt and the draft holds the candidate.'
+        )
     else:
         out('Ready to publish: every required run passed on its latest attempt and the draft holds the candidate.')
     return verdict

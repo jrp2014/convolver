@@ -232,8 +232,9 @@ Whenever you stop, even part-way:
 The pull request description holds one handoff note, kept current. Replace it
 rather than appending, so it always describes the branch as it is now. Once
 the pull request is ready and nothing is left for someone else to pick up,
-the note shrinks to its **State** line (DOC-21): the description's other
-sections already say what changed, what ran and how the review was answered.
+the note shrinks to its **State** and **Independent review** lines (DOC-21,
+DOC-99): the description's other sections already say what changed and what
+ran.
 While it is a draft, or when you hand it over, it has every line:
 
 - **State:** draft, ready for review, or blocked (and on what).
@@ -243,6 +244,8 @@ While it is a draft, or when you hand it over, it has every line:
 - **Open questions:** owner decisions needed, and anything you were unsure of.
 - **Watch out for:** traps you found (a flaky test, an SDK quirk, a host
   behaviour), so the next person does not rediscover them.
+- **Independent review:** who or what reviewed the change and where the
+  findings are, or why it needs none ([which changes](#which-changes-need-one)).
 
 ## Picking up someone else's work
 

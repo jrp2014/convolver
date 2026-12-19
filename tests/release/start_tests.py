@@ -164,6 +164,11 @@ class StartTests(unittest.TestCase):
         self.assertEqual(self.status(), [])
         self.assertTrue(any(line.startswith('Workloads: workloads: run 300') for line in self.lines))
         self.assertTrue(any('main has 1 commit(s)' in line for line in self.lines))
+        # With a draft, the verdict still names the unsettled workloads result.
+        self.github.draft()
+        self.lines.clear()
+        self.assertEqual(self.status(), [])
+        self.assertTrue(self.lines[-1].startswith('Ready to publish once the workloads result'), self.lines[-1])
 
     def test_the_final_check_before_publish(self):
         self.passed()

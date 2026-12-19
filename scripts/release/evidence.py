@@ -15,7 +15,10 @@ the tag:
   installers, uninstall. Its check-signed jobs, which install the signed Mac
   packages over seeded older installations: upgrade on macOS.
 - The guided smoke test's log (scripts/mac_smoke.sh, `--smoke`): the host
-  tests' system build, host versions and the installers' hashes.
+  tests' system build, host versions and the installers' hashes. A host
+  test is drafted only when its part of the smoke test ran, was not
+  skipped and had no failed check, and its automatic checks passed; every
+  failed check in the log is listed as missing evidence.
 
 A check that did not run, or did not pass, is left out and listed in the
 report, so the production gate refuses it too. What only a person can judge
@@ -59,18 +62,36 @@ SECTIONS = {
 
 # What scripts/mac_smoke.sh tests, as docs/develop/host-testing.md's parts D
 # to H describe it: each host and format on the files an installer
-# installed, on Apple silicon, with the Intel package under Rosetta. A
-# change to the smoke test's coverage changes this table in the same pull
-# request.
+# installed, on Apple silicon, with the Intel package under Rosetta. Each
+# test is drafted only when its part ran, was not skipped and had no failed
+# check, and the automatic checks it names (by the start of their names)
+# passed. A change to the smoke test's coverage changes this table in the
+# same pull request.
 SMOKE_TESTS = (
-    {'platform': 'macos-arm64', 'host': 'REAPER', 'formats': ['vst3'], 'sample_rates': [48000, 96000]},
-    {'platform': 'macos-arm64', 'host': 'GarageBand', 'formats': ['au'], 'sample_rates': [44100]},
+    {
+        'platform': 'macos-arm64',
+        'host': 'REAPER',
+        'formats': ['vst3'],
+        'sample_rates': [48000, 96000],
+        'part': 'D',
+        'requires': ['HOST vst3 arm64 run'],
+    },
+    {
+        'platform': 'macos-arm64',
+        'host': 'GarageBand',
+        'formats': ['au'],
+        'sample_rates': [44100],
+        'part': 'G',
+        'requires': [],
+    },
     {
         'platform': 'macos-x86_64',
         'host': 'REAPER',
         'formats': ['vst3'],
         'host_execution': 'rosetta',
         'sample_rates': [48000],
+        'part': 'H',
+        'requires': ['HOST vst3 x86_64 rosetta'],
     },
     {
         'platform': 'macos-x86_64',
@@ -78,6 +99,8 @@ SMOKE_TESTS = (
         'formats': ['au'],
         'host_execution': 'rosetta',
         'sample_rates': [48000],
+        'part': 'H',
+        'requires': ['auval passes the Intel Audio Unit under Rosetta'],
     },
 )
 ARCHITECTURES = {'macos-arm64': 'arm64', 'macos-x86_64': 'x86_64'}
@@ -106,9 +129,17 @@ def candidate_from_log(text):
 def smoke_facts(text):
     """What a smoke-log.txt says: the system, the host versions, the
     installers' SHA-256, and the automatic checks and guided answers."""
-    facts = {'files': {}, 'passed': [], 'failed': [], 'answers': []}
+    facts = {'files': {}, 'passed': [], 'failed': [], 'answers': [], 'parts': {}, 'skipped': set()}
     question = None
+    part = None
     for line in text.splitlines():
+        if m := re.fullmatch(r'== ([A-J])\d*\. .*', line):
+            part = m[1]
+            facts['parts'].setdefault(part, {'passed': [], 'failed': []})
+        if m := re.search(r'\b[Pp]art ([A-J])(?: will be)? skipped', line):
+            facts['skipped'].add(m[1])
+        elif line == 'Skipped (no checker or no REAPER).' and part:
+            facts['skipped'].add(part)
         if m := re.fullmatch(r'EVIDENCE os_build (\S+) \(macOS ([^)]*)\), (\S+), ?(.*)', line):
             facts.update(os_build=m[1], macos=m[2], architecture=m[3], cpu=m[4].strip())
         elif m := re.fullmatch(r'EVIDENCE REAPER (\S+), GarageBand (\S+)', line):
@@ -117,8 +148,12 @@ def smoke_facts(text):
             facts['files'][m[1]] = m[2]
         elif m := re.fullmatch(r'PASS  (.+)', line):
             facts['passed'].append(m[1])
+            if part:
+                facts['parts'][part]['passed'].append(m[1])
         elif m := re.fullmatch(r'FAIL  (.+?)(?: \(details above in .*\))?', line):
             facts['failed'].append(m[1])
+            if part:
+                facts['parts'][part]['failed'].append(m[1])
         elif m := re.fullmatch(r'MANUAL: (.+)', line):
             question = m[1]
         elif (m := re.fullmatch(r'  -> (.*)', line)) and question is not None:
@@ -128,6 +163,21 @@ def smoke_facts(text):
         if key not in facts:
             raise ValueError(f'the smoke log has no "{what}" line: is it smoke-log.txt from scripts/mac_smoke.sh?')
     return facts
+
+
+def smoke_gap(smoke, test):
+    """Why the smoke log holds no host test for `test`, or None."""
+    part = test['part']
+    if part in smoke['skipped']:
+        return f'part {part} was skipped'
+    if part not in smoke['parts']:
+        return f'part {part} did not run'
+    if failed := smoke['parts'][part]['failed']:
+        return f'part {part} had a failed check ({"; ".join(failed)})'
+    for check in test['requires']:
+        if not any(name.startswith(check) for name in smoke['parts'][part]['passed']):
+            return f'part {part} has no passed check "{check}"'
+    return None
 
 
 def host_version(bundle_version):
@@ -202,20 +252,31 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
     if run_passed:
         entries.append(entry('source_rebuild', every, digests, links['source_rebuild']))
 
-    # The clean machines: every one listed, on its latest attempt, passed.
+    # The clean machines: every one listed, on its latest attempt, passed,
+    # and each holds only for its own platform's files.
     clean = {machine['name']: held(f'Clean machine ({machine["name"]})') for machine in machines}
     absent = [name for name, found in clean.items() if not found]
-    failed = [name for name, found in clean.items() if found and not all_passed(found)]
+    unfinished = [n for n, found in clean.items() if found and any(j['status'] != 'completed' for j in found)]
+    failed = [n for n, found in clean.items() if found and n not in unfinished and not all_passed(found)]
     notes['clean_machines'] = clean
-    if absent or failed:
+    covered = {machine['platform'] for machine in machines}
+    uncovered = sorted(set(by_platform) - covered)
+    if uncovered:
+        missing.append(f'clean machines: none listed for {", ".join(uncovered)}')
+    if absent or unfinished or failed:
         missing.append(
             'clean machines: '
-            + '; '.join([f'{name} did not run' for name in absent] + [f'{name} did not pass' for name in failed])
+            + '; '.join(
+                [f'{name} did not run' for name in absent]
+                + [f'{name} has not finished' for name in unfinished]
+                + [f'{name} did not pass' for name in failed]
+            )
         )
     else:
-        entries.append(entry('clean_install', every, digests, links['clean_install']))
-        entries.append(entry('download', every, digests, links['download']))
-        entries.append(entry('uninstall', installers, digests, links['uninstall']))
+        tested = [name for platform in sorted(covered & set(by_platform)) for name in by_platform[platform]]
+        entries.append(entry('clean_install', tested, digests, links['clean_install']))
+        entries.append(entry('download', tested, digests, links['download']))
+        entries.append(entry('uninstall', [n for n in tested if n in installers], digests, links['uninstall']))
 
     # Upgrade on macOS: the signed packages installed over seeded older
     # installations in the check-signed jobs (REL-46's upgrade checks).
@@ -241,9 +302,13 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
                 raise ValueError(f'the smoke log gives no SHA-256 for {installer}: it tested other files')
             if given != digests[installer]:
                 raise ValueError(f"the smoke log tested {installer} with SHA-256 {given}, not this candidate's")
+            label = f'host test {test["host"]} {"/".join(test["formats"])} {ARCHITECTURES[test["platform"]]}'
             version = host_version(smoke['versions'][test['host']])
             if version == 'none':
-                missing.append(f"host test: {test['host']} was not installed on the smoke test's Mac")
+                missing.append(f"{label}: {test['host']} was not installed on the smoke test's Mac")
+                continue
+            if reason := smoke_gap(smoke, test):
+                missing.append(f'{label}: {reason}')
                 continue
             fields = {
                 'formats': test['formats'],
@@ -256,6 +321,7 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
                 'channels': [2],
             }
             entries.append(entry('host', [installer], digests, links['host'], result=PENDING, **fields))
+        missing += [f'smoke test: "{name}" failed' for name in smoke['failed']]
     else:
         missing.append('host tests: no smoke log given (--smoke)')
 

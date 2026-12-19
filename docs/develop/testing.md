@@ -1177,7 +1177,8 @@ the production checks on the same candidate (REL-1,
 yet met, with the production notes; it runs too when the release policy or
 an evidence file changes.
 `tests/release/prepare_release_tests.py`, `gate_tests.py`,
-`evidence_tests.py` (the drafted evidence and the dry run's choices) and
+`evidence_tests.py` (the drafted evidence and the dry run's choices),
+`start_tests.py` (the release start command) and
 `clean_machine_tests.py`, in the
 candidate workflow's contract checks, cover the refusals on a made-up
 candidate, and `candidate_tests.py` that the package phase takes only its

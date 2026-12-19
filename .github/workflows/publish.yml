@@ -119,8 +119,10 @@ jobs:
           mkdir -p build
           : > build/changed.txt
           for page in $(seq 1 30); do
+            # A renamed file counts under its old name too.
             gh api "repos/$REPO/pulls/$PR/files?per_page=100&page=$page" \
-              --jq '.[] | "\(.status) \(.filename)"' > build/page.txt
+              --jq '.[] | "\(.status) \(.filename)", (.previous_filename // empty | "renamed \(.)")' \
+              > build/page.txt
             cat build/page.txt >> build/changed.txt
             if [ "$(wc -l < build/page.txt)" -lt 100 ]; then break; fi
           done
@@ -146,11 +148,12 @@ jobs:
             runs="repos/$REPO/actions/workflows/release.yml/runs?event=workflow_dispatch&status=success&per_page=50"
             tagged='select((.head_branch // "") | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))'
             if [ -n "$EVIDENCE" ]; then
+              runs="$runs&branch=v$EVIDENCE"
               tagged="select(.head_branch == \"v$EVIDENCE\")"
             fi
             RUN_ID=$(gh api "$runs" --jq "[.workflow_runs[] | $tagged][0].id // empty")
             if [ -z "$RUN_ID" ] && [ -n "$EVIDENCE" ]; then
-              echo "::error::No passed candidate run on v$EVIDENCE among the newest 50 to check its evidence against."
+              echo "::error::No passed manual candidate run on v$EVIDENCE to check its evidence against."
               exit 1
             elif [ -z "$RUN_ID" ]; then
               echo "::error::No passed candidate run on a vX.Y.Z tag to rehearse with."
@@ -223,7 +226,7 @@ jobs:
           filter='.'
           if [ "$LIGHT" = true ]; then
             filter='[]'
-            echo "No clean machine runs: the tag's candidate run ran them on its files," \
+            echo "No clean machine runs: a tag's candidate run runs them on its files (since REL-47)," \
               "and the release run runs them again (REL-48)." >> "$GITHUB_STEP_SUMMARY"
           elif [ "$DRAFT" = true ]; then
             filter='[.[] | select(.container != "")]'
