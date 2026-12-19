@@ -1181,8 +1181,9 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
         q.flex_row("Speakers", region, "speaker table", Item{panel, w, least}, least, px(6));
         adjust(q, speakers[s.selected], w, region);
     };
-    // The Details workspace: every problem in full, Host and signal, then
-    // the technical details with Copy Diagnostics and Show Log.
+    // The Details workspace: every problem in full, Filter and signal,
+    // Processing time, then the technical details with Copy Diagnostics and
+    // Show Log.
     const auto details_workspace = [&]() {
         if (!problems.empty()) {
             p.row("problems in full", 1, "Problems heading",
@@ -1192,15 +1193,21 @@ Result probe(const e::Scenario& s, const fs::path* picture) {
             for (const e::Problem* pr : problems)
                 problem("problems in full", 1, *pr, px(10));
         }
-        p.row("Host and signal", 1, "Host and signal heading", {p.text("Host and signal", strong)},
-              gap + px(4));
-        for (const auto& [fact, value] : e::host_facts) {
-            Item words = p.wrapped(value, body, wide_px - px(118));
-            words.at = px(118);
-            p.row("Host and signal", 1, fact,
-                  {p.label((std::string(fact) + ":").c_str(), px(110)), words}, px(4), px(8), 0,
-                  false);
-        }
+        const auto facts = [&](const char* section, const auto& rows) {
+            p.row(section, 1, (std::string(section) + " heading").c_str(),
+                  {p.text(section, strong)}, gap + px(4));
+            for (const auto& [fact, value] : rows) {
+                Item words = p.wrapped(value, body, wide_px - px(148));
+                words.at = px(148);
+                p.row(section, 1, fact,
+                      {p.label((std::string(fact) + ":").c_str(), px(140)), words}, px(4), px(8), 0,
+                      false);
+            }
+        };
+        facts("Filter and signal", e::filter_facts);
+        facts("Processing time", e::processing_facts);
+        p.row("Processing time", 1, "About these figures",
+              {p.wrapped(e::processing_about, small_font, wide_px, true)}, px(6));
         Item copy = p.button("Copy Diagnostics");
         copy.right = true;
         p.row("Technical details", 1, "Technical details heading",
