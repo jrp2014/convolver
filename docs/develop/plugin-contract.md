@@ -302,8 +302,10 @@ before they set the sample rate and channel layout (VST3 `setState` before
 ### VST3 setup and transport (HOST-24)
 
 [Steinberg's processor contract](https://steinbergmedia.github.io/vst3_doc/vstinterfaces/classSteinberg_1_1Vst_1_1IAudioProcessor.html)
-puts `setupProcessing` on the UI thread while disabled. Some hosts call it
-while active. The adapter separates three responsibilities.
+puts `setupProcessing` on the UI thread while disabled. The adapter also
+accepts setup on the control thread between audio calls while active.
+Overlapping setup and processing is outside this contract. The adapter
+separates three responsibilities.
 
 - **Activation** prepares the processor and selects the saved filter for
   the rate and buses. A repeated activation keeps it. While active, the

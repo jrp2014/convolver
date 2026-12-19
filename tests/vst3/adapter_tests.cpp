@@ -4326,7 +4326,14 @@ void active_track_rate() {
                 std::abs(right[1] - 1.f) < 1e-5 && std::abs(right[3]) < 1e-5,
             "stopped stream did not follow the next rate");
     p.setProcessing(false);
-    p.setActive(false);
+    setup.sampleRate = 48000;
+    require(p.setupProcessing(setup) == kResultOk && p.setActive(false) == kResultOk,
+            "unrendered rate probe");
+    setup.sampleRate = 44100;
+    require(p.setupProcessing(setup) == kResultOk &&
+                p.setState(state_stream(saved, "probe list").get()) == kResultOk &&
+                p.status().status == convolver::HostStatus::active,
+            "an unrendered probe lost the last rate that played");
     p.terminate();
 }
 

@@ -76,11 +76,6 @@ Priorities and items last checked against `main` at `74c0e61` (1.2.24) on
 
 Check the open pull requests for an ID before starting anything.
 
-- [ ] **HOST-24 — VST3 host setup and activation.** Fix the wrong
-  filter rate in foobar2000, lost audio when Pedalboard grows its blocks
-  and a crash adding the plug-in in Qtractor. **Done when** regression
-  tests and the three host reproductions pass.
-
 ### Ready
 
 | Item | What to do | Note |

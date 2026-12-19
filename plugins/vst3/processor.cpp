@@ -380,6 +380,10 @@ tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) try {
                     // A new rate starts a new stream. Publish the prepared
                     // processor in one offer, as for a latency change.
                     observe_faults();
+                    // End the old configuration, keeping its offer until
+                    // the new processor is ready. Only a rate that played
+                    // is remembered if the next start is just a probe.
+                    core_.settling.stopped();
                     if (!start_configured())
                         result = kResultFalse;
                 } else if (active) {
