@@ -440,8 +440,9 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
         if (!host) {
             m.plays = "No filter is applied. Turn bypass off to hear the filter.";
         } else if (!dry_signal(filter, *host)) {
-            m.plays = "The outputs are silent (" + ports(c.input_channels, c.output_channels) +
-                      "). There is no unfiltered signal. Turn bypass off to hear the filter.";
+            m.plays = "The outputs are silent: with " + ports(c.input_channels, c.output_channels) +
+                      ", the filter has no unfiltered signal to play. Turn bypass off to hear the "
+                      "filter.";
         }
     } else if (status == HostStatus::active || status == HostStatus::silent ||
                status == HostStatus::unchecked || status == HostStatus::mismatch) {

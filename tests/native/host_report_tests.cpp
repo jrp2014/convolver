@@ -2874,7 +2874,7 @@ void window_warnings() {
                 sw.message_tone() == view::StatusTone::warning &&
                 sw.symbol == view::StatusSymbol::fault && sw.boxed() &&
                 sw.problem == "The filter produces no sound." &&
-                sw.cause == "All taps in the IR files are zero or too small to play." &&
+                sw.cause == "Every value in its IR files is zero or too small to play." &&
                 sw.fix == "Check the IR files and their export levels.",
             "a silent filter: " + sw.problem + " / tone " +
                 std::to_string(static_cast<int>(sw.tone)));

@@ -3,7 +3,7 @@
 
 [Using Convolver](README.md)
 
-Start with a recording from the download. You'll filter it, compare it
+Start with a recording from the download. You will filter it, compare it
 with a reference file and then [try your own audio](#4-filter-your-own-file).
 For streaming audio, see [pipes and FFmpeg](command-line.md#raw-streams).
 

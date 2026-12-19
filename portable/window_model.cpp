@@ -74,7 +74,7 @@ std::string status_help_of(int status, const std::string& silence) {
                        : std::string("No filter: the outputs are silent, as ") + silence + ".") +
                " Choose a filter or drop its file here.";
     case status_number(HostStatus::load_failed):
-        return "Load failed: Convolver couldn't load or start the filter. Check the message "
+        return "Load failed: Convolver could not load or start the filter. Check the message "
                "to see what is playing and how to fix it.";
     case status_number(HostStatus::unchecked):
         return "Waiting for host: Convolver will check the filter when the host sends its "
@@ -83,7 +83,8 @@ std::string status_help_of(int status, const std::string& silence) {
         return "Mismatch: Convolver stays silent even at 0% Mix or with its bypass on. Match the "
                "host's sample rate and channels to the filter or choose another filter.";
     case status_number(HostStatus::fault):
-        return "Audio fault: Convolver silenced invalid samples or rejected an audio block. "
+        return "Audio fault: Convolver silenced output that grew too large, invalid input "
+               "samples or an audio block that did not match the host's setup. "
                "Check the message and use Copy Diagnostics to report the problem. "
                "Reloading the filter or restarting the plug-in clears the warning.";
     case status_number(HostStatus::silent):

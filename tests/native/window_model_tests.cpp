@@ -179,8 +179,8 @@ void content_tests() {
         const auto help = window_content(&active, true, true).status_help;
         require(help.rfind(word, 0) == 0, "status help: " + help);
         if (status == HostStatus::fault)
-            require(help.find("silenced invalid samples or rejected an audio block") !=
-                            std::string::npos &&
+            require(help.find("silenced output that grew too large, invalid input samples or an "
+                              "audio block") != std::string::npos &&
                         help.find("Copy Diagnostics") != std::string::npos,
                     "fault help: " + help);
     }

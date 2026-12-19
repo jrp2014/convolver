@@ -395,7 +395,7 @@ Advice filter_notice(const Configuration& c, const HostLayout& host, bool plays_
         // DIAG-39: in a listener's words: 1.2e-38 is the smallest normal
         // float, below which processing reads a tap as zero.
         return Advice{.problem = "the filter produces no sound",
-                      .cause = "All taps in the IR files are zero or too small to play.",
+                      .cause = "Every value in its IR files is zero or too small to play.",
                       .fix = "Check the IR files and their export levels."};
     return speaker_notice(c, host);
 }

@@ -4,7 +4,7 @@
 [Using Convolver](README.md) · [Concepts](concepts.md) · [Configuration files](configuration.md)
 
 Use `convolver` to process a file, filter a stream or check a recording.
-The examples below assume `convolver` is on your path. If you're using the
+The examples below assume `convolver` is on your path. If you are using the
 ZIP download, see [your first filter](first-filter.md).
 
 | Task | Command |
@@ -20,7 +20,7 @@ the input sample rate and channel count. [FFmpeg](#with-ffmpeg) can
 decode the source and encode the result.
 
 File renders keep the filter tail and remove processing latency. Convolver
-doesn't resample. Check the [gain](#gain-and-attenuation) before writing
+never resamples. Check the [gain](#gain-and-attenuation) before writing
 integer audio. Neither automatic gain setting limits peaks during playback.
 
 ## Pages about the command line

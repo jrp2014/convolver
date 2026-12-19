@@ -73,7 +73,7 @@ VST3 plug-ins, `Convolver.vst3`
 2. **Compare sample rates.** A 48 kHz filter needs a 48 kHz project.
    Change the project rate or choose a filter for the current rate.
 3. **Check the track routing.** A stereo-to-six-channel crossover needs
-   two inputs and six outputs. A stereo track alone won't work.
+   two inputs and six outputs. A stereo track alone does not provide them.
 
 **Crossover safety.** Convolver can mute the outputs to protect your
 speakers. The host's own bypass can send full-range audio to individual

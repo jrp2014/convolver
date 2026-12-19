@@ -16,14 +16,16 @@ VST® 3 on Windows, macOS and Linux · Audio Unit on macOS · LV2 on Linux
 **Host testing.** People have tried Convolver in REAPER, GarageBand and
 Audacity on macOS. Windows and Linux have [automated checks only](docs/project/status.md).
 
-<img src="docs/use/images/window-reaper-stereo.jpg" alt="Convolver playing the stereo echo in REAPER on macOS" width="560">
+<img src="docs/use/images/window-reaper-stereo.jpg" alt="Convolver 1.3.22's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz, whose entry for that rate is the stereo echo: Active, Sample rate 48000 Hz, Channels 2 in to 2 out, Reloads when echo-48k-repeat-96k.txt changes, Host audio settings 48000 Hz, 2 in to 2 out, matching the filter, and in the Output section a peak of −24.1 dBFS on Out 1 with no samples over full scale and each output's level now" width="560">
+
+The screenshot shows 1.3.22 in REAPER, playing a configuration list.
 
 <a id="what-sets-it-apart"></a>
 
 ## Plug-in features
 
 - **Room correction.** Load a filter you made in REW, Audiolense or DRC.
-  Convolver applies the correction. You'll need a separate tool to measure
+  Convolver applies the correction. You need a separate tool to measure
   your room and design the filter.
 - **Crossovers.** Split stereo into low, mid and high bands for each speaker
   in one plug-in instance. Set the routing, gain and delay for each driver
@@ -54,7 +56,7 @@ introduce [delay](docs/use/plugin-settings.md#latency-and-tail).
 <a id="filters-and-where-they-come-from"></a>
 To use your own filter, choose **Choose Filter → Choose File…** and open
 an impulse response (such as a WAV file), a `.cfg` file or a configuration
-list. Match the project sample rate to the filter. Convolver doesn't resample.
+list. Match the project sample rate to the filter. Convolver never resamples.
 
 <a id="start-here"></a>
 [First steps in a host](docs/use/first-sound-in-a-host.md) ·
