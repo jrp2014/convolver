@@ -974,6 +974,9 @@ void meters_never_move_the_window() {
     current.fix = "Choose a filter made for 48000 Hz.";
     current.action = "copy diagnostics";
     current.outputs = {{"Out 1", "Front left", "In 1"}, {"Out 2", "Front right", "In 2"}};
+    // Technical details have lines, as in a host, so there is text to
+    // select there (with none, the macOS run found it could not be selected).
+    current.reference = {{"File", "room.wav"}, {"Software", "Convolver"}};
     const auto held = std::make_shared<convolver::HostMeters>();
     auto& meters = *held;
     meters.sample_rate = 48000;
@@ -1076,8 +1079,9 @@ void meters_never_move_the_window() {
     // Processing time lines back meanwhile), and nothing is fitted.
     [view showWorkspace:1];
     [view showReference:YES];
-    require([host makeFirstResponder:view.referenceField] && view.referenceField.currentEditor,
-            "Technical details cannot be selected");
+    require([host makeFirstResponder:view.referenceField],
+            "Technical details refused the focus: " + text(view.referenceField.stringValue));
+    require(view.referenceField.currentEditor != nil, "Technical details have no field editor");
     view.referenceField.currentEditor.selectedRange = NSMakeRange(0, 4);
     const NSUInteger details_fits = view.fitCount;
     meters.processing.calls = 10;
