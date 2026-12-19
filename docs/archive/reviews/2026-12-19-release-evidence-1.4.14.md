@@ -14,8 +14,8 @@ v1.4.12 tag before it was left unpublished (jrp, 18 December 2026).
 > 1.4.14 Mac candidates from the tag's release run
 > ([run 50408591307](https://github.com/jrp2014/convolver/actions/runs/50408591307),
 > commit `d4ea55e8`), on an Apple M5 Max running macOS 27.3 (26C62), with
-> REAPER 7.86 and GarageBand 10.4.15, from 18 December 2026 23:46 to
-> 19 December 00:16 UTC. It is the
+> REAPER 7.86 and GarageBand 10.4.15, from 18 December 2026 23:46 until about
+> 00:16 UTC on 19 December. It is the
 > [production gate](../../develop/releasing.md#production-gates)'s host
 > test: each format on each architecture, on the files an installer
 > installed, which count for the ZIP whose files the installer installs
@@ -25,13 +25,13 @@ v1.4.12 tag before it was left unpublished (jrp, 18 December 2026).
 > the script's synthetic audio; audio results come from renders, meters
 > and recordings, not listening, so listening stays unverified.
 
-All 40 automatic checks passed, all 19 guided answers were yes, the script
+All 40 automatic checks passed, all 19 guided answers were as expected, the script
 exited 0, and no host reported Audio fault.
 
 - **Upgrade from 1.3.32.** The published 1.3.32, installed for jrp only by
   its own installer, saved a REAPER project with the echo at −3 dB (B1);
   the 1.4.14 Apple silicon installer, run as a user would, listed the
-  existing 1.3.32 VST3, Audio Unit and tools and upgraded all three for
+  existing 1.3.32 VST3, Audio Unit and support folder and upgraded all three for
   him only, with no other warning (C1). 1.3.32's plug-ins each carried
   their own Try an Example filters; 1.4.14 installs one shared copy
   (REL-46), which F6 and G4 played.

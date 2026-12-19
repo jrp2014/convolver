@@ -564,8 +564,8 @@ the test in [load timing](docs/develop/load-timing.md) and the procedure in
   their first attempt and passed on a retry, the Audio Unit's "load
   property" with the 1 s filter both cold (first load 328.0 ms) and warm
   (397.4 ms), and VST3 "window file" with the 10 s filter warm, whose
-  replacement, not its first load, took 519.2 ms. The AU case has now
-  recurred in three qualification runs; whether the runner or Convolver
+  replacement, not its first load, took 519.2 ms. The AU case
+  recurred in all three qualification runs up to 1.3.22; whether the runner or Convolver
   causes it is not known. Later runs kept the pattern: the unpublished
   v1.4.12's first attempt broke the limit with the Audio Unit's first load
   of the 1 s filter (174.6 ms; 2.3 ms on the retry, 42.5 ms on jrp's
