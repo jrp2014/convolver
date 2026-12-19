@@ -530,16 +530,26 @@ struct Columns {
     double speakers = 0;
     bool operator==(const Columns&) const = default;
 };
-// Whether the window can offer Speakers beside Response at `width`.
-bool speakers_can_go_beside(double width, const WidthNeeds& needs);
-Columns columns(double width, bool beside_preferred, const WidthNeeds& needs);
-// The bar's workspaces, in order: Response and Details where Speakers shows
-// beside Response, all three otherwise.
-std::vector<Workspace> offered_workspaces(const Columns& columns);
+// Whether Response is a workspace yet. It arrives with the plot (step 7
+// of the filter banks plan); until then the bar offers Speakers and
+// Details and opens on Speakers (jrp, 19 December 2026, decision 24). The
+// bar, the workspace's place and the remembered choice are laid out for
+// all three, so adding Response then changes this flag, not the layout.
+inline constexpr bool response_available = false;
+// Whether the window can offer Speakers beside Response at `width`: only
+// where there is a Response for it to go beside.
+bool speakers_can_go_beside(double width, const WidthNeeds& needs, bool response);
+Columns columns(double width, bool beside_preferred, const WidthNeeds& needs, bool response);
+// The bar's workspaces, in order: Response (when there is one) and
+// Details where Speakers shows beside Response, all there are otherwise.
+std::vector<Workspace> offered_workspaces(const Columns& columns, bool response);
+// The workspace the window opens on: Response, or Speakers until there is one.
+Workspace first_workspace(bool response);
 // The workspace shown for the one the user last chose. Speakers beside
 // Response leaves Response in the column; when Speakers returns to being a
-// workspace the choice is unchanged, so the user stays where they were.
-Workspace shown_workspace(Workspace chosen, const Columns& columns);
+// workspace the choice is unchanged, so the user stays where they were. A
+// choice of Response remembered where there is none shows the first.
+Workspace shown_workspace(Workspace chosen, const Columns& columns, bool response);
 
 // A problem's kind, most serious first: a failure (a refusal or a fault,
 // saying what plays instead), what has happened (clipping, late blocks:
@@ -646,4 +656,49 @@ struct Vertical {
 Vertical fit_height(const Heights& needs, double granted);
 
 } // namespace policy
+
+// PLUG-102: the top of today's window in the Option E layout (step 1 of the
+// filter banks plan): what the report and the meters say, as the problems
+// the problems area and Details show, the information that takes the quiet
+// line's place, the filter described, and the quiet line.
+struct TopContent {
+    // A refused file (failure); the report's own problem: a failure where
+    // the filter does not play as it should (Load failed, Audio fault,
+    // Mismatch, Silent, no report), otherwise a note; and samples over full
+    // scale since the peaks were last reset (happened). Each identity is
+    // stable while it lasts ("refused", "status", "over-full-scale"), so
+    // policy::Problems keeps their order.
+    std::vector<policy::Problem> problems;
+    // With no problem, what the window has to say instead (no filter yet,
+    // waiting for the host, a bypass that plays silence): a box in the
+    // problems area's place, in the information colour, never counted as a
+    // problem. Its fix is the one the problems use ("choose-file").
+    std::optional<policy::Problem> notice;
+    // The filter in words: "2 in → 2 out · 48000 Hz · 1.37 s long", then the
+    // speakers its outputs are labelled for; empty without a filter.
+    std::string description;
+    // With neither a problem nor a notice: what the meters say ("Peak −3.2
+    // dBFS on Out 2 in 12 s; no samples over full scale") and the watch note.
+    std::string quiet;
+    bool operator==(const TopContent&) const = default;
+};
+// `watch`: the watch note while Auto-Reload While Window Is Open is on
+// (watch_note()), or empty.
+TopContent top_content(const WindowContent& c, const OutputMeterContent& meters,
+                       const std::string& watch);
+// The problems area's fixes, by identifier: the window acts on these.
+namespace fixes {
+inline constexpr const char* choose_file = "choose-file";
+inline constexpr const char* copy_diagnostics = "copy-diagnostics";
+inline constexpr const char* reset_peaks = "reset-peaks";
+} // namespace fixes
+// The workspace bar's words (decision 22): "Show:" before the workspaces.
+namespace words {
+inline constexpr const char* show = "Show:";
+inline constexpr const char* response = "Response";
+inline constexpr const char* details = "Details";
+inline constexpr const char* review_all = "Review All…";
+inline constexpr const char* problems = "Problems, the most serious first";
+inline constexpr const char* filter_and_signal = "Filter and signal";
+} // namespace words
 } // namespace convolver::view

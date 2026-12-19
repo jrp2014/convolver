@@ -863,34 +863,49 @@ void meter_tests() {
 void policy_tests() {
     using namespace policy;
     const WidthNeeds needs; // 560 + 32 + 360
-    require(!speakers_can_go_beside(951, needs) && speakers_can_go_beside(952, needs),
+    require(!speakers_can_go_beside(951, needs, true) && speakers_can_go_beside(952, needs, true),
             "Speakers can go beside Response where both least widths fit");
-    require(columns(1200, false, needs) == Columns{false, 1200, 0},
+    require(columns(1200, false, needs, true) == Columns{false, 1200, 0},
             "Speakers is a workspace until the user puts it beside Response");
-    require(columns(1200, true, needs) == Columns{true, 808, 360},
+    require(columns(1200, true, needs, true) == Columns{true, 808, 360},
             "beside, Response takes all the width Speakers leaves");
-    require(columns(900, true, needs) == Columns{false, 900, 0},
+    require(columns(900, true, needs, true) == Columns{false, 900, 0},
             "too narrow: Speakers is a workspace again");
     require(
-        offered_workspaces(columns(960, false, needs)) ==
+        offered_workspaces(columns(960, false, needs, true), true) ==
             std::vector<Workspace>{Workspace::response, Workspace::speakers, Workspace::details},
         "the bar offers all three workspaces with Speakers not beside");
-    require(offered_workspaces(columns(1200, true, needs)) ==
+    require(offered_workspaces(columns(1200, true, needs, true), true) ==
                 std::vector<Workspace>{Workspace::response, Workspace::details},
             "beside, the bar offers Response and Details");
-    const Columns beside = columns(1200, true, needs);
-    const Columns apart = columns(900, true, needs);
-    require(shown_workspace(Workspace::speakers, beside) == Workspace::response &&
-                shown_workspace(Workspace::speakers, apart) == Workspace::speakers &&
-                shown_workspace(Workspace::details, beside) == Workspace::details &&
-                shown_workspace(Workspace::response, apart) == Workspace::response,
+    const Columns beside = columns(1200, true, needs, true);
+    const Columns apart = columns(900, true, needs, true);
+    require(shown_workspace(Workspace::speakers, beside, true) == Workspace::response &&
+                shown_workspace(Workspace::speakers, apart, true) == Workspace::speakers &&
+                shown_workspace(Workspace::details, beside, true) == Workspace::details &&
+                shown_workspace(Workspace::response, apart, true) == Workspace::response,
             "Speakers chosen while beside leaves Response; narrowing keeps the user's workspace");
+    // Decision 24: until the plot, the bar offers Speakers and Details and
+    // opens on Speakers; Speakers never goes beside a Response there is not.
+    require(!speakers_can_go_beside(1600, needs, false) &&
+                columns(1600, true, needs, false) == Columns{false, 1600, 0},
+            "no Response: Speakers stays a workspace however wide the window");
+    require(offered_workspaces(columns(1600, true, needs, false), false) ==
+                    std::vector<Workspace>{Workspace::speakers, Workspace::details} &&
+                first_workspace(false) == Workspace::speakers &&
+                first_workspace(true) == Workspace::response,
+            "no Response: Speakers and Details, opening on Speakers");
+    require(shown_workspace(Workspace::response, columns(960, false, needs, false), false) ==
+                    Workspace::speakers &&
+                shown_workspace(Workspace::details, columns(960, false, needs, false), false) ==
+                    Workspace::details,
+            "a remembered Response with none shows Speakers; Details stays");
     // The outside review's sweep: every width from 560 to 1,600 points.
     for (const bool preferred : {false, true}) {
         double before = 0;
         bool was_beside = false;
         for (double width = least_width; width <= 1600; ++width) {
-            const Columns c = columns(width, preferred, needs);
+            const Columns c = columns(width, preferred, needs, true);
             require(c.response >= needs.response,
                     "Response keeps its least width at " + std::to_string(width));
             require(c.response + (c.speakers_beside ? needs.gap + c.speakers : 0) == width,
@@ -1041,6 +1056,99 @@ void processing_time_tests() {
 }
 } // namespace
 
+// PLUG-102: the top of the Option E window from today's report and meters.
+void top_tests() {
+    using policy::Severity;
+    const auto refused_report = sample_report();
+    OutputMeterContent quiet_meters;
+    quiet_meters.available = true;
+    quiet_meters.summary = "Peak −3.2 dBFS on Out 2 in 12 s; no samples over full scale";
+    const auto refused = top_content(window_content(&refused_report, true, true), quiet_meters,
+                                     "Reloads when room.cfg changes.");
+    require(refused.problems.size() == 1 && refused.problems[0].id == "refused" &&
+                refused.problems[0].severity == Severity::failure &&
+                refused.problems[0].headline == "Could not load “room-48k.wav”." &&
+                refused.problems[0].detail ==
+                    "The earlier filter still plays. The file was refused. Its sample rate is "
+                    "48000 Hz. Choose a filter made for 44100 Hz. A note." &&
+                refused.problems[0].fix == policy::Fix{fixes::choose_file, "Choose File…"},
+            "a refusal is one failure: what was refused, what plays, why and the fix");
+    require(!refused.notice && refused.quiet.empty(), "a problem leaves no quiet line");
+    require(refused.description == "2 in → 2 out · 44100 Hz · 1.37 s long",
+            "the filter described: " + refused.description);
+
+    auto kept = sample_report();
+    kept.filter_note = "Could not load “room-96k.cfg”.\nStill playing “room-48k.cfg”.";
+    require(top_content(window_content(&kept, false, true), quiet_meters, "")
+                    .problems[0]
+                    .detail.starts_with("Still playing “room-48k.cfg”. The file was refused.") &&
+                top_content(window_content(&kept, false, true), quiet_meters, "")
+                    .problems[0]
+                    .fix.id.empty(),
+            "DIAG-44: the note's second line says what plays; no Choose File where the window "
+            "cannot load");
+
+    HostReport active;
+    active.status.status = HostStatus::active;
+    active.status_name = "Active";
+    active.filter_rate = "48000 Hz";
+    active.filter_channels = "2 in → 6 out";
+    active.filter_length = "0.68 s";
+    active.filter_speakers = "Front left, front right";
+    const auto calm = top_content(window_content(&active, true, true), quiet_meters,
+                                  "Reloads when room.cfg changes.");
+    require(calm.problems.empty() && !calm.notice &&
+                calm.quiet == quiet_meters.summary + " · Reloads when room.cfg changes.",
+            "nothing wrong: the quiet line has the meters and the watch note: " + calm.quiet);
+    require(calm.description == "2 in → 6 out · 48000 Hz · 0.68 s long · Front left, front right",
+            "the speakers come last");
+
+    active.problem = "The four-channel file plays as true stereo.";
+    const auto noted = top_content(window_content(&active, true, true), quiet_meters, "");
+    require(noted.problems.size() == 1 && noted.problems[0].severity == Severity::note &&
+                noted.problems[0].id == "status",
+            "a notice about a filter that plays is a note");
+    active.status.status = HostStatus::mismatch;
+    require(
+        top_content(window_content(&active, true, true), quiet_meters, "").problems[0].severity ==
+            Severity::failure,
+        "Mismatch is a failure");
+    active.problem.clear();
+
+    OutputMeterContent over = quiet_meters;
+    over.over = true;
+    over.summary = "Peak +1.2 dBFS on Out 1 in 12 s; 14 samples over full scale";
+    over.advice = "Lower Gain.";
+    active.status.status = HostStatus::active;
+    const auto clipped = top_content(window_content(&active, true, true), over, "");
+    require(clipped.problems.size() == 1 && clipped.problems[0].id == "over-full-scale" &&
+                clipped.problems[0].severity == Severity::happened &&
+                clipped.problems[0].headline == over.summary &&
+                clipped.problems[0].detail == "Lower Gain." &&
+                clipped.problems[0].fix.id == fixes::reset_peaks && clipped.quiet.empty(),
+            "samples over full scale have happened, until Reset Peaks");
+
+    HostReport empty;
+    empty.status.status = HostStatus::no_filter;
+    empty.status_name = "No filter";
+    empty.plays = "Audio passes unchanged.";
+    empty.fix = "Choose a filter.";
+    empty.action = "choose filter";
+    const auto start = top_content(window_content(&empty, true, true), quiet_meters, "");
+    require(start.problems.empty() && start.notice &&
+                start.notice->headline == "Audio passes unchanged." &&
+                start.notice->detail == host_examples_hint &&
+                start.notice->fix.id == fixes::choose_file && start.quiet.empty() &&
+                start.description.empty(),
+            "no filter: a notice in the problems area's place, not a problem");
+
+    const auto none = top_content(window_content(nullptr, true, true), {}, "");
+    require(none.problems.size() == 1 &&
+                none.problems[0].headline == "Could not read the plug-in's current status." &&
+                none.problems[0].severity == Severity::failure,
+            "no report is a failure");
+}
+
 int main() {
     fs::path dir;
     int status = 0;
@@ -1065,6 +1173,7 @@ int main() {
         recent_tests(dir);
         watch_tests(dir);
         policy_tests();
+        top_tests();
         std::cout << "window model checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

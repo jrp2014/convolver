@@ -2137,6 +2137,13 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
     repeated), jrp agreed Option E as the design direction; the final
     measurements, pictures and decisions are archived so that the
     production window can be checked against them.
+24. **Speakers and Details until the plot** (jrp, 19 December 2026, for
+    step 1). Without the plot, Response would be empty, so until step 7
+    the bar offers **Show: Speakers · Details** and opens on Speakers,
+    with today's output levels. Response joins in step 7 and becomes the
+    default then. The bar and the workspace are laid out for all three
+    now (`policy::response_available` in `portable/window_model`), so
+    adding Response changes that flag, not the layout.
 
 Also decided: the load figures are called **Processing time** and shown as
 figures only, with no gauge or traffic-light colours; and the mock-up's

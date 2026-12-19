@@ -10,6 +10,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
+#include <initializer_list>
 #include <list>
 #include <locale>
 #include <mutex>
@@ -860,23 +861,31 @@ std::vector<HostReference> technical_details(const std::vector<HostReference>& r
 
 namespace policy {
 
-bool speakers_can_go_beside(double width, const WidthNeeds& needs) {
-    return width >= needs.response + needs.gap + needs.speakers;
+bool speakers_can_go_beside(double width, const WidthNeeds& needs, bool response) {
+    return response && width >= needs.response + needs.gap + needs.speakers;
 }
 
-Columns columns(double width, bool beside_preferred, const WidthNeeds& needs) {
-    if (beside_preferred && speakers_can_go_beside(width, needs))
+Columns columns(double width, bool beside_preferred, const WidthNeeds& needs, bool response) {
+    if (beside_preferred && speakers_can_go_beside(width, needs, response))
         return {true, width - needs.gap - needs.speakers, needs.speakers};
     return {false, width, 0};
 }
 
-std::vector<Workspace> offered_workspaces(const Columns& columns) {
+std::vector<Workspace> offered_workspaces(const Columns& columns, bool response) {
+    if (!response)
+        return {Workspace::speakers, Workspace::details};
     if (columns.speakers_beside)
         return {Workspace::response, Workspace::details};
     return {Workspace::response, Workspace::speakers, Workspace::details};
 }
 
-Workspace shown_workspace(Workspace chosen, const Columns& columns) {
+Workspace first_workspace(bool response) {
+    return response ? Workspace::response : Workspace::speakers;
+}
+
+Workspace shown_workspace(Workspace chosen, const Columns& columns, bool response) {
+    if (chosen == Workspace::response && !response)
+        return first_workspace(response);
     return chosen == Workspace::speakers && columns.speakers_beside ? Workspace::response : chosen;
 }
 
@@ -953,5 +962,101 @@ Vertical fit_height(const Heights& needs, double granted) {
 }
 
 } // namespace policy
+
+namespace {
+// Sentences joined with a space, leaving out the empty ones.
+std::string sentences(std::initializer_list<std::string_view> parts) {
+    std::string text;
+    for (const auto part : parts) {
+        if (part.empty())
+            continue;
+        if (!text.empty())
+            text += ' ';
+        text += part;
+    }
+    return text;
+}
+policy::Fix fix_for(WindowAction action) {
+    switch (action) {
+    case WindowAction::choose_filter:
+        return {fixes::choose_file, words::choose_file};
+    case WindowAction::copy_diagnostics:
+        return {fixes::copy_diagnostics, words::copy_diagnostics};
+    case WindowAction::none:
+        break;
+    }
+    return {};
+}
+} // namespace
+
+TopContent top_content(const WindowContent& c, const OutputMeterContent& meters,
+                       const std::string& watch) {
+    using policy::Problem;
+    using policy::Severity;
+    TopContent top;
+    if (!c.available) {
+        top.problems.push_back(
+            Problem{"status", Severity::failure, {}, c.problem, c.fix, fix_for(c.action)});
+    } else if (!c.filter_note.empty()) {
+        // DIAG-44: the note's first line says what was refused, the next
+        // what still plays; the report's own problem, cause and fix say why
+        // and what to do.
+        const auto end = c.filter_note.find('\n');
+        const std::string headline = c.filter_note.substr(0, end);
+        const std::string playing =
+            end == std::string::npos ? c.plays : c.filter_note.substr(end + 1);
+        top.problems.push_back(Problem{"refused",
+                                       Severity::failure,
+                                       {},
+                                       headline,
+                                       sentences({playing, c.problem, c.cause, c.fix, c.note}),
+                                       fix_for(c.action)});
+    } else if (!c.problem.empty()) {
+        // A filter that does not play as it should is a failure; a notice
+        // about one that plays (DIAG-39: a Gain mode with no gain for it, a
+        // four-channel file played as true stereo) is a note.
+        const bool failed = c.tone == StatusTone::failure ||
+                            c.status == status_number(HostStatus::load_failed) ||
+                            c.status == status_number(HostStatus::fault) ||
+                            c.status == status_number(HostStatus::mismatch) ||
+                            c.status == status_number(HostStatus::silent);
+        top.problems.push_back(Problem{"status",
+                                       failed ? Severity::failure : Severity::note,
+                                       {},
+                                       c.problem,
+                                       sentences({c.plays, c.cause, c.fix, c.note}),
+                                       fix_for(c.action)});
+    }
+    if (meters.available && meters.over)
+        top.problems.push_back(Problem{"over-full-scale",
+                                       Severity::happened,
+                                       {},
+                                       meters.summary,
+                                       meters.advice,
+                                       {fixes::reset_peaks, words::reset_peaks}});
+    if (top.problems.empty() && c.message_shown()) {
+        // What to do comes first ("Choose a filter…"), then what plays and why.
+        const bool fix_first = !c.fix.empty();
+        top.notice = Problem{"notice",
+                             Severity::note,
+                             {},
+                             fix_first ? c.fix : c.plays,
+                             sentences({fix_first ? c.plays : "", c.cause, c.note}),
+                             fix_for(c.action)};
+    }
+    if (c.facts_shown) {
+        top.description =
+            c.filter_channels + " · " + c.filter_rate + " · " + c.filter_length + " long";
+        if (!c.filter_speakers.empty())
+            top.description += " · " + c.filter_speakers;
+    }
+    if (top.problems.empty() && !top.notice) {
+        std::string summary = meters.summary;
+        if (!summary.empty() && !watch.empty())
+            summary += " · ";
+        top.quiet = summary + watch;
+    }
+    return top;
+}
 
 } // namespace convolver::view
