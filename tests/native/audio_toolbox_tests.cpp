@@ -377,7 +377,7 @@ void run(const fs::path& dir) {
         try {
             resolver.run(dir / name);
         } catch (const detail::ConfigurationError&) {
-            // Neither reader accepts this file.
+            // long.txt is refused; latin1.cfg may be, here or when its IR is read.
         }
         require(probes == std::vector<fs::path>{name},
                 std::string(name) + " still reaches the audio reader");
