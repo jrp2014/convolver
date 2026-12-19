@@ -1079,9 +1079,18 @@ void meters_never_move_the_window() {
     // Processing time lines back meanwhile), and nothing is fitted.
     [view showWorkspace:1];
     [view showReference:YES];
+    // On screen, as in a host: AppKit gave a selectable (not editable)
+    // field the focus but no field editor in a window that was never shown.
+    [host orderFrontRegardless];
     require([host makeFirstResponder:view.referenceField],
             "Technical details refused the focus: " + text(view.referenceField.stringValue));
-    require(view.referenceField.currentEditor != nil, "Technical details have no field editor");
+    if (view.referenceField.currentEditor == nil)
+        [view.referenceField selectText:nil];
+    require(view.referenceField.currentEditor != nil,
+            std::string("Technical details have no field editor: the focus is on ") +
+                text(NSStringFromClass([host.firstResponder class])) + ", the field is " +
+                (view.referenceField.hiddenOrHasHiddenAncestor ? "hidden" : "shown") +
+                ", visible " + text(NSStringFromRect(view.referenceField.visibleRect)));
     view.referenceField.currentEditor.selectedRange = NSMakeRange(0, 4);
     const NSUInteger details_fits = view.fitCount;
     meters.processing.calls = 10;
