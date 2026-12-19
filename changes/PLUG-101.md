@@ -87,3 +87,12 @@
   version on disk on a line of its own and the note saying what Reload
   replaces before it is pressed. See the
   [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes).
+- **19 December 2026.** After the second walkthrough of the mock-up, jrp
+  let the Speakers workspace scroll at 560 × 640 where it must (Windows at
+  125% and 150% needs 22 points more), keeping "These settings apply to
+  every filter in the bank." immediately below the Adjusting heading on
+  every system and display scale, provided the fade cue shows, every
+  control and explanatory line stays reachable and no text is cut at the
+  bottom without the cue. Subject to the checks of the walkthroughs'
+  findings, he agreed Option E as the design direction. See the
+  [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-policy).

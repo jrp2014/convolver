@@ -2732,6 +2732,17 @@ static std::string time_of(const std::string& name) {
 @end
 
 // The five journeys and the review's findings, checked without a person.
+// The first label under `view` whose words contain `words`.
+static NSTextField* find_words(NSView* view, NSString* words) {
+    for (NSView* child in view.subviews) {
+        if ([child isKindOfClass:[NSTextField class]] &&
+            [((NSTextField*)child).stringValue containsString:words])
+            return (NSTextField*)child;
+        if (NSTextField* found = find_words(child, words))
+            return found;
+    }
+    return nil;
+}
 int check_try(OptionETry* w, NSString* folder) {
     [[NSFileManager defaultManager] createDirectoryAtPath:folder
                               withIntermediateDirectories:YES
@@ -3123,6 +3134,52 @@ int check_try(OptionETry* w, NSString* folder) {
     [w expect:all != nil && [editor.string isEqualToString:@"-2"]
          what:@"Edit ▸ Select All (⌘A), then typing −2, replaces the typed value"];
     [typed abortEditing];
+    w.workspace = e::Workspace::analysis;
+    // Speakers at 560 where the height is short: Windows at 125% and 150%
+    // needs 22 points more than 640, and jrp let it scroll (19 December
+    // 2026) provided the fade shows, every control and line stays
+    // reachable and nothing is cut at the bottom. Here 22 points short of
+    // the Mac's own need: the workspace scrolls, the fade shows, the scope
+    // line stays right under the Adjusting heading, and scrolled to its
+    // end Adjust shows whole.
+    [w startComparing:nil];
+    w.selected = 4;
+    w.workspace = e::Workspace::speakers;
+    w.width = 560;
+    w.height = 640;
+    [w rebuild:nullptr];
+    const CGFloat needs = NSHeight(w.window.contentView.frame) - NSHeight(w->_scroll.frame) +
+                          NSHeight(w->_scroll.documentView.frame);
+    w.height = static_cast<int>(std::lround(needs)) - 22;
+    [w rebuild:nullptr];
+    const BOOL cue = [w continuesBelow] && !w->_fade.hidden;
+    [w picture:folder name:@"speakers-560-short"];
+    NSClipView* shortened = w->_scroll.contentView;
+    [shortened scrollToPoint:NSMakePoint(0, NSHeight(w->_scroll.documentView.frame) -
+                                                NSHeight(shortened.bounds))];
+    [w->_scroll reflectScrolledClipView:shortened];
+    NSView* adjust_parts[] = {
+        find_words(w.window.contentView, @"Adjusting "),
+        find_words(w.window.contentView, @"These settings apply to every filter in the bank."),
+        find_control(w.window.contentView, @"Left treble · Out 5, trim", [NSTextField class]),
+        find_control(w.window.contentView, @"Reset Alignment", [NSButton class]),
+        find_words(w.window.contentView, @"dBFS)."),
+    };
+    BOOL whole = YES;
+    for (NSView* part : adjust_parts)
+        whole = whole && part &&
+                NSContainsRect(shortened.bounds, [part convertRect:part.bounds toView:shortened]);
+    const NSRect heading_at = [adjust_parts[0] convertRect:adjust_parts[0].bounds toView:nil];
+    const NSRect scope_at = [adjust_parts[1] convertRect:adjust_parts[1].bounds toView:nil];
+    const CGFloat gap_below = NSMinY(heading_at) - NSMaxY(scope_at);
+    [w expect:cue && whole && w->_fade.hidden && gap_below > -0.5 && gap_below <= 8
+         what:[NSString stringWithFormat:@"Speakers at 560 × %d (22 points short): the fade shows, "
+                                         @"the scope line is right under the Adjusting heading, "
+                                         @"and scrolled to its end every line and control of "
+                                         @"Adjust shows whole",
+                                         w.height]];
+    [w picture:folder name:@"speakers-560-short-end"];
+    w.height = 640;
     w.workspace = e::Workspace::analysis;
     // The bottom edge (the second walkthrough): at the size granted, with
     // Speakers beside or not, the window keeps its height, the workspace

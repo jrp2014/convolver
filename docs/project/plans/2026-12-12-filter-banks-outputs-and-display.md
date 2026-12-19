@@ -2124,6 +2124,20 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
     has its own line, and the note says what Reload replaces before it is
     pressed.
 
+23. **Speakers scrolls at 560 × 640 where it must; Option E agreed**
+    (jrp, 19 December 2026, after the second walkthrough). At display scaling of
+    125% or 150%, Windows needs 662 points for Speakers at 560 × 640, 22
+    more than the window has; the workspace scrolls rather than the scope
+    sentence moving, and "These settings apply to every filter in the
+    bank." stays immediately below the Adjusting heading on every system
+    and at every display scale. That is acceptable provided the fade cue
+    shows, every control and explanatory line stays reachable, and no
+    text is cut at the bottom without the cue. Subject to the checks of
+    the walkthroughs' findings (the Clip-safe wording and cut text, typed
+    values, Reload after Keep Before, and walkthrough starts that can be
+    repeated), jrp agreed Option E as the design direction; the final
+    measurements, pictures and decisions are archived so that the
+    production window can be checked against them.
 Also decided: the load figures are called **Processing time** and shown as
 figures only, with no gauge or traffic-light colours; and the mock-up's
 visual language applies throughout Convolver's window.
