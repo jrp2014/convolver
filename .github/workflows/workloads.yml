@@ -65,6 +65,7 @@ jobs:
                                       48000, 384000, 8, 32, b"data", size))
                   f.write(struct.pack("<ff", 0.25/i, -0.5/i) * 48000)
           PY
+          printf '48000 2 2 0\n0 0\n0 0\ntest1.wav\n0\n0\n0\ntest1.wav\n1\n1\n1\n' > test.cfg
           cat > clock75.h <<'CPP'
           #include <chrono>
           #include <ctime>
@@ -97,7 +98,14 @@ jobs:
                             (const UInt8*)argv[i], strlen(argv[i]), false);
                   t.lap("URL");
                   ExtAudioFileRef ref{};
-                  check(ExtAudioFileOpenURL(url,&ref));
+                  auto status=ExtAudioFileOpenURL(url,&ref);
+                  if (strstr(argv[i],".cfg")) {
+                      t.lap("Hold-rejected-cfg");
+                      if (status == noErr) std::abort();
+                      CFRelease(url);
+                      continue;
+                  }
+                  check(status);
                   t.lap("open");
                   CFRelease(url);
                   AudioStreamBasicDescription f{};
@@ -118,7 +126,10 @@ jobs:
           }
           CPP
           clang++ -std=c++20 -O3 read75.cpp -framework CoreFoundation -framework AudioToolbox -o read75
-          for _ in {1..10}; do ./read75 "$PWD/test1.wav" "$PWD/test2.wav"; done
+          for _ in {1..10}; do
+            ./read75 "$PWD/test1.wav" "$PWD/test2.wav"
+            ./read75 "$PWD/test.cfg" "$PWD/test1.wav" "$PWD/test.cfg"
+          done
       - name: Time a fixed amount of work without files or locks
         run: |
           cat > arithmetic.cpp <<'CPP'
