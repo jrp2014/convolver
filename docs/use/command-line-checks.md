@@ -163,7 +163,8 @@ What each figure means:
 - **Impulse.** The **first arrival** is the first sample within 20 dB of the
   peak, the onset ISO 3382-1 uses. The line gives the first arrival's sign
   and the peak's separately, since a small negative first arrival can lead a
-  larger positive peak. The response **falls 60 dB below the peak** after its
+  larger positive peak, as on a high-pass or linear-phase crossover leg; the
+  peak's sign is the one that shows an inverted leg. The response **falls 60 dB below the peak** after its
   last sample within 60 dB of it.
 - **Frequency.** The level in dB in cells 1/48 octave wide from 10 Hz to
   half the sample rate. A cell's level is the average power of the response
@@ -188,17 +189,18 @@ What each figure means:
     steady noise floor, and the noise is measured after the decay has fallen
     10 dB below it. The curve stops there, and the range runs from the
     loudest 10 ms to the floor.
-  - **No noise floor:** the response ends in silence, or its last tenth is
-    still falling by more than 3 dB. The curve runs to the end, and the range
-    runs from the loudest 10 ms to the last 10 ms with sound in it.
+  - **No noise floor:** the last tenth of the response, up to its last
+    sound, is still falling by more than 3 dB. The curve runs to the end, and
+    the range runs from the loudest 10 ms to the last 10 ms with sound in it.
   - **Indeterminate:** anything else, such as a tail that rises (a late
     arrival), a decay too fast or too uneven to follow in 10 ms steps, or a
     response cut off while it still decays slowly, which looks like a floor
     but has no noise to measure. The curve runs to the end, and no range is
     given.
 
-  For octave bands, the end is judged up to the response's last sound,
-  since a band filter rings on through silence after it. The floor and the
+  Every band is judged up to the response's last sound: zeros padding a
+  measured response say nothing about its floor, and a band filter rings on
+  through them. The floor and the
   range are measured from the first sound, so a delay changes neither. The
   line says what the whole band's end is and how far its energy decays.
   Decay times (EDT, T20, T30) are not given yet: deciding when a curve

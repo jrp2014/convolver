@@ -776,7 +776,11 @@ and the owner's decision its row names, and keeps its
   not been tested on the study's other families or on measured responses.
   Also open: a response cut off while it still decays slowly, before its
   own RT60, drops less than 3 dB across its last tenth, so EDGE-2 reports
-  its end as indeterminate rather than telling it from a noise floor.
+  its end as indeterminate rather than telling it from a noise floor; a
+  2 s measured response with a 1 s low-frequency decay will often show its
+  low octave bands as indeterminate. Nor does EDGE-2 allow for a band
+  filter's own delay when it judges a band up to the response's last
+  sound.
   Validate against four independent measured-response datasets, then agree
   on the algorithm, its thresholds and how a missing time is explained with
   jrp.

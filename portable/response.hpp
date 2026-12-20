@@ -31,7 +31,7 @@ inline constexpr std::size_t envelope_columns = 1000;
 // its end. Decay times (EDT, T20, T30) are not reported: deciding when a curve
 // supports one is open research (EDGE-27).
 enum class NoiseFloor {
-    none,          // The response ends in silence or is still decaying at its end.
+    none,          // Still decaying by more than 3 dB at its last sound.
     found,         // Lundeby's method found where the decay meets the noise.
     indeterminate, // The tail is neither silent, clearly decaying nor an established floor.
 };
