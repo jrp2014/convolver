@@ -2887,6 +2887,14 @@ void bypass_while_lock_taken_before_notifying() {
     auto has_reached = reached.get_future();
     notifying = &reached;
     lock_taken = taken.get_future().share();
+    // Destroyed after `switching` has joined its thread, so no pointer to
+    // `reached` outlives the test.
+    struct Forget {
+        ~Forget() {
+            notifying = nullptr;
+            lock_taken = {};
+        }
+    } forget;
     auto switching = std::async(std::launch::async, [&] {
         notifying_thread = std::this_thread::get_id();
         unit->set_bypass(true);
