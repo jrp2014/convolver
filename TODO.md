@@ -105,7 +105,6 @@ goes first whenever one is found.
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
-| 4 | **CI-115** | Run the Audio Unit PFFFT suite for ready FFT and convolution changes | Targeted Mac coverage requested by jrp |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 | 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: DIAG-46 and DIAG-47; PERF-84, then PERF-85; API-4, PLUG-104 (after PLUG-102) and TEST-4; PLUG-105 after the Option E windows have run in hosts. The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
 
@@ -130,7 +129,7 @@ goes first whenever one is found.
 | **PERF-29** | A quicker start for long filters in Audacity: Audacity's start timed again on the current release (the restore benchmark on jrp's Mac, 13 December 2026, put Convolver's part of a 120 s restore at 53 ms), then, if preparation still dominates, shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76** | The new window layout, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
-| **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
+| **CI-85** | What the portable scope saves (CI-84, CI-115) | A few weeks of pull requests under it, from 6 December 2026 |
 | **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
 | **CI-112** | Speed budgets and Mac loading responsiveness in the overnight full CI | Measurements repeatable enough on shared runners that a slow night is not mistaken for a regression (jrp, 15 December 2026) |
 
@@ -910,13 +909,10 @@ Two smaller notes from jrp's outside review of the 1.4.31 release
   that threshold as an incident and records each night's figures for
   comparison, within the night's hour.
 
-- [ ] **CI-115 — Run the Audio Unit PFFFT tests on relevant pull requests.**
-  **Done when** ready changes to convolution, FFT backends or their build
-  settings run the Release PFFFT suite and unrelated changes still skip it.
-
 - [ ] **CI-85 — Check what the portable pull request scope saves.** Since
   CI-84 (6 December 2026) a ready pull request that changes only portable
-  code runs the Linux jobs and the Apple silicon VST3 job
+  code runs the Linux jobs and the Apple silicon VST3 job, with AU PFFFT
+  added for FFT and convolution changes (CI-115)
   ([portable code](docs/develop/ci.md#portable-code-on-a-ready-pull-request));
   its saving of about two thirds of the macOS runner-minutes is an
   estimate. **Done when**, after a few weeks, those pull requests' macOS

@@ -168,9 +168,10 @@ full run on the commit you intend to merge, with the runners kept busy.
    **The exception is a release or tag run:** while its macOS jobs are
    queued, hold back a pull request that needs more than one Mac until they
    have started. A pull request needs no Mac when it runs only Lint, one
-   when it changes only portable code or one plug-in format's files, two
-   when only the candidates build, three for other code, and five with the
-   candidates ([CI triggers](ci.md#ci-triggers) has the full list). To list
+   for most portable changes or one plug-in format, two for portable
+   FFT and convolution changes or when only the candidates build, three
+   for other code, and five with the candidates
+   ([CI triggers](ci.md#ci-triggers) has the full list). To list
    this repository's macOS jobs waiting or running (jobs in the account's
    other repositories take slots too):
 
@@ -200,7 +201,8 @@ full run on the commit you intend to merge, with the runners kept busy.
    [pull requests for one plug-in format](ci.md#pull-requests-for-one-plug-in-format));
    give a new hand-run script's tests a hook in Lint's pre-commit. A ready
    pull request that changes only portable code runs the Linux jobs and the
-   Apple silicon VST3 job, and `main`'s post-merge run tests the other
+   Apple silicon VST3 job, adding the AU PFFFT suite for FFT and
+   convolution changes. The post-merge run on `main` tests the other
    platforms ([portable code](ci.md#portable-code-on-a-ready-pull-request)).
    Its local sanitizer run stands in for them, so **record that run in the
    pull request**: the command, the CTest result and, for a DSP change, the
@@ -273,7 +275,7 @@ the pull request which rows you followed and what you ran.
 | **Prose:** Markdown whose commands no test runs (most of `docs/develop/`, `docs/project/`, `TODO.md`, `CHANGELOG.md`, `AGENTS.md`, `.claude/skills/`, and pages with marked commands where none of those commands changed, `README.md` included) | `pre-commit run --all-files`: Markdown lint, links and anchors, the repository rules. Then check that each command or script you added or changed, and each one that names something your change renames or removes, still works on the branch: the files, scripts, options, targets and tests it names exist and do what the page says. Run it in a scratch folder where that is safe, and say in the pull request what you checked | A native build, CTest or clang-tidy. CI runs only Lint, and for a `docs/use/` page with marked commands, which the packages ship and run, the candidate workflow too ([documentation-only pull requests](ci.md#documentation-only-pull-requests)) |
 | **Executable examples:** a command marked `<!-- first-use-example -->` in `README.md`, `examples/first-use/README.md` or `docs/use/first-filter.md` (`examples.first_use` runs them), or a command marked `<!-- executable-example -->` or `<!-- refused-example -->` in `docs/use/`. For the three first-use pages this is the split CI's [scope check](ci.md#documentation-only-pull-requests) makes; CI builds the candidates when an edit to a `docs/use/` page changes its marked commands or an image file no other guide shows | An [everyday build](build.md#everyday-build) and `ctest --test-dir build -R '^examples\.first_use$' --output-on-failure`; run each changed marked command with that build's `convolver` and check its output against the page (the [candidate workflow](testing.md#plug-in-candidate-checks) runs them from a package) | The sanitizer build and clang-tidy, unless code changed too |
 | **Tooling:** Python under `scripts/` or `tests/` that CTest does not run, `.pre-commit-config.yaml`, `.github/`, `.claude/hooks/` | pre-commit (ruff, actionlint, and the checkers' own tests); the script's own tests, such as `python3 tests/repository_checks_tests.py`; for a workflow, the CI run on the draft pull request | A native build, unless the script is run by CTest or builds something |
-| **Code:** C++, CMake, or a test CTest runs, outside the DSP path (CLI, I/O, configuration, presets, host lifecycle) | The [sanitizer build](build.md#sanitizer-build-for-changes) with the full CTest configuration, its result recorded in the pull request (portable code runs only Linux and one Mac in the pull request's CI, [rule 5](#full-ci-runs)); clang-tidy on the changed portable sources ([CONTRIBUTING](../../CONTRIBUTING.md#formatting-and-analysis)); the focused tests in the [change and test map](architecture.md#change-and-test-map) | |
+| **Code:** C++, CMake, or a test CTest runs, outside the DSP path (CLI, I/O, configuration, presets, host lifecycle) | The [sanitizer build](build.md#sanitizer-build-for-changes) with the full CTest configuration, its result recorded in the pull request (portable changes run Linux and one or two Macs in the pull request's CI, [rule 5](#full-ci-runs)); clang-tidy on the changed portable sources ([CONTRIBUTING](../../CONTRIBUTING.md#formatting-and-analysis)); the focused tests in the [change and test map](architecture.md#change-and-test-map) | |
 | **DSP:** convolution, routes, delays, FFT backends, kernels, dither | As for code, and report the worst error of the direct double-precision oracle tests in `tests/native/engine_tests.cpp`; measure any speed claim in a separate Release build ([how to measure](fft-measurements.md#reproduce)) | |
 | **Plug-in adapter or window:** `plugins/`, or shared host code they call | As for code, configured with the format's SDK; the format's validator, its [PLUG-2 comparisons](plugin-testing.md#plug-in-comparisons) and [pluginval](plugin-testing.md#pluginval) where they apply. What only macOS builds (the window, the Audio Unit) runs in CI if you have no Mac; say so. Before host steps on the branch, start the candidates by hand unless the pull request built them ([when pull requests build the candidates](ci.md#when-pull-requests-build-the-candidates)) | Host steps, unless the change is about behaviour only a host shows ([host testing](host-testing.md)) |
 | **Versioning:** `VERSION`, `SOURCE_PATHS`, the version workflow | `python3 tests/versioning_tests.py` ([source versioning](versioning.md)) | Running the version helper, which commits and tags |

@@ -33,6 +33,13 @@ GATE = re.compile(
     r"^    if: needs\.scope\.outputs\.(build|package) == 'true'( && needs\.scope\.outputs\.full == 'true')?$",
     re.MULTILINE,
 )
+# The AU SDK is also needed by a portable PFFFT run. Both outputs
+# stay false on drafts (test_au_pffft_scope).
+AU_GATE = re.compile(
+    r"^    if: >-\n      needs\.scope\.outputs\.build == 'true' &&\n"
+    r"      \(needs\.scope\.outputs\.full == 'true' \|\| needs\.scope\.outputs\.pffft == 'true'\)$",
+    re.MULTILINE,
+)
 # What gates a job to every platform (CI-54): a draft pull request skips it.
 MANUAL_ONLY = re.compile(r"^    if: >-\n      github\.event_name == 'workflow_dispatch' && ", re.MULTILINE)
 FULL_GATE = re.compile(r"^    if: .*needs\.scope\.outputs\.full == 'true'$", re.MULTILINE)
@@ -696,6 +703,8 @@ class Workflows(unittest.TestCase):
                             if (workflow.name, name) in BY_HAND
                             else OVERNIGHT_GATE
                             if (workflow.name, name) in OVERNIGHT
+                            else AU_GATE
+                            if (workflow.stem, name) == ('au', 'sdk')
                             else GATE
                         )
                         self.assertRegex(body, gate, name)
@@ -771,6 +780,8 @@ class Workflows(unittest.TestCase):
                 self.assertIn("        if: steps.scope.outputs.proving == 'true'\n", scope)
                 self.assertIn('      full: ${{ steps.scope.outputs.full }}\n', scope)
                 limited = {name for name, body in found.items() if FULL_GATE.search(body)}
+                if workflow.stem == 'au' and AU_GATE.search(found['sdk']):
+                    limited.add('sdk')
                 for name, body in found.items():
                     runner = re.search(r'^    runs-on: (.+)$', body, re.MULTILINE).group(1)
                     # A manual-only job, and an unconditional job that needs it,
@@ -796,6 +807,32 @@ class Workflows(unittest.TestCase):
                             name in limited or limited & {need.strip() for need in needs.split(',')},
                             f'{name} runs on {runner}, so a draft must skip it',
                         )
+
+    def test_au_pffft_steps(self):
+        """CI-115: the PFFFT build can run alone, after the same setup."""
+        workflow = jobs((WORKFLOWS / 'au.yml').read_text(encoding='utf-8'))
+        self.assertIn('      pffft: ${{ steps.scope.outputs.pffft }}', workflow['scope'])
+        au = workflow['au']
+        self.assertIn('    needs: [scope, sdk]', au)
+        self.assertIn('      FULL: ${{ needs.scope.outputs.full }}', au)
+        steps = {s.splitlines()[0]: s for s in au.split('      - name: ')[1:]}
+        for name in (
+            'Configure',
+            'Build the component, CLI and tests',
+            'AU adapter and PLUG-2 harness',
+            'Install for this user',
+            'auval (strict)',
+            'pluginval',
+            'Remove the installed Release component',
+            'FFTW for the fallback build',
+            'Configure the ThreadSanitizer build (Debug)',
+        ):
+            self.assertIn("env.FULL == 'true'", steps[name], name)
+        configure = steps['Configure the PFFFT build (Release)']
+        self.assertIn("steps.setup.outcome == 'success' && needs.scope.outputs.pffft == 'true'", configure)
+        self.assertNotIn('github.event_name', configure)
+        self.assertIn('convolver_au_suite', steps['Build the PFFFT AU tests'])
+        self.assertIn('-L au', steps['AU tests (Release, PFFFT)'])
 
     def test_scoped_matrices_parse(self):
         """Each matrix listed in a scope job is JSON once its comment lines go,
@@ -1771,6 +1808,82 @@ class CarryForward(unittest.TestCase):
             ), mock.patch.object(ci_scope, 'carried_from', return_value=carried), mock.patch('sys.stdout'):
                 ci_scope.main(['--event', event, '--workflow', workflow, '--github-output', str(output)])
             return dict(line.split('=', 1) for line in output.read_text(encoding='utf-8').splitlines())
+
+    def test_au_pffft_scope(self):
+        """CI-115: portable DSP adds just PFFFT. A full AU job can add it too."""
+
+        def scope(paths, since=None, *, draft=False):
+            return self.answer('pull_request', paths, since, 'au', draft=draft)
+
+        engine = ['portable/engine.cpp']
+        editor = ['tests/au/editor_tests.mm']
+        for path in (
+            *engine,
+            'include/convolver/engine.hpp',
+            'portable/partitions.cpp',
+            'portable/fft.hpp',
+            'portable/fft_setup_cache.hpp',
+            'portable/fft_pffft.cpp',
+            'portable/fft_fftw.cpp',
+            'portable/fft_ooura_transform.hpp',
+            'portable/fft_future.cpp',
+            'portable/attenuation.cpp',
+            'portable/figure_cache.hpp',
+            'portable/kernels.inc',
+            'portable/kernels_avx2.cpp',
+            'portable/routed_kernels.hpp',
+            'portable/host_processor.cpp',
+            'tests/native/fft_tests.cpp',
+            'tests/native/engine_tests.cpp',
+            'tests/native/pffft_allocation/pffft.c',
+        ):
+            with self.subTest(path=path):
+                result = scope([path, 'docs/develop/ci.md'])
+                self.assertEqual(
+                    (result['build'], result['full'], result['pffft'], result['proving']),
+                    ('true', 'false', 'true', 'false'),
+                )
+
+        for paths in (
+            editor + engine,
+            ['portable/fft_accelerate.cpp'],
+            ['portable/third_party/ooura/fftsg.cpp'],
+            ['cmake/ConvolverPffft.cmake'],
+            ['CMakePresets.json'],
+            ['CMakeLists.txt'],
+            ['plugins/au/CMakeLists.txt'],
+            ['packaging/release-policy.json'],
+            ['.github/workflows/au.yml'],
+            [],
+            None,
+        ):
+            with self.subTest(paths=paths):
+                result = scope(paths)
+                self.assertEqual((result['full'], result['pffft'], result['proving']), ('true', 'true', 'true'))
+
+        for paths in (
+            editor,
+            ['plugins/editor/mac/setting_rows.mm'],
+            ['portable/window_model.cpp'],
+            ['portable/host_report.cpp'],
+            ['portable/config_parse.cpp'],
+            ['TODO.md'],
+            ['docs/develop/fft-backends.md'],
+            ['plugins/vst3/processor.cpp'],
+        ):
+            with self.subTest(paths=paths):
+                self.assertEqual(scope(paths)['pffft'], 'false')
+        self.assertEqual(scope(editor)['full'], 'true')
+        self.assertEqual(scope(['portable/fft_pffft.cpp'], ['portable/fft_pffft.cpp'])['pffft'], 'true')
+        for paths in (engine, editor + engine, None):
+            result = scope(paths, draft=True)
+            self.assertEqual((result['full'], result['pffft']), ('false', 'false'))
+
+        self.assertEqual(scope(editor + engine, ['TODO.md'])['pffft'], 'false')
+        self.assertEqual(scope(editor + engine, engine)['pffft'], 'true')
+        for event in ('push', 'workflow_dispatch', 'schedule'):
+            self.assertEqual(self.answer(event, None, None, 'au')['pffft'], 'true')
+        self.assertEqual(self.answer('push', None, ['TODO.md'], 'au')['pffft'], 'false')
 
     def test_pull_request_decisions(self):
         # Code that one platform alone builds, so a ready pull request runs
