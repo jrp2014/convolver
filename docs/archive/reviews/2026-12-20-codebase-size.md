@@ -28,7 +28,7 @@ product's code and comment counts are from `cloc` 2.12.
 | Build, release and maintenance scripts, CMake, packaging | about 23,000 | |
 | CI workflows (`.github/`) | about 5,000 | |
 | Current documentation | about 34,000 | Plus 9,600 in `CHANGELOG.md` |
-| Dated records | about 71,000 | `docs/archive/` 27,000, raw data in `docs/benchmarks/` 28,000, `docs/review-2026-10/` 9,000, `docs/historical/` 8,000 |
+| Dated records | about 72,000 | `docs/archive/` 27,000, raw data in `docs/benchmarks/` 28,000, `docs/review-2026-10/` 9,000, `docs/historical/` 8,000 |
 | `historical/` | 105,000 | The 2005–2006 Windows code |
 | Files from released builds (`tests/upgrade/`) | 1.7 million | Saved state; 4,178 files, 315 of them distinct |
 
@@ -58,8 +58,9 @@ product's code and comment counts are from `cloc` 2.12.
 | Remove the repeated setup in `tests/vst3/adapter_tests.cpp` | hundreds | None: jrp chose this (TEST-5) |
 | Remove history from test comments ("Before, …"), which the changelog also holds | 1,000 to 2,000 | Trades explanation for lines; not recommended |
 
-Already settled, so not offered: sharing the identical files of
-`tests/upgrade/` (every folder stays whole, 4 December 2026), splitting
-`host.hpp` (only around a real dependency boundary), trimming the vendored
-Ooura FFT's unused routines (about 350 lines) and the repeated CI steps
+Not offered: sharing the identical files of `tests/upgrade/` (every
+folder stays whole, decided 4 December 2026) and splitting `host.hpp`
+(only around a real dependency boundary, decided 11 December 2026). Too
+small to offer: trimming the vendored Ooura FFT's unused routines (about
+350 lines, and vendored code stays as released) and the repeated CI steps
 (about 200 lines).

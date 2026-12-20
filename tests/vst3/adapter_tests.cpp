@@ -3170,7 +3170,6 @@ void latency_while_playing() {
     Controller c;
     prepare_connected(context, handler, p, c, SpeakerArr::kMono, "playing latency");
     const auto half = tap_state(48000, .5f), quarter = tap_state(48000, .25f);
-    half->seek(0, IBStream::kIBSeekSet, nullptr);
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
     require(p.setState(half.get()) == kResultOk && p.setupProcessing(setup) == kResultOk &&
                 p.setActive(true) == kResultOk && p.setProcessing(true) == kResultOk,
@@ -6030,8 +6029,7 @@ void pending_choice_follows_connection() {
     a_to_c.drop(); // The host lost the first connection's messages.
     require(a.connect(&a_to_c) == kResultOk && c.connect(&c_to_a) == kResultOk,
             "pending choice, reconnected: connect again");
-    while (c_to_a.deliver() + a_to_c.deliver() > 0) {
-    }
+    deliver_all(c_to_a, a_to_c);
     const auto settings = saved_state(a, "pending choice, reconnected: save").settings;
     require(settings && settings->latency == 1024 &&
                 latency_frames(c.getParamNormalized(latency_id)) == 1024,
