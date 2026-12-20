@@ -14,14 +14,14 @@ when CI runs which of them is in [CI](ci.md).
   each with the command-line tool; the lifecycle sequences drive each
   adapter through the host calls that restore, replace and stop it.
 - Each format also has its own tests, validators (pluginval, `auval`,
-  `lv2lint`) and headless hosts (lilv, AVAudioEngine, Ardour). None of them proves
+  `lv2lint`) and headless hosts (lilv, AVAudioEngine, Ardour, Pedalboard). None of them proves
   a named commercial host works; that is [host testing](host-testing.md).
 
 Contents: [plug-in comparisons](#plug-in-comparisons) ·
 [lifecycle sequences](#lifecycle-sequences-plug-7) ·
 [load timing](#load-timing-perf-9) ·
 [plug-in format tests](#plug-in-format-tests): [VST3](#vst3-tests),
-[pluginval](#pluginval), [Audio Unit](#audio-unit-tests),
+[pluginval](#pluginval), [Pedalboard](#pedalboard), [Audio Unit](#audio-unit-tests),
 [AVAudioEngine render](#avaudioengine-render), [LV2](#lv2-tests),
 [Ardour, headless](#ardour-headless), [Jalv, headless](#jalv-headless),
 [Carla, headless](#carla-headless)
@@ -627,6 +627,29 @@ the weekly and manual runs but not for pull requests (CI-38); on macOS the
 pre-release adds `--rtcheck relaxed`. These runs load the plug-ins without a
 filter; audio with a filter loaded is checked by the PLUG-2 harnesses, the
 VST3 acceptance test and the Audio Unit's [AVAudioEngine render](#avaudioengine-render).
+
+### Pedalboard
+
+[Pedalboard](https://github.com/spotify/pedalboard) runs the VST3 bundle
+through JUCE. The [test](../../tests/vst3/pedalboard_tests.py) loads a
+48 kHz stereo preset and compares the output with direct double-precision
+convolution (absolute error below 1e-5). It plays 512-frame blocks and
+then tests a fresh instance with blocks of 17, 63, 127, 257 and 1023 frames.
+With `reset=False`, echoes from earlier blocks must survive each increase.
+A separate instance must play exact silence at 44.1 kHz and match the
+reference again on return to 48 kHz (HOST-24).
+
+The Linux VST3 job requires Pedalboard and NumPy. Cloud sessions record
+the Python interpreter for this test in `~/.cache/convolver-setup.txt`.
+For a local
+[VST3 Release build](build.md#vst3), install them in the Python environment
+CMake selected. The test skips with code 77 if they are missing. It needs
+runtime validation and the preset tool.
+
+```sh
+python3 -m pip install pedalboard numpy
+ctest --test-dir build-vst3 -C Release -R '^vst3[.]pedalboard$' --no-tests=error -V
+```
 
 ### Audio Unit tests
 

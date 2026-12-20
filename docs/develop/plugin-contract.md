@@ -324,7 +324,10 @@ separates three responsibilities.
 
 The adapter tests `active_track_rate`, `growing_blocks` and
 `activation_callbacks` check these rules and the
-[controller notifications](plugin-diagnostics.md). The Audio Unit binds
+[controller notifications](plugin-diagnostics.md);
+`rate_changed_while_active` and `larger_blocks_while_active` replay
+foobar2000's and JUCE's orders, and `vst3.pedalboard` plays the bundle in
+[Pedalboard](plugin-testing.md#pedalboard). The Audio Unit binds
 its formats at initialization. LV2 gets the rate when instantiated and
 already divides large callbacks into smaller ones.
 

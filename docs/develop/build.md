@@ -544,6 +544,7 @@ releases, and where its archive is downloaded.
 | `lilv` (test host) and its libraries | The newest Ubuntu runner image's packages, with updates; the newest upstream releases in an advisory job, and in the Jalv job | LV2 tests | Job summary |
 | Jalv (test host) | `drobilla/jalv` tags on GitLab, built from source, and the newest Ubuntu runner image's package | The [headless Jalv job](plugin-testing.md#jalv-headless) | Job summary |
 | Carla (test host) | The newest Ubuntu runner image's package (2.5.10, Carla's newest release, on Ubuntu 26.04) | The [headless Carla jobs](plugin-testing.md#carla-headless) | Job summary |
+| Pedalboard (test host) and numpy | PyPI's newest wheels, installed by the Linux VST3 job | [`vst3.pedalboard`](plugin-testing.md#pedalboard) | The test's first line in the CTest log, and the job's pip log |
 | `auval` | Ships with macOS on the `macos-26` image | AU validation | Each run logs the macOS and Xcode versions |
 
 The other CI jobs (native, VST3, LV2 and regression) take FFTW and libsndfile

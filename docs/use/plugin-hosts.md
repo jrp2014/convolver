@@ -29,10 +29,17 @@ tried, and with which version, are on the
 - ZestBay 1.5.2, a PipeWire patchbay for Linux, can host the plug-in but
   cannot give it a filter. Use it to link programs to the Room correction
   device instead.
+- foobar2000 changes the sample rate while the plug-in runs. Convolver
+  1.4.14 then kept the first rate's filter, with every delay
+  too short. The corrected source build follows the new rate. Load a configuration list
+  with a filter for each rate your music uses.
+- Qtractor 1.5.11 crashed when Convolver 1.4.14's VST3 plug-in was
+  inserted. Use LV2 with that version or a build with the VST3 fix.
 
 Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
 [REAPER](#reaper) · [Ardour](#ardour) · [Carla](#carla) ·
-[VSTHost](#vsthost) · [ZestBay](#zestbay)
+[VSTHost](#vsthost) · [ZestBay](#zestbay) · [foobar2000](#foobar2000) ·
+[Qtractor](#qtractor) · [Pedalboard](#pedalboard)
 
 ## Audacity
 
@@ -206,6 +213,59 @@ ZestBay 1.5.2 (December 2026).
   ([system-wide filtering with PipeWire](pipewire.md)), which plays your
   filter. ZestBay shows it like any other output device, so you can link
   one program to it there and leave the rest on your usual output.
+
+## foobar2000
+
+Tried by jrp with foobar2000 2.26.4 (64-bit) and its VST adapter 0.15 on
+Windows, with Convolver 1.4.14, on 19 December 2026.
+
+- **The rate changes while the plug-in runs.** The adapter starts Convolver
+  at 44.1 kHz for each track, then switches it to the track's rate without
+  stopping it first. Convolver 1.4.14 refused the switch and
+  kept playing the 44.1 kHz filter: at 48 and 96 kHz every delay was too
+  short (an echo meant for 300 ms came at 276 and 138 ms). Status stayed
+  Active, though the log recorded the refused rate.
+  The corrected source build follows the new rate. A [configuration list](plugin-filters.md#configuration-lists) plays its
+  filter for that rate, and a single filter made for another rate plays
+  silence and shows **Mismatch**. In jrp's retest, Converter exports
+  placed the echo at 300 ms at 44.1, 48 and 96 kHz.
+- **Use a configuration list** with a filter for each rate in your music
+  library, such as 44.1, 48 and 96 kHz, so that every track is filtered.
+
+## Qtractor
+
+Tried by jrp with Qtractor 1.5.11 on Ubuntu 26.04 (ARM64), with a source
+build of Convolver 1.4.14, on 19 December 2026.
+
+- **The LV2 plug-in works.** A stereo filter chosen in its properties played
+  as expected, and the saved session reopened and played the same after the
+  filter files were moved away.
+- **The VST3 plug-in of 1.4.14 crashes Qtractor 1.5.11 when
+  inserted**, with or without a filter. Qtractor starts the plug-in before
+  it has finished setting up its own record of it, and the plug-in's
+  "parameters changed" notice then reaches that unfinished record
+  ([trace reading](../archive/reviews/2026-12-19-qtractor-vst3-crash.md)).
+  The corrected source build avoids that notice during setup. In jrp's
+  retest the plug-in loaded, both sessions reopened and the filter played
+  as expected.
+
+## Pedalboard
+
+[Pedalboard](https://github.com/spotify/pedalboard) is a Python library that
+runs plug-ins on audio arrays. jrp ran the VST3 plug-in in Pedalboard 0.9.26
+on Windows and Ubuntu on 19 December 2026: 35 of 36 checks passed, including
+every stereo example, Gain, Mix and Bypass, saved state in a new process and
+on the other system, and the whole Reservoir tail. A build of the fix below
+passed all 36 on both.
+
+- **Growing calls.** Pedalboard starts the plug-in for the first call's
+  length. When a later call was longer, Convolver 1.4.14 played
+  only the first call's frames through the filter and the rest dry, and
+  lost the tail. The corrected build keeps the tail. With 1.4.14,
+  make the first call the longest, for example a call of silence as long
+  as the longest call that follows.
+- **`reset=False`** keeps the filter's tail from one `process()` call to the
+  next, as it should.
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
 
