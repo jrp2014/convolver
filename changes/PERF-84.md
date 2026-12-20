@@ -24,6 +24,6 @@
 ## Done
 
 - [x] **PERF-84 — Validate a filter once when loading.** 20 December
-  2026, PR #PR: each filter of a restored list is validated once, when
+  2026, PR #750: each filter of a restored list is validated once, when
   decoded; the restore benchmark shows 133 ms before and 103 ms after
   ([state codec](../portable/state.cpp)).
