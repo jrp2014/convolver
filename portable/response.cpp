@@ -3,12 +3,14 @@
 // double precision with the vendored double-precision Ooura transform, so the
 // results are the same whatever FFT the engine uses.
 #include "response.hpp"
+#include "decimal_text.hpp"
 #include "third_party/ooura/fftsg_double.hpp"
 #include <algorithm>
 #include <array>
 #include <charconv>
 #include <cmath>
 #include <complex>
+#include <cstdint>
 #include <cstdio>
 #include <limits>
 #include <map>
@@ -39,8 +41,16 @@ std::size_t frames_of(double seconds, int rate) {
     return static_cast<std::size_t>(std::llround(seconds * rate));
 }
 // The padded transform: a power of two at or above max(L, min(8L, rate / 0.145 Hz)).
+// i * total / parts in 64 bits: a 32-bit size_t would overflow for a long
+// response (i * total passes 2^32 beyond about 89 s at 48 kHz).
+std::size_t spread(std::size_t i, std::size_t total, std::size_t parts) {
+    return static_cast<std::size_t>(static_cast<std::uint64_t>(i) * total / parts);
+}
+
 std::size_t transform_size(std::size_t frames, int rate) {
-    const auto fine = static_cast<std::size_t>(std::ceil(rate / narrowest_cell_hz));
+    // At most 2^30 (Ooura's transform takes an int), whatever the rate.
+    const auto fine = static_cast<std::size_t>(
+        std::min(std::ceil(rate / narrowest_cell_hz), static_cast<double>(1 << 30)));
     const auto wanted = std::max(frames, std::min(8 * frames, fine));
     std::size_t n = 2;
     while (n < wanted)
@@ -501,20 +511,36 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
     const double from_onset = d[onset];
     result.curve.resize(decay_curve_points);
     for (std::size_t k = 0; k < decay_curve_points; ++k)
-        result.curve[k] = static_cast<float>(
-            db_power(d[std::min(limit - 1, k * limit / (decay_curve_points - 1))] / from_onset));
+        result.curve[k] = static_cast<float>(db_power(
+            d[std::min(limit - 1, spread(k, limit, decay_curve_points - 1))] / from_onset));
     // Fit the curve between two levels relative to the energy from the onset:
-    // from the first frame after the onset at or below `top` dB to the first
-    // frame below `bottom` dB. A fit that fails although the curve falls that
-    // far marks the band's decay as not straight.
-    const auto fit = [&](double top, double bottom) -> std::optional<double> {
+    // from the first frame after the onset at or below `top` dB to the last
+    // frame before it falls below `bottom` dB. A time is given only when the
+    // curve falls steadily there:
+    // - the curve itself falls through at least half of the range within
+    //   those frames, so a curve that jumps across most of it (a strong
+    //   first arrival, sparse taps) or sits on a plateau in it gives none;
+    // - the fitted line falls at least half as far as the curve does, so a
+    //   curve that is flat and then drops (noise before a late spike, a
+    //   drop, a gap and a drop) gives none, where a line through it would
+    //   give a time of seconds or minutes.
+    // T20's fit, the one the summary falls back on, records why it failed.
+    const auto fit = [&](double top, double bottom, bool explain) -> std::optional<double> {
         const double upper = from_onset * std::pow(10.0, top / 10);
         const double lower = from_onset * std::pow(10.0, bottom / 10);
         const auto begin = std::find_if(d.begin() + static_cast<std::ptrdiff_t>(onset), d.end(),
                                         [&](double v) { return v <= upper; });
         const auto end = std::find_if(begin, d.end(), [&](double v) { return v < lower; });
-        if (end == d.end()) // The curve never falls that far before the limit.
+        if (end == d.end()) { // The curve does not fall below `bottom` before the limit.
+            if (explain)
+                result.times.cut_short = true;
             return std::nullopt;
+        }
+        if (begin == end) { // It jumps across the whole range in one frame.
+            if (explain)
+                result.times.unsteady = true;
+            return std::nullopt;
+        }
         // Least squares of level against time from `begin`, accumulated
         // without copies; time from `begin` keeps a long delay's large
         // times out of the sums.
@@ -529,31 +555,25 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
             sty += t * y;
         }
         const double denominator = n * stt - st * st;
-        if (n < 2 || denominator <= 0) // The curve falls that far within one frame.
-            return std::nullopt;
-        const double slope = (n * sty - st * sy) / denominator;
-        // A straight decay reaches the middle of the two levels halfway
-        // through the fitted frames; a curve that drops and then flattens
-        // (a strong first arrival, a double slope) reaches it sooner. One
-        // that stays near the upper level and then drops (noise before a
-        // late spike, say) reaches it only at the end: a line through it
-        // would give a meaningless time.
-        const double midpoint = from_onset * std::pow(10.0, (top + bottom) / 20);
-        const auto halfway = std::find_if(begin, end, [&](double v) { return v <= midpoint; });
-        const bool late = 10 * std::distance(begin, halfway) > 9 * std::distance(begin, end);
-        if (slope >= 0 || late) {
-            result.times.not_straight = true;
+        const double slope = n < 2 || denominator <= 0 ? 0 : (n * sty - st * sy) / denominator;
+        const double curve_fall =
+            db_power(*begin / from_onset) - db_power(*std::prev(end) / from_onset);
+        const double line_fall = -slope * (n - 1) / rate;
+        if (curve_fall < 0.5 * (top - bottom) || line_fall < 0.5 * curve_fall) {
+            if (explain)
+                result.times.unsteady = true;
             return std::nullopt;
         }
         return -60 / slope;
     };
     const double range = result.times.range_db;
+    result.times.depth_db = -db_power(d[limit - 1] / from_onset);
     if (range >= 20)
-        result.times.edt_s = fit(0, -10);
+        result.times.edt_s = fit(0, -10, false);
     if (range >= 35)
-        result.times.t20_s = fit(-5, -25);
+        result.times.t20_s = fit(-5, -25, true);
     if (range >= 45)
-        result.times.t30_s = fit(-5, -35);
+        result.times.t30_s = fit(-5, -35, false);
     return result;
 }
 
@@ -642,7 +662,7 @@ PairResponse analyse_pair(const Configuration& c, std::size_t input, std::size_t
     r.envelope_frames_per_column = static_cast<double>(h.size()) / static_cast<double>(columns);
     r.envelope_db.resize(columns);
     for (std::size_t col = 0; col < columns; ++col) {
-        const auto from = col * h.size() / columns, to = (col + 1) * h.size() / columns;
+        const auto from = spread(col, h.size(), columns), to = spread(col + 1, h.size(), columns);
         double m = 0;
         for (auto n = from; n < to; ++n)
             m = std::max(m, std::abs(h[n]));
@@ -704,15 +724,8 @@ PairResponse analyse_pair(const Configuration& c, std::size_t input, std::size_t
 // A fixed-point decimal, with a sign when `sign` is set, in the C locale's
 // digits (the summaries never use a locale's separators).
 std::string fixed(double v, int decimals, bool sign = false) {
-    // std::to_chars ignores the locale: a host running with decimal commas
-    // gets the same digits as the command line.
-    std::array<char, 64> buffer{};
-    char* at = buffer.data();
-    if (sign && !std::signbit(v))
-        *at++ = '+';
-    const auto written =
-        std::to_chars(at, buffer.data() + buffer.size(), v, std::chars_format::fixed, decimals);
-    return {buffer.data(), written.ptr};
+    // The C locale's digits whatever locale a host runs with (PLUG-55).
+    return detail::fixed_text(v, decimals, sign);
 }
 std::string seconds(double s) {
     if (std::abs(s) < 1)
@@ -879,8 +892,11 @@ std::string decay_words(const PairResponse& p, int rate) {
         const auto after_peak = seconds(static_cast<double>(p.frames - p.peak_frame) / rate);
         const auto range = decibels(std::max(0.0, broadband.range_db));
         text += "reverberation time not measurable (";
-        if (broadband.not_straight)
-            text += "the decay curve is not a straight line)";
+        if (broadband.range_db >= 35 && broadband.unsteady)
+            text += "the decay curve does not fall steadily)";
+        else if (broadband.range_db >= 35 && broadband.cut_short)
+            text +=
+                "the decay curve falls only " + decibels(broadband.depth_db) + " before it ends)";
         else if (broadband.noise_floor)
             text += "the decay reaches only " + range + " above the noise)";
         else if (broadband.range_db < 1)
@@ -950,8 +966,9 @@ FilterResponse analyse_response(const Configuration& c, const ResponseOptions& o
     // The transforms take an int size: keep every pair's length below 2^29
     // frames (about 3 hours at 48 kHz), so the transform stays at or below 2^30.
     constexpr std::size_t most_frames = std::size_t{1} << 29;
-    if (longest > most_frames ||
-        delays(c.input_delays) + delays(c.output_delays) > most_frames - longest)
+    const auto in_delay = delays(c.input_delays), out_delay = delays(c.output_delays);
+    if (longest > most_frames || in_delay > most_frames - longest ||
+        out_delay > most_frames - longest - in_delay) // No sum that could wrap.
         throw std::invalid_argument("response analysis: a response longer than 2^29 frames");
     // Each pair's contributions, by input then output.
     std::map<std::pair<std::size_t, std::size_t>, std::vector<Contribution>> pairs;

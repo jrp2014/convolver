@@ -37,10 +37,12 @@ struct DecayTimes {
     double range_db = 0;      // How far the decay falls before the floor or the end.
     bool noise_floor = false; // False: integrated to the end.
     bool analysed = false;    // False: the band lies above the Nyquist frequency.
-    // A time was left out although the decay fell far enough: the curve
-    // reaches the middle of the fitted levels only at the end (flat, then a
-    // drop) or does not fall.
-    bool not_straight = false;
+    // Why T20 is missing although the decay spans its 35 dB: the curve does
+    // not fall steadily through the range (it jumps across most of it, sits
+    // on a plateau, or stays flat and then drops), or it ends before falling
+    // 25 dB below the onset.
+    bool unsteady = false, cut_short = false;
+    double depth_db = 0;          // How far the curve falls from the onset to its last frame.
     std::size_t limit_frames = 0; // The integration limit; the curve covers [0, limit).
 };
 struct PathResponse {

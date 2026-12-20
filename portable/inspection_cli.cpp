@@ -407,7 +407,7 @@ void response(Json& j, const InspectedResponse& inspected) {
             j.key("range_db");
             j.number(t.range_db);
             j.boolean("noise_floor", t.noise_floor);
-            j.boolean("straight", !t.not_straight);
+            j.boolean("steady", !t.unsteady);
             j.close('}');
         }
         j.close(']');
