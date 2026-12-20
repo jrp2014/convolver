@@ -238,6 +238,7 @@ def check_todo_ids(root, files, errors):
 # The leading IDs in a PR title reserve work before the records exist.
 # Stop at the first descriptive word, even in a title without a colon.
 TITLE_ID = re.compile(r'([A-Z][A-Z0-9]*)-(\d+)(?:\.\.(?:\1-)?(\d+))?(?![\w-])')
+TITLE_NUMBER = re.compile(r'/(\d+)(?![\w-])')
 
 
 def title_ids(title):
@@ -249,7 +250,12 @@ def title_ids(title):
         # A typo in someone else's range must not expand without bound.
         if last and 0 < int(last) - int(first) < 1000:
             ids.update(f'{group}-{n}' for n in range(int(first) + 1, int(last) + 1))
-        rest = re.sub(r'^[\s,/+&]*(?:and\s+)?', '', rest[match.end() :])
+        rest = rest[match.end() :]
+        # A bare number after a slash shares the group: DIAG-46/47.
+        while number := TITLE_NUMBER.match(rest):
+            ids.add(f'{group}-{number.group(1)}')
+            rest = rest[number.end() :]
+        rest = re.sub(r'^[\s,/+&]*(?:and\s+)?', '', rest)
     return ids
 
 

@@ -590,7 +590,7 @@ contradict the record ([decision](../project/decisions.md#documentation)):
 On opening, reopening, pushing to or marking a pull request ready, Lint
 checks its new TODO IDs against earlier open pull requests, including
 drafts (CI-121). It reads the leading IDs in each title (including ranges
-such as `CI-1..3`), definitions in a changed TODO, and the names and
+such as `CI-1..3` and lists such as `DIAG-46/47`), definitions in a changed TODO, and the names and
 **Done** entries of changed fragments. It ignores references in prose
 and IDs already defined on the base branch, so two follow-ups to the same
 item can proceed. This read-only GitHub check runs only in CI. If GitHub

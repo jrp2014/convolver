@@ -49,6 +49,9 @@ class OpenClaims(unittest.TestCase):
         self.assertEqual(ids('CI-115 fix CI-116'), {'CI-115'})
         self.assertEqual(ids('CI-1..99999999: typo'), {'CI-1'})
         self.assertEqual(ids('CI-1..CI-2 and AU-3: tests'), {'CI-1', 'CI-2', 'AU-3'})
+        self.assertEqual(ids('AU-23, DIAG-46/47: fixes'), {'AU-23', 'DIAG-46', 'DIAG-47'})
+        self.assertEqual(ids('DIAG-46/DIAG-47/48 fixes'), {'DIAG-46', 'DIAG-47', 'DIAG-48'})
+        self.assertEqual(ids('CI-1/2x: tidy'), {'CI-1'})
 
     def test_base_ids(self):
         names = 'TODO.md\0changes/CI-2.md\0docs/archive/todo/old.md\0'
