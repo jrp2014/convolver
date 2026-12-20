@@ -75,6 +75,11 @@ class Stream(unittest.TestCase):
     def finish(self):
         if self.player is None:
             return
+        if self.player.stdin and self.player.stdin.closed:
+            # A test that ended the input closed it already, and some Python
+            # releases (3.13.5, in the overnight GCC container) fail
+            # communicate() on a closed stdin.
+            self.player.stdin = None
         out, err = self.player.communicate(timeout=10)
         self.assertEqual(self.player.returncode, 0, err)
         self.assertEqual(out, b'')
