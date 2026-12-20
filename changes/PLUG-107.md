@@ -13,7 +13,7 @@
 ## Done
 
 - [x] **PLUG-107 — Name the button that clears the meters plainly.** 20
-  December 2026, PR #731 ([Convolver's window](../docs/use/plugin-window.md#what-the-window-shows)).
+  December 2026, PR #733 ([Convolver's window](../docs/use/plugin-window.md#what-the-window-shows)).
 
 ## Decisions: Plug-in behaviour
 
