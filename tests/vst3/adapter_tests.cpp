@@ -128,12 +128,12 @@ void prepare_connected(HostApplication& context, Handler& handler, Processor& p,
     require(p.setBusArrangements(&layout, 1, &layout, 1) == kResultOk, what + " buses");
     activate_audio_buses(p);
 }
-void activate(Processor& p, ProcessSetup& setup, const std::string& what) {
+void activate_processing(Processor& p, ProcessSetup& setup, const std::string& what) {
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk, what);
 }
 // Activates and starts processing, as a host does before it plays.
-void start(Processor& p, ProcessSetup& setup, const std::string& what) {
-    activate(p, setup, what);
+void start_processing(Processor& p, ProcessSetup& setup, const std::string& what) {
+    activate_processing(p, setup, what);
     require(p.setProcessing(true) == kResultOk, what);
 }
 // Stops processing and deactivates, as a host does when it stops.
@@ -157,7 +157,7 @@ void add_edit(ParameterChanges& changes, ParamID id, ParamValue value, int32 off
     changes.addParameterData(id, index)->addPoint(offset, value, index);
 }
 // A process() call with only parameter changes, as hosts send while stopped.
-tresult flush(Processor& p, IParameterChanges* changes) {
+tresult flush_changes(Processor& p, IParameterChanges* changes) {
     ProcessData data{};
     data.inputParameterChanges = changes;
     return p.process(data);
@@ -458,7 +458,7 @@ void edge_cases() {
     require(out_left[15] == 0 && std::abs(out_left[16] - 1.f / 64) < 1e-6 && out_left[79] == 1,
             "bypass ramp offset/length");
     d.inputParameterChanges = nullptr;
-    require(flush(p, &changes) == kResultOk, "parameter flush with no buses");
+    require(flush_changes(p, &changes) == kResultOk, "parameter flush with no buses");
     struct InvalidCount : ParameterChanges {
         int32 PLUGIN_API getParameterCount() override {
             return -1;
@@ -467,7 +467,7 @@ void edge_cases() {
             throw std::runtime_error("negative queue count indexed a host queue");
         }
     } invalid;
-    require(flush(p, &invalid) == kResultOk,
+    require(flush_changes(p, &invalid) == kResultOk,
             "negative parameter count should act like an empty list");
     deactivate(p);
     saved.configuration->paths[0].impulse.resize(1001, 0);
@@ -542,7 +542,7 @@ void edge_cases() {
                 p.getBusArrangement(kOutput, 0, out_layout) == kResultOk &&
                 in_layout == SpeakerArr::kStereo && out_layout == SpeakerArr::kStereo,
             "initialize() after terminate() kept the old layout");
-    activate(p, setup, "stereo start after initialize()");
+    activate_processing(p, setup, "stereo start after initialize()");
     require(p.process(d) == kResultOk, "a stereo block refused after initialize()");
     p.setActive(false);
     p.terminate();
@@ -574,7 +574,7 @@ void multichannel() {
     require(p.setState(&state) == kResultOk, "restore 2x6 state");
     activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 300, 48000};
-    start(p, setup, "2x6 activate");
+    start_processing(p, setup, "2x6 activate");
     Block block(2, 6, 300);
     auto& d = block.data;
     auto& outs = block.out;
@@ -661,7 +661,7 @@ void multichannel() {
     deactivate(p);
     auto slower = setup;
     slower.sampleRate = 44100;
-    start(p, slower, "2x6 preset at 44.1 kHz on 6x6 buses must activate, silent");
+    start_processing(p, slower, "2x6 preset at 44.1 kHz on 6x6 buses must activate, silent");
     for (ParameterChanges* changes : {&bypassed, &dry_mix}) {
         d.inputParameterChanges = changes;
         for (std::size_t c = 0; c < 6; ++c)
@@ -949,7 +949,8 @@ void version1_presets() {
             require(p.setState(rewound(state)) == kResultOk, "version-1 preset rejected by layout");
             activate_audio_buses(p);
             ProcessSetup setup{kRealtime, kSample32, 300, 48000};
-            activate(p, setup, "version-1 preset failed to activate on a matching count");
+            activate_processing(p, setup,
+                                "version-1 preset failed to activate on a matching count");
             // The output mask is advice only (VST3-1): 5.1 with back or side
             // speakers suits k51 and the side-speaker 5.1; others get a notice.
             const bool five_one = arrangement == SpeakerArr::k51 || arrangement == arrangements[2];
@@ -988,7 +989,7 @@ void speaker_arrangements() {
     SpeakerArrangement cine = SpeakerArr::k71Cine, music = SpeakerArr::k71Music;
     prepare(p, context, cine, "speaker");
     ProcessSetup setup{kRealtime, kSample32, 64, 48000};
-    activate(p, setup, "speaker activate");
+    activate_processing(p, setup, "speaker activate");
     convolver::HostState saved;
     saved.configuration = convolver::Configuration{48000, 8, 8, 0x63F, {}, {}, {}};
     for (std::size_t c = 0; c < 8; ++c)
@@ -1194,7 +1195,7 @@ void failure_records() {
     Processor p;
     prepare(p, context, SpeakerArr::kStereo, "failure-record");
     ProcessSetup setup{kRealtime, kSample32, 64, 48000};
-    activate(p, setup, "failure-record activate");
+    activate_processing(p, setup, "failure-record activate");
     play_block(p, 2, 2, 64);
     require(!p.failure(), "empty instance has a failure");
     const auto stream = [](const convolver::HostState& s) {
@@ -1247,14 +1248,14 @@ void failure_records() {
     // with the reason belonging to the request that supplied it (5).
     require(p.setActive(false) == kResultOk, "failure-record deactivate");
     setup.sampleRate = 44100;
-    activate(p, setup, "activate at 44.1 kHz");
+    activate_processing(p, setup, "activate at 44.1 kHz");
     f = p.failure();
     require(f && f->kind == HostFailureKind::sample_rate && f->request.number == 5 && f->silent &&
                 f->message.problem.find("the saved filter is for 48000 Hz") == 0,
             "mismatch at activation not recorded");
     require(p.setActive(false) == kResultOk, "failure-record deactivate again");
     setup.sampleRate = 48000;
-    activate(p, setup, "activate at 48 kHz again");
+    activate_processing(p, setup, "activate at 48 kHz again");
     f = p.failure();
     require(f && f->request.number == 6, "activation failure kept, or request 6's failure lost");
     p.setActive(false);
@@ -1295,7 +1296,7 @@ void fractional_rates() {
     require(p.setState(&state) == kResultOk, "state before setup refused");
     const double pulldown = 48000 / 1.001;
     ProcessSetup setup{kRealtime, kSample32, 512, pulldown};
-    activate(p, setup, "a fractional rate refused");
+    activate_processing(p, setup, "a fractional rate refused");
     auto f = p.failure();
     require(f && f->kind == convolver::HostFailureKind::sample_rate && f->silent &&
                 f->message.problem ==
@@ -1368,7 +1369,7 @@ void fractional_rates() {
     // Back at the filter's rate, give or take floating-point rounding: the
     // filter plays again.
     setup.sampleRate = std::nextafter(48000.0, 49000.0);
-    activate(p, setup, "the filter's rate refused");
+    activate_processing(p, setup, "the filter's rate refused");
     f = p.failure();
     require(!f || !f->silent, "the filter's rate did not bring the filter back");
     require(logged("Started at 48000 Hz, 2 in, 2 out"), "a rounded rate not logged as 48000 Hz");
@@ -1438,7 +1439,7 @@ void kept_until_channels_fit() {
         require(p.initialize(&context) == kResultOk, "initialize");
         require(p.setBusArrangements(&one, 1, &one, 1) == kResultOk, "mono buses");
         activate_audio_buses(p);
-        start(p, setup, "start");
+        start_processing(p, setup, "start");
         if (working)
             require(p.setState(state_of(mono).get()) == kResultOk, "the working filter");
         play_block(p, 1, 1, 512); // The host plays with mono buses.
@@ -1494,10 +1495,10 @@ void bypassed_log_lines() {
     wrong.configuration->sample_rate = 44100;
     require(p.setState(stream(good).get()) == kResultOk, "bypassed log filter");
     ProcessSetup setup{kRealtime, kSample32, 64, 48000};
-    activate(p, setup, "bypassed log activate");
+    activate_processing(p, setup, "bypassed log activate");
     ParameterChanges on;
     add_edit(on, bypass_id, 1);
-    require(flush(p, &on) == kResultOk, "bypassed log bypass");
+    require(flush_changes(p, &on) == kResultOk, "bypassed log bypass");
     play_block(p, 2, 2, 64);
     // A replacement refused while bypassed (here, a filter with more
     // channels than this plug-in takes; PLUG-84 keeps restored state that
@@ -1628,7 +1629,7 @@ void status_and_log() {
     require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "status buses");
     activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 64, 48000};
-    activate(p, setup, "status activate");
+    activate_processing(p, setup, "status activate");
     require(contains(shown(), "audio passes unchanged") && contains(log_text(), "VST3 #") &&
                 contains(log_text(), ": Started at 48000 Hz, 2 in, 2 out, blocks of up to 64 "
                                      "frames. No filter. Audio passes unchanged."),
@@ -1820,7 +1821,7 @@ void status_and_log() {
             "the default Latency again");
     require(p.setActive(false) == kResultOk, "status deactivate");
     setup.sampleRate = 44100;
-    activate(p, setup, "status activate at 44.1 kHz");
+    activate_processing(p, setup, "status activate at 44.1 kHz");
     require(contains(shown(), "Silent, waiting for 48000 Hz: the host runs at 44100 Hz") &&
                 contains(log_text(), "Started at 44100 Hz, 2 in, 2 out, blocks of up to 64 "
                                      "frames. Convolver plays silence. The saved filter is for "
@@ -1872,7 +1873,7 @@ void tail_measured_at_output() {
     write_rewound_state(state, saved, "encode tail state");
     require(p.setState(&state) == kResultOk, "restore tail state");
     ProcessSetup setup{kRealtime, kSample32, 64, 48000};
-    activate(p, setup, "tail activate");
+    activate_processing(p, setup, "tail activate");
     const auto tail = p.getTailSamples();
     require(tail == 299 + latency_samples, "tail is not the filter's tail plus the latency");
     p.setProcessing(true);
@@ -1921,7 +1922,7 @@ void output_silence_flags() {
     // 100-frame calls: not a multiple or divisor of the 64-frame first block.
     constexpr int frames = 100;
     ProcessSetup setup{kRealtime, kSample32, frames, 48000};
-    activate(p, setup, "silence activate");
+    activate_processing(p, setup, "silence activate");
     const auto tail = static_cast<int>(p.getTailSamples());
     p.setProcessing(true);
     std::array<float, frames> left{}, right{}, out_left{}, out_right{};
@@ -2014,7 +2015,7 @@ void output_silence_flags_64() {
     require(p.setState(&state) == kResultOk, "restore 64-bit silence state");
     constexpr int frames = 100;
     ProcessSetup setup{kRealtime, kSample64, frames, 48000};
-    start(p, setup, "64-bit silence activate");
+    start_processing(p, setup, "64-bit silence activate");
     std::array<double, frames> left{}, right{}, out_left{}, out_right{};
     double* ins[] = {left.data(), right.data()};
     double* outs[] = {out_left.data(), out_right.data()};
@@ -2228,7 +2229,7 @@ void settings_parameters() {
     write_rewound_state(state, half, "encode settings state");
     require(p.setState(&state) == kResultOk, "restore settings state");
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
-    start(p, setup, "settings activate");
+    start_processing(p, setup, "settings activate");
     std::array<float, 512> in{}, out{};
     FloatBlock<1> buffers({in.data()}, {out.data()}, 512);
     auto& d = buffers.data;
@@ -2481,7 +2482,7 @@ void silent_follows_mix() {
     write_rewound_state(state, zero, "silent status state");
     require(p.setState(&state) == kResultOk, "silent status restore");
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
-    start(p, setup, "silent status activate");
+    start_processing(p, setup, "silent status activate");
     play_block(p, 1, 1, 512);
     const auto status = [&] {
         return static_cast<convolver::HostStatus>(
@@ -2525,7 +2526,7 @@ void silent_mix_set_before_pairing() {
     write_rewound_state(state, zero, "unpaired Mix state");
     require(p.setState(&state) == kResultOk, "unpaired Mix restore");
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
-    start(p, setup, "unpaired Mix activate");
+    start_processing(p, setup, "unpaired Mix activate");
     // After the processor's restore, before the halves pair.
     require(c.setParamNormalized(mix_id, .5) == kResultOk, "unpaired Mix set");
     require(p.connect(&c) == kResultOk && c.connect(&p) == kResultOk, "unpaired Mix connect");
@@ -2584,7 +2585,7 @@ void gain_modes() {
     write_rewound_state(state, two, "gain modes state");
     require(p.setState(&state) == kResultOk, "gain modes restore");
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
-    start(p, setup, "gain modes activate");
+    start_processing(p, setup, "gain modes activate");
     std::array<float, 512> in{}, out{};
     FloatBlock<1> buffers({in.data()}, {out.data()}, 512);
     auto& d = buffers.data;
@@ -2795,7 +2796,7 @@ void estimate_waits() {
         ProcessSetup setup{mode, kSample32, 512, 48000};
         {
             const convolver::test_log::LogSince log(process_log);
-            start(p, setup, "estimate waits activate");
+            start_processing(p, setup, "estimate waits activate");
             activation_log = log.text();
         }
         int blocks = 2; // As gain_modes' restored instance.
@@ -3044,7 +3045,7 @@ void same_filter_restore(bool project) {
     second->seek(0, IBStream::kIBSeekSet, nullptr);
     require(p.setState(&first) == kResultOk, "same filter restore");
     ProcessSetup setup{kRealtime, kSample32, static_cast<int32>(block), 48000};
-    start(p, setup, "same filter activate");
+    start_processing(p, setup, "same filter activate");
     std::vector<float> input(frames), output(frames);
     for (std::size_t t = 0; t < at; ++t)
         input[t] = unit(random);
@@ -3467,7 +3468,7 @@ void latency_handover_does_not_wait() {
     Controller c;
     prepare_connected(context, handler, p, c, SpeakerArr::kMono, "handover");
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
-    start(p, setup, "handover activate");
+    start_processing(p, setup, "handover activate");
     std::array<float, 512> in{}, out{};
     FloatBlock<1> buffers({in.data()}, {out.data()}, 512);
     auto& d = buffers.data;
@@ -3543,7 +3544,7 @@ void chosen_file_kept_until_it_fits() {
     require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "chosen kept: buses");
     activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
-    start(p, setup, "chosen kept: activate");
+    start_processing(p, setup, "chosen kept: activate");
     play_block(p, 2, 2, 64); // The host plays: its configuration is settled.
     const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-chosen-kept");
     write_impulse_wav(folder / "slow.wav", 44100, 2, 8);
@@ -3620,7 +3621,7 @@ void report_and_files() {
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "report buses");
     activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
-    activate(p, setup, "report activate");
+    activate_processing(p, setup, "report activate");
     report = c.report();
     require(shown(report).sample_rate == 48000, "report rate after activation");
     // A window reads twice a second; the host is asked to reread the
@@ -3639,7 +3640,7 @@ void report_and_files() {
     // A Gain the host changed reaches the report when the window asks again.
     ParameterChanges gain;
     add_edit(gain, gain_id, normalized_gain(-12));
-    require(flush(p, &gain) == kResultOk, "report gain");
+    require(flush_changes(p, &gain) == kResultOk, "report gain");
     require(c.report() != report, "report not refreshed on request");
     require(convolver::host_reports_built() == built + 1,
             "the Gain change built " + std::to_string(convolver::host_reports_built() - built) +
@@ -3748,7 +3749,7 @@ void chosen_file_on_wider_bus() {
     Controller c;
     prepare_connected(context, handler, p, c, SpeakerArr::k51, "wider bus");
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
-    activate(p, setup, "wider bus: activate");
+    activate_processing(p, setup, "wider bus: activate");
     const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-wider");
     write_impulse_wav(folder / "band.wav", 48000, 1, 8);
     std::ofstream(folder / "filter.cfg")
@@ -3813,7 +3814,7 @@ void chosen_preset(bool offers_dirty) {
     SpeakerArrangement mono = SpeakerArr::kMono;
     prepare_connected(context, handler, p, c, mono, "chosen preset");
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
-    activate(p, setup, "chosen preset: activate");
+    activate_processing(p, setup, "chosen preset: activate");
     const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-chosen-preset");
     const auto write = [&](const char* name, const std::vector<std::byte>& bytes) {
         const auto path = folder / name;
@@ -3880,7 +3881,7 @@ void chosen_preset(bool offers_dirty) {
     int32 index = 0;
     changes.addParameterData(gain_id, index)->addPoint(0, handler.edits[1].value, index);
     changes.addParameterData(mix_id, index)->addPoint(0, handler.edits[4].value, index);
-    require(flush(p, &changes) == kResultOk, "chosen preset: process");
+    require(flush_changes(p, &changes) == kResultOk, "chosen preset: process");
     require(std::abs(p.settings().gain_db + 6) < 1e-9 && p.settings().mix == .5 &&
                 p.getLatencySamples() == 512,
             "chosen preset: the host's values changed the settings");
@@ -4045,7 +4046,7 @@ void chosen_preset_before_activation() {
             "inactive preset: the settings were not reported to the host");
     activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
-    activate(p, setup, "inactive preset: activate");
+    activate_processing(p, setup, "inactive preset: activate");
     require(p.getLatencySamples() == 1024 && p.status().status == convolver::HostStatus::active,
             "inactive preset: the first activation does not play the preset's Latency");
     std::filesystem::remove_all(folder);
@@ -4079,7 +4080,7 @@ void refused_state_keeps_parameters() {
     auto playing = state_at(48000, 1024, -6);
     require(restore(*playing) == kResultOk, "refused state: the first filter");
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
-    activate(p, setup, "refused state: activate");
+    activate_processing(p, setup, "refused state: activate");
     play_block(p, 1, 1, 64);
     const auto shown_latency = [&] { return latency_frames(c.getParamNormalized(latency_id)); };
     require(p.getLatencySamples() == 1024 && shown_latency() == 1024,
@@ -4139,7 +4140,7 @@ void active_track_rate() {
     require(p.initialize(&context) == kResultOk, "track initialize");
     activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 512, 44100};
-    activate(p, setup, "track start");
+    activate_processing(p, setup, "track start");
     auto entries = std::make_shared<convolver::HostList>();
     for (const auto rate : {44100, 48000, 96000}) {
         const auto position = static_cast<unsigned>(entries->size()) + 1;
@@ -4199,7 +4200,7 @@ void activation_callbacks() {
     handler.restarts.clear();
     activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
-    activate(p, setup, "callbacks activate");
+    activate_processing(p, setup, "callbacks activate");
     require(handler.restarts.empty(), "restart inside setup or activation");
     require(c.setParamNormalized(gain_id, normalized_gain(-6)) == kResultOk &&
                 handler.restarts.empty(),
@@ -4390,7 +4391,7 @@ void list_follows_host() {
     require(state.list && state.list->size() == 2, "list follows: the flush lost the list");
     // The host plays at 48 kHz: the 48 kHz entry plays.
     ProcessSetup project{kRealtime, kSample32, 512, 48000};
-    activate(p, project, "list follows: the host starts at 48 kHz");
+    activate_processing(p, project, "list follows: the host starts at 48 kHz");
     play_block(p, 1, 1, 64);
     auto status = p.status();
     require(status.status == convolver::HostStatus::active &&
@@ -4506,7 +4507,7 @@ void rate_changed_while_active() {
     Controller c;
     prepare_connected(context, handler, p, c, SpeakerArr::kMono, "rate while active");
     ProcessSetup setup{kOffline, kSample32, 512, 44100};
-    start(p, setup, "rate while active: start at 44.1 kHz");
+    start_processing(p, setup, "rate while active: start at 44.1 kHz");
     require(c.load_file((folder / "rates.txt").string()) && !p.failure(),
             "rate while active: the list refused");
     std::vector<float> impulse(2048);
@@ -4622,7 +4623,7 @@ void larger_blocks_while_active() {
         SpeakerArrangement mono = SpeakerArr::kMono;
         prepare_connected(context, handler, p, c, mono, "larger blocks");
         ProcessSetup setup{kRealtime, kSample32, 17, 48000};
-        start(p, setup, "larger blocks: start with 17 frames");
+        start_processing(p, setup, "larger blocks: start with 17 frames");
         require(c.load_file((folder / "room.cfg").string()) && !p.failure(),
                 "larger blocks: the filter refused");
         const auto output = play_mono(p, setup, input, growing, [&](int frames) {
@@ -4691,7 +4692,7 @@ void list_window_entry() {
         SpeakerArrangement stereo = SpeakerArr::kStereo;
         prepare_connected(context, handler, p, c, stereo, "list entry");
         ProcessSetup at48{kRealtime, kSample32, 512, 48000};
-        activate(p, at48, "list entry: the host starts at 48 kHz");
+        activate_processing(p, at48, "list entry: the host starts at 48 kHz");
         play_block(p, 2, 2, 64);
         require(c.load_file((folder / "formats.txt").string()) && !p.failure(),
                 "list entry: the list refused while the host plays");
@@ -4699,7 +4700,7 @@ void list_window_entry() {
         // The project's rate changes: the host stops, sets up, starts again.
         require(p.setActive(false) == kResultOk, "list entry: the host stops");
         ProcessSetup at96{kRealtime, kSample32, 512, 96000};
-        activate(p, at96, "list entry: the host starts at 96 kHz");
+        activate_processing(p, at96, "list entry: the host starts at 96 kHz");
         play_block(p, 2, 2, 64);
         require(!p.failure() && p.status().text.find("Filter loaded: 96000 Hz, 2 in, 2 out") == 0,
                 ("list entry: at 96 kHz, status " + p.status().text).c_str());
@@ -4728,7 +4729,7 @@ void list_window_entry() {
                 c.setState(&controller) == kResultOk,
             "list entry: reopen the controller");
     ProcessSetup at48{kRealtime, kSample32, 512, 48000};
-    activate(p, at48, "list entry: the reopened project starts");
+    activate_processing(p, at48, "list entry: the reopened project starts");
     play_block(p, 2, 6, 64);
     require(!p.failure() && p.status().text.find("Filter loaded: 48000 Hz, 2 in, 6 out") == 0,
             ("list entry: reopened, status " + p.status().text).c_str());
@@ -4832,7 +4833,7 @@ void chosen_before_host_plays() {
     // Played once at 48 kHz, then stopped: a list chosen now is kept whole
     // and plays its 48 kHz entry (EDGE-1).
     ProcessSetup project{kRealtime, kSample32, 512, 48000};
-    activate(p, project, "before play: the host starts at 48 kHz");
+    activate_processing(p, project, "before play: the host starts at 48 kHz");
     play_block(p, 1, 1, 64);
     require(p.setActive(false) == kResultOk, "before play: playback stops");
     require(c.load_file((folder / "rates.txt").string()) && !p.failure(),
@@ -4926,7 +4927,7 @@ void load_without_set_dirty(bool offers_dirty) {
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "no-dirty buses");
     activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
-    activate(p, setup, "no-dirty activate");
+    activate_processing(p, setup, "no-dirty activate");
     // A Latency other than the default, so "keeps its value" is checked
     // against a value the user chose.
     const auto latency = normalized_latency(1024);
@@ -4969,7 +4970,7 @@ void load_without_set_dirty(bool offers_dirty) {
             "the edit's value handed back read as a new Latency");
     ParameterChanges changes;
     add_edit(changes, latency_id, latency);
-    require(flush(p, &changes) == kResultOk, "no-dirty process");
+    require(flush_changes(p, &changes) == kResultOk, "no-dirty process");
     require(p.getLatencySamples() == 1024, "the edit's value in process() changed the latency");
     handler.edits.clear();
     play_block(p, 1, 1, 64); // PLUG-27: refused only while the host plays audio.
@@ -6640,7 +6641,7 @@ void edits_survive_late_answer() {
     require(restore(*playing) == kResultOk, "late answer: the first filter");
     deliver();
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
-    activate(p, setup, "late answer: activate");
+    activate_processing(p, setup, "late answer: activate");
     play_block(p, 1, 1, 64);
     deliver();
     // Gain and Mix reach the processor in process(), as hosts pass them.
@@ -7101,7 +7102,7 @@ void settings_at_state_limit() {
     // The host changes Gain to -6 dB, as in the review.
     ParameterChanges gain;
     add_edit(gain, gain_id, normalized_gain(-6));
-    require(flush(p, &gain) == kResultOk && p.settings().gain_db != 0, "limit gain");
+    require(flush_changes(p, &gain) == kResultOk && p.settings().gain_db != 0, "limit gain");
     MemoryStream saved;
     require(p.getState(&saved) == kResultOk, "the filter at the limit did not save with Gain");
     saved.seek(0, IBStream::kIBSeekSet, nullptr);
@@ -7223,7 +7224,7 @@ void processing(const std::filesystem::path& preset_path) {
                                                         : 0.);
     };
     ProcessSetup setup{kRealtime, kSample32, 73, 48000};
-    activate(p, setup, "activate");
+    activate_processing(p, setup, "activate");
     require(p.setProcessing(true) == kResultOk && p.getLatencySamples() == latency_samples,
             "start latency");
     std::array<float, 73> samples{};
@@ -7249,7 +7250,7 @@ void processing(const std::filesystem::path& preset_path) {
     require(p.process(flush) == kResultOk, "parameter-only flush");
     require(p.setProcessing(false) == kResultOk && p.setActive(false) == kResultOk, "stop");
     setup.symbolicSampleSize = kSample64;
-    activate(p, setup, "64-bit setup");
+    activate_processing(p, setup, "64-bit setup");
     require(p.canProcessSampleSize(kSample64) == kResultOk, "64-bit negotiation");
     p.setProcessing(true);
     std::array<double, 73> doubles{};
