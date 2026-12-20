@@ -1691,6 +1691,12 @@ Contents: [direction](#direction) · [releases](#releases) ·
   Keep ordinary single-filter playback at its existing cost
   ([filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#what-switching-sounds-like),
   [measurements](../develop/fft-measurements.md#continuous-ab-comparison)).
+- **20 December 2026.** Fix the stale VST3 Status in hosts that keep their
+  own copy of each value before the next release, rather than release with
+  the limitation and fix it later (jrp, "Fix first, then release", after
+  the Carla job failed on the v1.4.30 tag). Replaces the 19 December 2026
+  entry that accepted the lag as a documented limitation. See
+  [plug-in diagnostics](../develop/plugin-diagnostics.md).
 
 ## Identities and file formats
 
