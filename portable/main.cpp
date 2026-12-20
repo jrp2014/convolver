@@ -347,22 +347,15 @@ std::optional<convolver::OutputEncoding> named_format(const std::filesystem::pat
                                                  : convolver::SampleType::float32};
 }
 // CONTAINER-TYPE, as --output-format takes it.
-// GCC 12.3 warns -Wrestrict, wrongly, inside libstdc++ where an optimised
-// build puts text in front of a temporary string (CI-48).
-#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wrestrict"
-#endif
 std::string format_text(convolver::OutputEncoding format) {
     std::string type{container_text(format.container)};
     for (const auto& [text, value] : samples)
-        if (value == format.sample)
-            type += "-" + std::string(text);
+        if (value == format.sample) {
+            type += '-';
+            type += text;
+        }
     return type;
 }
-#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
-#pragma GCC diagnostic pop
-#endif
 // DIAG-14: --output-format chose another file type than the output's name
 // says (wav-pcm24 for out.flac): a warning, as the file is still written. RF64
 // is often named .wav, so that is no warning.
