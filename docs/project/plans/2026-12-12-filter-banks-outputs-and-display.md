@@ -983,9 +983,10 @@ build on:
   forward filtering), since it would measure the band filter's ringing.
 - Loudness is not part of `FilterResponse`: EDGE-4's `pink_level_db()`
   (`portable/comparison.hpp`) already gives it.
-- With four bins needed in a cell, a filter needs direct sums until its
-  transform reaches four times `rate / 0.145 Hz` (about 27.5 s of filter),
-  for example below 25 Hz for 65,536 taps at 48 kHz. The cost on PERF-3's
+- With four bins needed in a cell, some cells use direct sums until the
+  transform reaches four times `rate / 0.145 Hz`. The transform is a power
+  of two, so at 48 kHz only filters longer than 2^20 frames (21.8 s) need
+  none; 65,536 taps at 48 kHz need them below 25 Hz. The cost on PERF-3's
   workloads is in the
   [measurement record](../../archive/test-results/2026-12-20-edge-2-response-cost/README.md).
 
