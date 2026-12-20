@@ -2258,35 +2258,42 @@ std::wstring Editor::watch_note_text() const {
 // Shows the settings as the host has them now (automation, its own
 // controls), except the one the user is dragging or typing.
 void Editor::read_settings() {
-    // PLUG-50: in any Gain mode but Manual (0), Gain's trackbar and box dim and
-    // the box shows the gain the mode plays; the Gain setting is kept for Manual.
-    // Only once the report says what the mode plays: until the plug-in has
-    // applied a new mode, Gain stays as it was (gain_moded(), PLUG-73).
-    const bool moded = gain_moded(gain_mode_ != SIZE_MAX ? plain(settings_[gain_mode_]) : NAN,
-                                  content_.gain_played, content_.gain_note);
+    const double choice = gain_mode_ != SIZE_MAX ? plain(settings_[gain_mode_]) : NAN;
+    const auto display = gain_display(choice, content_.reported_gain_mode);
+    const bool automatic = display != GainDisplay::manual;
+    const bool pending = display == GainDisplay::pending;
     for (std::size_t i = 0; i < settings_.size(); ++i) {
         Setting& s = settings_[i];
-        const double value = plain(s);
+        const double value = i == gain_mode_ ? choice : plain(s);
         if (std::isnan(value) || !s.control)
             continue;
         if (i + 1 == gain_mode_) {
-            EnableWindow(s.control, !moded);
-            EnableWindow(s.value, !moded);
-            if (moded) {
+            EnableWindow(s.control, !automatic);
+            // A disabled edit dims the number. Read-only keeps the system
+            // text colour (WM_CTLCOLORSTATIC), including in high contrast.
+            if (((GetWindowLongPtrW(s.value, GWL_STYLE) & ES_READONLY) != 0) != automatic)
+                SendMessageW(s.value, EM_SETREADONLY, automatic, 0);
+            EnableWindow(s.value, !automatic || pending || !content_.gain_played.empty());
+            set_tip(s.value, wide(pending     ? pending_gain_help
+                                  : automatic ? automatic_gain_help
+                                              : value_box_help));
+            if (automatic) {
                 edits_.hold(i);
                 const std::string& played = content_.gain_played;
                 // The number, not the box's text, which strtod would read in
                 // the host's locale (PLUG-55).
-                if (content_.gain_played_db)
+                if (!pending && content_.gain_played_db)
                     SendMessageW(s.control, TBM_SETPOS, TRUE,
                                  position(s, *content_.gain_played_db));
                 setting_text_ = true;
-                set_text(s.value, wide(played));
+                set_text(s.value, pending ? L"…" : wide(played));
                 setting_text_ = false;
                 // Or, with no figure, what the mode cannot say (PLUG-50), as
                 // the macOS window has it.
-                value_for_screen_readers(s, played.empty() ? content_.gain_note
-                                                           : spoken_setting(played, utf8(s.unit)));
+                value_for_screen_readers(s, pending ? pending_gain_help
+                                            : played.empty()
+                                                ? content_.gain_note
+                                                : spoken_setting(played, utf8(s.unit)));
                 continue;
             }
         }
@@ -2295,7 +2302,8 @@ void Editor::read_settings() {
             if (SendMessageW(s.control, CB_GETCURSEL, 0, 0) != index)
                 SendMessageW(s.control, CB_SETCURSEL, static_cast<WPARAM>(index), 0);
             if (i == gain_mode_) { // PLUG-50: under the Gain row.
-                set_text(s.value, wide(content_.gain_note));
+                set_text(s.value,
+                         display == GainDisplay::automatic ? wide(content_.gain_note) : L"");
                 continue;
             }
             set_text(s.value,

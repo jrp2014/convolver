@@ -60,7 +60,7 @@ NSTextField* label_reading(NSView* view, NSString* words) {
 // way round. The expression it replaced, [[NSColor labelColor]
 // colorWithAlphaComponent:0.7], stayed in the appearance it was made in
 // (checked on the macOS CI runner, 27 November 2026).
-void colours_follow_appearance() {
+void colours_follow_appearance(NSTextField* automaticGain) {
     const auto made_in = [](NSAppearanceName name, NSColor* (^make)(void)) {
         __block NSColor* made = nil;
         [[NSAppearance appearanceNamed:name] performAsCurrentDrawingAppearance:^{
@@ -101,6 +101,10 @@ void colours_follow_appearance() {
         return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
     };
     for (NSAppearanceName name : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        const double ratio = contrast(drawn_in(name, automaticGain.textColor),
+                                      drawn_in(name, automaticGain.backgroundColor));
+        std::cout << "Automatic Gain contrast in " << text(name) << ": " << ratio << ":1\n";
+        require(ratio >= 4.5, "automatic gain is too faint in " + text(name));
         NSColor* background = drawn_in(name, [NSColor windowBackgroundColor]);
         NSColor* failure = drawn_in(name, convolver::view::failure_colour());
         NSColor* warning = drawn_in(name, convolver::view::warning_colour());
@@ -309,6 +313,21 @@ void window() {
         "after loading: " + text(shown.statusField.stringValue) + ", " +
             text(shown.filterNameField.stringValue) + ", " +
             text(shown.watchNoteField.stringValue));
+    // A menu action must update the box before the next polling tick.
+    [mode selectItemAtIndex:1];
+    [mode sendAction:mode.action to:mode.target];
+    const auto calculated = c.report();
+    require(calculated && !calculated->gain_played.empty() &&
+                text(shown.settingValues[0].stringValue) == calculated->gain_played &&
+                shown.settingValues[0].enabled && !shown.settingValues[0].editable &&
+                !shown.settingSliders[0].enabled,
+            "Auto gain must be readable, read-only and current on selection");
+    colours_follow_appearance(shown.settingValues[0]);
+    [mode selectItemAtIndex:0];
+    [mode sendAction:mode.action to:mode.target];
+    require(shown.settingValues[0].editable && shown.settingSliders[0].enabled &&
+                [shown.settingValues[0].stringValue isEqualToString:@"0"],
+            "the menu did not restore the editable Manual gain immediately");
     // PLUG-76: ordinary stereo bypass keeps the message collapsed and height steady.
     {
         const CGFloat active_h = NSHeight(shown.frame);
@@ -750,7 +769,6 @@ int main() {
     @autoreleasepool {
         try {
             [NSApplication sharedApplication];
-            colours_follow_appearance();
             audio_rows_follow_report_changes();
             output_section_follows_meters();
             window();

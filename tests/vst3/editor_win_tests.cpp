@@ -740,6 +740,23 @@ void window(const fs::path& picture) {
                 utf8(text(item(shown, win::filter_name))) + ", " +
                 utf8(text(item(shown, win::description))));
     require(convolver::recent_files().size() == 1, "not in the recent files");
+    const auto manual = text(gain_box);
+    const auto choose_gain = [&](WPARAM index) {
+        SendMessageW(mode, CB_SETCURSEL, index, 0);
+        SendMessageW(shown, WM_COMMAND,
+                     MAKEWPARAM(win::settings + win::setting_stride + win::control, CBN_SELCHANGE),
+                     reinterpret_cast<LPARAM>(mode));
+    };
+    choose_gain(1);
+    const auto calculated = c.report();
+    require(calculated && !calculated->gain_played.empty() &&
+                utf8(text(gain_box)) == calculated->gain_played && IsWindowEnabled(gain_box) &&
+                (GetWindowLongPtrW(gain_box, GWL_STYLE) & ES_READONLY) && !IsWindowEnabled(gain),
+            "automatic gain must be readable, current and read-only before the timer");
+    choose_gain(0);
+    require(!(GetWindowLongPtrW(gain_box, GWL_STYLE) & ES_READONLY) && text(gain_box) == manual &&
+                IsWindowEnabled(gain),
+            "Manual must restore the editable gain immediately");
     const auto active_tip = tip_text(shown, item(shown, win::status));
     require(!active_tip.empty() && active_tip != no_filter_tip,
             "the status word's tooltip did not follow the status: " + utf8(active_tip));

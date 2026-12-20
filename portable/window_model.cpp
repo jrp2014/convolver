@@ -357,8 +357,11 @@ std::string watch_note(const std::string& path, bool watching) {
     return "Reloads when " + file_name(path) + " changes.";
 }
 
-bool gain_moded(double mode, std::string_view played, std::string_view note) {
-    return !std::isnan(mode) && std::lround(mode) != 0 && (!played.empty() || !note.empty());
+GainDisplay gain_display(double choice, GainMode reported) {
+    if (!std::isfinite(choice) || std::lround(choice) == 0)
+        return GainDisplay::manual;
+    return std::lround(choice) == static_cast<long>(reported) ? GainDisplay::automatic
+                                                              : GainDisplay::pending;
 }
 
 std::string spoken_setting(std::string_view number, std::string_view unit) {
@@ -938,6 +941,8 @@ std::string filter_description(const WindowContent& c) {
     if (!c.facts_shown)
         return {};
     auto text = c.filter_channels + " · " + c.filter_rate + " · " + c.filter_length + " long";
+    if (c.status == status_number(HostStatus::mismatch))
+        text = "Filter: " + text;
     if (!c.filter_speakers.empty())
         text += " · " + c.filter_speakers;
     return text;

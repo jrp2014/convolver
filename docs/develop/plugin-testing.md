@@ -448,7 +448,7 @@ works it through its controls as a user would: HWND only, not resizable,
 twice the width at a content scale of 2, the status and title, the trackbars
 and the Latency list, a Gain the host set, a typed value with a decimal
 comma and a key on the trackbar each one edit, the Gain mode list leading
-the Gain row (Gain's trackbar and box disabled outside Manual, with the note
+the Gain row (Gain's trackbar disabled and its value read-only outside Manual, with the note
 under the row), a Latency choice, Bypass, a dropped WAV loaded and the
 project marked changed, the Choose Filter menu's commands (sent as
 `WM_COMMAND`, so the menu need not open): Reload, a change reloaded on the

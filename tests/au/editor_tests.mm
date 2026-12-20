@@ -556,7 +556,7 @@ void window() {
     check(unit.configure(44100, 2, 2, 512), "stereo formats");
     check(unit.initialize(), "stereo initialization");
     [view refresh];
-    require([view.statusField.stringValue isEqualToString:@"Active"],
+    require([view.statusField.stringValue isEqualToString:@"Loaded"],
             "window status on stereo " + text(view.statusField.stringValue));
 
     // Gain and Mix as sliders with their values typed beside them (jrp's
@@ -768,9 +768,10 @@ void window() {
     const auto mode_note = [&](bool shown) {
         for (int i = 0; i < 500; ++i) {
             [view refresh];
-            const BOOL says = view.settingValues[0].stringValue.length > 0 ||
+            const BOOL says = (view.settingValues[0].stringValue.length > 0 &&
+                               ![view.settingValues[0].stringValue isEqualToString:@"…"]) ||
                               view.settingValues[1].stringValue.length > 0;
-            if (shown ? !view.settingSliders[0].enabled && !view.settingValues[0].enabled && says
+            if (shown ? !view.settingSliders[0].enabled && !view.settingValues[0].editable && says
                       : view.settingSliders[0].enabled &&
                             view.settingValues[1].stringValue.length == 0)
                 return true;
@@ -869,7 +870,7 @@ void window() {
     check(unit.load(state_of(identity(44100, 1))), "mono preset");
     check(unit.initialize(), "mono initialization with a mono filter");
     [view refresh];
-    require([view.statusField.stringValue isEqualToString:@"Active"],
+    require([view.statusField.stringValue isEqualToString:@"Loaded"],
             "window status after the fix " + text(view.statusField.stringValue));
 
     // PLUG-82: a host change while typing keeps the unfinished text. After
@@ -1265,7 +1266,8 @@ void files() {
             "a chosen file sent no ClassInfo or PresentPreset notification");
     require(present_preset(unit) == "stereo.wav", "present preset: " + present_preset(unit));
     auto r = report(unit);
-    require(r.status_name == "Active" && [view.statusField.stringValue isEqualToString:@"Active"],
+    require(r.status_name == "Active" && [view.statusField.stringValue isEqualToString:@"Loaded"] &&
+                [view.statusField.toolTip containsString:@"bypass"],
             "after the stereo file: " + text(r.status_name) + ": " + text(r.explanation));
     require(contains(reference_text(r), stereo.c_str()) &&
                 [view.filterNameField.stringValue isEqualToString:@"stereo.wav"],
@@ -1395,7 +1397,7 @@ void files() {
     NSString* expected_still =
         [NSString stringWithFormat:@"Still playing “%@”.", @(long_named.filename().c_str())];
     require(report(unit).status_name == "Load failed" &&
-                [view.statusField.stringValue isEqualToString:@"Active"] &&
+                [view.statusField.stringValue isEqualToString:@"Loaded"] &&
                 !report(unit).problem.empty() &&
                 [view.problemHeadlineField.stringValue
                     isEqualToString:@"Could not load “three.wav”."] &&
@@ -1463,8 +1465,9 @@ void files() {
     // steady, while copied diagnostics still say what plays.
     unit.set_bypass(true);
     [view refresh];
-    require(report(unit).status_name == "Bypassed" && NSHeight(view.frame) == active_height &&
-                view.problemsArea.hidden &&
+    require(report(unit).status_name == "Bypassed" &&
+                [view.statusField.stringValue isEqualToString:@"Bypassed"] &&
+                NSHeight(view.frame) == active_height && view.problemsArea.hidden &&
                 contains(diagnostics(unit), "Bypassed: the input plays unfiltered."),
             "ordinary stereo bypass: height " + std::to_string(NSHeight(view.frame)) + " vs " +
                 std::to_string(active_height));
@@ -1519,8 +1522,8 @@ void files() {
     require(![view finishChoosing:first_pick URL:url(three)],
             "first instance accepted the incompatible file");
     [second refresh];
-    require([view.statusField.stringValue isEqualToString:@"Active"] &&
-                [second.statusField.stringValue isEqualToString:@"Active"] &&
+    require([view.statusField.stringValue isEqualToString:@"Loaded"] &&
+                [second.statusField.stringValue isEqualToString:@"Loaded"] &&
                 [view.problemHeadlineField.stringValue containsString:@"three.wav"] &&
                 second.problemsArea.hidden && loaded_path(unit) == again.string() &&
                 loaded_path(other) == stereo.string(),

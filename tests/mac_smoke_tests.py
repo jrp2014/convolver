@@ -29,6 +29,7 @@ TEXT = SCRIPT.read_text(encoding='utf-8')
 PLUGIN_TEXTS = (
     'No filter loaded',
     'Active',
+    'Loaded',
     'Mismatch',
     'Audio fault',
     'Sample rate',

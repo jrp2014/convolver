@@ -2074,8 +2074,9 @@ void kept_list() {
     {
         const auto both = std::make_shared<const HostList>(HostList{
             {1, false, false, "slow.cfg", std::make_shared<const Configuration>(filter(44100, 2))},
-            {2, false, false, "fast.cfg",
-             std::make_shared<const Configuration>(filter(96000, 2))}});
+            {2, false, false, "fast.cfg", std::make_shared<const Configuration>(filter(96000, 2))},
+            {3, false, false, "surround.cfg",
+             std::make_shared<const Configuration>(filter(88200, 6))}});
         HostFilter g(8);
         HostState two;
         two.list = both;
@@ -2085,11 +2086,13 @@ void kept_list() {
         g.confirm();
         const auto line = host_status(g, stereo, true, {});
         const auto gr = host_report(g, facts(stereo));
-        require(
-            g.kept_unsuited() &&
-                contains(line.text, "waiting for 44100 or 96000 Hz: the host runs at 48000 Hz") &&
-                fact(gr, "Host sample rate").note == "the filter is for 44100 or 96000 Hz",
-            "a list's rates: " + line.text + " | " + fact(gr, "Host sample rate").note);
+        require(g.kept_unsuited() &&
+                    contains(line.text,
+                             "waiting for 44100, 88200 or 96000 Hz: the host runs at 48000 Hz") &&
+                    contains(gr.plays, "This track can use 44100 or 96000 Hz.") &&
+                    fact(gr, "Host sample rate").note ==
+                        "the filter is for 44100, 88200 or 96000 Hz",
+                "a list's rates: " + line.text + " | " + fact(gr, "Host sample rate").note);
     }
     // Channels only: the suggestion keeps the host's rate.
     const auto quad = f.activation(HostLayout{48000, 4, 4});
@@ -2202,6 +2205,7 @@ void encoding() {
     r.reference = {{"Software", "Convolver"}, {"", "a line without a label"}};
     r.sample_rate = 96000;
     r.latency_waits = true;
+    r.reported_gain_mode = GainMode::estimate;
     r.gain_played = "-7.3";
     r.gain_played_db = -7.25;
     r.log_written = false;
@@ -2306,13 +2310,28 @@ void output_routes() {
                 std::ranges::all_of(r.outputs, [](const auto& o) { return o.speaker.empty(); }),
             "crossover output rows");
     {
-        // A 5.1 bus names each output's speaker when the filter does not.
+        // Both editors derive the workspace button from the displayed rows.
+        const auto workspace = [](const HostReport& report) {
+            const auto rows =
+                view::speakers_content(view::window_content(&report, true, true), {}).rows;
+            return std::string(
+                view::workspace_name(view::Workspace::speakers, view::speakers_named(rows)));
+        };
         HostLayout surround{48000, 6, 6};
         surround.output_speakers = 0x3f; // FL FR FC LFE BL BR
+        HostFilter split(8);
+        split.load(HostState{crossover}, surround, [](const HostPlayback&) {});
+        const auto routed = host_report(split, facts(surround));
+        require(workspace(routed) == "Outputs" && routed.outputs.size() == 6 &&
+                    routed.outputs[2].feed == expected[2].second &&
+                    std::ranges::all_of(routed.outputs,
+                                        [](const auto& o) { return o.speaker.empty(); }),
+                "the host's 5.1 bus labelled an unlabelled 2 to 6 crossover");
         HostFilter g(8);
         g.load(HostState{filter(48000, 6)}, surround, [](const HostPlayback&) {});
         const auto named = host_report(g, facts(surround));
-        require(named.outputs.size() == 6 && named.outputs[0].speaker == "Front left" &&
+        require(workspace(named) == "Speakers" && named.outputs.size() == 6 &&
+                    named.outputs[0].speaker == "Front left" &&
                     named.outputs[3].speaker == "Subwoofer" &&
                     named.outputs[5].speaker == "Back right" &&
                     decode_report(encode_report(named)) == named,

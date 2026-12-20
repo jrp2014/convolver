@@ -294,8 +294,9 @@ done once for all three formats:
   in the agreed form, the filter described, each output's speaker, route
   and level, playback with today's controls, Technical details), nothing
   removed and no bank or display feature yet; kept lean (the plan's
-  decision 25). Both windows and their tests are rebuilt (#675); the
-  screenshots, host checks and walkthrough remain. **Done when** both
+  decision 25). Both windows and their tests are rebuilt (#675). Recheck
+  crossover labels, Audio Unit bypass, list rates and automatic Gain (#732)
+  in the remaining host checks, screenshots and walkthrough. **Done when** both
   windows follow the agreed layout at its sizes, with their tests,
   accessible names, the keyboard order, Light and Dark screenshots checked against
   [the agreed design](docs/archive/test-results/2026-12-19-option-e-design/README.md),

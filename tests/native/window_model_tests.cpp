@@ -381,10 +381,14 @@ void shared_text_tests() {
                 spoken_setting("-6", " dB") == "-6 dB" && spoken_setting("3.5", "") == "3.5" &&
                 spoken_setting("", "dB").empty(),
             "spoken setting values");
-    require(!gain_moded(0, "-7.3", "") && !gain_moded(NAN, "-7.3", "") && !gain_moded(1, "", "") &&
-                gain_moded(1, "-7.3", "") && gain_moded(2, "", "No figure for this filter.") &&
-                gain_moded(1.4, "-7.3", ""),
-            "Gain mode rule");
+    require(gain_display(0, GainMode::estimate) == GainDisplay::manual &&
+                gain_display(NAN, GainMode::set) == GainDisplay::manual &&
+                gain_display(1, GainMode::set) == GainDisplay::pending &&
+                gain_display(2, GainMode::estimate) == GainDisplay::pending &&
+                gain_display(1, GainMode::no_clipping) == GainDisplay::pending &&
+                gain_display(1, GainMode::estimate) == GainDisplay::automatic &&
+                gain_display(2, GainMode::no_clipping) == GainDisplay::automatic,
+            "Gain must wait for a report from the selected automatic mode");
 }
 
 void choose_tests() {
@@ -960,6 +964,10 @@ void top_tests() {
         require(c.tone == StatusTone::warning && top_message(c)->kind == TopKind::warning,
                 "Audio fault, Mismatch and Silent are warnings, as their Status");
     }
+    active.status.status = HostStatus::mismatch;
+    require(filter_description(window_content(&active, true, true))
+                .starts_with("Filter: 2 in → 6 out · 48000 Hz"),
+            "the retained filter rate must not look like the host rate");
     active.status.status = HostStatus::load_failed;
     require(top_message(window_content(&active, true, true))->kind == TopKind::failure,
             "Load failed is a failure");
