@@ -2,6 +2,7 @@
 """Drive a live child, stopping the PCM clock between blocks."""
 
 import array
+import faulthandler
 import http.client
 import json
 import math
@@ -336,4 +337,7 @@ class Stream(unittest.TestCase):
 
 
 if __name__ == '__main__':
+    # A hang prints every thread's stack before CTest's limit, so the
+    # failure names the test and the wait that never ended.
+    faulthandler.dump_traceback_later(45, exit=True)
     unittest.main()
