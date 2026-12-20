@@ -2635,6 +2635,10 @@ struct LatencyHold {
     At at = At::start;                     // Where its runs are held.
     bool released = false, closing = false;
     int runs = 0; // Of that unit.
+    // The same count, for a test that must wait for a held run without
+    // synchronising with it (relaxed: no happens-before edge for
+    // ThreadSanitizer, unlike the mutex), as formats_while_latency_work_runs.
+    std::atomic<int> reached{0};
 };
 // AU-3: the hooks below are set once in main(), before any unit exists, and
 // a test publishes the hold here (HoldScope) only once it is set up. A test that
@@ -2652,6 +2656,7 @@ void hold_latency(AudioComponentInstance unit, LatencyHold::At at) noexcept {
     if (unit != h->unit || at != h->at)
         return;
     ++h->runs;
+    h->reached.fetch_add(1, std::memory_order_relaxed);
     h->changed.notify_all();
     h->changed.wait(lock, [&] { return h->released; });
 }
@@ -2685,6 +2690,7 @@ class HoldScope {
             hold.at = at;
             hold.released = hold.closing = false;
             hold.runs = 0;
+            hold.reached.store(0, std::memory_order_relaxed);
         }
         latency_hold = &hold;
     }
@@ -2927,46 +2933,49 @@ void bypass_while_lock_taken_before_notifying() {
             "bypass with the lock taken before notifying: the Status says \"" + text + "\"");
 }
 
-// AU-23: the host sets the stream formats while the Latency work runs on
-// its own queue, as a host may set a rate while a Latency change it made
-// is applied. AUBase stores the formats unguarded, so the work must read
-// the copy made under the control lock, never AUBase's. Without that
-// ThreadSanitizer reports the race (au.yml runs au.adapter under it); every
-// build checks that the work still finishes.
+// AU-23: the host sets the stream formats while the Latency work holds the
+// control lock, having read the formats, as a host may set a rate while a
+// Latency change it made is applied. AUBase stores the formats unguarded, so
+// the work must read the copy made under the control lock, never AUBase's.
+// The test waits for the held run through a relaxed counter, so nothing
+// orders the work's read before the host's write but the component itself:
+// without the copy ThreadSanitizer reports the race (au.yml runs au.adapter
+// under it). Every build checks that the formats then take effect.
 void formats_while_latency_work_runs() {
     Unit unit;
     check(unit.configure(48000, 2, 2, 512), "formats");
     check(unit.load(state_of(stereo(48000))), "filter");
     require(latency_settled(unit), "the load's Latency run did not finish");
-    std::atomic<bool> done{false};
+    const HoldScope scope(unit.get(), LatencyHold::At::locked);
+    auto& hold = scope.hold;
+    set_parameter(unit, au::latency_parameter, 3.f);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while (hold.reached.load(std::memory_order_relaxed) == 0) {
+        if (std::chrono::steady_clock::now() > deadline) {
+            std::cerr << "the Latency run did not reach its hold within 60 s" << std::endl;
+            std::_Exit(1);
+        }
+        std::this_thread::yield();
+    }
+    // The host's call writes AUBase's formats, then waits for the lock the
+    // held run has.
     std::exception_ptr failed;
     std::thread host([&] {
         try {
-            for (int i = 0; !done.load() && i < 400; ++i)
-                check(unit.configure(i % 2 ? 48000 : 44100, 2, 2, 512),
-                      "formats while the work runs");
+            check(unit.configure(44100, 2, 2, 512), "formats while the work holds the lock");
         } catch (...) {
             failed = std::current_exception();
         }
     });
-    try {
-        for (int i = 0; i < 400; ++i) {
-            set_parameter(unit, au::latency_parameter, static_cast<float>(i % 8));
-            std::this_thread::yield();
-        }
-    } catch (...) {
-        done = true;
-        host.join();
-        throw;
-    }
+    release(hold);
     host.join();
     if (failed)
         std::rethrow_exception(failed);
     require(latency_settled(unit), "the Latency work did not finish");
-    check(unit.configure(48000, 2, 2, 512), "formats after the work");
-    check(unit.initialize(), "initialization after the work");
-    require(status_text(unit) == "Filter loaded: 48000 Hz, 2 in, 2 out.",
-            "after formats set during the Latency work: " + status_text(unit));
+    check(unit.initialize(), "initialization at the new rate");
+    const auto text = status_text(unit);
+    require(text.find("44100") != std::string::npos,
+            "after formats set while the Latency work held the lock: " + text);
     unit.uninitialize();
 }
 
