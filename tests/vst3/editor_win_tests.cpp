@@ -1263,11 +1263,10 @@ void window(const fs::path& picture) {
 }
 
 // PLUG-50: the note under the Gain row is in the size a view asks for
-// before it is attached, so a project restored in No clipping opens with
-// room for it and asks the host for no other height once it shows it.
-// Windows open on the workspace the last one showed: this runs after
-// mix_note(), which leaves Speakers. Details would also add its Audio facts
-// after opening, which this test does not check.
+// before it is attached, before any control holds its text: a project
+// restored in No clipping, with no filter, opens taller than one in Manual.
+// (Other parts, such as Details' Audio facts, still arrive after opening,
+// so the opening size is not compared with the size the window then asks.)
 void gain_note_in_opening_size() {
     HostApplication context;
     Handler handler; // Outlive the controller and the view, which hold them.
@@ -1285,7 +1284,19 @@ void gain_note_in_opening_size() {
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
             "opening size: activate");
+    const auto opening_height = [&] {
+        IPlugView* unattached = c.createView(ViewType::kEditor);
+        ViewRect asked;
+        require(unattached && unattached->getSize(&asked) == kResultTrue, "opening size: view");
+        unattached->release();
+        return asked.getHeight();
+    };
+    const int32 manual = opening_height();
     c.setParamNormalized(gain_mode_id, 1.0); // No clipping, with no filter.
+    const int32 with_note = opening_height();
+    require(with_note > manual,
+            "the opening size has no room for the Gain note: " + std::to_string(with_note) +
+                " in No clipping, " + std::to_string(manual) + " in Manual");
     IPlugView* view = c.createView(ViewType::kEditor);
     ViewRect size;
     require(view && view->getSize(&size) == kResultTrue && view->setFrame(&frame) == kResultTrue,
@@ -1297,14 +1308,9 @@ void gain_note_in_opening_size() {
     require(shown != nullptr, "opening size: no window");
     tick(shown, win::refresh_timer);
     HWND note = setting(shown, 1, win::value);
-    std::string heights;
-    for (const auto& asked : frame.asked)
-        if (asked.getHeight() != size.getHeight())
-            heights += " " + std::to_string(asked.getHeight());
     require(text(note) == L"Each filter gets its own gain when it loads." &&
-                IsWindowVisible(note) && fits(note) && heights.empty(),
-            "the opening size of " + std::to_string(size.getHeight()) +
-                " did not hold the Gain note: asked" + heights + ", note " + utf8(text(note)));
+                IsWindowVisible(note) && fits(note),
+            "the Gain note in No clipping: " + utf8(text(note)));
     require(view->removed() == kResultOk, "opening size: remove");
     view->release();
     DestroyWindow(host);
