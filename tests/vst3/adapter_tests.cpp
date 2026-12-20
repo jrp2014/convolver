@@ -4541,8 +4541,8 @@ void write_echo_wav(const std::filesystem::path& path, int rate, int echo) {
 }
 // HOST-24: mono audio through process() in calls of `sizes` frames, in
 // order, each after `before` (the host's calls ahead of it); the output.
-std::vector<float> play_mono(Processor& p, const std::vector<float>& input,
-                             const std::vector<int>& sizes,
+std::vector<float> play_mono(Processor& p, const ProcessSetup& setup,
+                             const std::vector<float>& input, const std::vector<int>& sizes,
                              const std::function<void(int)>& before = {}) {
     std::vector<float> output(input.size());
     std::size_t at = 0;
@@ -4554,6 +4554,7 @@ std::vector<float> play_mono(Processor& p, const std::vector<float>& input,
         std::vector<float> in(input.begin() + static_cast<std::ptrdiff_t>(at),
                               input.begin() + static_cast<std::ptrdiff_t>(at + n));
         FloatBlock<1> block({in.data()}, {output.data() + at}, static_cast<int32>(n));
+        block.data.processMode = setup.processMode;
         require(p.process(block.data) == kResultOk,
                 "a call of " + std::to_string(n) + " frames refused");
         at += n;
@@ -4607,21 +4608,22 @@ void rate_changed_while_active() {
             "rate while active: the list refused");
     std::vector<float> impulse(2048);
     impulse[0] = impulse[1000] = 1;
-    require(echo_error(impulse, play_mono(p, impulse, {512}), 30) < 1e-6f,
+    require(echo_error(impulse, play_mono(p, setup, impulse, {512}), 30) < 1e-6f,
             "rate while active: the 44.1 kHz entry does not play at 44.1 kHz");
     // The same settings again, while active (foobar2000's converter), or
     // another sample size: kept, with the filter's history (an echo across
     // the call).
     std::vector<float> late(1024);
     late[500] = 1;
-    const auto across = play_mono(p, late, {512}, [&](int) {
+    const auto across = play_mono(p, setup, late, {512}, [&](int) {
         require(p.setupProcessing(setup) == kResultOk,
                 "rate while active: the same settings refused");
     });
     require(echo_error(late, across, 30) < 1e-6f,
             "rate while active: the same settings cut the echo");
     // Start an echo in a float block and finish it in a double block.
-    auto switched = play_mono(p, std::vector<float>(late.begin(), late.begin() + 512), {512});
+    auto switched =
+        play_mono(p, setup, std::vector<float>(late.begin(), late.begin() + 512), {512});
     ProcessSetup doubles = setup;
     doubles.symbolicSampleSize = kSample64;
     std::array<double, 512> samples{};
@@ -4630,7 +4632,8 @@ void rate_changed_while_active() {
     input.numChannels = output.numChannels = 1;
     input.channelBuffers64 = output.channelBuffers64 = &channel;
     auto data = process_data(input, output);
-    data.symbolicSampleSize = kSample64;
+    data.symbolicSampleSize = doubles.symbolicSampleSize;
+    data.processMode = doubles.processMode;
     data.numSamples = 512;
     require(p.setupProcessing(doubles) == kResultOk && p.process(data) == kResultOk,
             "rate while active: double block refused");
@@ -4644,7 +4647,7 @@ void rate_changed_while_active() {
     require(status.status == convolver::HostStatus::active &&
                 status.text.find("Filter loaded: 48000 Hz") == 0,
             "rate while active: at 48 kHz, status " + status.text);
-    require(echo_error(impulse, play_mono(p, impulse, {512}), 40) < 1e-6f,
+    require(echo_error(impulse, play_mono(p, setup, impulse, {512}), 40) < 1e-6f,
             "rate while active: the 48 kHz entry does not play at 48 kHz");
     // A rate the list has no entry for: Mismatch's silence, not the 48 kHz
     // filter at 96 kHz.
@@ -4653,7 +4656,7 @@ void rate_changed_while_active() {
     status = p.status();
     require(status.status == convolver::HostStatus::mismatch,
             "rate while active: at 96 kHz, status " + status.text);
-    const auto silent = play_mono(p, impulse, {512});
+    const auto silent = play_mono(p, setup, impulse, {512});
     require(std::all_of(silent.begin(), silent.end(), [](float x) { return x == 0; }),
             "rate while active: a filter played at 96 kHz");
     require(c.diagnostics().find("Started at 96000 Hz") != std::string::npos,
@@ -4664,7 +4667,7 @@ void rate_changed_while_active() {
                 p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk &&
                 p.setProcessing(true) == kResultOk,
             "rate while active: restart at 48 kHz");
-    require(echo_error(impulse, play_mono(p, impulse, {512}), 40) < 1e-6f,
+    require(echo_error(impulse, play_mono(p, setup, impulse, {512}), 40) < 1e-6f,
             "rate while active: the 48 kHz entry after a restart");
     // A start again without a stop (JUCE's) keeps the processor playing,
     // with its history, including one built for a new Latency: an impulse
@@ -4674,7 +4677,7 @@ void rate_changed_while_active() {
     std::vector<float> one(1024);
     one[300] = 1;
     bool started = false;
-    const auto delayed = play_mono(p, one, {512}, [&](int) {
+    const auto delayed = play_mono(p, setup, one, {512}, [&](int) {
         if (std::exchange(started, true))
             require(p.setActive(true) == kResultOk && p.getLatencySamples() == 256,
                     "rate while active: a start again lost the new Latency");
@@ -4723,7 +4726,7 @@ void larger_blocks_while_active() {
                 "larger blocks: start with 17 frames");
         require(c.load_file((folder / "room.cfg").string()) && !p.failure(),
                 "larger blocks: the filter refused");
-        const auto output = play_mono(p, input, growing, [&](int frames) {
+        const auto output = play_mono(p, setup, input, growing, [&](int frames) {
             if (frames <= setup.maxSamplesPerBlock)
                 return;
             setup.maxSamplesPerBlock = frames;

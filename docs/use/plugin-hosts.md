@@ -223,11 +223,12 @@ Windows, with Convolver 1.4.14, on 19 December 2026.
   at 44.1 kHz for each track, then switches it to the track's rate without
   stopping it first. Convolver 1.4.14 refused the switch and
   kept playing the 44.1 kHz filter: at 48 and 96 kHz every delay was too
-  short (an echo meant for 300 ms came at 276 and 138 ms), with no warning.
+  short (an echo meant for 300 ms came at 276 and 138 ms). Status stayed
+  Active, though the log recorded the refused rate.
   The corrected source build follows the new rate. A [configuration list](plugin-filters.md#configuration-lists) plays its
   filter for that rate, and a single filter made for another rate plays
-  silence and shows **Mismatch**. jrp's retry with a build of the fix
-  played the 300 ms echo at 44.1, 48 and 96 kHz.
+  silence and shows **Mismatch**. In jrp's retest, Converter exports
+  placed the echo at 300 ms at 44.1, 48 and 96 kHz.
 - **Use a configuration list** with a filter for each rate in your music
   library, such as 44.1, 48 and 96 kHz, so that every track is filtered.
 
