@@ -961,6 +961,15 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **REL-53 — Name the encoding of every text file the Python reads or
+  writes.** 19 December 2026, PR #723
+  ([automated checks](docs/develop/workflow.md#automated-checks)).
+- [x] **REL-52 — Write the release build information as valid JSON
+  whatever the flags hold.** 19 December 2026, PR #723
+  ([candidates](docs/develop/releasing.md#candidates)).
+- [x] **REL-51 — Make the installers from the source archive's own
+  files.** 19 December 2026, PR #723
+  ([candidates](docs/develop/releasing.md#candidates)).
 - [x] **HOST-24 — VST3 host setup and activation.**
   19 December 2026, PR #724 ([adapter contract](docs/develop/plugin-contract.md#vst3-setup-and-transport-host-24)).
 - [x] **DIAG-45 — Improve the contrast of “Could not load” on macOS.**

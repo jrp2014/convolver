@@ -74,6 +74,29 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Scripts and tests (REL-53): every Python text file read or written under
+  `scripts/` and `tests/` names UTF-8, so Windows no longer reads release
+  notes, manifests and fixtures as cp1252; 329 calls had named no
+  encoding. A [repository rule](docs/develop/workflow.md#automated-checks)
+  now refuses a `read_text`, `write_text` or text-mode `open` without one,
+  which ruff's `unspecified-encoding` rule cannot do: it is a preview rule
+  and sees only `Path` objects it can name. Output read from a subprocess
+  keeps the platform's encoding, as the tools write in it.
+- Releases (REL-52): the release build's `release-build-info-<config>.json`
+  escapes each string it holds (`cmake/ConvolverJson.cmake`), so compiler
+  flags with a quote or a backslash, such as `-DNAME="a\b"`, no longer make
+  it invalid JSON, which stopped `verify_artifact.py`. No release build's
+  flags have held either, and for them the file is byte for byte as before.
+- Releases (REL-51): a candidate's package phase now makes the installers'
+  generated sources with the source archive's own `installers.py`, so the
+  plug-in identities, the macOS preinstall script and the policy they use
+  are the archive's. Before, it called the checkout's copy, which read the
+  checkout's `plugins/identities.json` and `prune-old-examples.sh`, contrary
+  to the [package phase's isolation](docs/develop/releasing.md#candidates).
+  CI builds the archive from the same commit in the same run, so no
+  published package was affected. A test gives the archive identities and a
+  script that differ from the checkout's and checks the installers use
+  them.
 - The headless LV2 and VST3 tests skip MIDI patch loading when creating
   Ardour sessions and fail on any session creation abort (HOST-8).
 - Design (PLUG-101): Option E, the window that filter banks, the speakers
