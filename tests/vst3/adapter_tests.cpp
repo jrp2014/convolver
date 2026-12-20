@@ -4378,6 +4378,71 @@ void activation_callbacks() {
     p.terminate();
 }
 
+// VST3-42: Carla 2.5.10's JUCE host keeps a copy of each value it has read
+// and takes a new one only when asked to reload (kParamValuesChanged), so
+// it kept showing Waiting for host after HOST-24. A host that has read
+// Status, by value or by its text, is asked at activation and then reads
+// the new Status; the next Gain edit still asks nothing. The same when a
+// controller restore made on a worker thread is taken first, inside the
+// activation's message (the independent review of #729). Qtractor 1.5.11,
+// which reads no read-only parameter, is activation_callbacks' host.
+void status_copy_told() {
+    enum class Read { value, text, value_then_worker_restore };
+    for (const auto read : {Read::value, Read::text, Read::value_then_worker_restore}) {
+        const std::string name = read == Read::text    ? "copy by text"
+                                 : read == Read::value ? "copy by value"
+                                                       : "copy with a worker restore";
+        HostApplication context;
+        Handler handler;
+        Processor p;
+        Controller c;
+        require(initialize_connected(context, handler, p, c), name + ": initialize");
+        convolver::HostState saved;
+        saved.configuration =
+            convolver::Configuration{48000,
+                                     2,
+                                     2,
+                                     0,
+                                     {},
+                                     {},
+                                     {{std::vector<float>{1}, {{0, 1}}, {{0, 1}}},
+                                      {std::vector<float>{1}, {{1, 1}}, {{1, 1}}}}};
+        require(p.setState(state_stream(saved, name.c_str()).get()) == kResultOk,
+                name + ": restore");
+        String128 text{};
+        if (read == Read::text)
+            c.getParamStringByValue(status_id, normalized_status(convolver::HostStatus::unchecked),
+                                    text);
+        else
+            require(c.getParamNormalized(status_id) ==
+                        normalized_status(convolver::HostStatus::unchecked),
+                    name + ": not Waiting for host before activation");
+        activate_audio_buses(p);
+        ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+        require(p.setupProcessing(setup) == kResultOk, name + ": setup");
+        if (read == Read::value_then_worker_restore) {
+            convolver::HostState restored;
+            restored.settings = convolver::HostSettings{.gain_db = -12};
+            auto stream = state_stream(restored, name.c_str());
+            std::thread worker([&] { c.setComponentState(stream.get()); });
+            worker.join();
+        }
+        handler.restarts.clear();
+        require(p.setActive(true) == kResultOk, name + ": activate");
+        require(handler.restarts == std::vector<int32>{kParamValuesChanged},
+                name + ": activation did not ask for one reload of Status");
+        require(c.getParamNormalized(status_id) == normalized_status(convolver::HostStatus::active),
+                name + ": the reload does not read Active");
+        handler.restarts.clear();
+        require(c.setParamNormalized(gain_id, normalized_gain(-6)) == kResultOk &&
+                    handler.restarts.empty(),
+                name + ": status restart inside the next gain edit");
+        p.setActive(false);
+        c.terminate();
+        p.terminate();
+    }
+}
+
 // HOST-24: growing the negotiated maximum in an uninterrupted stream
 // must preserve the impulse at the first block's end through repeated starts.
 void growing_blocks() {
@@ -7519,6 +7584,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"chosen_before_host_plays", chosen_before_host_plays},
         {"active_track_rate", active_track_rate},
         {"activation_callbacks", activation_callbacks},
+        {"status_copy_told", status_copy_told},
         {"growing_blocks", growing_blocks},
         {"list_follows_host", list_follows_host},
         {"rate_changed_while_active", rate_changed_while_active},

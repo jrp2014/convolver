@@ -566,7 +566,10 @@ class Controller final : public Steinberg::Vst::EditController,
     // VST3-31); a new latency is then told by the next refresh on the UI
     // thread. Lifecycle: as for a read, except that a status-only change
     // during host configuration does not request a parameter reload.
-    enum class Announce { everything, latency, nothing, lifecycle };
+    // Status (VST3-42): as Lifecycle, except that a new Status asks the host
+    // to reload at once, for a host that has read Status and so keeps a copy
+    // (status_read_).
+    enum class Announce { everything, latency, nothing, lifecycle, status };
     // VST3-29, on the UI thread: a restore the host made on another thread
     // takes effect, before anything else a host call does with the
     // controller's state (each call from the host that uses it calls this
@@ -648,6 +651,13 @@ class Controller final : public Steinberg::Vst::EditController,
     // left the rest of pairing (the name and choices sent, the first read)
     // to the next call on the UI thread.
     bool pairing_unfinished_ = false;
+    // VST3-42: the host has read Status (getParamNormalized() or its text),
+    // so it may show a copy that a new Status leaves out of date. Hosts that
+    // keep their own copy (Carla 2.5.10's JUCE host) show only what they read
+    // last. A host that never reads Status (Qtractor 1.5.11 lists no
+    // read-only parameter) is never asked to reload for it during setup,
+    // where a reload re-entered Qtractor's constructor (HOST-24). Any thread.
+    std::atomic<bool> status_read_{false};
     // restart(), on the UI thread.
     bool restarting_ = false;
     Steinberg::int32 restart_waiting_ = 0;

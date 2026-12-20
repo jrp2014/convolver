@@ -591,10 +591,17 @@ in it:
   `ConvolverLifecycle` for bus setup, processing setup and activation or
   deactivation, and `ConvolverChanged` otherwise, outside its control lock.
   During setup the controller updates Status without asking the host to
-  reload parameters. A restart there can re-enter a host still building
-  its instance. Even a delayed reload of Status can overwrite a host edit.
-  Pending edits to other values and latency changes still reach the host
-  at the next UI refresh that can request a restart (HOST-24).
+  reload parameters, unless the host has read Status (its value or its
+  text) and so keeps a copy that the new Status leaves out of date: then
+  the lifecycle message, on the UI thread, asks once (VST3-42). Carla
+  2.5.10's JUCE host keeps such a copy and refreshes it only on a reload.
+  A restart during setup can re-enter a host still building its instance
+  (Qtractor 1.5.11, HOST-24), which reads no read-only parameter and so is
+  never asked. A delayed reload of Status can overwrite a host edit, so a
+  lifecycle change that the controller finds at a later call (a message
+  that arrived off the UI thread) still asks nothing for Status. Pending
+  edits to other values and latency changes still reach the host at the
+  next UI refresh that can request a restart (HOST-24).
   The controller reads the
   processor again (`PairView`: the editor report, which holds the Status
   line, the log tag, the settings, Bypass, a generation and the latency) at

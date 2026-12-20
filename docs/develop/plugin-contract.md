@@ -322,9 +322,9 @@ separates three responsibilities.
   continuity. A new start requests a reset on the audio thread, as does a
   standalone `setProcessing(true)`.
 
-The adapter tests `active_track_rate`, `growing_blocks` and
-`activation_callbacks` check these rules and the
-[controller notifications](plugin-diagnostics.md);
+The adapter tests `active_track_rate`, `growing_blocks`,
+`activation_callbacks` and `status_copy_told` (VST3-42) check these rules
+and the [controller notifications](plugin-diagnostics.md);
 `rate_changed_while_active` and `larger_blocks_while_active` replay
 foobar2000's and JUCE's orders, and `vst3.pedalboard` plays the bundle in
 [Pedalboard](plugin-testing.md#pedalboard). The Audio Unit binds
