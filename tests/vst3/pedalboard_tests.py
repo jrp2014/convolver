@@ -75,6 +75,10 @@ def main():
             raise
         print(f'Skipped: {e}. Install the pedalboard and numpy modules to run this test.')
         return SKIPPED
+    import pedalboard
+
+    print(f'Pedalboard {pedalboard.__version__}, numpy {np.__version__}', flush=True)
+    assert LATENCY == 0, 'the expected audio assumes no latency'
     length = max(p for taps in TAPS for p, _ in taps) + 1
     with tempfile.TemporaryDirectory() as directory:
         root = pathlib.Path(directory)
@@ -114,7 +118,6 @@ def main():
         silence = np.zeros_like(source)
         check('another rate (exact silence)', error(np, play(np, plugin, source, 44100, (512,)), silence), exact=True)
         check('the rate again', error(np, play(np, plugin, source, RATE, (512,)), expected))
-        assert LATENCY == 0, 'the expected audio assumes no latency'
         if failures:
             print(f'Failed: {", ".join(failures)}')
             return 1
