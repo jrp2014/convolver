@@ -33,7 +33,7 @@ inline constexpr std::size_t envelope_columns = 1000;
 enum class NoiseFloor {
     none,          // Still decaying by more than 3 dB at its last sound.
     found,         // Lundeby's method found where the decay meets the noise.
-    indeterminate, // The tail is neither silent, clearly decaying nor an established floor.
+    indeterminate, // The tail is neither clearly decaying nor an established floor.
 };
 struct DecayCurve {
     // From the loudest 10 ms to the noise floor (found) or to the last sounding

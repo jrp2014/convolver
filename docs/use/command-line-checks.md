@@ -152,7 +152,7 @@ paths with their file, channel, gain and delay) and four lines a pair. For
     Impulse: In 1 to Out 3: first arrival at 1.792 ms, negative; peak at 1.833 ms, positive; falls 60 dB below the peak by 1.938 ms.
     Frequency: In 1 to Out 3: from -109.1 dB at 20.1 Hz to -6.0 dB at 20 kHz between 20 Hz and 20 kHz; 6 dB below its highest at 6.2 kHz (1/6-octave smoothing).
     Phase: In 1 to Out 3: group delay 1.833 ms at 1.0 kHz, not shown (too quiet) at 100 Hz, including the first arrival at 1.792 ms.
-    Decay: In 1 to Out 3: the response ends 1.375 ms after its peak.
+    Decay: In 1 to Out 3: the response ends 0.104 ms after its peak.
 ```
 
 Inputs and outputs are numbered from 1 in these lines, as a listener counts

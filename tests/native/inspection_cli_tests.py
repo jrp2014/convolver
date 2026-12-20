@@ -300,8 +300,8 @@ def decay_ends():
         # The same taps then 100 ms of zeros: padding says nothing about the floor, so the same answer.
         pair, broadband = analyse(d, 'two_then_silence.wav', two + [0.0] * 4800)
         assert broadband['noise_floor'] == 'indeterminate' and broadband['range_db'] is None, broadband
-        # A noise-free exponential (RT60 0.25 s) that ends 0.5 s in, still falling 6 dB across its last
-        # tenth, then zeros: no floor, and the range from its first 10 ms to its last 10 ms with sound.
+        # A noise-free exponential (RT60 0.25 s) that ends 0.5 s in, the halves of its last tenth 6 dB
+        # apart, then zeros: no floor, and the range from its first 10 ms to its last 10 ms with sound.
         falling = [10 ** (-3 * n / rate / 0.25) * (1 if n % 2 == 0 else -1) for n in range(rate // 2)]
         pair, broadband = analyse(d, 'falling.wav', falling + [0.0] * 4800)
 

@@ -486,7 +486,7 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
         result.summary.range_db = loudest - floor->noise_db;
         limit = std::min(floor->limit, last);
     } else {
-        // Neither silent, clearly decaying nor an established floor: no range
+        // Neither clearly decaying nor an established floor: no range
         // is claimed, and the curve runs to the end.
         result.summary.noise_floor = NoiseFloor::indeterminate;
     }
@@ -835,7 +835,8 @@ std::string decay_words(const PairResponse& p, int rate) {
         text += "the energy decays " + decibels(range) + " before the response ends at " +
                 at(broadband.limit_frames);
     else
-        text += "the response ends " + at(p.frames - p.peak_frame) + " after its peak";
+        text +=
+            "the response ends " + at(broadband.limit_frames - p.peak_frame) + " after its peak";
     return text + ".";
 }
 std::string gain_words(double g) {
