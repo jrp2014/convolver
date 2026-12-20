@@ -601,6 +601,11 @@ Contents: [direction](#direction) · [releases](#releases) ·
   dependency boundary; wholesale reorganisation of CMake, workflows and
   test files is deferred. See
   [TODO](../../TODO.md#outside-engineering-review-of-19-december-2026).
+- **19 December 2026.** jrp chose a standalone C++ engine streaming raw
+  PCM with a separate local NDJSON control channel and a thin Python
+  and browser client. Use the existing host controls and apply changes
+  together at a block boundary. Leave audio devices to other programs,
+  prepared slots to EDGE-4 and per-output controls to EDGE-20.
 
 ## Releases
 
