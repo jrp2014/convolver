@@ -22,6 +22,7 @@
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -2859,6 +2860,108 @@ void bypass_without_filter_while_latency_work_holds_lock() {
     }
 }
 
+// AU-23 (the outside review of 19 December 2026): a call that only tries
+// the control lock, so as not to wait for a load, must not wait for it when
+// it then tells the host and the window either. The bypass takes the free
+// lock and lets it go; just then (au::status_notifying_for_tests) the
+// Latency work takes it and is held there, as a load preparing a filter
+// would hold it. Switching bypass must still return at once, and the Status
+// say Bypassed.
+// The hook is set once in main() (AU-3) and acts only on the thread the test
+// names, which it names before it starts the call.
+std::atomic<std::thread::id> notifying_thread{};
+std::promise<void>* notifying = nullptr;
+std::shared_future<void> lock_taken;
+void hold_notification(AudioComponentInstance) noexcept {
+    if (std::this_thread::get_id() != notifying_thread.load())
+        return;
+    notifying_thread = std::thread::id{};
+    notifying->set_value();
+    lock_taken.wait();
+}
+void bypass_while_lock_taken_before_notifying() {
+    auto unit = latency_unit();
+    const HoldScope scope(unit->get(), LatencyHold::At::locked);
+    auto& hold = scope.hold;
+    std::promise<void> reached, taken;
+    auto has_reached = reached.get_future();
+    notifying = &reached;
+    lock_taken = taken.get_future().share();
+    auto switching = std::async(std::launch::async, [&] {
+        notifying_thread = std::this_thread::get_id();
+        unit->set_bypass(true);
+    });
+    // Whatever happens below, nothing is left waiting.
+    struct Undo {
+        std::promise<void>& taken;
+        LatencyHold& hold;
+        ~Undo() {
+            try {
+                taken.set_value();
+            } catch (const std::future_error&) { // Already set.
+            }
+            release(hold);
+        }
+    } undo{taken, hold};
+    finish_within(std::async(std::launch::async, [&] { has_reached.wait(); }),
+                  "switching bypass reaching its notification");
+    set_parameter(*unit, au::latency_parameter, 3.f); // The Latency work takes the lock.
+    wait_for_hold(hold, [&] { return hold.runs > 0; }, "the Latency run holding the lock");
+    taken.set_value();
+    const bool prompt = switching.wait_for(std::chrono::seconds(10)) == std::future_status::ready;
+    release(hold);
+    finish_within(std::move(switching), "switching bypass");
+    require(prompt, "switching bypass waited, in its notification, for the Latency work that "
+                    "took the control lock after it");
+    require(latency_settled(*unit), "the Latency work did not finish");
+    const auto text = status_text(*unit);
+    require(text == "Bypassed: the input plays unfiltered.",
+            "bypass with the lock taken before notifying: the Status says \"" + text + "\"");
+}
+
+// AU-23: the host sets the stream formats while the Latency work runs on
+// its own queue, as a host may set a rate while a Latency change it made
+// is applied. AUBase stores the formats unguarded, so the work must read
+// the copy made under the control lock, never AUBase's. Without that
+// ThreadSanitizer reports the race (au.yml runs au.adapter under it); every
+// build checks that the work still finishes.
+void formats_while_latency_work_runs() {
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "formats");
+    check(unit.load(state_of(stereo(48000))), "filter");
+    require(latency_settled(unit), "the load's Latency run did not finish");
+    std::atomic<bool> done{false};
+    std::exception_ptr failed;
+    std::thread host([&] {
+        try {
+            for (int i = 0; !done.load() && i < 400; ++i)
+                check(unit.configure(i % 2 ? 48000 : 44100, 2, 2, 512),
+                      "formats while the work runs");
+        } catch (...) {
+            failed = std::current_exception();
+        }
+    });
+    try {
+        for (int i = 0; i < 400; ++i) {
+            set_parameter(unit, au::latency_parameter, static_cast<float>(i % 8));
+            std::this_thread::yield();
+        }
+    } catch (...) {
+        done = true;
+        host.join();
+        throw;
+    }
+    host.join();
+    if (failed)
+        std::rethrow_exception(failed);
+    require(latency_settled(unit), "the Latency work did not finish");
+    check(unit.configure(48000, 2, 2, 512), "formats after the work");
+    check(unit.initialize(), "initialization after the work");
+    require(status_text(unit) == "Filter loaded: 48000 Hz, 2 in, 2 out.",
+            "after formats set during the Latency work: " + status_text(unit));
+    unit.uninitialize();
+}
+
 // PLUG-39 step 4a (PLUG-30): the window's report while the Latency work
 // holds the control lock comes at once from the diagnostics snapshot, with
 // the bypass set now, instead of waiting for the lock or a cached copy from
@@ -2981,6 +3084,7 @@ int main(int argc, char** argv) {
         hold_latency(unit, LatencyHold::At::locked);
     };
     au::latency_closing_for_tests = closing_latency;
+    au::status_notifying_for_tests = hold_notification; // AU-23, idle until a test names a thread.
     if (argc == 3 && std::string(argv[1]) == "--end-abruptly")
         return log_then_end(argv[2]);
     const auto failed = convolver::test::run_cases(
@@ -3009,6 +3113,8 @@ int main(int argc, char** argv) {
             {"bypass_while_latency_work_holds_lock", bypass_while_latency_work_holds_lock},
             {"bypass_without_filter_while_latency_work_holds_lock",
              bypass_without_filter_while_latency_work_holds_lock},
+            {"bypass_while_lock_taken_before_notifying", bypass_while_lock_taken_before_notifying},
+            {"formats_while_latency_work_runs", formats_while_latency_work_runs},
             {"report_while_latency_work_holds_lock", report_while_latency_work_holds_lock},
             {"settings_in_diagnostics", settings_in_diagnostics},
             {"wider_inputs", wider_inputs},

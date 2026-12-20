@@ -314,6 +314,8 @@ std::uint64_t Effect::publish(const Diagnostics& d, HostReport* report) {
 }
 
 void Effect::notify_status() noexcept {
+    if (const auto hook = status_notifying_for_tests)
+        hook(GetComponentInstance());
     {
         // The status was worked out before its lines were logged: if writing
         // them changed whether the log can be written, say so now.

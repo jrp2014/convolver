@@ -133,6 +133,11 @@ inline void (*latency_preparation_for_tests)() = nullptr;
 // control lock, while Render may already play that processor. Null in the
 // component.
 inline void (*offered_for_tests)() = nullptr;
+// For the tests only (AU-23): when set, notify_status() calls it first, on
+// the calling thread, so that au.adapter can have another call take the
+// control lock just after a call that only tried it (the bypass) let it go.
+// Null in the component; change it only while no unit is in use.
+inline void (*status_notifying_for_tests)(AudioComponentInstance unit) noexcept = nullptr;
 
 // One input bus and one output bus, 1 to 16 channels each (counts may differ),
 // following the shared adapter contract
