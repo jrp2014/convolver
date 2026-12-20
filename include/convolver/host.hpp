@@ -167,10 +167,11 @@ struct HostState {
     // versions refuse as newer; every state without a list keeps its older
     // version. Null for no list.
     std::shared_ptr<const HostList> list = nullptr;
-    // PERF-84: set by decode_host_state(), which validated every filter it
-    // read, so that HostFilter::load() and encode_host_state() do not
-    // validate them again; never saved. Change nothing it holds while set.
-    bool validated = false;
+    // PERF-84: the list decode_host_state() read, every filter of which it
+    // validated, so that HostFilter::load() and encode_host_state() do not
+    // validate them again while `list` is still that list (its entries are
+    // immutable); a list put in its place is validated in full. Never saved.
+    const HostList* validated_list = nullptr;
 };
 // PERF-26 (jrp's review of 7bd024f): a state to save that borrows its
 // filter and name. A plug-in captures what it saves under its lock as a
@@ -189,8 +190,9 @@ struct HostStateView {
     std::optional<HostSettings> settings;
     std::string_view preset_name;
     const HostList* list; // HostState::list
-    // PERF-84: every filter it holds was validated already (HostState::validated,
-    // HostSnapshot::validated), so encode_host_state() checks only the rest.
+    // PERF-84: every filter it holds was validated already
+    // (HostState::validated_list, HostSnapshot::validated), so
+    // encode_host_state() checks only the rest.
     bool validated;
 };
 HostStateView view_of(const HostState&) noexcept;
@@ -205,11 +207,16 @@ struct HostSnapshot {
     std::optional<HostSettings> settings = std::nullopt;
     std::string preset_name{};
     std::shared_ptr<const HostList> list = nullptr; // EDGE-1: never with configuration.
-    // PERF-84: set by HostFilter::snapshot(), which holds only filters it
-    // validated when it accepted them, so saving does not validate them again.
-    bool validated = false;
+    // PERF-84: the filter or list HostFilter::snapshot() took, which it
+    // validated when it accepted it, so saving does not validate it again
+    // while `configuration` or `list` still holds it (both are immutable); one
+    // put in its place is validated in full.
+    const void* validated = nullptr;
     HostStateView view() const noexcept {
-        return {configuration.get(), bypass, failed, settings, preset_name, list.get(), validated};
+        const void* held = list ? static_cast<const void*>(list.get())
+                                : static_cast<const void*>(configuration.get());
+        return {configuration.get(),      bypass, failed, settings, preset_name, list.get(),
+                held && held == validated};
     }
 };
 // PLUG-53: at most this many bytes of UTF-8, so the name fits in the room a

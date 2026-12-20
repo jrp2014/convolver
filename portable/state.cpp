@@ -339,7 +339,7 @@ HostStateView view_of(const HostState& state) noexcept {
             state.settings,
             state.preset_name,
             state.list.get(),
-            state.validated};
+            state.list && state.list.get() == state.validated_list};
 }
 std::size_t encoded_host_state_size(const HostState& state) noexcept {
     return encoded_host_state_size(view_of(state));
@@ -580,7 +580,7 @@ HostState decode(Reader& r) {
         state.configuration = read_filter(r);
     if (r.left)
         throw std::invalid_argument(more_than_needed);
-    state.validated = true; // read_filter() validated every filter.
+    state.validated_list = state.list.get(); // read_filter() validated each filter.
     return state;
 }
 Configuration read_filter(Reader& r) {

@@ -3961,10 +3961,30 @@ void filters_validated_once() {
     const auto again = encode_host_state(saved.view());
     require(read == 0, "saving the list read " + std::to_string(read) + " taps to validate them");
     require(again == bytes, "the list saved again differs from the one restored");
-    // A state not decoded, as a chosen file brings it, is validated in full.
+    // A state not decoded, as a chosen file brings it, is validated in full,
+    // and so is a filter or list put in place of the one HostFilter held.
     static_cast<void>(encode_host_state(listed));
     require(read == taps, "saving a list not decoded read " + std::to_string(read) +
                               " taps to validate, not " + std::to_string(taps));
+    read = 0;
+    auto replaced = saved;
+    replaced.list = std::make_shared<const HostList>(*saved.list);
+    static_cast<void>(encode_host_state(replaced.view()));
+    require(read == taps, "saving a list put in place of the held one read " +
+                              std::to_string(read) + " taps to validate, not " +
+                              std::to_string(taps));
+    // A single filter HostFilter holds is saved without validating it again.
+    HostFilter single(8);
+    single.load(HostState{*entry(48000, 0.5f)}, HostLayout{48000, 2, 2}, {}, {});
+    read = 0;
+    const auto one = single.snapshot();
+    static_cast<void>(encode_host_state(one.view()));
+    require(read == 0, "saving the held filter read " + std::to_string(read) + " taps");
+    auto other = one;
+    other.configuration = std::make_shared<const Configuration>(*one.configuration);
+    static_cast<void>(encode_host_state(other.view()));
+    require(read == 2 * 1000, "saving a filter put in place of the held one read " +
+                                  std::to_string(read) + " taps to validate, not 2000");
 }
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--exit-with-a-filter-to-free")

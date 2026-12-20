@@ -5,20 +5,24 @@
 
 - Plug-ins (PERF-84): restoring and saving a configuration list is
   quicker. Each filter is now checked once, when the saved state is read,
-  instead of up to five times; a list of six 10 s stereo filters restored
-  and saved in 103 ms rather than 133 ms
+  instead of up to five times; on a Linux cloud machine a list of six 10 s
+  stereo filters restored and saved in a median of 103 ms rather than
+  133 ms
   ([load timing](../docs/develop/load-timing.md#a-hosts-playback-start-perf-22)).
   Messages are unchanged.
 
 ## For contributors
 
-- `HostState::validated` (set by `decode_host_state()`) and
-  `HostSnapshot::validated` (set by `HostFilter::snapshot()`) mark filters
-  already validated, so `HostFilter::load()`, `storable_host_list()` and
-  `encode_host_state()` check only the rest; `detail::estimate_attenuation()`
+- `HostState::validated_list` (set by `decode_host_state()`) and
+  `HostSnapshot::validated` (set by `HostFilter::snapshot()`) name the
+  list or filter already validated, so `HostFilter::load()`,
+  `storable_host_list()` and `encode_host_state()` check only the rest
+  while it is still the one held (one put in its place is validated in
+  full); `detail::estimate_attenuation()`
   no longer validates, as every caller has. `native.host`
   `filters_validated_once` counts the taps read to validate
-  (`detail::count_validated_taps()`), and
+  (`detail::count_validated_taps()`), `native.filter_file` refuses a list
+  not decoded whose entry is invalid as damaged, and
   `convolver_vst3_restore_benchmark` restores a list whole.
 
 ## Done

@@ -153,8 +153,9 @@ void parts(const std::vector<char>& bytes, int trials) {
         auto start = Clock::now();
         const auto state = read_state(&s);
         const double d = ms_since(start);
-        // PERF-84: a list as HostFilter checks it before choosing an entry
-        // (storable_host_list()), and the entry for 48 kHz as the filter.
+        // PERF-84: a list's full check (storable_host_list()), as HostFilter
+        // makes it for a list not decoded (a decoded one checks only the
+        // rest), and the entry for 48 kHz as the filter.
         double lc = 0;
         const convolver::Configuration* chosen = nullptr;
         if (state.list) {
