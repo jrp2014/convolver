@@ -458,24 +458,40 @@ bool Processor::observe_faults() noexcept {
     observe_skipped(false);
     const auto fresh = core_.observe_faults();
     // ROBUST-16: what the last refused call held, which the shared
-    // explanation cannot know.
-    const auto why = refusal_.load(std::memory_order_acquire);
-    if (fresh.faults.invalid_call && why)
+    // explanation cannot know. DIAG-47: only a record written since the last
+    // one explained, read whole (refusal_sequence_); a refusal counted
+    // before its record was written is explained with the next record.
+    if (!fresh.faults.invalid_call && !refusal_unexplained_)
+        return fresh.any();
+    refusal_unexplained_ = true;
+    constexpr auto relaxed = std::memory_order_relaxed;
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        const auto sequence = refusal_sequence_.load(std::memory_order_acquire);
+        if (sequence & 1U)
+            continue; // Being written.
+        const auto why = refusal_.load(relaxed);
+        const auto frames = refused_frames_.load(relaxed), largest = refused_largest_.load(relaxed),
+                   inputs = refused_inputs_.load(relaxed), outputs = refused_outputs_.load(relaxed);
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (refusal_sequence_.load(relaxed) != sequence)
+            continue; // Written meanwhile: read the newer record.
+        if (sequence == refusal_explained_)
+            break; // Explained already; its record comes later.
+        refusal_explained_ = sequence;
+        refusal_unexplained_ = false;
         core_.lines.add_each([&] {
-            constexpr auto relaxed = std::memory_order_relaxed;
             return why == refused_channels
-                       ? "The last call it refused had " +
-                             std::to_string(refused_inputs_.load(relaxed)) + " input and " +
-                             std::to_string(refused_outputs_.load(relaxed)) +
-                             " output channels; the host had arranged " + std::to_string(inputs_) +
-                             " and " + std::to_string(outputs_) + "."
-                       : "The last call it refused had " +
-                             std::to_string(refused_frames_.load(relaxed)) +
+                       ? "The last call it refused had " + std::to_string(inputs) + " input and " +
+                             std::to_string(outputs) + " output channels; the host had arranged " +
+                             std::to_string(inputs_) + " and " + std::to_string(outputs_) + "."
+                       : "The last call it refused had " + std::to_string(frames) +
                              " frames; the host had set up blocks of up to " +
-                             std::to_string(refused_largest_.load(relaxed)) +
+                             std::to_string(largest) +
                              " (or the call had more than one input or output bus, or a sample "
                              "size Convolver cannot take).";
         });
+        break;
+    }
     return fresh.any();
 }
 void Processor::observe_skipped(bool now) noexcept {
@@ -1041,6 +1057,11 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
     const bool processed = host.process(std::span(in).first(static_cast<std::size_t>(inputs_)),
                                         std::span(out).first(static_cast<std::size_t>(outputs_)),
                                         static_cast<std::size_t>(count));
+    // DIAG-47: HostProcessor refused and counted the call itself, as when
+    // the host shrank its largest block (setupProcessing() while active)
+    // after process() checked the call; its figures are recorded here.
+    if (!processed)
+        record_refusal(d, count, static_cast<int32>(host.max_frames()), refused_shape);
     if (processed) {
         constexpr auto relaxed = std::memory_order_relaxed;
         bypass_trace_.last_audio.store(bypass ? 1 : 0, relaxed);
@@ -1164,13 +1185,22 @@ void Processor::refuse_block(HostProcessor* host, const ProcessData& d, Refusal 
         skipped_.count(skipped_inactive);
         return;
     }
+    record_refusal(d, d.numSamples, static_cast<int32>(host->max_frames()), why);
+    host->refuse_call();
+}
+void Processor::record_refusal(const ProcessData& d, int32 frames, int32 largest,
+                               Refusal why) noexcept {
+    // A sequence lock with one writer: odd while the figures change.
     constexpr auto relaxed = std::memory_order_relaxed;
-    refused_frames_.store(d.numSamples, relaxed);
-    refused_largest_.store(static_cast<int32>(host->max_frames()), relaxed);
+    const auto sequence = refusal_sequence_.load(relaxed);
+    refusal_sequence_.store(sequence + 1, relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+    refusal_.store(why, relaxed);
+    refused_frames_.store(frames, relaxed);
+    refused_largest_.store(largest, relaxed);
     refused_inputs_.store(d.numInputs > 0 && d.inputs ? d.inputs[0].numChannels : 0, relaxed);
     refused_outputs_.store(d.numOutputs > 0 && d.outputs ? d.outputs[0].numChannels : 0, relaxed);
-    refusal_.store(why, std::memory_order_release); // Last: observe_faults() reads it first.
-    host->refuse_call();
+    refusal_sequence_.store(sequence + 2, std::memory_order_release);
 }
 void Processor::count_missing_buffers(const ProcessData& d) noexcept {
     // Whether bus 0 of `buses` is active and has a buffer for each of its
