@@ -316,11 +316,17 @@ std::uint64_t Effect::publish(const Diagnostics& d, HostReport* report) {
 void Effect::notify_status() noexcept {
     if (const auto hook = status_notifying_for_tests)
         hook(GetComponentInstance());
-    {
-        // The status was worked out before its lines were logged: if writing
-        // them changed whether the log can be written, say so now.
-        const Locked lock(*this);
-        if (diagnostics()->log_written != host_log_written())
+    // The status was worked out before its lines were logged: if writing
+    // them changed whether the log can be written, say so now. The lock is
+    // only tried (AU-23): the window's reads and the bypass come here just
+    // after a lock they only tried, so as not to wait for a load, and a load
+    // may have taken it since. While another call holds it, the Latency
+    // work, which may wait, updates the status (request_status()).
+    if (diagnostics()->log_written != host_log_written()) {
+        const HostInstance::TryLocked lock(core_);
+        if (!lock.owns())
+            request_status();
+        else if (diagnostics()->log_written != host_log_written())
             update_status();
     }
     AudioUnitEvent event{};

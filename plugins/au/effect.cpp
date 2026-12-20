@@ -201,6 +201,7 @@ Effect::Effect(AudioComponentInstance instance)
     Globals()->SetParameter(latency_parameter, default_latency_index);
     Globals()->SetParameter(gain_mode_parameter,
                             static_cast<AudioUnitParameterValue>(defaults.gain_mode));
+    layout_ = stream_layout(); // AUBase's default formats, until the host sets its own.
     main_notices_ = std::make_unique<MainNotices>(*this);
     latency_queue_ = std::make_unique<LatencyQueue>(*this);
 }
@@ -210,7 +211,7 @@ Effect::~Effect() {
     main_notices_.reset();  // After it: that work may have posted notices.
 }
 
-HostLayout Effect::layout() {
+HostLayout Effect::stream_layout() {
     if (const auto hook = stream_formats_read_for_tests)
         hook(GetComponentInstance());
     const auto in = Input(0).GetStreamFormat(), out = Output(0).GetStreamFormat();
@@ -315,15 +316,20 @@ bool Effect::ValidFormat(AudioUnitScope scope, AudioUnitElement element,
 OSStatus Effect::ChangeStreamFormat(AudioUnitScope scope, AudioUnitElement element,
                                     const AudioStreamBasicDescription& previous,
                                     const AudioStreamBasicDescription& next) {
+    // AUBase stores the format unguarded, and tells its listeners on this
+    // thread, which may call back into the unit: so not under the lock.
     const auto result = AUBase::ChangeStreamFormat(scope, element, previous, next);
     if (result != noErr)
         return result;
+    const auto formats = stream_layout(); // On the thread that set them (AU-23).
     host_rate_.store(Output(0).GetStreamFormat().mSampleRate);
     if (previous.mSampleRate != next.mSampleRate)
         timing_changed(); // Seconds depend on the rate.
     {
-        // Whether the filter counts as checked depends on the formats.
+        // The copy the other threads read; whether the filter counts as
+        // checked depends on the formats.
         const Locked lock(*this);
+        layout_ = formats;
         update_status();
     }
     notify_status();

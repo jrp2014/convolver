@@ -138,9 +138,9 @@ inline void (*offered_for_tests)() = nullptr;
 // control lock just after a call that only tried it (the bypass) let it go.
 // Null in the component; change it only while no unit is in use.
 inline void (*status_notifying_for_tests)(AudioComponentInstance unit) noexcept = nullptr;
-// For the tests only (AU-23): when set, every read of AUBase's stream formats
-// calls it first, on the reading thread, so that au.adapter can check that
-// they are read only on the thread that sets them. Null in the component;
+// For the tests only (AU-23): when set, stream_layout(), which reads AUBase's
+// stream formats for a layout, calls it first, on the reading thread, so that
+// au.adapter can check that they are read only on the thread that sets them. Null in the component;
 // change it only while no unit is in use.
 inline void (*stream_formats_read_for_tests)(AudioComponentInstance unit) noexcept = nullptr;
 
@@ -236,7 +236,15 @@ class Effect final : public ausdk::AUBase {
     bool reset_meters();
 
   private:
-    HostLayout layout();
+    // AU-23: AUBase's stream formats as a layout. AUBase stores them
+    // unguarded, so this is read only on the thread that sets them: the
+    // host's, in ChangeStreamFormat and Initialize.
+    HostLayout stream_layout();
+    // Under the control lock: the formats as ChangeStreamFormat last copied
+    // them (layout_), which every thread reads, the Latency work included.
+    HostLayout layout() const noexcept {
+        return layout_;
+    }
     std::optional<HostLayout> known_layout();
     // Records a load that failed before it reached HostFilter (unreadable or
     // foreign state, or a file that could not be read), as HostFilter::load
@@ -410,9 +418,9 @@ class Effect final : public ausdk::AUBase {
     // lifetime. Taking it first frees the replaced processors Render no
     // longer holds, so a processor a new Latency replaced lives until the
     // first control call after Render lets it go, and no call under the lock
-    // waits for Render (whose input callback may call into the unit). The two
-    // calls that only try the lock (HostInstance::TryLocked) free them once
-    // they hold it.
+    // waits for Render (whose input callback may call into the unit). The
+    // calls that only try the lock (HostInstance::TryLocked: the window's
+    // reads, the bypass and notify_status()) free them once they hold it.
     struct Locked {
         explicit Locked(Effect& e) : lock(e.core_) {}
         HostInstance::Locked lock;
@@ -491,6 +499,11 @@ class Effect final : public ausdk::AUBase {
     // the host may set the format (AUBase stores it unguarded). Written by
     // ChangeStreamFormat; AUBase's default until then.
     std::atomic<double> host_rate_{kAUDefaultSampleRate};
+    // AU-23, under the control lock: AUBase's stream formats (stream_layout()),
+    // copied by the constructor and by ChangeStreamFormat on the host's
+    // thread, so that the Latency work and a restore on another thread never
+    // read AUBase's while the host sets them.
+    HostLayout layout_{};
     // PLUG-10, under the control lock: the Gain mode the queue last applied and
     // logged. The parameter is the mode Render plays, so this record says
     // whether the queue has caught up with it (PLUG-89: LV2 keeps the same
