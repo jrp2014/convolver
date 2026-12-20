@@ -716,8 +716,10 @@ and the owner's decision its row names, and keeps its
   group of changes at one block, sets channel gains, delays and mutes, and
   reports peaks, status and the active filter; plug-ins use the host's
   controls. **Done when** each command is tested end to end and a change
-  group applies at one block boundary; needs jrp's decision on the program
-  and protocol. Effort M to L.
+  group applies at one block boundary. **Remains** after the
+  [streaming prototype](docs/develop/build.md#live-pcm-and-local-control):
+  prepared slots (EDGE-4), per-output controls (EDGE-20), the Windows
+  transport and host listening checks. Effort M to L.
 - [ ] **EDGE-22 — Combine filters offline.** Rank 7
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#17-combine-filters-offline)):
   filters in series (room correction, then a level correction, then a

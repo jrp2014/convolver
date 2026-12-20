@@ -21,6 +21,7 @@ and limits of each observation.
 | [25 November · HOST-12 REAPER soak](2026-11-25-host-12-reaper-soak/) | Host readings from separate 120 s and 1,800 s runs with 0.18.23. The device reported zero as its last audio underrun time throughout. See the [30-minute run and reporting limitation](../reviews/2026-11-25-host12-reaper-soak.md). |
 | [18 December · VSTHost 1.57 and 1.58](2026-12-18-vsthost-parameters/README.md) | Windows x86 VST3 playback, reverb tails and the parameter IDs delivered after editor and host changes. |
 | [19 December · Option E window design](2026-12-19-option-e-design/README.md) | The agreed window measured with each system's own controls on macOS and Windows: sizes, accessible names, contrast, the walkthrough's 63 checks and pictures, for checking the production window against. |
+| [20 December · EDGE-21 paced playback](2026-12-20-edge-21-paced-playback/README.md) | Music streamed in real time through `convolver-stream` while a browser applied seven changes: timings, bit-identical Identity sections and the steps near each change. |
 
 In the host files, `~` stands for the tester's home directory and
 `<scratch>` for the temporary build directory. Where several render
