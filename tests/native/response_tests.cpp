@@ -596,6 +596,32 @@ void delay_keeps_decay() {
     }
 }
 
+// The curve's 0 dB is the energy from the onset: quiet sound before a click
+// (below the 20 dB onset rule) puts the curve's first point above 0 dB, by
+// the ratio of the whole energy to the energy from the onset.
+void curve_from_onset() {
+    const int rate = 48000;
+    Noise noise(19);
+    std::vector<float> taps(3000, 0);
+    for (std::size_t n = 0; n < 1000; ++n)
+        taps[n] = static_cast<float>(0.05 * (2 * noise.uniform() - 1));
+    for (std::size_t n = 1000; n < taps.size(); ++n)
+        taps[n] = static_cast<float>(std::pow(10.0, -3 * static_cast<double>(n - 1000) / 480));
+    double whole = 0, from_onset = 0;
+    for (std::size_t n = 0; n < taps.size(); ++n) {
+        const double e = static_cast<double>(taps[n]) * taps[n];
+        whole += e;
+        if (n >= 1000)
+            from_onset += e;
+    }
+    const auto r = convolver::analyse_response(mono(rate, taps));
+    const auto& p = r.pairs.at(0);
+    require(p.first_arrival_frame == 1000, "curve from the onset: the click is the onset");
+    require(
+        std::abs(p.decay_db[0].at(0) - db(whole / from_onset)) < 0.01,
+        "curve from the onset: the first point is the whole energy over the energy from the onset");
+}
+
 // A decaying 1 kHz tone over light noise with a late spike, louder than the
 // tone, that Lundeby's method leaves out with the noise. The curve keeps
 // its 0 dB at an onset before the integration limit (the review of c3640d8
@@ -776,6 +802,7 @@ int main() {
         late_spike();
         strong_first_arrival();
         delay_keeps_decay();
+        curve_from_onset();
         start_window_phase();
         limits_and_cancellation();
         summaries();
