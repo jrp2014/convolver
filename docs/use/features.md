@@ -236,7 +236,7 @@ playing for hours with the window closed. Convolver is built for that:
 
 ## Host testing
 
-See [host coverage](../project/status.md) for current results and limitations.
+See [host compatibility](../project/host-compatibility.md) for current results and limitations.
 The [1.4.31 test record](../archive/reviews/2026-12-20-release-evidence-1.4.31.md#host-smoke-test)
 describes the REAPER and GarageBand checks on macOS, including project
 recall, filter lists and the Reservoir example.

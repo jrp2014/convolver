@@ -8,10 +8,12 @@ name: Lint
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
   contents: read
+  pull-requests: read
 
 # A new commit on a pull request cancels the run for the commit it replaces.
 # Pushes to main and manual runs each get a group of their own.
@@ -26,13 +28,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # A pull request's merge commit and its parents, so the large-file
-          # check can compare it with the base branch it would land on.
+          # The large-file and TODO ID checks need the merge commit's
+          # first parent, the base branch before this pull request.
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
       - uses: actions/setup-python@v7
         id: python
         with:
           python-version: '3.x'
+      - name: Check new TODO IDs against earlier open pull requests (CI-121)
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/check_repository.py --open-pr "${{ github.event.pull_request.number }}"
       - uses: actions/setup-node@v7
         id: node
         with:

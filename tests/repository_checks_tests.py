@@ -8,6 +8,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import check_repository as repository
 
 CHECKER = Path(__file__).resolve().parents[1] / 'scripts' / 'check_repository.py'
 SPDX_MD = '<!-- SPDX-License-Identifier: GPL-2.0-or-later -->\n'
@@ -33,6 +37,94 @@ BASE = {
     'docs/project/plans/2026-10-21-formats.md': SPDX_MD + '# Plan\nServes PLUG-2.\n',
     'portable/engine.cpp': SPDX_CPP,
 }
+
+
+class OpenClaims(unittest.TestCase):
+    def test_titles(self):
+        ids = repository.title_ids
+        self.assertEqual(ids('CI-115..119: tidy'), {f'CI-{n}' for n in range(115, 120)})
+        self.assertEqual(ids('CI-115, AU-23: see DOC-12'), {'CI-115', 'AU-23'})
+        self.assertEqual(ids('Docs about CI-115'), set())
+        self.assertEqual(ids('CI-115: see CI-116'), {'CI-115'})
+        self.assertEqual(ids('CI-115 fix CI-116'), {'CI-115'})
+        self.assertEqual(ids('CI-1..99999999: typo'), {'CI-1'})
+        self.assertEqual(ids('CI-1..CI-2 and AU-3: tests'), {'CI-1', 'CI-2', 'AU-3'})
+        self.assertEqual(ids('AU-23, DIAG-46/47: fixes'), {'AU-23', 'DIAG-46', 'DIAG-47'})
+        self.assertEqual(ids('DIAG-46/DIAG-47/48 fixes'), {'DIAG-46', 'DIAG-47', 'DIAG-48'})
+        self.assertEqual(ids('CI-1/2x: tidy'), {'CI-1'})
+
+    def test_base_ids(self):
+        names = 'TODO.md\0changes/CI-2.md\0docs/archive/todo/old.md\0'
+        fragment = '- [x] **DOC-7 — Example.**\n## Done\n- [x] **CI-2 — Finished.**\n'
+        archive = '- [x] **CI-1 — Old.**\n- [ ] **CI-3 — Unticked.**\n'
+        with mock.patch.object(repository, 'git', side_effect=[names, TODO, fragment, archive]):
+            self.assertEqual(repository.base_ids(Path()), {'PLUG-1', 'PLUG-2', 'LV2-1', 'CI-1', 'CI-2'})
+
+    def test_claims(self):
+        known = {'PLUG-2', 'PLUG-1', 'LV2-1'}
+        records = {'TODO.md': TODO, 'changes/PLUG-2-step6.md': '# PLUG-2\nSee CI-115.\n'}
+        self.assertFalse(repository.claims('PLUG-2: separate test', records, known))
+        records['changes/AU-8.md'] = '# AU-8\n## Done\n- [x] **AU-9 — Also done.**\n'
+        records['TODO.md'] += '- [ ] **DOC-3 — New.** See CI-115.\n'
+        self.assertEqual(repository.claims('AU-8: work', records, known), {'AU-8', 'AU-9', 'DOC-3'})
+
+    def test_later_claim_loses(self):
+        # The #744 / #745 collision, including a claim that is only in a
+        # draft's records, a closed item on main and two related follow-ups.
+        pulls = [
+            {'number': 747, 'title': 'CI-115: later still'},
+            {'number': 745, 'title': 'CI-115..119: warnings'},
+            {'number': 744, 'title': 'CI-115: PFFFT', 'draft': True},
+            {'number': 741, 'title': 'PLUG-2: follow-up'},
+        ]
+        records = {
+            741: {'TODO.md': TODO + '- [ ] **CI-117 — Another.**\n'},
+            744: {'changes/CI-115.md': ''},
+            745: {'changes/CI-115.md': ''},
+        }
+
+        def check(number):
+            with mock.patch.object(repository, 'open_pulls', return_value=pulls), mock.patch.object(
+                repository, 'pull_records', side_effect=lambda repo, n: records[n]
+            ):
+                return repository.conflicts('owner/repo', number, {'PLUG-1', 'PLUG-2'})
+
+        self.assertEqual(check(744), {})
+        self.assertEqual(check(745), {'CI-115': 744, 'CI-117': 741})
+        pulls[1]['title'] = 'CI-120: renumbered'
+        records[745] = {'changes/CI-120.md': ''}
+        self.assertEqual(check(745), {})
+        self.assertRaises(ValueError, check, 800)
+
+    def test_pagination_and_complete_records(self):
+        # A patch may be missing or truncated. Read the recorded blob instead.
+        import base64
+
+        with mock.patch.object(
+            repository,
+            'github',
+            side_effect=[
+                [{'number': i} for i in range(100)],
+                [{'number': 101}],
+            ],
+        ) as api:
+            self.assertEqual(len(list(repository.open_pulls('owner/repo'))), 101)
+            self.assertIn('page=2', api.call_args[0][0])
+        files = [{'filename': 'docs/page.md', 'status': 'added'}] * 100
+        files[0] = {'filename': 'changes/OLD-3.md', 'status': 'removed'}
+        with mock.patch.object(
+            repository,
+            'github',
+            side_effect=[
+                files,
+                [{'filename': 'TODO.md', 'sha': 'abc', 'status': 'modified'}],
+                {'encoding': 'base64', 'content': base64.b64encode(TODO.encode()).decode()},
+            ],
+        ) as api:
+            self.assertEqual(repository.pull_records('owner/repo', 17), {'TODO.md': TODO})
+            self.assertEqual(api.call_count, 3)
+        with mock.patch.object(repository, 'github', side_effect=OSError('API unavailable')):
+            self.assertRaises(OSError, repository.conflicts, 'owner/repo', 17, set())
 
 
 class RepositoryChecks(unittest.TestCase):

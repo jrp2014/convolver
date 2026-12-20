@@ -106,7 +106,7 @@ goes first whenever one is found.
 | --- | --- | --- | --- |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
-| 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: DIAG-47; PERF-84, then PERF-85; API-4, PLUG-104 (after PLUG-102) and TEST-4; PLUG-105 after the Option E windows have run in hosts. The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
+| 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PERF-84, then PERF-85; API-4, PLUG-104 (after PLUG-102) and TEST-4; PLUG-105 after the Option E windows have run in hosts. The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
 
 ### Depends on
 
@@ -116,7 +116,7 @@ goes first whenever one is found.
 | **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9 | jrp's Mac session; after 1.0, apart from what each preview's short smoke test covers (jrp, 5 December 2026) |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
-| **LV2-4** | The Jalv and Carla windows, REAPER and Qtractor on a Linux desktop; PipeWire on a real sound card | A Linux tester |
+| **LV2-4** | The Jalv and Carla windows, REAPER on Linux and PipeWire on a real sound card | A Linux tester |
 | **HOST-20**, **HOST-21**, **HOST-22** | Convolver without a plug-in host: a JACK client, a PipeWire device, then ALSA alone | A user whom Jalv and PipeWire's `filter-chain` do not serve; for HOST-22, a user with a dedicated ALSA installation |
 | **CFG-1**, then **CFG-2** | Other `.cfg` readers, then importing and exporting their formats | Access to Roon, JRiver or Audiolense workflows |
 | **VST3-5** | Progress for slow filter preparation | A workload that needs it; PERF-3's [measurements](docs/develop/fft-measurements.md#supported-workloads) showed none, though 60 s and large 96 kHz multichannel filters may |
@@ -129,7 +129,7 @@ goes first whenever one is found.
 | **PERF-29** | A quicker start for long filters in Audacity: Audacity's start timed again on the current release (the restore benchmark on jrp's Mac, 13 December 2026, put Convolver's part of a 120 s restore at 53 ms), then, if preparation still dominates, shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76** | The new window layout, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
-| **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
+| **CI-85** | What the portable scope saves (CI-84, CI-115) | A few weeks of pull requests under it, from 6 December 2026 |
 | **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
 | **CI-112** | Speed budgets and Mac loading responsiveness in the overnight full CI | Measurements repeatable enough on shared runners that a slow night is not mistaken for a regression (jrp, 15 December 2026) |
 
@@ -353,13 +353,13 @@ LV2 (Linux first; also PipeWire system audio):
 - [ ] **LV2-3 — Named layouts.** **Done when** each PLUG-4 named layout has
   an LV2 URI checked by `lv2lint` and pluginval; only when a host or user
   needs named speakers.
-- [ ] **LV2-4 — User guide and host matrix.** Jalv 1.6.8, 1.8.2 and 1.10.0,
-  Carla 2.5.8 without its window, and PipeWire 1.6.11 were tried in a cloud
-  session on 12 December 2026 ([Jalv and Carla](docs/develop/host-testing.md#jalv-and-carla)).
+- [ ] **LV2-4 — User guide and host matrix.** The
+  [Linux results](docs/project/host-compatibility.md#linux-hosts) include
+  Qtractor 1.5.11 in an Ubuntu virtual machine, where the LV2 filter played
+  before and after reopening without the files.
   **Remains:** a person using the Jalv and Carla windows on a Linux
-  desktop, REAPER and Qtractor, and PipeWire on a desktop with a real sound
-  card. **Done when** those are recorded in the
-  [host matrix](docs/develop/host-testing.md#lv2-hosts).
+  desktop, REAPER on Linux and PipeWire on a desktop with a real sound
+  card. **Done when** those results are recorded in the matrix.
 - [ ] **LV2-6 — Editor report and UI (optional).** The report on the notify
   port, then an LV2 UI reusing the macOS and Windows views; only if Linux
   users need it.
@@ -798,11 +798,6 @@ before-and-after measurement, before any fix. He rejected detaching stalled
 variable for LV2's `cleanup()` wait (a discarded request never signals it),
 and weaker atomics without a measurement and a correctness argument.
 
-- [ ] **DIAG-47 — VST3 refusal details.** The last refused call's figures
-  are separate atomics with no count, unlike the Audio Unit's, so an invalid
-  call `HostProcessor` counts itself can be explained with an older
-  refusal's figures. **Done when** a test shows stale or mixed figures and
-  the fix passes it, or shows none can occur.
 - [ ] **PERF-84 — Validate a filter once when loading.** A configuration
   list restored cold is validated up to five times per entry (decode,
   `check_host_list`, `storable_host_list`, the tail, the estimate), and
@@ -862,6 +857,11 @@ and weaker atomics without a measurement and a correctness argument.
   control-plane code by design ([implementation map](docs/develop/architecture.md#components-and-source-of-truth)).
   **Done when** a study says whether `HostInstance` can serve it while
   keeping its worker and lifecycle, and jrp decides.
+- [ ] **AU-24 — Audio Unit refusal figures read whole.** Found with
+  DIAG-47: `observe_faults()` reads the refusal count, then the figures,
+  without checking the count again, so a render refused meanwhile can mix
+  two refusals' figures in one line. **Done when** the figures are read
+  whole, as VST3's are, or a test shows they cannot mix.
 - [ ] **DIAG-48 — Faults just before a new processor takes over.** Found
   with DIAG-46: a fault the playing processor counts after the control side
   last observed it and before the audio thread adopts its replacement (a new
@@ -916,7 +916,8 @@ Two smaller notes from jrp's outside review of the 1.4.31 release
 
 - [ ] **CI-85 — Check what the portable pull request scope saves.** Since
   CI-84 (6 December 2026) a ready pull request that changes only portable
-  code runs the Linux jobs and the Apple silicon VST3 job
+  code runs the Linux jobs and the Apple silicon VST3 job, with AU PFFFT
+  added for FFT and convolution changes (CI-115)
   ([portable code](docs/develop/ci.md#portable-code-on-a-ready-pull-request));
   its saving of about two thirds of the macOS runner-minutes is an
   estimate. **Done when**, after a few weeks, those pull requests' macOS
