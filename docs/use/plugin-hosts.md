@@ -212,8 +212,8 @@ ZestBay 1.5.2 (December 2026).
   for a layout with more outputs than inputs.
 - **Use it as a patchbay instead.** Set up the Room correction device
   ([system-wide filtering with PipeWire](pipewire.md)), which plays your
-  filter. ZestBay shows it like any other output device, so you can link
-  one program to it there and leave the rest on your usual output.
+  filter. Then [connect one program in ZestBay](pipewire.md#filter-one-program-with-zestbay)
+  and leave the rest on your usual output.
 
 ## foobar2000
 

@@ -27,7 +27,7 @@ Windows and Linux have automated tests only.
 | Filter sound files (WAV, AIFF, CAF and others), or a stream through a pipe | [Your first filter](first-filter.md) | [Check file rendering with the command line](check-files-with-the-command-line.md), [command-line reference](command-line.md) |
 | Filter audio in a DAW or other plug-in host | [Install](install.md), then [your first sound in a host](first-sound-in-a-host.md) | [Check a stereo filter in a host](check-a-stereo-filter.md), [check a crossover in a host](check-a-crossover-in-a-host.md), [plug-in presets](presets.md), [how the plug-ins behave](plugins.md) |
 | Filter everything Windows plays | [Equalizer APO export](equalizer-apo.md) | |
-| Filter everything Linux plays | [Install](install.md), then [system-wide filtering with PipeWire](pipewire.md) | |
+| Filter one program or the whole Linux desktop | [Install](install.md), then [system-wide filtering with PipeWire](pipewire.md) | |
 | Use a filter made for Roon, JRiver, Audiolense or the old Windows Convolver | [Other programs](other-programs.md) | [Configuration files](configuration.md) |
 | Share filters I made or recorded with other people | [Publish filters for Convolver](publish-filters.md) | [Configuration files](configuration.md), [plug-in presets](presets.md) |
 | Try a reverb without one of my own | [Free impulse responses to try](free-impulse-responses.md) | [Mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |
