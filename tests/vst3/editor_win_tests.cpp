@@ -546,6 +546,25 @@ void window(const fs::path& picture) {
                 fits(setting(shown, 1, win::value)),
             "the note under the Gain row is not in the notes' small type, or is cut off");
     reads(gain, L"Each filter gets its own gain when it loads.", "Gain in No clipping");
+    // The host's Manual (its generic controls, or a preset): the note goes
+    // and the rows below close up over it, as on macOS; the host's No
+    // clipping brings both back.
+    HWND gain_note = setting(shown, 1, win::value);
+    const auto mix_top = [&] {
+        RECT r{};
+        GetWindowRect(setting(shown, 2, win::control), &r);
+        return r.top;
+    };
+    const LONG with_note = mix_top();
+    c.setParamNormalized(gain_mode_id, 0.0);
+    tick(shown, win::refresh_timer);
+    require(text(gain_note).empty() && !IsWindowVisible(gain_note) && mix_top() < with_note,
+            "the host's Manual left the note's space: " + utf8(text(gain_note)));
+    c.setParamNormalized(gain_mode_id, 1.0);
+    tick(shown, win::refresh_timer);
+    require(text(gain_note) == L"Each filter gets its own gain when it loads." &&
+                IsWindowVisible(gain_note) && fits(gain_note) && mix_top() == with_note,
+            "the host's No clipping did not bring the note back: " + utf8(text(gain_note)));
     SendMessageW(mode, CB_SETCURSEL, 0, 0);
     SendMessageW(shown, WM_COMMAND,
                  MAKEWPARAM(win::settings + win::setting_stride + win::control, CBN_SELCHANGE),
@@ -740,6 +759,23 @@ void window(const fs::path& picture) {
                 utf8(text(item(shown, win::filter_name))) + ", " +
                 utf8(text(item(shown, win::description))));
     require(convolver::recent_files().size() == 1, "not in the recent files");
+    const auto manual = text(gain_box);
+    const auto choose_gain = [&](WPARAM index) {
+        SendMessageW(mode, CB_SETCURSEL, index, 0);
+        SendMessageW(shown, WM_COMMAND,
+                     MAKEWPARAM(win::settings + win::setting_stride + win::control, CBN_SELCHANGE),
+                     reinterpret_cast<LPARAM>(mode));
+    };
+    choose_gain(1);
+    const auto calculated = c.report();
+    require(calculated && !calculated->gain_played.empty() &&
+                utf8(text(gain_box)) == calculated->gain_played && IsWindowEnabled(gain_box) &&
+                (GetWindowLongPtrW(gain_box, GWL_STYLE) & ES_READONLY) && !IsWindowEnabled(gain),
+            "automatic gain must be readable, current and read-only before the timer");
+    choose_gain(0);
+    require(!(GetWindowLongPtrW(gain_box, GWL_STYLE) & ES_READONLY) && text(gain_box) == manual &&
+                IsWindowEnabled(gain),
+            "Manual must restore the editable gain immediately");
     const auto active_tip = tip_text(shown, item(shown, win::status));
     require(!active_tip.empty() && active_tip != no_filter_tip,
             "the status word's tooltip did not follow the status: " + utf8(active_tip));
@@ -1226,6 +1262,65 @@ void window(const fs::path& picture) {
     p.terminate();
 }
 
+// PLUG-50: the note under the Gain row is in the size a view asks for
+// before it is attached, before any control holds its text: a project
+// restored in No clipping, with no filter, opens taller than one in Manual.
+// (Other parts, such as Details' Audio facts, still arrive after opening,
+// so the opening size is not compared with the size the window then asks.)
+void gain_note_in_opening_size() {
+    HostApplication context;
+    Handler handler; // Outlive the controller and the view, which hold them.
+    Frame frame;
+    Processor p;
+    Controller c;
+    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
+                c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
+                c.connect(&p) == kResultOk,
+            "opening size: initialize");
+    SpeakerArrangement mono = SpeakerArr::kMono;
+    require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "opening size: buses");
+    p.activateBus(kAudio, kInput, 0, true);
+    p.activateBus(kAudio, kOutput, 0, true);
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
+            "opening size: activate");
+    const auto opening_height = [&] {
+        IPlugView* unattached = c.createView(ViewType::kEditor);
+        ViewRect asked;
+        require(unattached && unattached->getSize(&asked) == kResultTrue, "opening size: view");
+        unattached->release();
+        return asked.getHeight();
+    };
+    const int32 manual = opening_height();
+    c.setParamNormalized(gain_mode_id, 1.0); // No clipping, with no filter.
+    const int32 with_note = opening_height();
+    require(with_note > manual,
+            "the opening size has no room for the Gain note: " + std::to_string(with_note) +
+                " in No clipping, " + std::to_string(manual) + " in Manual");
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue && view->setFrame(&frame) == kResultTrue,
+            "opening size: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "opening size: attach");
+    pump();
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "opening size: no window");
+    tick(shown, win::refresh_timer);
+    HWND note = setting(shown, 1, win::value);
+    require(text(note) == L"Each filter gets its own gain when it loads." &&
+                IsWindowVisible(note) && fits(note),
+            "the Gain note in No clipping: " + utf8(text(note)));
+    require(view->removed() == kResultOk, "opening size: remove");
+    view->release();
+    DestroyWindow(host);
+    p.setActive(false);
+    p.disconnect(&c);
+    c.disconnect(&p);
+    c.terminate();
+    p.terminate();
+}
+
 // PLUG-22 with PLUG-23: a 2->6 crossover on a six-channel track has no dry
 // signal, so Mix is dimmed with the report's note under it, across
 // refreshes, and the Audio section names the ignored inputs.
@@ -1267,15 +1362,13 @@ void mix_note() {
                 IsWindowVisible(item(shown, win::problem_headline)) &&
                 said.find(L"The outputs are silent") != std::wstring::npos,
             "crossover bypass message: " + utf8(said));
-    // PLUG-102: Speakers lists the six outputs with the speakers their
-    // bus names and what feeds each, before anything plays.
+    // PLUG-102: the six crossover bands have routes but no speaker names,
+    // even on a 5.1 bus. Windows indents each route with a tab.
     show_workspace(shown, convolver::view::Workspace::speakers);
-    const auto rows = text(item(shown, win::output_rows));
-    require(rows.find(L"Out 1\tFront left\t") == 0 && rows.find(L"Out 6\t") != std::wstring::npos &&
-                rows.find(L"\r\n\tIn ") != std::wstring::npos &&
-                text(item(shown, win::workspace_first)) == L"Speakers",
-            "Speakers for a 2 to 6 crossover: " + utf8(rows) + " | " +
-                utf8(text(item(shown, win::workspace_first))));
+    const auto rows = utf8(text(item(shown, win::output_rows)));
+    const auto button = text(item(shown, win::workspace_first));
+    require(button == L"Outputs" && rows == SurroundCrossover::expected_rows("\r\n", "\t"),
+            "Outputs for a 2 to 6 crossover: " + rows + " | " + utf8(button));
     c.setParamNormalized(bypass_id, 0.0);
     tick(shown, win::refresh_timer);
     require(view->removed() == kResultOk, "mix note remove");
@@ -1291,6 +1384,7 @@ int main(int argc, char** argv) {
     try {
         window(argc > 1 ? fs::path(argv[1]) : fs::path());
         mix_note();
+        gain_note_in_opening_size();
         std::cout << "VST3 window checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

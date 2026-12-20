@@ -428,14 +428,16 @@ showing the time it adds), and one whose processor cannot be built (the row
 saying it is not in use yet until the next activation), the Bypass checkbox (one
 edit per click, and following the host), a chosen WAV loaded and the
 project marked changed, the Gain mode menu leading the Gain row (the Gain
-slider and box disabled outside Manual, with the note under the row), the
+slider disabled and its value read-only outside Manual, with the note under the row), the
 Choose Filter menu's items with the file under Recent, its Reload (named
 for the file), a change to the file reloaded on the second check (not with
 Auto-Reload While Window Is Open unticked, and not when the file is gone), Copy Diagnostics, a resize request when the folded
 lines open, and `removed()`. With a 2→6 crossover on a six-channel bus
 (PLUG-22 and PLUG-23) it checks that Mix is dimmed with the mix note under
 it over three refreshes, while Gain stays enabled, and that Host channels
-names the ignored inputs. Both windows' tests take that case's host side,
+names the ignored inputs. Both windows' tests check that the button says
+**Outputs** and the six rows show their routes without the 5.1 bus's
+speaker names. They take that case's host side,
 the six-channel track with the saved crossover restored and activated, from
 `SurroundCrossover` in `tests/vst3/view_host.hpp` (CI-67); each attaches its
 own view and checks its own controls and note. PLUG-67: the secondary text
@@ -448,7 +450,7 @@ works it through its controls as a user would: HWND only, not resizable,
 twice the width at a content scale of 2, the status and title, the trackbars
 and the Latency list, a Gain the host set, a typed value with a decimal
 comma and a key on the trackbar each one edit, the Gain mode list leading
-the Gain row (Gain's trackbar and box disabled outside Manual, with the note
+the Gain row (Gain's trackbar disabled and its value read-only outside Manual, with the note
 under the row), a Latency choice, Bypass, a dropped WAV loaded and the
 project marked changed, the Choose Filter menu's commands (sent as
 `WM_COMMAND`, so the menu need not open): Reload, a change reloaded on the

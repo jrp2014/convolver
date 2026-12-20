@@ -385,10 +385,12 @@ What it takes care of, and what you do:
   switch between them is plain by ear and on the meters, so a noisy room
   does not matter.
 - **Where to read Status.** The questions are answered from Convolver's
-  window: the badge beside the filter's name (Active, Mismatch, Load
-  failed), the facts under it (Sample rate, Channels) and **Technical
+  window: the badge beside the filter's name (Active in VST3, Loaded in
+  the Audio Unit, Mismatch, Load failed), the facts under it (Sample rate, Channels) and **Technical
   details**. The host's Status parameter line is the `Status:` line of
-  **Copy Diagnostics**.
+  **Copy Diagnostics**. A host can bypass the Audio Unit without sending
+  `kAudioUnitProperty_BypassEffect`. In that case expect Loaded and check
+  bypass by ear and at the host's power button.
 - **Audio fault.** If the window or Status ever shows Audio fault (orange),
   note when; the script asks at the end, and checks the hosts' lines in
   the Convolver log for it, leaving out `auval`'s, which come from calls
@@ -649,7 +651,8 @@ Diagnostics** and paste it into the report with the log.
    new track six channels (its **Route** button, *Track channels: 6*), put
    the test file on it, add Convolver and choose `formats.txt` there:
    Status reads `Filter loaded: 48000 Hz, 2 in, 6 out; plug-in inputs 3-6
-   ignored.`, the List entry is `crossover/filter.cfg`, and six meter bars
+   ignored.`, the List entry is `crossover/filter.cfg`, and the button reads
+   **Outputs**. Check that the six rows have no 5.1 speaker names. Six meter bars
    move, bars 3 and 6 (the tweeters) clearly lower (about 19 dB on the
    listening clip).
 9. The window and settings (macOS, VST3-11). Use a source checkout's

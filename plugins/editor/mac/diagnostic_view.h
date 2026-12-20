@@ -66,7 +66,9 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // as rows of the form under the file buttons: a host that shows this window
 // shows it instead of its generic controls. `bypass`, when a format gives
 // it, is a Bypass checkbox at the end of the title line, for the format's own bypass. Its
-// callbacks bracket each click so the host records it as one change.
+// callbacks bracket each click so the host records it as one change. Without
+// it (the Audio Unit) a ready filter's badge reads Loaded, not Active: the
+// host's own bypass may never reach the plug-in.
 - (instancetype)initWithFrame:(NSRect)frame
                        report:(ConvolverReportSource)report
                   diagnostics:(ConvolverDiagnosticsSource)diagnostics

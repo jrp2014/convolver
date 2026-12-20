@@ -298,15 +298,18 @@ done once for all three formats:
   in the agreed form, the filter described, each output's speaker, route
   and level, playback with today's controls, Technical details), nothing
   removed and no bank or display feature yet; kept lean (the plan's
-  decision 25). Both windows and their tests are rebuilt (#675); the
-  screenshots, host checks and walkthrough remain. The 1.4.31 smoke test
+  decision 25). Both windows and their tests are rebuilt (#675). The 1.4.31 smoke test
   gave the macOS window its first look in REAPER and GarageBand
   ([findings](docs/archive/reviews/2026-12-20-release-evidence-1.4.31.md#host-smoke-test)):
   the crossover's outputs named as surround speakers, host bypass leaving
   the badge at Active, the Mismatch box's rates and Technical details below
   the window's bottom with no scroll cue, the rate under the warning read
   as the host's, a faint Auto (Estimated) Gain figure, and a Reset Peaks
-  button whose name does not say what it clears (Processing time too). **Done when** both
+  button whose name does not say what it clears (Processing time too).
+  In the remaining host checks, screenshots and walkthrough, recheck the
+  crossover labels, Audio Unit bypass, list rates and automatic Gain (#732)
+  and the Clear Peaks label (#733). Check whether users can tell they
+  can scroll to see Technical details. **Done when** both
   windows follow the agreed layout at its sizes, with their tests,
   accessible names, the keyboard order, Light and Dark screenshots checked against
   [the agreed design](docs/archive/test-results/2026-12-19-option-e-design/README.md),

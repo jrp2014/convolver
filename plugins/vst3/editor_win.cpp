@@ -419,6 +419,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void read_settings();
     void read_bypass();
     double plain(const Setting& s);
+    std::wstring gain_note_shown();
     int position(const Setting& s, double value) const;
     double value_at(const Setting& s, LRESULT position) const;
     std::wstring watch_note_text() const;
@@ -1755,8 +1756,11 @@ int Editor::arrange(bool place_controls, bool defer) {
                 y + (row_h - line) / 2, px(unit_width), line);
             y += row_h;
             if (mode) {
-                // What the box cannot say in Estimated or Clip-safe.
-                const int h = wrapped_height(small_, wide(c.gain_note), content_wide);
+                // What the box cannot say in Estimated or Clip-safe, none
+                // while the mode is pending: from the content and the
+                // parameter, so the size asked for before the controls exist
+                // has it.
+                const int h = wrapped_height(small_, gain_note_shown(), content_wide);
                 put(mode->value, content_left, y + px(4), content_wide, h, h > 0);
                 y += h > 0 ? h + px(4) : 0;
             }
@@ -2073,8 +2077,8 @@ void Editor::show(const WindowContent& c) {
     set_text(reference_, details_text());
     rebuild_audio(c.audio);
     show_speakers(); // The outputs, from the report.
-    arrange_held_ = false;
     read_settings(); // The Latency row's note uses the rate.
+    arrange_held_ = false;
     arrange(true);
     InvalidateRect(hwnd_, nullptr, TRUE);
     follow_size();
@@ -2233,6 +2237,16 @@ double Editor::plain(const Setting& s) {
     return p ? p->toPlain(controller->getParamNormalized(s.tag)) : NAN;
 }
 
+// PLUG-50: the note under the Gain row, only while the report is for the
+// mode the parameter has (gain_display()); read_settings() shows it and
+// arrange() makes room for it.
+std::wstring Editor::gain_note_shown() {
+    const double choice = gain_mode_ != SIZE_MAX ? plain(settings_[gain_mode_]) : NAN;
+    return gain_display(choice, content_.reported_gain_mode) == GainDisplay::automatic
+               ? wide(content_.gain_note)
+               : L"";
+}
+
 int Editor::position(const Setting& s, double value) const {
     // PLUG-52: Gain along its taper, in thousandths of the travel.
     if (s.taper)
@@ -2258,35 +2272,43 @@ std::wstring Editor::watch_note_text() const {
 // Shows the settings as the host has them now (automation, its own
 // controls), except the one the user is dragging or typing.
 void Editor::read_settings() {
-    // PLUG-50: in any Gain mode but Manual (0), Gain's trackbar and box dim and
-    // the box shows the gain the mode plays; the Gain setting is kept for Manual.
-    // Only once the report says what the mode plays: until the plug-in has
-    // applied a new mode, Gain stays as it was (gain_moded(), PLUG-73).
-    const bool moded = gain_moded(gain_mode_ != SIZE_MAX ? plain(settings_[gain_mode_]) : NAN,
-                                  content_.gain_played, content_.gain_note);
+    const double choice = gain_mode_ != SIZE_MAX ? plain(settings_[gain_mode_]) : NAN;
+    const auto display = gain_display(choice, content_.reported_gain_mode);
+    const bool automatic = display != GainDisplay::manual;
+    const bool pending = display == GainDisplay::pending;
+    bool note_changed = false;
     for (std::size_t i = 0; i < settings_.size(); ++i) {
         Setting& s = settings_[i];
-        const double value = plain(s);
+        const double value = i == gain_mode_ ? choice : plain(s);
         if (std::isnan(value) || !s.control)
             continue;
         if (i + 1 == gain_mode_) {
-            EnableWindow(s.control, !moded);
-            EnableWindow(s.value, !moded);
-            if (moded) {
+            EnableWindow(s.control, !automatic);
+            // A disabled edit dims the number. Read-only keeps the system
+            // text colour (WM_CTLCOLORSTATIC), including in high contrast.
+            if (((GetWindowLongPtrW(s.value, GWL_STYLE) & ES_READONLY) != 0) != automatic)
+                SendMessageW(s.value, EM_SETREADONLY, automatic, 0);
+            EnableWindow(s.value, !automatic || pending || !content_.gain_played.empty());
+            set_tip(s.value, wide(pending     ? pending_gain_help
+                                  : automatic ? automatic_gain_help
+                                              : value_box_help));
+            if (automatic) {
                 edits_.hold(i);
                 const std::string& played = content_.gain_played;
                 // The number, not the box's text, which strtod would read in
                 // the host's locale (PLUG-55).
-                if (content_.gain_played_db)
+                if (!pending && content_.gain_played_db)
                     SendMessageW(s.control, TBM_SETPOS, TRUE,
                                  position(s, *content_.gain_played_db));
                 setting_text_ = true;
-                set_text(s.value, wide(played));
+                set_text(s.value, pending ? L"…" : wide(played));
                 setting_text_ = false;
                 // Or, with no figure, what the mode cannot say (PLUG-50), as
                 // the macOS window has it.
-                value_for_screen_readers(s, played.empty() ? content_.gain_note
-                                                           : spoken_setting(played, utf8(s.unit)));
+                value_for_screen_readers(s, pending ? pending_gain_help
+                                            : played.empty()
+                                                ? content_.gain_note
+                                                : spoken_setting(played, utf8(s.unit)));
                 continue;
             }
         }
@@ -2294,13 +2316,17 @@ void Editor::read_settings() {
             const auto index = static_cast<LRESULT>(std::lround(value));
             if (SendMessageW(s.control, CB_GETCURSEL, 0, 0) != index)
                 SendMessageW(s.control, CB_SETCURSEL, static_cast<WPARAM>(index), 0);
-            if (i == gain_mode_) { // PLUG-50: under the Gain row.
-                set_text(s.value, wide(content_.gain_note));
-                continue;
+            // PLUG-50: under the Gain row, what its box cannot say; beside
+            // Latency, the time it adds. arrange() sizes both to their text.
+            const std::wstring note =
+                i == gain_mode_
+                    ? gain_note_shown()
+                    : wide(latency_choice_note(index, content_.sample_rate, content_.latency_waits,
+                                               content_.latency_next_start));
+            if (window_text(s.value) != note) {
+                SetWindowTextW(s.value, note.c_str());
+                note_changed = true;
             }
-            set_text(s.value,
-                     wide(latency_choice_note(index, content_.sample_rate, content_.latency_waits,
-                                              content_.latency_next_start)));
             continue;
         }
         if (!edits_.open(i))
@@ -2313,6 +2339,13 @@ void Editor::read_settings() {
             setting_text_ = false;
         }
         value_for_screen_readers(s, spoken_setting(number, utf8(s.unit)));
+    }
+    // A note the host's change of mode or Latency showed, hid or rewrapped
+    // (the report may not have changed): the rows move to fit it, as the
+    // macOS window's stack does. show() lays out once after it instead.
+    if (note_changed && hwnd_ && !arrange_held_) {
+        arrange(true);
+        follow_size();
     }
 }
 

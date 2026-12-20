@@ -99,8 +99,8 @@ struct HostFact {
 using HostReference = std::pair<std::string, std::string>;
 // PLUG-102: one of the filter's outputs, for the window's Speakers: its
 // name ("Out 3"), the speaker it is labelled for ("Front left"; empty when
-// the filter names none), and what feeds it, as its Technical details line
-// says (PLUG-51).
+// unnamed), and what feeds it, as its Technical details line says (PLUG-51).
+// Only use host labels for unnamed filters with equal input and output counts.
 struct HostOutput {
     std::string name, speaker, feed;
     bool operator==(const HostOutput&) const = default;
@@ -155,6 +155,7 @@ struct HostWindowFacts {
     // PLUG-50: for the window's Gain row in Estimated and Clip-safe: the
     // gain the mode plays, as its box writes it (gain_played()), and what
     // that box cannot say, under the row (gain_note()). Both empty in Manual.
+    GainMode reported_gain_mode = GainMode::set; // Identifies the figure during a mode change.
     std::string gain_note, gain_played;
     // PLUG-55: the same gain as a number, for the dimmed Gain slider, so no
     // window parses gain_played back (jrp's review of 7bd024f).
