@@ -85,8 +85,9 @@ pre-commit runs it whenever the file changes.
   host's own controls. Each channel layout is its own plug-in. It was
   checked automatically, with lilv, lv2lint, pluginval and headless Ardour 9
   sessions, from a source build in PipeWire 1.6.8 on virtual devices, and
-  in GitHub's overnight tests in headless Jalv and Carla; nobody has used
-  it in a desktop host yet. In hosts built on JUCE,
+  in GitHub's overnight tests in headless Jalv and Carla. For this preview,
+  nobody has used it in a desktop host yet. See the
+  [tests of other builds]({base}/blob/{tag}/docs/project/host-compatibility.md#linux-hosts). In hosts built on JUCE,
   pluginval among them, closing the plug-in waits up to 100 ms for a queued
   Latency, Gain mode or fault report. Since 0.13.24 this mitigates a host
   crash rather than ruling it out: a file request the host works after
@@ -101,8 +102,9 @@ pre-commit runs it whenever the file changes.
   sessions, on a test machine with no sound card in Jalv 1.6.8 and
   1.10.0, Carla 2.5.8 and PipeWire 1.6.11, and in GitHub's overnight tests,
   every layout in headless Jalv and the first-use examples in headless
-  Carla 2.5.10; nobody has used it on a Linux desktop yet (a test in a
-  desktop host, when the release has one, is named above). In Jalv keep
+  Carla 2.5.10. A source build of 1.4.14 played and reopened a stereo
+  filter in [Qtractor 1.5.11]({base}/blob/{tag}/docs/project/host-compatibility.md#ardour-and-qtractor)
+  in a virtual machine (a test in a desktop host, when the release has one, is named above). In Jalv keep
   Latency at 0, as Jalv 1.6 and 1.8 report a plug-in's latency to JACK on
   the wrong ports and 1.10 reports none; Jalv 1.8.2 crashes as it starts Convolver, and Jalv 1.8
   and 1.10 crash when given a filter file for the 1-in, 2-out layout,
@@ -112,7 +114,7 @@ pre-commit runs it whenever the file changes.
   mitigates a host crash rather than ruling it out: a file request the host
   works after closing, or a request delayed over 100 ms by another plug-in's
   work, can still reach the closed plug-in and crash the host.
-- <!-- previews --> The Windows window has been checked only automatically,
+- <!-- previews --> This preview’s Windows window has been checked only automatically,
   on GitHub's Windows test machines: it opens, and the plug-in validator's window tests
   pass. Nobody has tried it in a Windows host or with a screen reader yet.
 - <!-- full releases --> Not verified on this release's files, and to follow

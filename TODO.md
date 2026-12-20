@@ -116,7 +116,7 @@ goes first whenever one is found.
 | **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9 | jrp's Mac session; after 1.0, apart from what each preview's short smoke test covers (jrp, 5 December 2026) |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
-| **LV2-4** | The Jalv and Carla windows, REAPER and Qtractor on a Linux desktop; PipeWire on a real sound card | A Linux tester |
+| **LV2-4** | The Jalv and Carla windows, REAPER on Linux and PipeWire on a real sound card | A Linux tester |
 | **HOST-20**, **HOST-21**, **HOST-22** | Convolver without a plug-in host: a JACK client, a PipeWire device, then ALSA alone | A user whom Jalv and PipeWire's `filter-chain` do not serve; for HOST-22, a user with a dedicated ALSA installation |
 | **CFG-1**, then **CFG-2** | Other `.cfg` readers, then importing and exporting their formats | Access to Roon, JRiver or Audiolense workflows |
 | **VST3-5** | Progress for slow filter preparation | A workload that needs it; PERF-3's [measurements](docs/develop/fft-measurements.md#supported-workloads) showed none, though 60 s and large 96 kHz multichannel filters may |
@@ -353,13 +353,13 @@ LV2 (Linux first; also PipeWire system audio):
 - [ ] **LV2-3 — Named layouts.** **Done when** each PLUG-4 named layout has
   an LV2 URI checked by `lv2lint` and pluginval; only when a host or user
   needs named speakers.
-- [ ] **LV2-4 — User guide and host matrix.** Jalv 1.6.8, 1.8.2 and 1.10.0,
-  Carla 2.5.8 without its window, and PipeWire 1.6.11 were tried in a cloud
-  session on 12 December 2026 ([Jalv and Carla](docs/develop/host-testing.md#jalv-and-carla)).
+- [ ] **LV2-4 — User guide and host matrix.** The
+  [Linux results](docs/project/host-compatibility.md#linux-hosts) include
+  Qtractor 1.5.11 in an Ubuntu virtual machine, where the LV2 filter played
+  before and after reopening without the files.
   **Remains:** a person using the Jalv and Carla windows on a Linux
-  desktop, REAPER and Qtractor, and PipeWire on a desktop with a real sound
-  card. **Done when** those are recorded in the
-  [host matrix](docs/develop/host-testing.md#lv2-hosts).
+  desktop, REAPER on Linux and PipeWire on a desktop with a real sound
+  card. **Done when** those results are recorded in the matrix.
 - [ ] **LV2-6 — Editor report and UI (optional).** The report on the notify
   port, then an LV2 UI reusing the macOS and Windows views; only if Linux
   users need it.

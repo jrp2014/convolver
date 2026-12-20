@@ -280,7 +280,8 @@ name of a 32-bit program.
 - A 32-bit host has at most 4 GB of memory for itself and all its
   plug-ins, so very long or many-channel filters may fail to load there
   when they would load in a 64-bit host.
-- It has been checked only automatically, on GitHub's Windows test machines, so far.
+- In [32-bit VSTHost](plugin-hosts.md#vsthost), use 1.58 for Convolver's
+  Bypass and Mix controls. See the [versions tested](../project/host-compatibility.md#windows-hosts).
 
 <a id="what-a-preview-package-contains"></a>
 

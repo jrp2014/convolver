@@ -40,7 +40,7 @@ Windows but not on the virtual Mac
 | Write output files all-or-nothing | Check the exit status: after a failure the output file may be incomplete |
 | Run in a plug-in host at double precision | Processing is single precision; 64-bit host buffers are converted |
 | Reach audio that ASIO or WASAPI exclusive mode sends on Windows | Use shared mode with [Equalizer APO](equalizer-apo.md), or a plug-in in the player |
-| Support every host | The [status page](../project/status.md) lists the hosts the project has tried |
+| Support every host | Check [host compatibility](../project/host-compatibility.md) for your version and plug-in format |
 
 Some configurations from other programs, or from the old Windows Convolver,
 need small changes first; see [other programs](other-programs.md).

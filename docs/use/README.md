@@ -15,8 +15,9 @@ file](configuration.md) for a crossover, or a [list](plugin-filters.md#configura
 to switch filters with the sample rate. Convolver applies filters you
 [make or obtain elsewhere](concepts.md#where-each-comes-from).
 
-**Status.** Hands-on [host checks](../project/status.md) cover macOS.
-Windows and Linux have automated tests only.
+**Status.** Tests include macOS and virtual machines running Windows or
+Linux. Check the [tested versions and limitations](../project/host-compatibility.md)
+for your host and plug-in format.
 
 [Examples and performance measurements](features.md)
 
@@ -83,7 +84,7 @@ you need that proof.
 | [Plug-in settings, latency and bypass](plugin-settings.md) | Reference | Gain, Gain mode, Mix and Latency, which Gain mode to choose, and what bypass plays |
 | [Plug-in status and the Convolver log](plugin-status.md) | Reference | What each Status means, and where the log is |
 | [Convolver's window](plugin-window.md) | Reference | Each part of the window in the Audio Unit and in the VST3 plug-in on macOS and Windows |
-| [Notes for particular hosts](plugin-hosts.md) | Reference | What sets Audacity, GarageBand, REAPER, Ardour, Carla and ZestBay apart |
+| [Notes for particular hosts](plugin-hosts.md) | Reference | Host controls, channels, files and workarounds |
 | [The LV2 plug-in](plugin-lv2.md) | Reference | Its channel layouts, ports and Filter parameter |
 | [Limits](limits.md) | Reference | What Convolver does not do |
 | [Index](index-of-terms.md) | Reference | Every option, setting, `.cfg` field, message code and term, and the page that explains it |
