@@ -141,7 +141,8 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   difference and state matching 1.2.7's byte for byte, and 1.3.22's
   (run 49155586999, commit f5f7a428, #664) likewise, matching 1.2.19's,
   and 1.4.14's (run 50423102626, commit 941a105d, #711) likewise,
-  matching 1.3.22's.
+  matching 1.3.22's, and 1.4.31's (run 50661388049, commit a5c28220,
+  #734) likewise, matching 1.4.14's.
 
 ## The checks
 
@@ -278,7 +279,7 @@ release's; the message says so.
   ZIP, then its Audio Unit state with [`capture_au.py`](capture_au.py) on an
   Apple silicon Mac from its macOS arm64 ZIP, with the release's unit
   installed, or on a macOS CI runner as 0.14.0's, 0.18.29's, 0.19.21's,
-  0.22.10's, 0.22.27's, 0.22.33's, 0.22.41's, 0.22.68's, 0.22.79's, 0.22.87's, 0.23.2's, 1.0.0's, 1.2.7's, 1.2.19's, 1.3.22's and 1.4.14's were
+  0.22.10's, 0.22.27's, 0.22.33's, 0.22.41's, 0.22.68's, 0.22.79's, 0.22.87's, 0.23.2's, 1.0.0's, 1.2.7's, 1.2.19's, 1.3.22's, 1.4.14's and 1.4.31's were
   ([publication steps](../../docs/develop/releasing.md#publishing-an-unsigned-preview)).
   A REAPER project saved with the release, such as the one the next
   release's smoke test saves in part B, is kept with
