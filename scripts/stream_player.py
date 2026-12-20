@@ -8,6 +8,7 @@ import hmac
 import json
 import secrets
 import socket
+import socketserver
 import subprocess
 import sys
 import threading
@@ -97,6 +98,17 @@ class Client:
         return json.loads(line)
 
 
+class LoopbackServer(ThreadingHTTPServer):
+
+    def server_bind(self):
+        # HTTPServer.server_bind looks up the host's fully qualified name,
+        # which can wait about 30 s for DNS (seen on macOS runners). The
+        # name is not used: the page is reached by its loopback address.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = '127.0.0.1'
+        self.server_port = self.server_address[1]
+
+
 def controller(client, names):
     token = secrets.token_urlsafe(32)
 
@@ -152,7 +164,7 @@ def controller(client, names):
             except OSError:
                 self.send_error(503)
 
-    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    server = LoopbackServer(('127.0.0.1', 0), Handler)
     host = f'127.0.0.1:{server.server_port}'
     origin = f'http://{host}'
     return server, f'{origin}/#{token}'
