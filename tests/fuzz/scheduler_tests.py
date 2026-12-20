@@ -74,7 +74,7 @@ class SchedulerTests(unittest.TestCase):
             for kind in ('seeds', 'regressions'):
                 folder = self.source / 'tests/fuzz' / kind / target
                 folder.mkdir(parents=True)
-                (folder / 'input').write_text(target)
+                (folder / 'input').write_text(target, encoding='utf-8')
             self.stand_in(target)
 
     def tearDown(self):
@@ -83,7 +83,7 @@ class SchedulerTests(unittest.TestCase):
     def stand_in(self, target, behaviour='pass'):
         program = self.build / ('fuzz_' + target)
         text = STAND_IN.replace('"$BEHAVIOUR"', '"' + behaviour + '"')
-        program.write_text(text)
+        program.write_text(text, encoding='utf-8')
         program.chmod(program.stat().st_mode | stat.S_IXUSR)
 
     def run_scheduler(self, *arguments, jobs='2', sleep='0', targets=TARGETS, path=None):
@@ -108,18 +108,18 @@ class SchedulerTests(unittest.TestCase):
         return subprocess.run(command, capture_output=True, text=True, env=environment, timeout=120, check=False)
 
     def concurrency(self):
-        return [int(line) for line in (self.record / 'concurrency').read_text().split()]
+        return [int(line) for line in (self.record / 'concurrency').read_text(encoding='utf-8').split()]
 
     def test_all_pass(self):
         result = self.run_scheduler()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         for target in TARGETS:
             self.assertIn(f'== fuzz_{target} exited with 0', result.stdout)
-            self.assertIn('Done 2 runs', (self.output / f'{target}.log').read_text())
-            self.assertEqual((self.output / 'corpus' / target / 'input').read_text(), target)
+            self.assertIn('Done 2 runs', (self.output / f'{target}.log').read_text(encoding='utf-8'))
+            self.assertEqual((self.output / 'corpus' / target / 'input').read_text(encoding='utf-8'), target)
         # The arguments the workflow has always passed, with the time budget.
         self.assertEqual(
-            (self.record / 'fuzz_alpha.args').read_text().splitlines(),
+            (self.record / 'fuzz_alpha.args').read_text(encoding='utf-8').splitlines(),
             [
                 str(self.output / 'corpus/alpha'),
                 str(self.source / 'tests/fuzz/regressions/alpha'),
@@ -158,7 +158,7 @@ class SchedulerTests(unittest.TestCase):
 
     def test_stale_status_file_is_not_reused(self):
         (self.output).mkdir()
-        (self.output / 'gamma.status').write_text('0\n')
+        (self.output / 'gamma.status').write_text('0\n', encoding='utf-8')
         self.stand_in('gamma', 'kill-recorder')
         result = self.run_scheduler()
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
@@ -214,7 +214,7 @@ class SchedulerTests(unittest.TestCase):
                 tools.mkdir()
                 for tool in ('lscpu', 'sysctl', 'getconf'):
                     program = tools / tool
-                    program.write_text('#!/bin/sh\n' + working.get(tool, 'exit 1') + '\n')
+                    program.write_text('#!/bin/sh\n' + working.get(tool, 'exit 1') + '\n', encoding='utf-8')
                     program.chmod(0o755)
                 result = self.run_scheduler(jobs=None, path=f'{tools}{os.pathsep}{os.environ["PATH"]}')
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -266,7 +266,7 @@ class KeepCorpusTests(unittest.TestCase):
             folder.mkdir()
         for target in ('alpha', 'beta'):
             program = self.build / ('fuzz_' + target)
-            program.write_text(MERGE_STAND_IN)
+            program.write_text(MERGE_STAND_IN, encoding='utf-8')
             program.chmod(program.stat().st_mode | stat.S_IXUSR)
 
     def tearDown(self):
@@ -299,7 +299,7 @@ class KeepCorpusTests(unittest.TestCase):
         self.assertFalse((self.kept / 'alpha.merging').exists())
         # The campaigns' limits, then the merged folder before the corpus.
         self.assertEqual(
-            (self.record / 'fuzz_alpha.merge-args').read_text().splitlines(),
+            (self.record / 'fuzz_alpha.merge-args').read_text(encoding='utf-8').splitlines(),
             [
                 '-merge=1',
                 '-max_len=65536',
@@ -320,7 +320,7 @@ class KeepCorpusTests(unittest.TestCase):
 
     def test_replaces_the_previous_night(self):
         (self.kept / 'alpha').mkdir(parents=True)
-        (self.kept / 'alpha' / 'old').write_text('old')
+        (self.kept / 'alpha' / 'old').write_text('old', encoding='utf-8')
         self.corpus('alpha', {'a': 10})
         result = self.keep('alpha')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -328,7 +328,7 @@ class KeepCorpusTests(unittest.TestCase):
 
     def test_failed_merge_leaves_the_kept_corpus_and_fails(self):
         (self.kept / 'alpha').mkdir(parents=True)
-        (self.kept / 'alpha' / 'old').write_text('old')
+        (self.kept / 'alpha' / 'old').write_text('old', encoding='utf-8')
         self.corpus('alpha', {'a': 10})
         result = self.keep('alpha', merge='fail')
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)

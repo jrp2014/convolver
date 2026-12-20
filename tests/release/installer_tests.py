@@ -236,7 +236,7 @@ class InstallerTests(unittest.TestCase):
                 AssertionError, 'fixture failure'
             ), macos_installer.disposable_home(home, identities):
                 support.mkdir()
-                (support / 'VERSION.txt').write_text('old')
+                (support / 'VERSION.txt').write_text('old', encoding='utf-8')
                 receipt.parent.mkdir(parents=True)
                 receipt.touch()
                 raise AssertionError('fixture failure')
@@ -648,7 +648,7 @@ class InstallerTests(unittest.TestCase):
             for record in (None, '{', '[]', '{"files": []}', '{"files": {}}'):
                 with self.subTest(record=record):
                     if record is not None:
-                        manifest.write_text(record)
+                        manifest.write_text(record, encoding='utf-8')
                     upgrade()
                     self.assertEqual(owned.read_bytes(), b'old impulse')
 
@@ -683,7 +683,7 @@ class InstallerTests(unittest.TestCase):
             own = custom / 'filter.vstpreset'
             own.write_bytes(b'own preset')
             files['presets/identity-44100-stereo/impulse.wav'] = digest(b'unchanged')
-            manifest.write_text(json.dumps({'files': files}))
+            manifest.write_text(json.dumps({'files': files}), encoding='utf-8')
             upgrade()
             upgrade()  # A retry preserves the same files.
             self.assertEqual(owned.read_bytes(), b'old impulse')

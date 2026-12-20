@@ -38,11 +38,11 @@ class Collect(unittest.TestCase):
             build = Path(folder) / 'build'
             for name in kept + left:
                 (build / name).parent.mkdir(parents=True, exist_ok=True)
-                (build / name).write_text(name)
+                (build / name).write_text(name, encoding='utf-8')
             copied = ci_evidence.collect(build, Path(folder) / 'evidence')
             self.assertEqual(sorted(Path(name).as_posix() for name in copied), sorted(kept))
             for name in kept:
-                self.assertEqual((Path(folder) / 'evidence' / name).read_text(), name)
+                self.assertEqual((Path(folder) / 'evidence' / name).read_text(encoding='utf-8'), name)
 
 
 class Summary(unittest.TestCase):
@@ -50,14 +50,14 @@ class Summary(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             build = Path(folder) / 'build'
             (build / 'Testing/Temporary').mkdir(parents=True)
-            (build / 'Testing/Temporary/LastTestsFailed.log').write_text('3:vst3.pluginval\n')
+            (build / 'Testing/Temporary/LastTestsFailed.log').write_text('3:vst3.pluginval\n', encoding='utf-8')
             summary = Path(folder) / 'summary.md'
             environment = {'GITHUB_STEP_SUMMARY': str(summary), 'GITHUB_RUN_ATTEMPT': '2'}
             with unittest.mock.patch.dict(ci_evidence.os.environ, environment):
                 code = ci_evidence.main(['ci_evidence.py', *arguments, str(Path(folder) / 'out'), str(build)])
             self.assertEqual(code, 0)
             self.assertTrue((Path(folder) / 'out' / 'build/Testing/Temporary/LastTestsFailed.log').is_file())
-            return summary.read_text()
+            return summary.read_text(encoding='utf-8')
 
     def test_failure(self):
         text = self.summary()
@@ -75,8 +75,8 @@ class Summary(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             build = Path(folder) / 'build'
             build.mkdir()
-            (build / 'junit.xml').write_text('formal')
-            (build / 'advisory-junit.xml').write_text('advisory')
+            (build / 'junit.xml').write_text('formal', encoding='utf-8')
+            (build / 'advisory-junit.xml').write_text('advisory', encoding='utf-8')
             copied = ci_evidence.collect(build, Path(folder) / 'out', advisory=True)
             self.assertEqual(copied, ['advisory-junit.xml'])
 

@@ -36,7 +36,7 @@ def main():
                 )
             text = shown.stdout.decode()
         else:
-            text = (ROOT / relative).read_text()
+            text = (ROOT / relative).read_text(encoding='utf-8')
         clause = r'else if \(config_?\(\)\.(?:fail|bad)\(\)\)\s*\{.*?\}'
         pattern = clause + r'\s*' + clause
         clauses = re.search(pattern, text, re.DOTALL).group()
@@ -71,7 +71,7 @@ int main() {
     with tempfile.TemporaryDirectory(prefix='convolver-diagnostics-') as tmp:
         cpp = Path(tmp) / 'test.cpp'
         exe = Path(tmp) / 'test'
-        cpp.write_text(code)
+        cpp.write_text(code, encoding='utf-8')
         subprocess.run(
             [
                 os.environ.get('CXX', 'clang++'),

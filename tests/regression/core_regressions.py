@@ -81,7 +81,7 @@ void Zero(PartitionedBuffer& x) { for(auto& a:x) Zero(a); }
     ]
     # The final selected section opens #ifdef FFTW.
     conv_body += '\n#endif\n'
-    shim = (HERE / 'core_adapter.hpp').read_text()
+    shim = (HERE / 'core_adapter.hpp').read_text(encoding='utf-8')
     sample = read('sample.h')
     start = sample.index('\tstatic void StoreDelayed(')
     end = sample.index('\nprotected:', start)
@@ -99,7 +99,7 @@ void Zero(PartitionedBuffer& x) { for(auto& a:x) Zero(a); }
             mixer,
             conv_header,
             conv_body,
-            (HERE / 'core_scenarios.cpp').read_text(),
+            (HERE / 'core_scenarios.cpp').read_text(encoding='utf-8'),
         ]
     )
 
@@ -111,7 +111,7 @@ def main():
     args = p.parse_args()
     with tempfile.TemporaryDirectory(prefix='convolver-core-') as temp:
         source = Path(temp) / 'core.cpp'
-        source.write_text(generate(args.revision))
+        source.write_text(generate(args.revision), encoding='utf-8')
         binary = Path(temp) / 'core'
         subprocess.run(
             [

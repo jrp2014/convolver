@@ -198,10 +198,16 @@ class Doctor(unittest.TestCase):
         # pass, even with --expect.
         other = self.vst3('1.0.0', name='Convolver Pro.vst3')
         plist = other / 'Contents' / 'Info.plist'
-        plist.write_text(plist.read_text().replace(IDENTITIES['vst3']['macos_bundle_id'], 'com.example.pro'))
+        plist.write_text(
+            plist.read_text(encoding='utf-8').replace(IDENTITIES['vst3']['macos_bundle_id'], 'com.example.pro'),
+            encoding='utf-8',
+        )
         self.mac_bundle(self.home / 'Library/Audio/Plug-Ins/VST3', 'Reverb.vst3', 'vst3', '1.0.0')
         reverb = self.home / 'Library/Audio/Plug-Ins/VST3/Reverb.vst3/Contents/Info.plist'
-        reverb.write_text(reverb.read_text().replace(IDENTITIES['vst3']['macos_bundle_id'], 'com.example.reverb'))
+        reverb.write_text(
+            reverb.read_text(encoding='utf-8').replace(IDENTITIES['vst3']['macos_bundle_id'], 'com.example.reverb'),
+            encoding='utf-8',
+        )
         status, text = self.run_doctor('--expect', '1.0.0')
         self.assertEqual(status, 1, text)
         self.assertIn("No plug-in with Convolver's identity is installed", text)
@@ -210,7 +216,7 @@ class Doctor(unittest.TestCase):
         # A bundle named Convolver whose identity cannot be read is a problem,
         # not an installation.
         broken = self.vst3('0.19.21')
-        (broken / 'Contents' / 'Info.plist').write_text('not a plist')
+        (broken / 'Contents' / 'Info.plist').write_text('not a plist', encoding='utf-8')
         status, text = self.run_doctor('--expect', '1.0.0')
         self.assertEqual(status, 1, text)
         self.assertIn('Convolver.vst3: named Convolver, but its identity cannot be read', text)
@@ -223,7 +229,10 @@ class Doctor(unittest.TestCase):
         self.vst3('0.19.21')
         other = self.vst3('1.0.0', name='Convolver Pro.vst3')
         plist = other / 'Contents' / 'Info.plist'
-        plist.write_text(plist.read_text().replace(IDENTITIES['vst3']['macos_bundle_id'], 'com.example.pro'))
+        plist.write_text(
+            plist.read_text(encoding='utf-8').replace(IDENTITIES['vst3']['macos_bundle_id'], 'com.example.pro'),
+            encoding='utf-8',
+        )
         executable = other / 'Contents' / 'MacOS' / 'Convolver'
         self.lsof = f'p812\ncREAPER\nftxt\ni{executable.stat().st_ino + 1}\nn{executable}\n'
         status, text = self.run_doctor('--expect', '0.19.21')
@@ -241,7 +250,7 @@ class Doctor(unittest.TestCase):
         # Codex's review: two empty or missing Turtle files must not read as
         # another plug-in's identity, which would leave the bundle unchecked.
         bundle = self.lv2('0.19.21')
-        (bundle / 'manifest.ttl').write_text('')
+        (bundle / 'manifest.ttl').write_text('', encoding='utf-8')
         (bundle / 'convolver.ttl').unlink()
         status, text = self.run_doctor(platform='linux')
         self.assertEqual(status, 1, text)
@@ -280,8 +289,8 @@ class Doctor(unittest.TestCase):
         }
         for pid, (command, lines) in maps.items():
             (self.proc / pid).mkdir()
-            (self.proc / pid / 'comm').write_text(command + '\n')
-            (self.proc / pid / 'maps').write_text(lines)
+            (self.proc / pid / 'comm').write_text(command + '\n', encoding='utf-8')
+            (self.proc / pid / 'maps').write_text(lines, encoding='utf-8')
         status, text = self.run_doctor(platform='linux')
         self.assertEqual(status, 0, text)
         self.assertIn('loaded by ardour (pid 4242): its executable is mapped', text)
@@ -300,8 +309,8 @@ class Doctor(unittest.TestCase):
         ):
             process = self.proc / pid
             process.mkdir()
-            (process / 'comm').write_text(f'host{pid}\n')
-            (process / 'maps').write_text(f'7f00-7f01 r-xp 00000000 08:01 {inode} {path}\n')
+            (process / 'comm').write_text(f'host{pid}\n', encoding='utf-8')
+            (process / 'maps').write_text(f'7f00-7f01 r-xp 00000000 08:01 {inode} {path}\n', encoding='utf-8')
         status, text = self.run_doctor(platform='linux')
         self.assertEqual(status, 1, text)
         self.assertIn('an earlier copy, since replaced, is loaded by host100 (pid 100), host200 (pid 200)', text)

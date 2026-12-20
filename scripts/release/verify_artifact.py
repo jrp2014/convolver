@@ -457,7 +457,7 @@ def main():
         if args.manifest.exists():
             raise ValueError('manifest already exists; sealing never overwrites')
         candidate = platform_policy(policy, args.platform)
-        build = json.loads(args.build_info.read_text())
+        build = json.loads(args.build_info.read_text(encoding='utf-8'))
         source = source_record(args.source_archive)
         if build.get('source_dirty', True):
             raise ValueError('cannot seal a build from a dirty source tree')

@@ -167,7 +167,7 @@ restore_arm && test "$LOG_FAILED" = 1 && test -z "$INTEL_INSTALLED" && test ! -e
 """
         with tempfile.TemporaryDirectory() as folder:
             subprocess.run(['bash', '-uc', self.functions('restore_arm') + stubs], cwd=folder, check=True)
-            calls = (pathlib.Path(folder) / 'calls').read_text().splitlines()
+            calls = (pathlib.Path(folder) / 'calls').read_text(encoding='utf-8').splitlines()
             self.assertEqual(calls, ['installer -pkg arm.pkg -target CurrentUserHomeDirectory'])
 
     def test_installs_for_the_user_and_asks_for_a_password_only_to_uninstall(self):
@@ -208,8 +208,8 @@ uninstall_for_all_users
                 check=True,
                 stdout=subprocess.DEVNULL,
             )
-            self.assertEqual(len((pathlib.Path(folder) / 'prompts').read_text().splitlines()), 1)
-            log = (pathlib.Path(folder) / 'log').read_text()
+            self.assertEqual(len((pathlib.Path(folder) / 'prompts').read_text(encoding='utf-8').splitlines()), 1)
+            log = (pathlib.Path(folder) / 'log').read_text(encoding='utf-8')
             for name in ('Convolver.vst3 (1.2.3)', 'Convolver.component (1.2.3)', 'Convolver (tools and examples)'):
                 self.assertIn(name, log)
             self.assertIn('sudo asks once for your Mac login password', log)
@@ -239,7 +239,9 @@ sudo() { return 1; }
                 check=True,
                 stdout=subprocess.DEVNULL,
             )
-            self.assertIn('Could not remove Convolver from /Library', (pathlib.Path(folder) / 'log').read_text())
+            self.assertIn(
+                'Could not remove Convolver from /Library', (pathlib.Path(folder) / 'log').read_text(encoding='utf-8')
+            )
 
     def test_only_newer_own_copies_go_back_in_place_of_the_sessions(self):
         # The session leaves the candidate in ~/Library, and the next run
@@ -276,7 +278,7 @@ done
                 check=True,
                 stdout=subprocess.DEVNULL,
             )
-            log = (pathlib.Path(folder) / 'log').read_text()
+            log = (pathlib.Path(folder) / 'log').read_text(encoding='utf-8')
             self.assertIn('goes back in place of the session', log)
             self.assertIn('your own copy (1.2.19) is no newer. It stays in', log)
 

@@ -45,7 +45,7 @@ def run(command):
 
 
 def cache_value(cache, name):
-    for line in cache.read_text(errors='replace').splitlines():
+    for line in cache.read_text(errors='replace', encoding='utf-8').splitlines():
         if line.startswith(name + ':'):
             return line.split('=', 1)[1]
     return ''
@@ -78,7 +78,11 @@ def failed_tests(build):
     log = build / 'Testing/Temporary/LastTestsFailed.log'
     if not log.is_file():
         return []
-    return [line.split(':', 1)[-1].strip() for line in log.read_text(errors='replace').splitlines() if line.strip()]
+    return [
+        line.split(':', 1)[-1].strip()
+        for line in log.read_text(errors='replace', encoding='utf-8').splitlines()
+        if line.strip()
+    ]
 
 
 def summarize(failures, *, advisory=False):
@@ -152,7 +156,7 @@ def main(argv):
                 version = run([compiler, '--version'])
                 identity.append('  ' + (version.splitlines()[0] if version else '(no version)'))
         identity.append(f'  kept: {", ".join(copied) if copied else "nothing"}')
-    (output / 'identity.txt').write_text('\n'.join(identity) + '\n')
+    (output / 'identity.txt').write_text('\n'.join(identity) + '\n', encoding='utf-8')
     print('\n'.join(identity))
     summarize(failures, advisory=advisory)
     return 0

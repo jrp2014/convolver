@@ -103,6 +103,7 @@ goes first whenever one is found.
 | --- | --- | --- | --- |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
+| 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: AU-23; DIAG-46 and DIAG-47; PERF-84, then PERF-85; API-4, PLUG-104 (after PLUG-102) and TEST-4; PLUG-105 after the Option E windows have run in hosts. The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
 
 ### Depends on
 
@@ -747,6 +748,105 @@ and the owner's decision its row names, and keeps its
   to hosts. **Done when** the neutral setting preserves existing renders, mono and hard-panned inputs verify the
   channel mapping, a four-path true-stereo test verifies the wet mix, and
   changing width during playback causes no clicks. Effort M.
+
+## Outside engineering review of 19 December 2026
+
+An outside refactoring and hardening review of 1.4.10, checked against
+`main` at `ffd40f2` (1.4.23). jrp kept it as an engineering review, not a refactoring programme: each
+substantiated finding is an item here, taken in his order (release
+correctness, REL-51 to REL-53, came first); the
+[verdicts](docs/archive/reviews/2026-12-19-outside-engineering-review.md)
+record what was checked. One format and one concern per
+pull request; a suspected race needs a test that shows it, and a speed-up a
+before-and-after measurement, before any fix. He rejected detaching stalled
+`FileWatch` workers at unload (they would run unmapped code), a condition
+variable for LV2's `cleanup()` wait (a discarded request never signals it),
+and weaker atomics without a measurement and a correctness argument.
+
+- [ ] **AU-23 — Audio Unit control-lock and format races.**
+  `notify_status()` takes the control lock again right after `poll()` and
+  the bypass property only tried it, so it can wait for a load; and the
+  Latency queue reads AUBase's stream formats, which `ChangeStreamFormat()`
+  changes outside the lock. **Done when** extended concurrency tests fail
+  on both first and pass after the fix, without blocking the host's
+  threads.
+- [ ] **DIAG-46 — LV2 fault-report ordering.** `run()` stores the fault
+  total after `schedule_work()` returns, and `work()` stores its own, so a
+  synchronous worker can leave the older total. **Done when** a test shows
+  a fault report lost or given twice, and the fix passes it; or, if none
+  can, the comment states the real invariant.
+- [ ] **DIAG-47 — VST3 refusal details.** The last refused call's figures
+  are separate atomics with no count, unlike the Audio Unit's, so an invalid
+  call `HostProcessor` counts itself can be explained with an older
+  refusal's figures. **Done when** a test shows stale or mixed figures and
+  the fix passes it, or shows none can occur.
+- [ ] **PERF-84 — Validate a filter once when loading.** A configuration
+  list restored cold is validated up to five times per entry (decode,
+  `check_host_list`, `storable_host_list`, the tail, the estimate), and
+  `detail::estimate_attenuation` validates again for callers that already
+  have. **Done when** each filter is validated once, the restore benchmark
+  shows the gain before and after, and messages stay the same.
+- [ ] **PERF-85 — Steady-state mixing without per-chunk fills.** When
+  nothing ramps, `HostProcessor` fills three share arrays per chunk (one
+  never read) to hold one value each. **Done when** a benchmark shows a gain
+  and the output stays bit-identical (the DSP oracle tests).
+- [ ] **API-4 — Named options for loading a configuration.**
+  `detail::load_configuration` takes ten positional arguments, two pairs of
+  them adjacent flags, at 122 call sites. **Done when** a named options
+  struct replaces them, with `.cfg` behaviour and messages unchanged.
+- [ ] **API-5 — Small duplicates and dead code.** `inspection_cli.cpp`
+  includes `host.hpp` and uses nothing from it; `is_inspection()` keeps its
+  own copy of the CLI's options that take a value; the PipeWire speaker
+  table has no check against the identities' count; the `CONVOLVER_LOG`
+  check is written twice; the `interleave` and `deinterleave` kernels have
+  no caller outside tests; two hand-written copies of `Immortal` remain.
+  **Done when** each has one home or is gone, with output unchanged.
+- [ ] **TEST-4 — Run one named case of the big test programs.**
+  `vst3.adapter`, `au.adapter`, `lv2.adapter`, `native.host` and
+  `native.cli` run only whole. **Done when** each takes a case name (as
+  `tests/native/cases.hpp` allows), so a failure can be rerun alone.
+- [ ] **PLUG-104 — Report assembly, codec and text apart.**
+  `host_report.cpp` holds the report's assembly, the Audio Unit's byte codec
+  and the text formatting. **Done when**, after PLUG-102, they are separate
+  with audio, state and messages unchanged (jrp narrowed the 11 December
+  2026 decision against splitting for this, 19 December 2026). Split
+  `host.hpp` only around a dependency boundary shown the same way.
+- [ ] **PLUG-105 — Shared editor behaviour after Option E.** Once both new
+  windows have run in real hosts, extract behaviour shown to be the same in
+  both, a piece at a time and without one large coordinating class, and
+  split `editor_win.cpp` after the Windows port. **Done when** the behaviour
+  both windows share has one home, tested without a window.
+- [ ] **PLUG-106 — Reuse a healthy file-check worker.** `FileWatch` starts
+  a thread for every new selection. **Done when** an idle worker is reused,
+  with the join at unload kept until a proper lifetime solution exists.
+- [ ] **PERF-86 — Build the VST3 report only when read.** The processor
+  builds a whole `HostReport` when the Status changes, though the controller
+  without a window reads four fields of it. After PLUG-102, which changes
+  the report. **Done when** a measurement shows it matters.
+- [ ] **VST3-39 — VST3 text without the SDK's shared converter.**
+  `to_string128` converts through the SDK's module-wide
+  `std::wstring_convert` and a heap string. **Done when** it writes UTF-16
+  directly, with the same text for every input (tests compare it with the
+  SDK's). Not a threading fix: Steinberg makes these UI-thread calls.
+- [ ] **VST3-40 — Controller calls off the UI thread.** **Worth doing
+  when** a host is shown to call `setParamNormalized` off the UI thread.
+  **Done when** a design for it, which must cover the SDK's own parameters
+  (not thread-safe either), is tested against that host's calls.
+- [ ] **VST3-41 — The bridge table at unload.** `Bridges::table()` is a
+  plain static, unlike the `Immortal` ones ROBUST-21 made. **Done when** its
+  teardown order is shown safe or it is made `Immortal`.
+- [ ] **LV2-17 — LV2 on `HostInstance`, investigated.** LV2 keeps its own
+  control-plane code by design ([implementation map](docs/develop/architecture.md#components-and-source-of-truth)).
+  **Done when** a study says whether `HostInstance` can serve it while
+  keeping its worker and lifecycle, and jrp decides.
+- [ ] **CI-114 — One place for GitHub API calls and release policy.**
+  `ci_scope.py` and `nightly.py` repeat the same API calls; the macOS
+  deployment target is written in four files; the image patterns of
+  `ci_scope.py` and `package_docs.py` differ on single quotes; two
+  `check_repository.py` patterns and `nightly.py`'s comment stripping
+  misread some text; `collect_candidate.py` and `fetch_nsis.py` run at
+  import, so tests cannot import them. **Done when** each has one home, and
+  both scripts a `main()`, with focused tests.
 
 ## Developer tooling
 

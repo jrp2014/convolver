@@ -614,6 +614,10 @@ contradict the record ([decision](../project/decisions.md#documentation)):
   Python 3.8 that ruff does not report, such as `Path.write_text(newline=…)`
   (3.10) and `str.removesuffix` (3.9), listed in
   `scripts/check_repository.py` (REL-35);
+- Python outside the dated records names the encoding of every text file it
+  reads or writes (`read_text`, `write_text`, and `open` in a text mode), so
+  Windows does not use cp1252 for it; output read from a subprocess is left
+  to the platform, since tools write in its encoding (REL-53);
 - only known folders and files sit at the top level of the repository, and
   every adapter under `plugins/` has tests under `tests/` and is named in
   [how the plug-ins behave](../use/plugins.md);

@@ -21,7 +21,7 @@ import resolve
 from build_dependencies import add_jobs_option, parallel, windows_platform
 from build_dependencies import build as build_dependencies
 from contract import load_policy, platform_policy, sha256, with_records
-from installers import moduleinfo_reader, prepare
+from installers import moduleinfo_reader
 from sources import extract
 from symbols import check as check_symbols
 from verify_artifact import request_compile_options
@@ -68,7 +68,8 @@ def keep_symbols(build_dir, stage, symbols, identifier, commit, version, system=
         f'Debugging symbols for Convolver {version}, {identifier}, built from {commit}.\n'
         'They match only the binaries of the same candidate run, checked when it was built:\n'
         f'{listing}'
-        'See docs/develop/releasing.md#debugging-symbols.\n'
+        'See docs/develop/releasing.md#debugging-symbols.\n',
+        encoding='utf-8',
     )
 
 
@@ -83,7 +84,7 @@ def source_policy(bundle, manifest):
 
 def checked_manifest(bundle):
     """The source bundle's manifest, once every file matches it."""
-    manifest = json.loads((bundle / 'source-manifest.json').read_text())
+    manifest = json.loads((bundle / 'source-manifest.json').read_text(encoding='utf-8'))
     actual = {
         p.relative_to(bundle).as_posix(): sha256(p)
         for p in bundle.rglob('*')
@@ -224,11 +225,33 @@ def build(archive, identifier, work, cmake, jobs=None):
     )
 
 
+def installer_sources(source, stage, generated, system, architecture='x86_64', reader=None):
+    """REL-51: the installer's generated sources (installers.prepare()), made
+    by the source archive's own installers.py, so the identities, scripts
+    and policy they read are the archive's, as every other file of the
+    package phase is, not this checkout's."""
+    command = [
+        sys.executable,
+        source / 'scripts/release/installers.py',
+        '--stage',
+        stage,
+        '--output',
+        generated,
+        '--system',
+        system,
+        '--architecture',
+        architecture,
+        '--policy',
+        source / 'packaging/release-policy.json',
+    ]
+    run(command + (['--reader', reader] if reader else []))
+
+
 def macos_installer(stage, generated, source, policy, formats, installer):
     """Assemble the product package from exactly the files in the staged ZIP."""
     # Installer receipts are permanent identities (PLUG-4): read them from the registry.
-    identities = json.loads((source / 'plugins/identities.json').read_text())['macos_installer']
-    prepare(stage, generated, 'Darwin', policy)
+    identities = json.loads((source / 'plugins/identities.json').read_text(encoding='utf-8'))['macos_installer']
+    installer_sources(source, stage, generated, 'Darwin')
     run(
         [
             'pkgbuild',
@@ -303,7 +326,9 @@ def macos_installer(stage, generated, source, policy, formats, installer):
             '--scripts',
             generated / 'tidy-scripts',
             '--identifier',
-            json.loads((source / 'plugins/identities.json').read_text())['macos_installer_scripts']['tidy_package_id'],
+            json.loads((source / 'plugins/identities.json').read_text(encoding='utf-8'))['macos_installer_scripts'][
+                'tidy_package_id'
+            ],
             '--version',
             policy['version'],
             generated / 'Convolver-tidy.pkg',
@@ -424,7 +449,7 @@ def package(archive, identifier, work, output, nsis=None):
     installer = None
     if nsis:
         generated = work / 'installer'
-        prepare(stage, generated, 'Windows', policy, candidate['architecture'], moduleinfo_reader(build_dir))
+        installer_sources(source, stage, generated, 'Windows', candidate['architecture'], moduleinfo_reader(build_dir))
         installer = output / filename.replace('.zip', '-unsigned-setup.exe')
         run(
             [
@@ -486,7 +511,8 @@ def package(archive, identifier, work, output, nsis=None):
             },
             indent=2,
         )
-        + '\n'
+        + '\n',
+        encoding='utf-8',
     )
 
 

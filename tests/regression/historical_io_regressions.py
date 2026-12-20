@@ -56,7 +56,7 @@ def main():
             for name in ('wavefile.h', 'exception.h', 'wavefile.cpp')
         ]
     has_status_api = not args.archive or ('int close()' in sources[0] and 'int error() const' in sources[0])
-    harness = Path(__file__).with_suffix('.cpp').read_text()
+    harness = Path(__file__).with_suffix('.cpp').read_text(encoding='utf-8')
     production = fragments(*sources)
     code = harness.replace('// INSERT_SOURCE', production)
     if has_status_api:
@@ -88,20 +88,20 @@ def main():
         ]
     with tempfile.TemporaryDirectory(prefix='convolver-historical-io-') as temp:
         source = Path(temp) / 'regressions.cpp'
-        source.write_text(code)
+        source.write_text(code, encoding='utf-8')
         # The harness uses C++11 conveniences; production must retain the older
         # language subset used by the historical Windows projects.
         compatibility = Path(temp) / 'compatibility.cpp'
         preamble = harness.split('// INSERT_SOURCE')[0]
         preamble = preamble.replace('#include <cstdint>', '').replace('uint32_t DWORD', 'unsigned long DWORD')
-        compatibility.write_text(preamble + production)
+        compatibility.write_text(preamble + production, encoding='utf-8')
         subprocess.run(
             [compiler, '-std=c++98', '-fsyntax-only', '-I', str(ROOT / 'historical'), str(compatibility)], check=True
         )
         print('PASS production C++98 syntax', flush=True)
         if not args.archive:
             tables_only = '\n'.join(line for line in sources[2].splitlines() if not line.startswith('#include'))
-            compatibility.write_text(tables_only)
+            compatibility.write_text(tables_only, encoding='utf-8')
             subprocess.run([compiler, '-std=c++98', '-fsyntax-only', str(compatibility)], check=True)
             print('PASS format tables disabled without LIBSNDFILE', flush=True)
         for build, options in [('debug', ['-D_DEBUG']), ('release', ['-DNDEBUG'])]:

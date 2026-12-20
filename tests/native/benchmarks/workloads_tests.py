@@ -57,7 +57,7 @@ class BudgetRun(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         root = pathlib.Path(self.directory.name)
         self.benchmark = root / 'convolver_callback_benchmark'
-        self.benchmark.write_text(f'#!{sys.executable}\n' + FAKE_BENCHMARK.split('\n', 1)[1])
+        self.benchmark.write_text(f'#!{sys.executable}\n' + FAKE_BENCHMARK.split('\n', 1)[1], encoding='utf-8')
         self.benchmark.chmod(self.benchmark.stat().st_mode | stat.S_IXUSR)
         self.csv = root / 'runs.csv'
 

@@ -819,7 +819,7 @@ class Workflows(unittest.TestCase):
                     self.assertEqual([(entry['os'], entry.get('fft'), entry.get('arch')) for entry in ready], expected)
 
     def test_documented_dispatch_loop_matches_publication_gate(self):
-        guide = (ROOT / 'docs/develop/releasing.md').read_text()
+        guide = (ROOT / 'docs/develop/releasing.md').read_text(encoding='utf-8')
         match = re.search(r'for w in ([a-z0-9 ]+); do gh workflow run', guide)
         self.assertIsNotNone(match)
         documented = [name for name in match[1].split() if name != 'release']
@@ -1256,7 +1256,7 @@ class Command(unittest.TestCase):
                 text=True,
                 check=True,
             )
-            return output.read_text(), result.stdout
+            return output.read_text(encoding='utf-8'), result.stdout
 
     def test_explicit_paths(self):
         written, printed = self.run_script('TODO.md', 'docs/develop/build.md')
@@ -1343,13 +1343,13 @@ class Command(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
             written = Path(temporary) / 'generated' / 'other_generated.hpp'
             written.parent.mkdir()
-            written.write_text('// generated\n')
+            written.write_text('// generated\n', encoding='utf-8')
             result = check(*listed, str(written))
             self.assertEqual(result.returncode, 1)
             self.assertIn('written by the build', result.stderr)
             self.assertIn(written.relative_to(ROOT).as_posix(), result.stderr)
             identities = Path(temporary) / 'generated' / 'convolver_identities.hpp'
-            identities.write_text('// generated\n')
+            identities.write_text('// generated\n', encoding='utf-8')
             self.assertEqual(check(*listed, str(identities)).returncode, 0)
             with mock.patch.object(ci_scope, 'FUZZED_GENERATED', ('other_generated.hpp',)):
                 self.assertEqual(ci_scope.fuzz_sources([*listed, str(written)], ROOT), ([], [], []))
@@ -1383,18 +1383,18 @@ class Command(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             repository = Path(temporary)
             git('init', '-q', '-b', 'main')
-            (repository / 'engine.cpp').write_text('base\n')
+            (repository / 'engine.cpp').write_text('base\n', encoding='utf-8')
             git('add', '.')
             git('commit', '-q', '-m', 'base')
             git('checkout', '-q', '-b', 'topic')
             (repository / 'docs').mkdir()
-            (repository / 'docs/guide.md').write_text('guide\n')
-            (repository / 'docs/guidé.md').write_text('non-ASCII name\n')
+            (repository / 'docs/guide.md').write_text('guide\n', encoding='utf-8')
+            (repository / 'docs/guidé.md').write_text('non-ASCII name\n', encoding='utf-8')
             git('add', '.')
             git('commit', '-q', '-m', 'docs')
             # Code that reached main after the branch started is not the pull request's change.
             git('checkout', '-q', 'main')
-            (repository / 'engine.cpp').write_text('newer\n')
+            (repository / 'engine.cpp').write_text('newer\n', encoding='utf-8')
             git('commit', '-q', '-am', 'main moves on')
             git('merge', '-q', '--no-ff', '-m', 'merge', 'topic')
             written, printed = self.run_script(cwd=repository)
@@ -1437,13 +1437,13 @@ class Command(unittest.TestCase):
             repository = Path(temporary)
             guides = repository / 'docs/use'
             guides.mkdir(parents=True)
-            (guides / 'old.md').write_text(f'![logo]({LOGO})\n')
+            (guides / 'old.md').write_text(f'![logo]({LOGO})\n', encoding='utf-8')
             git('init', '-q', '-b', 'main')
             git('add', '.')
             git('commit', '-q', '-m', 'base')
             git('checkout', '-q', '-b', 'topic')
             for name in ('one.md', 'two.md'):
-                (guides / name).write_text(f'![logo]({LOGO})\n![new](images/new.png)\n')
+                (guides / name).write_text(f'![logo]({LOGO})\n![new](images/new.png)\n', encoding='utf-8')
             git('add', '.')
             git('commit', '-q', '-m', 'two guides')
             git('checkout', '-q', 'main')
@@ -1493,7 +1493,7 @@ class Command(unittest.TestCase):
                 elif isinstance(text, bytes):
                     (repository / page).write_bytes(text)
                 else:
-                    (repository / page).write_text(text)
+                    (repository / page).write_text(text, encoding='utf-8')
                 git('add', '-A')
                 git('commit', '-q', '-m', 'edit')
                 git('checkout', '-q', '--detach', 'main')
@@ -1502,8 +1502,10 @@ class Command(unittest.TestCase):
 
             git('init', '-q', '-b', 'main')
             (repository / 'docs/use').mkdir(parents=True)
-            (repository / 'docs/use/prose.md').write_text('Prose.\n')
-            (repository / 'docs/use/marked.md').write_text('<!-- executable-example -->\n```sh\nconvolver\n```\n')
+            (repository / 'docs/use/prose.md').write_text('Prose.\n', encoding='utf-8')
+            (repository / 'docs/use/marked.md').write_text(
+                '<!-- executable-example -->\n```sh\nconvolver\n```\n', encoding='utf-8'
+            )
             git('add', '.')
             git('commit', '-q', '-m', 'base')
             self.assertEqual(
@@ -1726,7 +1728,7 @@ class CarryForward(unittest.TestCase):
         self.comparisons[on_main] = {'status': 'ahead', 'files': [{'filename': 'include/convolver/engine.hpp'}]}
         with tempfile.TemporaryDirectory() as temporary:
             output, payload = Path(temporary) / 'output', Path(temporary) / 'event.json'
-            payload.write_text(json.dumps(self.pull_request()))
+            payload.write_text(json.dumps(self.pull_request()), encoding='utf-8')
             stdout = io.StringIO()
             environment = {'GITHUB_EVENT_PATH': str(payload), 'GITHUB_STEP_SUMMARY': ''}
             with mock.patch.dict(os.environ, environment), mock.patch.object(
@@ -1736,7 +1738,7 @@ class CarryForward(unittest.TestCase):
                 return_value=['portable/audio_toolbox.cpp', 'TODO.md'],
             ), mock.patch('sys.stdout', stdout):
                 ci_scope.main(['--event', 'pull_request', '--workflow', 'vst3', '--github-output', str(output)])
-            answer = dict(line.split('=', 1) for line in output.read_text().splitlines())
+            answer = dict(line.split('=', 1) for line in output.read_text(encoding='utf-8').splitlines())
         self.assertEqual((answer['build'], answer['proving']), ('true', 'true'))
         self.assertIn(f'::notice title={ci_scope.BASE_TITLE}::{moved}\n', stdout.getvalue())
 
@@ -1756,7 +1758,9 @@ class CarryForward(unittest.TestCase):
         those changed since the last full run (None: nothing to carry)."""
         with tempfile.TemporaryDirectory() as temporary:
             output, payload = Path(temporary) / 'output', Path(temporary) / 'event.json'
-            payload.write_text(json.dumps(self.pull_request(draft=draft) if event == 'pull_request' else {}))
+            payload.write_text(
+                json.dumps(self.pull_request(draft=draft) if event == 'pull_request' else {}), encoding='utf-8'
+            )
             run = dict(
                 self.run_record(5, self.BASE), compared=[self.BASE] + ([self.MAIN] if event == 'pull_request' else [])
             )
@@ -1766,7 +1770,7 @@ class CarryForward(unittest.TestCase):
                 ci_scope, 'changed_files', return_value=changed
             ), mock.patch.object(ci_scope, 'carried_from', return_value=carried), mock.patch('sys.stdout'):
                 ci_scope.main(['--event', event, '--workflow', workflow, '--github-output', str(output)])
-            return dict(line.split('=', 1) for line in output.read_text().splitlines())
+            return dict(line.split('=', 1) for line in output.read_text(encoding='utf-8').splitlines())
 
     def test_pull_request_decisions(self):
         # Code that one platform alone builds, so a ready pull request runs

@@ -2,6 +2,7 @@
 """Reject dependency leaks, incorrect architecture and changed package bytes."""
 
 import importlib.util
+import json
 import shutil
 import subprocess
 import sys
@@ -24,6 +25,21 @@ class ArtifactTests(unittest.TestCase):
         cls.verifier = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.verifier)
         cls.policy = load_policy(ROOT / 'packaging/release-policy.json')
+
+    @unittest.skipUnless(shutil.which('cmake'), 'needs CMake')
+    def test_build_info_strings_are_escaped_json(self):
+        # REL-52: release-build-info-<config>.json holds the compiler flags,
+        # which may hold quotes and backslashes (-DNAME="a\\b" on Windows).
+        # Script mode leaves generator expressions alone, so none is tested here.
+        script = ROOT / 'cmake/ConvolverJson.cmake'
+        values = ('/DWIN32 /D_WINDOWS /EHsc', '-DNAME="a\\b" -O3', 'tab\tnew\nreturn\rend', 'bell\x07', 'ü;x')
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / 'value.json'
+            for value in values:
+                subprocess.run(
+                    ['cmake', f'-DVALUE={value}', f'-DOUTPUT={output}', '-P', script], check=True, capture_output=True
+                )
+                self.assertEqual(json.loads(output.read_text(encoding='utf-8')), {'value': value})
 
     @unittest.skipUnless(shutil.which('cmake'), 'needs CMake')
     def test_version_text_names_the_release_channel(self):
@@ -264,14 +280,14 @@ class ArtifactTests(unittest.TestCase):
             root = Path(temporary)
             notice = root / 'licenses/PFFFT.txt'
             notice.parent.mkdir()
-            notice.write_text('terms')
+            notice.write_text('terms', encoding='utf-8')
             deps = {'pffft': {'revision': 'a' * 40, 'version': '1.3.2'}}
             build = {'pffft_revision': 'a' * 40, 'pffft_version': '1.3.2', 'pffft_notice_sha256': sha256(notice)}
             self.verifier.check_pffft_build(root, deps, build)
             for key in build:
                 with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'PFFFT'):
                     self.verifier.check_pffft_build(root, deps, {**build, key: 'different'})
-            notice.write_text('different terms')
+            notice.write_text('different terms', encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'PFFFT'):
                 self.verifier.check_pffft_build(root, deps, build)
 
@@ -305,7 +321,7 @@ class ArtifactTests(unittest.TestCase):
     def test_unrecorded_file(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root / 'extra').write_text('unexpected')
+            (root / 'extra').write_text('unexpected', encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'inventory'):
                 self.verifier.verify_files(root, {})
 
@@ -313,7 +329,7 @@ class ArtifactTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / 'nested').mkdir()
-            (root / 'nested/artifact-manifest.json').write_text('unexpected')
+            (root / 'nested/artifact-manifest.json').write_text('unexpected', encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'inventory'):
                 self.verifier.verify_files(root, {})
 

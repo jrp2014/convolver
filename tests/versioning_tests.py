@@ -58,7 +58,7 @@ class VersioningTests(GitFixture):
         self.commit()
         source = self.git('rev-parse', 'HEAD')
         self.run_version()
-        self.assertEqual((self.repo / 'VERSION').read_text(), '0.2.1\n')
+        self.assertEqual((self.repo / 'VERSION').read_text(encoding='utf-8'), '0.2.1\n')
         self.assertEqual(self.git('cat-file', '-t', 'v0.2.1'), 'tag')
         self.assertEqual(self.git('rev-parse', 'v0.2.1^{}'), self.git('rev-parse', 'HEAD'))
         self.assertEqual(self.git('rev-parse', 'HEAD^'), source)
@@ -83,7 +83,7 @@ class VersioningTests(GitFixture):
         self.commit()
         notes = self.git('rev-parse', 'HEAD')
         self.run_version()
-        self.assertEqual((self.repo / 'VERSION').read_text(), '0.2.1\n')
+        self.assertEqual((self.repo / 'VERSION').read_text(encoding='utf-8'), '0.2.1\n')
         self.assertEqual(self.git('rev-parse', 'HEAD^'), notes)
         self.assertEqual(self.git('rev-parse', 'v0.2.1^{}'), self.git('rev-parse', 'HEAD'))
 
@@ -103,7 +103,7 @@ class VersioningTests(GitFixture):
         head = self.git('rev-parse', 'HEAD')
         self.run_version()
         self.assertEqual(self.git('rev-parse', 'v0.3.0^{}'), head)
-        self.assertEqual((self.repo / 'VERSION').read_text(), '0.3.0\n')
+        self.assertEqual((self.repo / 'VERSION').read_text(encoding='utf-8'), '0.3.0\n')
 
     def test_reverted_source_changes_still_receive_a_version(self):
         self.write('portable/example.cpp', '// intermediate\n')
@@ -111,23 +111,23 @@ class VersioningTests(GitFixture):
         self.write('portable/example.cpp', '// initial source\n')
         self.commit()
         self.run_version()
-        self.assertEqual((self.repo / 'VERSION').read_text(), '0.2.1\n')
+        self.assertEqual((self.repo / 'VERSION').read_text(encoding='utf-8'), '0.2.1\n')
 
     def test_dirty_or_wrong_branch_checkout_is_rejected(self):
         self.write('portable/example.cpp', '// unsaved change\n')
         self.run_version(ok=False)
-        self.assertEqual((self.repo / 'VERSION').read_text(), '0.2.0\n')
+        self.assertEqual((self.repo / 'VERSION').read_text(encoding='utf-8'), '0.2.0\n')
         self.commit()
         self.git('checkout', '-b', 'feature')
         self.run_version(ok=False)
-        self.assertEqual((self.repo / 'VERSION').read_text(), '0.2.0\n')
+        self.assertEqual((self.repo / 'VERSION').read_text(encoding='utf-8'), '0.2.0\n')
 
     def test_malformed_or_regressed_version_is_rejected(self):
         for value in ('0.01.0', '0.1.0', '0.3.0-beta.1'):
             self.write('VERSION', value + '\n')
             self.commit()
             self.run_version(ok=False)
-            self.assertEqual((self.repo / 'VERSION').read_text(), value + '\n')
+            self.assertEqual((self.repo / 'VERSION').read_text(encoding='utf-8'), value + '\n')
 
     def test_conflicting_tag_is_never_moved(self):
         self.git('checkout', '-b', 'other')
@@ -140,7 +140,7 @@ class VersioningTests(GitFixture):
         self.commit()
         self.run_version(ok=False)
         self.assertEqual(self.git('rev-parse', 'v0.2.1'), existing)
-        self.assertEqual((self.repo / 'VERSION').read_text(), '0.2.0\n')
+        self.assertEqual((self.repo / 'VERSION').read_text(encoding='utf-8'), '0.2.0\n')
 
     def test_atomic_push_and_rejected_concurrent_push(self):
         remote = Path(self.temp.name) / 'remote.git'
@@ -247,8 +247,8 @@ class StepLabelTests(GitFixture):
         self.change_source('// patch\n')
         self.label({})
         self.run_version('--labels-from', 'owner/repo', env=self.env)
-        self.assertEqual((self.repo / 'VERSION').read_text(), '0.2.1\n')
-        self.assertIn('repos/owner/repo/commits/', self.calls.read_text())
+        self.assertEqual((self.repo / 'VERSION').read_text(encoding='utf-8'), '0.2.1\n')
+        self.assertIn('repos/owner/repo/commits/', self.calls.read_text(encoding='utf-8'))
 
     def test_minor_label_resets_patch(self):
         self.git('tag', '-d', 'v0.2.0')
@@ -258,7 +258,7 @@ class StepLabelTests(GitFixture):
         commit = self.change_source('// minor\n')
         self.label({commit: ['documentation', 'version:minor']})
         result = self.run_version('--labels-from', 'owner/repo', env=self.env)
-        self.assertEqual((self.repo / 'VERSION').read_text(), '0.3.0\n')
+        self.assertEqual((self.repo / 'VERSION').read_text(encoding='utf-8'), '0.3.0\n')
         self.assertEqual(self.git('rev-parse', 'v0.3.0^{}'), self.git('rev-parse', 'HEAD'))
         self.assertIn('version:minor', result.stdout)
 
@@ -268,14 +268,14 @@ class StepLabelTests(GitFixture):
         third = self.change_source('// patch\n')
         self.label({first: ['version:minor'], second: ['version:major'], third: []})
         self.run_version('--labels-from', 'owner/repo', env=self.env)
-        self.assertEqual((self.repo / 'VERSION').read_text(), '1.0.0\n')
+        self.assertEqual((self.repo / 'VERSION').read_text(encoding='utf-8'), '1.0.0\n')
 
     def test_label_does_not_lower_an_explicit_version(self):
         self.write('VERSION', '0.4.0\n')
         commit = self.change_source('// explicit\n')
         self.label({commit: ['version:minor']})
         self.run_version('--labels-from', 'owner/repo', env=self.env)
-        self.assertEqual((self.repo / 'VERSION').read_text(), '0.4.0\n')
+        self.assertEqual((self.repo / 'VERSION').read_text(encoding='utf-8'), '0.4.0\n')
         self.assertEqual(self.git('rev-parse', 'v0.4.0^{}'), commit)
 
     def test_documentation_only_label_is_not_read(self):
@@ -289,9 +289,11 @@ class StepLabelTests(GitFixture):
     def test_unreadable_labels_stop_versioning(self):
         self.change_source('// labels unknown\n')
         failing = 'import sys\nsys.exit(1)\n'
-        (self.bin / ('gh.py' if os.name == 'nt' else 'gh')).write_text('#!' + sys.executable + '\n' + failing)
+        (self.bin / ('gh.py' if os.name == 'nt' else 'gh')).write_text(
+            '#!' + sys.executable + '\n' + failing, encoding='utf-8'
+        )
         self.run_version('--labels-from', 'owner/repo', ok=False, env=self.env)
-        self.assertEqual((self.repo / 'VERSION').read_text(), '0.2.0\n')
+        self.assertEqual((self.repo / 'VERSION').read_text(encoding='utf-8'), '0.2.0\n')
         self.assertEqual(self.git('tag', '--list', 'v0.2.1'), '')
 
 
@@ -324,7 +326,7 @@ class BuildVersionTests(GitFixture):
             capture_output=True,
             text=True,
         )
-        return (self.build / 'generated/convolver_version.hpp').read_text()
+        return (self.build / 'generated/convolver_version.hpp').read_text(encoding='utf-8')
 
     def test_identity_tracks_commits_and_uncommitted_edits(self):
         revision = self.git('rev-parse', '--short=12', 'HEAD')
