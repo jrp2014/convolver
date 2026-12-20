@@ -409,8 +409,9 @@ std::optional<Floor> lundeby(const std::vector<double>& energy, std::size_t fram
     return f;
 }
 
-// The band's decay curve (Schroeder's backward integral, relative to its
-// total) up to its integration limit, and its decay times.
+// The band's decay curve (Schroeder's backward integral, relative to the
+// energy from the band's onset) up to its integration limit, and its decay
+// times.
 struct Decay {
     DecayTimes times;
     std::vector<float> curve; // decay_curve_points over [0, times.limit_frames).
@@ -471,10 +472,13 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
     // ISO 3382-1 fits the decay from its onset: the band's first sample within
     // 20 dB of its peak. Before it, leading silence (or a band filter's delay)
     // would hold the curve near 0 dB and lengthen EDT.
+    // The peak is taken before the integration limit: a later spike that
+    // Lundeby's method left out with the noise would leave no onset, and
+    // the curve's 0 dB would fall at the limit.
     std::size_t onset = 0;
     {
         double top = 0;
-        for (std::size_t i = 0; i < frames; ++i)
+        for (std::size_t i = 0; i < limit; ++i)
             top = std::max(top, std::abs(x[i]));
         while (onset + 1 < limit && std::abs(x[onset]) < 0.1 * top)
             ++onset;
@@ -513,6 +517,14 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
             return std::nullopt;
         const double slope = (n * sty - st * sy) / denominator;
         if (slope >= 0)
+            return std::nullopt;
+        // A straight decay's fitted line falls about as far as the levels it
+        // was fitted between. A curve that stays flat and then drops (noise
+        // before a late spike, say) gives a line that does not: its time
+        // would be meaningless, so none is given.
+        const double span_s = static_cast<double>(std::distance(begin, end) - 1) / rate;
+        const double fall = -slope * span_s, levels = top - bottom;
+        if (fall < 0.5 * levels || fall > 2 * levels)
             return std::nullopt;
         return -60 / slope;
     };

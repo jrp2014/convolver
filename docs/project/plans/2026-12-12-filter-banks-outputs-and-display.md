@@ -981,6 +981,10 @@ build on:
 - EDT needs 20 dB above the floor. An octave band's decay time is left
   out when its bandwidth times the time is below 16 (Jacobsen's limit for
   forward filtering), since it would measure the band filter's ringing.
+- Each band's curve and fits start at that band's own onset (its first
+  sample within 20 dB of its peak before the integration limit), and a
+  time is left out when its fitted line falls less than half or more than
+  twice the levels it was fitted between, since the decay is not straight.
 - Loudness is not part of `FilterResponse`: EDGE-4's `pink_level_db()`
   (`portable/comparison.hpp`) already gives it.
 - With four bins needed in a cell, some cells use direct sums until the

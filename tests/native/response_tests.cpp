@@ -407,11 +407,19 @@ void decay_times() {
                 "exponential decay: EDT within 10% of 2.0 s (fitted over 10 dB)");
         std::printf("Exponential decay, RT60 2.0 s: T30 %.4f s, T20 %.4f s, EDT %.4f s\n",
                     *p.decay[0].t30_s, *p.decay[0].t20_s, *p.decay[0].edt_s);
-        // The broadband curve against the energy summed directly to the end.
+        // The broadband curve against the energy summed directly to the end,
+        // relative to the energy from the onset (the first sample within
+        // 20 dB of the peak).
         const auto h = oracle_pair(c, 0, 0);
+        double top = 0;
+        for (std::size_t n = 0; n < p.decay[0].limit_frames; ++n)
+            top = std::max(top, std::abs(h[n]));
+        std::size_t onset = 0;
+        while (std::abs(h[onset]) < 0.1 * top)
+            ++onset;
         double total = 0;
-        for (const auto v : h)
-            total += v * v;
+        for (auto n = onset; n < h.size(); ++n)
+            total += h[n] * h[n];
         for (std::size_t k = 0; k < convolver::decay_curve_points; k += 37) {
             const auto at = k * p.decay[0].limit_frames / (convolver::decay_curve_points - 1);
             if (at >= h.size())
@@ -520,6 +528,36 @@ void decay_from_onset() {
 // Jacobsen's limit: a decay too short for the 125 Hz band's bandwidth
 // (88 Hz times 50 ms is 4.4, below 16) has no time in that band, while the
 // whole band reports one.
+// A decaying 1 kHz tone over light noise with a late spike, louder than the
+// tone, that Lundeby's method leaves out with the noise. The curve keeps
+// its 0 dB at an onset before the integration limit (the review of c3640d8
+// found it turned upside down, up to +110 dB), and a band whose curve is
+// flat and then drops (noise before the spike) gives no time rather than
+// one of minutes.
+void late_spike() {
+    const int rate = 48000;
+    Noise noise(17);
+    std::vector<float> taps(2 * static_cast<std::size_t>(rate));
+    for (std::size_t n = 0; n < taps.size(); ++n) {
+        const double t = static_cast<double>(n) / rate;
+        taps[n] = static_cast<float>(0.05 * std::sin(2 * std::numbers::pi * 1000 * t) *
+                                         std::pow(10.0, -3 * t / 0.2) +
+                                     5.7e-5 * noise.gaussian());
+    }
+    taps[static_cast<std::size_t>(0.8 * rate)] = 0.6f;
+    const auto r = convolver::analyse_response(mono(rate, taps));
+    const auto& p = r.pairs.at(0);
+    for (std::size_t b = 0; b < convolver::decay_bands; ++b) {
+        for (const float level : p.decay_db[b])
+            require(!std::isfinite(level) || level < 10,
+                    "late spike: the curve stays below 10 dB of its onset");
+        for (const auto& time : {p.decay[b].edt_s, p.decay[b].t20_s, p.decay[b].t30_s})
+            require(!time || *time < 2, "late spike: no decay time longer than the response");
+    }
+    require(p.decay[4].t20_s && std::abs(*p.decay[4].t20_s - 0.2) < 0.01,
+            "late spike: the tone's 1 kHz band keeps its T20");
+}
+
 void band_limit() {
     const int rate = 16000;
     const auto r = convolver::analyse_response(mono(rate, decaying_noise(rate, 0.3, 0.05, -400)));
@@ -554,7 +592,8 @@ void start_window_phase() {
         require(error <= 1e-9, "Start window: group delay within 1e-9 s");
         require(std::abs(p.phase_deg[k]) < 1e-6, "Start window: no phase after the arrival");
     }
-    require(compared + 10 > p.group_delay_ms.size(), "Start window: every cell compared");
+    require(compared + 10 > p.group_delay_ms.size(),
+            "Start window: all but the lowest cells compared");
 }
 
 void limits_and_cancellation() {
@@ -617,6 +656,7 @@ int main() {
         decay_times();
         decay_from_onset();
         band_limit();
+        late_spike();
         start_window_phase();
         limits_and_cancellation();
         summaries();

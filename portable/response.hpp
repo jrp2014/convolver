@@ -74,8 +74,10 @@ struct PairResponse {
     // peak, and the end of the last sample within 60 dB of it.
     std::size_t first_arrival_frame = 0, peak_frame = 0, end_60_db_frame = 0;
     double peak = 0; // Signed.
-    // Decay curves in dB relative to each band's energy, decay_curve_points
-    // each, evenly over [0, limit_frames) of the band's DecayTimes.
+    // Decay curves in dB relative to each band's energy from its onset (its
+    // first sample within 20 dB of its peak before the integration limit),
+    // decay_curve_points each, evenly over [0, limit_frames) of the band's
+    // DecayTimes.
     std::array<std::vector<float>, decay_bands> decay_db;
     std::array<DecayTimes, decay_bands> decay;
     std::vector<PathResponse> paths; // Every path that makes the pair.
