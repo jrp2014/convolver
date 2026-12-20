@@ -464,7 +464,10 @@ bridge), Tab from control to control, a resize request
 when the folded lines open, a refused file shown in its box with Choose
 Filter drawn as the fix, the tooltips of the filter's name, its length (the
 taps) and an Audio fact (PLUG-73), and `removed()`; then the same mix-note
-check as on macOS.
+check as on macOS. The opening-size test compares two unattached views
+in Manual and Clip-safe, then checks that the note fits after attachment.
+This keeps the host's initial size request separate from later updates to
+the Gain row.
 PLUG-52: the Gain trackbar follows the taper, a key moves it one step of
 it, Ctrl-click puts the default back as one edit, the window keeps its
 height and Choose Filter its place after a shorter message, and the reload
