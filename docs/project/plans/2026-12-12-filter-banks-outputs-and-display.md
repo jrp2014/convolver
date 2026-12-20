@@ -281,9 +281,9 @@ inside the load** that restores or builds it:
   the window. A bank of room corrections
   fits easily (a 65,536-tap correction prepares in about a millisecond and
   takes a few MiB). Two 30 s true-stereo reverbs at 48 kHz fit the
-  memory budget, but exceed the current matching analysis limit
-  ([measurements](../../develop/fft-measurements.md#continuous-ab-comparison)).
-  Their eligibility for host switching still needs load qualification.
+  memory budget. The private processor matches them in full, but their
+  [preparation time](../../develop/fft-measurements.md#preparing-matched-reverbs)
+  exceeds 250 ms on the M5 Max. Host switching still needs load qualification.
 - **A bank that does not qualify** says so in the comparison and the Status,
   with the sizes ("Host switching is off: this bank's prepared filters
   would need 340 MiB, and at most 256 MiB is prepared for host

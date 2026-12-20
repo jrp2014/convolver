@@ -31,6 +31,14 @@ void loudness() {
     require(std::abs(*pink_level_db(c) + 10 * std::log10(2.)) < 1e-8, "equally weighted outputs");
     require(!pink_level_db(mono(.000001f)), "silent level");
 }
+double k_power(double omega) {
+    const auto power = [&](double a, double b, double d) {
+        return std::pow(b + (a + d) * std::cos(omega), 2) + std::pow((a - d) * std::sin(omega), 2);
+    };
+    return power(1.53512485958697, -2.69169618940638, 1.19839281085285) /
+           power(1, -1.69065929318241, .73248077421585) * power(1, -2, 1) /
+           power(1, -1.99004745483398, .99007225036621);
+}
 void direct() {
     // Independently integrate a two-tap comb at 0.1 Hz by its closed
     // form, with the two K sections evaluated as real power ratios.
@@ -40,13 +48,7 @@ void direct() {
     double ref = 0, wet = 0;
     for (int i = 200; i <= 200000; ++i) {
         double omega = 2 * std::numbers::pi * (i * .1) / 48000;
-        const auto power = [&](double a, double b, double d) {
-            return std::pow(b + (a + d) * std::cos(omega), 2) +
-                   std::pow((a - d) * std::sin(omega), 2);
-        };
-        double w = power(1.53512485958697, -2.69169618940638, 1.19839281085285) /
-                   power(1, -1.69065929318241, .73248077421585) * power(1, -2, 1) /
-                   power(1, -1.99004745483398, .99007225036621) / i;
+        double w = k_power(omega) / i;
         ref += w;
         wet += w * (2 - 2 * std::cos(48 * omega));
     }
@@ -60,6 +62,52 @@ void direct() {
         std::cout << rate << " Hz, level error " << error << " dB\n";
         require(error < .01, "pink-noise oracle");
     }
+}
+void long_matching() {
+    // A 1 ms comb and the same comb at twice the level at the very
+    // end of a 30 s reverb. Delay changes phase only. Losing the end
+    // makes the second filter silent. Ignoring interference between
+    // its taps changes the measured power.
+    auto a = mono(.25f), b = mono(0);
+    a.paths.front().impulse.resize(49);
+    a.paths.front().impulse.back() = -.25f;
+    auto& taps = b.paths.front().impulse;
+    taps.resize(30 * 48000);
+    taps[taps.size() - 49] = .5f;
+    taps.back() = -.5f;
+    std::array<ComparisonFilter, 2> filters{{{a}, {b}}};
+    PreparedComparison bank(filters, true);
+    require(bank.offset_db(0) == 0 && bank.offset_db(1).has_value(), "lost the long filter");
+    // As in direct(), the short and long grids approximate the same integral.
+    const double error = std::abs(*bank.offset_db(1) + 20 * std::log10(2.));
+    std::cout << "30 s delayed comb, matching error " << error << " dB\n";
+    require(error < .01, "30 s matching changed the comb level");
+}
+void folded_comb() {
+    // The taps are one FFT buffer apart. Folding without the phase
+    // rotation would cancel them. For the 2^23-point grid their exact
+    // power repeats 0, 2, 4, 2. Sum those bins independently.
+    auto c = mono(1);
+    auto& h = c.paths.front().impulse;
+    h.resize(30 * 96000);
+    c.sample_rate = 96000;
+    h[1u << 21] = -1;
+    const auto level = pink_level_db(c);
+    require(level.has_value(), "folded long comb cancelled");
+    constexpr double spacing = 96000. / (1u << 23);
+    constexpr double powers[] = {0, 2, 4, 2};
+    double reference = 0, wet = 0;
+    for (unsigned i = 1; i * spacing <= 20000; ++i) {
+        const double hz = i * spacing;
+        if (hz < 20)
+            continue;
+        const double weight = k_power(2 * std::numbers::pi * hz / 48000) / hz;
+        reference += weight;
+        wet += weight * powers[i % 4];
+    }
+    const double error = std::abs(*level - 10 * std::log10(wet / reference));
+    std::cout << "96 kHz folded comb, level error " << error << " dB\n";
+    require(error < 1e-8, "long comb lost spectral power");
 }
 void matching() {
     auto a = mono(.25f), b = mono(.5f), silent = mono(0);
@@ -368,6 +416,8 @@ int main() {
     return test::run_cases({{"routing", loudness},
                             {"direct", direct},
                             {"matching", matching},
+                            {"long_matching", long_matching},
+                            {"folded_comb", folded_comb},
                             {"switching", switching},
                             {"continuous", continuous},
                             {"candidate", candidate},

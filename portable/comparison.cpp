@@ -63,29 +63,53 @@ std::optional<double> pink_level_db(const Configuration& c) {
     auto length = static_cast<std::size_t>(c.sample_rate);
     for (const auto& p : c.paths)
         length = std::max(length, p.impulse.size() * 2);
-    if (length > (1u << 21))
-        throw std::length_error("Impulse too long for comparison analysis");
     const auto n = std::bit_ceil(length);
-    std::vector<Complex> data(n);
-    std::vector<double> weights(n / 2 + 1);
+    // Keep the original N-point grid and bound the FFT and weights
+    // together to 40 MiB plus one double. For long responses evaluate
+    // interleaved groups of bins, without cutting the impulse into
+    // independent windows (which would lose interference between taps).
+    const auto size = std::min<std::size_t>(n, 1u << 21);
+    const auto groups = n / size;
+    std::vector<Complex> data(size);
+    std::vector<double> weights(size / 2 + 1);
     double reference = 0, power = 0;
-    for (std::size_t k = 1; k < weights.size(); ++k) {
-        double hz = static_cast<double>(k) * c.sample_rate / static_cast<double>(n);
-        if (hz >= 20 && hz <= 20000) {
-            weights[k] = pink_weight(hz);
+    for (std::size_t r = 0; r < groups; ++r) {
+        // Only group zero includes Nyquist. Other groups start above DC.
+        const auto bins = size / 2 + (r == 0 ? 1u : 0u);
+        for (std::size_t k = 0; k < bins; ++k) {
+            const auto bin = k * groups + r;
+            const double hz = static_cast<double>(bin) * c.sample_rate / static_cast<double>(n);
+            weights[k] = hz >= 20 && hz <= 20000 ? pink_weight(hz) : 0.;
             reference += weights[k];
         }
+        // X[r + groups*k] is bin k of the size-point transform after
+        // rotating tap i by -2 pi r i / N and summing indices modulo size.
+        const double angle =
+            -2 * std::numbers::pi * static_cast<double>(r) / static_cast<double>(n);
+        const auto step = std::polar(1., angle);
+        detail::visit_kernels(c, [&](std::size_t, std::size_t count, const auto& tap) {
+            if (r == 0 && count <= size) {
+                for (std::size_t i = 0; i < count; ++i)
+                    data[i] = tap(i);
+                std::fill(data.begin() + static_cast<std::ptrdiff_t>(count), data.end(), Complex{});
+            } else {
+                std::fill(data.begin(), data.end(), Complex{});
+                Complex phase = 1;
+                for (std::size_t i = 0; i < count; ++i) {
+                    // Restart periodically to bound phase drift on long filters.
+                    if (i % 2048 == 0)
+                        phase = std::polar(1., angle * static_cast<double>(i));
+                    data[i & (size - 1)] += phase * tap(i);
+                    phase *= step;
+                }
+            }
+            spectrum(data);
+            // Coherent sum within a pair, independent inputs and equally
+            // weighted outputs across pairs. Channel delays affect only phase.
+            for (std::size_t k = 0; k < bins; ++k)
+                power += weights[k] * std::norm(data[k]);
+        });
     }
-    // Coherent sum inside a pair, independent inputs and equally weighted
-    // outputs across pairs. Channel delays change only the phase of a pair.
-    detail::visit_kernels(c, [&](std::size_t, std::size_t count, const auto& tap) {
-        for (std::size_t i = 0; i < count; ++i)
-            data[i] = tap(i);
-        std::fill(data.begin() + static_cast<std::ptrdiff_t>(count), data.end(), Complex{});
-        spectrum(data);
-        for (std::size_t k = 1; k < weights.size(); ++k)
-            power += weights[k] * std::norm(data[k]);
-    });
     if (power < reference * 1e-10)
         return std::nullopt;
     return 10 * std::log10(power / reference);

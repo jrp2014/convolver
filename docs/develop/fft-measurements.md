@@ -171,8 +171,8 @@ files, analysis scratch space and other process memory.
 No pair call exceeded its period in 107,520 timed calls across both
 block sizes. These were unpaced wall times on one Mac. They exclude
 host scheduling, plug-in overhead and preparation. They cannot establish
-how many instances will meet a host deadline. Matching was off. The
-30 s responses exceed the prototype's 1,048,576-tap matching limit.
+how many instances will meet a host deadline. Matching was off because
+the prototype at that time could match only up to 1,048,576 taps.
 
 The [benchmark](../../tests/native/benchmarks/comparison.cpp) uses
 distinct seeded noise for the two filters. Corrections, crossover and
@@ -190,6 +190,57 @@ cmake -S . -B build-pair -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYP
 cmake --build build-pair --target convolver_comparison_benchmark
 build-pair/convolver_comparison_benchmark > pair.csv
 ```
+
+### Preparing matched reverbs
+
+On 20 December 2026 the private processor matched two 30 s reverbs at
+48 kHz in 484 ms for stereo and 872 ms for true stereo on the same M5 Max.
+The two engines alone account for little of that time. The best serial
+experiment took 98 and 179 ms respectively, using the response analysis
+transform from [#735](https://github.com/jrp2014/convolver/pull/735)
+and a cheaper way of computing the same frequency weights.
+
+[Raw times and offsets](../benchmarks/2026-12-20-edge4-matching.csv).
+Each cell gives the median and maximum in milliseconds for five fresh
+constructions from the same in-memory filters as above. The timer includes
+validation, matching when on, and preparing both engines. It excludes file
+I/O, destruction, plug-in work and playback. Matching runs first in round
+zero and the order alternates. To repeat the first two rows with the
+Release build above, run `build-pair/convolver_comparison_benchmark --prepare`.
+
+| Method | Stereo median / max (ms) | True stereo median / max (ms) |
+| --- | ---: | ---: |
+| Matching off (`portable`, matching 0) | 17 / 18 | 35 / 35 |
+| Matching on (`portable`) | 484 / 488 | 872 / 882 |
+| Two workers (`bounded2`) | 258 / 271 | 480 / 482 |
+| Ooura (`rdft`) | 165 / 185 | 244 / 249 |
+| Ooura with real power ratios (`ooura`) | 98 / 111 | 179 / 183 |
+| Same with two workers (`ooura2`) | 46 / 56 | 83 / 86 |
+| Accelerate with real power ratios (`fast`) | 191 / 219 | 289 / 292 |
+| Same with two workers (`fast2`) | 105 / 110 | 155 / 169 |
+
+The processor computes the full zero-padded spectrum in interleaved
+groups. A longer impulse takes more passes over the taps. The transform
+and weights together still take at most 40 MiB plus one double, separate
+from any summed routing kernel and the 256 MiB prepared-engine budget.
+
+The last six rows were experiments outside the tree, built with AppleClang
+21 at `-O3 -DNDEBUG`. Each worker analysed one filter while the calling
+thread built both engines. The real transforms used the full 4,194,304
+points in one pass per channel pair, either Ooura's double `rdft` from
+`c3640d84` or Accelerate's `vDSP_fft_zripD` with power divided by four.
+For each K section the faster weights used the squared magnitude of
+`a + b z + c z²` as `(b + (a + c) x)² + (a - c)² (1 - x²)`, where
+`x` is the cosine of the angle. Offsets agreed within 0.000000001 dB
+on these two pairs. Ooura used about 64 MiB per analysis for the
+transform, weights and work tables, or 128 MiB for two at once.
+
+The serial Ooura experiment with real power ratios leaves about 67 ms
+after the slowest true-stereo preparation. Test that first with a fixed
+scratch budget and the grouped calculation for larger grids. A full
+[load-timing test](load-timing.md) must include all work holding the host
+thread, up to 250 ms for 30 s, and check for late callbacks and calls over
+half a period during loading. These measurements cannot qualify a host.
 
 ## Comparison with Zita Convolver
 
