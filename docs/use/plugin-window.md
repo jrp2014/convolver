@@ -11,8 +11,10 @@ playing** before adjusting the filter. **Fix** tells you what to try next.
 for paths and routing.
 
 On Linux, use the [host's controls](first-sound-in-a-host.md#on-linux).
-On Windows, only the [automated test host](../project/status.md#what-the-tests-do-not-establish)
-has opened the window so far.
+On Windows, the [VSTHost checks](../project/host-compatibility.md#windows-hosts)
+covered Bypass and Mix in the earlier layout. The
+[rearranged window](../project/status.md#what-the-tests-do-not-establish)
+still needs a check in a Windows host.
 
 Contents: [opening it](#opening-the-window) · [what it shows](#what-the-window-shows) ·
 [in VST3](#in-vst3) · [on Windows](#on-windows)

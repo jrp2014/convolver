@@ -5,9 +5,8 @@
 
 These notes explain how individual hosts handle Convolver's controls,
 audio channels and files. Adding the plug-in to a track in each host is
-in [add Convolver to a track](add-to-a-track.md). The hosts the project has
-tried, and with which version, are on the
-[status page](../project/status.md).
+in [add Convolver to a track](add-to-a-track.md). See [host compatibility](../project/host-compatibility.md)
+for the versions tested, failures and successful retests.
 
 **In short:**
 
@@ -31,10 +30,10 @@ tried, and with which version, are on the
   device instead.
 - foobar2000 changes the sample rate while the plug-in runs. Convolver
   1.4.14 then kept the first rate's filter, with every delay
-  too short. The corrected source build follows the new rate. Load a configuration list
+  too short. Convolver 1.4.31 follows the new rate. Load a configuration list
   with a filter for each rate your music uses.
 - Qtractor 1.5.11 crashed when Convolver 1.4.14's VST3 plug-in was
-  inserted. Use LV2 with that version or a build with the VST3 fix.
+  inserted. Use LV2, Convolver 1.4.31 or Qtractor 1.7.1.
 
 Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
 [REAPER](#reaper) · [Ardour](#ardour) · [Carla](#carla) ·
@@ -250,10 +249,10 @@ build of Convolver 1.4.14, on 19 December 2026.
   retest of a source build with the fix the plug-in loaded, both sessions reopened and the filter played
   as expected.
 - **The crash is a Qtractor bug, fixed in later Qtractor.** Qtractor 1.7.1
-  loads the VST3 plug-in of 1.4.14 and of later releases without
-  crashing (a headless check, 20 December 2026). Use the newest Qtractor
-  if you can; Ubuntu 26.04 still packages 1.5.11, which needs a Convolver
-  release after 1.4.14.
+  loaded 1.4.14 and two later source builds in a
+  [headless startup check](../project/host-compatibility.md#ardour-and-qtractor).
+  Ubuntu 26.04 still packages Qtractor 1.5.11. For VST3 in that version,
+  use Convolver 1.4.31 or later.
 
 ## Pedalboard
 

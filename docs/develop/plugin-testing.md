@@ -4,7 +4,8 @@
 [Documentation index](../README.md) · [Tests](testing.md) · [Plug-in adapter contract](plugin-contract.md)
 
 For contributors changing a plug-in adapter: what the plug-in tests
-establish and their limits. The native tests, the historical tests,
+establish and their limits. [Host compatibility](../project/host-compatibility.md)
+lists tested versions, failures and retests. The native tests, the historical tests,
 fuzzing and the release checks are in [tests and their boundaries](testing.md);
 when CI runs which of them is in [CI](ci.md).
 
