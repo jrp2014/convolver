@@ -249,7 +249,8 @@ its Audio Unit state and the examples' README included, matches 1.4.14's
 byte for byte, its records apart; a GCC 13.3 Release build with Ooura of
 `main` at 694abc46 (after 1.4.31's release evidence) passed
 `upgrade.cli`, `vst3.upgrade` (the REAPER projects, 1.4.14's included)
-and `lv2.upgrade` on them, the largest difference 1.5% of the bound.
+and `lv2.upgrade` on them, the largest difference 1.8% of the bound
+(0.22.27's and 1.4.31's first-use stereo CLI render in blocks of 256).
 
 An identical-samples failure that stays within the bound means the audio is
 still compatible but something that changes rounding differs from the

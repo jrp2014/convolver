@@ -7,7 +7,7 @@
   v1.4.30 tag was left unpublished when its VST3 tag run failed in Carla
   (fixed by VST3-42). The changelog has its heading, and the README, the
   status page, TODO and the signing guide name it; the status page keeps
-  its results and its feature table names the rearranged window
+  1.4.31's results and its feature table names the rearranged window
   (PLUG-102), and 1.4.14's results and candidate runs moved to the
   [earlier host results](../docs/archive/releases/2026-12-08-earlier-host-results.md)
   and [candidate runs](../docs/archive/releases/2026-11-30-candidate-runs.md).
