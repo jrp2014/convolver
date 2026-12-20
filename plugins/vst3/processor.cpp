@@ -460,9 +460,9 @@ bool Processor::observe_faults() noexcept {
     // ROBUST-16: what the last refused call held, which the shared
     // explanation cannot know. DIAG-47: each record once, read whole
     // (refusal_sequence_), whether or not this observation counted its
-    // refusal: HostProcessor counts a call it refuses itself just before
-    // segment() records it, so the record can come one observation after
-    // the count, and an older record must not stand in for it.
+    // refusal: every refused call is counted just before it is recorded, so
+    // its record can come one observation after its fault line, which an
+    // older record may then follow (its own comes next).
     constexpr auto relaxed = std::memory_order_relaxed;
     for (int attempt = 0; attempt < 8; ++attempt) {
         const auto sequence = refusal_sequence_.load(std::memory_order_acquire);
@@ -1183,8 +1183,10 @@ void Processor::refuse_block(HostProcessor* host, const ProcessData& d, Refusal 
         skipped_.count(skipped_inactive);
         return;
     }
-    record_refusal(d, d.numSamples, static_cast<int32>(host->max_frames()), why);
+    // Counted first, as HostProcessor counts the calls it refuses itself, so
+    // a record is never logged before its fault line.
     host->refuse_call();
+    record_refusal(d, d.numSamples, static_cast<int32>(host->max_frames()), why);
 }
 void Processor::record_refusal(const ProcessData& d, int32 frames, int32 largest,
                                Refusal why) noexcept {

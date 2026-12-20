@@ -6,7 +6,7 @@
 - VST3 (DIAG-47): the log names the figures of the call Convolver
   refused, not an earlier one's. A host that shrank its largest block
   while a longer block was being played had that block explained with an
-  earlier refusal's frames and block size. The figures are now recorded
+  earlier refusal's frames and block size, or with none. The figures are now recorded
   for every refused call, as the call's whole length even where automation
   split it, and read whole, never mixed from two calls.
 
