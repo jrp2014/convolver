@@ -111,14 +111,15 @@ class TagCiTests(unittest.TestCase):
                 'def api(command, **kwargs):\n'
                 "    name = 'candidate' if command[-1].endswith('/actions/runs/123') else 'history'\n"
                 '    return Path(name).read_text()\n'
-                "patch('subprocess.check_output', side_effect=api).start()\n"
+                "patch('subprocess.check_output', side_effect=api).start()\n",
+                encoding='utf-8',
             )
-            (work / 'candidate').write_text(json.dumps(self.passed))
+            (work / 'candidate').write_text(json.dumps(self.passed), encoding='utf-8')
             env = dict(os.environ, PYTHONPATH=folder, GITHUB_REPOSITORY='owner/repo')
             env.pop('GITHUB_EVENT_NAME', None)
             for history, exit_code, message in [([self.passed], 0, 'passed on v1.2.3'), ([], 1, '::error::Full CI')]:
                 with self.subTest(exit_code=exit_code):
-                    (work / 'history').write_text(json.dumps([{'workflow_runs': history}]))
+                    (work / 'history').write_text(json.dumps([{'workflow_runs': history}]), encoding='utf-8')
                     result = subprocess.run(
                         [sys.executable, str(tag_ci.__file__), 'v1.2.3', 'abc', '123'],
                         cwd=work,
@@ -234,7 +235,7 @@ class Fixture(unittest.TestCase):
             if platform['os'] == 'Darwin':
                 platform['baseline_candidate'] = self.MACOS_BASELINE
         policy['platforms'] = [p for p in policy['platforms'] if p['id'] not in self.OLDER_TAG_LACKS]
-        (self.tagged / 'packaging/release-policy.json').write_text(json.dumps(policy, indent=2))
+        (self.tagged / 'packaging/release-policy.json').write_text(json.dumps(policy, indent=2), encoding='utf-8')
         git(self.tagged, 'init', '-q')
         git(self.tagged, 'add', '.')
         git(self.tagged, '-c', 'user.name=t', '-c', 'user.email=t@example.org', 'commit', '-qm', 'fixture')
@@ -272,9 +273,9 @@ class Fixture(unittest.TestCase):
             'assets': assets,
             'platforms': platforms,
         }
-        (self.root / 'candidate.json').write_text(json.dumps(candidate))
+        (self.root / 'candidate.json').write_text(json.dumps(candidate), encoding='utf-8')
         (self.root / 'SHA256SUMS').write_text(
-            ''.join(f'{a["sha256"]}  {a["name"]}\n' for a in sorted(assets, key=lambda a: a['name']))
+            ''.join(f'{a["sha256"]}  {a["name"]}\n' for a in sorted(assets, key=lambda a: a['name'])), encoding='utf-8'
         )
         self.run_record = {
             'id': 42,
@@ -329,10 +330,10 @@ class PrepareReleaseTests(Fixture):
                 'Convolver-source.tar.gz',
             ],
         )
-        sums = (self.output / 'SHA256SUMS').read_text().splitlines()
+        sums = (self.output / 'SHA256SUMS').read_text(encoding='utf-8').splitlines()
         self.assertEqual([line.split('  ')[1] for line in sums], names)
         # REL-28: the 32-bit package has its own line under the download table.
-        notes = (self.output / 'notes.md').read_text()
+        notes = (self.output / 'notes.md').read_text(encoding='utf-8')
         self.assertIn('Windows 11 (x64, and 32-bit hosts)', notes)
         self.assertIn('The `windows-x86` files are for hosts that are themselves 32-bit programs', notes)
         self.assertIn('for macOS 15 or later', notes)
@@ -341,11 +342,14 @@ class PrepareReleaseTests(Fixture):
         for line in sums:
             digest, name = line.split('  ')
             self.assertEqual(digest, sha256(self.root / name))
-        self.assertEqual((self.output / 'title.txt').read_text(), f'Convolver {version} (unsigned developer preview)\n')
+        self.assertEqual(
+            (self.output / 'title.txt').read_text(encoding='utf-8'),
+            f'Convolver {version} (unsigned developer preview)\n',
+        )
 
     def test_signed_preview_and_mixed_signing_use_each_attached_file(self):
         candidate_path = self.root / 'candidate.json'
-        candidate = json.loads(candidate_path.read_text())
+        candidate = json.loads(candidate_path.read_text(encoding='utf-8'))
         evidence = {
             'signed': True,
             'notarized': True,
@@ -354,16 +358,18 @@ class PrepareReleaseTests(Fixture):
         }
         mac = [r for r in candidate['platforms'] if r['id'].startswith('macos-')]
         mac[0].update(evidence)
-        candidate_path.write_text(json.dumps(candidate))
+        candidate_path.write_text(json.dumps(candidate), encoding='utf-8')
         self.prepare()
-        mixed = (self.output / 'notes.md').read_text()
+        mixed = (self.output / 'notes.md').read_text(encoding='utf-8')
         first = mixed.splitlines()[0]
         self.assertIn('Gatekeeper can block unsigned Mac downloads', mixed.split('## Known limitations')[1])
         self.assertIn(f'signing and notarization cover `{mac[0]["artifact"]}` (the contents for a ZIP).', first)
         self.assertIn(f'signing and notarization are absent from `{mac[0]["installers"][0]}`', first)
         self.assertIn(f'`{mac[1]["artifact"]}`', first)
         self.assertIn('The Windows files are unsigned.', first)
-        self.assertEqual((self.output / 'title.txt').read_text(), f'Convolver {self.version} (developer preview)\n')
+        self.assertEqual(
+            (self.output / 'title.txt').read_text(encoding='utf-8'), f'Convolver {self.version} (developer preview)\n'
+        )
         for record in mac:
             record.update(evidence)
             old = record['installers'][0]
@@ -374,11 +380,11 @@ class PrepareReleaseTests(Fixture):
             record['installer_evidence'] = {
                 name: dict(evidence, notary_submission_id='b1234567-89ab-cdef-0123-456789abcdef')
             }
-        candidate_path.write_text(json.dumps(candidate))
+        candidate_path.write_text(json.dumps(candidate), encoding='utf-8')
         sums = self.root / 'SHA256SUMS'
-        sums.write_text(sums.read_text().replace('-unsigned.pkg', '.pkg'))
+        sums.write_text(sums.read_text(encoding='utf-8').replace('-unsigned.pkg', '.pkg'), encoding='utf-8')
         self.prepare()
-        notes = (self.output / 'notes.md').read_text()
+        notes = (self.output / 'notes.md').read_text(encoding='utf-8')
         self.assertIn('The macOS plug-ins, tools and installers are Developer ID signed and notarized.', notes)
         self.assertNotIn('Gatekeeper', notes.split('## Known limitations')[1])
         self.assertNotIn('Unsigned developer preview', notes)
@@ -387,7 +393,7 @@ class PrepareReleaseTests(Fixture):
         # the notes' own reading counts it as unsigned, never as their words.
         record = mac[0]
         record['notarized'] = False
-        candidate_path.write_text(json.dumps(candidate))
+        candidate_path.write_text(json.dumps(candidate), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'not notarized despite signing evidence'):
             self.prepare()
         signers = prepare_release.macos_signing(candidate, {record['artifact']})
@@ -395,8 +401,8 @@ class PrepareReleaseTests(Fixture):
 
     def test_notes_give_each_attached_sum_and_no_other(self):
         self.prepare()
-        text = (self.output / 'notes.md').read_text()
-        for line in (self.output / 'SHA256SUMS').read_text().splitlines():
+        text = (self.output / 'notes.md').read_text(encoding='utf-8')
+        for line in (self.output / 'SHA256SUMS').read_text(encoding='utf-8').splitlines():
             digest, name = line.split('  ')
             self.assertIn(f'| `{name}` |', text)
             self.assertIn(f'`{digest}`', text)
@@ -529,7 +535,7 @@ class PrepareReleaseTests(Fixture):
             '## Known limitations\n\n- For all.\n- <!-- previews --> Previews,\n  only.\n'
             '- <!-- full releases --> Full only.\n- <!-- generated -->\n'
         )
-        page.write_text(good)
+        page.write_text(good, encoding='utf-8')
         self.assertEqual(
             prepare_release.notes_text(page),
             {
@@ -546,14 +552,17 @@ class PrepareReleaseTests(Fixture):
         )
         # REL-33: the optional section folded below the limitations takes the
         # same markers, but not the generated entry.
-        page.write_text(good + '\n## Checks and earlier versions\n\n- Old,\n  wrapped.\n- <!-- previews --> Preview.\n')
+        page.write_text(
+            good + '\n## Checks and earlier versions\n\n- Old,\n  wrapped.\n- <!-- previews --> Preview.\n',
+            encoding='utf-8',
+        )
         self.assertEqual(
             prepare_release.notes_text(page)['earlier'], [('both', 'Old, wrapped.'), ('preview', 'Preview.')]
         )
-        page.write_text(good + '\n## Checks and earlier versions\n\n- <!-- generated -->\n')
+        page.write_text(good + '\n## Checks and earlier versions\n\n- <!-- generated -->\n', encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'belongs in "## Known limitations"'):
             prepare_release.notes_text(page)
-        page.write_text(good + '\n## Checks and earlier versions\n\n- <!-- beta --> Old.\n')
+        page.write_text(good + '\n## Checks and earlier versions\n\n- <!-- beta --> Old.\n', encoding='utf-8')
         with self.assertRaisesRegex(
             ValueError, re.escape('unknown marker \'<!-- beta -->\' in "## Checks and earlier versions"')
         ):
@@ -575,7 +584,7 @@ class PrepareReleaseTests(Fixture):
             ),
         ]:
             with self.subTest(words=words):
-                page.write_text(good.replace(old, new))
+                page.write_text(good.replace(old, new), encoding='utf-8')
                 with self.assertRaisesRegex(ValueError, re.escape(words)):
                     prepare_release.notes_text(page)
 
@@ -607,15 +616,15 @@ class PrepareReleaseTests(Fixture):
             self.prepare()
 
     def test_refuses_sums_that_differ_from_the_record(self):
-        with (self.root / 'SHA256SUMS').open('a') as sums:
+        with (self.root / 'SHA256SUMS').open('a', encoding='utf-8') as sums:
             sums.write(f'{"0" * 64}  extra.txt\n')
         (self.root / 'extra.txt').write_bytes(b'')
         with self.assertRaisesRegex(ValueError, 'does not match its SHA256SUMS line'):
             self.prepare()
         # A correct sum for a file that the candidate record does not list.
-        lines = (self.root / 'SHA256SUMS').read_text().splitlines()[:-1]
+        lines = (self.root / 'SHA256SUMS').read_text(encoding='utf-8').splitlines()[:-1]
         lines.append(f'{sha256(self.root / "extra.txt")}  extra.txt')
-        (self.root / 'SHA256SUMS').write_text('\n'.join(lines) + '\n')
+        (self.root / 'SHA256SUMS').write_text('\n'.join(lines) + '\n', encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'list different files'):
             self.prepare()
 
@@ -654,7 +663,7 @@ class PrepareReleaseTests(Fixture):
         }
 
     def loading(self):
-        notes = (self.output / 'notes.md').read_text()
+        notes = (self.output / 'notes.md').read_text(encoding='utf-8')
         return notes.split('## Loading responsiveness\n\n')[1].split('\n\n')[0]
 
     def test_a_qualified_ci_job_needs_no_other_result(self):
@@ -728,12 +737,12 @@ class ProductionTests(Fixture):
     def disabled(self):
         """This checkout's requirements with production_enabled false, as
         before jrp authorizes a release (true since 1.0's, 6 December 2026)."""
-        policy = json.loads((ROOT / 'packaging/release-policy.json').read_text())
+        policy = json.loads((ROOT / 'packaging/release-policy.json').read_text(encoding='utf-8'))
         policy['production_enabled'] = False
         requirements = self.temp / 'disabled'
         (requirements / 'packaging').mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / 'VERSION', requirements / 'VERSION')
-        (requirements / 'packaging/release-policy.json').write_text(json.dumps(policy))
+        (requirements / 'packaging/release-policy.json').write_text(json.dumps(policy), encoding='utf-8')
         return requirements / 'packaging/release-policy.json'
 
     def test_refuses_while_production_is_disabled(self):
@@ -758,8 +767,8 @@ class ProductionTests(Fixture):
         # jrp, 26 November 2026: no file name says preview.
         self.assertFalse([p for p in problems if 'says preview' in p])
         self.assertEqual(len(names), 10)
-        self.assertEqual((self.output / 'title.txt').read_text(), f'Convolver {version}\n')
-        text = (self.output / 'notes.md').read_text()
+        self.assertEqual((self.output / 'title.txt').read_text(encoding='utf-8'), f'Convolver {version}\n')
+        text = (self.output / 'notes.md').read_text(encoding='utf-8')
         self.assertNotIn('preview.**', text)
         self.assertNotIn('Unsigned developer preview', text)
         self.assertIn('The macOS files have no Developer ID signature or notarization.', text)
@@ -781,7 +790,7 @@ class ProductionTests(Fixture):
         # What every release's notes give.
         for words in ('shasum -a 256', 'Get-FileHash', 'sha256sum', 'Visual C++', '## Report a problem'):
             self.assertIn(words, text)
-        for line in (self.output / 'SHA256SUMS').read_text().splitlines():
+        for line in (self.output / 'SHA256SUMS').read_text(encoding='utf-8').splitlines():
             digest, name = line.split('  ')
             self.assertIn(f'| `{name}` | ', text)
             self.assertIn(f'`{digest}`', text)
@@ -789,32 +798,32 @@ class ProductionTests(Fixture):
     def test_requirements_come_from_this_checkout_not_the_tag(self):
         # A tag made before a decision is judged by the decision: the tag's
         # policy without production rules still gets this checkout's.
-        policy = json.loads((self.tagged / 'packaging/release-policy.json').read_text())
+        policy = json.loads((self.tagged / 'packaging/release-policy.json').read_text(encoding='utf-8'))
         for platform in policy['platforms']:
             platform['production'] = {'signed': True, 'unverified': []}
         requirements = self.temp / 'requirements'
         (requirements / 'packaging').mkdir(parents=True)
         shutil.copyfile(ROOT / 'VERSION', requirements / 'VERSION')
-        (requirements / 'packaging/release-policy.json').write_text(json.dumps(policy))
+        (requirements / 'packaging/release-policy.json').write_text(json.dumps(policy), encoding='utf-8')
         _, problems = self.production(dry_run=True, requirements=requirements / 'packaging/release-policy.json')
         self.assertIn(f'Convolver-{self.version}-windows-x86_64.zip: not signed', problems)
         _, problems = self.production(dry_run=True)
         self.assertNotIn(f'Convolver-{self.version}-windows-x86_64.zip: not signed', problems)
 
     def test_a_platform_without_requirements_is_listed(self):
-        policy = json.loads((ROOT / 'packaging/release-policy.json').read_text())
+        policy = json.loads((ROOT / 'packaging/release-policy.json').read_text(encoding='utf-8'))
         del policy['platforms'][0]['production']
         requirements = self.temp / 'requirements'
         (requirements / 'packaging').mkdir(parents=True)
         shutil.copyfile(ROOT / 'VERSION', requirements / 'VERSION')
-        (requirements / 'packaging/release-policy.json').write_text(json.dumps(policy))
+        (requirements / 'packaging/release-policy.json').write_text(json.dumps(policy), encoding='utf-8')
         _, problems = self.production(dry_run=True, requirements=requirements / 'packaging/release-policy.json')
         self.assertIn(
             f'Convolver-{self.version}-windows-x86_64.zip: the release policy gives no production rules '
             'for windows-x86_64',
             problems,
         )
-        self.assertIn('Convolver ', (self.output / 'notes.md').read_text())
+        self.assertIn('Convolver ', (self.output / 'notes.md').read_text(encoding='utf-8'))
 
     def test_evidence_file_is_bound_to_the_files(self):
         name = f'Convolver-{self.version}-linux-x86_64.zip'
@@ -876,7 +885,7 @@ class ProductionTests(Fixture):
     def full_evidence(self, host=None):
         """Every required kind passed on every platform file, with host tests
         as `host` gives them per platform id (default: a covering one)."""
-        candidate = json.loads((self.root / 'candidate.json').read_text())
+        candidate = json.loads((self.root / 'candidate.json').read_text(encoding='utf-8'))
         entries = []
         for record in candidate['platforms']:
             platform = next(p for p in self.policy['platforms'] if p['id'] == record['id'])
@@ -913,7 +922,7 @@ class ProductionTests(Fixture):
                 platform['production'] = dict(platform['production'], unverified=unverified[platform['id']])
         policy = prepare_release.production_policy(self.policy, requirements)
         candidate = prepare_release.with_evidence(
-            json.loads((self.root / 'candidate.json').read_text()), evidence, policy
+            json.loads((self.root / 'candidate.json').read_text(encoding='utf-8')), evidence, policy
         )
         return policy, candidate
 
@@ -1025,7 +1034,7 @@ class ProductionTests(Fixture):
             self.assertIn(f'(https://example.org/{platform}/host) on ', sentence)
         _, problems = self.production(dry_run=True, evidence=evidence)
         self.assertFalse([p for p in problems if 'evidence' in p], problems)
-        text = (self.output / 'notes.md').read_text()
+        text = (self.output / 'notes.md').read_text(encoding='utf-8')
         self.assertIn(sentence[sentence.index('Tested by hand') :], text)
         self.assertNotIn('Not verified in a named host', text)
         # The complete notes, not only the opening (Codex's review of #314,
@@ -1354,7 +1363,7 @@ class OlderTagTests(Fixture):
         self.assertFalse([name for name in names if 'windows-x86.' in name or 'windows-x86-' in name], names)
         # Nothing the script adds speaks of a 32-bit package it does not attach
         # (the hand-written notes describe the next preview, which has one).
-        notes = (self.output / 'notes.md').read_text()
+        notes = (self.output / 'notes.md').read_text(encoding='utf-8')
         self.assertIn('for macOS 14 or later', notes)
         self.assertIn('macOS 14 or later, Intel', notes)
         self.assertNotIn('The `windows-x86` files', notes)
@@ -1366,9 +1375,9 @@ class OlderTagTests(Fixture):
 
     def test_a_platform_the_tag_lists_must_be_there(self):
         # The tag's own platforms stay required: the candidate lacks Linux.
-        candidate = json.loads((self.root / 'candidate.json').read_text())
+        candidate = json.loads((self.root / 'candidate.json').read_text(encoding='utf-8'))
         candidate['platforms'] = [p for p in candidate['platforms'] if p['id'] != 'linux-x86_64']
-        (self.root / 'candidate.json').write_text(json.dumps(candidate))
+        (self.root / 'candidate.json').write_text(json.dumps(candidate), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'missing/duplicate/unexpected platform'):
             prepare_release.prepare(
                 run=self.run_record,

@@ -423,7 +423,7 @@ if __name__ == '__main__':
     parser.add_argument('--evidence', type=Path, help='with --production: the release evidence file')
     args = parser.parse_args()
     policy = load_policy(args.policy)
-    candidate = json.loads(args.candidate.read_text())
+    candidate = json.loads(args.candidate.read_text(encoding='utf-8'))
     if args.evidence:
         candidate = with_evidence(candidate, json.loads(args.evidence.read_text(encoding='utf-8')), policy)
     files = check(candidate, policy, args.root, production=args.production)

@@ -43,8 +43,8 @@ class CleanMachineTests(unittest.TestCase):
             name = f'Convolver-0.0.0-{identifier}.zip'
             (root / name).write_bytes(b'package')
             record = {'id': identifier, 'artifact': name, 'installers': []}
-            (root / 'candidate.json').write_text(json.dumps({'platforms': [record]}))
-            (root / 'SHA256SUMS').write_text(f'{"0" * 64}  {name}\n')
+            (root / 'candidate.json').write_text(json.dumps({'platforms': [record]}), encoding='utf-8')
+            (root / 'SHA256SUMS').write_text(f'{"0" * 64}  {name}\n', encoding='utf-8')
             with self.assertRaisesRegex(AssertionError, 'has no macos-x86_64 package'):
                 clean_machine.check(root, 'macos-x86_64')
             with self.assertRaisesRegex(AssertionError, 'does not match its SHA256SUMS line'):
@@ -53,7 +53,7 @@ class CleanMachineTests(unittest.TestCase):
             other = 'windows-x86_64' if system != 'Windows' else 'macos-arm64'
             needed = clean_machine.SYSTEMS[other.split('-', maxsplit=1)[0]]
             record = {'id': other, 'artifact': name, 'installers': []}
-            (root / 'candidate.json').write_text(json.dumps({'platforms': [record]}))
+            (root / 'candidate.json').write_text(json.dumps({'platforms': [record]}), encoding='utf-8')
             with self.assertRaisesRegex(AssertionError, f'needs a {needed} machine'):
                 clean_machine.check(root, other)
 
@@ -147,13 +147,13 @@ class CleanMachineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / 'VERSION.txt').write_text(
-                'Convolver 0.18.29\nDeveloper preview; production qualification incomplete.\n'
+                'Convolver 0.18.29\nDeveloper preview; production qualification incomplete.\n', encoding='utf-8'
             )
             self.assertEqual(clean_machine.package_version(root), '0.18.29')
-            (root / 'VERSION.txt').write_text('Convolver 0.18.29-rc\n')
+            (root / 'VERSION.txt').write_text('Convolver 0.18.29-rc\n', encoding='utf-8')
             with self.assertRaisesRegex(AssertionError, 'does not start with'):
                 clean_machine.package_version(root)
-            (root / 'VERSION.txt').write_text('Something else\n')
+            (root / 'VERSION.txt').write_text('Something else\n', encoding='utf-8')
             with self.assertRaisesRegex(AssertionError, 'does not start with'):
                 clean_machine.package_version(root)
 

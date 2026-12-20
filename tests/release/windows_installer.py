@@ -116,16 +116,20 @@ def check(nsis, platform, build):
             # Keep the fixed shared plug-in location inside this test's private tree.
             for file in ('install-files.nsh', 'uninstall-files.nsh', 'architecture.nsh'):
                 path = generated / file
-                path.write_text(path.read_text().replace(folders['common'], str(shared)), encoding='utf-8')
+                path.write_text(
+                    path.read_text(encoding='utf-8').replace(folders['common'], str(shared)), encoding='utf-8'
+                )
             # REL-30: and the account's own VST3 folder, which hosts scan first.
             path = generated / 'architecture.nsh'
             path.write_text(
-                path.read_text()
+                path.read_text(encoding='utf-8')
                 .replace('$LOCALAPPDATA\\Programs\\Common\\VST3', str(user))
                 .replace('$LOCALAPPDATA\\Convolver\\Older copies', str(kept)),
                 encoding='utf-8',
             )
-            assert str(user) in path.read_text() and str(kept) in path.read_text(), 'per-user folders not redirected'
+            assert str(user) in path.read_text(encoding='utf-8') and str(kept) in path.read_text(encoding='utf-8'), (
+                'per-user folders not redirected'
+            )
             setup = root / (name + '.exe')
             run(
                 [

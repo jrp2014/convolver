@@ -91,7 +91,7 @@ def assemble(policy_path, cache, output, *, fetch=False, revision='HEAD', lock=N
             'dependencies': inventory,
             'files': {p.relative_to(source).as_posix(): sha256(p) for p in sorted(source.rglob('*')) if p.is_file()},
         }
-        (source / 'source-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+        (source / 'source-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
         output.parent.mkdir(parents=True, exist_ok=True)
         with output.open('xb') as raw, gzip.GzipFile(
             fileobj=raw, mode='wb', mtime=0, filename=''

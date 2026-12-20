@@ -61,8 +61,8 @@ def damaged_audio_reports():
         d = Path(t)
         wav(d / 'bad.wav', [float('nan')])
         wav(d / 'good.wav', [1])
-        (d / 'inner.txt').write_text('bad.wav\ngood.wav\n')
-        (d / 'outer.txt').write_text('inner.txt\n')
+        (d / 'inner.txt').write_text('bad.wav\ngood.wav\n', encoding='utf-8')
+        (d / 'outer.txt').write_text('inner.txt\n', encoding='utf-8')
         r = report(['--inspect', 'bad.wav'], 1, d)
         # A sound file has no source coordinates, but channel zero is known.
         ir = r['configurations'][0]['paths'][0]['ir']
@@ -88,8 +88,8 @@ def filesystem_error_reports():
         d = Path(t)
         (d / 'loop.cfg').symlink_to('loop.cfg')
         wav(d / 'good.wav', [1])
-        (d / 'inner.txt').write_text('loop.cfg\ngood.wav\n')
-        (d / 'outer.txt').write_text('inner.txt\n')
+        (d / 'inner.txt').write_text('loop.cfg\ngood.wav\n', encoding='utf-8')
+        (d / 'outer.txt').write_text('inner.txt\n', encoding='utf-8')
         r = report(['--inspect', 'loop.cfg'], 1, d)
         assert r['diagnostics'][0]['code'] == 'unreadable'
         r = report(['--validate', 'outer.txt', '--all-configurations'], 1, d)
@@ -102,7 +102,7 @@ def filesystem_error_reports():
             {'file': 'inner.txt', 'line': 1, 'column': 1},
         ], diag
         # A referenced IR needs its configuration location, too.
-        (d / 'ir.cfg').write_text('48000 1 1 0\n0\n0\nloop.cfg\n0\n0\n0\n')
+        (d / 'ir.cfg').write_text('48000 1 1 0\n0\n0\nloop.cfg\n0\n0\n0\n', encoding='utf-8')
         r = report(['--inspect', 'ir.cfg'], 1, d)
         diag = r['diagnostics'][0]
         assert diag['code'] == 'unreadable' and diag['file'] == 'ir.cfg'
@@ -111,8 +111,8 @@ def filesystem_error_reports():
         # PERF-46 (jrp, 1 December 2026): passed over, it stops nothing, as
         # a missing IR would not.
         wav(d / 'ok48.wav', [1])
-        (d / 'ir44.cfg').write_text('44100 1 1 0\n0\n0\nloop.cfg\n0\n0\n0\n')
-        (d / 'rates.txt').write_text('ir44.cfg\nok48.wav\n')
+        (d / 'ir44.cfg').write_text('44100 1 1 0\n0\n0\nloop.cfg\n0\n0\n0\n', encoding='utf-8')
+        (d / 'rates.txt').write_text('ir44.cfg\nok48.wav\n', encoding='utf-8')
         r = report(['--inspect', 'rates.txt', '--sample-rate', '48000'], 0, d)
         assert r['selection']['selected'] == 'ok48.wav' and not r['diagnostics'], r
 
@@ -142,9 +142,9 @@ def raw_filter_reports():
     with tempfile.TemporaryDirectory(prefix='convolver-rawfilter-') as t:
         d = Path(t)
         (d / 'drc.pcm').write_bytes(struct.pack('<2f', 0.5, 0.25))
-        (d / 'raw.cfg').write_text('48000 1 1 0\n0\n0\ndrc.pcm\n0\n0\n0\n')
+        (d / 'raw.cfg').write_text('48000 1 1 0\n0\n0\ndrc.pcm\n0\n0\n0\n', encoding='utf-8')
         wav(d / 'ir.wav', [1])
-        (d / 'wav.cfg').write_text('48000 1 1 0\n0\n0\nir.wav\n0\n0\n0\n')
+        (d / 'wav.cfg').write_text('48000 1 1 0\n0\n0\nir.wav\n0\n0\n0\n', encoding='utf-8')
         path = report(['--inspect', 'raw.cfg'], 0, d)['configurations'][0]['paths'][0]['ir']
         assert path['raw_format'] == 'f32le' and path['frames'] == 2, path
         assert b'raw mono f32le' in call(['--inspect', 'raw.cfg'], 0, d).stdout
@@ -165,9 +165,9 @@ def main():
         d = Path(t)
         wav(d / 'ir.wav', [1, -0.5, 0.25])
         wav(d / 'ir44.wav', [1], rate=44100)
-        (d / 'room.cfg').write_text('48000 2 2 0\n0 0.5\n0 0\nir.wav\n0\n-0 1.25\n1\n')
-        (d / 'absent.cfg').write_text('// header\n48000 1 1 0\n0\n0\nmissing.wav\n0\n0\n0\n')
-        (d / 'list.txt').write_text('ir44.wav\nabsent.cfg\nroom.cfg\n')
+        (d / 'room.cfg').write_text('48000 2 2 0\n0 0.5\n0 0\nir.wav\n0\n-0 1.25\n1\n', encoding='utf-8')
+        (d / 'absent.cfg').write_text('// header\n48000 1 1 0\n0\n0\nmissing.wav\n0\n0\n0\n', encoding='utf-8')
+        (d / 'list.txt').write_text('ir44.wav\nabsent.cfg\nroom.cfg\n', encoding='utf-8')
         wav(d / 'silent.wav', [-0.0] * 16384)
         silent = report(['--inspect', str(d / 'silent.wav'), '--block-size', '128'])['configurations'][0]
         assert silent['resources']['fft_frames'] == 0 and silent['paths'][0]['partitions'] == 0
@@ -264,7 +264,9 @@ def main():
         assert b'latency 0 frames, tail 26 frames' in p.stdout
 
         # Profiles add warnings; only --warnings-as-errors makes them fail.
-        (d / 'abs.cfg').write_text('48000 1 1 0\n0\n0\n{}\n0\n0\n0\n'.format((d / 'ir.wav').resolve().as_posix()))
+        (d / 'abs.cfg').write_text(
+            '48000 1 1 0\n0\n0\n{}\n0\n0\n0\n'.format((d / 'ir.wav').resolve().as_posix()), encoding='utf-8'
+        )
         p = call(['--validate', str(d / 'abs.cfg'), '--profile', 'portable-paths'], 0)
         assert b'[absolute-reference]' in p.stderr and p.stdout.startswith(b'valid: ')
         assert not call(['--validate', str(d / 'abs.cfg')], 0).stderr
@@ -299,13 +301,13 @@ def main():
         odd = 'we"ird\\ ü' if os.name != 'nt' else "we'ird ü"
         if os.name != 'nt':
             odd += '\t'
-        (d / (odd + '.cfg')).write_text('48000 1 1 0\n0\n0\nir.wav\n0\n0\n0\n')
+        (d / (odd + '.cfg')).write_text('48000 1 1 0\n0\n0\nir.wav\n0\n0\n0\n', encoding='utf-8')
         r = report(['--inspect', odd + '.cfg'], cwd=d)
         assert r['selection']['selected'] == odd + '.cfg', r['selection']
         if sys.platform.startswith('linux'):
             # Linux filenames are bytes; invalid UTF-8 must not produce malformed JSON.
             bad = os.fsencode(d) + b'/bad\xff.cfg'
-            with Path(os.fsdecode(bad)).open('w') as f:
+            with Path(os.fsdecode(bad)).open('w', encoding='utf-8') as f:
                 f.write('48000 1 1 0\n0\n0\nir.wav\n0\n0\n0\n')
             p = subprocess.run([EXE, '--inspect', bad, '--json'], capture_output=True, check=False)
             data = json.loads(p.stdout.decode('utf-8'))

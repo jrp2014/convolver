@@ -58,11 +58,28 @@ endif()
 # REL-29: verify_artifact.py checks the compile options of these targets and
 # of everything they are built from, as CMake's file API reports them for
 # Release (candidate.py asks for that report before configuring).
-set(convolver_packaged_json ${convolver_packaged_plugins} ${convolver_packaged_tools})
-list(JOIN convolver_packaged_json "\", \"" convolver_packaged_json)
+# REL-52: each string escaped as JSON (cmake/ConvolverJson.cmake), so flags
+# holding quotes or backslashes leave the file valid.
+include(ConvolverJson)
+set(convolver_packaged_json)
+foreach(target IN LISTS convolver_packaged_plugins convolver_packaged_tools)
+    convolver_json_string(json "${target}")
+    list(APPEND convolver_packaged_json "${json}")
+endforeach()
+list(JOIN convolver_packaged_json ", " convolver_packaged_json)
+convolver_json_string(convolver_json_version "${PROJECT_VERSION}")
+convolver_json_string(convolver_json_source_commit "${source_commit}")
+convolver_json_string(convolver_json_backend "${fft_backend}")
+convolver_json_string(convolver_json_pffft_version "${pffft_version}")
+convolver_json_string(convolver_json_pffft_revision "${pffft_revision}")
+convolver_json_string(convolver_json_pffft_notice_sha256 "${pffft_notice_sha256}")
+convolver_json_string(convolver_json_compiler "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
+convolver_json_string(convolver_json_flags "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_RELEASE}")
+convolver_json_string(convolver_json_c_flags "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_RELEASE}")
+convolver_json_string(convolver_json_runtime "${CMAKE_MSVC_RUNTIME_LIBRARY}")
 # Generated from the actual configure/build, never hand-copied into policy.
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/release-build-info-$<CONFIG>.json" CONTENT
-"{\n  \"version\": \"${PROJECT_VERSION}\",\n  \"source_dirty\": ${source_dirty},\n  \"source_commit\": \"${source_commit}\",\n  \"backend\": \"${fft_backend}\",\n  \"pffft_version\": \"${pffft_version}\",\n  \"pffft_revision\": \"${pffft_revision}\",\n  \"pffft_notice_sha256\": \"${pffft_notice_sha256}\",\n  \"compiler\": \"${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\",\n  \"configuration\": \"$<CONFIG>\",\n  \"flags\": \"${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_RELEASE}\",\n  \"c_flags\": \"${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_RELEASE}\",\n  \"runtime\": \"${CMAKE_MSVC_RUNTIME_LIBRARY}\",\n  \"packaged_targets\": [\"${convolver_packaged_json}\"]\n}\n")
+"{\n  \"version\": ${convolver_json_version},\n  \"source_dirty\": ${source_dirty},\n  \"source_commit\": ${convolver_json_source_commit},\n  \"backend\": ${convolver_json_backend},\n  \"pffft_version\": ${convolver_json_pffft_version},\n  \"pffft_revision\": ${convolver_json_pffft_revision},\n  \"pffft_notice_sha256\": ${convolver_json_pffft_notice_sha256},\n  \"compiler\": ${convolver_json_compiler},\n  \"configuration\": \"$<CONFIG>\",\n  \"flags\": ${convolver_json_flags},\n  \"c_flags\": ${convolver_json_c_flags},\n  \"runtime\": ${convolver_json_runtime},\n  \"packaged_targets\": [${convolver_packaged_json}]\n}\n")
 # The SDK supplies the whole bundle path, including configuration expressions.
 install(DIRECTORY "${convolver_bundle}" DESTINATION VST3 COMPONENT PluginDistribution USE_SOURCE_PERMISSIONS)
 if(TARGET convolver_au)

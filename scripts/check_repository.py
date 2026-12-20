@@ -419,6 +419,68 @@ def check_python_versions(root, files, errors):
                     )
 
 
+# REL-53: modules whose open() is not a text file's (an archive, a URL, a
+# descriptor), so it takes no encoding, and those whose open() is text only
+# in a 't' mode. io.open() and codecs.open() are text and checked as open().
+NOT_TEXT_OPEN = {'os', 'tarfile', 'webbrowser', 'wave', 'zipfile'}
+COMPRESSED_OPEN = {'bz2', 'gzip', 'lzma'}
+FILE_MODE = re.compile(r'[rwxat+U]*')
+
+
+def implicit_encoding_calls(tree):
+    """REL-53: the calls in tree that read or write a text file in the
+    platform's encoding (cp1252 on most Windows systems) because they name
+    none: read_text(), write_text(), and open() or Path.open() in a text mode.
+    An open() whose mode is not a literal is left alone, as it may be binary."""
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or any(k.arg == 'encoding' for k in node.keywords):
+            continue
+        function = node.func
+        if isinstance(function, ast.Attribute) and function.attr in ('read_text', 'write_text'):
+            yield node
+            continue
+        if isinstance(function, ast.Name) and function.id == 'open':
+            mode = node.args[1] if len(node.args) > 1 else None
+        elif isinstance(function, ast.Attribute) and function.attr == 'open':
+            module = function.value.id if isinstance(function.value, ast.Name) else None
+            if module in NOT_TEXT_OPEN:
+                continue
+            # These take the file, then the mode, as the built-in open() does;
+            # Path.open() takes the mode first.
+            first = 1 if module in COMPRESSED_OPEN or module in ('codecs', 'io') else 0
+            mode = node.args[first] if len(node.args) > first else None
+            if module in COMPRESSED_OPEN:
+                mode = next((k.value for k in node.keywords if k.arg == 'mode'), mode)
+                if not (isinstance(mode, ast.Constant) and isinstance(mode.value, str) and 't' in mode.value):
+                    continue
+        else:
+            continue
+        mode = next((k.value for k in node.keywords if k.arg == 'mode'), mode)
+        if mode is None or (
+            isinstance(mode, ast.Constant)
+            and isinstance(mode.value, str)
+            and FILE_MODE.fullmatch(mode.value)
+            and 'b' not in mode.value
+        ):
+            yield node
+
+
+def check_text_encodings(root, files, errors):
+    for name in files:
+        if not name.endswith('.py') or is_record(name) or name.startswith('docs/'):
+            continue
+        try:
+            tree = ast.parse(read(root, name), name)
+        except SyntaxError:
+            continue  # ruff reports it
+        for node in implicit_encoding_calls(tree):
+            call = node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id
+            errors.append(
+                f'{name}:{node.lineno}: {call}() names no encoding, so Windows reads and writes the '
+                "text as cp1252; pass encoding='utf-8' (REL-53)"
+            )
+
+
 def check_layout(root, files, errors):
     for top in sorted({name.split('/', 1)[0] for name in files} - TOP_LEVEL):
         errors.append(
@@ -720,6 +782,7 @@ def check(root):
     check_agent_paths(root, files, errors)
     check_spdx(root, files, errors)
     check_python_versions(root, files, errors)
+    check_text_encodings(root, files, errors)
     check_layout(root, files, errors)
     check_build_options(root, files, errors)
     check_cli_options(root, files, errors)

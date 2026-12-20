@@ -104,7 +104,7 @@ if __name__ == '__main__':
             root = Path(temporary)
             extract(args.archive, root)
             source = root / 'Convolver-source'
-            manifest = json.loads((source / 'source-manifest.json').read_text())
+            manifest = json.loads((source / 'source-manifest.json').read_text(encoding='utf-8'))
             actual = {
                 p.relative_to(source).as_posix(): sha256(p)
                 for p in source.rglob('*')

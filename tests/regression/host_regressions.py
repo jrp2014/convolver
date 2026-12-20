@@ -68,7 +68,7 @@ def main():
     dither = args.source.with_name('dither.h').read_text(encoding='latin-1')
     text = text.replace('\r\n', '\n')
     dither = dither.replace('\r\n', '\n')
-    scaffold = (Path(__file__).with_name('host_regressions.cpp')).read_text()
+    scaffold = (Path(__file__).with_name('host_regressions.cpp')).read_text(encoding='utf-8')
     code = scaffold.replace('// INSERT_SOURCE_ADAPTERS', source_fragments(text, dither))
     compiler = shutil.which(os.environ.get('CXX', 'clang++'))
     if compiler is None:
@@ -93,7 +93,7 @@ def main():
     cases += [f'out{container}_{bits}' for container in (24, 32) for bits in (16, 20, 24)]
     with tempfile.TemporaryDirectory(prefix='convolver-host-tests-') as temp:
         source = Path(temp) / 'regressions.cpp'
-        source.write_text(code)
+        source.write_text(code, encoding='utf-8')
         for build, options in [('debug', []), ('release', ['-DNDEBUG'])]:
             executable = Path(temp) / build
             subprocess.run(

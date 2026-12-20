@@ -66,7 +66,7 @@ class JobsTests(unittest.TestCase):
 
         def unpack(policy, cache, source, fetch, names):
             (source / 'libsndfile').mkdir(parents=True)
-            (source / 'libsndfile/COPYING').write_text('licence')
+            (source / 'libsndfile/COPYING').write_text('licence', encoding='utf-8')
 
         for jobs, expected in ((None, str(os.cpu_count() or 2)), (2, '2')):
             with self.subTest(jobs=jobs), tempfile.TemporaryDirectory() as temporary, mock.patch.object(

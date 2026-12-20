@@ -149,8 +149,10 @@ class SourceTests(unittest.TestCase):
                 self.assertIn(text, notice)
             self.assertNotIn('Copyright Double', notice)
             self.assertNotIn('pffft.txt', [p.name for p in (work / 'licenses').iterdir()])
-            self.assertEqual(json.loads((source / self.sources.STAMP).read_text())['revision'], record['revision'])
-            self.assertEqual((source / 'src/pffft.c').read_text(), files['src/pffft.c'])
+            self.assertEqual(
+                json.loads((source / self.sources.STAMP).read_text(encoding='utf-8'))['revision'], record['revision']
+            )
+            self.assertEqual((source / 'src/pffft.c').read_text(encoding='utf-8'), files['src/pffft.c'])
             archive.write_bytes(b'changed')
             with self.assertRaisesRegex(ValueError, 'source hash mismatch'):
                 build_dependencies.build(policy, root, root / 'second-build', backend='PFFFT')
@@ -261,7 +263,8 @@ class AssembleTests(unittest.TestCase):
             }
         self.lock = self.root / 'lock.json'
         self.lock.write_text(
-            json.dumps({'schema': 1, 'resolved_at': '2026-11-28T00:00:00Z', 'dependencies': self.records})
+            json.dumps({'schema': 1, 'resolved_at': '2026-11-28T00:00:00Z', 'dependencies': self.records}),
+            encoding='utf-8',
         )
         self.output = self.root / 'out/Convolver-source.tar.gz'
 
@@ -329,7 +332,7 @@ class AssembleTests(unittest.TestCase):
 
     def test_lock_missing_a_dependency(self):
         del self.records['lv2']
-        self.lock.write_text(json.dumps({'schema': 1, 'dependencies': self.records}))
+        self.lock.write_text(json.dumps({'schema': 1, 'dependencies': self.records}), encoding='utf-8')
         self.assert_refused(r"no record for dependencies: \['lv2'\]")
 
     def test_cached_archive_not_the_locked_release(self):

@@ -42,7 +42,7 @@ def single_bundle(source, directory, head, statement):
     """A copy of the bundle whose manifest lists one plug-in."""
     bundle = directory / source.name
     shutil.copytree(source, bundle)
-    (bundle / 'manifest.ttl').write_text(head + statement)
+    (bundle / 'manifest.ttl').write_text(head + statement, encoding='utf-8')
     return bundle
 
 
@@ -51,7 +51,7 @@ def main():
         sys.exit(__doc__)
     pluginval, source, *extra = sys.argv[1:]
     source = pathlib.Path(source).resolve()
-    head, entries = split_manifest((source / 'manifest.ttl').read_text())
+    head, entries = split_manifest((source / 'manifest.ttl').read_text(encoding='utf-8'))
     os.environ.pop('LV2_PATH', None)
     failed = []
     with tempfile.TemporaryDirectory() as temporary:

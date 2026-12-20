@@ -113,7 +113,7 @@ def acceptance(pluginval, bundle, preset_tool):
             length = max(p for taps in case['ir'] for p, _ in taps) + 1
             write_float_wav(root / 'ir.wav', rate, [sparse_ir(length, taps) for taps in case['ir']])
             if 'config' in case:
-                (root / case['filter']).write_text(case['config'])
+                (root / case['filter']).write_text(case['config'], encoding='utf-8')
             frames = int(rate * seconds)
             inputs = [noise(frames, 1), noise(frames, 2)]
             write_float_wav(root / 'input.wav', rate, inputs)
@@ -131,7 +131,7 @@ def acceptance(pluginval, bundle, preset_tool):
                 'render_duration': render_frames / rate,
                 'comparison': {'sample': 0},
             }
-            (root / 'case.json').write_text(json.dumps(config, indent=2))
+            (root / 'case.json').write_text(json.dumps(config, indent=2), encoding='utf-8')
 
             # The first run records what the host rendered; check that against the oracle.
             run_pluginval(

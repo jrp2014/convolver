@@ -61,7 +61,7 @@ def write_wav(path, channels):
 def prepare(folder, job, product, tool, seconds, timeout):
     """Build signed per-route responses and an oracle by shifting them by the two input impulses."""
     folder.mkdir()
-    (folder / 'session.rpp').write_text(BLANK)
+    (folder / 'session.rpp').write_text(BLANK, encoding='utf-8')
     media = folder / 'Media'
     media.mkdir()
     live = job == 'monitor'
@@ -110,7 +110,7 @@ def prepare(folder, job, product, tool, seconds, timeout):
             expected.append([0.0] * start + [x * 0.25 for x in ir] + [0.0] * (length - start - len(ir)))
     if cross:
         src = media / 'routes.cfg'
-        src.write_text('\n'.join(cfg) + '\n')
+        src.write_text('\n'.join(cfg) + '\n', encoding='utf-8')
     else:
         src = media / 'hall.wav'
         write_wav(src, taps)
@@ -185,7 +185,7 @@ class Session:
     def __enter__(self):
         self.queue.mkdir()
         self.blank = self.queue / 'empty.rpp'
-        self.blank.write_text(BLANK)
+        self.blank.write_text(BLANK, encoding='utf-8')
         return self
 
     def wait(self, ready, purpose):
@@ -205,9 +205,10 @@ class Session:
             + ', '.join(host.lua_string(str(p)) for p in (self.queue, self.profile, self.blank))
             + '\n'
             + f'local IDLE_LIMIT = {max(120, 2 * self.timeout)}\n'
-            + DISPATCH
+            + DISPATCH,
+            encoding='utf-8',
         )
-        with (self.queue / 'host.log').open('w') as log:
+        with (self.queue / 'host.log').open('w', encoding='utf-8') as log:
             self.proc = subprocess.Popen(
                 [
                     str(self.app),
@@ -229,7 +230,7 @@ class Session:
 
     def post(self, value):
         request = self.queue / 'request.tmp'
-        request.write_text(value + '\n')
+        request.write_text(value + '\n', encoding='utf-8')
         request.replace(self.queue / 'request')
 
     def run(self, folder, config):
@@ -242,7 +243,8 @@ class Session:
             host.lua_config(dict(config, results=result, output=folder, profile=self.profile, rate=RATE))
             + '\nCONFIG.stage_finished = ...\n\n'
             + host.lua_text('common')
-            + LUA.read_text()
+            + LUA.read_text(encoding='utf-8'),
+            encoding='utf-8',
         )
         self.post(str(script))
         self.wait(lambda: host.read_results(result).get('done') == 'yes', str(folder))
@@ -357,7 +359,7 @@ def main():
         parser.error('choose a new dedicated profile or one created by this harness')
     profile.mkdir(parents=True, exist_ok=True)
     marker.touch()
-    lock = (profile / 'edge5.lock').open('a')
+    lock = (profile / 'edge5.lock').open('a', encoding='utf-8')
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -365,23 +367,24 @@ def main():
     effects = profile / 'Effects'
     effects.mkdir(exist_ok=True)
     for label, code in [('source', SOURCE), ('receiver', RECEIVER)]:
-        (effects / f'edge5_{label}').write_text(f'desc:EDGE5 {label}\n' + PROBE_COMMON + code)
+        (effects / f'edge5_{label}').write_text(f'desc:EDGE5 {label}\n' + PROBE_COMMON + code, encoding='utf-8')
     if not (profile / 'reaper.ini').exists():
         (profile / 'reaper.ini').write_text(
             '[REAPER]\nnewprojdo=0\ncoreaudiosrateuse=1\ncoreaudiosrate=48000\n'
             'coreaudioindevnew=<default>\ncoreaudiooutdevnew=<default>\n'
-            f'coreaudiobsuse=1\ncoreaudiobs=64\nvstpath_arm64={package}/VST3\n'
+            f'coreaudiobsuse=1\ncoreaudiobs=64\nvstpath_arm64={package}/VST3\n',
+            encoding='utf-8',
         )
     else:
         ini = profile / 'reaper.ini'
-        original = ini.read_text()
+        original = ini.read_text(encoding='utf-8')
         refreshed = re.sub(r'(?im)^vstpath_arm64=.*$', lambda _: f'vstpath_arm64={package}/VST3', original)
         if original != refreshed:
-            ini.write_text(refreshed)
+            ini.write_text(refreshed, encoding='utf-8')
     cli = package / 'bin/convolver'
     rows = {}
     report = {
-        'release': (package / 'VERSION.txt').read_text().splitlines()[0],
+        'release': (package / 'VERSION.txt').read_text(encoding='utf-8').splitlines()[0],
         'archive_sha256': args.sha256,
         'reaper': str(args.reaper),
         'cold_recall': args.cold_recall,
@@ -397,9 +400,9 @@ def main():
 
     def checkpoint():
         tmp = root / 'results.partial'
-        tmp.write_text(json.dumps(report, indent=2) + '\n')
+        tmp.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
         tmp.replace(root / 'results.json')
-        with (root / 'measurements.csv').open('w', newline='') as output:
+        with (root / 'measurements.csv').open('w', newline='', encoding='utf-8') as output:
             writer = csv.writer(output)
             writer.writerow(['job', 'verified', 'REAPER', 'added_samples', 'new_underrun_timestamp', 'render_seconds'])
             for case, result in rows.items():

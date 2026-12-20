@@ -18,18 +18,20 @@ ROOT = HERE.parents[1]
 
 
 def main():
-    source = (ROOT / 'historical/convolverPipe/convolverPipe.cpp').read_text()
+    source = (ROOT / 'historical/convolverPipe/convolverPipe.cpp').read_text(encoding='utf-8')
     # Remove platform includes only, preserving the complete real entry point.
     source = re.sub(r'^#include.*$', '', source, flags=re.MULTILINE)
-    helpers = (ROOT / 'historical/convolverPipe/pipe_helpers.h').read_text()
+    helpers = (ROOT / 'historical/convolverPipe/pipe_helpers.h').read_text(encoding='utf-8')
     helpers = helpers.replace('#pragma once', '')
     harness = (
-        (HERE / 'pipe_regressions.cpp').read_text().replace('// INSERT PRODUCTION ENTRY POINT', helpers + '\n' + source)
+        (HERE / 'pipe_regressions.cpp')
+        .read_text(encoding='utf-8')
+        .replace('// INSERT PRODUCTION ENTRY POINT', helpers + '\n' + source)
     )
     with tempfile.TemporaryDirectory(prefix='convolver-pipe-') as directory:
         cpp = Path(directory) / 'pipe.cpp'
         binary = Path(directory) / 'pipe'
-        cpp.write_text(harness)
+        cpp.write_text(harness, encoding='utf-8')
         subprocess.run(
             [
                 os.environ.get('CXX', 'clang++'),
