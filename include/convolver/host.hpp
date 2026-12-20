@@ -170,8 +170,9 @@ struct HostState {
     // PERF-84: the list decode_host_state() read, every filter of which it
     // validated, so that HostFilter::load() and encode_host_state() do not
     // validate them again while `list` is still that list (its entries are
-    // immutable); a list put in its place is validated in full. Never saved.
-    const HostList* validated_list = nullptr;
+    // immutable). Weak, so that a list put in its place, even at the freed
+    // list's address, is validated in full. Never saved.
+    std::weak_ptr<const HostList> validated_list{};
 };
 // PERF-26 (jrp's review of 7bd024f): a state to save that borrows its
 // filter and name. A plug-in captures what it saves under its lock as a
@@ -209,14 +210,15 @@ struct HostSnapshot {
     std::shared_ptr<const HostList> list = nullptr; // EDGE-1: never with configuration.
     // PERF-84: the filter or list HostFilter::snapshot() took, which it
     // validated when it accepted it, so saving does not validate it again
-    // while `configuration` or `list` still holds it (both are immutable); one
-    // put in its place is validated in full.
-    const void* validated = nullptr;
+    // while `configuration` or `list` still holds it. Weak, so that one put
+    // in its place, even at a freed one's address, is validated in full.
+    std::weak_ptr<const void> validated{};
     HostStateView view() const noexcept {
         const void* held = list ? static_cast<const void*>(list.get())
                                 : static_cast<const void*>(configuration.get());
-        return {configuration.get(),      bypass, failed, settings, preset_name, list.get(),
-                held && held == validated};
+        const auto vouched = validated.lock();
+        return {configuration.get(),          bypass, failed, settings, preset_name, list.get(),
+                held && vouched.get() == held};
     }
 };
 // PLUG-53: at most this many bytes of UTF-8, so the name fits in the room a

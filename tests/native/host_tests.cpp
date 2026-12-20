@@ -3973,6 +3973,22 @@ void filters_validated_once() {
     require(read == taps, "saving a list put in place of the held one read " +
                               std::to_string(read) + " taps to validate, not " +
                               std::to_string(taps));
+    // A list put in place of the one decoded is validated in full when
+    // saved and when loaded, even if it reuses the decoded list's address.
+    auto decoded = decode_host_state(bytes);
+    const auto original = decoded.list; // Still alive, and still not the one held.
+    decoded.list = std::make_shared<const HostList>(*original);
+    read = 0;
+    static_cast<void>(encode_host_state(decoded));
+    require(read == taps, "saving a list put in place of the decoded one read " +
+                              std::to_string(read) + " taps to validate, not " +
+                              std::to_string(taps));
+    read = 0;
+    HostFilter other_list(8);
+    other_list.load(std::move(decoded), HostLayout{48000, 2, 2}, {}, {});
+    require(read == taps, "loading a list put in place of the decoded one read " +
+                              std::to_string(read) + " taps to validate, not " +
+                              std::to_string(taps));
     // A single filter HostFilter holds is saved without validating it again.
     HostFilter single(8);
     single.load(HostState{*entry(48000, 0.5f)}, HostLayout{48000, 2, 2}, {}, {});

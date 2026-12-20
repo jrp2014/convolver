@@ -641,7 +641,7 @@ machine (Release, Clang 23, FFTW; four alternating rounds of each build,
 each round five runs of the median of 9 trials), the whole restore and
 save fell from a median of 133 ms (112 to 149) to 103 ms (90 to 120):
 `setState` from 81 to 62 ms and `getState` from 39 to 27 ms. The
-independent review's own alternating rounds gave 127 to 109 ms. A single
+independent review's own alternating rounds gave 127 ms before and 109 ms after. A single
 10 s filter's `getState` fell from 0.9 to 0.4 ms; the rest of its
 restore was within the spread.
 
