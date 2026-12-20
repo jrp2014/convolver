@@ -235,7 +235,8 @@ tresult PLUGIN_API Processor::setBusArrangements(SpeakerArrangement* in, int32 n
                                                  SpeakerArrangement* out, int32 no) try {
     const auto result = arrange(in, ni, out, no);
     if (result == kResultOk)
-        signal_change(); // Whether the filter has been checked may have changed.
+        signal_change(
+            Bridge::Change::configuration); // Whether the filter has been checked may have changed.
     core_.write_log();
     return result;
 } catch (...) {
@@ -266,9 +267,13 @@ tresult Processor::arrange(SpeakerArrangement* in, int32 ni, SpeakerArrangement*
                 false);
         return kResultFalse;
     };
-    if (core_.settling.active())
+    if (core_.settling.active()) {
+        if (ni == 1 && no == 1 && in && out && *in == input_arrangement_ &&
+            *out == output_arrangement_)
+            return kResultOk; // A repeated offer changes no bus that process() can see.
         return refuse(
             [] { return std::string("the host changed it while the plug-in was active."); });
+    }
     if (ni != 1 || no != 1 || !in || !out)
         return decline([&] {
             if (ni == 1 && no == 1) // Counts that fit, without their arrangements.
@@ -328,18 +333,23 @@ tresult PLUGIN_API Processor::canProcessSampleSize(int32 size) {
 }
 tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) try {
     tresult result = kInvalidArgument;
+    bool configured = false;
     {
         const Locked lock(*this);
         // DIAG-1: say why the host's settings were refused (core_.lines.add() skips a
         // repeat of the same line, as hosts retry).
         std::string why;
-        if (core_.settling.active())
-            why = "the host changed them while the plug-in was active.";
+        // HOST-24: the SDK calls setupProcessing while disabled. Some
+        // adapters supply the real rate after activation but before audio,
+        // or grow the block limit between calls without stopping the stream.
+        const bool active = core_.settling.active();
+        const bool rate_changed = setup.sampleRate != processSetup.sampleRate;
+        const bool resized = setup.maxSamplesPerBlock != processSetup.maxSamplesPerBlock;
         // VST3-9: a rate that is not a whole number of hertz (a pull-down
         // rate) is accepted; no filter suits it, so the plug-in plays
         // silence and says why, keeping its filter for a matching rate.
-        else if (!std::isfinite(setup.sampleRate) || setup.sampleRate < 1 ||
-                 setup.sampleRate > max_sample_rate)
+        if (!std::isfinite(setup.sampleRate) || setup.sampleRate < 1 ||
+            setup.sampleRate > max_sample_rate)
             why = "the sample rate must be from 1 to " + std::to_string(max_sample_rate) + " Hz.";
         else if (setup.maxSamplesPerBlock < 1 ||
                  std::cmp_greater(setup.maxSamplesPerBlock, max_block_frames))
@@ -359,14 +369,35 @@ tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) try {
                        " The host may report the plug-in as unusable, or offer other settings.";
             });
         } else {
+            const auto maximum = static_cast<std::size_t>(setup.maxSamplesPerBlock);
+            if (active && !rate_changed && resized && !host()->set_max_frames(maximum))
+                return kInvalidArgument;
             result = AudioEffect::setupProcessing(setup);
-            if (result == kResultOk)
+            if (result == kResultOk) {
+                configured = true;
                 host_rate_.store(setup.sampleRate);
+                if (active && rate_changed) {
+                    // A new rate starts a new stream. Publish the prepared
+                    // processor in one offer, as for a latency change.
+                    observe_faults();
+                    // End the old configuration, keeping its offer until
+                    // the new processor is ready. Only a rate that played
+                    // is remembered if the next start is just a probe.
+                    core_.settling.stopped();
+                    if (!start_configured())
+                        result = kResultFalse;
+                } else if (active) {
+                    // A setup within a stream is a continuation whether
+                    // or not the host repeats either start call.
+                    auto expected = Stream::playing;
+                    stream_.compare_exchange_strong(expected, Stream::continuing);
+                }
+            }
         }
     }
     core_.write_log();
-    if (result == kResultOk)
-        signal_change(); // Whether the filter has been checked may have changed.
+    if (configured)
+        signal_change(Bridge::Change::configuration); // Include a failed start at the new rate.
     return result;
 } catch (...) {
     return kInternalError;
@@ -390,31 +421,38 @@ std::optional<HostLayout> Processor::known_layout() const {
 tresult PLUGIN_API Processor::setActive(TBool state) try {
     const auto result = activate(state);
     core_.write_log();
-    signal_change();
+    signal_change(Bridge::Change::configuration);
     return result;
 } catch (...) {
     return kInternalError;
 }
 tresult Processor::activate(TBool state) {
     const Locked lock(*this);
+    if (state && core_.settling.active())
+        return kResultOk;  // Already prepared. Only deactivation releases it.
     observe_skipped(true); // ROBUST-16: all of them, at each start and stop.
     observe_faults();      // Before the processor that counted them goes.
     if (state) {
-        // A filter that does not suit the host plays silence, and is kept so
-        // that correcting the rate or layout brings it back. The bypass is
-        // read once, so the log says the one the processor starts with.
-        reset_requested_.store(false); // A new processor starts reset.
-        const bool started =
-            core_.start(layout(), static_cast<std::size_t>(processSetup.maxSamplesPerBlock),
-                        settings(), bypass_.load());
-        publish_timing();
-        if (!started)
+        if (!start_configured())
             return kResultFalse;
     } else {
+        stream_.store(Stream::stopped);
         core_.stop(true); // No audio runs while inactive: every processor is freed.
         publish_timing();
     }
     return AudioEffect::setActive(state);
+}
+bool Processor::start_configured() {
+    // Activation and a new rate have the same contract:
+    // select the saved entry, keep a mismatch silent and publish timing.
+    const bool started =
+        core_.start(layout(), static_cast<std::size_t>(processSetup.maxSamplesPerBlock), settings(),
+                    bypass_.load());
+    if (!started)
+        core_.stop(false);          // Never continue at a stale rate after a failed start.
+    stream_.store(Stream::stopped); // The new processor has no history.
+    publish_timing();
+    return started;
 }
 bool Processor::observe_faults() noexcept {
     observe_skipped(false);
@@ -509,12 +547,12 @@ HostReportFacts Processor::report_facts() const {
 #endif
     return facts;
 }
-void Processor::signal_change() noexcept {
+void Processor::signal_change(Bridge::Change change) noexcept {
     if (bridge_)
-        bridge_->changed();
+        bridge_->changed(change);
     if (!getPeer())
         return;
-    sendMessageID(changed_message);
+    sendMessageID(change == Bridge::Change::configuration ? lifecycle_message : changed_message);
 }
 void Processor::send_key(std::uint64_t connection) noexcept {
     if (!getPeer() || !bridge_ || connection == 0)
@@ -704,8 +742,10 @@ tresult PLUGIN_API Processor::setProcessing(TBool state) {
     // Hosts may call this on the audio thread or another one, even while
     // process() runs (ROBUST-18), so it only asks: process() resets the
     // processor it plays before its next block, as the Audio Unit does.
-    if (state)
-        reset_requested_.store(true);
+    if (!state)
+        stream_.store(Stream::stopped);
+    else if (stream_.load() != Stream::continuing)
+        stream_.store(Stream::reset_pending);
     return kResultOk;
 }
 tresult PLUGIN_API Processor::setState(IBStream* stream) try {
@@ -1024,17 +1064,18 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
     // or not (ROBUST-16).
     const auto held = core_.playing.hold<0>(); // process() is its one reader.
     auto* host = held.get();
-    if (d.numSamples < 0 || d.numSamples > processSetup.maxSamplesPerBlock || d.numInputs < 0 ||
-        d.numInputs > 1 || d.numOutputs < 0 || d.numOutputs > 1)
+    if (d.numSamples < 0 || (host && std::cmp_greater(d.numSamples, host->max_frames())) ||
+        d.numInputs < 0 || d.numInputs > 1 || d.numOutputs < 0 || d.numOutputs > 1)
         return refuse_block(host, d), signal_faults(host, d), kInvalidArgument;
     if (holding_for_tests)
         holding_for_tests();
     if (d.numSamples && (!host || canProcessSampleSize(d.symbolicSampleSize) != kResultOk))
         return refuse_block(host, d), signal_faults(host, d), kInvalidArgument;
-    if (d.numSamples) // Restored state is now checked against the host (install()).
+    if (d.numSamples) {
         core_.settling.played();
-    if (host && reset_requested_.exchange(false)) // setProcessing(true).
-        host->reset();
+        if (stream_.exchange(Stream::playing) == Stream::reset_pending)
+            host->reset();
+    }
     if (d.numOutputs && d.outputs)
         d.outputs[0].silenceFlags = 0; // Set again below once the output is known.
     silent_outputs_ = ~uint64(0);
@@ -1125,7 +1166,7 @@ void Processor::refuse_block(HostProcessor* host, const ProcessData& d, Refusal 
     }
     constexpr auto relaxed = std::memory_order_relaxed;
     refused_frames_.store(d.numSamples, relaxed);
-    refused_largest_.store(processSetup.maxSamplesPerBlock, relaxed);
+    refused_largest_.store(static_cast<int32>(host->max_frames()), relaxed);
     refused_inputs_.store(d.numInputs > 0 && d.inputs ? d.inputs[0].numChannels : 0, relaxed);
     refused_outputs_.store(d.numOutputs > 0 && d.outputs ? d.outputs[0].numChannels : 0, relaxed);
     refusal_.store(why, std::memory_order_release); // Last: observe_faults() reads it first.

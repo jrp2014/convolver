@@ -89,8 +89,7 @@ class HostSettling {
     bool playing() const noexcept {
         return active_ && played_now_.load(std::memory_order_relaxed);
     }
-    // Whether the host has the plug-in started now (PLUG-89: VST3 refuses a
-    // new rate or layout while it is).
+    // Whether the host has the plug-in started now, even before the first block.
     bool active() const noexcept {
         return active_;
     }

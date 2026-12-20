@@ -256,8 +256,16 @@ tresult PLUGIN_API Controller::notify(IMessage* message) try {
         return EditController::notify(message);
     // VST3-29: before pairing sends a pending choice or keeps an edit, which
     // a restore made since on another thread replaces.
-    take_restore_from_other_thread(Announce::everything);
     const std::string_view id = message->getMessageID();
+    if (id == lifecycle_message) {
+        // HOST-24: the host may still be constructing its instance, even
+        // if the handler is installed and a restore is waiting.
+        take_restore_from_other_thread(Announce::lifecycle);
+        if (on_ui_thread())
+            refresh(false, Announce::lifecycle);
+        return kResultOk;
+    }
+    take_restore_from_other_thread(Announce::everything);
     if (id == pair_message) {
         int64 key = 0, connection = 0;
         auto* attributes = message->getAttributes();
@@ -317,8 +325,10 @@ void Controller::refresh_if_changed() {
     if (const auto bridge = this->bridge(); bridge && on_ui_thread()) {
         // VST3-32: what an earlier read could not tell the host is told now,
         // without a flag on the Bridge, which means the processor changed.
-        const bool changed = bridge->take_changed();
-        if (changed || paired_.untold())
+        const auto change = bridge->take_changed();
+        if (change == Bridge::Change::configuration)
+            refresh(false, Announce::lifecycle);
+        else if (change == Bridge::Change::values || paired_.untold())
             refresh(false);
     }
 }
@@ -442,21 +452,25 @@ void Controller::apply_view(PairView view, bool adopt_all, Announce announce) {
     auto* status = getParameterObject(status_id);
     if (!status) // Not initialized, or terminated: nothing to show it on.
         return;
-    bool changed = false;
+    bool status_changed = false;
     if (view.report) { // PERF-64: else the report held is still the processor's.
         const auto status_shown = view.report->status.status;
         {
             std::lock_guard lock(status_lock_);
-            changed = !report_ || report_->status.text != view.report->status.text ||
-                      report_->status.status != status_shown;
+            status_changed = !report_ || report_->status.text != view.report->status.text ||
+                             report_->status.status != status_shown;
             report_ = std::move(view.report);
             report_count_ = view.report_count;
             format_ = std::move(view.format);
         }
-        if (changed)
+        if (status_changed)
             EditController::setParamNormalized(
                 status_id, status->toNormalized(static_cast<ParamValue>(status_shown)));
     }
+    // The host requested this configuration. A status-only change needs
+    // no parameter reload, even later: restarting inside the next gain edit
+    // can overwrite it with the old gain. Real restores still count below.
+    bool changed = status_changed && announce != Announce::lifecycle;
     const auto set = [&](ParamID id, ParamValue value) {
         if (EditController::getParamNormalized(id) == value)
             return;
@@ -490,7 +504,7 @@ void Controller::apply_view(PairView view, bool adopt_all, Announce announce) {
     // by the user, so performEdit does not apply). Hosts may ignore this.
     // A read (Announce::nothing) leaves it to the next refresh on the UI
     // thread, which then asks the host whatever changed (VST3-31).
-    if (announce == Announce::nothing) {
+    if (announce == Announce::nothing || announce == Announce::lifecycle) {
         paired_.values_untold = paired_.values_untold || changed;
     } else if (announce == Announce::latency) {
         // VST3-32: setComponentState leaves the values to the host, which
@@ -518,7 +532,7 @@ void Controller::apply_view(PairView view, bool adopt_all, Announce announce) {
         told = view.latency;
         return;
     }
-    if (announce == Announce::nothing) {
+    if (announce == Announce::nothing || announce == Announce::lifecycle) {
         paired_.latency_untold = true; // The next refresh on the UI thread tells it.
         return;
     }

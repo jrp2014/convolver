@@ -208,8 +208,8 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     void reset_meters() override;
     // After a host call that may have changed what the controller shows,
     // outside the control lock: the Bridge is marked and the controller told
-    // (changed_message), with nothing in the message to go stale.
-    void signal_change() noexcept;
+    // (changed_message or lifecycle_message), with nothing in the message to go stale.
+    void signal_change(Bridge::Change change = Bridge::Change::values) noexcept;
     void send_key(std::uint64_t connection) noexcept;
     void ask_for_request() noexcept;
     void detach_bridge() noexcept;
@@ -235,6 +235,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     HostStatusLine status_locked() const;
     Steinberg::tresult load_state(Steinberg::IBStream*);
     Steinberg::tresult activate(Steinberg::TBool);
+    bool start_configured(); // Under the control lock, at the accepted rate and block limit.
     HostLayout layout() const;
     std::optional<HostLayout> known_layout() const;
     template <class T>
@@ -314,14 +315,17 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // adopts the newest offer at its next call, holding it for the length of
     // that call; a later control call frees a replaced one it does not
     // hold), when the host's rate and buses count as known (PLUG-39 step 2,
-    // PLUG-84; PLUG-89: the bus arrangements and setupProcessing are refused
-    // while the host has the plug-in active), and the log lines. Under its
+    // PLUG-84), and the log lines. Under its
     // control lock (Locked), except what process() reads.
     HostInstance core_;
     HostReportCount report_count_; // PERF-64, under the control lock: view()'s.
-    // ROBUST-18: setProcessing(true), which hosts may call on any thread,
-    // even while process() runs; process() resets before its next block.
-    std::atomic<bool> reset_requested_{false};
+    // HOST-24: activation owns the resources, not the transport. An
+    // uninterrupted stream can negotiate another callback limit without
+    // losing its history. A separate start requests a reset (ROBUST-18).
+    // Only process() ever acts on the request, at a block boundary.
+    enum class Stream { stopped, reset_pending, playing, continuing };
+    static_assert(std::atomic<Stream>::is_always_lock_free);
+    std::atomic<Stream> stream_{Stream::stopped};
     // DIAG-43: process() is the only writer. No log, lock or allocation
     // on the audio thread. No change to how automation is applied. Each
     // count is published (release) after the value it counts, and read
@@ -560,8 +564,9 @@ class Controller final : public Steinberg::Vst::EditController,
     // Latency: setComponentState leaves the values to the host, which reads
     // them after it. Nothing: inside a host's read (getParamNormalized,
     // VST3-31); a new latency is then told by the next refresh on the UI
-    // thread.
-    enum class Announce { everything, latency, nothing };
+    // thread. Lifecycle: as for a read, except that a status-only change
+    // during host configuration does not request a parameter reload.
+    enum class Announce { everything, latency, nothing, lifecycle };
     // VST3-29, on the UI thread: a restore the host made on another thread
     // takes effect, before anything else a host call does with the
     // controller's state (each call from the host that uses it calls this

@@ -184,8 +184,8 @@ format.
   state. VST3: parameter ID 1001 (Bypass is 1000), a list parameter with `kIsReadOnly`; the
   controller reads the line from the processor after every load, activation,
   pairing, `setupProcessing` and `setBusArrangements`, and asks the host to
-  reread its parameters when it changed (`restartComponent(kParamValuesChanged)`;
-  hosts may ignore it). Audio Unit: global parameter 1001, indexed, readable
+  reread its parameters after a change outside host setup
+  (`restartComponent(kParamValuesChanged)`, which hosts may ignore). Audio Unit: global parameter 1001, indexed, readable
   and not writable; the line is the current value's
   `kAudioUnitProperty_ParameterStringFromValue`, recomputed after every
   restore, initialization, cleanup and stream format change, and a
@@ -588,7 +588,14 @@ in it:
 - After a host call that may change what the controller shows (a restore,
   an activation, `setupProcessing`, `setBusArrangements`, a save that
   explained faults), the processor marks the `Bridge` and sends
-  `ConvolverChanged`, outside its control lock. The controller reads the
+  `ConvolverLifecycle` for bus setup, processing setup and activation or
+  deactivation, and `ConvolverChanged` otherwise, outside its control lock.
+  During setup the controller updates Status without asking the host to
+  reload parameters. A restart there can re-enter a host still building
+  its instance. Even a delayed reload of Status can overwrite a host edit.
+  Pending edits to other values and latency changes still reach the host
+  at the next UI refresh that can request a restart (HOST-24).
+  The controller reads the
   processor again (`PairView`: the editor report, which holds the Status
   line, the log tag, the settings, Bypass, a generation and the latency) at
   that message when it arrives on the UI thread (the thread that

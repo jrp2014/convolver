@@ -299,6 +299,35 @@ before they set the sample rate and channel layout (VST3 `setState` before
   file, restored state or a session the host is opening), and
   `vst3.adapter`'s `restored_while_host_settles` replays REAPER's order.
 
+### VST3 setup and transport (HOST-24)
+
+[Steinberg's processor contract](https://steinbergmedia.github.io/vst3_doc/vstinterfaces/classSteinberg_1_1Vst_1_1IAudioProcessor.html)
+puts `setupProcessing` on the UI thread while disabled. The adapter also
+accepts setup on the control thread between audio calls while active.
+Overlapping setup and processing is outside this contract. The adapter
+separates three responsibilities.
+
+- **Activation** prepares the processor and selects the saved filter for
+  the rate and buses. A repeated activation keeps it. While active, the
+  host can repeat the same bus arrangements. A different layout requires
+  deactivation. A new rate starts a new stream. Preparation follows the
+  same path as activation, and each audio call holds one processor
+  throughout. If preparation fails, the old rate cannot play on.
+- **The block limit** bounds each callback. It can change between blocks.
+  The processor works in chunks that fit its existing buffers. A new limit
+  changes the callback budget and the guard against oversized blocks,
+  leaving the filter, its history and its ramps alone.
+- **Transport** determines continuity. Setup for the same stream keeps the
+  tail whether the host repeats either start call or neither. A stop ends
+  continuity. A new start requests a reset on the audio thread, as does a
+  standalone `setProcessing(true)`.
+
+The adapter tests `active_track_rate`, `growing_blocks` and
+`activation_callbacks` check these rules and the
+[controller notifications](plugin-diagnostics.md). The Audio Unit binds
+its formats at initialization. LV2 gets the rate when instantiated and
+already divides large callbacks into smaller ones.
+
 ### Configuration lists
 
 EDGE-1 (part 1; [plan](../archive/plans/2026-12-05-edge-1-portable-filter-lists.md),
@@ -1087,14 +1116,14 @@ format does it with `PlayingProcessor` (LV2 since LV2-10;
   processor (VST3's `process()`, the Audio Unit's `Render`, LV2's `run()`)
   adopts the newest offer when it starts and holds it, in a mark of its
   own, until it returns. Nothing a mark holds is freed. A reset the host
-  asks for on another thread (VST3's `setProcessing(true)`, which hosts may
+  asks for on another thread (a VST3 [transport start](#vst3-setup-and-transport-host-24), which hosts may
   call while `process()` runs; the Audio Unit's `Reset`) only stores a
   request, which the reader carries out before its next block (ROBUST-18),
   so nothing else uses the processor at the same time.
 - **The host reads the new latency at once.** The offered processor's
   latency is what `getLatencySamples()` and `GetLatency()` report from the
   moment it is offered, and the host is told in the same control call
-  (VST3's restart request, the Audio Unit's property listeners), without
+  for a settings edit (VST3's restart request, the Audio Unit's property listeners), without
   waiting for a callback, which may never come while playback is stopped
   (VST3-16). The latency and tail the host reads without the control lock
   are atomics that one function in each adapter writes

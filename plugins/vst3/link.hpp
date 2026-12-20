@@ -44,6 +44,8 @@ inline constexpr const char* pair_request_message = "ConvolverPairRequest";
 inline constexpr const char* pair_ask_message = "ConvolverPairAsk";
 // The processor changed in a call the host made to it (a restore, an
 // activation, new buses): the controller reads it again on the UI thread.
+// Host-driven setup must not synchronously request another host restart.
+inline constexpr const char* lifecycle_message = "ConvolverLifecycle";
 inline constexpr const char* changed_message = "ConvolverChanged";
 
 // What the controller reads from the processor, all under one lock, so the
@@ -156,11 +158,19 @@ class Bridge {
     }
     // The processor changed in a host call; the controller reads it again
     // at its next call on the UI thread (take_changed()).
-    void changed() noexcept {
-        changed_.store(true);
+    // A proxy may deliver the message after the next edit or on another
+    // thread. Keep the reason here too. A setup cannot hide pending values.
+    enum class Change { none, configuration, values };
+    void changed(Change change = Change::values) noexcept {
+        if (change == Change::values)
+            changed_.store(change);
+        else {
+            auto empty = Change::none;
+            changed_.compare_exchange_strong(empty, change);
+        }
     }
-    bool take_changed() noexcept {
-        return changed_.exchange(false);
+    Change take_changed() noexcept {
+        return changed_.exchange(Change::none);
     }
 
   private:
@@ -168,7 +178,7 @@ class Bridge {
     std::condition_variable idle_;
     ProcessorLink* processor_; // Null once detached.
     int calls_ = 0;
-    std::atomic<bool> changed_{true};
+    std::atomic<Change> changed_{Change::values};
 };
 
 // The process-wide table of processors by key. Keys are random, so a
