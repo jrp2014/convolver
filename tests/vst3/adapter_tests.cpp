@@ -3838,7 +3838,7 @@ void report_and_files() {
                 f->request.path == wrong.string(),
             "the refused file is not the failure's request");
     report = c.report();
-    require(shown(report).filter_name == "room.wav" && !shown(report).filter_note.empty(),
+    require(shown(report).filter_name == "room.wav" && !shown(report).filter_note().empty(),
             "report after a refused file");
     require(!c.load_file(""), "an empty path accepted");
     std::filesystem::remove_all(folder);
@@ -5958,7 +5958,7 @@ void messages_through_proxies() {
         seen = shown(report());
         check(!refused_result, "a refused file reported as accepted");
         check(handler.dirty == 1, "a refused file marked the project changed");
-        check(seen.filter_name == "room.wav" && !seen.filter_note.empty(),
+        check(seen.filter_name == "room.wav" && !seen.filter_note().empty(),
               "refused file not explained in the report");
         p.setActive(false);
         p.disconnect(&to_controller);

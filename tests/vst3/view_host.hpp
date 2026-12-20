@@ -32,6 +32,8 @@ class Frame final : public IPlugFrame {
         if (!view || !size)
             return kInvalidArgument;
         asked.push_back(*size);
+        if (refuse)
+            return kResultFalse; // A host that keeps the window's size (PLUG-102).
         return view->onSize(size);
     }
     tresult PLUGIN_API queryInterface(const TUID _iid, void** obj) override {
@@ -47,6 +49,7 @@ class Frame final : public IPlugFrame {
         return 1;
     }
     std::vector<ViewRect> asked;
+    bool refuse = false;
 };
 
 // PLUG-22 with PLUG-23, CI-67: the host side of both windows' Mix-note

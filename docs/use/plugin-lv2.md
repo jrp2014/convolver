@@ -76,7 +76,7 @@ number.
 | last | `overs` | Control output | Samples over full scale on any output since the filter or the Latency changed or the host started the plug-in |
 
 The LV2 plug-in has no window, so its two meter ports take the place of the
-other formats' [Output section](plugin-window.md#what-the-window-shows):
+other formats' [Speakers levels](plugin-window.md#what-the-window-shows):
 hosts such as Ardour and Carla show output ports as meters or numbers. Both
 are optional: a host may leave them unconnected, and the audio is the same.
 

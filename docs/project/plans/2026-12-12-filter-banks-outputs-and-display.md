@@ -1825,7 +1825,7 @@ harder to trace.
 | Step | What | Audio path | Effort | Verified by |
 | --- | --- | --- | --- | --- |
 | 0. Validate the window's design (PLUG-101) | **Done 19 December 2026** (pull request #663). Layouts A, B and C reviewed by jrp on 12 December 2026; Option E adopted on 13 December 2026 and agreed on 19 December 2026 (decision 23). Native mock-ups of the complete window on macOS (Light and Dark) and Windows (100% to 200%), laid out with each system's own controls: today's controls beside the new ones, every everyday state, legitimate extremes, each workspace, accessible names, how many controls Tab reaches (no keyboard order was recorded), contrast and every word as drawn; and an interactive mock-up whose 63 scripted checks repeat the walkthrough's journeys. Two walkthroughs on 19 December 2026 were run for jrp by an agent, not by a listener new to Convolver, so that walkthrough moves to step 1. The measurements, pictures and checks are in the [archived record](../../archive/test-results/2026-12-19-option-e-design/README.md); the probes and their CI steps were removed | None: no plug-in code | M | jrp's agreement of the measured design (decision 23) |
-| 1. Today's window in the agreed layout (PLUG-102) | Both windows rebuilt to the agreed layout with today's functionality only: Choose Filter, the name and Status on one line, problems in the agreed form, the filter described from what `HostFilter` already knows (rate, channels, length, true stereo, the list's entry: the crossover points wait for the analysis in step 6), the quiet line, the workspace bar with today's output levels in Speakers and today's Host and signal and Technical details in Details, playback with today's controls; nothing removed, no bank, speaker or display feature yet. The [layout policy](#layout-policy) lives in `portable/window_model` with tests of its decisions, and the editor tests take over the probes' checks at the three sizes and the extremes, and the walkthrough's scripted checks. The window still fits its content, as today: the larger sizes and resizing arrive with the plot and the table, so no step leaves an empty space to fill | None | M | `vst3.editor`, `au.editor` and the Windows editor tests; accessible names; Light and Dark screenshots; jrp's REAPER and GarageBand checks with VoiceOver; a Windows tester's check; the usability walkthrough with a listener new to Convolver, without coaching, on the real window ([step 0's record](../../archive/test-results/2026-12-19-option-e-design/README.md#the-walkthroughs)); the sizes and pictures checked against that record |
+| 1. Today's window in the agreed layout (PLUG-102) | Both windows rebuilt to the agreed layout with today's functionality only: Choose Filter, the name and Status on one line, problems in the agreed form, the filter described from what `HostFilter` already knows (rate, channels, length, true stereo, the list's entry: the crossover points wait for the analysis in step 6), the workspace bar with each output's speaker, route and level in Speakers and today's Host and signal and Technical details in Details, playback with today's controls; nothing removed, no bank or display feature yet. Kept lean (decision 25): what is deferred to later steps and what is superseded is listed there. The editor tests check that the meters move nothing, the bottom edge, long messages, many outputs and a host that keeps the window short. The window still fits its content, as today: the larger sizes and resizing arrive with the plot and the table, so no step leaves an empty space to fill | None | M | `vst3.editor`, `au.editor` and the Windows editor tests; accessible names; Light and Dark screenshots; jrp's REAPER and GarageBand checks with VoiceOver; a Windows tester's check; the usability walkthrough with a listener new to Convolver, without coaching, on the real window ([step 0's record](../../archive/test-results/2026-12-19-option-e-design/README.md#the-walkthroughs)); the sizes and pictures checked against that record |
 | 2. Banks in the window (EDGE-4) | Slots with stable letters and names, the uncorrected-reference mark, CNVS 7 (bank and neutral output settings, written whenever bank information remains), re-prepared switching through the new request kind, Before and Now on Auto-Reload with the pause and Keep, the comparison with candidates that never switch, the quiet line and the exceptions that need no analysis, `convolver-preset` banks, all in the layout step 1 built | None: a switch is an ordinary replacement | M | `native.journeys` (add, remove keeping letters, switch, refuse unsuited, Before kept, paused and ended, Keep Before not reloading, same-filter restore), state round trips (saving during a comparison reopens the selected version; a bank reduced to slot C reopens as C; earlier versions written only when nothing bank-specific remains) and the 64 MiB refusal, a render test of a switch (crossfade, no gap), `native.window_model` |
 | 3. Level matching and blind (EDGE-4, the EDGE-14 measure) | `convolver_analysis` with the double-precision transform and loudness; the per-filter offset, attenuation only | A fixed gain per filter, bit-identical while unset | S–M | Oracle tests with the worst error reported; loudness against the oracle; matched slots within 0.1 dB of the quietest and never raised; silent slots left out; Clip-safe peaks still within full scale; blind hides names in the window and Status and restores the settings after |
 | 4. Host switching (EDGE-4, VST3-2) | Prepared slots in `HostProcessor` with their figures, the size rule's constants fixed by measurement, the Filter Slot parameter and its recall, the Filter Bank program list, the `filter_slot` port, the identities registered, the bank's tail, delay lines that reset in constant time; labelled `version:minor` for LV2 | Prepared engines chosen by index and reset on the audio thread | M–L | A switch lands at its format's precision (the sample on VST3) in renders at several callback sizes, real-time and offline sample-identical; rapid switching and a switch during a switch; filters of long delay; the reset's time at the size rule's limit; a bounce switching by automation to the longest-tailed slot renders its whole tail; refused selections keep playing and recall correctly; `engine_tests.cpp`'s allocation check; `vst3.unload` and lifecycle tests; jrp's REAPER program-change check |
@@ -2137,6 +2137,49 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
     repeated), jrp agreed Option E as the design direction; the final
     measurements, pictures and decisions are archived so that the
     production window can be checked against them.
+24. **Speakers and Details until the plot** (jrp, 19 December 2026, for
+    step 1). Without the plot, Response would be empty, so until step 7
+    the bar offers **Show: Speakers · Details** and opens on Speakers,
+    with today's output levels. Response joins in step 7 and becomes the
+    default then. The bar and the workspace are laid out for all three
+    now (the bar lists `view::workspaces` in `portable/window_model`), so
+    adding Response adds an entry and its view, not another layout.
+25. **Step 1 kept lean** (jrp, 19 December 2026, after an outside review
+    of #675 found it built for later steps and confirmed, with his own
+    AppKit reproduction, that each meter refresh rebuilt the problems,
+    lost a selection, reset "Copied" and could resize the window). Option
+    E, the Show bar and keeping step 1 apart from EDGE-4 stand; the
+    window gains no abstraction without a production caller. In step 1:
+    - The meters change only Speakers' words. A refresh never rebuilds
+      the problems area or Details, never drops a selection, and never
+      changes the window's size; samples over full scale move nothing.
+    - The problems area shows today's one problem whole, its parts kept
+      apart as data (what was refused and what still plays, DIAG-44's
+      report fields; the cause and fix as labelled rows), scrolling past
+      `most_text` as today's message box does. Its button acts on a typed
+      `WindowAction`. A problem new while the window is open is announced
+      once.
+    - Speakers earns its place now: a row for each output with the
+      speaker it is labelled for and its route, from the report's
+      structured outputs, before anything plays; its level once audio
+      does. Clipping stays in Speakers, in a slot of fixed height, with a
+      sign on Speakers' segment of the bar that shows from Details too.
+    - A host that keeps the window shorter than its content (VST3) gets
+      the top line at the top and the long parts giving way, as far as
+      they can.
+
+    **Deferred**, to the step that first needs it: more than one problem,
+    their ordering, the summary line, Review All… and a Problems section
+    in Details (step 2, when banks bring more than one); the quiet line
+    (step 2, with the comparison); the layout policy's widths, columns,
+    heights and window scrolling of [Layout policy](#layout-policy) (step
+    7, with the plot and the larger sizes). **Superseded** for step 1: the
+    problems area's line bounds (a two-line headline and a three-line
+    detail) give way to the whole problem scrolling; clipping as a problem
+    in the problems area gives way to Speakers' slot and the bar's sign;
+    fixes named by strings give way to `WindowAction`; and step 1's
+    "layout policy in `portable/window_model` with tests of its
+    decisions" gives way to the deferral above.
 
 Also decided: the load figures are called **Processing time** and shown as
 figures only, with no gauge or traffic-light colours; and the mock-up's

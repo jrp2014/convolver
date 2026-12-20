@@ -19,6 +19,7 @@
 #import "view_layout.h"
 #include "window_model.hpp"
 #import <AppKit/AppKit.h>
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -85,6 +86,34 @@ void colours_follow_appearance() {
                     std::abs(dark.alphaComponent - 0.7) < 0.01,
                 "secondary text does not follow the appearance it is drawn in");
     }
+    // PLUG-102 (jrp, 19 December 2026): the status colours are at least
+    // 4.5:1 against the window's background in Light and in Dark, and
+    // orange and red differ.
+    const auto luminance = [](NSColor* c) {
+        const auto channel = [](CGFloat v) {
+            return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * channel(c.redComponent) + 0.7152 * channel(c.greenComponent) +
+               0.0722 * channel(c.blueComponent);
+    };
+    const auto contrast = [&](NSColor* a, NSColor* b) {
+        const double x = luminance(a), y = luminance(b);
+        return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
+    };
+    for (NSAppearanceName name : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        NSColor* background = drawn_in(name, [NSColor windowBackgroundColor]);
+        NSColor* failure = drawn_in(name, convolver::view::failure_colour());
+        NSColor* warning = drawn_in(name, convolver::view::warning_colour());
+        for (NSColor* colour in @[
+                 failure, warning, drawn_in(name, convolver::view::positive_colour()),
+                 drawn_in(name, convolver::view::notice_colour())
+             ])
+            require(contrast(colour, background) >= 4.5,
+                    "a status colour is " + std::to_string(contrast(colour, background)) +
+                        ":1 against the background in " + text(name));
+        require(std::abs(failure.greenComponent - warning.greenComponent) > 0.15,
+                "orange and red look alike in " + text(name));
+    }
 }
 
 CONVOLVER_DIAGNOSTIC_VIEW* find_view(NSView* parent) {
@@ -142,13 +171,10 @@ void window() {
     [shown refresh];
     require([shown.statusField.stringValue isEqualToString:@"No filter"],
             "status " + text(shown.statusField.stringValue));
-    // PLUG-67: the facts' headings, clear without a filter, show no tooltip
-    // over the blank space.
-    for (NSString* heading in @[ @"Sample rate", @"Channels", @"Length" ]) {
-        NSTextField* field = label_reading(shown, heading);
-        require(field != nil && field.toolTip == nil,
-                "a clear fact heading has a tooltip: " + text(heading));
-    }
+    // PLUG-67, PLUG-102: without a filter the description is empty and
+    // shows no tooltip over the blank space.
+    require(shown.descriptionField.stringValue.length == 0 && shown.descriptionField.toolTip == nil,
+            "a description without a filter: " + text(shown.descriptionField.stringValue));
     require([shown.titleField.stringValue rangeOfString:@"VST3 #"].location != NSNotFound,
             "title " + text(shown.titleField.stringValue));
     require(shown.settingSliders.count == 2 && shown.settingMenus.count == 2 &&
@@ -248,12 +274,14 @@ void window() {
                 [shown.bypassButton.title isEqualToString:@"Bypass"],
             "Bypass checkbox");
     // DIAG-2 (jrp, 5 November 2026): Bypass sits at the end of the title
-    // line, above the status, not on the window's bottom edge.
+    // line, not on the window's bottom edge; PLUG-102 (decision 20): on
+    // the top line, after the status.
     const NSRect bypass_frame = [shown convertRect:shown.bypassButton.bounds
                                           fromView:shown.bypassButton];
     const NSRect status_frame = [shown convertRect:shown.statusField.bounds
                                           fromView:shown.statusField];
-    require(NSMaxY(bypass_frame) <= NSMinY(status_frame) + 4 &&
+    require(std::abs(NSMidY(bypass_frame) - NSMidY(status_frame)) < 6 &&
+                NSMinX(bypass_frame) > NSMaxX(status_frame) &&
                 NSMinX(bypass_frame) > NSWidth(shown.frame) / 2,
             "Bypass is not at the end of the title line: " + text(NSStringFromRect(bypass_frame)));
     handler.edits.clear();
@@ -287,8 +315,7 @@ void window() {
         c.setParamNormalized(bypass_id, 1.0);
         [shown refresh];
         require([shown.statusField.stringValue isEqualToString:@"Bypassed"] &&
-                    NSHeight(shown.frame) == active_h &&
-                    shown.explanationView.enclosingScrollView.superview.superview.superview.hidden,
+                    NSHeight(shown.frame) == active_h && shown.problemsArea.hidden,
                 "VST3 ordinary stereo bypass moved the window or showed a message");
         c.setParamNormalized(bypass_id, 0.0);
         [shown refresh];
@@ -316,10 +343,14 @@ void window() {
         require([shown.statusField.stringValue isEqualToString:@"Active"],
                 "after bypass: " + text(shown.statusField.stringValue));
     }
-    for (NSString* heading in @[ @"Sample rate", @"Channels", @"Length" ])
-        require(
-            [label_reading(shown, heading).toolTip isEqualToString:@(convolver::view::facts_help)],
-            "a fact heading has no tooltip with a filter loaded: " + text(heading));
+    // PLUG-102: with a filter, the description says what it is, and its
+    // tooltip how long its longest path is.
+    require(shown.descriptionField.stringValue.length > 0 &&
+                label_reading(shown, shown.descriptionField.stringValue) ==
+                    shown.descriptionField &&
+                [shown.descriptionField.toolTip hasSuffix:@" taps"],
+            "the description with a filter loaded: " + text(shown.descriptionField.stringValue) +
+                " / " + text(shown.descriptionField.toolTip));
 
     // PLUG-50: the file is now first under Recent in the Choose Filter menu
     // (after its title, Choose File…, Try an Example (PLUG-45), Reload, the
@@ -529,7 +560,9 @@ void window() {
             "diagnostics: " + text(copied));
 
     // Showing the reference lines makes the view taller: it asks the host
-    // for the new size, and the host's onSize keeps it in place.
+    // for the new size, and the host's onSize keeps it in place. PLUG-102:
+    // they are in Details, which the bar shows first.
+    [shown showWorkspace:1];
     frame.asked.clear();
     [shown showReference:YES];
     require(!frame.asked.empty() &&
@@ -540,6 +573,33 @@ void window() {
     ViewRect now;
     require(view->getSize(&now) == kResultTrue && now.getHeight() == frame.asked.back().getHeight(),
             "the host's size was not kept");
+    // PLUG-102: a host that keeps the window's size. The view keeps to the
+    // height it has as far as its long parts can give way (Technical
+    // details here, down to a few lines, scrolling), with its top at the
+    // top of the host's view, so the top line and Bypass stay in sight.
+    [shown showReference:NO];
+    [host setContentSize:NSMakeSize(560, NSHeight(shown.frame))];
+    view->getSize(&now);
+    frame.refuse = true;
+    [shown showReference:YES];
+    const NSRect bypass_in_host = [host.contentView convertRect:shown.bypassButton.bounds
+                                                       fromView:shown.bypassButton];
+    require(shown.availableHeight == now.getHeight() &&
+                NSHeight(shown.referenceField.enclosingScrollView.frame) <= 49 &&
+                NSMaxY(shown.frame) == NSHeight(host.contentView.bounds) &&
+                NSContainsRect(host.contentView.bounds, bypass_in_host),
+            "a host that keeps the size: view " + text(NSStringFromRect(shown.frame)) + " in " +
+                text(NSStringFromRect(host.contentView.bounds)) + ", Bypass at " +
+                text(NSStringFromRect(bypass_in_host)));
+    // The host gives more room later: the view takes it.
+    const CGFloat kept = NSHeight(shown.frame);
+    ViewRect roomier(0, 0, 560, now.getHeight() + 400);
+    view->onSize(&roomier);
+    require(shown.availableHeight == 0 && NSHeight(shown.frame) > kept,
+            "more room from the host was not taken: " + std::to_string(shown.availableHeight));
+    frame.refuse = false;
+    [shown showReference:NO];
+    require(shown.availableHeight == 0, "the view still keeps to the host's old height");
 
     require(view->removed() == kResultOk && find_view(host.contentView) == nil, "remove");
     view->setFrame(nullptr);
@@ -634,7 +694,11 @@ void output_section_follows_meters() {
         bypass:nil
         loader:nil];
     [view refresh];
-    require(view.outputSummaryField.superview.hidden, "an Output section without meters");
+    // PLUG-102: Speakers says what to expect before anything is measured.
+    require(
+        [view.outputSummaryField.stringValue isEqualToString:@(convolver::view::no_levels_yet)] &&
+            view.outputRowsField.enclosingScrollView.hidden && !view.resetPeaksButton.enabled,
+        "Speakers without meters: " + text(view.outputSummaryField.stringValue));
     auto meters = std::make_shared<convolver::HostMeters>();
     meters->sample_rate = 48000;
     meters->frames = 48000;
@@ -652,23 +716,30 @@ void output_section_follows_meters() {
       return YES;
     };
     [view refresh];
-    require(
-        !view.outputSummaryField.superview.hidden &&
-            [view.outputSummaryField.stringValue
+    require([view.outputSummaryField.stringValue
                 isEqualToString:@"⚠︎ Peak +6.0 dBFS on Out 1 in 1.0 s; 3 samples over full scale"] &&
-            !view.outputAdviceField.hidden &&
-            [view.outputRowsField.stringValue
-                isEqualToString:@"Out 1: −6.0 dBFS now, peak +6.0 dBFS, 3 samples over full "
-                                @"scale\nOut 2: no audio yet"] &&
-            view.resetPeaksButton.enabled,
-        "Output section: " + text(view.outputSummaryField.stringValue) + " | " +
-            text(view.outputRowsField.stringValue));
+                [view.outputAdviceField.stringValue containsString:@"Clip-safe"] &&
+                [view.outputRowsField.stringValue
+                    isEqualToString:@"Out 1\t−6.0 dBFS now, peak +6.0 dBFS, 3 samples over full "
+                                    @"scale\nOut 2\tno audio yet"] &&
+                view.resetPeaksButton.enabled,
+            "Speakers: " + text(view.outputSummaryField.stringValue) + " | " +
+                text(view.outputRowsField.stringValue));
+    // PLUG-102: samples over full scale stay in Speakers, with a sign on
+    // its segment of the bar; the problems area is for the report's problem.
+    require([view.workspaceBar imageForSegment:0] != nil &&
+                [[view.workspaceBar toolTipForSegment:0] length] > 0,
+            "no sign of clipping on the bar");
     [view.resetPeaksButton performClick:nil];
-    require(resets == 1 && !view.outputAdviceField.hidden, "a refused Reset Peaks");
+    require(resets == 1 && [view.outputAdviceField.stringValue containsString:@"Clip-safe"],
+            "a refused Reset Peaks");
     [view refresh];
-    require(resets == 2 && view.outputAdviceField.hidden &&
+    require(resets == 2 &&
+                [view.outputAdviceField.stringValue
+                    isEqualToString:@(convolver::view::meter_note().c_str())] &&
                 [view.outputSummaryField.stringValue
-                    isEqualToString:@"No audio in 0.0 s; no samples over full scale"],
+                    isEqualToString:@"No audio in 0.0 s; no samples over full scale"] &&
+                [view.workspaceBar imageForSegment:0] == nil,
             "after Reset Peaks: " + text(view.outputSummaryField.stringValue));
     [view refresh];
     require(resets == 2, "Reset Peaks asked again once taken");

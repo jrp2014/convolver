@@ -62,6 +62,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
+#include <uiautomation.h> // LiveSetting_Property_GUID: PLUG-102's announcements.
 
 #include <algorithm>
 #include <array>
@@ -73,6 +74,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -126,7 +128,22 @@ constexpr double button_height = 23;
 constexpr double box_height = 21; // A typed value's box.
 constexpr double check_height = 17;
 constexpr double trackbar_height = 26;
-constexpr double dot = 10; // The status's dot.
+constexpr double dot = 10;  // The status's dot.
+constexpr double icon = 20; // The problems area's symbol.
+// The scrolling parts (the problem's text, Speakers' rows, Technical
+// details) give up height to a host that keeps the window short, down to
+// this.
+constexpr double least_text = 48;
+
+// PLUG-102: the colours that say what a status or a problem is, each
+// at least 4.5:1 against the window's white, as the words beside them say
+// it too: red for a failure (Load failed, a refused file), orange for a
+// warning (Mismatch, Silent, Audio fault), blue for a notice, green for
+// Active (jrp, 19 December 2026).
+constexpr COLORREF failure_colour = RGB(196, 43, 28);
+constexpr COLORREF warning_colour = RGB(157, 93, 0);
+constexpr COLORREF notice_colour = RGB(0, 95, 184);
+constexpr COLORREF positive_colour = RGB(16, 124, 16);
 
 // Text between the shared model's UTF-8 and Win32's UTF-16; line ends as an
 // edit box wants them.
@@ -141,17 +158,38 @@ std::wstring wide(const std::string& text) {
     return out;
 }
 
-// PLUG-10: the Output section's texts, as the controls show them and as
-// arrange() measures them (also before the view is attached, for getSize).
-// Samples over full scale: the summary after a warning sign.
-std::wstring meter_summary_text(const OutputMeterContent& c) {
-    return c.over ? L"\u26A0 " + wide(c.summary) : wide(c.summary);
+// PLUG-102: Speakers' rows as their box shows them: each output's name, the
+// speaker it is labelled for (where any output has one) and its level on
+// one line, which the box never wraps (a meter refresh then never changes
+// its height), and what feeds it (PLUG-51's route) on the next, under the
+// speaker. Tab stops make the columns (Editor::set_rows_tabs()). Past
+// meter_rows the last row counts the rest, a line of its own.
+std::wstring speaker_rows_text(const std::vector<SpeakerRow>& rows) {
+    const bool named = speakers_named(rows);
+    std::wstring text;
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const auto& r = rows[i];
+        if (!text.empty())
+            text += L"\r\n";
+        if (i >= meter_rows) {
+            text += wide(r.name + ": " + r.level);
+            continue;
+        }
+        text += wide(r.name + (named ? "\t" + r.speaker : std::string()) + "\t" + r.level);
+        if (!r.feed.empty())
+            text += L"\r\n\t" + wide(r.feed);
+    }
+    return text;
 }
-std::wstring meter_rows_text(const OutputMeterContent& c) {
-    std::wstring rows;
-    for (const auto& row : c.rows)
-        rows += (rows.empty() ? L"" : L"\r\n") + wide(row.text);
-    return rows;
+std::size_t text_lines(const std::wstring& text) {
+    return text.empty() ? 0 : 1 + static_cast<std::size_t>(std::ranges::count(text, L'\n'));
+}
+// Whether two Speakers have the same rows apart from their levels, so the
+// window keeps its layout.
+bool same_outputs(const SpeakersContent& a, const SpeakersContent& b) {
+    return std::ranges::equal(a.rows, b.rows, [](const SpeakerRow& x, const SpeakerRow& y) {
+        return x.name == y.name && x.speaker == y.speaker && x.feed == y.feed;
+    });
 }
 std::string utf8(const std::wstring& text) {
     if (text.empty())
@@ -207,17 +245,64 @@ std::filesystem::path examples_folder() {
            detail::utf8_path(try_examples_folder);
 }
 
-// DIAG-2's message as the window's text: the problem and what plays, then
-// the cause and the fix on lines of their own.
-std::wstring message_text(const WindowContent& c) {
-    std::wstring text = wide(c.problem);
-    if (!c.plays.empty())
-        text += (text.empty() ? L"" : L" ") + wide(c.plays);
-    if (!c.cause.empty())
-        text += (text.empty() ? L"" : L"\r\n") + std::wstring(L"Cause: ") + wide(c.cause);
-    if (!c.fix.empty())
-        text += (text.empty() ? L"" : L"\r\n") + std::wstring(L"Fix: ") + wide(c.fix);
+// PLUG-102: the problems area's text under its headline (DIAG-2, DIAG-44),
+// as on macOS: what plays and why, then Fix and Cause, each labelled on a
+// line of its own, then the note.
+std::wstring message_text(const TopMessage& m) {
+    std::wstring text;
+    const auto add = [&](const std::wstring& label, const std::string& words) {
+        if (words.empty())
+            return;
+        text += (text.empty() ? L"" : L"\r\n") + label + crlf(wide(words));
+    };
+    add(L"", m.plays);
+    add(L"", m.reason);
+    add(L"Fix: ", m.fix); // Before the cause, so it shows before the text scrolls.
+    add(L"Cause: ", m.cause);
+    add(L"", m.note);
     return text;
+}
+// The headline's kind, as screen readers say it before the headline (the
+// symbol's shape and colour say it on screen).
+const wchar_t* kind_word(TopKind kind) {
+    switch (kind) {
+    case TopKind::failure:
+        return L"Problem";
+    case TopKind::warning:
+        return L"Warning";
+    case TopKind::notice:
+        break;
+    }
+    return L"Notice";
+}
+COLORREF kind_colour(TopKind kind) {
+    switch (kind) {
+    case TopKind::failure:
+        return failure_colour;
+    case TopKind::warning:
+        return warning_colour;
+    case TopKind::notice:
+        break;
+    }
+    return notice_colour;
+}
+// The fix's button: what it does, in the same words as the menu item.
+std::wstring fix_title(WindowAction action) {
+    switch (action) {
+    case WindowAction::choose_filter:
+        return wide(words::choose_file);
+    case WindowAction::copy_diagnostics:
+        return wide(words::copy_diagnostics);
+    case WindowAction::none:
+        break;
+    }
+    return {};
+}
+// PLUG-102: the workspace the bar shows, kept for the next window this
+// program opens, as on macOS (decision 21).
+Workspace& chosen_workspace() {
+    static Workspace chosen = workspaces.front();
+    return chosen;
 }
 // The file, software and log lines, "Label: value" each.
 std::wstring reference_text(const std::vector<convolver::HostReference>& lines) {
@@ -226,15 +311,6 @@ std::wstring reference_text(const std::vector<convolver::HostReference>& lines) 
         text += wide(label.empty() ? value : label + ": " + value) + L"\r\n";
     return text;
 }
-// The filter's facts' headings (made when asked, not as the DLL loads).
-std::array<std::wstring, 4> fact_names() {
-    return {wide(words::sample_rate), wide(words::channels), wide(words::length),
-            wide(words::speakers)};
-}
-// DIAG-30: what screen readers call each fact's value, with its value after
-// it: the Host and signal rows have a sample rate and channels too.
-constexpr std::array<const wchar_t*, 4> fact_spoken{L"Filter sample rate", L"Filter channels",
-                                                    L"Filter length", L"Filter speakers"};
 // A unit without the space that leads it (" dB" reads as "dB").
 std::wstring trimmed(const std::wstring& text) {
     const auto first = text.find_first_not_of(L' ');
@@ -274,6 +350,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     tresult PLUGIN_API attached(void* parent, FIDString type) override;
     tresult PLUGIN_API removed() override;
     tresult PLUGIN_API setContentScaleFactor(ScaleFactor factor) override;
+    tresult PLUGIN_API onSize(ViewRect* size) override;
 
     OBJ_METHODS(Editor, EditorView)
     DEFINE_INTERFACES
@@ -309,6 +386,9 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void delete_fonts();
     COLORREF tone_colour(StatusTone) const;
     void make_tint();
+    void make_icon();
+    void set_rows_tabs(const std::vector<SpeakerRow>& rows);
+    void announce(HWND control);
     void add_tip(HWND control, const std::wstring& text);
     void set_tip(HWND control, const std::wstring& text);
     void drop_tip(HWND control);
@@ -329,9 +409,13 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void refresh();
     WindowContent read_content();
     void show(const WindowContent& c);
+    void show_message(const std::optional<TopMessage>& m, bool announce);
+    void show_speakers();
+    void select_workspace(Workspace workspace);
     void rebuild_audio(const std::vector<convolver::HostFact>& facts);
-    void show_meters(); // PLUG-10: the Output section, read at every refresh.
-    bool show_time(const std::vector<HostReference>&); // EDGE-23.
+    void show_meters(); // PLUG-10: Speakers' levels, read at every refresh.
+    void show_time(const std::vector<HostReference>&); // EDGE-23.
+    bool selecting(HWND box) const;
     void read_settings();
     void read_bypass();
     double plain(const Setting& s);
@@ -352,7 +436,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void menu_command(int id);
     void reload();
     void check_files();
-    void copy_diagnostics();
+    void copy_diagnostics(HWND pressed);
     // DIAG-34: under this instance's tag, so its Copy Diagnostics has it.
     void log(const std::string& line) {
         if (controller)
@@ -373,24 +457,50 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
         0; // Secondary text: the system's grey text colour when the controls were made.
     HDC measure_ = nullptr;
 
-    HWND title_ = nullptr, bypass_ = nullptr, name_ = nullptr, status_ = nullptr;
-    std::array<HWND, 4> fact_headings_{}, fact_values_{};
+    // The top line.
     HWND choose_ = nullptr; // PLUG-50: Choose Filter, a split button with the file actions.
-    HWND watch_note_ = nullptr;
+    HWND name_ = nullptr, status_ = nullptr, bypass_ = nullptr;
     std::string shown_bypass_help_; // DIAG-30: what screen readers last got for Bypass.
-    HWND filter_note_ = nullptr, message_ = nullptr, note_label_ = nullptr, note_ = nullptr;
-    HWND mix_note_ = nullptr, audio_heading_ = nullptr;
+    // PLUG-102: the problems area, what it shows (set only when that
+    // changes, so a selection in its text and the fix's "Copied" stay), the
+    // fix its button carries out and the symbol drawn beside the headline.
+    HWND headline_ = nullptr, message_ = nullptr, problem_fix_ = nullptr;
+    std::optional<TopMessage> message_shown_;
+    WindowAction fix_action_ = WindowAction::none;
+    HICON problem_icon_ = nullptr;
+    TopKind icon_kind_ = TopKind::notice;
+    int icon_size_ = 0;
+    HWND copied_ = nullptr; // The button that says "Copied" for copied_ms.
+    HWND description_ = nullptr, watch_note_ = nullptr;
+    // The bar: "Show:" and a button for each workspace, in workspaces' order.
+    HWND show_label_ = nullptr;
+    std::array<HWND, workspaces.size()> workspace_buttons_{};
+    Workspace workspace_ = chosen_workspace();
+    // Speakers (PLUG-10, PLUG-102), and what it shows.
+    HWND output_summary_ = nullptr, reset_peaks_ = nullptr, output_rows_ = nullptr;
+    HWND output_advice_ = nullptr;
+    std::optional<SpeakersContent> speakers_shown_;
+    // Details.
+    HWND title_ = nullptr, audio_heading_ = nullptr;
     HWND reference_toggle_ = nullptr, diagnostics_ = nullptr, log_ = nullptr, reference_ = nullptr;
-    // PLUG-10: the Output section, and what it showed last.
-    HWND output_heading_ = nullptr, reset_peaks_ = nullptr, output_summary_ = nullptr;
-    HWND output_advice_ = nullptr, output_rows_ = nullptr;
+    HWND mix_note_ = nullptr;
     OutputMeterReader meter_reader_;
-    // What the Output section's controls show; before the first read (and
-    // before the view is attached), what it shows before the host starts.
+    // The meters as last read; before the first read (and before the view
+    // is attached), what they say before the host starts.
     std::optional<OutputMeterContent> meters_;
     OutputMeterContent meter_content() const {
         return meters_ ? *meters_ : OutputMeterReader().read(std::nullopt);
     }
+    // What Speakers shows, or would show before its controls are made.
+    SpeakersContent speakers_view() const {
+        return speakers_shown_ ? *speakers_shown_ : speakers_content(content_, meter_content());
+    }
+    // show() lays the window out once for all it changes.
+    bool arrange_held_ = false;
+    // PLUG-102: a host that keeps the window shorter than its content
+    // (refused resizeView, or onSize smaller): the height it gives, in
+    // pixels, until the content fits it again; 0 for none.
+    int available_ = 0;
     // EDGE-23: the Processing time lines Technical details show, and the
     // details with them.
     std::vector<HostReference> shown_time_;
@@ -416,14 +526,14 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     bool contrast_ = false;
     bool reference_shown_ = false;
     bool setting_text_ = false; // The window is writing a box's text, not the user.
-    // Where the window paints: the status's dot, the message's box and the
-    // separators.
-    RECT dot_{}, box_{};
+    // Where the window paints: the status's dot, the problems area's box
+    // and its symbol, and the separator above the settings.
+    RECT dot_{}, box_{}, icon_rect_{};
     StatusPen status_pen_;
     std::vector<int> separators_;
     HWND tips_ = nullptr; // The tooltips, made with the controls.
-    // The status's colour, for its dot and the message's box; the word
-    // itself is in the window's text colour (PLUG-73, as on macOS).
+    // The status's colour, for its dot; the word itself is in the window's
+    // text colour (PLUG-73, as on macOS).
     COLORREF status_colour_ = 0;
     bool status_coloured_ = false; // False: No filter, Waiting for host, Bypassed.
 
@@ -495,6 +605,8 @@ Editor::~Editor() {
     delete_fonts();
     if (tint_)
         DeleteObject(tint_);
+    if (problem_icon_)
+        DestroyIcon(problem_icon_);
     if (measure_)
         DeleteDC(measure_);
     auto& s = shared();
@@ -631,8 +743,8 @@ void Editor::forget_controls() {
         KillTimer(hwnd_, win::copied_timer);
     }
     if (accessibility_) {
-        const std::array<MSAAPROPID, 3> props{PROPID_ACC_NAME, PROPID_ACC_VALUE,
-                                              PROPID_ACC_DESCRIPTION};
+        const std::array<MSAAPROPID, 4> props{PROPID_ACC_NAME, PROPID_ACC_VALUE,
+                                              PROPID_ACC_DESCRIPTION, LiveSetting_Property_GUID};
         for (HWND control : named_)
             accessibility_->ClearHwndProps(control, client_object, self_child, props.data(),
                                            static_cast<int>(props.size()));
@@ -649,8 +761,14 @@ void Editor::forget_controls() {
     separators_.clear();
     dot_ = {};
     box_ = {};
+    icon_rect_ = {};
     reference_shown_ = false;
     shown_.reset();
+    message_shown_.reset();
+    fix_action_ = WindowAction::none;
+    speakers_shown_.reset();
+    copied_ = nullptr;
+    available_ = 0;
     meters_.reset();
     shown_time_.clear();
     meter_reader_ = {};
@@ -668,14 +786,14 @@ void Editor::forget_controls() {
     // the next attach (setContentScaleFactor()) would read or move. What
     // was typed in a box went with it, so the next window's box is not
     // taken for typed in.
-    title_ = bypass_ = name_ = status_ = nullptr;
-    fact_headings_ = {};
-    fact_values_ = {};
-    choose_ = watch_note_ = nullptr;
-    filter_note_ = message_ = note_label_ = note_ = nullptr;
-    mix_note_ = audio_heading_ = nullptr;
+    choose_ = name_ = status_ = bypass_ = nullptr;
+    headline_ = message_ = problem_fix_ = nullptr;
+    description_ = watch_note_ = show_label_ = nullptr;
+    workspace_buttons_ = {};
+    output_summary_ = reset_peaks_ = output_rows_ = output_advice_ = nullptr;
+    title_ = audio_heading_ = nullptr;
     reference_toggle_ = diagnostics_ = log_ = reference_ = nullptr;
-    output_heading_ = reset_peaks_ = output_summary_ = output_advice_ = output_rows_ = nullptr;
+    mix_note_ = nullptr;
     for (std::size_t i = 0; i < settings_.size(); ++i) {
         auto& s = settings_[i];
         s.label = s.control = s.value = s.unit_label = s.low_label = s.high_label = nullptr;
@@ -751,7 +869,9 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
             check_files();
         } else if (w == win::copied_timer) {
             KillTimer(hwnd_, win::copied_timer);
+            copied_ = nullptr;
             set_text(diagnostics_, wide(words::copy_diagnostics));
+            set_text(problem_fix_, fix_title(fix_action_));
         }
         return 0;
     case WM_COMMAND:
@@ -788,14 +908,15 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
     case WM_CTLCOLOREDIT:
     case WM_CTLCOLORBTN: {
         // Text colours other than the window's (secondary text, a problem),
-        // unless high contrast is on; the box's tint behind the message.
+        // unless high contrast is on; the box's tint behind the problems
+        // area's controls.
         const auto dc = reinterpret_cast<HDC>(w);
         const auto control = reinterpret_cast<HWND>(l);
         const auto found = colours_.find(control);
         SetTextColor(dc, found != colours_.end() && !contrast_ ? found->second
                                                                : GetSysColor(COLOR_WINDOWTEXT));
-        const bool boxed = !contrast_ && content_.boxed() && tint_ &&
-                           (control == message_ || control == note_label_ || control == note_);
+        const bool boxed = !contrast_ && message_shown_ && tint_ &&
+                           (control == headline_ || control == message_ || control == problem_fix_);
         SetBkColor(dc, boxed ? tint_colour_ : GetSysColor(COLOR_WINDOW));
         return reinterpret_cast<LRESULT>(boxed ? tint_ : GetSysColorBrush(COLOR_WINDOW));
     }
@@ -808,17 +929,18 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
     case WM_PAINT: {
         PAINTSTRUCT paint;
         const HDC dc = BeginPaint(hwnd_, &paint);
-        // The separators.
+        // The separator above the settings.
         const auto old_pen = SelectObject(dc, GetStockObject(DC_PEN));
         const auto old_pen_colour = SetDCPenColor(dc, GetSysColor(COLOR_3DSHADOW));
         for (const int y : separators_) {
             MoveToEx(dc, px(margin), y, nullptr);
             LineTo(dc, px(margin + inner), y);
         }
-        // The message's box, tinted with the status colour, round a problem.
-        if (content_.boxed() && tint_ && !IsRectEmpty(&box_)) {
+        // The problems area's box, tinted with its kind's colour (the
+        // Status's), and its symbol.
+        if (message_shown_ && tint_ && !IsRectEmpty(&box_)) {
             const COLORREF edge = contrast_ ? GetSysColor(COLOR_WINDOWTEXT)
-                                            : blend(tone_colour(content_.message_tone()),
+                                            : blend(kind_colour(message_shown_->kind),
                                                     GetSysColor(COLOR_WINDOW), 0.4);
             SetDCPenColor(dc, edge);
             // ROBUST-21: in high contrast the box is the window's colour, as
@@ -827,6 +949,10 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
                 SelectObject(dc, contrast_ ? GetSysColorBrush(COLOR_WINDOW) : tint_);
             RoundRect(dc, box_.left, box_.top, box_.right, box_.bottom, px(8), px(8));
             SelectObject(dc, old_brush);
+            if (problem_icon_ && !IsRectEmpty(&icon_rect_))
+                DrawIconEx(dc, icon_rect_.left, icon_rect_.top, problem_icon_,
+                           icon_rect_.right - icon_rect_.left, icon_rect_.bottom - icon_rect_.top,
+                           0, nullptr, DI_NORMAL);
         }
         // The status's dot, filled in its colour where macOS draws a filled
         // symbol (Active, Load failed, Audio fault) and a ring where it draws
@@ -1007,42 +1133,73 @@ void Editor::create_controls() {
     grey_ = GetSysColor(COLOR_GRAYTEXT);
     const DWORD label = SS_LEFT | SS_NOPREFIX;
     const DWORD shown = WS_VISIBLE;
-    // Which instance this is, with Bypass at the end of the same line.
-    title_ = make(L"STATIC", L"", shown | label | SS_ENDELLIPSIS, win::title);
-    bypass_ =
-        make(L"BUTTON", wide(words::bypass), shown | WS_TABSTOP | BS_AUTOCHECKBOX, win::bypass);
-    // The heading: the filter's file name (a long one loses its middle, so
-    // the extension stays, and its tooltip has all of it), the status beside
-    // it as a dot and a word. SS_NOTIFY: a static control has a tooltip only
-    // if it takes the mouse.
-    name_ = make(L"STATIC", L"", shown | label | SS_PATHELLIPSIS | SS_NOTIFY, win::filter_name);
-    status_ = make(L"STATIC", L"", shown | SS_RIGHT | SS_NOPREFIX | SS_NOTIFY, win::status);
-    const auto headings = fact_names();
-    for (std::size_t i = 0; i < headings.size(); ++i) {
-        fact_headings_[i] = make(L"STATIC", headings[i], label | SS_NOTIFY,
-                                 win::fact_headings + static_cast<int>(i));
-        fact_values_[i] = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY,
-                               win::fact_values + static_cast<int>(i));
-        colours_[fact_headings_[i]] = grey_;
-        name_for_screen_readers(fact_values_[i], fact_spoken[i]);
-    }
-    // PLUG-50, PLUG-76: Choose Filter directly below the filter facts, aligned
-    // with the filter's name, holding every file action; the single-line watch
-    // note sits beside it with the full filename in its tooltip and window text.
+    // PLUG-102: made in reading order, which is the Tab order: the top line,
+    // the problems area, the description, the bar, Speakers, Details, then
+    // the settings.
+    // The top line: Choose Filter (PLUG-50, holding every file action), the
+    // filter's file name (a long one loses its middle, so the extension
+    // stays, and its tooltip has all of it), the status as a dot and a
+    // word, and Bypass at the end. SS_NOTIFY: a static control has a
+    // tooltip only if it takes the mouse.
     choose_ = make(L"BUTTON", wide(words::choose_filter), shown | WS_TABSTOP | BS_SPLITBUTTON,
                    win::choose);
     name_for_screen_readers(choose_, wide(words::choose_filter));
-    watch_note_ = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::watch_note);
-    colours_[watch_note_] = grey_;
-    filter_note_ = make(L"STATIC", L"", label | SS_NOTIFY, win::filter_note);
-    // DIAG-2's message: read-only text the user can select and copy, in a
-    // box tinted with the status colour when it states a problem; hidden when empty.
+    name_ = make(L"STATIC", L"", shown | label | SS_PATHELLIPSIS | SS_NOTIFY, win::filter_name);
+    status_ = make(L"STATIC", L"", shown | SS_RIGHT | SS_NOPREFIX | SS_NOTIFY, win::status);
+    bypass_ =
+        make(L"BUTTON", wide(words::bypass), shown | WS_TABSTOP | BS_AUTOCHECKBOX, win::bypass);
+    // The problems area: the headline, then read-only text the user can
+    // select and copy (what plays and why, Cause and Fix, the note), which
+    // scrolls past most_text, and the button that carries out the fix,
+    // drawn as the default button without being one (Return still goes to
+    // the host). Hidden with nothing to say.
+    headline_ = make(L"STATIC", L"", label, win::problem_headline);
     message_ =
         make(L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, win::message);
     name_for_screen_readers(message_, wide(words::status_details));
-    note_label_ = make(L"STATIC", L"Note:", SS_RIGHT | SS_NOPREFIX, win::note_label);
-    note_ = make(L"STATIC", L"", label, win::note);
-    colours_[note_label_] = colours_[note_] = grey_;
+    problem_fix_ = make(L"BUTTON", L"", WS_TABSTOP | BS_DEFPUSHBUTTON, win::problem_fix);
+    // The filter described, with the watch note (PLUG-76) at the end of the
+    // same line, its whole text in its tooltip.
+    description_ = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::description);
+    watch_note_ = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::watch_note);
+    colours_[watch_note_] = grey_;
+    // The bar (decisions 22 and 24): "Show:" and a push-like radio button
+    // for each workspace, of equal width, with room for the warning sign
+    // Speakers carries while samples have gone over full scale. Each takes
+    // Tab, as the window has no dialog loop for a group's arrow keys.
+    show_label_ = make(L"STATIC", wide(words::show), shown | label, win::show_label);
+    for (std::size_t i = 0; i < workspaces.size(); ++i)
+        workspace_buttons_[i] = make(L"BUTTON", wide(workspace_name(workspaces[i], true)),
+                                     shown | WS_TABSTOP | BS_RADIOBUTTON | BS_PUSHLIKE,
+                                     win::workspace_first + static_cast<int>(i));
+    // Speakers (PLUG-10): the summary with Reset Peaks at its end; a row for
+    // each output in read-only text that does not wrap (selectable, and
+    // scrolling past most_text); then a slot of fixed height that says what
+    // the levels measure, or while samples have gone over full scale what
+    // to do. A meter refresh sets only their text.
+    output_summary_ = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::output_summary);
+    reset_peaks_ =
+        make(L"BUTTON", wide(words::reset_peaks), WS_TABSTOP | BS_PUSHBUTTON, win::reset_peaks);
+    output_rows_ = make(L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_READONLY | ES_AUTOHSCROLL,
+                        win::output_rows);
+    name_for_screen_readers(output_rows_, L"Output levels");
+    output_advice_ = make(L"STATIC", L"", label, win::output_advice);
+    colours_[output_advice_] = grey_;
+    // Details: which instance this is, Host and signal (rebuild_audio()
+    // makes its rows), and the file, software and log lines, folded away,
+    // with Copy Diagnostics and Show Log on their row.
+    title_ = make(L"STATIC", L"", label | SS_ENDELLIPSIS, win::title);
+    colours_[title_] = grey_;
+    audio_heading_ = make(L"STATIC", wide(words::host_and_signal), label, win::audio_heading);
+    reference_toggle_ = make(L"BUTTON", L"Show technical details", WS_TABSTOP | BS_AUTOCHECKBOX,
+                             win::reference_toggle);
+    diagnostics_ = make(L"BUTTON", wide(words::copy_diagnostics), WS_TABSTOP | BS_PUSHBUTTON,
+                        win::diagnostics);
+    log_ = make(L"BUTTON", L"Show Log in Explorer", WS_TABSTOP | BS_PUSHBUTTON, win::log);
+    reference_ =
+        make(L"EDIT", L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY,
+             win::reference);
+    name_for_screen_readers(reference_, wide(words::technical_details));
     // The settings, each a row of the form; Gain mode's list first in Tab
     // order, since it leads the Gain row.
     std::vector<std::size_t> order;
@@ -1103,29 +1260,9 @@ void Editor::create_controls() {
         mix_note_ = make(L"STATIC", L"", label, win::mix_note);
         colours_[mix_note_] = grey_;
     }
-    audio_heading_ =
-        make(L"STATIC", wide(words::host_and_signal), shown | label, win::audio_heading);
-    // PLUG-10: what the outputs actually played, under the Audio facts.
-    output_heading_ = make(L"STATIC", wide(words::output), shown | label, win::output_heading);
-    reset_peaks_ = make(L"BUTTON", wide(words::reset_peaks), shown | WS_TABSTOP | BS_PUSHBUTTON,
-                        win::reset_peaks);
-    output_summary_ = make(L"STATIC", L"", shown | label | SS_NOTIFY, win::output_summary);
-    output_advice_ = make(L"STATIC", L"", label, win::output_advice);
-    colours_[output_advice_] = RGB(196, 43, 28);
-    // Its own text is what a screen reader reads: a name set for it would
-    // hide every output's reading.
-    output_rows_ = make(L"STATIC", L"", shown | label | SS_NOTIFY, win::output_rows);
-    // The file, software and log lines, folded away, with Copy Diagnostics
-    // and Show Log on their row.
-    reference_toggle_ = make(L"BUTTON", L"Show technical details",
-                             shown | WS_TABSTOP | BS_AUTOCHECKBOX, win::reference_toggle);
-    diagnostics_ = make(L"BUTTON", wide(words::copy_diagnostics),
-                        shown | WS_TABSTOP | BS_PUSHBUTTON, win::diagnostics);
-    log_ = make(L"BUTTON", L"Show Log in Explorer", shown | WS_TABSTOP | BS_PUSHBUTTON, win::log);
-    reference_ =
-        make(L"EDIT", L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY,
-             win::reference);
-    name_for_screen_readers(reference_, wide(words::technical_details));
+    for (std::size_t i = 0; i < workspaces.size(); ++i)
+        SendMessageW(workspace_buttons_[i], BM_SETCHECK,
+                     workspaces[i] == workspace_ ? BST_CHECKED : BST_UNCHECKED, 0);
 
     // Tooltips, as the macOS window has them, from the shared window model
     // (PLUG-73). The width tips wrap at is set in scale_to(), for each DPI.
@@ -1138,8 +1275,6 @@ void Editor::create_controls() {
     add_tip(choose_, wide(choose_help(true))); // The split button's arrow opens the menu.
     add_tip(diagnostics_, wide(diagnostics_help));
     add_tip(reset_peaks_, L"Starts the peaks and the counts of samples over full scale afresh.");
-    add_tip(output_summary_, L"");
-    add_tip(output_rows_, L"");
     add_tip(log_, wide(log_help("File Explorer")));
     for (const auto& s : settings_) {
         if (s.list) { // PLUG-65: Gain mode's and Latency's, shared with macOS.
@@ -1150,14 +1285,15 @@ void Editor::create_controls() {
         add_tip(s.control, wide(slider_help(utf8(s.name), "Ctrl-click")));
         add_tip(s.value, wide(value_box_help));
     }
-    // The filter's own facts, not the host's. The status word's tip, the
-    // name's, the length's (its taps) and the speakers' are set with what
-    // they show (show()); a tip with no text does not appear.
-    for (std::size_t i = 0; i + 1 < fact_headings_.size(); ++i)
-        add_tip(fact_headings_[i], wide(facts_help));
+    // Set with what they show (show(), show_speakers()): the status word's
+    // tip, the name's, the description's (the taps), the watch note's, the
+    // levels' and the Speakers button's while samples are over full scale;
+    // a tip with no text does not appear.
     for (HWND control :
-         {status_, name_, fact_values_[2], fact_values_[3], watch_note_, filter_note_})
+         {status_, name_, description_, watch_note_, output_summary_, output_rows_, output_advice_})
         add_tip(control, L"");
+    for (HWND button : workspace_buttons_)
+        add_tip(button, L"");
 }
 
 // A tooltip for `control`, found again by its window handle (TTF_IDISHWND)
@@ -1252,24 +1388,18 @@ void Editor::scale_to(double scale) {
             if (control)
                 SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(f), FALSE);
         };
-        font(title_, small_);
-        font(bypass_, body_);
         font(name_, heading_);
         font(status_, strong_);
-        for (std::size_t i = 0; i < fact_values_.size(); ++i) {
-            font(fact_headings_[i], small_);
-            font(fact_values_[i], small_);
-        }
-        for (HWND control : {watch_note_, note_label_, note_, mix_note_, reference_})
-            font(control, small_);
-        for (HWND control :
-             {filter_note_, message_, choose_, reference_toggle_, diagnostics_, log_})
-            font(control, body_);
+        font(headline_, strong_);
         font(audio_heading_, strong_);
-        font(output_heading_, strong_);
-        for (HWND control : {reset_peaks_, output_summary_})
+        for (HWND control : {choose_, bypass_, message_, problem_fix_, description_, show_label_,
+                             output_summary_, reset_peaks_, reference_toggle_, diagnostics_, log_})
             font(control, body_);
-        for (HWND control : {output_advice_, output_rows_})
+        for (HWND button : workspace_buttons_)
+            font(button, body_);
+        // Speakers' rows in the text size (jrp's review of #675).
+        font(output_rows_, body_);
+        for (HWND control : {watch_note_, output_advice_, title_, mix_note_, reference_})
             font(control, small_);
         for (auto& s : settings_) {
             for (HWND control : {s.label, s.control, s.value, s.unit_label})
@@ -1292,6 +1422,12 @@ void Editor::scale_to(double scale) {
     for (HGDIOBJ object : old)
         if (object)
             DeleteObject(object);
+    // The symbol and the rows' columns at this DPI; the host's limit is
+    // found again at this size (follow_size()).
+    make_icon();
+    if (speakers_shown_)
+        set_rows_tabs(speakers_shown_->rows);
+    available_ = 0;
     const int height = arrange(hwnd_ != nullptr);
     if (!hwnd_) {
         rect = ViewRect(0, 0, px(width), height);
@@ -1324,11 +1460,16 @@ int Editor::wrapped_height(HFONT font, const std::wstring& text, int wide) const
 // Lays out the controls for content_ from the top, as the macOS window's
 // stack does, and returns the height the content takes. Without `place`
 // it only measures (for getSize before the host attaches the view).
+// PLUG-102: the problem's text, Speakers' rows and Technical details each
+// grow to their text up to most_text, then scroll; where a host keeps the
+// window shorter (available_), they give up height, tallest first, down to
+// least_text each, so everything stays in reach.
 int Editor::arrange(bool place_controls, bool defer) {
     HDWP batch = place_controls && defer ? BeginDeferWindowPos(0) : nullptr;
     const bool batching = batch != nullptr;
+    bool placing = false; // Only the last of the passes below moves anything.
     const auto put = [&](HWND control, int x, int y, int w, int h, bool shown = true) {
-        if (!place_controls || !control)
+        if (!placing || !control)
             return;
         const UINT flags =
             SWP_NOZORDER | SWP_NOACTIVATE | (shown ? SWP_SHOWWINDOW : SWP_HIDEWINDOW);
@@ -1337,6 +1478,18 @@ int Editor::arrange(bool place_controls, bool defer) {
                                    flags);
         else if (!batching)
             SetWindowPos(control, nullptr, x, y, std::max(w, 0), std::max(h, 0), flags);
+    };
+    // A box's scroll bar only while its text is longer than it shows.
+    const auto scroll_bar = [&](HWND box, bool wanted) {
+        if (!placing || !box)
+            return;
+        const LONG_PTR style = GetWindowLongPtrW(box, GWL_STYLE);
+        const LONG_PTR now = wanted ? (style | WS_VSCROLL) : (style & ~LONG_PTR{WS_VSCROLL});
+        if (now == style)
+            return;
+        SetWindowLongPtrW(box, GWL_STYLE, now);
+        SetWindowPos(box, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
     };
     const WindowContent& c = content_;
     const int left = px(margin), full = px(inner);
@@ -1352,275 +1505,313 @@ int Editor::arrange(bool place_controls, bool defer) {
     const auto check_wide = [&](const std::wstring& text) {
         return extent(body_, text).cx + px(24);
     };
-    separators_.clear();
-    int y = px(14);
+    const auto dpi = static_cast<UINT>(px(96));
+    const int bar_wide = GetSystemMetricsForDpi(SM_CXVSCROLL, dpi);
+    const bool on_speakers = workspace_ == Workspace::speakers;
 
-    // The title line, Bypass at its end.
-    const int bypass_wide = check_wide(wide(words::bypass));
-    const int title_row = std::max(px(check_height), small_line);
-    put(title_, left, y + (title_row - small_line) / 2, full - bypass_wide - px(8), small_line);
-    put(bypass_, left + full - bypass_wide, y, bypass_wide, title_row);
-    y += title_row + px(6);
-
-    // The filter's name and the status's dot and word.
-    const std::wstring status = wide(c.status_name);
-    const int status_wide = extent(strong_, status).cx + px(2);
-    const int dot_size = px(dot);
-    const int status_left = left + full - status_wide;
-    put(name_, left, y, full - status_wide - dot_size - px(16), heading_line);
-    put(status_, status_left, y + (heading_line - line) / 2, status_wide, line);
-    const int dot_top = y + (heading_line - dot_size) / 2;
-    dot_ = c.symbol == StatusSymbol::none ? RECT{}
-                                          : RECT{status_left - dot_size - px(5), dot_top,
-                                                 status_left - px(5), dot_top + dot_size};
-    y += heading_line + px(4);
-
-    // The filter's own facts, as labelled columns.
-    if (c.facts_shown) {
-        const std::array<std::string, 4> values{c.filter_rate, c.filter_channels, c.filter_length,
-                                                c.filter_speakers};
-        const auto headings = fact_names();
-        int x = left;
-        for (std::size_t i = 0; i < values.size(); ++i) {
-            const bool shown = i < 3 || !values[i].empty();
-            int column =
-                std::max(extent(small_, headings[i]).cx, extent(small_, wide(values[i])).cx);
-            if (i == 3)
-                column = std::max(left + full - x, 0); // The speakers take the rest.
-            put(fact_headings_[i], x, y, column, small_line, shown);
-            put(fact_values_[i], x, y + small_line + px(1), column, small_line, shown);
-            x += column + px(22);
-        }
-    } else {
-        for (std::size_t i = 0; i < fact_values_.size(); ++i) {
-            put(fact_headings_[i], 0, 0, 0, 0, false);
-            put(fact_values_[i], 0, 0, 0, 0, false);
-        }
-    }
-    // PLUG-52: their place is kept while they are not known, so nothing
-    // under them moves.
-    y += 2 * small_line + px(1) + px(10);
-
-    // PLUG-76: Choose Filter directly below the filter facts, aligned with the
-    // filter's name, with the single-line watch note beside it.
-    const int choose_wide = button_wide(wide(words::choose_filter)) + px(16);
-    put(choose_, left, y, choose_wide, button);
-    const std::wstring watched = watch_note_text();
-    const int watch_left = left + choose_wide + px(10);
-    const int watch_wide = std::max(left + full - watch_left, 0);
-    put(watch_note_, watch_left, y + (button - small_line) / 2, watch_wide, small_line,
-        !watched.empty());
-    const std::wstring refused = wide(c.filter_note);
-    const bool has_refusal = !refused.empty();
-    const bool has_message = c.message_shown();
-    y += button + px((has_refusal || has_message) ? 8 : 12);
-
-    // A refused file's note immediately below Choose Filter, hidden when empty.
-    if (has_refusal) {
-        const int note_height = wrapped_height(body_, refused, full);
-        put(filter_note_, left, y, full, note_height, true);
-        y += note_height + px(has_message ? 8 : 12);
-    } else {
-        put(filter_note_, 0, 0, 0, 0, false);
-    }
-
-    // The message below Choose Filter, in a box tinted with the status colour
-    // when it states a problem, plain text for a notice, hidden when empty.
-    box_ = RECT{};
-    if (has_message) {
-        const std::wstring message = message_text(c);
-        const bool text = !message.empty();
-        const bool note = !c.note.empty();
-        const int inset = px(padding);
-        const int top = y;
-        y += inset;
-        const int text_wide = full - 2 * inset;
-        const int note_wide = text_wide - form - gap;
-        const int note_h = note ? wrapped_height(small_, wide(c.note), note_wide) : 0;
-        const int note_extra = note ? note_h + (text ? px(8) : 0) : 0;
-        const int needed = text ? wrapped_height(body_, message, text_wide - px(4)) + px(4) : 0;
-        const int slot =
-            static_cast<int>(std::lround(message_height(needed + note_extra, px(most_text))));
-        const int shown = text ? std::max(slot - note_extra, line) : 0;
-        if (text) {
-            if (place_controls && message_) {
-                // A scroll bar only when the message is longer than it shows.
-                const LONG_PTR style = GetWindowLongPtrW(message_, GWL_STYLE);
-                const LONG_PTR wanted =
-                    needed > shown ? (style | WS_VSCROLL) : (style & ~LONG_PTR{WS_VSCROLL});
-                if (wanted != style) {
-                    SetWindowLongPtrW(message_, GWL_STYLE, wanted);
-                    SetWindowPos(message_, nullptr, 0, 0, 0, 0,
-                                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
-                }
-            }
-            put(message_, left + inset, y, text_wide, shown, true);
-            y += shown + (note ? px(8) : 0);
-        } else {
-            put(message_, 0, 0, 0, 0, false);
-        }
-        if (note) {
-            put(note_label_, left + inset, y, form, small_line, true);
-            put(note_, left + inset + form + gap, y, note_wide, note_h, true);
-            y += note_h;
-        } else {
-            put(note_label_, 0, 0, 0, 0, false);
-            put(note_, 0, 0, 0, 0, false);
-        }
-        y += inset;
-        if (c.boxed())
-            box_ = RECT{left, top, left + full, y};
-        y += px(12);
-    } else {
-        put(message_, 0, 0, 0, 0, false);
-        put(note_label_, 0, 0, 0, 0, false);
-        put(note_, 0, 0, 0, 0, false);
-    }
-    separators_.push_back(y);
-    y += px(12);
-
-    // The settings.
-    const auto menu_wide = [&](const Setting& s) {
-        int menu = px(110);
-        for (const auto& item : s.choices)
-            menu = std::max(menu, extent(body_, item).cx + px(40));
-        return menu;
+    // What each part needs. The problems area: the symbol, the words and
+    // the widest fix, inside the box's border.
+    const auto top = top_message(c);
+    const int inset = px(padding), symbol = px(icon);
+    const int fix_wide =
+        std::max(button_wide(wide(words::copy_diagnostics)), button_wide(wide(words::choose_file)));
+    const int words_left = left + 1 + inset + symbol + px(8);
+    const int words_wide = full - 2 - 2 * inset - symbol - px(8) - fix_wide - px(8);
+    const std::wstring headline = top ? crlf(wide(top->headline)) : std::wstring();
+    const std::wstring explanation = top ? message_text(*top) : std::wstring();
+    const int headline_h = top ? std::max(line, wrapped_height(strong_, headline, words_wide)) : 0;
+    const int explanation_needs =
+        explanation.empty() ? 0 : wrapped_height(body_, explanation, words_wide - px(4)) + px(4);
+    // Speakers' rows, one line each (they do not wrap), and the slot under
+    // them: the height of the longer of its two texts.
+    const auto speakers = speakers_view();
+    const int rows_needs =
+        static_cast<int>(text_lines(speaker_rows_text(speakers.rows))) * line + px(4);
+    const int slot = std::max(wrapped_height(small_, wide(meter_note()), full),
+                              wrapped_height(small_, L"\u26A0 " + wide(clip_note()), full));
+    // Technical details, when shown.
+    const bool details_shown = !on_speakers && reference_shown_;
+    const int details_needs =
+        details_shown ? wrapped_height(small_, details_text(), full - px(4) - bar_wide) + px(4) : 0;
+    // The heights the three take: their text's up to most_text.
+    const auto at_most = [&](int needs) {
+        return static_cast<int>(std::lround(message_height(needs, px(most_text))));
     };
-    for (std::size_t i = 0; i < settings_.size(); ++i) {
-        const Setting& s = settings_[i];
-        if (i == gain_mode_)
-            continue; // In the Gain row, below.
-        if (s.list) {
-            const int menu = menu_wide(s);
-            put(s.label, left, y + (button - line) / 2, form, line);
-            // A drop-down list's height includes its open list.
-            put(s.control, content_left, y, menu,
-                button + line * static_cast<int>(s.choices.size() + 1));
-            // DIAG-28: the Latency note ("Adds 21.3 ms; applies when the
-            // host next starts the plug-in") wraps rather than being cut.
-            const int note_wide = content_wide - menu - px(12);
-            const int note_h =
-                std::max(line, wrapped_height(body_, window_text(s.value), note_wide));
-            put(s.value, content_left + menu + px(12), y + (button - line) / 2, note_wide, note_h);
-            y += std::max(button, (button - line) / 2 + note_h) + px(12);
-            continue;
+    int explanation_h = at_most(explanation_needs);
+    int rows_h = on_speakers && !speakers.rows.empty() ? at_most(rows_needs) : 0;
+    int details_h = at_most(details_needs);
+
+    const auto lay = [&] {
+        separators_.clear();
+        dot_ = box_ = icon_rect_ = RECT{};
+        int y = px(14);
+
+        // The top line: Choose Filter, the filter's name, the status's dot
+        // and word, and Bypass at the end.
+        const int top_line = std::max(button, heading_line);
+        const int choose_wide = button_wide(wide(words::choose_filter)) + px(16);
+        put(choose_, left, y + (top_line - button) / 2, choose_wide, button);
+        const bool bypassable = parameter(bypass_id) != nullptr;
+        const int bypass_wide = check_wide(wide(words::bypass));
+        const int bypass_left = left + full - bypass_wide;
+        put(bypass_, bypass_left, y + (top_line - px(check_height)) / 2, bypass_wide,
+            px(check_height), bypassable);
+        const std::wstring status = wide(c.status_name);
+        const int status_wide = extent(strong_, status).cx + px(2);
+        const int status_left = (bypassable ? bypass_left - px(14) : left + full) - status_wide;
+        put(status_, status_left, y + (top_line - line) / 2, status_wide, line);
+        const int dot_size = px(dot);
+        const int dot_top = y + (top_line - dot_size) / 2;
+        if (c.symbol != StatusSymbol::none)
+            dot_ = RECT{status_left - dot_size - px(5), dot_top, status_left - px(5),
+                        dot_top + dot_size};
+        const int name_left = left + choose_wide + px(10);
+        put(name_, name_left, y + (top_line - heading_line) / 2,
+            std::max(status_left - dot_size - px(16) - name_left, 0), heading_line);
+        y += top_line + px(8);
+
+        // The problems area, hidden with nothing to say.
+        if (top) {
+            const int box_top = y;
+            const int inside = y + 1 + inset;
+            icon_rect_ = RECT{left + 1 + inset, inside, left + 1 + inset + symbol, inside + symbol};
+            put(headline_, words_left, inside, words_wide, headline_h);
+            int words_end = inside + headline_h;
+            if (explanation_h > 0) {
+                scroll_bar(message_, explanation_needs > explanation_h);
+                put(message_, words_left, words_end + px(4), words_wide, explanation_h);
+                words_end += px(4) + explanation_h;
+            } else {
+                put(message_, 0, 0, 0, 0, false);
+            }
+            const bool fixable = top->action != WindowAction::none;
+            put(problem_fix_, left + full - 1 - inset - fix_wide, inside, fix_wide, button,
+                fixable);
+            const int bottom =
+                std::max({words_end, inside + symbol, fixable ? inside + button : 0}) + inset + 1;
+            box_ = RECT{left, box_top, left + full, bottom};
+            y = bottom + px(10);
+        } else {
+            for (HWND control : {headline_, message_, problem_fix_})
+                put(control, 0, 0, 0, 0, false);
         }
-        // PLUG-50: Gain mode's list leads the Gain row.
-        const Setting* mode = i + 1 == gain_mode_ ? &settings_[gain_mode_] : nullptr;
-        const int lead = mode ? menu_wide(*mode) + px(8) : 0;
-        const int row = std::max({px(trackbar_height), px(box_height), mode ? button : 0});
-        const int track = content_wide - lead - px(value_box) - px(unit_width) - px(16);
-        const int track_left = content_left + lead;
-        put(s.label, left, y + (row - line) / 2, form, line);
-        if (mode) {
-            put(mode->label, 0, 0, 0, 0, false);
-            put(mode->control, content_left, y + (row - button) / 2, lead - px(8),
-                button + line * static_cast<int>(mode->choices.size() + 1));
+
+        // The filter described, and the watch note at the end of its line.
+        const std::wstring description = wide(filter_description(c));
+        const std::wstring watched = watch_note_text();
+        if (!description.empty() || !watched.empty()) {
+            const int watch_needs = watched.empty() ? 0 : extent(small_, watched).cx + px(2);
+            const int keep = watched.empty() ? 0 : std::min(watch_needs, full / 3) + px(10);
+            const int description_wide =
+                std::min(extent(body_, description).cx + px(2), full - keep);
+            const int watch_wide =
+                watched.empty() ? 0 : std::min(watch_needs, full - description_wide - px(10));
+            put(description_, left, y, description_wide, line, !description.empty());
+            put(watch_note_, left + full - watch_wide, y + line - small_line, watch_wide,
+                small_line, !watched.empty());
+            y += line + px(10);
+        } else {
+            put(description_, 0, 0, 0, 0, false);
+            put(watch_note_, 0, 0, 0, 0, false);
         }
-        put(s.control, track_left, y + (row - px(trackbar_height)) / 2, track, px(trackbar_height));
-        put(s.value, track_left + track + px(8), y + (row - px(box_height)) / 2, px(value_box),
-            px(box_height));
-        put(s.unit_label, track_left + track + px(8) + px(value_box) + px(8), y + (row - line) / 2,
-            px(unit_width), line);
-        y += row;
-        if (mode) {
-            // What the box cannot say in Estimated or Clip-safe.
-            const int h = wrapped_height(small_, wide(c.gain_note), content_wide);
-            put(mode->value, content_left, y + px(4), content_wide, h, h > 0);
-            y += h > 0 ? h + px(4) : 0;
+
+        // The bar, centred: "Show:" and the workspaces' buttons, each as
+        // wide as the widest with the warning sign.
+        {
+            const std::wstring show = wide(words::show);
+            const int show_wide = extent(body_, show).cx + px(2);
+            int segment = 0;
+            for (const auto workspace : workspaces)
+                for (const bool named : {true, false})
+                    segment = std::max(
+                        segment,
+                        extent(body_, L"\u26A0 " + wide(workspace_name(workspace, named))).cx);
+            segment += px(24);
+            const int bar =
+                show_wide + px(8) + segment * static_cast<int>(workspace_buttons_.size());
+            int x = left + (full - bar) / 2;
+            put(show_label_, x, y + (button - line) / 2, show_wide, line);
+            x += show_wide + px(8);
+            for (HWND b : workspace_buttons_) {
+                put(b, x, y, segment, button);
+                x += segment;
+            }
+            y += button + px(12);
         }
-        if (s.low_label) {
-            const int end = extent(small_, s.high).cx + px(2);
-            put(s.low_label, track_left + px(4), y, track / 2, small_line);
-            put(s.high_label, track_left + track - end - px(4), y, end, small_line);
-            y += small_line;
+
+        // Speakers.
+        {
+            const int reset_wide = button_wide(wide(words::reset_peaks));
+            put(output_summary_, left, y + (button - line) / 2, full - reset_wide - px(8), line,
+                on_speakers);
+            put(reset_peaks_, left + full - reset_wide, y, reset_wide, button, on_speakers);
+            if (on_speakers)
+                y += button + px(6);
+            if (rows_h > 0) {
+                scroll_bar(output_rows_, rows_needs > rows_h);
+                put(output_rows_, left, y, full, rows_h);
+                y += rows_h + px(8);
+            } else {
+                put(output_rows_, 0, 0, 0, 0, false);
+            }
+            put(output_advice_, left, y, full, slot, on_speakers);
+            if (on_speakers)
+                y += slot;
         }
-        if (i == mix_) {
-            const int h = wrapped_height(small_, wide(c.mix_note), content_wide);
-            put(mix_note_, content_left, y + px(4), content_wide, h, h > 0);
-            y += h > 0 ? h + px(4) : 0;
+
+        // Details: which instance this is, Host and signal, and Technical
+        // details.
+        {
+            const bool d = !on_speakers;
+            put(title_, left, y, full, small_line, d);
+            if (d)
+                y += small_line + px(8);
+            put(audio_heading_, left, y, full, line, d);
+            if (d)
+                y += line + px(4);
+            const int facts = px(fact_label);
+            for (std::size_t i = 0; i < audio_.size(); ++i) {
+                const auto& row = audio_[i];
+                if (!d || i >= c.audio.size()) {
+                    for (HWND control : {row.label, row.value, row.note})
+                        put(control, 0, 0, 0, 0, false);
+                    continue;
+                }
+                const auto& fact = c.audio[i];
+                const int value_left = left + facts + gap, value_wide = full - facts - gap;
+                const int value = std::min(extent(body_, wide(fact.value)).cx + px(2), value_wide);
+                const std::wstring note_text = window_text(row.note);
+                const int note_left = value_left + value + px(6);
+                const int note_wide = std::max(left + full - note_left, 0);
+                const int note_h = wrapped_height(body_, note_text, note_wide);
+                put(row.label, left, y, facts, line);
+                put(row.value, value_left, y, value, line);
+                put(row.note, note_left, y, note_wide, note_h, note_h > 0);
+                y += std::max(line, note_h) + px(3);
+            }
+            if (d)
+                y += px(9);
+            const int log_wide = button_wide(L"Show Log in Explorer");
+            const int copy_wide = button_wide(wide(words::copy_diagnostics));
+            const std::wstring toggle = L"Show technical details";
+            put(reference_toggle_, left, y + (button - px(check_height)) / 2, check_wide(toggle),
+                px(check_height), d);
+            put(diagnostics_, left + full - log_wide - px(12) - copy_wide, y, copy_wide, button, d);
+            put(log_, left + full - log_wide, y, log_wide, button, d);
+            if (d)
+                y += button + px(8);
+            put(reference_, left, y, full, details_h, details_shown);
+            if (details_shown)
+                y += details_h;
         }
         y += px(12);
-    }
-    y += px(2);
-    separators_.push_back(y);
-    y += px(12);
+        separators_.push_back(y);
+        y += px(12);
 
-    // The Audio facts.
-    put(audio_heading_, left, y, full, line);
-    y += line + px(4);
-    const int facts = px(fact_label);
-    for (std::size_t i = 0; i < audio_.size() && i < c.audio.size(); ++i) {
-        const auto& fact = c.audio[i];
-        const auto& row = audio_[i];
-        const int value_left = left + facts + gap, value_wide = full - facts - gap;
-        const int value = std::min(extent(body_, wide(fact.value)).cx + px(2), value_wide);
-        const std::wstring note_text = wide(fact.note);
-        const int note_left = value_left + value + px(6);
-        const int note_wide = std::max(left + full - note_left, 0);
-        const int note_h = wrapped_height(body_, note_text, note_wide);
-        const int h = std::max(line, note_h);
-        put(row.label, left, y, facts, line);
-        put(row.value, value_left, y, value, line);
-        put(row.note, note_left, y, note_wide, note_h, note_h > 0);
-        y += h + px(3);
-    }
-    y += px(12);
+        // The settings.
+        const auto menu_wide = [&](const Setting& s) {
+            int menu = px(110);
+            for (const auto& item : s.choices)
+                menu = std::max(menu, extent(body_, item).cx + px(40));
+            return menu;
+        };
+        for (std::size_t i = 0; i < settings_.size(); ++i) {
+            const Setting& s = settings_[i];
+            if (i == gain_mode_)
+                continue; // In the Gain row, below.
+            if (s.list) {
+                const int menu = menu_wide(s);
+                put(s.label, left, y + (button - line) / 2, form, line);
+                // A drop-down list's height includes its open list.
+                put(s.control, content_left, y, menu,
+                    button + line * static_cast<int>(s.choices.size() + 1));
+                // DIAG-28: the Latency note ("Adds 21.3 ms; applies when the
+                // host next starts the plug-in") wraps rather than being cut.
+                const int note_wide = content_wide - menu - px(12);
+                const int note_h =
+                    std::max(line, wrapped_height(body_, window_text(s.value), note_wide));
+                put(s.value, content_left + menu + px(12), y + (button - line) / 2, note_wide,
+                    note_h);
+                y += std::max(button, (button - line) / 2 + note_h) + px(12);
+                continue;
+            }
+            // PLUG-50: Gain mode's list leads the Gain row.
+            const Setting* mode = i + 1 == gain_mode_ ? &settings_[gain_mode_] : nullptr;
+            const int lead = mode ? menu_wide(*mode) + px(8) : 0;
+            const int row_h = std::max({px(trackbar_height), px(box_height), mode ? button : 0});
+            const int track = content_wide - lead - px(value_box) - px(unit_width) - px(16);
+            const int track_left = content_left + lead;
+            put(s.label, left, y + (row_h - line) / 2, form, line);
+            if (mode) {
+                put(mode->label, 0, 0, 0, 0, false);
+                put(mode->control, content_left, y + (row_h - button) / 2, lead - px(8),
+                    button + line * static_cast<int>(mode->choices.size() + 1));
+            }
+            put(s.control, track_left, y + (row_h - px(trackbar_height)) / 2, track,
+                px(trackbar_height));
+            put(s.value, track_left + track + px(8), y + (row_h - px(box_height)) / 2,
+                px(value_box), px(box_height));
+            put(s.unit_label, track_left + track + px(8) + px(value_box) + px(8),
+                y + (row_h - line) / 2, px(unit_width), line);
+            y += row_h;
+            if (mode) {
+                // What the box cannot say in Estimated or Clip-safe.
+                const int h = wrapped_height(small_, wide(c.gain_note), content_wide);
+                put(mode->value, content_left, y + px(4), content_wide, h, h > 0);
+                y += h > 0 ? h + px(4) : 0;
+            }
+            if (s.low_label) {
+                const int end = extent(small_, s.high).cx + px(2);
+                put(s.low_label, track_left + px(4), y, track / 2, small_line);
+                put(s.high_label, track_left + track - end - px(4), y, end, small_line);
+                y += small_line;
+            }
+            if (i == mix_) {
+                const int h = wrapped_height(small_, wide(c.mix_note), content_wide);
+                put(mix_note_, content_left, y + px(4), content_wide, h, h > 0);
+                y += h > 0 ? h + px(4) : 0;
+            }
+            y += px(12);
+        }
+        return y; // 12 under the last setting, as on macOS.
+    };
 
-    // PLUG-10: the Output section, Reset Peaks at the end of its heading.
-    {
-        const int reset_wide = button_wide(wide(words::reset_peaks));
-        const int title = std::max(line, button);
-        put(output_heading_, left, y + (title - line) / 2, full - reset_wide - px(8), line);
-        put(reset_peaks_, left + full - reset_wide, y, reset_wide, button);
-        y += title + px(4);
-        const auto meters = meter_content();
-        const int summary = wrapped_height(body_, meter_summary_text(meters), full);
-        put(output_summary_, left, y, full, summary);
-        y += summary + px(4);
-        const int advice = wrapped_height(small_, wide(meters.advice), full);
-        put(output_advice_, left, y, full, advice, advice > 0);
-        y += advice > 0 ? advice + px(4) : 0;
-        const int rows = wrapped_height(small_, meter_rows_text(meters), full);
-        put(output_rows_, left, y, full, rows, rows > 0);
-        y += rows;
+    int height = lay();
+    if (available_ > 0 && height <= available_)
+        available_ = 0; // It fits whole: the host's limit no longer applies.
+    if (available_ > 0 && height > available_) {
+        // The most room first from the tallest part, none below least_text.
+        const int least = px(least_text);
+        int excess = height - available_;
+        std::array<int*, 3> parts{&explanation_h, &rows_h, &details_h};
+        while (excess > 0) {
+            int* tallest = nullptr;
+            for (int* part : parts)
+                if (*part > least && (!tallest || *part > *tallest))
+                    tallest = part;
+            if (!tallest)
+                break;
+            const int give = std::min(excess, *tallest - least);
+            *tallest -= give;
+            excess -= give;
+        }
     }
-    y += px(12);
-
-    // The file, software and log lines' row, and the lines when shown.
-    {
-        const int log_wide = button_wide(L"Show Log in Explorer");
-        const int copy_wide = button_wide(wide(words::copy_diagnostics));
-        put(log_, left + full - log_wide, y, log_wide, button);
-        put(diagnostics_, left + full - log_wide - px(12) - copy_wide, y, copy_wide, button);
-        const std::wstring toggle = L"Show technical details";
-        put(reference_toggle_, left, y + (button - px(check_height)) / 2, check_wide(toggle),
-            px(check_height));
-        y += button + px(8);
-        const auto dpi = static_cast<UINT>(px(96));
-        const int h = reference_shown_
-                          ? std::min(px(most_text),
-                                     wrapped_height(small_, details_text(),
-                                                    full - px(4) -
-                                                        GetSystemMetricsForDpi(SM_CXVSCROLL, dpi)) +
-                                         px(4))
-                          : 0;
-        put(reference_, left, y, full, h, reference_shown_);
-        y += h;
-    }
-    y += px(margin);
+    placing = place_controls;
+    height = lay();
     // A failed DeferWindowPos discards every queued move. Repeat the layout
     // with immediate positioning so every child still gets its intended bounds.
     if (batching && (!batch || !EndDeferWindowPos(batch)))
         return arrange(true, false);
     if (place_controls && hwnd_)
-        SetWindowPos(hwnd_, nullptr, 0, 0, px(width), y,
+        SetWindowPos(hwnd_, nullptr, 0, 0, px(width), height,
                      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    return y;
+    return height;
 }
 
 // Asks the host for the window's own size when it differs from the last
-// size the host gave.
+// size the host gave. PLUG-102: a host that refuses a taller window keeps
+// it to the height it has (available_), the long parts scrolling, until
+// the content fits it again or the host gives more room (onSize()).
 void Editor::follow_size() {
     if (!hwnd_)
         return;
@@ -1629,10 +1820,38 @@ void Editor::follow_size() {
     ViewRect wanted(0, 0, own.right - own.left, own.bottom - own.top);
     if (wanted.getWidth() == rect.getWidth() && wanted.getHeight() == rect.getHeight())
         return;
-    if (plugFrame)
-        plugFrame->resizeView(this, &wanted);
-    else
+    if (!plugFrame) {
         rect = wanted;
+        return;
+    }
+    if (plugFrame->resizeView(this, &wanted) != kResultTrue &&
+        wanted.getHeight() > rect.getHeight() && rect.getHeight() > 0) {
+        available_ = rect.getHeight();
+        arrange(true);
+        InvalidateRect(hwnd_, nullptr, TRUE);
+    }
+}
+
+// The host's size for the view: one shorter than the window keeps the
+// window to it; one taller than a kept height gives the window that room.
+tresult PLUGIN_API Editor::onSize(ViewRect* size) try {
+    const tresult result = EditorView::onSize(size);
+    if (!size || !hwnd_)
+        return result;
+    RECT own;
+    GetWindowRect(hwnd_, &own);
+    const int height = size->getHeight();
+    if (height > 0 && height < own.bottom - own.top)
+        available_ = height; // Kept shorter than asked.
+    else if (available_ > 0 && height > available_)
+        available_ = height; // More room: the window takes it.
+    else
+        return result;
+    arrange(true);
+    InvalidateRect(hwnd_, nullptr, TRUE);
+    return result;
+} catch (...) { // ROBUST-21: out of memory laying the window out.
+    return kInternalError;
 }
 
 WindowContent Editor::read_content() {
@@ -1678,85 +1897,145 @@ void Editor::refresh() {
 // reader changes at most every 2 seconds. Remembered as shown (shown_time_),
 // not as read: while the reader has text selected there they wait, as a new
 // text would drop the selection, and are tried again at the next refresh.
-// Otherwise the details stay at the line the reader scrolled to. True when
-// the details now wrap to another height, at the width arrange() measures,
-// so the window must be laid out again.
-bool Editor::show_time(const std::vector<HostReference>& lines) {
-    if (lines == shown_time_)
-        return false;
-    DWORD from = 0, to = 0;
-    SendMessageW(reference_, EM_GETSEL, reinterpret_cast<WPARAM>(&from),
-                 reinterpret_cast<LPARAM>(&to));
-    if (from != to)
-        return false;
-    const std::wstring before = window_text(reference_);
+// Otherwise the details stay at the line the reader scrolled to. PLUG-102:
+// never laid out from here, so a refresh never resizes the window (decision
+// 25): lines that need more room scroll in the height the details have,
+// and take it at the next layout (a report, or opening them).
+void Editor::show_time(const std::vector<HostReference>& lines) {
+    if (lines == shown_time_ || selecting(reference_))
+        return;
     shown_time_ = lines;
-    const std::wstring after = details_text();
-    bool moved = false;
-    if (reference_shown_) {
-        RECT r{};
-        GetWindowRect(reference_, &r);
-        const auto dpi = static_cast<UINT>(px(96));
-        const int wrap = r.right - r.left - px(4) - GetSystemMetricsForDpi(SM_CXVSCROLL, dpi);
-        moved = wrapped_height(small_, before, wrap) != wrapped_height(small_, after, wrap);
-    }
     const auto first = SendMessageW(reference_, EM_GETFIRSTVISIBLELINE, 0, 0);
-    set_text(reference_, after);
+    set_text(reference_, details_text());
     if (first > 0)
         SendMessageW(reference_, EM_LINESCROLL, 0, first);
-    return moved;
 }
 
-// PLUG-10: the Output section from the meters as they are now, read at
-// every refresh since they change while audio plays; the window is laid out
-// again only when a text needs another wrapped height.
+// Whether the reader is selecting text in `box`: a selection it keeps once
+// the focus has gone elsewhere is hidden and counts as none, so what was
+// held back for it is shown at the next refresh.
+bool Editor::selecting(HWND box) const {
+    if (GetFocus() != box)
+        return false;
+    DWORD from = 0, to = 0;
+    SendMessageW(box, EM_GETSEL, reinterpret_cast<WPARAM>(&from), reinterpret_cast<LPARAM>(&to));
+    return from != to;
+}
+
+// PLUG-10, PLUG-102: Speakers' levels from the meters as they are now, read
+// at every refresh since they change while audio plays. Speakers is asked
+// even when the readings are unchanged, as show_time() is, so figures and
+// rows held back while text was selected are shown once it is not, even
+// if playback has stopped; each changes nothing when what it shows is
+// current.
 void Editor::show_meters() {
     if (!hwnd_)
         return;
     const auto c = meter_reader_.read(controller ? owner().meters() : std::nullopt);
-    // EDGE-23: before the check below, so figures held back while text
-    // was selected are shown once it is not, even if playback has stopped.
-    if (show_time(c.processing_time)) {
-        arrange(true);
-        follow_size();
-    }
-    if (meters_ && c == *meters_)
-        return;
+    show_time(c.processing_time);
     meters_ = c;
-    // Samples over full scale: in red after a warning sign; the summary
-    // says how many in words too.
-    set_text(output_summary_, meter_summary_text(c));
-    if (c.over)
-        colours_[output_summary_] = RGB(196, 43, 28);
+    show_speakers();
+}
+
+// PLUG-102: Speakers from the report's outputs and the meters
+// (speakers_content()). The rows are laid out again, and the window
+// resized, only when the outputs themselves change (a new report, or the
+// host starting or stopping the plug-in); otherwise only the words change,
+// and not the rows' while the reader has some of them selected.
+void Editor::show_speakers() {
+    if (!hwnd_)
+        return;
+    const auto meters = meter_content();
+    const auto s = speakers_content(content_, meters);
+    if (speakers_shown_ && *speakers_shown_ == s)
+        return;
+    const bool laid_out = speakers_shown_ && same_outputs(*speakers_shown_, s);
+    // Not when the window opens on it: only as it happens.
+    const bool newly_over = s.over && speakers_shown_ && !speakers_shown_->over;
+    // Rows held back while selected are remembered as not shown, so they
+    // are shown at the first refresh after.
+    auto shown = s;
+    if (!laid_out || !selecting(output_rows_)) {
+        if (!laid_out)
+            set_rows_tabs(s.rows);
+        // Where the reader scrolled to stays.
+        const auto first = SendMessageW(output_rows_, EM_GETFIRSTVISIBLELINE, 0, 0);
+        set_text(output_rows_, speaker_rows_text(s.rows));
+        if (laid_out && first > 0)
+            SendMessageW(output_rows_, EM_LINESCROLL, 0, first);
+    } else {
+        shown.rows = speakers_shown_->rows;
+    }
+    // Samples over full scale: a warning sign before the summary, which
+    // says how many in words too; the slot says what to do; and the bar's
+    // Speakers carries the sign, seen from Details too.
+    set_text(output_summary_, (s.over ? L"\u26A0 " : L"") + wide(s.summary));
+    if (s.over)
+        colours_[output_summary_] = warning_colour;
     else
         colours_.erase(output_summary_);
-    set_tip(output_summary_, wide(c.help));
-    set_text(output_advice_, wide(c.advice));
-    set_text(output_rows_, meter_rows_text(c));
-    set_tip(output_rows_, wide(c.help));
-    EnableWindow(reset_peaks_, c.available);
-    // Laid out again only when a text now needs another height (more rows,
-    // advice shown or gone, or a summary that wraps differently), as
-    // arrange() gives each its wrapped height.
-    const auto needs = [&](HWND control, HFONT font) {
-        RECT r{};
-        GetWindowRect(control, &r);
-        const auto text = window_text(control);
-        const int height = text.empty() ? 0 : wrapped_height(font, text, r.right - r.left);
-        const bool shown = (GetWindowLongPtrW(control, GWL_STYLE) & WS_VISIBLE) != 0;
-        return shown ? height != r.bottom - r.top : height > 0;
-    };
-    if (needs(output_summary_, body_) || needs(output_advice_, small_) ||
-        needs(output_rows_, small_)) {
+    set_tip(output_summary_, wide(meters.help));
+    set_tip(output_rows_, wide(meters.help));
+    if (!speakers_shown_ || speakers_shown_->over != s.over) {
+        // Short; the whole advice is its tooltip.
+        set_text(output_advice_, s.over ? L"\u26A0 " + wide(clip_note()) : wide(meter_note()));
+        set_tip(output_advice_, wide(s.over ? clip_advice() : meter_help()));
+        colours_[output_advice_] = s.over ? warning_colour : grey_;
+        InvalidateRect(output_advice_, nullptr, TRUE);
+    }
+    // The bar's button: Outputs while no output has a speaker's name, with
+    // the warning sign while samples are over full scale. Its width allows
+    // for every name, so nothing moves.
+    const auto at = static_cast<std::size_t>(std::ranges::find(workspaces, Workspace::speakers) -
+                                             workspaces.begin());
+    const std::wstring name = wide(workspace_name(Workspace::speakers, speakers_named(s.rows)));
+    set_text(workspace_buttons_[at], s.over ? L"\u26A0 " + name : name);
+    set_tip(workspace_buttons_[at],
+            s.over ? L"Samples went over full scale: " + name + L" says what to do." : L"");
+    EnableWindow(reset_peaks_, meters.available);
+    speakers_shown_ = std::move(shown);
+    if (!laid_out && !arrange_held_) {
         arrange(true);
         follow_size();
     }
     InvalidateRect(output_summary_, nullptr, TRUE);
+    // Said once as it happens, as a new problem is.
+    if (newly_over)
+        announce(output_summary_);
+}
+
+// Speakers' columns: the name, the speaker (where any output has one),
+// then the level, each as wide as its widest words. An edit box takes tab
+// stops in quarters of its font's average character width.
+void Editor::set_rows_tabs(const std::vector<SpeakerRow>& rows) {
+    if (!output_rows_ || !measure_)
+        return;
+    const std::size_t listed = std::min(rows.size(), meter_rows);
+    const auto widest = [&](std::string SpeakerRow::* part) {
+        int wide_most = 0;
+        for (const auto& r : std::span(rows).first(listed))
+            wide_most = std::max(wide_most, extent(body_, wide(r.*part)).cx);
+        return wide_most > 0 ? wide_most + px(12) : 0;
+    };
+    const int name_column = widest(&SpeakerRow::name);
+    const int speaker_column = speakers_named(rows) ? widest(&SpeakerRow::speaker) : 0;
+    TEXTMETRICW metrics{};
+    const auto old = SelectObject(measure_, body_);
+    GetTextMetricsW(measure_, &metrics);
+    SelectObject(measure_, old);
+    const int average = std::max<int>(metrics.tmAveCharWidth, 1);
+    std::array<int, 2> stops{(name_column * 4 + average - 1) / average,
+                             ((name_column + speaker_column) * 4 + average - 1) / average};
+    SendMessageW(output_rows_, EM_SETTABSTOPS, speaker_column > 0 ? 2 : 1,
+                 reinterpret_cast<LPARAM>(speaker_column > 0 ? stops.data() : stops.data() + 1));
 }
 
 void Editor::show(const WindowContent& c) {
+    const bool opened = !shown_; // What a window opens with is not announced.
     content_ = c;
     shown_ = c;
+    // One layout for all the parts a new report changes.
+    arrange_held_ = true;
     set_text(title_, wide(c.title));
     set_text(status_, wide(c.status_name));
     set_tip(status_, wide(c.status_help)); // PLUG-52: what the status word means.
@@ -1765,44 +2044,19 @@ void Editor::show(const WindowContent& c) {
         describe_for_screen_readers(bypass_, wide(c.bypass_help)); // DIAG-30: and read aloud.
         shown_bypass_help_ = c.bypass_help;
     }
-    // PLUG-73: the colour is the dot's and the box's; the word stays in the
-    // window's text colour, which reads at any tone, as macOS has it since
-    // jrp's look at its window on 26 November 2026.
+    // PLUG-73: the colour is the dot's; the word stays in the window's text
+    // colour, which reads at any tone, as on macOS.
     status_coloured_ = c.tone != StatusTone::plain;
     status_colour_ = tone_colour(c.tone);
-    make_tint();
     set_text(name_, wide(c.filter_name));
     set_tip(name_, wide(c.filter_name)); // PLUG-73: all of a long name, as on macOS.
+    // The filter in one line, its taps in the tooltip, as on macOS.
+    set_text(description_, wide(filter_description(c)));
+    set_tip(description_, wide(c.filter_taps));
     const std::wstring watched = watch_note_text();
     set_text(watch_note_, watched);
     set_tip(watch_note_, watched);
-    const std::wstring refused = wide(c.filter_note);
-    set_text(filter_note_, refused);
-    set_tip(filter_note_, refused);
-    const std::array<std::string, 4> facts{c.filter_rate, c.filter_channels, c.filter_length,
-                                           c.filter_speakers};
-    for (std::size_t i = 0; i < facts.size(); ++i) {
-        const std::wstring value = wide(facts[i]);
-        if (window_text(fact_values_[i]) != value)
-            name_for_screen_readers(fact_values_[i],
-                                    value.empty() ? std::wstring(fact_spoken[i])
-                                                  : fact_spoken[i] + std::wstring(L": ") + value);
-        set_text(fact_values_[i], value);
-    }
-    // PLUG-73: the length's tip gives the taps, and the speakers' all of a
-    // long list, as on macOS.
-    set_tip(fact_values_[2], wide(c.filter_taps));
-    set_tip(fact_values_[3], wide(c.filter_speakers));
-    set_text(message_, message_text(c));
-    set_text(note_, wide(c.note));
-    // The button that carries out the fix is drawn as the default button,
-    // without being one: Return still goes to the host.
-    SendMessageW(choose_, BM_SETSTYLE,
-                 c.action == WindowAction::choose_filter ? BS_DEFSPLITBUTTON : BS_SPLITBUTTON,
-                 TRUE);
-    SendMessageW(diagnostics_, BM_SETSTYLE,
-                 c.action == WindowAction::copy_diagnostics ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON,
-                 TRUE);
+    show_message(top_message(c), !opened);
     // PLUG-23: Mix has no effect without a dry signal: its controls dim and
     // the note under it says why.
     if (mix_ != SIZE_MAX) {
@@ -1818,31 +2072,117 @@ void Editor::show(const WindowContent& c) {
     }
     set_text(reference_, details_text());
     rebuild_audio(c.audio);
+    show_speakers(); // The outputs, from the report.
+    arrange_held_ = false;
     read_settings(); // The Latency row's note uses the rate.
     arrange(true);
     InvalidateRect(hwnd_, nullptr, TRUE);
     follow_size();
 }
 
-// The box's tint: the status colour over the window's, faintly.
+// PLUG-102: the problems area, from the report alone (top_message()), set
+// only when the message changes, so a selection in its text and the fix
+// button's "Copied" stay while the window refreshes. The layout follows
+// in show().
+void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) {
+    if (message_shown_ == m)
+        return;
+    const auto before = message_shown_;
+    message_shown_ = m;
+    if (!m)
+        return;
+    const std::wstring headline = crlf(wide(m->headline));
+    set_text(headline_, headline);
+    // Screen readers say which kind it is, as the symbol's shape and
+    // colour do.
+    name_for_screen_readers(headline_, std::wstring(kind_word(m->kind)) + L": " + headline);
+    set_text(message_, message_text(*m));
+    if (!before || before->action != m->action) {
+        fix_action_ = m->action;
+        set_text(problem_fix_, fix_title(m->action));
+        if (copied_ == problem_fix_)
+            copied_ = nullptr;
+    }
+    make_icon();
+    make_tint();
+    // A new problem while the window is open is said once, as it is shown;
+    // a notice, or the same problem again, is not.
+    const bool problem = m->kind != TopKind::notice;
+    const bool same = before && before->kind == m->kind && before->headline == m->headline;
+    if (problem && !same && announce_it)
+        announce(headline_);
+}
+
+// The bar: shows `workspace`, remembered for the next window.
+void Editor::select_workspace(Workspace workspace) {
+    workspace_ = workspace;
+    chosen_workspace() = workspace;
+    for (std::size_t i = 0; i < workspaces.size(); ++i)
+        SendMessageW(workspace_buttons_[i], BM_SETCHECK,
+                     workspaces[i] == workspace ? BST_CHECKED : BST_UNCHECKED, 0);
+    arrange(true);
+    InvalidateRect(hwnd_, nullptr, TRUE);
+    follow_size();
+}
+
+// PLUG-102: the problems area's symbol, the system's own error, warning or
+// information icon at the window's DPI.
+void Editor::make_icon() {
+    const int size = px(icon);
+    const TopKind kind = message_shown_ ? message_shown_->kind : TopKind::notice;
+    if (problem_icon_ && kind == icon_kind_ && size == icon_size_)
+        return;
+    if (problem_icon_)
+        DestroyIcon(problem_icon_);
+    problem_icon_ = nullptr;
+    const wchar_t* name = kind == TopKind::failure   ? IDI_ERROR
+                          : kind == TopKind::warning ? IDI_WARNING
+                                                     : IDI_INFORMATION;
+    if (FAILED(LoadIconWithScaleDown(nullptr, name, size, size, &problem_icon_)))
+        problem_icon_ = nullptr;
+    icon_kind_ = kind;
+    icon_size_ = size;
+}
+
+// PLUG-102: Narrator and NVDA read `control`'s text at once, as VoiceOver
+// does an announcement: a UI Automation live region, assertive.
+void Editor::announce(HWND control) {
+    if (!control)
+        return;
+    if (auto* service = accessibility_service()) {
+        VARIANT assertive;
+        VariantInit(&assertive);
+        assertive.vt = VT_I4;
+        assertive.lVal = 2; // LiveSetting's Assertive.
+        if (SUCCEEDED(service->SetHwndProp(control, client_object, self_child,
+                                           LiveSetting_Property_GUID, assertive)) &&
+            std::ranges::find(named_, control) == named_.end())
+            named_.push_back(control);
+    }
+    NotifyWinEvent(EVENT_OBJECT_LIVEREGIONCHANGED, control, OBJID_CLIENT, CHILDID_SELF);
+}
+
+// The status dot's colour.
 COLORREF Editor::tone_colour(StatusTone tone) const {
     switch (tone) {
     case StatusTone::positive:
-        return RGB(16, 124, 16);
+        return positive_colour;
     case StatusTone::failure:
-        return RGB(196, 43, 28);
+        return failure_colour;
     case StatusTone::warning:
-        return RGB(157, 93, 0);
+        return warning_colour;
     case StatusTone::plain:
         return grey_;
     }
     return grey_;
 }
 
+// The problems area's tint: its kind's colour over the window's, faintly.
 void Editor::make_tint() {
     if (tint_)
         DeleteObject(tint_);
-    tint_colour_ = blend(tone_colour(content_.message_tone()), GetSysColor(COLOR_WINDOW), 0.08);
+    const TopKind kind = message_shown_ ? message_shown_->kind : TopKind::notice;
+    tint_colour_ = blend(kind_colour(kind), GetSysColor(COLOR_WINDOW), 0.08);
     tint_ = CreateSolidBrush(tint_colour_);
 }
 
@@ -1861,7 +2201,7 @@ void Editor::rebuild_audio(const std::vector<convolver::HostFact>& facts) {
         const int id = win::audio_rows + 3 * static_cast<int>(audio_.size());
         AudioRow row;
         // SS_NOTIFY: each part of the row shows the fact's help (PLUG-73).
-        const DWORD style = WS_VISIBLE | SS_LEFT | SS_NOPREFIX | SS_NOTIFY;
+        const DWORD style = SS_LEFT | SS_NOPREFIX | SS_NOTIFY; // arrange() shows them in Details.
         row.label = make(L"STATIC", L"", style | SS_ENDELLIPSIS, id);
         row.value = make(L"STATIC", L"", style, id + 1);
         row.note = make(L"STATIC", L"", style, id + 2);
@@ -1880,11 +2220,11 @@ void Editor::rebuild_audio(const std::vector<convolver::HostFact>& facts) {
             set_tip(control, help);
         set_text(audio_[i].label, wide(fact.label));
         set_text(audio_[i].value, wide(fact.value));
-        // A problem's note in red after a warning sign, so the words say it
-        // too; another note in the secondary colour.
+        // A problem's note in orange after a warning sign, so the words say
+        // it too; another note in the secondary colour.
         set_text(audio_[i].note,
                  fact.note.empty() ? L"" : (fact.problem ? L"\u26A0 " : L"") + wide(fact.note));
-        colours_[audio_[i].note] = fact.problem ? RGB(196, 43, 28) : grey_;
+        colours_[audio_[i].note] = fact.problem ? warning_colour : grey_;
     }
 }
 
@@ -2087,6 +2427,12 @@ void Editor::command(int id, int code, HWND control) {
     case win::choose:
         choose_filter(); // May release this view: nothing after it.
         break;
+    case win::problem_fix: // PLUG-102: the problem's fix.
+        if (fix_action_ == WindowAction::copy_diagnostics)
+            copy_diagnostics(problem_fix_);
+        else if (fix_action_ == WindowAction::choose_filter)
+            choose_filter(); // May release this view: nothing after it.
+        break;
     case win::reference_toggle:
         reference_shown_ = SendMessageW(reference_toggle_, BM_GETCHECK, 0, 0) == BST_CHECKED;
         arrange(true);
@@ -2094,7 +2440,7 @@ void Editor::command(int id, int code, HWND control) {
         follow_size();
         break;
     case win::diagnostics:
-        copy_diagnostics();
+        copy_diagnostics(diagnostics_);
         break;
     case win::reset_peaks:
         if (controller)
@@ -2105,14 +2451,19 @@ void Editor::command(int id, int code, HWND control) {
         show_log();
         break;
     default:
+        // PLUG-102: the bar's buttons.
+        if (id >= win::workspace_first &&
+            id < win::workspace_first + static_cast<int>(workspaces.size()) && control) {
+            select_workspace(workspaces[static_cast<std::size_t>(id - win::workspace_first)]);
+            break;
+        }
         // A label that takes the mouse only for its tooltip (SS_NOTIFY,
-        // PLUG-73: the name, the facts' values, the Audio rows) still ends
+        // PLUG-73: the name, the description, the Audio rows) still ends
         // typing in a box, as a click beside the controls does and did
-        // before it took the mouse. A click on the status word or a fact's
-        // heading does nothing, as before. ROBUST-12: so does a command sent
-        // with no control.
-        if (control && control != status_ &&
-            std::ranges::find(fact_headings_, control) == fact_headings_.end())
+        // before it took the mouse. A click on the status word does
+        // nothing, as before. ROBUST-12: so does a command sent with no
+        // control.
+        if (control && control != status_)
             SetFocus(hwnd_);
         break;
     }
@@ -2326,7 +2677,8 @@ void Editor::check_files() {
         load(*path);
 }
 
-void Editor::copy_diagnostics() {
+// Copy Diagnostics, from its own button or the problem's fix (`pressed`).
+void Editor::copy_diagnostics(HWND pressed) {
     const std::string text = controller ? owner().diagnostics() : std::string();
     const std::wstring copied = crlf(wide(text));
     bool success = false;
@@ -2345,8 +2697,12 @@ void Editor::copy_diagnostics() {
     }
     if (!success)
         MessageBeep(MB_OK);
-    // The button says so for two seconds.
-    set_text(diagnostics_, wide(success ? words::copied : words::copy_failed));
+    // The button pressed says so for two seconds.
+    if (copied_ && copied_ != pressed)
+        set_text(copied_,
+                 copied_ == problem_fix_ ? fix_title(fix_action_) : wide(words::copy_diagnostics));
+    copied_ = pressed;
+    set_text(pressed, wide(success ? words::copied : words::copy_failed));
     SetTimer(hwnd_, win::copied_timer, static_cast<UINT>(copied_ms), nullptr);
 }
 
