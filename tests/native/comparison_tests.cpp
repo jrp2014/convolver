@@ -109,6 +109,31 @@ void folded_comb() {
     std::cout << "96 kHz folded comb, level error " << error << " dB\n";
     require(error < 1e-8, "long comb lost spectral power");
 }
+void rotation_direction() {
+    // Taps a quarter of an FFT buffer apart: the power 2 + 2 cos(2 pi b / 16)
+    // differs between bins 4k + r and 4k - r, so a rotation the wrong way, or
+    // a mirrored bin mapping, puts the weights on the wrong bins.
+    auto c = mono(1);
+    auto& h = c.paths.front().impulse;
+    h.resize(30 * 96000);
+    c.sample_rate = 96000;
+    h[1u << 19] = 1;
+    const auto level = pink_level_db(c);
+    require(level.has_value(), "quarter-spaced long comb cancelled");
+    constexpr double spacing = 96000. / (1u << 23);
+    double reference = 0, wet = 0;
+    for (unsigned i = 1; i * spacing <= 20000; ++i) {
+        const double hz = i * spacing;
+        if (hz < 20)
+            continue;
+        const double weight = k_power(2 * std::numbers::pi * hz / 48000) / hz;
+        reference += weight;
+        wet += weight * (2 + 2 * std::cos(2 * std::numbers::pi * (i % 16) / 16));
+    }
+    const double error = std::abs(*level - 10 * std::log10(wet / reference));
+    std::cout << "96 kHz quarter-spaced comb, level error " << error << " dB\n";
+    require(error < 1e-8, "long comb's bins rotated the wrong way");
+}
 void matching() {
     auto a = mono(.25f), b = mono(.5f), silent = mono(0);
     std::array<ComparisonFilter, 3> filters{{{a}, {b}, {silent}}};
@@ -418,6 +443,7 @@ int main() {
                             {"matching", matching},
                             {"long_matching", long_matching},
                             {"folded_comb", folded_comb},
+                            {"rotation_direction", rotation_direction},
                             {"switching", switching},
                             {"continuous", continuous},
                             {"candidate", candidate},

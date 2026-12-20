@@ -220,9 +220,16 @@ Release build above, run `build-pair/convolver_comparison_benchmark --prepare`.
 | Same with two workers (`fast2`) | 105 / 110 | 155 / 169 |
 
 The processor computes the full zero-padded spectrum in interleaved
-groups. A longer impulse takes more passes over the taps. The transform
-and weights together still take at most 40 MiB plus one double, separate
-from any summed routing kernel and the 256 MiB prepared-engine budget.
+groups. A longer impulse takes more passes, and each pass reads every tap,
+so beyond 1,048,576 taps the matching time grows with the square of the
+length; only the 256 MiB prepared-engine budget bounds it. A
+16,777,216-tap mono filter at 96 kHz is admitted, and took 3.15 s to
+prepare in a Release build on the Linux cloud VM (the
+[independent review of #737](https://github.com/jrp2014/convolver/pull/737#issuecomment-7896919235),
+20 December 2026), so load qualification must cover the longest bank
+admitted. The transform and weights together still take at most 40 MiB
+plus one double, separate from any summed routing kernel and the 256 MiB
+prepared-engine budget.
 
 The last six rows were experiments outside the tree, built with AppleClang
 21 at `-O3 -DNDEBUG`. Each worker analysed one filter while the calling
