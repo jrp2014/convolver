@@ -83,6 +83,19 @@ struct SurroundCrossover {
                     p.setActive(true) == kResultOk,
                 "mix note activate");
     }
+    // Before audio starts, each unnamed band shows its number and source.
+    static std::string expected_rows(const char* newline, const char* indent) {
+        std::string rows;
+        for (int i = 0; i < 6; ++i) {
+            if (i)
+                rows += newline;
+            rows += "Out " + std::to_string(i + 1) + "\tno audio yet";
+            rows += newline;
+            rows += indent;
+            rows += i % 2 == 0 ? "In 1" : "In 2";
+        }
+        return rows;
+    }
     SurroundCrossover(const SurroundCrossover&) = delete;
     SurroundCrossover& operator=(const SurroundCrossover&) = delete;
     void close() {

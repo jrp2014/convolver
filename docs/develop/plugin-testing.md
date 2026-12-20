@@ -435,7 +435,9 @@ Auto-Reload While Window Is Open unticked, and not when the file is gone), Copy 
 lines open, and `removed()`. With a 2→6 crossover on a six-channel bus
 (PLUG-22 and PLUG-23) it checks that Mix is dimmed with the mix note under
 it over three refreshes, while Gain stays enabled, and that Host channels
-names the ignored inputs. Both windows' tests take that case's host side,
+names the ignored inputs. Both windows' tests check that the button says
+**Outputs** and the six rows show their routes without the 5.1 bus's
+speaker names. They take that case's host side,
 the six-channel track with the saved crossover restored and activated, from
 `SurroundCrossover` in `tests/vst3/view_host.hpp` (CI-67); each attaches its
 own view and checks its own controls and note. PLUG-67: the secondary text
