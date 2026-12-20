@@ -7,8 +7,8 @@
   what a filter does from each input to each output it reaches: the
   impulse (first arrival, polarity, peak, how soon it falls 60 dB), the
   frequency response in 1/48-octave cells, phase and group delay, the
-  decay curves and ISO 3382-1 decay times (EDT, T20, T30) for the whole
-  band and octave bands from 125 Hz to 8 kHz, and the routing, with each
+  energy decay curves for the whole band and octave bands from 125 Hz to
+  8 kHz (no decay times yet: EDGE-27), and the routing, with each
   pair's paths and their files, gains and delays. The text report adds
   four plain lines a pair; `--json` adds a `response` object within report
   schema 1. Plain `--inspect` is unchanged and as fast as before. See
@@ -24,8 +24,30 @@
   `convolver_analysis` library, with its own double-precision Ooura
   transform, for the plug-in windows' display to use next.
   `native.response` checks it against a direct-DFT oracle (worst magnitude
-  error 1.9e-6 dB; a pure delay's group delay within 1.4e-17 s; T30 of a
-  2.0 s exponential decay within 0.3%), and `native.inspection_cli`
+  error 1.9e-6 dB; a pure delay's group delay within 1.4e-17 s; the decay
+  curve within 3.3e-6 dB of a direct sum), and `native.inspection_cli`
   checks the JSON against an independent calculation. Its cost on PERF-3's
   workloads is in the
   [measurement record](../docs/archive/test-results/2026-12-20-edge-2-response-cost/README.md).
+
+## Decisions: Licences and dependencies
+
+- **20 December 2026.** Every Convolver package, macOS included, carries
+  `licenses/Ooura.txt`: the command line's response analysis compiles a
+  double-precision copy of Ooura's FFT on every platform, so the analysis
+  is the same everywhere (jrp: "A shared double-precision FFT keeps
+  analysis consistent across platforms, simplifies testing and leaves
+  real-time audio processing unchanged. The additional licence notice is
+  a negligible packaging cost"). See
+  [what a filter does](../docs/use/command-line-checks.md#what-a-filter-does).
+
+## Decisions: Diagnostics
+
+- **20 December 2026.** `--inspect --response` shows each band's energy
+  decay curve but no decay times (EDT, T20, T30) until EDGE-27 settles when
+  a curve supports one. Five review rounds of #735 each found a curve that
+  the latest acceptance rule misjudged, and jrp's own study found another
+  (an isolated energy step accepted at 17 of 19 positions). jrp chose to
+  split the times out and research them against measured responses,
+  keeping the frequency response, FFT, command line and curves. See
+  [what a filter does](../docs/use/command-line-checks.md#what-a-filter-does).

@@ -18,7 +18,6 @@
 #include <complex>
 #include <cstdio>
 #include <exception>
-#include <functional>
 #include <limits>
 #include <numbers>
 #include <random>
@@ -37,7 +36,7 @@ namespace {
 using cplx = std::complex<double>;
 double worst_magnitude_error = 0; // dB, over every compared cell.
 double worst_delay_error = 0;     // Seconds.
-double worst_band_error = 0;      // Seconds, of a slow band's decay time.
+double worst_band_error = 0;      // dB, of a slow band's curve at 0.5 s.
 
 // Noise that is the same on every platform: std::mt19937's output is fixed
 // by the standard, but its distributions are not, so libstdc++, libc++ and
@@ -270,7 +269,6 @@ void delayed_impulse() {
                 require(error <= 1e-9, "delayed impulse: group delay within 1e-9 s");
                 require(std::abs(p.phase_deg[k]) < 1e-6, "delayed impulse: no phase after arrival");
             }
-            require(!p.decay[0].t30_s && !p.decay[0].edt_s, "delayed impulse: no decay time");
         }
     }
 }
@@ -404,22 +402,14 @@ std::vector<float> decaying_noise(int rate, double seconds, double rt60, double 
     }
     return taps;
 }
-void decay_times() {
+void decay_curves() {
     const int rate = 8000;
     {
         const auto c = mono(rate, decaying_noise(rate, 3.5, 2.0, -400));
         const auto r = convolver::analyse_response(c);
         const auto& p = r.pairs.at(0);
         require(!p.decay[0].noise_floor, "exponential decay: no noise floor");
-        require(p.decay[0].t30_s && std::abs(*p.decay[0].t30_s - 2.0) <= 0.04,
-                "exponential decay: T30 within 2% of 2.0 s");
-        require(p.decay[0].t20_s && std::abs(*p.decay[0].t20_s - 2.0) <= 0.06,
-                "exponential decay: T20 within 3% of 2.0 s (fitted over a narrower range)");
         require(p.phase_from_start, "exponential decay: phase from the Start window");
-        require(p.decay[0].edt_s && std::abs(*p.decay[0].edt_s - 2.0) <= 0.2,
-                "exponential decay: EDT within 10% of 2.0 s (fitted over 10 dB)");
-        std::printf("Exponential decay, RT60 2.0 s: T30 %.4f s, T20 %.4f s, EDT %.4f s\n",
-                    *p.decay[0].t30_s, *p.decay[0].t20_s, *p.decay[0].edt_s);
         // The broadband curve against the energy summed directly to the end,
         // relative to the energy from the onset (the first sample within
         // 20 dB of the peak).
@@ -433,6 +423,7 @@ void decay_times() {
         double total = 0;
         for (auto n = onset; n < h.size(); ++n)
             total += h[n] * h[n];
+        double worst = 0;
         for (std::size_t k = 0; k < convolver::decay_curve_points; k += 37) {
             const auto at = k * p.decay[0].limit_frames / (convolver::decay_curve_points - 1);
             if (at >= h.size())
@@ -441,15 +432,17 @@ void decay_times() {
             for (auto n = at; n < h.size(); ++n)
                 rest += h[n] * h[n];
             const double expected = db(rest / total);
-            if (expected > -100)
+            if (expected > -100) {
+                worst = std::max(worst, std::abs(p.decay_db[0][k] - expected));
                 require(std::abs(p.decay_db[0][k] - expected) <= 0.01, "decay curve");
+            }
         }
+        std::printf("Decay curve against the direct sum: worst error %.2g dB\n", worst);
         compare(c, p, "exponential decay");
         const auto words = convolver::response_summaries(r).at(0);
-        std::array<char, 32> t30{};
-        std::snprintf(t30.data(), t30.size(), "broadband T30 %.2f s", *p.decay[0].t30_s);
-        require(words.decay.find(t30.data()) != std::string::npos,
-                "exponential decay: summary names T30");
+        require(words.decay.find("the energy decays ") != std::string::npos &&
+                    words.decay.find(" before the response ends at 3.50 s") != std::string::npos,
+                "exponential decay: summary: " + words.decay);
     }
     {
         const auto c = mono(rate, decaying_noise(rate, 4.0, 2.0, -80));
@@ -457,93 +450,64 @@ void decay_times() {
         const auto& d = r.pairs.at(0).decay[0];
         require(d.noise_floor && d.range_db > 70 && d.range_db < 90,
                 "noise floor found at about 80 dB");
-        require(d.t30_s && std::abs(*d.t30_s - 2.0) <= 0.04,
-                "decay over a noise floor: T30 within 2% of 2.0 s");
-        std::printf("Over an -80 dB noise floor: T30 %.4f s, range %.1f dB\n", *d.t30_s,
-                    d.range_db);
-    }
-    {
-        // A short decay is not measurable, and says why.
-        const auto c = mono(rate, decaying_noise(rate, 0.1, 2.0, -400));
-        const auto words = convolver::response_summaries(convolver::analyse_response(c)).at(0);
-        require(words.decay.find("not measurable (the decay reaches only") != std::string::npos,
-                "short decay: not measurable");
+        // A 2.0 s decay meets a floor 80 dB down after about 2.7 s.
+        require(std::abs(static_cast<double>(d.limit_frames) / rate - 2.67) < 0.2,
+                "noise floor: the curve stops where the decay meets it");
+        std::printf("Over an -80 dB noise floor: range %.1f dB, to %.2f s\n", d.range_db,
+                    static_cast<double>(d.limit_frames) / rate);
+        const auto words = convolver::response_summaries(r).at(0);
+        require(words.decay.find("to the noise floor, at ") != std::string::npos,
+                "noise floor: summary: " + words.decay);
     }
 }
 
-// EDT, T20 and T30 from each octave band's onset, and each band filter's
-// centre. The response sums a decaying cosine at every band's centre: every
-// third band decays slowly (RT60 1.0 s), the others fast (0.25 s), so a band
-// filter an octave or two off centre would measure a neighbour's decay. The
-// fast bands' slow neighbours leak into them about 20 dB down, so only their
-// EDT is checked. A noise floor about 90 dB down makes Lundeby's method run.
-// With 1,777 frames of silence before it (not a whole number of Lundeby's
-// 10 ms intervals) every time stays the same: ISO 3382-1 fits from the onset
-// (the review of 10c1f9b found EDT 2.32 s for a 1.0 s decay after 200 ms of
-// silence).
-void decay_from_onset() {
+// Each octave band's curve, and each band filter's centre. The response sums
+// a decaying cosine at every band's centre: every third band decays slowly
+// (RT60 1.0 s), the others fast (0.25 s). A slow band's curve is 30 dB down
+// 0.5 s after its onset; a band filter off centre would take in a fast
+// neighbour and fall further. A noise floor about 90 dB down makes Lundeby's
+// method run in every band.
+void band_curves() {
     const int rate = 48000;
     const double slow = 1.0, fast = 0.25;
     for (std::size_t phase = 0; phase < 3; ++phase) {
         const auto is_slow = [&](std::size_t b) { return (b - 1) % 3 == phase; };
-        std::vector<double> decay(static_cast<std::size_t>(2.0 * rate));
-        for (std::size_t n = 0; n < decay.size(); ++n) {
+        Noise noise(static_cast<unsigned>(13 + phase));
+        std::vector<float> taps(static_cast<std::size_t>(2.0 * rate));
+        for (std::size_t n = 0; n < taps.size(); ++n) {
             const double t = static_cast<double>(n) / rate;
+            double v = 1e-4 * noise.gaussian();
             for (std::size_t b = 1; b < convolver::decay_bands; ++b)
-                decay[n] +=
-                    std::cos(2 * std::numbers::pi * convolver::decay_band_centres_hz[b] * t) *
-                    std::pow(10.0, -3 * t / (is_slow(b) ? slow : fast));
+                v += std::cos(2 * std::numbers::pi * convolver::decay_band_centres_hz[b] * t) *
+                     std::pow(10.0, -3 * t / (is_slow(b) ? slow : fast));
+            taps[n] = static_cast<float>(v);
         }
-        std::array<convolver::DecayTimes, convolver::decay_bands> without{};
-        for (const std::size_t lead : {std::size_t{0}, std::size_t{1777}}) {
-            if (lead > 0 && phase > 0)
-                break; // Leading silence is checked once.
-            Noise noise(static_cast<unsigned>(13 + lead + phase));
-            std::vector<float> taps(lead + decay.size());
-            for (std::size_t n = 0; n < taps.size(); ++n)
-                taps[n] =
-                    static_cast<float>((n >= lead ? decay[n - lead] : 0) + 1e-4 * noise.gaussian());
-            const auto r = convolver::analyse_response(mono(rate, taps));
-            const auto& p = r.pairs.at(0);
-            for (std::size_t b = 0; b < convolver::decay_bands; ++b) {
-                const auto& t = p.decay[b];
-                require(t.analysed && t.noise_floor, "decay bands: analysed, over a noise floor");
-                require(t.edt_s.has_value(), "decay from the onset: EDT measured");
-                if (b > 0 && is_slow(b)) {
-                    require(t.t20_s && t.t30_s, "decay from the onset: T20 and T30 measured");
-                    for (const double time : {*t.edt_s, *t.t20_s, *t.t30_s})
-                        worst_band_error = std::max(worst_band_error, std::abs(time - slow));
-                    require(std::abs(*t.t30_s - slow) <= 0.01 * slow &&
-                                std::abs(*t.t20_s - slow) <= 0.01 * slow &&
-                                std::abs(*t.edt_s - slow) <= 0.01 * slow,
-                            "decay from the onset: a slow band's times within 1% of 1.0 s");
-                } else if (b > 0) {
-                    require(std::abs(*t.edt_s - fast) <= 0.2 * fast,
-                            "decay from the onset: a fast band's EDT within 20% of 0.25 s");
-                }
-                if (lead == 0) {
-                    without[b] = t;
-                    continue;
-                }
-                const auto same = [](const std::optional<double>& with_lead,
-                                     const std::optional<double>& alone) {
-                    return with_lead.has_value() == alone.has_value() &&
-                           (!alone || std::abs(*with_lead - *alone) <= 0.01 * *alone);
-                };
-                require(same(t.edt_s, without[b].edt_s) && same(t.t20_s, without[b].t20_s) &&
-                            same(t.t30_s, without[b].t30_s),
-                        "leading silence leaves the decay times within 1%");
+        const auto r = convolver::analyse_response(mono(rate, taps));
+        const auto& p = r.pairs.at(0);
+        for (std::size_t b = 1; b < convolver::decay_bands; ++b) {
+            const auto& d = p.decay[b];
+            require(d.analysed && d.noise_floor, "band curves: analysed, over a noise floor");
+            // The curve's point nearest 0.5 s after the onset (frame 0).
+            const auto k = static_cast<std::size_t>(
+                std::lround(0.5 * rate * (convolver::decay_curve_points - 1) /
+                            static_cast<double>(d.limit_frames)));
+            const double level = p.decay_db[b].at(k);
+            if (is_slow(b)) {
+                worst_band_error = std::max(worst_band_error, std::abs(level + 30));
+                require(std::abs(level + 30) < 1, "band curves: a slow band 30 dB down at 0.5 s");
+            } else {
+                require(level < -40, "band curves: a fast band more than 40 dB down at 0.5 s");
             }
         }
     }
 }
 
 // A delay changes no decay measure: a truncated exponential decay (RT60
-// 0.15 s, ending 0.1 s in, about 40 dB down, so only T20 applies) and a noise
-// decay over a floor give the same times after 1, 240 (5 ms) and 4,801
-// frames of silence, in every band
-// (jrp's outside review of 1329765 found T20 0.149 s became unmeasurable
-// after a 5 ms delay, since the 10 ms intervals started at frame 0).
+// 0.15 s, ending 0.1 s in, about 40 dB down) and a noise decay over a floor
+// keep their range, floor and integration limit after 1, 240 (5 ms) and
+// 4,801 frames of silence, in every band (jrp's outside review of 1329765
+// found a 5 ms delay cost 1 dB of range, since the 10 ms intervals started
+// at frame 0).
 void delay_keeps_decay() {
     const int rate = 48000;
     std::vector<float> truncated(static_cast<std::size_t>(0.1 * rate));
@@ -554,31 +518,22 @@ void delay_keeps_decay() {
     const std::vector<float> floored = decaying_noise(rate, 0.6, 0.15, -60);
     const std::vector<float>& plain = truncated;
     for (const auto* decay : {&plain, &floored}) {
-        const auto times = [&](std::size_t lead) {
+        const auto curves = [&](std::size_t lead) {
             Configuration c = mono(rate, *decay);
             c.input_delays = {lead};
             return convolver::analyse_response(c).pairs.at(0).decay;
         };
-        const auto alone = times(0);
-        require(alone[0].t20_s && std::abs(*alone[0].t20_s - 0.15) < 0.006,
-                "decay before a delay: T20 0.15 s");
+        const auto alone = curves(0);
+        require(alone[0].range_db > 30, "decay before a delay: more than 30 dB of decay");
         require(decay != &floored || alone[0].noise_floor,
                 "decay before a delay: Lundeby's method finds the floor");
         for (const std::size_t lead : {std::size_t{1}, std::size_t{240}, std::size_t{4801}}) {
-            const auto delayed = times(lead);
-            for (std::size_t b = 0; b < convolver::decay_bands; ++b) {
-                const auto same = [](const std::optional<double>& x,
-                                     const std::optional<double>& y) {
-                    return x.has_value() == y.has_value() && (!x || std::abs(*x - *y) <= 1e-9 * *y);
-                };
-                require(same(delayed[b].edt_s, alone[b].edt_s) &&
-                            same(delayed[b].t20_s, alone[b].t20_s) &&
-                            same(delayed[b].t30_s, alone[b].t30_s) &&
-                            std::abs(delayed[b].range_db - alone[b].range_db) < 1e-9 &&
+            const auto delayed = curves(lead);
+            for (std::size_t b = 0; b < convolver::decay_bands; ++b)
+                require(std::abs(delayed[b].range_db - alone[b].range_db) < 1e-9 &&
                             delayed[b].noise_floor == alone[b].noise_floor &&
                             delayed[b].limit_frames == alone[b].limit_frames + lead,
-                        "a delay leaves every band's decay times, range and floor the same");
-            }
+                        "a delay leaves every band's range, floor and limit the same");
         }
     }
 }
@@ -609,187 +564,35 @@ void curve_from_onset() {
         "curve from the onset: the first point is the whole energy over the energy from the onset");
 }
 
-// The decay times' fixed acceptance suite: every counterexample the reviews
-// of #735 found, each with what the analysis must say. A time is measured,
-// then kept only when the decay spans enough above the floor (reliability),
-// its samples cover the range (coverage) and lie close to a falling line
-// (linearity); otherwise its issue says why. In every case and band, a kept
-// time is at most 15 times the response's length: a line through samples
-// that cover half of a range cannot be shallower than that.
-struct Expect {
-    std::optional<double> edt_s, t20_s, t30_s; // Broadband.
-    convolver::DecayIssue t20_issue = convolver::DecayIssue::none;
-    const char* words = nullptr; // In the broadband decay line.
-    double tolerance = 0.05;     // Relative, for the times.
-};
-void accept(const char* name, int rate, const std::vector<float>& taps, const Expect& expect,
-            const std::function<void(const PairResponse&)>& more = {}) {
+// A decaying 1 kHz tone over light noise with a spike louder than the tone
+// at 0.8 s, which Lundeby's method leaves out with the noise: every curve
+// keeps its 0 dB at an onset before its limit (the review of c3640d8 found
+// one turned upside down, up to +110 dB).
+void late_spike() {
+    const int rate = 48000;
+    Noise noise(17);
+    std::vector<float> taps(2 * static_cast<std::size_t>(rate));
+    for (std::size_t n = 0; n < taps.size(); ++n) {
+        const double t = static_cast<double>(n) / rate;
+        taps[n] = static_cast<float>(0.05 * std::sin(2 * std::numbers::pi * 1000 * t) *
+                                         std::pow(10.0, -3 * t / 0.2) +
+                                     5.7e-5 * noise.gaussian());
+    }
+    taps[static_cast<std::size_t>(0.8 * rate)] = 0.6f;
     const auto r = convolver::analyse_response(mono(rate, taps));
-    const auto& p = r.pairs.at(0);
-    const double seconds = static_cast<double>(taps.size()) / rate;
-    const std::string what = std::string("acceptance: ") + name + ": ";
-    for (const auto& band : p.decay)
-        for (const auto& time : {band.edt_s, band.t20_s, band.t30_s})
-            require(!time || *time <= 15 * seconds, what + "no time beyond 15 times the length");
-    const auto& t = p.decay[0];
-    const auto near = [&](const std::optional<double>& got, const std::optional<double>& want) {
-        return got.has_value() == want.has_value() &&
-               (!want || std::abs(*got - *want) <= expect.tolerance * *want);
-    };
-    const auto shown = [](const std::optional<double>& v) {
-        return v ? std::to_string(*v) : std::string("none");
-    };
-    require(near(t.edt_s, expect.edt_s) && near(t.t20_s, expect.t20_s) &&
-                near(t.t30_s, expect.t30_s),
-            what + "broadband EDT " + shown(t.edt_s) + ", T20 " + shown(t.t20_s) + ", T30 " +
-                shown(t.t30_s));
-    require(t.t20_issue == expect.t20_issue,
-            what + "T20's issue is " + convolver::decay_issue_name(t.t20_issue));
-    if (expect.words) {
-        const auto line = convolver::response_summaries(r).at(0).decay;
-        require(line.find(expect.words) != std::string::npos, what + line);
-    }
-    if (more)
-        more(p);
-}
-std::vector<float> impulses(std::size_t frames,
-                            std::initializer_list<std::pair<std::size_t, float>> at) {
-    std::vector<float> taps(frames, 0);
-    for (const auto& [n, v] : at)
-        taps[n] = v;
-    return taps;
-}
-void acceptance_suite() {
-    using convolver::DecayIssue;
-    // Review 1: a 1.0 s noise decay after 200 ms of silence (EDT was 2.32 s).
-    {
-        const int rate = 8000;
-        auto taps = std::vector<float>(1600, 0);
-        const auto decay = decaying_noise(rate, 2.5, 1.0, -400);
-        taps.insert(taps.end(), decay.begin(), decay.end());
-        accept("1.0 s decay after 200 ms of silence", rate, taps, {1.0, 1.0, 1.0});
-    }
-    // Review 3: a 1 kHz tone decaying with RT60 0.2 s over light noise, and a
-    // spike louder than the tone at 0.8 s (the curve read +110 dB, and the
-    // 125 Hz and 250 Hz bands gave EDTs of 168 s and 316 s).
-    {
-        const int rate = 48000;
-        Noise noise(17);
-        std::vector<float> taps(2 * static_cast<std::size_t>(rate));
-        for (std::size_t n = 0; n < taps.size(); ++n) {
-            const double t = static_cast<double>(n) / rate;
-            taps[n] = static_cast<float>(0.05 * std::sin(2 * std::numbers::pi * 1000 * t) *
-                                             std::pow(10.0, -3 * t / 0.2) +
-                                         5.7e-5 * noise.gaussian());
-        }
-        taps[static_cast<std::size_t>(0.8 * rate)] = 0.6f;
-        accept("late spike", rate, taps, {0.2, {}, {}, DecayIssue::range, "23 dB above the noise"},
-               [](const PairResponse& p) {
-                   for (const auto& curve : p.decay_db)
-                       for (const float level : curve)
-                           require(!std::isnan(level) && level < 10,
-                                   "acceptance: late spike: the curve stays below +10 dB");
-                   require(p.decay[4].t20_s && std::abs(*p.decay[4].t20_s - 0.2) < 0.01,
-                           "acceptance: late spike: the tone's 1 kHz band keeps T20 0.2 s");
-                   require(!p.decay[1].edt_s && !p.decay[1].t20_s && !p.decay[2].edt_s &&
-                               !p.decay[2].t20_s,
-                           "acceptance: late spike: no time at 125 Hz and 250 Hz");
-               });
-    }
-    // Review 4: a first arrival 7 dB and 21 dB above a 1.0 s tail (a rule
-    // dropped the tail's times). At 7 dB EDT's range is mostly the jump; at
-    // 21 dB so is T20's, and T30's samples cover just half of its range.
-    for (const double drop_db : {7.0, 21.0}) {
-        const int rate = 8000;
-        auto taps = decaying_noise(rate, 2.5, 1.0, -400);
-        double tail = 0;
-        for (std::size_t n = 1; n < taps.size(); ++n)
-            tail += static_cast<double>(taps[n]) * taps[n];
-        taps[0] = static_cast<float>(std::sqrt(tail * (std::pow(10.0, drop_db / 10) - 1)));
-        if (drop_db < 10)
-            accept("first arrival 7 dB above the tail", rate, taps, {{}, 1.0, 1.0});
-        else
-            accept("first arrival 21 dB above the tail", rate, taps,
-                   {{}, {}, 1.0, DecayIssue::coverage});
-    }
-    // jrp, 1329765: a decay truncated 0.1 s in (RT60 0.15 s, about 40 dB down)
-    // after a 5 ms delay (T20 0.149 s became unmeasurable).
-    {
-        const int rate = 48000;
-        std::vector<float> taps(240, 0);
-        for (std::size_t n = 0; n < static_cast<std::size_t>(0.1 * rate); ++n)
-            taps.push_back(
-                static_cast<float>(std::pow(10.0, -3 * static_cast<double>(n) / rate / 0.15)));
-        accept("truncated 0.15 s decay after 5 ms", rate, taps, {0.15, 0.15, {}});
-    }
-    // jrp, 1329765 and 4a742bf: a tap and one 60 dB down (it said "reaches
-    // only" a range it exceeded).
-    accept("two taps 60 dB apart", 48000, impulses(9600, {{0, 1}, {4800, 0.001f}}),
-           {{}, {}, {}, DecayIssue::coverage, "jumps across most of its measuring range"});
-    // jrp, 4a742bf: four sparse taps in 125 ms (333 s and 2,591 s).
-    accept("four taps, 20 dB steps", 48000,
-           impulses(6000, {{0, 1}, {2000, 0.1f}, {4000, 0.01f}, {5999, 0.001f}}),
-           {{}, {}, {}, DecayIssue::range, "reaches only 10 dB"});
-    accept("four taps, uneven", 48000,
-           impulses(6000, {{0, 1}, {500, 0.3f}, {3000, 0.03f}, {5900, 0.002f}}),
-           {{}, {}, {}, DecayIssue::coverage, "jumps across most of its measuring range"});
-    // Review 5: a tap and one 6 dB down 100 ms later (band EDTs of 1.8 s to 77 s).
-    accept("two taps 100 ms apart", 48000, impulses(9600, {{0, 1}, {4800, 0.5f}}),
-           {{}, {}, {}, DecayIssue::range, "reaches only 6 dB"});
-    // Review 5: a direct sound 9 dB above a 1.0 s tail that starts 30 ms
-    // later (EDT 2.70 s), and a first sample 10 dB above the tail with no
-    // gap (EDT 0.001 s from two samples).
-    for (const std::size_t gap : {std::size_t{240}, std::size_t{0}}) {
-        const int rate = 8000;
-        auto tail = decaying_noise(rate, 2.5, 1.0, -400);
-        double energy = 0;
-        for (const auto v : tail)
-            energy += static_cast<double>(v) * v;
-        std::vector<float> taps(gap + 1, 0);
-        taps[0] =
-            static_cast<float>(std::sqrt(energy * (std::pow(10.0, (gap ? 9 : 10) / 10.0) - 1)));
-        taps.insert(taps.end(), tail.begin(), tail.end());
-        // The tail's times remain: fitted from 9 or 10 dB down, over less of
-        // the noise, so within 10%.
-        accept(gap ? "direct 9 dB above a tail 30 ms later" : "first sample 10 dB above the tail",
-               rate, taps, {{}, 1.0, 1.0, DecayIssue::none, nullptr, 0.1});
-    }
-    // jrp, on 4a742bf: a plateau in the range. A tap, 104 ms of noise 120 dB
-    // down, then a tap 20 dB down with a quiet tail: the curve sits near -20 dB
-    // across T30's range, falling about 0.002 dB across the samples, and a
-    // near-perfect line through them gave T30 1,658 s.
-    {
-        const int rate = 48000;
-        Noise noise(23);
-        std::vector<float> taps(6000, 0);
-        taps[0] = 1;
-        for (std::size_t n = 1; n < 5000; ++n)
-            taps[n] = static_cast<float>(1e-6 * noise.gaussian());
-        taps[5000] = 0.1f;
-        for (std::size_t n = 5001; n < taps.size(); ++n) // A quiet, fast tail.
-            taps[n] =
-                static_cast<float>(1e-3 * std::pow(10.0, -3 * static_cast<double>(n - 5000) / 480));
-        accept("plateau at -20 dB", rate, taps,
-               {{}, {}, {}, DecayIssue::coverage, "jumps across most of its measuring range"},
-               [](const PairResponse& p) {
-                   require(
-                       p.decay[0].range_db >= 45 && p.decay[0].t30_issue == DecayIssue::coverage,
-                       "acceptance: plateau at -20 dB: T30 measured, then refused for coverage");
-               });
-    }
+    for (const auto& curve : r.pairs.at(0).decay_db)
+        for (const float level : curve)
+            require(!std::isnan(level) && level < 10, "late spike: the curve stays below +10 dB");
 }
 
-// Jacobsen's limit: a decay too short for the 125 Hz band's bandwidth
-// (88 Hz times 50 ms is 4.4, below 16) has no time in that band, while the
-// whole band reports one.
-void band_limit() {
+// At 16 kHz the 8 kHz band reaches the Nyquist frequency and is not
+// analysed; the 4 kHz band is.
+void bands_below_nyquist() {
     const int rate = 16000;
     const auto r = convolver::analyse_response(mono(rate, decaying_noise(rate, 0.3, 0.05, -400)));
     const auto& p = r.pairs.at(0);
-    require(p.decay[0].t30_s.has_value(), "short decay: broadband T30 measured");
-    require(!p.decay[1].edt_s && !p.decay[1].t20_s && !p.decay[1].t30_s,
-            "short decay: no 125 Hz time below Jacobsen's limit");
-    require(!p.decay[7].analysed, "16 kHz: the 8 kHz band reaches the Nyquist frequency");
+    require(p.decay[6].analysed && !p.decay[7].analysed && p.decay_db[7].empty(),
+            "16 kHz: the 8 kHz band reaches the Nyquist frequency");
 }
 
 // A decay longer than 0.5 s: phase and group delay from the Start window. An
@@ -889,22 +692,19 @@ void summaries() {
     require(flat.at(0).frequency ==
                 "In 1 to Out 1: flat at 0.0 dB between 20 Hz and 20 kHz (1/6-octave smoothing).",
             "flat summary: " + flat.at(0).frequency);
-    // The decay line gives the true reason a time is missing: a curve that is
-    // not straight, not "the decay reaches only 94 dB" (jrp's outside review
-    // of 1329765), and the plain number formatting ignores the locale.
-    auto curved = convolver::analyse_response(mono(48000, {1}));
-    auto& band = curved.pairs.at(0).decay[0];
+    // The decay line: how far the energy decays, to the floor or the end.
+    auto decayed = convolver::analyse_response(mono(48000, {1}));
+    auto& band = decayed.pairs.at(0).decay[0];
     band.range_db = 94;
+    band.limit_frames = 96000;
     band.noise_floor = true;
-    band.t20_issue = convolver::DecayIssue::linearity;
-    const auto reason = convolver::response_summaries(curved).at(0).decay;
-    require(reason == "In 1 to Out 1: reverberation time not measurable (the decay curve is not a "
-                      "straight line).",
-            "decay summary names the curve's shape: " + reason);
-    band.t20_issue = convolver::DecayIssue::range;
-    const auto range = convolver::response_summaries(curved).at(0).decay;
-    require(range.find("the decay reaches only 94 dB above the noise") != std::string::npos,
-            "decay summary names the range: " + range);
+    require(convolver::response_summaries(decayed).at(0).decay ==
+                "In 1 to Out 1: the energy decays 94 dB to the noise floor, at 2.00 s.",
+            "decay summary over a floor: " + convolver::response_summaries(decayed).at(0).decay);
+    band.noise_floor = false;
+    require(convolver::response_summaries(decayed).at(0).decay ==
+                "In 1 to Out 1: the energy decays 94 dB before the response ends at 2.00 s.",
+            "decay summary to the end: " + convolver::response_summaries(decayed).at(0).decay);
     // Under a locale with decimal commas, as some hosts run, the summaries
     // keep their points. Machines without such a locale skip this.
     for (const char* name : {"de_DE.UTF-8", "de_DE.utf8", "de_DE", "German_Germany.1252"}) {
@@ -927,10 +727,10 @@ int main() {
         spectral_nulls();
         silence();
         routed_stereo();
-        decay_times();
-        decay_from_onset();
-        band_limit();
-        acceptance_suite();
+        decay_curves();
+        band_curves();
+        bands_below_nyquist();
+        late_spike();
         delay_keeps_decay();
         curve_from_onset();
         start_window_phase();
@@ -939,7 +739,7 @@ int main() {
         std::printf("Worst magnitude error against the direct DFT: %.3g dB; worst pure-delay "
                     "group delay error: %.3g s\n",
                     worst_magnitude_error, worst_delay_error);
-        std::printf("Worst octave-band decay time error (RT60 1.0 s): %.4f s\n", worst_band_error);
+        std::printf("Worst octave-band curve error (30 dB at 0.5 s): %.2f dB\n", worst_band_error);
         std::puts("response tests passed");
         return 0;
     } catch (const std::exception& e) {

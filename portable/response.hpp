@@ -26,33 +26,14 @@ inline constexpr std::array<double, decay_bands> decay_band_centres_hz{0,    125
 inline constexpr std::size_t decay_curve_points = 400;
 inline constexpr std::size_t envelope_columns = 1000;
 
-// ISO 3382-1 decay times from Schroeder's backward integral, integrated to
-// where the response meets its noise floor (Lundeby's method) or, with no
-// noise floor, to its end. Each time is measured by a least-squares line
-// through the curve between its two levels, then kept only when the data
-// support it; otherwise it is absent and its issue says why.
-enum class DecayIssue : unsigned char {
-    none,      // Measured and kept.
-    range,     // Reliability: the decay spans too little above the floor or before the
-               // end (EDT 20 dB, T20 35 dB, T30 45 dB), or the band is silent.
-    end,       // The curve does not fall to the lower level before its limit.
-    coverage,  // Coverage: the fitted samples fill fewer than half of ten equal steps of the
-               // range (the curve jumps across it, or sits on a plateau in it).
-    linearity, // Linearity: the samples are not close to a straight, falling line (r^2
-               // below 0.98).
-    band,      // Reliability: an octave band's bandwidth times the time is below 16
-               // (Jacobsen's limit, below which the band filter's own ringing is measured).
-};
-// "range", "end", "coverage", "linearity" or "band"; empty for none.
-const char* decay_issue_name(DecayIssue);
-struct DecayTimes {
-    std::optional<double> edt_s, t20_s, t30_s;
-    DecayIssue edt_issue = DecayIssue::none, t20_issue = DecayIssue::none,
-               t30_issue = DecayIssue::none;
+// Schroeder's backward integral of a band's energy, integrated to where the
+// response meets its noise floor (Lundeby's method) or, with no noise floor,
+// to its end. Decay times (EDT, T20, T30) are not reported: deciding when a
+// curve supports one is open research (EDGE-27).
+struct DecayCurve {
     double range_db = 0;          // How far the decay falls before the floor or the end.
     bool noise_floor = false;     // False: integrated to the end.
     bool analysed = false;        // False: the band lies above the Nyquist frequency.
-    double depth_db = 0;          // How far the curve falls from the onset to its last frame.
     std::size_t limit_frames = 0; // The integration limit; the curve covers [0, limit).
 };
 struct PathResponse {
@@ -93,9 +74,9 @@ struct PairResponse {
     // Decay curves in dB relative to each band's energy from its onset (its
     // first sample within 20 dB of its peak before the integration limit),
     // decay_curve_points each, evenly over [0, limit_frames) of the band's
-    // DecayTimes.
+    // DecayCurve.
     std::array<std::vector<float>, decay_bands> decay_db;
-    std::array<DecayTimes, decay_bands> decay;
+    std::array<DecayCurve, decay_bands> decay;
     std::vector<PathResponse> paths; // Every path that makes the pair.
 };
 struct FilterResponse {

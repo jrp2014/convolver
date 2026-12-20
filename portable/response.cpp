@@ -427,10 +427,9 @@ std::optional<Floor> lundeby(const std::vector<double>& energy, std::size_t firs
 }
 
 // The band's decay curve (Schroeder's backward integral, relative to the
-// energy from the band's onset) up to its integration limit, and its decay
-// times.
+// energy from the band's onset) up to its integration limit.
 struct Decay {
-    DecayTimes times;
+    DecayCurve times;
     std::vector<float> curve; // decay_curve_points over [0, times.limit_frames).
 };
 // `content` frames are the response; any after them are a band filter's
@@ -438,7 +437,6 @@ struct Decay {
 Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
     Decay result;
     result.times.analysed = true;
-    result.times.edt_issue = result.times.t20_issue = result.times.t30_issue = DecayIssue::range;
     std::vector<double> energy(x.size());
     std::size_t first = x.size(), last = 0;
     for (std::size_t i = 0; i < x.size(); ++i) {
@@ -507,75 +505,12 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
         while (onset + 1 < limit && std::abs(x[onset]) < 0.1 * top)
             ++onset;
     }
-    // The curve and the fits share this 0 dB, so a plotted curve meets its
-    // fitted lines; before the onset the curve is above 0 dB.
+    // ISO 3382-1's 0 dB for a decay; before the onset the curve is above it.
     const double from_onset = d[onset];
     result.curve.resize(decay_curve_points);
     for (std::size_t k = 0; k < decay_curve_points; ++k)
         result.curve[k] = static_cast<float>(db_power(
             d[std::min(limit - 1, spread(k, limit, decay_curve_points - 1))] / from_onset));
-    // Measure, then decide whether to trust the measurement. The line is
-    // fitted to the curve from the first frame after the onset at or below
-    // `top` dB to the last frame before it falls below `bottom` dB, relative
-    // to the energy from the onset. It is kept only when the decay spans
-    // enough above the floor (reliability, checked by the caller), the
-    // samples cover the range (coverage: a curve that jumps across most of
-    // it or sits on a plateau would give a time from a sliver of data, as
-    // 1,658 s from a fall of 0.0018 dB did) and lie close to a falling line
-    // (linearity: a curve that is flat and then drops is not one decay).
-    struct Measured {
-        std::optional<double> time;
-        DecayIssue issue = DecayIssue::none;
-    };
-    const auto fit = [&](double top, double bottom) -> Measured {
-        const double upper = from_onset * std::pow(10.0, top / 10);
-        const double lower = from_onset * std::pow(10.0, bottom / 10);
-        const auto begin = std::find_if(d.begin() + static_cast<std::ptrdiff_t>(onset), d.end(),
-                                        [&](double v) { return v <= upper; });
-        const auto end = std::find_if(begin, d.end(), [&](double v) { return v < lower; });
-        if (end == d.end())
-            return {std::nullopt, DecayIssue::end};
-        // Least squares of level against time from `begin`, accumulated
-        // without copies; time from `begin` keeps a long delay's large
-        // times out of the sums. The levels also mark which tenths of the
-        // range the samples reach.
-        constexpr int steps = 10;
-        std::array<bool, steps> reached{};
-        double n = 0, st = 0, sy = 0, stt = 0, sty = 0, syy = 0;
-        for (auto it = begin; it != end; ++it) {
-            const double t = static_cast<double>(std::distance(begin, it)) / rate;
-            const double y = db_power(*it / from_onset);
-            n += 1;
-            st += t;
-            sy += y;
-            stt += t * t;
-            sty += t * y;
-            syy += y * y;
-            const auto step = static_cast<int>(std::floor((top - y) / (top - bottom) * steps));
-            reached[static_cast<std::size_t>(std::clamp(step, 0, steps - 1))] = true;
-        }
-        if (2 * std::ranges::count(reached, true) < steps)
-            return {std::nullopt, DecayIssue::coverage};
-        const double tt = n * stt - st * st, ty = n * sty - st * sy, yy = n * syy - sy * sy;
-        const double slope = tt > 0 ? ty / tt : 0;
-        const double fit_quality = tt > 0 && yy > 0 ? ty * ty / (tt * yy) : 0; // r^2
-        if (slope >= 0 || fit_quality < 0.98)
-            return {std::nullopt, DecayIssue::linearity};
-        return {-60 / slope, DecayIssue::none};
-    };
-    const double range = result.times.range_db;
-    result.times.depth_db = -db_power(d[limit - 1] / from_onset);
-    const auto measure = [&](double top, double bottom, double needed, std::optional<double>& time,
-                             DecayIssue& issue) {
-        if (range < needed)
-            return; // The issue stays `range`.
-        const auto m = fit(top, bottom);
-        time = m.time;
-        issue = m.issue;
-    };
-    measure(0, -10, 20, result.times.edt_s, result.times.edt_issue);
-    measure(-5, -25, 35, result.times.t20_s, result.times.t20_issue);
-    measure(-5, -35, 45, result.times.t30_s, result.times.t30_issue);
     return result;
 }
 
@@ -707,20 +642,6 @@ PairResponse analyse_pair(const Configuration& c, std::size_t input, std::size_t
         auto band = decay(b == 0 ? h : band_filtered(h, centre, rate), h.size(), rate);
         r.decay[b] = band.times;
         r.decay_db[b] = std::move(band.curve);
-        if (b > 0) {
-            // Jacobsen's limit for a forward-filtered octave band: the
-            // bandwidth times the decay time at least 16, or the time
-            // measured is the band filter's own ringing.
-            const double bandwidth = centre * (std::numbers::sqrt2 - 1 / std::numbers::sqrt2);
-            auto& times = r.decay[b];
-            for (const auto& [t, issue] : {std::pair{&times.edt_s, &times.edt_issue},
-                                           std::pair{&times.t20_s, &times.t20_issue},
-                                           std::pair{&times.t30_s, &times.t30_issue}})
-                if (*t && bandwidth * **t < 16) {
-                    t->reset();
-                    *issue = DecayIssue::band;
-                }
-        }
     }
     path_magnitudes(arrival);
     return r;
@@ -877,66 +798,20 @@ std::string phase_words(const PairResponse& p, const std::vector<double>& edges,
 }
 // A decay time to the precision it has: hundredths of a second, or whole
 // milliseconds below 0.1 s.
-std::string decay_seconds(double s) {
-    // 0.0996 s rounds to 0.10 s, not "100 ms".
-    return s < 0.0995 ? fixed(s * 1000, 0) + " ms" : fixed(s, 2) + " s";
-}
-std::string decay_time(const DecayTimes& t) {
-    if (t.t30_s)
-        return "T30 " + decay_seconds(*t.t30_s);
-    if (t.t20_s)
-        return "T20 " + decay_seconds(*t.t20_s);
-    return {};
-}
+// What the whole band's energy decay curve shows. No decay time: when a
+// curve supports one is open research (EDGE-27).
 std::string decay_words(const PairResponse& p, int rate) {
     std::string text = pair_name(p) + ": ";
     const auto& broadband = p.decay[0];
-    if (const auto t = decay_time(broadband); !t.empty()) {
-        text += "broadband " + t;
-        if (broadband.edt_s)
-            text += ", EDT " + decay_seconds(*broadband.edt_s);
-    } else {
-        const auto after_peak = seconds(static_cast<double>(p.frames - p.peak_frame) / rate);
-        const auto range = decibels(std::max(0.0, broadband.range_db));
-        text += "reverberation time not measurable (";
-        // T20 needs the least range of the two times the line names, so its
-        // issue is the reason.
-        if (broadband.t20_issue == DecayIssue::coverage)
-            text += "the decay curve jumps across most of its measuring range)";
-        else if (broadband.t20_issue == DecayIssue::linearity)
-            text += "the decay curve is not a straight line)";
-        else if (broadband.t20_issue == DecayIssue::end)
-            text +=
-                "the decay curve falls only " + decibels(broadband.depth_db) + " before it ends)";
-        else if (broadband.noise_floor)
-            text += "the decay reaches only " + range + " above the noise)";
-        else if (broadband.range_db < 1)
-            text += "the response ends " + after_peak + " after its peak)";
-        else
-            text += "the decay reaches only " + range + " before the response ends, " + after_peak +
-                    " after its peak)";
-    }
-    // The bands with a decay time: the longest and the shortest.
-    std::optional<std::size_t> longest, shortest;
-    const auto value = [&](std::size_t b) {
-        return p.decay[b].t30_s ? *p.decay[b].t30_s : *p.decay[b].t20_s;
-    };
-    for (std::size_t b = 1; b < decay_bands; ++b) {
-        if (!p.decay[b].t30_s && !p.decay[b].t20_s)
-            continue;
-        if (!longest || value(b) > value(*longest))
-            longest = b;
-        if (!shortest || value(b) < value(*shortest))
-            shortest = b;
-    }
-    if (longest && *longest != *shortest)
-        text += "; longest at " + hertz(decay_band_centres_hz[*longest]) + " (" +
-                decay_seconds(value(*longest)) + "), shortest at " +
-                hertz(decay_band_centres_hz[*shortest]) + " (" + decay_seconds(value(*shortest)) +
-                ")";
-    else if (longest)
-        text += "; " + decay_time(p.decay[*longest]) + " at " +
-                hertz(decay_band_centres_hz[*longest]) + " only";
+    const auto range = decibels(std::max(0.0, broadband.range_db));
+    const auto span = seconds(static_cast<double>(broadband.limit_frames) / rate);
+    if (broadband.noise_floor)
+        text += "the energy decays " + range + " to the noise floor, at " + span;
+    else if (broadband.range_db >= 1)
+        text += "the energy decays " + range + " before the response ends at " + span;
+    else
+        text += "the response ends " +
+                seconds(static_cast<double>(p.frames - p.peak_frame) / rate) + " after its peak";
     return text + ".";
 }
 std::string gain_words(double g) {
@@ -949,24 +824,6 @@ std::string gain_words(double g) {
     return ", " + level(20 * std::log10(std::abs(g))) + (g < 0 ? ", inverted" : "");
 }
 } // namespace
-
-const char* decay_issue_name(DecayIssue issue) {
-    switch (issue) {
-    case DecayIssue::none:
-        return "";
-    case DecayIssue::range:
-        return "range";
-    case DecayIssue::end:
-        return "end";
-    case DecayIssue::coverage:
-        return "coverage";
-    case DecayIssue::linearity:
-        return "linearity";
-    case DecayIssue::band:
-        return "band";
-    }
-    return "";
-}
 
 std::string pair_name(const PairResponse& p) {
     return "In " + std::to_string(p.input + 1) + " to Out " + std::to_string(p.output + 1);

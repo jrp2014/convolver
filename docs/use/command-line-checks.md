@@ -14,7 +14,7 @@ whether a render matches the file it should.
   `--json` gives a machine-readable report.
 - `--inspect FILTER --response` adds what the filter does from each input
   to each output: its impulse, frequency response, phase, group delay,
-  decay times and routing.
+  energy decay curves and routing.
 - `--compare OUTPUT EXPECTED` checks a render, such as a plug-in host's,
   sample for sample against the file it should match, and says why when it
   does not.
@@ -122,8 +122,8 @@ report is available to C++ programs ([library guide](../develop/library.md#inspe
 `--response` adds to `--inspect` what the filter does to the sound from each
 input to each output it reaches. It is for checking a room correction, a
 crossover or a reverb before you listen: where a crossover's legs meet,
-how much a correction boosts, when the sound arrives and how long a reverb
-lasts.
+how much a correction boosts, when the sound arrives and how a reverb's
+energy decays.
 
 ```sh
 convolver --inspect room.cfg --response
@@ -152,7 +152,7 @@ paths with their file, channel, gain and delay) and four lines a pair. For
     Impulse: In 1 to Out 3: first arrival at 1.792 ms, positive; peak at 1.833 ms; falls 60 dB below the peak by 1.938 ms.
     Frequency: In 1 to Out 3: from -109.1 dB at 20.1 Hz to -6.0 dB at 20 kHz between 20 Hz and 20 kHz; 6 dB below its highest at 6.2 kHz (1/6-octave smoothing).
     Phase: In 1 to Out 3: group delay 1.833 ms at 1.0 kHz, not shown (too quiet) at 100 Hz, including the first arrival at 1.792 ms.
-    Decay: In 1 to Out 3: reverberation time not measurable (the response ends 1.375 ms after its peak).
+    Decay: In 1 to Out 3: the response ends 1.375 ms after its peak.
 ```
 
 Inputs and outputs are numbered from 1 in these lines, as a listener counts
@@ -178,35 +178,17 @@ What each figure means:
   before to 50 ms after the first arrival, since a diffuse tail's phase is
   noise.
 - **Decay.** The energy decay curve (Schroeder's backward integral), for the
-  whole band and for octave bands from 125 Hz to 8 kHz, with ISO 3382-1's
-  decay times. The curve's 0 dB is the band's energy from its first arrival
-  (its first sample within 20 dB of its peak before the integration limit),
-  so silence before the sound does not count: EDT is fitted from 0 to -10 dB, T20 from -5 to -25 dB, T30 from
-  -5 to -35 dB. The curve is integrated to where the response meets its
-  noise floor, found by Lundeby's method; a response that ends in silence
-  or is still decaying at its end is integrated to its end. The floor and
-  the range are measured from the first sound, so a delay changes no decay
-  measure. Each time is measured by a least-squares line through the
-  curve between its two levels, and kept only when three checks pass:
-  - **reliability**: the decay spans enough above the floor (20 dB for
-    EDT, 35 dB for T20 and 45 dB for T30), and in an octave band the
-    bandwidth times the time is at least 16;
-  - **coverage**: the curve's samples reach at least half of ten equal
-    steps of the range, so a curve that jumps across most of it (sparse
-    taps, or a first arrival that carries most of the energy) or sits on
-    a plateau in it gives no time;
-  - **linearity**: the samples lie close to a falling straight line (r²
-    at least 0.98), so a curve that is flat and then drops, or bends from
-    one slope to another, gives no time.
-
-  A missing time keeps its curve, and JSON names the check it failed.
-  When the whole band has no T20 or T30, the line gives T20's reason. A
-  first arrival 7 dB above a steady tail keeps T20 and T30 but not EDT,
-  whose range is mostly the jump. The octave bands use sixth-order
-  Butterworth filters; the bandwidth-times-time rule keeps a band from
-  measuring its own filter's ringing. Short filters such as most room
-  corrections and crossovers have no measurable reverberation time, and
-  the line says why.
+  whole band and for octave bands from 125 Hz to 8 kHz, in sixth-order
+  Butterworth filters. The curve's 0 dB is the band's energy from its first
+  arrival (its first sample within 20 dB of its peak before the integration
+  limit), the start ISO 3382-1 uses, so silence before the sound does not
+  count. The curve is integrated to where the response meets its noise
+  floor, found by Lundeby's method; a response that ends in silence or is
+  still decaying at its end is integrated to its end. The floor and the
+  range are measured from the first sound, so a delay changes neither. The
+  line says how far the whole band's energy decays and where the curve
+  stops. Decay times (EDT, T20, T30) are not given yet: deciding when a
+  curve supports one is still being researched.
 
 With `--json`, each configuration inspected in detail gains a `response`
 object. It is null when the configuration's coefficients were not verified,
@@ -225,7 +207,7 @@ filter to analyse, and the text report says which.
 | `pairs[].paths[]` | Each path in the pair: `path` (its index in the configuration's `paths`), `gain` (input route gain times output route gain, sign included) and, when the pair has more than one path, its own `magnitude_db`, also when the paths cancel and the pair is silent |
 | `pairs[].impulse` | `first_arrival_s`, `first_arrival_frame`, `peak_s`, `peak`, `polarity`, `end_60_db_s`; `start` (the samples from `start_frame`, 5 ms before the first arrival to 50 ms after it) and `envelope_db` (at most 1,000 columns of `envelope_frames_per_column` frames each, the largest sample in dB below the peak) |
 | `pairs[].magnitude_db`, `phase_deg`, `group_delay_ms` | One value per cell; `phase_window` is `whole` or `start` |
-| `pairs[].decay[]` | One entry for each band analysed, the whole band first: `centre_hz` (null for the whole band), `span_s` (where the curve was integrated to), `decay_db` (400 points from 0 to `span_s`, in dB of the band's energy from its first arrival, so above 0 dB before it), `edt_s`, `t20_s`, `t30_s` (null when not measurable), `range_db` (how far the decay falls above the floor or before the end), `noise_floor`, and `edt_issue`, `t20_issue` and `t30_issue`: null when the time is given, otherwise the check it failed: `range` (too little decay above the floor or before the end), `end` (the curve ends before the lower level), `coverage`, `linearity` or `band` (bandwidth times time below 16) |
+| `pairs[].decay[]` | One entry for each band analysed, the whole band first: `centre_hz` (null for the whole band), `span_s` (where the curve was integrated to), `decay_db` (400 points from 0 to `span_s`, in dB of the band's energy from its first arrival, so above 0 dB before it), `range_db` (how far the decay falls above the floor or before the end) and `noise_floor` |
 
 A value that does not exist, such as the level of silence, is `null`. The
 analysis reads every sample and transforms each pair, so it takes longer

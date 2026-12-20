@@ -398,21 +398,9 @@ void response(Json& j, const InspectedResponse& inspected) {
             j.key("span_s");
             j.number(static_cast<double>(t.limit_frames) / rate);
             j.numbers("decay_db", p.decay_db[b]);
-            j.key("edt_s");
-            t.edt_s ? j.number(*t.edt_s) : j.null();
-            j.key("t20_s");
-            t.t20_s ? j.number(*t.t20_s) : j.null();
-            j.key("t30_s");
-            t.t30_s ? j.number(*t.t30_s) : j.null();
             j.key("range_db");
             j.number(t.range_db);
             j.boolean("noise_floor", t.noise_floor);
-            for (const auto& [name, issue] :
-                 {std::pair{"edt_issue", t.edt_issue}, std::pair{"t20_issue", t.t20_issue},
-                  std::pair{"t30_issue", t.t30_issue}}) {
-                j.key(name);
-                issue == DecayIssue::none ? j.null() : j.value(decay_issue_name(issue));
-            }
             j.close('}');
         }
         j.close(']');

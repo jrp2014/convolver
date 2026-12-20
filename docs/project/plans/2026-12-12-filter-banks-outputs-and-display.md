@@ -978,18 +978,14 @@ build on:
   no full-length curve is kept.
 - Every pair lists its paths with their gains; a path's own magnitude is
   computed only when the pair has more than one.
-- EDT needs 20 dB above the floor. An octave band's decay time is left
-  out when its bandwidth times the time is below 16 (Jacobsen's limit for
-  forward filtering), since it would measure the band filter's ringing.
-- Each band's curve and fits start at that band's own onset (its first
-  sample within 20 dB of its peak before the integration limit), and a
-  time is measured by a least-squares line, then kept only when the data
-  support it (jrp, 20 Dec): reliability (the range gates and Jacobsen's
-  limit), coverage (the samples reach half of ten equal steps of the
-  range) and linearity (r² at least 0.98); otherwise its issue says
-  which. A fixed acceptance suite in `tests/native/response_tests.cpp`
-  holds every counterexample the reviews of #735 found. The noise floor and the range are measured from the first
-  sound, so a delay changes nothing.
+- **No decay times (jrp, 20 December 2026).** EDT, T20 and T30 were taken
+  out of step 6 after five review rounds kept finding curves that each
+  acceptance rule misjudged; deciding when a curve supports a time is
+  EDGE-27. The energy-decay curves stay. Each band's curve starts at that
+  band's own onset (its first sample within 20 dB of its peak before the
+  integration limit), and the noise floor and the range are measured from
+  the first sound, so a delay changes nothing. #735's commit 862cc58 keeps
+  the last attempt and its acceptance suite of every counterexample.
 - Loudness is not part of `FilterResponse`: EDGE-4's `pink_level_db()`
   (`portable/comparison.hpp`) already gives it.
 - With four bins needed in a cell, some cells use direct sums until the
