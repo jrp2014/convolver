@@ -259,12 +259,14 @@ tresult PLUGIN_API Controller::notify(IMessage* message) try {
     const std::string_view id = message->getMessageID();
     if (id == lifecycle_message) {
         // HOST-24: the host may still be constructing its instance, even
-        // if the handler is installed and a restore is waiting.
-        take_restore_from_other_thread(Announce::lifecycle);
-        // VST3-42: a host that keeps a copy of Status is told a new one at
-        // once, as it may read nothing else that would tell it.
+        // if the handler is installed and a restore is waiting. VST3-42: a
+        // host that keeps a copy of Status is told a new one at once, as it
+        // may read nothing else that would tell it; the same for the
+        // restore or pairing taken first, which may be what changes Status.
+        const auto announce = status_read_.load() ? Announce::status : Announce::lifecycle;
+        take_restore_from_other_thread(announce);
         if (on_ui_thread())
-            refresh(false, status_read_.load() ? Announce::status : Announce::lifecycle);
+            refresh(false, announce);
         return kResultOk;
     }
     take_restore_from_other_thread(Announce::everything);
@@ -474,6 +476,8 @@ void Controller::apply_view(PairView view, bool adopt_all, Announce announce) {
     // The host requested this configuration. A status-only change needs
     // no parameter reload, even later: restarting inside the next gain edit
     // can overwrite it with the old gain. Real restores still count below.
+    // VST3-42: Announce::status asks for one now instead (below), for a host
+    // that has read Status.
     const bool configuring = announce == Announce::lifecycle || announce == Announce::status;
     bool changed = status_changed && !configuring;
     const auto set = [&](ParamID id, ParamValue value) {

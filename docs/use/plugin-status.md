@@ -38,7 +38,8 @@ example (some hosts show only the status name in the first column):
 | Bypassed | `Bypassed: the input plays unfiltered.` (`Bypassed: silent, as the filter's inputs and outputs differ.` for a filter with different input and output counts, such as a crossover) |
 
 If a host's own parameter list ever shows an older Status than
-Convolver's window or log, trust the window and the log.
+Convolver's window (macOS and Windows) or its log, trust the window and
+the log.
 
 **Active** means a filter is loaded and the host has started the plug-in at
 a rate and channel layout the filter suits. It does not follow the host's

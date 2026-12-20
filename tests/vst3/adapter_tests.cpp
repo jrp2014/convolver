@@ -4382,11 +4382,16 @@ void activation_callbacks() {
 // and takes a new one only when asked to reload (kParamValuesChanged), so
 // it kept showing Waiting for host after HOST-24. A host that has read
 // Status, by value or by its text, is asked at activation and then reads
-// the new Status; the next Gain edit still asks nothing. Qtractor 1.5.11,
+// the new Status; the next Gain edit still asks nothing. The same when a
+// controller restore made on a worker thread is taken first, inside the
+// activation's message (the independent review of #729). Qtractor 1.5.11,
 // which reads no read-only parameter, is activation_callbacks' host.
 void status_copy_told() {
-    for (const bool by_text : {false, true}) {
-        const std::string name = by_text ? "copy by text" : "copy by value";
+    enum class Read { value, text, value_then_worker_restore };
+    for (const auto read : {Read::value, Read::text, Read::value_then_worker_restore}) {
+        const std::string name = read == Read::text    ? "copy by text"
+                                 : read == Read::value ? "copy by value"
+                                                       : "copy with a worker restore";
         HostApplication context;
         Handler handler;
         Processor p;
@@ -4405,18 +4410,25 @@ void status_copy_told() {
         require(p.setState(state_stream(saved, name.c_str()).get()) == kResultOk,
                 name + ": restore");
         String128 text{};
-        if (by_text)
+        if (read == Read::text)
             c.getParamStringByValue(status_id, normalized_status(convolver::HostStatus::unchecked),
                                     text);
         else
             require(c.getParamNormalized(status_id) ==
                         normalized_status(convolver::HostStatus::unchecked),
                     name + ": not Waiting for host before activation");
-        handler.restarts.clear();
         activate_audio_buses(p);
         ProcessSetup setup{kRealtime, kSample32, 512, 48000};
-        require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
-                name + ": activate");
+        require(p.setupProcessing(setup) == kResultOk, name + ": setup");
+        if (read == Read::value_then_worker_restore) {
+            convolver::HostState restored;
+            restored.settings = convolver::HostSettings{.gain_db = -12};
+            auto stream = state_stream(restored, name.c_str());
+            std::thread worker([&] { c.setComponentState(stream.get()); });
+            worker.join();
+        }
+        handler.restarts.clear();
+        require(p.setActive(true) == kResultOk, name + ": activate");
         require(handler.restarts == std::vector<int32>{kParamValuesChanged},
                 name + ": activation did not ask for one reload of Status");
         require(c.getParamNormalized(status_id) == normalized_status(convolver::HostStatus::active),
