@@ -26,6 +26,9 @@ if [[ " $* " == *" update "* && -n ${BLOCKED:-} ]] &&
   echo "E: Failed to fetch https://$BLOCKED/ubuntu/26.04/prod/dists/resolute/InRelease  403  Forbidden" >&2
   exit 100
 fi
+if [[ " $* " == *" update "* && -n ${WARNED:-} ]]; then
+  echo "W: Failed to fetch https://$WARNED/ubuntu/26.04/prod/dists/resolute/InRelease  403  Forbidden" >&2
+fi
 if [[ " $* " == *" --download-only "* ]]; then
   step=$(head -n 1 "$PLAN")
   tail -n +2 "$PLAN" > "$PLAN.next" && mv "$PLAN.next" "$PLAN"
@@ -154,6 +157,16 @@ class AptInstall(unittest.TestCase):
         self.assertEqual(sum(call.endswith(' update') for call in calls), 2)
         self.assertTrue(calls[-1].endswith('install -y libfftw3-dev clang'))
 
+    def test_a_warning_from_an_update_that_worked_turns_nothing_off(self):
+        # apt can warn of a failed source and still update; a later failed
+        # download is the mirror's, so the mirror is switched.
+        self.environment['WARNED'] = 'packages.microsoft.com'
+        result, _ = self.install(['fail', 'ok'], 'serdi')
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn('Dropping the Ubuntu mirror http://azure.archive.ubuntu.com/ubuntu/', result.stdout)
+        self.assertNotIn('turning off', result.stdout)
+        self.assertTrue((self.sources / 'microsoft-prod.list').exists())
+
     def test_a_failing_ubuntu_mirror_is_not_taken_for_an_outside_source(self):
         # A failed fetch from an Ubuntu host switches the mirror, as before,
         # and turns no source off.
@@ -161,7 +174,10 @@ class AptInstall(unittest.TestCase):
         (self.sources / 'ubuntu.sources').write_text(
             'Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu/\nSuites: resolute\n', encoding='utf-8'
         )
+        # The stand-in's source file keeps naming the host, so every try
+        # fails and the job stops.
         result, _ = self.install(['ok', 'ok', 'ok'], 'serdi')
+        self.assertEqual(result.returncode, 100)
         self.assertIn('Dropping the Ubuntu mirror http://azure.archive.ubuntu.com/ubuntu/', result.stdout)
         self.assertNotIn('turning off', result.stdout)
         self.assertTrue((self.sources / 'ubuntu.sources').exists())

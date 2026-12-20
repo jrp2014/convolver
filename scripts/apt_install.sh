@@ -75,7 +75,9 @@ switch_mirror() {
 
 # Turns off, for this job, each file in the sources folder that names a host
 # outside ubuntu.com that apt's last update could not fetch from; true if it
-# turned any off. apt ignores a file ending in .disabled.
+# turned any off. apt ignores a file ending in .disabled. Every workflow runs
+# this script before the newest-compiler action adds apt.llvm.org, so no
+# source it turns off is one a caller installs from.
 drop_failing_sources() {
   local host file dropped=1
   while read -r host; do
@@ -96,8 +98,11 @@ fetch() {
   if (($1 > 0)); then
     bound=(timeout --kill-after=10 "$1")
   fi
-  ${bound[@]+"${bound[@]}"} sudo "${apt[@]}" update 2>&1 | tee "$update_log" &&
-    ${bound[@]+"${bound[@]}"} sudo "${apt[@]}" install -y --download-only ${options[@]+"${options[@]}"} "${packages[@]}"
+  # The log is kept only when the update fails, so that a warning from an
+  # update that succeeded never turns a source off after a later failure.
+  ${bound[@]+"${bound[@]}"} sudo "${apt[@]}" update 2>&1 | tee "$update_log" || return
+  : >"$update_log"
+  ${bound[@]+"${bound[@]}"} sudo "${apt[@]}" install -y --download-only ${options[@]+"${options[@]}"} "${packages[@]}"
 }
 
 for attempt in 1 2 3; do
