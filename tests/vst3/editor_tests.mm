@@ -667,6 +667,11 @@ void mix_note() {
         ignored = ignored ||
                   [value.stringValue rangeOfString:@"inputs 3–6 ignored"].location != NSNotFound;
     require(ignored, "Host channels does not name the ignored inputs");
+    [shown showWorkspace:0];
+    const auto rows = text(shown.outputRowsField.stringValue);
+    const auto button = text([shown.workspaceBar labelForSegment:0]);
+    require(button == "Outputs" && rows == SurroundCrossover::expected_rows("\n", ""),
+            "Outputs for a 2 to 6 crossover: " + rows + " | " + button);
     require(view->removed() == kResultOk, "mix note remove");
     view->release();
     [host close];

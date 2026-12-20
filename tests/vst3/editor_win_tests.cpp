@@ -1303,15 +1303,13 @@ void mix_note() {
                 IsWindowVisible(item(shown, win::problem_headline)) &&
                 said.find(L"The outputs are silent") != std::wstring::npos,
             "crossover bypass message: " + utf8(said));
-    // PLUG-102: Speakers lists the six outputs with the speakers their
-    // bus names and what feeds each, before anything plays.
+    // PLUG-102: the six crossover bands have routes but no speaker names,
+    // even on a 5.1 bus. Windows indents each route with a tab.
     show_workspace(shown, convolver::view::Workspace::speakers);
-    const auto rows = text(item(shown, win::output_rows));
-    require(rows.find(L"Out 1\tFront left\t") == 0 && rows.find(L"Out 6\t") != std::wstring::npos &&
-                rows.find(L"\r\n\tIn ") != std::wstring::npos &&
-                text(item(shown, win::workspace_first)) == L"Speakers",
-            "Speakers for a 2 to 6 crossover: " + utf8(rows) + " | " +
-                utf8(text(item(shown, win::workspace_first))));
+    const auto rows = utf8(text(item(shown, win::output_rows)));
+    const auto button = text(item(shown, win::workspace_first));
+    require(button == L"Outputs" && rows == SurroundCrossover::expected_rows("\r\n", "\t"),
+            "Outputs for a 2 to 6 crossover: " + rows + " | " + utf8(button));
     c.setParamNormalized(bypass_id, 0.0);
     tick(shown, win::refresh_timer);
     require(view->removed() == kResultOk, "mix note remove");
