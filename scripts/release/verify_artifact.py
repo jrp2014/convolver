@@ -474,12 +474,14 @@ def main():
         record = args.build_info.with_name(f'release-compile-options-{build["configuration"]}.json')
         record.write_text(json.dumps(build['compile_options'], indent=2) + '\n', encoding='utf-8')
         check_build_flags(build)
-        # FFT-2: the PFFFT backend compiles Ooura in too, for short transforms.
-        notices = {
+        # FFT-2: the PFFFT backend compiles Ooura in too, for short
+        # transforms; EDGE-2: every package's command line does, for its
+        # response analysis.
+        backend_notices = {
             'FFTW': ('licenses/fftw.txt',),
-            'PFFFT': ('licenses/PFFFT.txt', 'licenses/Ooura.txt'),
-            'OOURA': ('licenses/Ooura.txt',),
+            'PFFFT': ('licenses/PFFFT.txt',),
         }.get(candidate['backend'], ())
+        notices = (*backend_notices, 'licenses/Ooura.txt')
         # The Audio Unit (AU-5): its bundle, its own notices inside it (it is
         # GPL-3.0-or-later with AudioUnitSDK's Apache-2.0 licence), and the
         # same notices beside the other licences.

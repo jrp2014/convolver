@@ -132,6 +132,7 @@ goes first whenever one is found.
 | **CI-85** | What the portable scope saves (CI-84, CI-115) | A few weeks of pull requests under it, from 6 December 2026 |
 | **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
 | **CI-112** | Speed budgets and Mac loading responsiveness in the overnight full CI | Measurements repeatable enough on shared runners that a slow night is not mistaken for a regression (jrp, 15 December 2026) |
+| **EDGE-27** | Decay times (EDT, T20, T30) for `--inspect --response`, which EDGE-2 left out, and telling a cut-off decay from a noise floor | Four measured-response datasets to test jrp's two candidate policies on, then his choice of one |
 
 ### Needs a decision
 
@@ -620,7 +621,7 @@ and the owner's decision its row names, and keeps its
   keyboard and screen reader access on both.
   **Done when** `--inspect --response` reports each
   input-to-output pair's impulse response, magnitude, phase, group delay,
-  decay, decay times and routing, with text and JSON output checked
+  energy decay curves and routing, with text and JSON output checked
   against independent double-precision calculations for a delayed impulse,
   opposite taps, silence, spectral nulls and a routed stereo response. The macOS and
   Windows plug-in windows show the same information graphically, including
@@ -630,6 +631,10 @@ and the owner's decision its row names, and keeps its
   silence and spectral nulls included. Individual contributing paths remain
   identifiable where the source information is available (jrp, 12 December
   2026). The installed library API is considered separately after API-1. Effort M.
+  **Remains:** the displays, steps 7 (macOS) and 8 (Windows), with their
+  accessibility; the command-line analysis (step 6,
+  [`--inspect --response`](docs/use/command-line-checks.md#what-a-filter-does))
+  is built. Decay times moved to EDGE-27 (jrp, 20 December 2026).
 - [ ] **EDGE-4 — Selectable filter banks, level-matched.** Rank 1 since
   12 December 2026, with VST3-2
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#9-compare-two-filters-level-matched)):
@@ -783,6 +788,35 @@ and the owner's decision its row names, and keeps its
   to hosts. **Done when** the neutral setting preserves existing renders, mono and hard-panned inputs verify the
   channel mapping, a four-path true-stereo test verifies the wet mix, and
   changing width during playback causes no clicks. Effort M.
+- [ ] **EDGE-27 — Decide when a decay curve supports a decay time.**
+  Research first. EDGE-2's command-line analysis shows each band's energy
+  decay curve but no EDT, T20 or T30: across five review rounds of #735,
+  every acceptance rule for a least-squares fit was beaten by a new curve
+  (a delay, a strong first arrival, sparse taps, a plateau, an isolated
+  energy step). jrp's study of 20 December 2026 compared two candidate
+  policies on 66 synthetic responses: one checks the measured span and the
+  correlation, the other the worst error over the requested interval. Both
+  rejected all 19 isolated steps that #735's 2d6476e rule accepted at 17
+  positions, and kept all 22 clean exponential controls. They differ on
+  strong direct arrivals and repeated echoes. The study and its files
+  are in the shared folder's `2026-12-20-decay-research/`. #735's commit
+  862cc58 keeps the last attempt and its acceptance suite of every
+  counterexample; its rule refuses the study's isolated-step sweep but has
+  not been tested on the study's other families or on measured responses.
+  Also open: a response cut off while it still decays slowly, before its
+  own RT60, drops less than 3 dB across its last tenth, so EDGE-2 reports
+  its end as indeterminate rather than telling it from a noise floor; a
+  2 s measured response with a 1 s low-frequency decay will often show its
+  low octave bands as indeterminate. Nor does EDGE-2 allow for a band
+  filter's own delay when it judges a band up to the response's last
+  sound.
+  Validate against four independent measured-response datasets, then agree
+  on the algorithm, its thresholds and how a missing time is explained with
+  jrp.
+  **Done when** each EDT, T20 and T30 that the command line reports passes
+  the agreed policy on the measured datasets and on the acceptance suite.
+  Every refusal names its reason, and the curves stay as they are.
+  Effort M.
 
 ## Outside engineering review of 19 December 2026
 

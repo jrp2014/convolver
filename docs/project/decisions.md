@@ -453,7 +453,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   [the plan](plans/2026-12-12-filter-banks-outputs-and-display.md#jrps-decisions).
 - **12 December 2026.** EDGE-2 is done when `--inspect --response` reports
   each input-to-output pair's impulse response, magnitude, phase, group
-  delay, decay, decay times and routing, with text and JSON output checked
+  delay, decay, decay times (replaced 20 December 2026: they moved to
+  EDGE-27) and routing, with text and JSON output checked
   against independent double-precision calculations; the macOS and Windows
   plug-in windows present the same information graphically and
   accessibly, including comparisons between filters; individual

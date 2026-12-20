@@ -963,6 +963,38 @@ arrival 0.21 ms later; T30 at 1 kHz 1.92 s → 2.05 s."
 
 ### Computing the analysis
 
+**Built in step 6** (EDGE-2, pull request #735) as
+[`portable/response.hpp`](../../../portable/response.hpp), behind
+[`--inspect --response`](../../use/command-line-checks.md#what-a-filter-does).
+It follows this section except in these details, which steps 7 and 8
+build on:
+
+- The summaries are a `ResponseSummary` for each pair (the Impulse,
+  Frequency, Phase and Decay lines), and `routing_summary()` names each
+  path with what the caller knows of its source.
+- Group delay is kept in double precision: the 10^−9 s acceptance for a
+  long delay is finer than a float holds.
+- Each decay curve's 400 points cover its own band's integration limit, so
+  no full-length curve is kept.
+- Every pair lists its paths with their gains; a path's own magnitude is
+  computed only when the pair has more than one.
+- **No decay times (jrp, 20 December 2026).** EDT, T20 and T30 were taken
+  out of step 6 after five review rounds kept finding curves that each
+  acceptance rule misjudged; deciding when a curve supports a time is
+  EDGE-27. The energy-decay curves stay. Each band's curve starts at that
+  band's own onset (its first sample within 20 dB of its peak before the
+  integration limit), and the noise floor and the range are measured from
+  the first sound, so a delay changes nothing. #735's commit 862cc58 keeps
+  the last attempt and its acceptance suite of every counterexample.
+- Loudness is not part of `FilterResponse`: EDGE-4's `pink_level_db()`
+  (`portable/comparison.hpp`) already gives it.
+- With four bins needed in a cell, some cells use direct sums until the
+  transform reaches four times `rate / 0.145 Hz`. The transform is a power
+  of two, so at 48 kHz only filters longer than 2^20 frames (21.8 s) need
+  none; 65,536 taps at 48 kHz need them below 25 Hz. The cost on PERF-3's
+  workloads is in the
+  [measurement record](../../archive/test-results/2026-12-20-edge-2-response-cost/README.md).
+
 A new private static library, `convolver_analysis`, holds the analysis, the
 loudness for level matching and the summary text, so both the plug-ins
 (`convolver_host`) and the command line (`convolver_cli`, which links only
@@ -2005,7 +2037,8 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
     comparisons between filters. Individual contributing paths remain
     identifiable where the source information is available. The installed
     library API is considered separately after API-1." Plain `--inspect`
-    stays fast.
+    stays fast. *Since amended:* decay times moved to EDGE-27 (jrp,
+    20 December 2026); EDGE-2 reports energy decay curves without them.
 
 12. **The window's purpose** (jrp's review of the whole-window mock-ups,
     12 December 2026, evening). "The window should help someone make a
