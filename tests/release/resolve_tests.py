@@ -14,9 +14,9 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
-import contract  # noqa: E402  pylint: disable=wrong-import-position
-import resolve  # noqa: E402  pylint: disable=wrong-import-position
-import upstream  # noqa: E402  pylint: disable=wrong-import-position
+import contract  # noqa: E402
+import resolve  # noqa: E402
+import upstream  # noqa: E402
 
 
 def listing(tags):
@@ -392,6 +392,17 @@ class ResolveTests(unittest.TestCase):
             self.assertEqual(calls, ['https://example.org/a'])
             self.assertEqual(path.read_bytes(), b'https://example.org/a')
 
+    def test_only_web_urls_are_downloaded(self):
+        # CI-119: urlopen also reads file: URLs; a policy mistake must not
+        # copy a local file into the release cache.
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / 'local.tar.gz'
+            source.write_bytes(b'local')
+            target = Path(temporary) / 'copy.tar.gz'
+            with self.assertRaisesRegex(RuntimeError, 'only https:// and http:// URLs'):
+                resolve.download(source.as_uri(), target, attempts=1)
+            self.assertFalse(target.exists())
+
 
 class CheckoutTests(unittest.TestCase):
     @classmethod
@@ -455,7 +466,7 @@ class ToolTests(unittest.TestCase):
         cls.policy = contract.load_policy(ROOT / 'packaging/release-policy.json')
 
     def tool(self, name, **kwargs):
-        temporary = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
+        temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         return resolve.resolve_tool(
             self.policy,
