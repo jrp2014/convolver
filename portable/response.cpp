@@ -206,9 +206,9 @@ Cells evaluate(const std::vector<double>& h, std::size_t origin, std::size_t n, 
             ++count;
             if (phase) {
                 const double angle = 2 * std::numbers::pi * cycles * shift;
-                const double c = std::cos(angle), sn = std::sin(angle);
-                rotated += cplx{value.real() * c - value.imag() * sn,
-                                value.real() * sn + value.imag() * c};
+                const double cosine = std::cos(angle), sine = std::sin(angle);
+                rotated += cplx{value.real() * cosine - value.imag() * sine,
+                                value.real() * sine + value.imag() * cosine};
                 numerator += weighted.real() * value.real() + weighted.imag() * value.imag() +
                              static_cast<double>(origin) * p;
             }
@@ -479,11 +479,13 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
         while (onset + 1 < limit && std::abs(x[onset]) < 0.1 * top)
             ++onset;
     }
+    // The curve and the fits share this 0 dB, so a plotted curve meets its
+    // fitted lines; before the onset the curve is slightly above 0 dB.
     const double from_onset = d[onset];
     result.curve.resize(decay_curve_points);
     for (std::size_t k = 0; k < decay_curve_points; ++k)
         result.curve[k] = static_cast<float>(
-            db_power(d[std::min(limit - 1, k * limit / (decay_curve_points - 1))]));
+            db_power(d[std::min(limit - 1, k * limit / (decay_curve_points - 1))] / from_onset));
     // Fit the curve between two levels relative to the energy from the onset:
     // from the first frame after the onset at or below `top` dB to the first
     // frame below `bottom` dB.
@@ -816,7 +818,8 @@ std::string phase_words(const PairResponse& p, const std::vector<double>& edges,
 // A decay time to the precision it has: hundredths of a second, or whole
 // milliseconds below 0.1 s.
 std::string decay_seconds(double s) {
-    return s < 0.1 ? fixed(s * 1000, 0) + " ms" : fixed(s, 2) + " s";
+    // 0.0996 s rounds to 0.10 s, not "100 ms".
+    return s < 0.0995 ? fixed(s * 1000, 0) + " ms" : fixed(s, 2) + " s";
 }
 std::string decay_time(const DecayTimes& t) {
     if (t.t30_s)
