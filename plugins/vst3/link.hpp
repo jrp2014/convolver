@@ -113,7 +113,7 @@ class ProcessorLink {
     // seconds, as the window asks often.
     virtual void explain_faults(bool only_if_due) = 0;
     // PLUG-10: the playing processor's output meters (none while the host
-    // has the plug-in stopped), and the window's Reset Peaks.
+    // has the plug-in stopped), and the window's Clear Peaks.
     virtual std::optional<HostMeters> meters() = 0;
     virtual void reset_meters() = 0;
 

@@ -11,8 +11,10 @@ text of those [cut back on 12 December 2026](docs/archive/todo/2026-12-12-open-i
 and finished items are listed under [done](#done).
 
 **In short:** jrp published
-[1.4.14](https://github.com/jrp2014/convolver/releases/tag/v1.4.14) on
-19 December 2026, after the
+[1.4.31](https://github.com/jrp2014/convolver/releases/tag/v1.4.31) on
+20 December 2026, after
+[1.4.14](https://github.com/jrp2014/convolver/releases/tag/v1.4.14)
+(19 December), the
 [1.3.32](https://github.com/jrp2014/convolver/releases/tag/v1.3.32) preview
 (17 December),
 [1.3.22](https://github.com/jrp2014/convolver/releases/tag/v1.3.22)
@@ -82,6 +84,7 @@ Check the open pull requests for an ID before starting anything.
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published releases | No code |
 | **PLUG-99** | Make the two diagnostic buttons less prominent than Choose Filter on macOS | Check REAPER and GarageBand |
+| **VST3-43** | Log the VST3 plug-in's refusal of a new largest block size while active | From jrp's outside review of the 1.4.31 release |
 
 ### Order after 1.0
 
@@ -119,6 +122,7 @@ goes first whenever one is found.
 | **VST3-5** | Progress for slow filter preparation | A workload that needs it; PERF-3's [measurements](docs/develop/fft-measurements.md#supported-workloads) showed none, though 60 s and large 96 kHz multichannel filters may |
 | **VST3-13**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
+| **VST3-44** | Status at once after a lifecycle message delivered off the UI thread | A host shown to deliver it that way |
 | **HOST-17** | A host's exported tail (the deadlines at 64 and 128 frames passed on jrp's Mac, 13 December 2026) | jrp's Mac session after the checks left |
 | **PERF-68** | Recheck the PFFFT short filter and eight-channel timings | A quiet Intel Mac |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
@@ -294,9 +298,18 @@ done once for all three formats:
   in the agreed form, the filter described, each output's speaker, route
   and level, playback with today's controls, Technical details), nothing
   removed and no bank or display feature yet; kept lean (the plan's
-  decision 25). Both windows and their tests are rebuilt (#675). Recheck
+  decision 25). Both windows and their tests are rebuilt (#675). The 1.4.31 smoke test
+  gave the macOS window its first look in REAPER and GarageBand
+  ([findings](docs/archive/reviews/2026-12-20-release-evidence-1.4.31.md#host-smoke-test)):
+  the crossover's outputs named as surround speakers, host bypass leaving
+  the badge at Active, the Mismatch box's rates and Technical details below
+  the window's bottom with no scroll cue, the rate under the warning read
+  as the host's, a faint Auto (Estimated) Gain figure, and a Reset Peaks
+  button whose name does not say what it clears (Processing time too).
+  In the remaining host checks, screenshots and walkthrough, recheck the
   crossover labels, Audio Unit bypass, list rates and automatic Gain (#732)
-  in the remaining host checks, screenshots and walkthrough. **Done when** both
+  and the Clear Peaks label (#733). Check whether users can tell they
+  can scroll to see Technical details. **Done when** both
   windows follow the agreed layout at its sizes, with their tests,
   accessible names, the keyboard order, Light and Dark screenshots checked against
   [the agreed design](docs/archive/test-results/2026-12-19-option-e-design/README.md),
@@ -855,6 +868,23 @@ and weaker atomics without a measurement and a correctness argument.
   import, so tests cannot import them. **Done when** each has one home, and
   both scripts a `main()`, with focused tests.
 
+Two smaller notes from jrp's outside review of the 1.4.31 release
+(20 December 2026), which found nothing to hold it back:
+
+- [ ] **VST3-43 — Log a refused block size while active.** When a host
+  changes only the largest block size of an active VST3 instance and
+  `set_max_frames` refuses it, `setupProcessing` returns
+  `kInvalidArgument` without a log line, unlike every other refusal there.
+  **Done when** that refusal adds a plain line naming the size and why,
+  and an adapter test reads it.
+- [ ] **VST3-44 — Status after a lifecycle message off the UI thread.**
+  The controller reloads Status at once for a lifecycle message only on
+  the UI thread (VST3-42); one that a proxy or bridge delivers on another
+  thread waits for the next refresh, so a host that keeps its own copy of
+  Status, as Carla does, could show the old one until then. **Worth doing
+  when** a host is shown to deliver it that way. **Done when** that host's
+  Status follows, with a test of its order.
+
 ## Developer tooling
 
 - [ ] **CI-112 — Watch speed and loading responsiveness overnight.** The
@@ -968,6 +998,8 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **VST3-42 — Status reaches hosts that keep their own copy.** 20
+  December 2026, PR #729 ([plug-in diagnostics](docs/develop/plugin-diagnostics.md)).
 - [x] **REL-53 — Name the encoding of every text file the Python reads or
   writes.** 19 December 2026, PR #723
   ([automated checks](docs/develop/workflow.md#automated-checks)).

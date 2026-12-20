@@ -1465,7 +1465,7 @@ class HostProcessor {
     std::uint64_t output_overs() const noexcept;
     // PLUG-10, any thread, without locking or allocating: asks for the peaks,
     // the counts of samples over full scale and the frames to start afresh
-    // (the window's Reset Peaks; HostFilter::load() after an accepted load).
+    // (the window's Clear Peaks; HostFilter::load() after an accepted load).
     // The audio thread, their only writer, starts them at its next chunk;
     // until then meters() and output_overs() give them as reset. The level
     // now carries on.

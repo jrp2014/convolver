@@ -191,7 +191,8 @@ edit as **failed**.
 For a test with the built-in Wave Player, tick **Engine › Wave Recorder ›
 Add to Input**. Otherwise the player can feed the output directly. With
 a matching stereo filter active, play a new note after each change.
-Compare **Reset Peaks** readings and [Copy Diagnostics](report-a-problem.md#2-collect-convolvers-messages)
+Press **Clear Peaks** after each change, then compare the levels and
+[Copy Diagnostics](report-a-problem.md#2-collect-convolvers-messages)
 from the same Convolver instance.
 
 ## ZestBay

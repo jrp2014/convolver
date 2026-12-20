@@ -337,7 +337,7 @@ struct HostProcessor::Impl {
     // audio thread changes them (and reset() while no audio runs), once a
     // chunk, between two writes of `meter_writes` (a sequence lock): odd
     // while it changes them, so meters() retries a read that overlapped a
-    // change and every reading is of one moment. Reset Peaks only asks
+    // change and every reading is of one moment. Clear Peaks only asks
     // (`meter_resets`); the audio thread starts the peaks, counts and frames
     // afresh at its next chunk and records that in `meter_resets_done`, and
     // until then a reader shows them as reset. A magnitude is held as its
@@ -400,7 +400,7 @@ struct HostProcessor::Impl {
     }
     // Audio thread: the chunk's chunk_peak and chunk_overs, `n` frames over
     // which the level falls by `fall` (a factor), into the meters, first
-    // starting them afresh if Reset Peaks asked.
+    // starting them afresh if Clear Peaks asked.
     void publish_meters(std::size_t n, float fall) noexcept {
         const auto sequence = meter_writes.load(std::memory_order_relaxed);
         meter_writes.store(sequence + 1, std::memory_order_relaxed);
@@ -1210,7 +1210,7 @@ HostMeters HostProcessor::meters() const {
         break;
     }
     time.block = max_frames();
-    // Reset Peaks was pressed and no audio has come since: as the audio
+    // Clear Peaks was pressed and no audio has come since: as the audio
     // thread will start them, keeping only the level now.
     if (pending) {
         for (auto& o : m.outputs) {

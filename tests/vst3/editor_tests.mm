@@ -699,7 +699,7 @@ void audio_rows_follow_report_changes() {
 }
 
 // PLUG-10: the Output section follows the meter source, hidden without one,
-// and Reset Peaks calls the format's reset and reads the meters again.
+// and Clear Peaks calls the format's reset and reads the meters again.
 void output_section_follows_meters() {
     convolver::HostReport report;
     auto* view = [[CONVOLVER_DIAGNOSTIC_VIEW alloc] initWithFrame:NSZeroRect
@@ -716,7 +716,7 @@ void output_section_follows_meters() {
     // PLUG-102: Speakers says what to expect before anything is measured.
     require(
         [view.outputSummaryField.stringValue isEqualToString:@(convolver::view::no_levels_yet)] &&
-            view.outputRowsField.enclosingScrollView.hidden && !view.resetPeaksButton.enabled,
+            view.outputRowsField.enclosingScrollView.hidden && !view.clearPeaksButton.enabled,
         "Speakers without meters: " + text(view.outputSummaryField.stringValue));
     auto meters = std::make_shared<convolver::HostMeters>();
     meters->sample_rate = 48000;
@@ -741,7 +741,7 @@ void output_section_follows_meters() {
                 [view.outputRowsField.stringValue
                     isEqualToString:@"Out 1\t−6.0 dBFS now, peak +6.0 dBFS, 3 samples over full "
                                     @"scale\nOut 2\tno audio yet"] &&
-                view.resetPeaksButton.enabled,
+                view.clearPeaksButton.enabled,
             "Speakers: " + text(view.outputSummaryField.stringValue) + " | " +
                 text(view.outputRowsField.stringValue));
     // PLUG-102: samples over full scale stay in Speakers, with a sign on
@@ -749,9 +749,9 @@ void output_section_follows_meters() {
     require([view.workspaceBar imageForSegment:0] != nil &&
                 [[view.workspaceBar toolTipForSegment:0] length] > 0,
             "no sign of clipping on the bar");
-    [view.resetPeaksButton performClick:nil];
+    [view.clearPeaksButton performClick:nil];
     require(resets == 1 && [view.outputAdviceField.stringValue containsString:@"Clip-safe"],
-            "a refused Reset Peaks");
+            "a refused Clear Peaks");
     [view refresh];
     require(resets == 2 &&
                 [view.outputAdviceField.stringValue
@@ -759,9 +759,9 @@ void output_section_follows_meters() {
                 [view.outputSummaryField.stringValue
                     isEqualToString:@"No audio in 0.0 s; no samples over full scale"] &&
                 [view.workspaceBar imageForSegment:0] == nil,
-            "after Reset Peaks: " + text(view.outputSummaryField.stringValue));
+            "after Clear Peaks: " + text(view.outputSummaryField.stringValue));
     [view refresh];
-    require(resets == 2, "Reset Peaks asked again once taken");
+    require(resets == 2, "Clear Peaks asked again once taken");
 }
 } // namespace
 

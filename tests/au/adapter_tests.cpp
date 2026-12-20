@@ -1953,7 +1953,7 @@ void report_count() {
     moved("initialization");
 }
 // PLUG-10: the window reads the meters property, empty until the host
-// starts the unit, and writes Reset Peaks.
+// starts the unit, and writes Clear Peaks.
 void meters_property() {
     Unit unit;
     const auto read = [&]() -> std::optional<convolver::HostMeters> {
@@ -2025,11 +2025,11 @@ void meters_property() {
     const UInt32 any = 1;
     check(AudioUnitSetProperty(unit.get(), au::reset_meters_property, kAudioUnitScope_Global, 0,
                                &any, sizeof any),
-          "Reset Peaks");
+          "Clear Peaks");
     m = read();
     require(m && m->frames == 0 && m->outputs[0].peak == 0 && m->outputs[1].overs == 0 &&
                 m->processing.calls == 0,
-            "meters after Reset Peaks");
+            "meters after Clear Peaks");
     // EDGE-23: the time spent pulling the input (the host's graph before the
     // unit) is not Convolver's.
     unit.while_pulling = [] { std::this_thread::sleep_for(std::chrono::milliseconds(50)); };

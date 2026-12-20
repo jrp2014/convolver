@@ -1069,7 +1069,7 @@ void meters_never_move_the_window() {
     require(!view.outputSummaryField.selectable, "the Speakers summary can be selected");
 
     // Samples over full scale: the summary, the slot and the bar say so;
-    // nothing moves, from Speakers or Details; Reset Peaks puts it back.
+    // nothing moves, from Speakers or Details; Clear Peaks puts it back.
     NSString* help = view.outputAdviceField.stringValue;
     tick(2.f, 3);
     require(view.fitCount == fits && NSEqualRects(view.frame, frame) &&
@@ -1152,17 +1152,17 @@ void meters_never_move_the_window() {
     [view showWorkspace:0];
     [view showWorkspace:1];
     const NSRect on_details = view.frame;
-    [view resetPeaks:nil];
+    [view clearPeaks:nil];
     tick(.25f, 0);
     tick(2.f, 2);
     require(NSEqualRects(view.frame, on_details) && [view.workspaceBar imageForSegment:0] != nil,
             "clipping seen from Details moved the window");
     [view showWorkspace:0];
-    [view resetPeaks:nil];
+    [view clearPeaks:nil];
     tick(.25f, 0);
     require(NSEqualRects(view.frame, frame) && [view.workspaceBar imageForSegment:0] == nil &&
                 [view.outputAdviceField.stringValue isEqualToString:help],
-            "after Reset Peaks: " + text(view.outputAdviceField.stringValue));
+            "after Clear Peaks: " + text(view.outputAdviceField.stringValue));
     // A selection in Speakers' rows holds their words back; once it goes,
     // the next refresh shows them, though the readings have not changed
     // since (jrp's review of de48488b).

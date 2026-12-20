@@ -259,7 +259,7 @@ format.
   caller, and for the window's Output section (PLUG-10) 64004
   (`encode_meters()`'s bytes as a `CFData`, empty while no processor plays;
   an error while a load or Latency change holds the unit) and 64005
-  (write-only: Reset Peaks), with a property-change notification for 64000 wherever the Status
+  (write-only: Clear Peaks), with a property-change notification for 64000 wherever the Status
   parameter's event is sent. They are internal between the unit and its own
   window, which ship together, so they are not permanent identities.
   Audio Unit listeners (AU-17): the unit's own notifications of the
@@ -487,7 +487,7 @@ format.
   longer calling the plug-in, which then shows no audio now; an output
   shows audio now only once it has played since the last reset. VST3's controller reads them
   through the processor (`ProcessorLink::meters()`, `reset_meters()`), the
-  Audio Unit's window through properties 64004 and 64005 (a Reset Peaks
+  Audio Unit's window through properties 64004 and 64005 (a Clear Peaks
   refused while a load holds the unit is asked again at each refresh), and Copy
   Diagnostics lists every output (`meters_text()`; the Audio Unit's says
   they were not read when a load held its lock). LV2 writes the loudest
@@ -508,7 +508,7 @@ format.
   sequence lock of their own (`timing_writes`, as the meters' is) so that
   `meters()` reads every figure of one moment (jrp's audit, 17 December
   2026; `native.host` `processing_time_while_playing` reads them while
-  another thread counts and Reset Peaks resets them); a call is an overrun when it takes longer
+  another thread counts and Clear Peaks resets them); a call is an overrun when it takes longer
   than the time of the processor's largest block (VST3's
   `maxSamplesPerBlock`, the Audio Unit's maximum frames per slice), so the
   small piece of a block the host split is judged by the whole block's
@@ -516,7 +516,7 @@ format.
   or for an offline call; an offline render (VST3's
   `kOffline` and `kPrefetch` modes, the Audio Unit's `kAudioUnitProperty_OfflineRender`)
   only sets a flag through `offline_call()`. They reset with the meters'
-  generation: Reset Peaks and an accepted load ask, and the next call
+  generation: Clear Peaks and an accepted load ask, and the next call
   starts them afresh; until then `meters()` gives them as reset; a new
   processor starts at zero. `meters()` carries them in
   `HostMeters::processing` (in the Audio Unit's meters property, encoding
@@ -541,7 +541,7 @@ format.
   Tests: `native.host` `processing_time`,
   `native.host_report` `processing_time_words`, `native.window_model`,
   `vst3.adapter` `report_and_files` (split blocks, a call with no frames,
-  offline, Reset Peaks, against a clock read outside the call) and
+  offline, Clear Peaks, against a clock read outside the call) and
   `au.adapter` `meters_property` (the input's time excluded, the offline
   property).
 

@@ -1604,7 +1604,7 @@ std::vector<HostReference> processing_time_lines(const HostMeters& m) {
     const auto allowed = milliseconds_text(allowed_ns);
     std::vector<HostReference> lines;
     const std::string since = "since the host last started the plug-in, a filter was loaded or "
-                              "Reset Peaks was pressed";
+                              "Clear Peaks was pressed";
     if (!p.calls) {
         lines.emplace_back(processing_time_label, "no real-time blocks measured " + since);
     } else {
@@ -1665,10 +1665,10 @@ std::string meters_text(const std::optional<HostMeters>& meters, bool busy) {
     if (!meters)
         return "Output meters: none, as the host has not started the plug-in.\n";
     const auto& m = *meters;
-    // "Reset Peaks": the window's button (view::words::reset_peaks).
+    // "Clear Peaks": the window's button (view::words::clear_peaks).
     const auto time = measured_time(m); // Empty without a rate.
     auto text = "Output meters, since the host last started the plug-in, a filter was loaded or "
-                "Reset Peaks was pressed" +
+                "Clear Peaks was pressed" +
                 (time.empty() ? std::string() : " (" + time + " of audio)") + ":\n";
     const auto loudest = loudest_words(m);
     text += "Peak: " + (loudest.empty() ? std::string("silent on every output") : loudest) + "; " +

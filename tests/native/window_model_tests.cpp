@@ -803,7 +803,7 @@ void meter_tests() {
     const auto none = reader.read(std::nullopt);
     require(!none.available && none.rows.empty() &&
                 none.summary == "Measured once the host starts the plug-in." &&
-                none.help.find(words::reset_peaks) != std::string::npos,
+                none.help.find(words::clear_peaks) != std::string::npos,
             "meters before the host starts: " + none.summary);
     HostMeters m;
     m.sample_rate = 48000;
@@ -843,7 +843,7 @@ void meter_tests() {
     m.frames += 4800;
     now += std::chrono::seconds(5);
     require(reader.read(m, now).rows[0].active, "a host that plays again");
-    // After Reset Peaks: nothing over, nothing yet.
+    // After Clear Peaks: nothing over, nothing yet.
     m.outputs = {{}, {.peak = 0, .level = .5f, .overs = 0}};
     m.frames = 0;
     const auto reset = reader.read(m, now);
@@ -892,7 +892,7 @@ void processing_time_tests() {
     const auto later = now + std::chrono::milliseconds(processing_time_ms);
     require(reader.read(m, later).processing_time == processing_time_lines(m),
             "not changed after processing_time_ms");
-    // Reset Peaks (fewer calls): at once.
+    // Clear Peaks (fewer calls): at once.
     m.processing = {
         .calls = 1, .nanoseconds = 500'000, .longest = 500'000, .frames = 480, .block = 480};
     require(reader.read(m, later).processing_time == processing_time_lines(m),
