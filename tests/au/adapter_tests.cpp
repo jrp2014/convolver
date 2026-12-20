@@ -3171,6 +3171,13 @@ void refused_renders_logged() {
 
 int main(int argc, char** argv) {
     process_log = au_test::use_test_log("convolver-adapter-tests.log");
+    // AU-23: a run that ended while bypass_while_lock_taken_before_notifying
+    // had made the log read-only leaves it so; make it writable again.
+    {
+        std::error_code ignored;
+        std::filesystem::permissions(process_log, std::filesystem::perms::owner_write,
+                                     std::filesystem::perm_options::add, ignored);
+    }
     au::latency_progress_for_tests = record_progress;
     // The holds' hooks (AU-3: set before any unit exists; idle until a test
     // publishes a hold in latency_hold).
