@@ -3,8 +3,14 @@
 #include "convolver/engine.hpp"
 
 namespace convolver::detail {
-// Private to the host adapter and engine tests. Never installed.
+// Private to the host adapter, comparison processor and engine tests. Never installed.
 struct EngineAccess {
+    // EDGE-4: bytes of sample buffers cleared on reset of a prepared engine.
+    static std::size_t reset_bytes(const Engine&) noexcept;
+    // As Engine::process, after checking sizes, disjoint spans and finite
+    // samples for the complete callback before processing its first chunk.
+    static void process_interleaved_checked(Engine&, std::span<const float> in,
+                                            std::span<float> out, std::size_t frames) noexcept;
     // PERF-55, for HostProcessor: shift the engine's schedule of spread blocks by
     // a part of its largest block chosen from `instance`, and reset it. Output
     // stays aligned to input and changes only by float rounding; instances with
