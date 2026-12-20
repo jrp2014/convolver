@@ -24,6 +24,202 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Host notes (HOST-24): foobar2000 2.26.4, Qtractor 1.5.11 and Pedalboard
+  0.9.26 have their own sections, with what 1.4.14 got wrong in each and
+  jrp's retries of the fix. See
+  [foobar2000](docs/use/plugin-hosts.md#foobar2000),
+  [Qtractor](docs/use/plugin-hosts.md#qtractor) and
+  [Pedalboard](docs/use/plugin-hosts.md#pedalboard).
+- Known limitation (HOST-24): in VST3, a host's own parameter list can show
+  Status late after the host starts the plug-in or changes its rate or
+  buses, as Convolver no longer asks the host to read its parameters again
+  at those moments. See
+  [the Status parameter](docs/use/plugin-status.md#the-status-parameter).
+- Plug-in window (PLUG-102), on macOS and Windows, in the agreed Option E
+  layout with today's functions: Choose Filter, the filter's name, the
+  status and Bypass on one line; a problems area that shows the problem
+  whole (what was refused and what still plays, Cause and Fix labelled)
+  with a button for its fix; the filter described in one line; and a
+  **Show: Speakers · Details** bar. Speakers lists each output with its
+  speaker and what feeds it before anything plays, and its level once audio
+  does; Details holds Host and signal and Technical details. The levels
+  updating never moves the window, a selection or "Copied", and samples
+  over full scale show in Speakers and on its button. Warnings (Mismatch,
+  Silent, Audio fault) are orange and failures red, in Light and Dark; the
+  Fix comes before the Cause. Speakers is named Outputs while no output
+  has a speaker's name. A host that keeps the window short gets the long
+  parts scrolling. See
+  [what the window shows](docs/use/plugin-window.md#what-the-window-shows).
+- Documentation (DOC-99) — The [README](README.md) shows how to try the
+  plug-in, filter audio in an FFmpeg pipeline and run a benchmark. The
+  [user guide](docs/use/features.md) includes demonstrations and measurements.
+- Plug-ins (DOC-99) — Shorter messages explain silent filters, mismatched
+  channels and bypass. [Troubleshooting](docs/use/troubleshooting.md#a-plug-in-plays-silence)
+  starts with three checks for missing audio.
+- Plug-in window (DIAG-44): after a failed replacement, **Could not load**
+  names the choice and **Still playing** names the active filter. Folders
+  distinguish files with the same name. For a list you also see which entry
+  plays and which list it comes from. See [what the window shows](docs/use/plugin-window.md#what-the-window-shows).
+
+### Fixed
+
+- VST3 selects the correct filter when a host supplies the track rate
+  after activation, as in foobar2000. Changing the largest block during
+  continuous playback keeps the filter tail, including in Pedalboard.
+  Opening the plug-in in Qtractor no longer requests a restart during
+  activation (HOST-24).
+- On macOS, **Could not load** is easier to read in Light mode in the
+  VST3 and Audio Unit windows (DIAG-45). It uses the same colour and
+  weight as **Still playing**. The red box still explains the problem.
+- Plug-in window (DIAG-44): on macOS, **Still playing** is now in the
+  ordinary text colour, so it stays readable in Light mode; it was in system
+  green, about 2.2:1 against white. **Could not load** is emphasised even
+  when the refusal has no file name. The red box gives the two sample rates
+  in hertz (“The new filter is for 44100 Hz.”), as the rest of the window
+  does. See [what the window shows](docs/use/plugin-window.md#what-the-window-shows).
+- On macOS, the VST3 and Audio Unit no longer ask AudioToolbox to open
+  ordinary UTF-8 `.cfg` and `.txt` configuration text as audio. That search
+  could hold up the first load for hundreds of milliseconds (PERF-75).
+
+### For contributors
+
+- [Stream PCM and control it locally](docs/develop/build.md#live-pcm-and-local-control)
+  from Python or a browser with the experimental Unix source build
+  (EDGE-21). Its tests cover ten seconds of streaming under repeated
+  changes, a controller or browser that goes away, and a killed launcher;
+  a [paced check](docs/archive/test-results/2026-12-20-edge-21-paced-playback/README.md)
+  played music in real time while a browser changed settings.
+- The Linux candidate's network namespace now has its loopback interface
+  up, so tests can reach 127.0.0.1 while nothing outside the runner is
+  reachable (EDGE-21).
+- Filter comparison (EDGE-4) has a private processor for preparing
+  corrections, matching their wet levels by attenuation and switching
+  with a crossfade. Both sides play through the same input continuously
+  so the fade between them can start at once. The plug-ins do not offer
+  these controls yet.
+- Engine delay lines now reset in constant time per channel. A prepared
+  bank of more than two limits the buffers cleared for a new partner.
+- Tests (HOST-24): the new `vst3.pedalboard` plays the bundle in Pedalboard
+  with growing calls and a rate change, against a direct convolution; it
+  skips itself without the `pedalboard` module, which the Linux VST3 CI job
+  installs. `vst3.adapter` adds `rate_changed_while_active` and
+  `larger_blocks_while_active`, which replay foobar2000's and JUCE's call
+  orders. See [Pedalboard](docs/develop/plugin-testing.md#pedalboard).
+  The Qtractor 1.5.11 crash traces are read in a
+  [dated record](docs/archive/reviews/2026-12-19-qtractor-vst3-crash.md).
+- Scripts and tests (REL-53): every Python text file read or written under
+  `scripts/` and `tests/` names UTF-8, so Windows no longer reads release
+  notes, manifests and fixtures as cp1252; 329 calls had named no
+  encoding. A [repository rule](docs/develop/workflow.md#automated-checks)
+  now refuses a `read_text`, `write_text` or text-mode `open` without one,
+  which ruff's `unspecified-encoding` rule cannot do: it is a preview rule
+  and sees only `Path` objects it can name. Output read from a subprocess
+  keeps the platform's encoding, as the tools write in it.
+- Releases (REL-52): the release build's `release-build-info-<config>.json`
+  escapes each string it holds (`cmake/ConvolverJson.cmake`), so compiler
+  flags with a quote or a backslash, such as `-DNAME="a\b"`, no longer make
+  it invalid JSON, which stopped `verify_artifact.py`. No release build's
+  flags have held either, and for them the file is byte for byte as before.
+- Releases (REL-51): a candidate's package phase now makes the installers'
+  generated sources with the source archive's own `installers.py`, so the
+  plug-in identities, the macOS preinstall script and the policy they use
+  are the archive's. Before, it called the checkout's copy, which read the
+  checkout's `plugins/identities.json` and `prune-old-examples.sh`, contrary
+  to the [package phase's isolation](docs/develop/releasing.md#candidates).
+  CI builds the archive from the same commit in the same run, so no
+  published package was affected. A test gives the archive identities and a
+  script that differ from the checkout's and checks the installers use
+  them.
+- The headless LV2 and VST3 tests skip MIDI patch loading when creating
+  Ardour sessions and fail on any session creation abort (HOST-8).
+- Design (PLUG-101): Option E, the window that filter banks, the speakers
+  and the display build on, was measured with each system's own controls
+  on macOS and Windows and walked through in an interactive mock-up, and
+  jrp agreed it on 19 December 2026. The final measurements, pictures and
+  checks are [archived](docs/archive/test-results/2026-12-19-option-e-design/README.md)
+  for checking the production window against; the mock-ups and their CI
+  steps were removed.
+- Releases (REL-50): "Draft preview release" no longer runs the nine clean
+  machines again when the candidate run on the tag already passed them on
+  the same files, listed the same way; it runs only those that did not pass
+  there, or whose entry has changed since the tag, and names the ones it
+  reused. `-f rerun_clean_machines=true` runs them all. See
+  [publishing](docs/develop/releasing.md#publishing-an-unsigned-preview).
+- Releases (REL-48): the reference machine's responsiveness result must be
+  one sentence on one line, its machine named without leading or trailing
+  spaces. See [a reference machine](docs/develop/releasing.md#a-reference-machine).
+- Tests (PERF-75): the AudioToolbox reader's test also checks that a `.txt`
+  over the 1 MiB text bound and a `.cfg` that is not UTF-8 still reach the
+  audio reader, as [load timing](docs/develop/load-timing.md) says.
+- Load timing (PERF-75) records the caller's CPU time alongside the elapsed
+  hold where available. A slow hold still fails on elapsed time. See the
+  [warm 10 s trials](docs/develop/load-timing.md#later-loads).
+- Plug-ins (PLUG-103): `HostFilter` keeps each part of its state once.
+  Whether it holds a filter is the accepted filter itself, and how the last
+  start left it is the start's failure record, whose kind tells a kept,
+  unsuited filter from a processor that could not be built; only the
+  failed-first-load and awaiting flags remain as members of their own. The
+  `State` value of PLUG-72, which repeated those records beside them, is
+  gone. No change to audio, saved state or diagnostic text. See
+  [states and transitions](docs/develop/plugin-contract.md#states-and-transitions).
+- Documentation (DOC-100): the plug-in contract's state-event table is
+  three tables, one for each kind of event: requests (the accepted filter
+  and what is saved), host starts (activation and suitability) and
+  settings and faults (what each state plays). A row whose outcome is the
+  same from every state says it once. No behaviour changes. See
+  [states and transitions](docs/develop/plugin-contract.md#states-and-transitions).
+- Releases (REL-48): the publish dry run no longer says "Every production
+  gate passed" before its clean machines have run; `tag_ci.py` reports the tag's workloads run without
+  requiring it; and a reference machine's responsiveness result must read
+  "Qualified on MACHINE: …" or "Not qualified on MACHINE: …", naming what
+  did not pass. See [publishing](docs/develop/releasing.md#publishing-an-unsigned-preview).
+- Releases (REL-47): `scripts/release/evidence.py` drafts a release's
+  evidence file and its record from the tag's candidate run, its full CI
+  and the smoke log, each entry bound to the candidate's hashes. It writes
+  passed only what CI showed, leaves the host tests and the licence review
+  pending for a person, which the gate refuses until then, and lists what
+  is missing. The candidate run prints its record and `SHA256SUMS` in its
+  log, and on a tag also runs its files on the clean machines; one command
+  fetches all five symbols artifacts. See
+  [drafting the release evidence](docs/develop/releasing.md#drafting-the-release-evidence).
+- Loading responsiveness (PERF-75) now records the plug-in's preparation
+  stages in the macOS candidate's timing JSON as CTest does. The
+  [measurements](docs/develop/load-timing.md#macos-host-thread-holds)
+  separate the first file open from slower replacements and restores.
+- CI (CI-101): after a merge, `main` builds the candidates only when a pull
+  request with the files changed since their last full run on `main` would
+  build them; every other workflow keeps the full post-merge run after a
+  change to code or tests. The overnight full CI still builds the candidates
+  on `main` each night that code changed, and they still build each Monday,
+  on a release's tag and when started by hand. A skipped run's `scope` job
+  says that code changed and that the night builds them. In the trial week
+  of 13 to 19 December 2026, about 27 of 49 post-merge candidate runs would
+  have been skipped, about 1,380 runner-minutes, 650 of them on macOS. See
+  [when pull requests build the candidates](docs/develop/ci.md#when-pull-requests-build-the-candidates).
+- Releases (REL-3): 1.4.14 was published on 19 December 2026. The
+  changelog has its heading, and the README, the status page, TODO and the
+  signing guide name it; the status page keeps its results and its feature
+  table names LV2-16's port groups and layouts and EDGE-23's Processing
+  time, and 1.3.22's results and the 1.3.32 preview's candidate runs moved
+  to the
+  [earlier host results](docs/archive/releases/2026-12-08-earlier-host-results.md)
+  and [candidate runs](docs/archive/releases/2026-11-30-candidate-runs.md).
+- Tests (COMPAT-1): the upgrade tests keep the files of the published
+  1.4.14, its LV2 and Audio Unit state included, which match 1.3.22's byte
+  for byte, their records and the examples' README apart
+  ([files from released builds](tests/upgrade/README.md)).
+- Releases (REL-3): 1.4.14's release evidence, from jrp's run of the guided
+  Mac smoke test on the signed candidates (run 50408591307), is in
+  `packaging/evidence/1.4.14.json` and its
+  [record](docs/archive/reviews/2026-12-19-release-evidence-1.4.14.md).
+  The published 1.3.32 was upgraded and its project reopened, and
+  Reservoir from the shared Try an Example copy (REL-46) saved and
+  reopened in REAPER (0.07 s, about 2 s) and GarageBand (about 1 s and
+  2.5 s). PERF-75 now lists the retried qualification cases of v1.4.12 and
+  v1.4.14.
+
 ## [1.4.14] - 2026-12-19
 
 ### Added

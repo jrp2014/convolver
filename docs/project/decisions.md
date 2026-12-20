@@ -561,6 +561,51 @@ Contents: [direction](#direction) · [releases](#releases) ·
   other workloads with little change in average time and identical
   samples. Keep the portable scheduler without a machine-specific
   exception. The AVX2 direct sum landed separately in PERF-81 (#698).
+- **19 December 2026.** After a week of overnight full CI beside the full
+  post-merge runs (13 to 19 December 2026: eight nights, all passed in
+  full, no incidents or reruns), jrp chose to stop building the candidates
+  after merges that the pull request rules would not build them for. The
+  other post-merge workflows and release-tag CI are unchanged. See
+  [when pull requests build the candidates](../develop/ci.md#when-pull-requests-build-the-candidates).
+- **19 December 2026.** jrp kept the outside engineering review of
+  Convolver 1.4.10 as an engineering review, not a programme: each
+  substantiated finding became its own TODO item, and the review's
+  four-phase roadmap was not adopted. His order: release correctness
+  (REL-51 to REL-53) before the next publication; then Audio Unit
+  concurrency (AU-23); then diagnostic correctness only where a host or
+  test reproduces it (DIAG-46, DIAG-47); then measured speed-ups, each on
+  its own with before-and-after figures (PERF-84, PERF-85); then
+  maintainability (API-4, PLUG-104, TEST-4); and shared editor behaviour
+  only after the Option E window (PLUG-105). Each pull request takes
+  one format and one concern: he refused one adapter-hardening pull request
+  across VST3, LV2 and the Audio Unit. A race needs a reproduction or a
+  demonstrated interleaving, and a speed-up a measurement, before code
+  changes. See the [review and its
+  verdicts](../archive/reviews/2026-12-19-outside-engineering-review.md)
+  and [TODO](../../TODO.md#outside-engineering-review-of-19-december-2026).
+- **19 December 2026.** From the same review jrp refused to detach stalled
+  file-watch workers at unload (their code may be unmapped), to add a
+  condition variable to the LV2 plug-in's cleanup (discarded work never
+  signals it), and to weaken atomics without both a measurement and a
+  correctness argument (on ARM64 sequentially consistent loads and stores
+  are already `ldar` and `stlr`). The VST3 controller gets no
+  synchronisation for parameter text or normalised values without host
+  evidence, since Steinberg makes those calls on the UI thread. See the
+  [review and its
+  verdicts](../archive/reviews/2026-12-19-outside-engineering-review.md).
+- **19 December 2026.** This narrows the 11 December 2026 "Simplify only,
+  no split" entry for the report: separating report assembly, its byte
+  codec and its text (PLUG-104) is accepted, after the Option E window
+  (PLUG-102) lands, and still keeps audio, saved state and diagnostic text
+  unchanged. A split of `host.hpp` stays acceptable only around a real
+  dependency boundary; wholesale reorganisation of CMake, workflows and
+  test files is deferred. See
+  [TODO](../../TODO.md#outside-engineering-review-of-19-december-2026).
+- **19 December 2026.** jrp chose a standalone C++ engine streaming raw
+  PCM with a separate local NDJSON control channel and a thin Python
+  and browser client. Use the existing host controls and apply changes
+  together at a block boundary. Leave audio devices to other programs,
+  prepared slots to EDGE-4 and per-output controls to EDGE-20.
 
 ## Releases
 
@@ -1490,6 +1535,161 @@ Contents: [direction](#direction) · [releases](#releases) ·
   [filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#jrps-decisions).
 - **15 December 2026.** jrp requested a 16-channel trial for VST3 and AU
   (EDGE-8), keeping the existing routing and saved-state size limit.
+- **13 December 2026.** After the first native measurements of Option E
+  and two outside reviews of them, jrp set the rule that settles the
+  window's layout: "Listening is the default activity. Analysis is
+  available when wanted. Calibration is available when needed. Problems
+  are impossible to overlook." The work comes in three stages: step 0
+  validates the design only (native mock-ups with today's controls, every
+  everyday state and legitimate extremes, accessibility, a usability
+  walkthrough); a separate pull request then rebuilds today's window to
+  the agreed layout with today's functionality; filter banks and the
+  later features follow. Rebuilding the window together with banks would
+  couple a large interface change to switching, saved state and the audio
+  lifecycle. The selected speaker becomes one row with **▸ Adjust** (Trim,
+  one Delay box with a unit menu, Polarity, the peak so far, Reset
+  Alignment), showing when adjustments exist; the difference strip under
+  a Frequency comparison stays on by default; today's Gain and Mix sliders
+  and typed values stay; the wording is **Plot shows: Effective
+  response ▾**, **Match levels**, **Polarity:**, **Reset Alignment…**,
+  the version under the playing slot's name ("Version 3 · matched
+  −1.6 dB"), "Mix 30% wet", **More about this difference** and legends
+  with full names; every figure says what its decibels are
+  relative to; "Which correction do you prefer?" stays once an
+  uncorrected reference is marked; exceptions are never collapsed to make
+  room. 560 × 640, 760 × 680 and 960 × 680 are working targets, simplified
+  and measured again before any grows. See the
+  [filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#the-window).
+- **13 December 2026.** On the second native measurements of Option E,
+  jrp kept the working sizes (560 × 640, 760 × 680, 960 × 680), which
+  the everyday layouts meet with 8 points between sections instead of
+  10, and kept grow first, then scroll, for Before and Now and the
+  exceptions. The Play button keeps its full words, since shortening them
+  hides which slot is the uncorrected reference and still fails with long
+  names: the two sides are equal and **Change D…** is a menu of its own
+  beside them. Keep means keep: a version that changed on disk during a
+  Before and Now comparison never loads in place of the one kept; only
+  Reload or the next save brings it, and the confirmation says so. See the
+  [filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#the-window).
+- **15 December 2026.** After an outside review of the measurements at
+  4eb92c1, which found that the layout fitted its examples with almost
+  no tolerance, that problems never shortened, fixed top and bottom
+  regions and a host that will not resize cannot all be guaranteed, and
+  that the probes missed words cut short, jrp chose bounded problems and
+  three workspaces, a refinement of Option E rather than a redesign. No
+  problem may be silently hidden or dismissed: a persistent summary with
+  severity and count, the most serious problem with its remedy, the full
+  list one click away and a fallback for one problem too long for its
+  area (replacing the 13 December rule that none is ever shortened).
+  **Analysis** (the default: plot, difference strip, findings, the
+  selected-speaker row, Plot options contextual to the plot),
+  **Speakers** (complete monitoring and calibration, beside Analysis where
+  space permits) and **Details** (technical information and diagnostics);
+  switching keeps selections, adjustments, the cursor and scroll
+  positions. A shared, content-driven layout policy sets minimum
+  dimensions, overflow priorities and responsive behaviour, permanent
+  tests keep its checks, and the design is measured again at the three
+  working sizes before any grows. See the
+  [filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#layout-policy).
+- **19 December 2026.** Decision 19 added a workspace bar, about 30
+  points, so the comparison no longer fitted 560 × 640 and 760 × 680.
+  jrp moved **Bypass** from playback to the top line, beside the Status
+  that says whether the filter is processing, and trimmed the top and
+  bottom margins from 14 to 12 points; measured, the comparison then fits
+  all three working sizes on macOS and Windows with "Which correction do
+  you prefer?" kept, so no size grows. He preferred this to dropping the
+  question (an outside review's suggestion), letting Analysis scroll, or
+  growing the sizes. See the
+  [filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes).
+- **19 December 2026.** An outside review found that Speakers shown
+  automatically beside Analysis from 1,152 points narrowed the plot from
+  1,151 to 760 points wide, against the rule that a wider window never
+  narrows it. jrp chose to show Speakers beside Analysis only on the
+  user's request, remembered with the display preferences, where both
+  columns' measured least widths fit, with Analysis taking all the width
+  left; where the window becomes too narrow, Speakers is a workspace again
+  and the user stays in their workspace. A draggable divider was not
+  chosen. See the
+  [filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#layout-policy).
+- **19 December 2026.** After his walkthrough of the mock-up, in which
+  someone who only wants to apply a reverb could not tell whether to pick
+  Analysis or another workspace, jrp chose to label the workspace bar
+  **Show:** and call the default workspace **Response**: "Show: Response ·
+  Speakers · Details". Before and Now keep their names, with the newer
+  version on disk on a line of its own and the note saying what Reload
+  replaces before it is pressed. See the
+  [filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes).
+- **19 December 2026.** After the second walkthrough of the mock-up, jrp
+  let the Speakers workspace scroll at 560 × 640 where it must (Windows at
+  125% to 200% needs up to 22 points more), keeping "These settings apply to
+  every filter in the bank." immediately below the Adjusting heading on
+  every system and display scale, provided the fade cue shows, every
+  control and explanatory line stays reachable and no text is cut at the
+  bottom without the cue. Subject to the checks of the walkthroughs'
+  findings, he agreed Option E as the design direction. See the
+  [filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#layout-policy).
+- **19 December 2026.** Until the plot arrives (step 7 of the
+  [filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery)),
+  the workspace bar offers **Show: Speakers · Details** and opens on
+  Speakers, with today's output levels, so the bar never offers an empty
+  workspace. Response joins in step 7 and becomes the default then. The bar
+  and the workspace are laid out for all three now, so adding Response
+  needs no further structural change to the layout (decision 24).
+- **19 December 2026.** Step 1 kept lean after an outside review of
+  #675 (decision 25 of the
+  [filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#jrps-decisions)):
+  no abstraction without a production caller; the meters change only
+  Speakers' words, never the problems area, a selection or the window's
+  size; one problem shown whole with Cause and Fix apart and a typed fix;
+  Speakers lists each output's speaker and route before playback;
+  clipping stays in Speakers with a sign on the bar. More than one
+  problem, Review All…, the quiet line and the layout policy's sizes are
+  deferred to steps 2 and 7.
+- **19 December 2026.** Colours (jrp): orange for Mismatch, Silent and
+  Audio fault, in the problems area as in the Status beside it; red only
+  for Load failed and refused files. The words and the symbols' shapes
+  say the same without the colour, and each status colour has at least
+  4.5:1 contrast against the window's background in Light and in Dark.
+- **19 December 2026.** After jrp's review of the window at 689c47cc: the
+  problems area gives the Fix before the Cause, so it shows before the
+  text scrolls; the note under Speakers' levels is one line, with the
+  whole explanation as its tooltip; the output names and levels are in
+  the window's text size; and the bar says **Outputs** instead of
+  Speakers while no output has a speaker's name.
+- **19 December 2026.** When a host changes the sample rate while the
+  plug-in runs, Convolver accepts the new rate and starts again at it: a
+  configuration list switches to its entry for the new rate; with no
+  matching filter it keeps the configuration, shows Mismatch and plays
+  silence, in bypass too; when the original rate returns it plays that
+  filter again. The old history is cleared and the change logged. The
+  filter is never resampled or played at the wrong rate (jrp, after the
+  foobar2000 2.26.4 host test).
+- **19 December 2026.** A VST3 host's own display of Status may lag after
+  the host starts the plug-in or changes its settings, because Convolver
+  does not ask a host that is setting it up to read its parameters again;
+  this is a documented limitation (jrp, choosing HOST-24's approach).
+- **19 December 2026.** For prepared filter comparisons (EDGE-4), keep
+  the playing filter at full level while the incoming one builds up its
+  history. A deterministic wait is acceptable, a gap in the music is not.
+  Set the wait at preparation, independently of callback size and machine
+  load, then crossfade over 5.33 ms. Test delayed impulses, linear-phase
+  corrections and rapid switches
+  ([filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#what-switching-sounds-like)).
+- **20 December 2026.** A selection during a prepared switch's warm-up
+  replaces that switch, because nothing of the pending filter has been
+  heard. Selecting the filter still playing cancels the switch, and
+  selecting another starts that filter's warm-up at once. Only a
+  crossfade already under way finishes first. The warm-up stays the
+  incoming filter's full tail until a shorter rule, such as the remaining
+  energy falling below −80 dB, has been compared in renders and by
+  listening
+  ([filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#what-switching-sounds-like)).
+- **20 December 2026.** Run the two filters under comparison continuously,
+  including the selected pair in a larger bank. Leave the other prepared
+  slots idle. Warm a new partner while the playing filter carries on.
+  Keep ordinary single-filter playback at its existing cost
+  ([filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#what-switching-sounds-like),
+  [measurements](../develop/fft-measurements.md#continuous-ab-comparison)).
 
 ## Identities and file formats
 
@@ -1967,6 +2167,13 @@ were recorded in the repository; this log is their first written record.
   December 2026). LV2's status port keeps its values. jrp chose "Add
   Silent status" when asked what the window should say instead of Active.
   See [status and the Convolver log](../use/plugin-status.md).
+- **19 December 2026.** After the 1.4.14 Mac smoke test, jrp chose separate
+  “Could not load” and “Still playing” lines in the plug-in window. Show
+  enough of the folders to identify each file. When a list plays, name
+  the entry and its list. Keep full paths in Technical details.
+- **19 December 2026.** For contrast, jrp chose the normal text colour
+  and semibold weight for “Could not load” on macOS, keeping the red
+  explanation box.
 
 ## Licences and dependencies
 
@@ -2264,3 +2471,6 @@ were recorded in the repository; this log is their first written record.
   requests himself; they get light CI (Lint) once the author has checked that
   the scripts in the changed documentation are still valid. See the
   [verification table](../develop/workflow.md#verification-for-each-kind-of-change).
+- **19 December 2026.** jrp chose to let each page lead with what its
+  readers need. Audience statements and summaries are optional under the
+  [writing rules](../develop/documentation.md#writing-rules).

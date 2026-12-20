@@ -968,6 +968,43 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **REL-53 — Name the encoding of every text file the Python reads or
+  writes.** 19 December 2026, PR #723
+  ([automated checks](docs/develop/workflow.md#automated-checks)).
+- [x] **REL-52 — Write the release build information as valid JSON
+  whatever the flags hold.** 19 December 2026, PR #723
+  ([candidates](docs/develop/releasing.md#candidates)).
+- [x] **REL-51 — Make the installers from the source archive's own
+  files.** 19 December 2026, PR #723
+  ([candidates](docs/develop/releasing.md#candidates)).
+- [x] **HOST-24 — VST3 host setup and activation.**
+  19 December 2026, PR #724 ([adapter contract](docs/develop/plugin-contract.md#vst3-setup-and-transport-host-24)).
+- [x] **DIAG-45 — Improve the contrast of “Could not load” on macOS.**
+  19 December 2026, PR #720 ([plug-in window](docs/use/plugin-window.md#what-the-window-shows)).
+- [x] **HOST-8 — Stop accepting Ardour's abort after session creation.**
+  19 December 2026, PR #719 ([Ardour tests](docs/develop/plugin-testing.md#ardour-headless)).
+- [x] **PLUG-101 — Validate the Option E window's design.** 19 December
+  2026, PR #663 ([filter banks plan](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery)).
+- [x] **REL-50 — Reuse the candidate run's clean machines in the draft
+  release.** 19 December 2026, PR #718
+  ([publishing](docs/develop/releasing.md#publishing-an-unsigned-preview)).
+- [x] **DOC-99 — Simplify the first-use guides and plug-in messages and
+  demonstrate command-line pipelines and benchmarks.** 19 December 2026,
+  PR #715 ([README](README.md)).
+- [x] **PLUG-103 — Keep `HostFilter`'s state once.** 19 December 2026,
+  PR #716 ([states and transitions](docs/develop/plugin-contract.md#states-and-transitions)).
+- [x] **DOC-100 — Split the plug-in state-event table by responsibility.**
+  19 December 2026, PR #716 ([states and transitions](docs/develop/plugin-contract.md#states-and-transitions)).
+- [x] **REL-48 — Make the release checks say what they checked.** 19 December 2026, PR #712
+  ([publishing](docs/develop/releasing.md#publishing-an-unsigned-preview)).
+- [x] **REL-47 — Draft the release evidence from what CI and the smoke test
+  recorded.** 19 December 2026, PR #712
+  ([releasing](docs/develop/releasing.md#drafting-the-release-evidence)).
+- [x] **DIAG-44 — Tell a refused file apart from the filter that keeps
+  playing.** 19 December 2026, PR #709 ([plug-in window](docs/use/plugin-window.md#what-the-window-shows)).
+- [x] **CI-101 — Build the candidates after a merge only when the pull
+  request rules would.** 19 December 2026
+  ([when pull requests build the candidates](docs/develop/ci.md#when-pull-requests-build-the-candidates)).
 - [x] **ROBUST-23 — Find why one audio file took over 2 s to open.** 18
   December 2026, PR #705: the time was spent in the fuzz harness's `open()`
   of its scratch file, before libsndfile read anything, most likely a disk
