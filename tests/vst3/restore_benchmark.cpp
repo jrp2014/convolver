@@ -8,6 +8,9 @@
 // prepared. The library passes inside those steps, reading the state among
 // them, are then timed alone on the same filter.
 //
+// PERF-84: a configuration list is restored whole, as the plug-in keeps it,
+// and its 48 kHz entry plays; the parts then also time the list's check.
+//
 //   convolver_vst3_restore_benchmark [--parts-only] [--trials N] [--block FRAMES] FILTER...
 #include "../native/require.hpp"
 #include "attenuation.hpp"
@@ -44,7 +47,13 @@ std::vector<char> saved_state(const std::filesystem::path& filter) {
 #else
     const auto& files = convolver::detail::libsndfile_files();
 #endif
-    const auto state = convolver::filter_file_state(filter, {}, files);
+    // PERF-84: a configuration list is kept whole, as the plug-in reads it
+    // for a 48 kHz stereo host (read_filter_file()); a single filter as
+    // convolver-preset embeds it.
+    convolver::FilterFileFailure failure;
+    const convolver::HostLayout host{.sample_rate = 48000, .inputs = 2, .outputs = 2};
+    auto read = convolver::read_filter_file(filter.string(), host, files, failure);
+    const auto state = read && read->list ? *read : convolver::filter_file_state(filter, {}, files);
     MemoryStream stream;
     require(write_state(&stream, state), "write_state");
     return {stream.getData(), stream.getData() + stream.getSize()};
@@ -134,7 +143,8 @@ void trial(const std::vector<char>& bytes, int block, Times& t) {
 // The library passes inside those steps, timed alone on the same filter, to
 // say which one costs what: each runs over every sample of the filter.
 void parts(const std::vector<char>& bytes, int trials) {
-    std::vector<double> decode, validate, tail, sums, silence, identity, engine, encode;
+    std::vector<double> decode, validate, tail, sums, estimate, silence, identity, engine, encode,
+        list_check;
     for (int i = 0; i <= trials; ++i) {
         MemoryStream s;
         int32 written = 0;
@@ -143,7 +153,20 @@ void parts(const std::vector<char>& bytes, int trials) {
         auto start = Clock::now();
         const auto state = read_state(&s);
         const double d = ms_since(start);
-        const auto& c = *state.configuration;
+        // PERF-84: a list as HostFilter checks it before choosing an entry
+        // (storable_host_list()), and the entry for 48 kHz as the filter.
+        double lc = 0;
+        const convolver::Configuration* chosen = nullptr;
+        if (state.list) {
+            start = Clock::now();
+            require(convolver::storable_host_list(*state.list), "a storable list");
+            lc = ms_since(start);
+            for (const auto& e : *state.list)
+                if (!chosen && e.filter->sample_rate == 48000)
+                    chosen = e.filter.get();
+            require(chosen != nullptr, "a 48 kHz entry in the list");
+        }
+        const auto& c = chosen ? *chosen : *state.configuration;
         start = Clock::now();
         convolver::validate_configuration(c);
         const double v = ms_since(start);
@@ -163,6 +186,11 @@ void parts(const std::vector<char>& bytes, int trials) {
         volatile auto k = convolver::detail::kernel_sums(c).peak;
         (void)k;
         const double ks = ms_since(start);
+        // As HostFilter finds the estimated gain figure from the peak.
+        start = Clock::now();
+        volatile auto noise = convolver::detail::estimate_attenuation(c, k).noise_peak;
+        (void)noise;
+        const double es = ms_since(start);
         start = Clock::now();
         volatile auto silent = convolver::detail::plays_silence(c);
         (void)silent;
@@ -186,17 +214,21 @@ void parts(const std::vector<char>& bytes, int trials) {
         validate.push_back(v);
         tail.push_back(tl);
         sums.push_back(ks);
+        estimate.push_back(es);
+        list_check.push_back(lc);
         silence.push_back(sil);
         identity.push_back(ident);
         engine.push_back(en);
         encode.push_back(ec);
     }
-    std::printf("  parts (ms): read_state %.1f, validate_configuration %.1f, filter_key %.1f, "
-                "configuration_tail_frames from the key %.1f, kernel_sums %.1f, plays_silence "
-                "%.3f, Engine %.1f, "
+    std::printf("  parts (ms): read_state %.1f, storable_host_list %.1f, "
+                "validate_configuration %.1f, filter_key %.1f, "
+                "configuration_tail_frames from the key %.1f, kernel_sums %.1f, "
+                "estimate_attenuation %.1f, plays_silence %.3f, Engine %.1f, "
                 "encode_host_state %.1f\n",
-                median(decode), median(validate), median(identity), median(tail), median(sums),
-                median(silence), median(engine), median(encode));
+                median(decode), median(list_check), median(validate), median(identity),
+                median(tail), median(sums), median(estimate), median(silence), median(engine),
+                median(encode));
 }
 } // namespace
 int main(int argc, char** argv) try {
