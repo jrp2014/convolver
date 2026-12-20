@@ -15,8 +15,9 @@ file](configuration.md) for a crossover, or a [list](plugin-filters.md#configura
 to switch filters with the sample rate. Convolver applies filters you
 [make or obtain elsewhere](concepts.md#where-each-comes-from).
 
-**Status.** Hands-on [host checks](../project/status.md) cover macOS.
-Windows and Linux have automated tests only.
+**Status.** The [host checks](../project/status.md) include macOS and
+Windows and Linux virtual machines. Results depend on the host version
+and plug-in format.
 
 [Examples and performance measurements](features.md)
 
