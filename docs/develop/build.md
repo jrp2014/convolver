@@ -837,7 +837,7 @@ would have its pragma and reason without that guard, since no compiler will
 stop giving it; none has one today. Where a format is one of several
 literals, each branch passes its literal to `snprintf`, or the number goes
 through `decimal_text.hpp`; an Objective-C object cast is a `static_cast`
-(CI-115 to CI-117). The overnight full CI's newest-GCC job runs
+(CI-116, CI-117 and CI-120). The overnight full CI's newest-GCC job runs
 `scripts/check_false_warnings.py`, which builds the native targets with
 that macro defined, in Debug and Release, with the newest GCC, and lists in
 its summary whether each silenced warning is still given; one that no longer
