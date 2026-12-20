@@ -1,0 +1,123 @@
+{
+ "duration_s": 45.845,
+ "wall_s": 45.829,
+ "in_samples": 4043520,
+ "out_samples": 4043520,
+ "player_exit": 0,
+ "stderr": "",
+ "output_reads": 7832,
+ "first_output_s": 0.074,
+ "longest_gap_s": 0.0344,
+ "gaps_over_50_ms": 0,
+ "differing_samples_first_7_s": 0,
+ "differing_samples_from_42_s": 0,
+ "nonfinite": 0,
+ "max_jump_whole_in": [
+  0.1752,
+  39.814
+ ],
+ "max_jump_whole_out": [
+  0.1628,
+  40.958
+ ],
+ "events": [
+  {
+   "label": "concert hall",
+   "t_click": 8.084,
+   "t_applied": 8.467,
+   "state": "1 - concert-hall.txt / revision 1\nmanual / manual setting 0 dB / 100.0% wet\nLevels (dBFS) -10.8 -8.8\nPeak holds (dBFS) -5.2 -3.4\n394240 frames processed",
+   "max_jump_out": [
+    0.1021,
+    8.354
+   ],
+   "max_jump_in": [
+    0.1021,
+    8.354
+   ]
+  },
+  {
+   "label": "manual -6 dB",
+   "t_click": 16.055,
+   "t_applied": 16.083,
+   "state": "1 - concert-hall.txt / revision 2\nmanual / manual setting -6 dB / 100.0% wet\nLevels (dBFS) -9.0 -9.5\nPeak holds (dBFS) -5.2 -3.4\n730112 frames processed",
+   "max_jump_out": [
+    0.0972,
+    16.461
+   ],
+   "max_jump_in": [
+    0.0825,
+    16.377
+   ]
+  },
+  {
+   "label": "mix 50%",
+   "t_click": 22.054,
+   "t_applied": 22.083,
+   "state": "1 - concert-hall.txt / revision 3\nmanual / manual setting -6 dB / 50.0% wet\nLevels (dBFS) -18.7 -15.0\nPeak holds (dBFS) -5.2 -3.4\n994304 frames processed",
+   "max_jump_out": [
+    0.0332,
+    22.334
+   ],
+   "max_jump_in": [
+    0.0743,
+    22.275
+   ]
+  },
+  {
+   "label": "telephone, 0 dB, mix 100%",
+   "t_click": 27.055,
+   "t_applied": 27.366,
+   "state": "2 - telephone.txt / revision 4\nmanual / manual setting 0 dB / 100.0% wet\nLevels (dBFS) -12.2 -10.4\nPeak holds (dBFS) -5.2 -3.4\n1227776 frames processed",
+   "max_jump_out": [
+    0.0677,
+    27.877
+   ],
+   "max_jump_in": [
+    0.0692,
+    27.961
+   ]
+  },
+  {
+   "label": "bypass",
+   "t_click": 32.055,
+   "t_applied": 32.266,
+   "state": "2 - telephone.txt / revision 5\nmanual / manual setting 0 dB / 100.0% wet / bypass\nLevels (dBFS) -19.4 -21.0\nPeak holds (dBFS) -5.2 -3.4\n1443840 frames processed",
+   "max_jump_out": [
+    0.0291,
+    31.979
+   ],
+   "max_jump_in": [
+    0.0303,
+    31.978
+   ]
+  },
+  {
+   "label": "echo, no bypass",
+   "t_click": 35.071,
+   "t_applied": 35.416,
+   "state": "3 - echo.txt / revision 6\nmanual / manual setting 0 dB / 100.0% wet\nLevels (dBFS) -15.1 -16.2\nPeak holds (dBFS) -5.1 -3.1\n1583104 frames processed",
+   "max_jump_out": [
+    0.0696,
+    35.495
+   ],
+   "max_jump_in": [
+    0.0851,
+    35.801
+   ]
+  },
+  {
+   "label": "identity",
+   "t_click": 40.054,
+   "t_applied": 40.316,
+   "state": "0 - identity.txt / revision 7\nmanual / manual setting 0 dB / 100.0% wet\nLevels (dBFS) -18.2 -15.9\nPeak holds (dBFS) -5.1 -3.1\n1798912 frames processed",
+   "max_jump_out": [
+    0.1487,
+    40.757
+   ],
+   "max_jump_in": [
+    0.1512,
+    40.499
+   ]
+  }
+ ]
+}

@@ -1,0 +1,343 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Drive a live child, stopping the PCM clock between blocks."""
+
+import array
+import faulthandler
+import http.client
+import json
+import math
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import wave
+from pathlib import Path
+from urllib.parse import urlsplit
+
+ENGINE = Path(sys.argv.pop(1)).resolve()
+SCRIPT = Path(__file__).resolve().parents[2] / 'scripts' / 'stream_player.py'
+BLOCK = struct.Struct('<256f')
+RATE = 48000
+FINAL = {'load': 0, 'gain_db': 0, 'gain_mode': 'manual', 'mix': 1, 'bypass': False}
+
+
+def music(frames, start=0):
+    """Deterministic test signal: two detuned tones and a decaying click every 0.1 s."""
+    out = array.array('f')
+    for n in range(start, start + frames):
+        t = n / RATE
+        click = 0.3 * math.exp(-(n % 4800) / 40) if n % 4800 < 400 else 0
+        out.append(0.25 * math.sin(2 * math.pi * 220 * t) + 0.15 * math.sin(2 * math.pi * 331.5 * t) + click)
+    return out
+
+
+def halved(signal):
+    return array.array('f', (x * 0.5 for x in signal))
+
+
+class Stream(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.files = []
+        for name, tap in [('half', 16384), ('negative', -8192)]:
+            path = Path(folder.name) / f'{name}.wav'
+            with wave.open(str(path), 'wb') as f:
+                f.setparams((1, 2, 48000, 1, 'NONE', ''))
+                f.writeframes(struct.pack('<h', tap))
+            self.files.append(path)
+        self.files.append(Path(folder.name) / 'missing.wav')
+        self.args = ['48000', '1', '1', *self.files]
+
+    def start(self, *, web=False):
+        if web:
+            cmd = [sys.executable, SCRIPT, '--engine', ENGINE, *self.args]
+            fds = ()
+        else:
+            self.sock, child = socket.socketpair()
+            self.sock.settimeout(5)
+            self.addCleanup(self.sock.close)
+            self.reader = self.sock.makefile('rb')
+            self.addCleanup(self.reader.close)
+            fds = (child.fileno(),)
+            cmd = [ENGINE, '--control-fd', str(child.fileno()), *self.args]
+        self.player = subprocess.Popen(
+            cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, pass_fds=fds
+        )
+        self.addCleanup(self.finish)
+        if not web:
+            child.close()
+
+    def finish(self):
+        if self.player is None:
+            return
+        out, err = self.player.communicate(timeout=10)
+        self.assertEqual(self.player.returncode, 0, err)
+        self.assertEqual(out, b'')
+
+    def block(self):
+        self.player.stdin.write(BLOCK.pack(*([0.5] * 256)))
+        self.player.stdin.flush()
+        return BLOCK.unpack(self.player.stdout.read(BLOCK.size))
+
+    def ask(self, **fields):
+        self.sock.sendall(json.dumps(fields).encode() + b'\n')
+        return json.loads(self.reader.readline())
+
+    def drain(self):
+        """Read stdout on a thread, so writes never wait on a full pipe."""
+        chunks = []
+        thread = threading.Thread(target=lambda: chunks.append(self.player.stdout.read()), daemon=True)
+        thread.start()
+
+        def result():
+            thread.join(30)
+            self.assertFalse(thread.is_alive(), 'the player did not close its output')
+            out = array.array('f')
+            out.frombytes(chunks[0])
+            return out
+
+        return result
+
+    def write(self, samples):
+        self.player.stdin.write(samples.tobytes())
+        self.player.stdin.flush()
+
+    def test_group(self):
+        self.start()
+        self.assertEqual(self.block(), (0.25,) * 256)
+        self.assertEqual(
+            self.ask(load=1, gain_db=-6, mix=0.5, bypass=False, gain_mode='manual'), {'ok': True, 'queued': 1}
+        )
+        before = self.ask(status=True)
+        self.assertTrue(before['pending'])
+        self.assertEqual((before['filter'], before['frames'], before['gain_db'], before['peaks']), (0, 256, 0, [0.25]))
+        self.assertFalse(self.ask(bypass=True)['ok'])
+        out = self.block()
+        self.assertNotEqual(out[0], 0.25)
+        self.assertAlmostEqual(out[-1], 0.25 - 0.0625 * 10 ** (-6 / 20), places=6)
+        after = self.ask(status=True)
+        self.assertEqual(
+            (after['revision'], after['filter'], after['frames'], after['mix'], after['gain_db']), (1, 1, 512, 0.5, -6)
+        )
+        self.assertFalse(after['pending'])
+        self.assertTrue(self.ask(bypass=True)['ok'])
+        self.assertEqual(self.block()[-1], 0.5)
+        for mode in ['clip-safe', 'estimated']:
+            self.assertTrue(self.ask(gain_mode=mode, mix=1, bypass=False)['ok'])
+            out = self.block()
+            if mode == 'clip-safe':
+                self.assertAlmostEqual(out[-1], -0.5, places=6)
+            self.assertEqual(self.ask(status=True)['gain_mode'], mode)
+
+    def test_refusal_is_atomic(self):
+        self.start()
+        self.assertFalse(self.ask(load=2, mix=0, bypass=True)['ok'])
+        self.assertFalse(self.ask(load=1, gain_db=-8, mix=1.1)['ok'])
+        self.assertFalse(self.ask(load=3)['ok'])
+        self.assertEqual(self.block(), (0.25,) * 256)
+        self.assertEqual(self.ask(status=True)['revision'], 0)
+
+    def test_framing(self):
+        self.start()
+        self.sock.sendall(b'{"gain_')
+        self.sock.sendall(b'db":-1,"gain_db":-2}\n{"mix":.1}\n' + b' ' * 5000 + b'{}\n{"status":true}\r\n')
+        for _ in range(3):
+            self.assertFalse(json.loads(self.reader.readline())['ok'])
+        self.assertEqual(json.loads(self.reader.readline())['revision'], 0)
+        self.player.stdin.write(struct.pack('<f', 0.5))
+        self.player.stdin.close()
+        self.assertEqual(self.player.stdout.read(), struct.pack('<f', 0.25))
+
+    def test_stereo(self):
+        self.args[1:3] = ['2', '2']
+        self.start()
+        frames = struct.Struct('<512f')
+        self.player.stdin.write(frames.pack(*([0.125, -0.25] * 256)))
+        self.player.stdin.flush()
+        self.assertEqual(frames.unpack(self.player.stdout.read(frames.size)), (0.0625, -0.125) * 256)
+        self.assertEqual(self.ask(status=True)['peaks'], [0.0625, 0.125])
+
+    def test_stop_controller(self):
+        cmd = [sys.executable, SCRIPT, '--engine', ENGINE, *self.args]
+        with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+            self.assertTrue(proc.stderr.readline().startswith(b'http://127.0.0.1:'))
+            proc.send_signal(signal.SIGINT)
+            self.assertEqual(proc.wait(timeout=10), 130)
+            self.assertNotIn(b'Traceback', proc.stderr.read())
+
+    def test_browser_bridge(self):
+        self.start(web=True)
+        url = urlsplit(self.player.stderr.readline().decode().strip())
+        self.assertEqual(url.hostname, '127.0.0.1')
+        conn = http.client.HTTPConnection(url.hostname, url.port, timeout=5)
+        self.addCleanup(conn.close)
+        conn.request('GET', '/')
+        self.assertIn(b'Apply together', conn.getresponse().read())
+        good = {'Origin': f'http://{url.netloc}', 'Content-Type': 'application/json', 'X-Control': url.fragment}
+        # Each request lacks one thing: the token, the page's own origin, the
+        # JSON type that forces a browser's preflight, or the loopback host
+        # name (a rebound DNS name reaching 127.0.0.1).
+        for change in [
+            {'X-Control': None},
+            {'X-Control': 'x' * len(url.fragment)},
+            {'Origin': 'http://evil.example'},
+            {'Content-Type': 'text/plain'},
+            {'Host': f'evil.example:{url.port}'},
+        ]:
+            headers = {k: v for k, v in {**good, **change}.items() if v is not None}
+            conn.request('POST', '/control', '{"mix":0}', headers)
+            response = conn.getresponse()
+            response.read()
+            self.assertEqual(response.status, 403, change)
+        conn.request('GET', '/', headers={'Host': f'evil.example:{url.port}'})
+        response = conn.getresponse()
+        response.read()
+        self.assertEqual(response.status, 404)
+        headers = good
+        conn.request('POST', '/control', '{"mix":0,"mix":1}', headers)
+        self.assertFalse(json.loads(conn.getresponse().read())['ok'])
+        conn.request('POST', '/control', '{"mix":0}', headers)
+        self.assertEqual(json.loads(conn.getresponse().read())['queued'], 1)
+        self.assertEqual(self.block()[-1], 0.5)
+        conn.request('POST', '/control', '{"status":true}', headers)
+        status = json.loads(conn.getresponse().read())
+        self.assertEqual(status['mix'], 0)
+        self.assertEqual(status['levels'], [0.5])
+        self.assertIn('half.wav', status['files'][0])
+
+    def test_partial_frame(self):
+        # The complete frames before a partial one at the end still play,
+        # then the player says what it dropped and fails.
+        self.start()
+        self.player.stdin.write(struct.pack('<2f', 0.5, -0.5) + b'\0\0')
+        self.player.stdin.close()
+        self.assertEqual(self.player.stdout.read(), struct.pack('<2f', 0.25, -0.25))
+        self.assertEqual(self.player.wait(timeout=10), 1)
+        self.assertIn(b'its last 2 bytes were not played', self.player.stderr.read())
+        self.player.stdout.close()
+        self.player.stderr.close()
+        self.player = None
+
+    def test_extended_stream_with_changes(self):
+        # Ten seconds of audio pass while 160 groups are queued, refused while
+        # one waits and applied at block boundaries. Every frame comes back,
+        # the counters only move forward, and once the last group has applied
+        # and its ramps have ended the output is exactly the first filter's.
+        self.start()
+        result = self.drain()
+        chunk, sent, applied, frames, revision = 2048, array.array('f'), 0, 0, 0
+        groups = [
+            {'load': 1, 'gain_db': -3.5},
+            {'mix': 0.25, 'gain_mode': 'estimated'},
+            {'load': 0, 'bypass': True},
+            {'bypass': False, 'gain_mode': 'clip-safe', 'mix': 1},
+            {'gain_db': 6, 'gain_mode': 'manual'},
+        ]
+        for k in range(10 * RATE // chunk):
+            samples = music(chunk, len(sent))
+            sent.extend(samples)
+            self.write(samples)
+            reply = self.ask(**groups[k % len(groups)])
+            self.assertTrue(reply['ok'] or reply['error'] == 'Update pending', reply)
+            applied += reply['ok']
+            status = self.ask(status=True)
+            self.assertGreaterEqual(status['frames'], frames)
+            self.assertGreaterEqual(status['revision'], revision)
+            self.assertTrue(all(math.isfinite(x) for x in status['peaks'] + status['levels']), status)
+            frames, revision = status['frames'], status['revision']
+        self.assertGreater(applied, 100)
+        while not self.ask(**FINAL)['ok']:
+            samples = music(256, len(sent))
+            sent.extend(samples)
+            self.write(samples)
+        while (status := self.ask(status=True))['pending']:
+            samples = music(256, len(sent))
+            sent.extend(samples)
+            self.write(samples)
+        self.assertEqual(status['revision'], applied + 1)
+        tail = music(RATE, len(sent))
+        sent.extend(tail)
+        self.write(tail)
+        self.player.stdin.close()
+        out = result()
+        self.assertEqual(len(out), len(sent))
+        self.assertTrue(all(math.isfinite(x) and abs(x) < 2 for x in out))
+        self.assertEqual(out[-RATE // 2 :], halved(sent[-RATE // 2 :]))
+
+    def test_controller_disconnect(self):
+        # The controller queues a group and goes away, with half a request
+        # left unsent. Audio keeps flowing, the group applies at the next
+        # block, the partial line is never applied and EOF ends the run.
+        self.start()
+        self.assertEqual(self.block(), (0.25,) * 256)
+        self.assertTrue(self.ask(load=1, gain_db=-6)['ok'])
+        self.sock.sendall(b'{"bypass":tr')
+        self.reader.close()
+        self.sock.close()
+        result = self.drain()
+        signal_in = music(5 * RATE)
+        for i in range(0, len(signal_in), 4096):
+            self.write(signal_in[i : i + 4096])
+        self.player.stdin.close()
+        out = result()
+        self.assertEqual(len(out), len(signal_in))
+        expected = array.array('f', (x * -0.25 * 10 ** (-6 / 20) for x in signal_in[RATE:]))
+        for got, want in zip(out[RATE:], expected):
+            self.assertAlmostEqual(got, want, places=6)
+
+    def test_launcher_and_browser_disconnect(self):
+        # A browser that drops a request half sent changes nothing and the
+        # page keeps working; a launcher killed outright leaves the player
+        # streaming with the last applied settings until EOF.
+        self.start(web=True)
+        url = urlsplit(self.player.stderr.readline().decode().strip())
+        headers = {'Origin': f'http://{url.netloc}', 'Content-Type': 'application/json', 'X-Control': url.fragment}
+        broken = socket.create_connection((url.hostname, url.port), timeout=5)
+        broken.sendall(
+            b'POST /control HTTP/1.1\r\nHost: '
+            + url.netloc.encode()
+            + b'\r\nOrigin: http://'
+            + url.netloc.encode()
+            + b'\r\nContent-Type: application/json\r\nX-Control: '
+            + url.fragment.encode()
+            + b'\r\nContent-Length: 40\r\n\r\n{"bypass":true}'
+        )
+        # A whole, valid group, but shorter than announced: the browser went
+        # away, so none of it may apply.
+        broken.shutdown(socket.SHUT_WR)
+        self.assertIn(b' 400 ', broken.recv(4096))
+        broken.close()
+        conn = http.client.HTTPConnection(url.hostname, url.port, timeout=5)
+        self.addCleanup(conn.close)
+        conn.request('POST', '/control', '{"status":true}', headers)
+        self.assertEqual(json.loads(conn.getresponse().read())['revision'], 0)
+        conn.request('POST', '/control', '{"load":1}', headers)
+        self.assertEqual(json.loads(conn.getresponse().read())['queued'], 1)
+        self.assertEqual(self.block()[-1], -0.125)
+        conn.request('POST', '/control', '{"status":true}', headers)
+        status = json.loads(conn.getresponse().read())
+        self.assertEqual((status['revision'], status['filter'], status['mix']), (1, 1, 1))
+        conn.close()
+        self.player.kill()
+        self.player.wait(timeout=10)
+        for _ in range(400):
+            self.assertEqual(self.block(), (-0.125,) * 256)
+        # The player is the last holder of the output pipe: EOF there means
+        # it has ended after its input did.
+        self.player.stdin.close()
+        self.assertEqual(self.player.stdout.read(), b'')
+        self.player.stdout.close()
+        self.player.stderr.close()
+        self.player = None
+
+
+if __name__ == '__main__':
+    # A hang prints every thread's stack before CTest's limit, so the
+    # failure names the test and the wait that never ended.
+    faulthandler.dump_traceback_later(45, exit=True)
+    unittest.main()

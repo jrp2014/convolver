@@ -212,6 +212,8 @@ jobs:
       # CI-10: the Linux candidate is built with networking disabled (a new
       # network namespace, back as the runner user), as anyone building the
       # corresponding source would, so no second offline build is needed.
+      # The namespace has only its own loopback, brought up for tests that
+      # talk to 127.0.0.1 (EDGE-21); nothing outside the runner is reachable.
       # An outer limit, so a test that CTest cannot end does not hold the
       # runner for GitHub's default of six hours (CI-22).
       - name: Build and test Unix candidate
@@ -222,7 +224,8 @@ jobs:
             --archive build/source/Convolver-source.tar.gz
             --platform "$CANDIDATE_PLATFORM" --work build/candidate)
           if [ "$RUNNER_OS" = Linux ]; then
-            sudo -E unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
+            sudo -E unshare --net -- sh -c 'ip link set lo up && exec "$@"' sh \
+              setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
               env PATH="$PATH" HOME="$HOME" "${command[@]}"
           else
             "${command[@]}"
@@ -235,7 +238,8 @@ jobs:
             --archive build/source/Convolver-source.tar.gz
             --platform "$CANDIDATE_PLATFORM" --work build/candidate --output build/assets)
           if [ "$RUNNER_OS" = Linux ]; then
-            sudo -E unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
+            sudo -E unshare --net -- sh -c 'ip link set lo up && exec "$@"' sh \
+              setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
               env PATH="$PATH" HOME="$HOME" "${command[@]}"
           else
             "${command[@]}"
