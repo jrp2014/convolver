@@ -458,12 +458,11 @@ bool Processor::observe_faults() noexcept {
     observe_skipped(false);
     const auto fresh = core_.observe_faults();
     // ROBUST-16: what the last refused call held, which the shared
-    // explanation cannot know. DIAG-47: only a record written since the last
-    // one explained, read whole (refusal_sequence_); a refusal counted
-    // before its record was written is explained with the next record.
-    if (!fresh.faults.invalid_call && !refusal_unexplained_)
-        return fresh.any();
-    refusal_unexplained_ = true;
+    // explanation cannot know. DIAG-47: each record once, read whole
+    // (refusal_sequence_), whether or not this observation counted its
+    // refusal: HostProcessor counts a call it refuses itself just before
+    // segment() records it, so the record can come one observation after
+    // the count, and an older record must not stand in for it.
     constexpr auto relaxed = std::memory_order_relaxed;
     for (int attempt = 0; attempt < 8; ++attempt) {
         const auto sequence = refusal_sequence_.load(std::memory_order_acquire);
@@ -476,9 +475,8 @@ bool Processor::observe_faults() noexcept {
         if (refusal_sequence_.load(relaxed) != sequence)
             continue; // Written meanwhile: read the newer record.
         if (sequence == refusal_explained_)
-            break; // Explained already; its record comes later.
+            break; // Explained already.
         refusal_explained_ = sequence;
-        refusal_unexplained_ = false;
         core_.lines.add_each([&] {
             return why == refused_channels
                        ? "The last call it refused had " + std::to_string(inputs) + " input and " +
@@ -1061,7 +1059,7 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
     // the host shrank its largest block (setupProcessing() while active)
     // after process() checked the call; its figures are recorded here.
     if (!processed)
-        record_refusal(d, count, static_cast<int32>(host.max_frames()), refused_shape);
+        record_refusal(d, d.numSamples, static_cast<int32>(host.max_frames()), refused_shape);
     if (processed) {
         constexpr auto relaxed = std::memory_order_relaxed;
         bypass_trace_.last_audio.store(bypass ? 1 : 0, relaxed);

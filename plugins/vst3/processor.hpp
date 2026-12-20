@@ -393,16 +393,14 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // DIAG-47: written only by the audio thread (record_refusal()), for
     // every refused call, the ones HostProcessor refuses itself included,
     // under a sequence count that is odd while a record is written, so that
-    // observe_faults() reads one call's figures or none.
+    // observe_faults() reads one call's figures or none, and explains each
+    // record once.
     enum Refusal : std::int32_t { refused_shape = 1, refused_channels = 2 };
     std::atomic<std::uint32_t> refusal_sequence_{0};
     std::atomic<std::int32_t> refusal_{0}, refused_frames_{0}, refused_largest_{0},
         refused_inputs_{0}, refused_outputs_{0};
-    // Control lock: the sequence count last explained, and whether a
-    // refusal was counted with no new record to explain it yet (the audio
-    // thread records a call HostProcessor refused just after it is counted).
+    // Control lock: the sequence count last explained.
     std::uint32_t refusal_explained_ = 0;
-    bool refusal_unexplained_ = false;
     // Audio thread: counts a call refused before it played, as a fault
     // with a processor and as a skipped block without one.
     void refuse_block(HostProcessor*, const Steinberg::Vst::ProcessData&,

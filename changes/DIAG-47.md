@@ -6,17 +6,18 @@
 - VST3 (DIAG-47): the log names the figures of the call Convolver
   refused, not an earlier one's. A host that shrank its largest block
   while a longer block was being played had that block explained with an
-  earlier refusal's frames and block size, or with none. The figures are
-  now recorded for every refused call and read whole, never mixed from
-  two calls.
+  earlier refusal's frames and block size. The figures are now recorded
+  for every refused call, as the call's whole length even where automation
+  split it, and read whole, never mixed from two calls.
 
 ## For contributors
 
 - Tests (DIAG-47): `vst3.adapter`'s `refusal_figures_are_the_calls` holds
   a block after `process()`'s check (`holding_for_tests`) while
   `setupProcessing()` shrinks the largest block, so `HostProcessor` refuses
-  it itself, and requires the log to name that block's 400 frames and
-  the new 256, not the earlier refusal's 600 and 512.
+  it itself after bypass automation split off its first 100 frames, and
+  requires the log to name that block's 400 frames and the new 256, not
+  the earlier refusal's 600 and 512 or the refused part's 300.
 
 ## Done
 

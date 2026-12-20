@@ -3535,7 +3535,8 @@ void restored_settings_before_handover() {
 // held (holding_for_tests) while the host shrinks its largest block below
 // it (setupProcessing() while active), so HostProcessor refuses and counts
 // the call itself. The log names that block's frames and the new largest
-// block, not an earlier refusal's.
+// block, not an earlier refusal's, nor the frames of the part of the block
+// that bypass automation split off.
 namespace refusal {
 std::atomic<bool> inside{false}, leave{false};
 void hold_block() {
@@ -3577,6 +3578,12 @@ void refusal_figures_are_the_calls() {
     } unhook;
     holding_for_tests = refusal::hold_block;
     d.numSamples = 400;
+    // Bypass automation splits the block: its first 100 frames play, and
+    // the rest is refused, but the figures are the call's.
+    ParameterChanges automation(1);
+    int32 index = 0;
+    automation.addParameterData(bypass_id, index)->addPoint(100, 0, index);
+    d.inputParameterChanges = &automation;
     std::atomic<tresult> played{kResultOk};
     std::thread audio([&] { played.store(p.process(d)); });
     while (!refusal::inside.load())
