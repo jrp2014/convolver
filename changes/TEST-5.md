@@ -3,9 +3,11 @@
 
 ## For contributors
 
-- Tests (TEST-5): `vst3.adapter` builds its processors, buses and blocks
-  through shared helpers instead of repeating each step, with the same
-  cases and checks. A measurement of the codebase found no thousand-line
+- Tests (TEST-5): `vst3.adapter` prepares, starts, stops and connects its
+  processors, builds its blocks and states and rewinds its streams through
+  shared helpers instead of repeating each step: 367 fewer lines of code
+  (6,689 to 6,322, by `cloc`), with the same cases and checks. Six faults
+  put into the VST3 processor failed the same cases before and after. A measurement of the codebase found no thousand-line
   cut in the product's code
   ([codebase size](../docs/archive/reviews/2026-12-20-codebase-size.md)).
 
