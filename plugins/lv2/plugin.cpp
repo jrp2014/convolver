@@ -238,9 +238,19 @@ struct Instance {
     // measured from is the processor's (HostProcessor::clear_faults(), which
     // HostFilter::load calls on an accepted load; a new processor starts at 0).
     std::atomic<bool> fault_report_queued{false};
-    // The fault total the last report covers: set by run() when it schedules
-    // one and by work() when it has logged, never both at once (one report at
-    // a time); reset with the processor.
+    // The fault total the last report covers: set by run() once
+    // schedule_work() has accepted a report, and by work() once it has
+    // logged. DIAG-46: run()'s store can land after work()'s, with a
+    // synchronous worker (work() inside schedule_work(), as when a host
+    // free-wheels) or a quick worker thread, leaving the total run() saw
+    // rather than the one work() logged. On the same processor that is
+    // never more than work() logged, as only run() counts faults and it is
+    // busy scheduling meanwhile, so at worst run() asks for one more report,
+    // which finds nothing new to log (HostFilter::observe() returns each
+    // fault once, under `control`). A total taken from the processor that
+    // played before the newest is replaced when run() adopts the newest
+    // (reset to 0 when no report is queued) or by the queued report's work(). No report is lost or
+    // given twice (lv2.adapter fault_reports_once_each).
     std::atomic<std::uint64_t> faults_reported{0};
     // ROBUST-17: blocks run() played with no processor, writing silence:
     // before activation, after deactivation, or when activation could not
@@ -1156,7 +1166,9 @@ Status shown_status(const Instance& p) {
 
 // DIAG-1: new faults are explained by work(), outside the audio thread. One
 // report at a time; a host without a worker explains them at the next save,
-// restore, activation or deactivation.
+// restore, activation or deactivation. The total is stored after
+// schedule_work() returns, which may be after work() has stored its own
+// (faults_reported, DIAG-46).
 void report_faults(Instance& p) {
     const auto total = fault_total(p);
     // Only for faults no report was scheduled for yet.

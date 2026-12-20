@@ -2873,6 +2873,55 @@ void skipped_runs_logged(host::World& world) {
     p.deactivate();
 }
 
+// DIAG-46 (the outside review of 19 December 2026): run() records the
+// fault total it schedules a report for after schedule_work() returns, and
+// work() records the total it logged, so with a synchronous worker (work()
+// inside schedule_work(), as when a host free-wheels) or a quick worker
+// thread, run()'s older total can land last. Whatever the order, every
+// invalid sample is reported exactly once: the counts the log's lines give
+// add up to the samples sent, never fewer (a report lost) or more (given
+// twice). One invalid sample in each of several runs, faster than the
+// threaded worker reports them.
+void fault_reports_once_each(host::World& world, const fs::path& work) {
+    const auto files = worker_files(work);
+    for (const auto mode :
+         {host::Worker::synchronous, host::Worker::immediate, host::Worker::threaded}) {
+        const auto label =
+            "fault reports, worker mode " + std::to_string(static_cast<int>(mode)) + ": ";
+        auto p = worker_instance(world, mode);
+        p->activate();
+        p->set_filter(files.original.string());
+        settle(*p);
+        {
+            const std::lock_guard lock(p->log.mutex);
+            p->log.messages.clear();
+        }
+        constexpr int runs = 12;
+        std::vector<float> invalid(2 * 64, 0.f);
+        invalid[10] = std::numeric_limits<float>::quiet_NaN();
+        for (int i = 0; i < runs; ++i)
+            static_cast<void>(render(*p, invalid, 64, 64));
+        settle(*p);
+        settle(*p);
+        // "the host sent invalid samples (once)" or "(N times)".
+        std::uint64_t reported = 0;
+        {
+            const std::lock_guard lock(p->log.mutex);
+            const std::string marker = "the host sent invalid samples (";
+            for (const auto& m : p->log.messages) {
+                const auto at = m.text.find(marker);
+                if (at == std::string::npos)
+                    continue;
+                const auto count = m.text.substr(at + marker.size());
+                reported += count.rfind("once", 0) == 0 ? 1 : std::stoull(count);
+            }
+        }
+        check(reported == runs, label + std::to_string(reported) +
+                                    " invalid samples reported for " + std::to_string(runs) +
+                                    " sent");
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc != 5) {
         std::cerr << "usage: " << argv[0]
@@ -2899,6 +2948,7 @@ int main(int argc, char** argv) {
         pending_settings_stay_active(world, work);
         activation_names_estimate(world);
         skipped_runs_logged(world);
+        fault_reports_once_each(world, work);
         oversized_files(world, work);
         damaged_messages(world, work);
         path_state(world, work);
