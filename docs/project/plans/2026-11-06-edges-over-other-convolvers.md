@@ -877,7 +877,10 @@ processor. Change several settings together, read back the active
 filter and output peaks, and check the samples at the boundary. Repeat
 with a filter the player cannot load. The whole group must be refused
 and the previous filter must keep playing. The browser may select only
-files the operator named at launch.
+files the operator named at launch. The
+[first paced check](../../archive/test-results/2026-12-20-edge-21-paced-playback/README.md)
+played music in real time while a browser applied seven changes; a
+listening check is still owed.
 
 ### 17. Combine filters offline
 

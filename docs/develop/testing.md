@@ -1102,7 +1102,8 @@ changed-directory upgrades, locked-file uninstall recovery, the replacement
 of a copied bundle, and the move of an older per-user copy, whole, out of
 the hosts' way, while a newer one, another product's, one that also serves
 the other architecture and one of unknown version stay (REL-30). The Linux
-candidate is built with networking disabled, from the archive alone, with
+candidate is built with networking disabled (a network namespace with only
+its own loopback, which the stream tests use), from the archive alone, with
 CMake's default generator (Unix Makefiles); the
 [earlier build](../archive/reviews/2026-11-08-testing-guide-evidence.md#how-the-candidates-were-built-before-november-2026)
 is archived. The macOS candidates use Ninja and Windows Visual Studio

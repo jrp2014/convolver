@@ -400,7 +400,17 @@ input and output redirections with pipes from a paced source and to a
 player that takes interleaved little-endian 32-bit float PCM. The three
 numbers are the rate in Hz and the input and output channel counts.
 The first filter plays immediately. Further paths are choices for a
-replacement. Check the output routing and start at low volume.
+replacement. Check the output routing and start at low volume. With
+FFmpeg installed, this plays a music file in real time through the
+stereo example (`-re` paces the decoder, `ffplay` plays the result):
+
+```sh
+ffmpeg -v error -re -i music.flac -f f32le -ar 48000 -ac 2 - | python3 scripts/stream_player.py 48000 2 2 examples/first-use/stereo/filter.cfg examples/first-use/mono/impulse.wav | ffplay -v error -nodisp -autoexit -f f32le -ar 48000 -ch_layout stereo -
+```
+
+The [first paced check](../archive/test-results/2026-12-20-edge-21-paced-playback/README.md)
+played 46 seconds of music this way while a browser applied seven
+changes.
 
 The [Python launcher](../../scripts/stream_player.py) uses the standard
 library. It leaves both PCM streams with the child process and hosts
