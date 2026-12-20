@@ -2635,9 +2635,9 @@ struct LatencyHold {
     At at = At::start;                     // Where its runs are held.
     bool released = false, closing = false;
     int runs = 0; // Of that unit.
-    // The same count, for a test that must wait for a held run without
+    // The same count, for a test that waits for a held run without
     // synchronising with it (relaxed: no happens-before edge for
-    // ThreadSanitizer, unlike the mutex), as formats_while_latency_work_runs.
+    // ThreadSanitizer, unlike the mutex), formats_while_latency_work_runs.
     std::atomic<int> reached{0};
 };
 // AU-3: the hooks below are set once in main(), before any unit exists, and
@@ -2868,11 +2868,16 @@ void bypass_without_filter_while_latency_work_holds_lock() {
 
 // AU-23 (the outside review of 19 December 2026): a call that only tries
 // the control lock, so as not to wait for a load, must not wait for it when
-// it then tells the host and the window either. The bypass takes the free
-// lock and lets it go; just then (au::status_notifying_for_tests) the
-// Latency work takes it and is held there, as a load preparing a filter
-// would hold it. Switching bypass must still return at once, and the Status
-// say Bypassed.
+// it then tells the host and the window either, and must not leave the
+// Status stale. The bypass takes the free lock and lets it go; just then
+// (au::status_notifying_for_tests) a load takes it and wakes the Latency
+// work, which is held while it has the lock, as a load preparing a filter
+// would hold it; and the log stops being writable, so the notification has
+// a Status change to make that it cannot make without the lock. Switching
+// bypass must still return at once, and the Latency work then show that
+// the log could not be written. The held run itself, with the Latency
+// unchanged, notifies nothing, so only the run the notification asked for
+// can show it.
 // The hook is set once in main() (AU-3) and acts only on the thread the test
 // names, which it names before it starts the call.
 std::atomic<std::thread::id> notifying_thread{};
@@ -2885,8 +2890,24 @@ void hold_notification(AudioComponentInstance) noexcept {
     notifying->set_value();
     lock_taken.wait();
 }
+bool report_says_log_written(Unit& unit) {
+    CFTypeRef value = nullptr;
+    UInt32 size = sizeof value;
+    check(AudioUnitGetProperty(unit.get(), au::report_property, kAudioUnitScope_Global, 0, &value,
+                               &size),
+          "report property");
+    require(value && CFGetTypeID(value) == CFDataGetTypeID(), "the report is not data");
+    const auto data = static_cast<CFDataRef>(value);
+    const auto r =
+        decode_report(std::string_view(reinterpret_cast<const char*>(CFDataGetBytePtr(data)),
+                                       static_cast<std::size_t>(CFDataGetLength(data))));
+    CFRelease(value);
+    require(r.has_value(), "the report property does not decode");
+    return r->log_written;
+}
 void bypass_while_lock_taken_before_notifying() {
     auto unit = latency_unit();
+    require(report_says_log_written(*unit), "before the test the log was not written");
     const HoldScope scope(unit->get(), LatencyHold::At::locked);
     auto& hold = scope.hold;
     std::promise<void> reached, taken;
@@ -2897,6 +2918,7 @@ void bypass_while_lock_taken_before_notifying() {
     // `reached` outlives the test.
     struct Forget {
         ~Forget() {
+            notifying_thread = std::thread::id{};
             notifying = nullptr;
             lock_taken = {};
         }
@@ -2905,22 +2927,36 @@ void bypass_while_lock_taken_before_notifying() {
         notifying_thread = std::this_thread::get_id();
         unit->set_bypass(true);
     });
-    // Whatever happens below, nothing is left waiting.
+    // Whatever happens below, nothing is left waiting, and the log is
+    // writable again (a line written to it says so to host_log_written()).
+    namespace fs = std::filesystem;
+    const auto permissions = fs::status(process_log).permissions();
     struct Undo {
         std::promise<void>& taken;
         LatencyHold& hold;
+        fs::perms permissions;
         ~Undo() {
             try {
                 taken.set_value();
             } catch (const std::future_error&) { // Already set.
             }
             release(hold);
+            std::error_code ignored;
+            fs::permissions(process_log, permissions, ignored);
+            convolver::host_log("AU-23 test", "The log is writable again.", false);
         }
-    } undo{taken, hold};
+    } undo{taken, hold, permissions};
     finish_within(std::async(std::launch::async, [&] { has_reached.wait(); }),
                   "switching bypass reaching its notification");
-    set_parameter(*unit, au::latency_parameter, 3.f); // The Latency work takes the lock.
+    // A load, which wakes the Latency work; its run takes the lock and is held.
+    check(unit->load(state_of(stereo(48000))), "filter");
     wait_for_hold(hold, [&] { return hold.runs > 0; }, "the Latency run holding the lock");
+    // As a log that a full disk or a changed folder stops: read-only, so the
+    // next line fails (the runners do not run tests as root).
+    fs::permissions(process_log,
+                    fs::perms::owner_read | fs::perms::group_read | fs::perms::others_read);
+    convolver::host_log("AU-23 test", "This line cannot be written.", false);
+    require(!convolver::host_log_written(), "a read-only log could still be written");
     taken.set_value();
     const bool prompt = switching.wait_for(std::chrono::seconds(10)) == std::future_status::ready;
     release(hold);
@@ -2928,22 +2964,30 @@ void bypass_while_lock_taken_before_notifying() {
     require(prompt, "switching bypass waited, in its notification, for the Latency work that "
                     "took the control lock after it");
     require(latency_settled(*unit), "the Latency work did not finish");
-    const auto text = status_text(*unit);
-    require(text == "Bypassed: the input plays unfiltered.",
-            "bypass with the lock taken before notifying: the Status says \"" + text + "\"");
+    require(!report_says_log_written(*unit),
+            "the log could not be written while the notification found the lock taken, but "
+            "neither it nor the Latency work said so");
+    AudioUnitParameterValue value = -1;
+    check(
+        AudioUnitGetParameter(unit->get(), au::status_parameter, kAudioUnitScope_Global, 0, &value),
+        "Status value");
+    require(static_cast<HostStatus>(std::lround(value)) == HostStatus::bypassed,
+            "bypass with the lock taken before notifying: the Status value is not Bypassed");
 }
 
 // AU-23: the host sets the stream formats while the Latency work holds the
 // control lock, having read the formats, as a host may set a rate while a
 // Latency change it made is applied. AUBase stores the formats unguarded, so
 // the work must read the copy made under the control lock, never AUBase's.
-// The test waits for the held run through a relaxed counter, so nothing
-// orders the work's read before the host's write but the component itself:
-// without the copy ThreadSanitizer reports the race (au.yml runs au.adapter
-// under it). Every build checks that the formats then take effect.
-// The thread that reads AUBase's formats is checked too
+// Each read of AUBase's formats is recorded
 // (au::stream_formats_read_for_tests): only the test's own threads, which set
-// them, may.
+// them, may make one, and the unfixed component failed here with one read on
+// the Latency work's thread (Audio Unit run 50668320253). The test waits for
+// the held run through a relaxed counter, so that ThreadSanitizer (au.yml runs
+// au.adapter under it) sees nothing but the component order the work's read
+// and the host's write; it did not report the unfixed race all the same (run
+// 50666853906), so the recorded reads are the check. Every build also checks
+// that the formats then take effect.
 std::atomic<AudioComponentInstance> formats_unit{nullptr};
 std::mutex formats_readers_lock;
 std::vector<std::thread::id> formats_readers; // Under formats_readers_lock.

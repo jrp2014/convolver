@@ -160,6 +160,9 @@ inline void (*stream_formats_read_for_tests)(AudioComponentInstance unit) noexce
 class Effect final : public ausdk::AUBase {
   public:
     explicit Effect(AudioComponentInstance);
+    // AU-23: AUBase creates the buses after the constructor
+    // (PostConstructorInternal()), so the formats are copied here.
+    void PostConstructor() override;
     ~Effect() override;
     Effect(const Effect&) = delete;
     Effect& operator=(const Effect&) = delete;
@@ -237,8 +240,8 @@ class Effect final : public ausdk::AUBase {
 
   private:
     // AU-23: AUBase's stream formats as a layout. AUBase stores them
-    // unguarded, so this is read only on the thread that sets them: the
-    // host's, in ChangeStreamFormat and Initialize.
+    // unguarded, so this is read only where nothing else can set them
+    // (PostConstructor) or on the thread that sets them (ChangeStreamFormat).
     HostLayout stream_layout();
     // Under the control lock: the formats as ChangeStreamFormat last copied
     // them (layout_), which every thread reads, the Latency work included.
@@ -314,7 +317,10 @@ class Effect final : public ausdk::AUBase {
     // notify_status() then tells listeners, outside the lock, as they may
     // call back into the unit.
     void update_status() noexcept;
-    void notify_status() noexcept;
+    // AU-23: `wait` only on the Latency work's queue, the one control thread
+    // that may wait for the lock; elsewhere it is only tried, and the Latency
+    // work asked to finish what it could not.
+    void notify_status(bool wait = false) noexcept;
     // PLUG-39 step 4a: what the Status and the window's report show, taken
     // under the control lock by update_status() whenever the control side changes
     // something, and combined, each time either is read, with the values
@@ -384,7 +390,8 @@ class Effect final : public ausdk::AUBase {
     // its own bit of the source's data (request_status()), and such a run
     // only shows the bypass in the Status: it does not touch the Latency
     // (AU-16). DIAG-40: so does a Mix that crosses 100%, as Silent depends
-    // on whether Mix lets the dry signal through.
+    // on whether Mix lets the dry signal through; and AU-23, a status
+    // notification that found the lock taken (notify_status()).
     // PLUG-10: a new Gain mode wakes the queue with its own bit
     // (gain_mode_wake): the run logs the mode and updates the Status.
     static constexpr std::uintptr_t latency_wake = 1, status_wake = 2, gain_mode_wake = 4;
@@ -500,7 +507,7 @@ class Effect final : public ausdk::AUBase {
     // ChangeStreamFormat; AUBase's default until then.
     std::atomic<double> host_rate_{kAUDefaultSampleRate};
     // AU-23, under the control lock: AUBase's stream formats (stream_layout()),
-    // copied by the constructor and by ChangeStreamFormat on the host's
+    // copied by PostConstructor and by ChangeStreamFormat on the host's
     // thread, so that the Latency work and a restore on another thread never
     // read AUBase's while the host sets them.
     HostLayout layout_{};
