@@ -468,15 +468,30 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
         v /= sum;
     const auto& d = energy;
     result.times.limit_frames = limit;
+    // ISO 3382-1 fits the decay from its onset: the band's first sample within
+    // 20 dB of its peak. Before it, leading silence (or a band filter's delay)
+    // would hold the curve near 0 dB and lengthen EDT.
+    std::size_t onset = 0;
+    {
+        double top = 0;
+        for (std::size_t i = 0; i < frames; ++i)
+            top = std::max(top, std::abs(x[i]));
+        while (onset + 1 < limit && std::abs(x[onset]) < 0.1 * top)
+            ++onset;
+    }
+    const double from_onset = d[onset];
     result.curve.resize(decay_curve_points);
     for (std::size_t k = 0; k < decay_curve_points; ++k)
         result.curve[k] = static_cast<float>(
             db_power(d[std::min(limit - 1, k * limit / (decay_curve_points - 1))]));
-    // Fit the curve between two levels: from the first frame at or below
-    // `top` dB to the first frame below `bottom` dB.
+    // Fit the curve between two levels relative to the energy from the onset:
+    // from the first frame after the onset at or below `top` dB to the first
+    // frame below `bottom` dB.
     const auto fit = [&](double top, double bottom) -> std::optional<double> {
-        const double upper = std::pow(10.0, top / 10), lower = std::pow(10.0, bottom / 10);
-        const auto begin = std::ranges::find_if(d, [&](double v) { return v <= upper; });
+        const double upper = from_onset * std::pow(10.0, top / 10);
+        const double lower = from_onset * std::pow(10.0, bottom / 10);
+        const auto begin = std::find_if(d.begin() + static_cast<std::ptrdiff_t>(onset), d.end(),
+                                        [&](double v) { return v <= upper; });
         const auto end = std::find_if(begin, d.end(), [&](double v) { return v < lower; });
         if (end == d.end()) // The curve never falls that far before the limit.
             return std::nullopt;
@@ -484,7 +499,7 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
         double n = 0, st = 0, sy = 0, stt = 0, sty = 0;
         for (auto it = begin; it != end; ++it) {
             const double t = static_cast<double>(std::distance(d.begin(), it)) / rate;
-            const double y = db_power(*it);
+            const double y = db_power(*it / from_onset);
             n += 1;
             st += t;
             sy += y;
@@ -663,7 +678,7 @@ std::string seconds(double s) {
     return fixed(s, 2) + " s";
 }
 std::string hertz(double f) {
-    if (f >= 1000)
+    if (f >= 999.5)
         return fixed(f / 1000, f >= 9950 ? 0 : 1) + " kHz";
     return fixed(f, f >= 99.5 ? 0 : 1) + " Hz";
 }
@@ -791,18 +806,23 @@ std::string phase_words(const PairResponse& p, const std::vector<double>& edges,
     }
     if (!any)
         text += " not available below the Nyquist frequency";
-    text += ", after a " + seconds(static_cast<double>(p.first_arrival_frame) / rate) +
-            " first arrival";
+    text += ", including the first arrival at " +
+            seconds(static_cast<double>(p.first_arrival_frame) / rate);
     if (p.phase_from_start)
         text += "; phase and group delay from 5 ms before to 50 ms after the first arrival, "
                 "since the decay lasts longer than 0.5 s";
     return text + ".";
 }
+// A decay time to the precision it has: hundredths of a second, or whole
+// milliseconds below 0.1 s.
+std::string decay_seconds(double s) {
+    return s < 0.1 ? fixed(s * 1000, 0) + " ms" : fixed(s, 2) + " s";
+}
 std::string decay_time(const DecayTimes& t) {
     if (t.t30_s)
-        return "T30 " + seconds(*t.t30_s);
+        return "T30 " + decay_seconds(*t.t30_s);
     if (t.t20_s)
-        return "T20 " + seconds(*t.t20_s);
+        return "T20 " + decay_seconds(*t.t20_s);
     return {};
 }
 std::string decay_words(const PairResponse& p, int rate) {
@@ -811,7 +831,7 @@ std::string decay_words(const PairResponse& p, int rate) {
     if (const auto t = decay_time(broadband); !t.empty()) {
         text += "broadband " + t;
         if (broadband.edt_s)
-            text += ", EDT " + seconds(*broadband.edt_s);
+            text += ", EDT " + decay_seconds(*broadband.edt_s);
     } else {
         const auto after_peak = seconds(static_cast<double>(p.frames - p.peak_frame) / rate);
         const auto range = decibels(std::max(0.0, broadband.range_db));
@@ -839,8 +859,9 @@ std::string decay_words(const PairResponse& p, int rate) {
     }
     if (longest && *longest != *shortest)
         text += "; longest at " + hertz(decay_band_centres_hz[*longest]) + " (" +
-                seconds(value(*longest)) + "), shortest at " +
-                hertz(decay_band_centres_hz[*shortest]) + " (" + seconds(value(*shortest)) + ")";
+                decay_seconds(value(*longest)) + "), shortest at " +
+                hertz(decay_band_centres_hz[*shortest]) + " (" + decay_seconds(value(*shortest)) +
+                ")";
     else if (longest)
         text += "; " + decay_time(p.decay[*longest]) + " at " +
                 hertz(decay_band_centres_hz[*longest]) + " only";

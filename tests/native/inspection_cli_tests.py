@@ -246,6 +246,17 @@ def response_reports():
         # Unverified coefficients: the response is null.
         (d / 'absent.cfg').write_text('48000 1 1 0\n0\n0\nmissing.wav\n0\n0\n0\n', encoding='utf-8')
         assert report(['--inspect', str(d / 'absent.cfg'), '--response'], 1)['configurations'][0]['response'] is None
+        # One missing file under --all-configurations drops every decoded filter (PERF-45): the
+        # verified entries say why their response is null instead of claiming they were not verified.
+        (d / 'list.txt').write_text('room.cfg\nabsent.cfg\n', encoding='utf-8')
+        every = report(['--inspect', str(d / 'list.txt'), '--all-configurations', '--response'], 1)
+        assert [(c['coefficients_verified'], c['response']) for c in every['configurations']] == [
+            (True, None),
+            (False, None),
+        ], every['configurations']
+        text = call(['--inspect', str(d / 'list.txt'), '--all-configurations', '--response'], 1).stdout.decode()
+        assert 'response not analysed: the report has an error, so no filter is kept for analysis' in text, text
+        assert 'response not analysed: the coefficients were not verified' in text, text
         for args in (
             ['--validate', str(d / 'room.cfg'), '--response'],
             ['--inspect', str(d / 'room.cfg'), '--syntax-only', '--response'],

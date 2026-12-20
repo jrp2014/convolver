@@ -151,7 +151,7 @@ paths with their file, channel, gain and delay) and four lines a pair. For
     ...
     Impulse: In 1 to Out 3: first arrival at 1.792 ms, positive; peak at 1.833 ms; falls 60 dB below the peak by 1.938 ms.
     Frequency: In 1 to Out 3: from -109.1 dB at 20.1 Hz to -6.0 dB at 20 kHz between 20 Hz and 20 kHz; 6 dB below its highest at 6.2 kHz (1/6-octave smoothing).
-    Phase: In 1 to Out 3: group delay 1.833 ms at 1.0 kHz, not shown (too quiet) at 100 Hz, after a 1.792 ms first arrival.
+    Phase: In 1 to Out 3: group delay 1.833 ms at 1.0 kHz, not shown (too quiet) at 100 Hz, including the first arrival at 1.792 ms.
     Decay: In 1 to Out 3: reverberation time not measurable (the response ends 1.375 ms after its peak).
 ```
 
@@ -179,7 +179,9 @@ What each figure means:
   noise.
 - **Decay.** The energy decay curve (Schroeder's backward integral), for the
   whole band and for octave bands from 125 Hz to 8 kHz, with ISO 3382-1's
-  decay times: EDT fitted from 0 to -10 dB, T20 from -5 to -25 dB, T30 from
+  decay times. The curve's 0 dB is the band's energy from its first arrival
+  (its first sample within 20 dB of its peak), so silence before the sound
+  does not count: EDT is fitted from 0 to -10 dB, T20 from -5 to -25 dB, T30 from
   -5 to -35 dB. The curve is integrated to where the response meets its
   noise floor, found by Lundeby's method; a response that ends in silence
   or is still decaying at its end is integrated to its end. A time is given
@@ -191,7 +193,10 @@ What each figure means:
   measurable reverberation time, and the line says why.
 
 With `--json`, each configuration inspected in detail gains a `response`
-object (null when its coefficients were not verified):
+object. It is null when the configuration's coefficients were not verified,
+or when an error anywhere in the report makes it invalid (with
+`--all-configurations`, one failed entry): an invalid report keeps no
+filter to analyse, and the text report says which.
 
 | Key | What it holds |
 | --- | --- |
@@ -204,13 +209,13 @@ object (null when its coefficients were not verified):
 | `pairs[].paths[]` | Each path in the pair: `path` (its index in the configuration's `paths`), `gain` (input route gain times output route gain, sign included) and, when the pair has more than one path, its own `magnitude_db` |
 | `pairs[].impulse` | `first_arrival_s`, `first_arrival_frame`, `peak_s`, `peak`, `polarity`, `end_60_db_s`; `start` (the samples from `start_frame`, 5 ms before the first arrival to 50 ms after it) and `envelope_db` (at most 1,000 columns of `envelope_frames_per_column` frames each, the largest sample in dB below the peak) |
 | `pairs[].magnitude_db`, `phase_deg`, `group_delay_ms` | One value per cell; `phase_window` is `whole` or `start` |
-| `pairs[].decay[]` | One entry for each band analysed, the whole band first: `centre_hz` (null for the whole band), `span_s` (where the curve was integrated to), `decay_db` (400 points from 0 to `span_s`, in dB of the band's energy), `edt_s`, `t20_s`, `t30_s` (null when not measurable), `range_db` (how far the decay falls above the floor or before the end) and `noise_floor` |
+| `pairs[].decay[]` | One entry for each band analysed, the whole band first: `centre_hz` (null for the whole band), `span_s` (where the curve was integrated to), `decay_db` (400 points from 0 to `span_s`, in dB of the band's energy from its first arrival, so slightly above 0 before it), `edt_s`, `t20_s`, `t30_s` (null when not measurable), `range_db` (how far the decay falls above the floor or before the end) and `noise_floor` |
 
 A value that does not exist, such as the level of silence, is `null`. The
 analysis reads every sample and transforms each pair, so it takes longer
 and uses more memory than plain inspection: on a 4-core cloud machine, a
 fraction of a second for stereo room correction, about 4.5 s for an 8 × 8
-matrix of 65,536-tap filters at 96 kHz, and about 7 s and 235 MiB for a
+matrix of 131,072-tap filters at 96 kHz, and about 7 s and 235 MiB for a
 60 s true-stereo reverb at 96 kHz
 ([measurements](../archive/test-results/2026-12-20-edge-2-response-cost/README.md)).
 

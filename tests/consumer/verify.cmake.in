@@ -24,7 +24,8 @@ if(STEP STREQUAL "install")
     run("@CMAKE_COMMAND@" --install "@CMAKE_CURRENT_BINARY_DIR@" --prefix "${root}/original" --config "${CONFIG}")
     # FFT-2: the installation carries the licences of what it contains.
     set(notices Convolver.txt)
-    if("@fft_backend@" MATCHES "^(OOURA|PFFFT)$")
+    # EDGE-2: the command line's response analysis compiles Ooura in too.
+    if("@fft_backend@" MATCHES "^(OOURA|PFFFT)$" OR "@CONVOLVER_BUILD_CLI@")
         list(APPEND notices Ooura.txt)
     endif()
     if("@fft_backend@" STREQUAL "PFFFT")

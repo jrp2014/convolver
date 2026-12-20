@@ -386,8 +386,10 @@ void decay_times() {
         require(p.decay[0].t20_s && std::abs(*p.decay[0].t20_s - 2.0) <= 0.06,
                 "exponential decay: T20 within 3% of 2.0 s (fitted over a narrower range)");
         require(p.phase_from_start, "exponential decay: phase from the Start window");
+        require(p.decay[0].edt_s && std::abs(*p.decay[0].edt_s - 2.0) <= 0.2,
+                "exponential decay: EDT within 10% of 2.0 s (fitted over 10 dB)");
         std::printf("Exponential decay, RT60 2.0 s: T30 %.4f s, T20 %.4f s, EDT %.4f s\n",
-                    *p.decay[0].t30_s, *p.decay[0].t20_s, p.decay[0].edt_s.value_or(0));
+                    *p.decay[0].t30_s, *p.decay[0].t20_s, *p.decay[0].edt_s);
         // The broadband curve against the energy summed directly to the end.
         const auto h = oracle_pair(c, 0, 0);
         double total = 0;
@@ -429,6 +431,88 @@ void decay_times() {
     }
 }
 
+// EDT, T20 and T30 for the whole band and each octave band, with and without
+// leading silence: ISO 3382-1 fits from the onset, so 0.2 s of zeros before
+// the sound changes nothing (the review of 10c1f9b found EDT 2.32 s for a
+// 1.0 s decay after 200 ms of silence).
+void decay_from_onset() {
+    const int rate = 8000;
+    const auto decay = decaying_noise(rate, 2.5, 1.0, -400);
+    std::array<convolver::DecayTimes, convolver::decay_bands> without{};
+    for (const std::size_t lead : {std::size_t{0}, std::size_t{1600}}) {
+        std::vector<float> taps(lead, 0);
+        taps.insert(taps.end(), decay.begin(), decay.end());
+        const auto r = convolver::analyse_response(mono(rate, taps));
+        const auto& p = r.pairs.at(0);
+        for (std::size_t b = 0; b < convolver::decay_bands; ++b) {
+            const auto& t = p.decay[b];
+            const bool above =
+                b > 0 && convolver::decay_band_centres_hz[b] * std::numbers::sqrt2 >= rate / 2.0;
+            require(t.analysed == !above, "decay bands: analysed below the Nyquist frequency only");
+            if (above)
+                continue;
+            require(t.edt_s && t.t20_s && t.t30_s, "decay from the onset: every time measured");
+            std::printf("Lead %zu, band %g Hz: EDT %.3f s, T20 %.3f s, T30 %.3f s\n", lead,
+                        convolver::decay_band_centres_hz[b], *t.edt_s, *t.t20_s, *t.t30_s);
+            // A band of noise 2.5 s long has few degrees of freedom: its own
+            // decay scatters more than the whole band's.
+            const double spread = b == 0 ? 0.05 : 0.1;
+            require(std::abs(*t.t30_s - 1.0) <= spread && std::abs(*t.t20_s - 1.0) <= spread,
+                    "decay from the onset: T20 and T30 near 1.0 s");
+            require(std::abs(*t.edt_s - 1.0) <= 2 * spread,
+                    "decay from the onset: EDT near 1.0 s (fitted over 10 dB)");
+            if (lead == 0) {
+                without[b] = t;
+                continue;
+            }
+            // The same decay after silence: the same times.
+            for (const auto& [with_lead, alone] :
+                 {std::pair{*t.edt_s, *without[b].edt_s}, std::pair{*t.t20_s, *without[b].t20_s},
+                  std::pair{*t.t30_s, *without[b].t30_s}})
+                require(std::abs(with_lead - alone) <= 0.01 * alone,
+                        "leading silence leaves the decay times within 1%");
+        }
+    }
+}
+
+// Jacobsen's limit: a decay too short for the 125 Hz band's bandwidth
+// (88 Hz times 50 ms is 4.4, below 16) has no time in that band, while the
+// whole band reports one.
+void band_limit() {
+    const int rate = 16000;
+    const auto r = convolver::analyse_response(mono(rate, decaying_noise(rate, 0.3, 0.05, -400)));
+    const auto& p = r.pairs.at(0);
+    require(p.decay[0].t30_s.has_value(), "short decay: broadband T30 measured");
+    require(!p.decay[1].edt_s && !p.decay[1].t20_s && !p.decay[1].t30_s,
+            "short decay: no 125 Hz time below Jacobsen's limit");
+    require(!p.decay[7].analysed, "16 kHz: the 8 kHz band reaches the Nyquist frequency");
+}
+
+// A decay longer than 0.5 s: phase and group delay from the Start window. An
+// impulse at frame 1000 with a quiet tail starting 60 ms later, outside the
+// window: every audible cell's group delay is the impulse's delay and its
+// phase is zero.
+void start_window_phase() {
+    const int rate = 48000;
+    std::vector<float> taps(1000 + 2 * rate, 0);
+    taps[1000] = 1;
+    std::mt19937 random(5);
+    std::uniform_real_distribution<float> tail(-0.0015f, 0.0015f);
+    for (std::size_t n = 1000 + 60 * 48; n < taps.size(); ++n)
+        taps[n] = tail(random);
+    const auto r = convolver::analyse_response(mono(rate, taps));
+    const auto& p = r.pairs.at(0);
+    require(p.phase_from_start && p.first_arrival_frame == 1000, "long decay: Start window");
+    for (std::size_t k = 0; k < p.group_delay_ms.size(); ++k) {
+        if (std::isnan(p.group_delay_ms[k]))
+            continue;
+        const double error = std::abs(p.group_delay_ms[k] / 1000 - 1000.0 / rate);
+        worst_delay_error = std::max(worst_delay_error, error);
+        require(error <= 1e-9, "Start window: group delay within 1e-9 s");
+        require(std::abs(p.phase_deg[k]) < 1e-6, "Start window: no phase after the arrival");
+    }
+}
+
 void limits_and_cancellation() {
     Configuration c;
     c.sample_rate = 48000;
@@ -467,7 +551,7 @@ void summaries() {
                 "dB below the peak by 2.125 ms.",
             "impulse summary: " + words.impulse);
     require(words.phase.find("group delay") != std::string::npos &&
-                words.phase.find("after a 2.083 ms first arrival") != std::string::npos,
+                words.phase.find("including the first arrival at 2.083 ms") != std::string::npos,
             "phase summary: " + words.phase);
     require(words.frequency.find("between 20 Hz and 20 kHz") != std::string::npos,
             "frequency summary: " + words.frequency);
@@ -487,6 +571,9 @@ int main() {
         silence();
         routed_stereo();
         decay_times();
+        decay_from_onset();
+        band_limit();
+        start_window_phase();
         limits_and_cancellation();
         summaries();
         std::printf("Worst magnitude error against the direct DFT: %.3g dB; worst pure-delay "

@@ -529,10 +529,15 @@ std::string gain(float g) {
     return g == 1 ? "" : " x" + decimal(g);
 }
 // EDGE-2: the summaries of each pair, after the routing.
-void print_response(const std::optional<InspectedResponse>& analysed) {
+void print_response(const InspectedConfiguration& c,
+                    const std::optional<InspectedResponse>& analysed) {
     auto& out = std::cout;
     if (!analysed) {
-        out << "  response not analysed: the coefficients were not verified\n";
+        // PERF-45: an error anywhere in the report drops every decoded filter.
+        out << (c.coefficients_verified
+                    ? "  response not analysed: the report has an error, so no filter is kept "
+                      "for analysis\n"
+                    : "  response not analysed: the coefficients were not verified\n");
         return;
     }
     out << "  response (" << response_scope << "):\n";
@@ -616,7 +621,7 @@ void print_report(const InspectionReport& r, bool validate, bool warnings_as_err
         else
             out << "  coefficients and renderability not verified\n";
         if (responses)
-            print_response((*responses)[index]);
+            print_response(c, (*responses)[index]);
     }
     out << '\n' << (ok ? "Valid" : "Invalid");
     if (r.options.syntax_only)
