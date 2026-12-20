@@ -782,8 +782,15 @@ Five CTest tests run when the adapter is built (label `au`):
   while it still has focus), the window following the
   host window's light and dark appearance, the Gain mode menu leading the
   Gain row (a choice setting the parameter, the Gain slider dimmed while
-  its box or the note under the row says what plays, Manual and a host change
-  bringing Gain back), the Latency menu
+  its box or the note under the row says what plays, and a host change
+  back to Manual re-enabling the Gain slider). A separate check (PLUG-102)
+  holds the previous AU report at the window during a menu change.
+  With no filter, the old note must disappear. With a filter, the old
+  number must disappear. The box shows a read-only ellipsis and the
+  slider tells screen readers that Gain is pending. With the regular
+  timer disabled, the menu's one-shot refresh must update the display
+  and accessibility value from the new report without another edit.
+  The test also checks the Latency menu
   (its choices, the time it adds, a choice setting the parameter and the
   Latency row showing the new latency in use, a host change moving
   the menu), its status and
