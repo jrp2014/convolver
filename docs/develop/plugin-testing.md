@@ -444,6 +444,15 @@ own view and checks its own controls and note. PLUG-67: the secondary text
 follows the appearance it is drawn in rather than the one it was made in,
 and the filter facts' headings have tooltips only while a filter is loaded.
 
+Both VST3 editor tests use `delayed_gain_report` (PLUG-102) to hold back a
+Gain mode report. The host disconnects the controller from the processor,
+then changes mode while the controller still has the previous report.
+Without a filter, the old note must disappear. With a filter, the old
+number must disappear. Both windows show a read-only ellipsis and tell
+screen readers that the gain is pending. On Windows the Mix row moves up
+when the note goes. Reconnecting must show the matching note or number
+on the next refresh without a second edit.
+
 On Windows `vst3.editor` (`tests/vst3/editor_win_tests.cpp`, VST3-12) opens
 the Win32 window the same way, attached to a host window on the desktop, and
 works it through its controls as a user would: HWND only, not resizable,
@@ -464,7 +473,10 @@ bridge), Tab from control to control, a resize request
 when the folded lines open, a refused file shown in its box with Choose
 Filter drawn as the fix, the tooltips of the filter's name, its length (the
 taps) and an Audio fact (PLUG-73), and `removed()`; then the same mix-note
-check as on macOS.
+check as on macOS. The opening-size test compares two unattached views
+in Manual and Clip-safe, then checks that the note fits after attachment.
+This keeps the host's initial size request separate from later updates to
+the Gain row.
 PLUG-52: the Gain trackbar follows the taper, a key moves it one step of
 it, Ctrl-click puts the default back as one edit, the window keeps its
 height and Choose Filter its place after a shorter message, and the reload

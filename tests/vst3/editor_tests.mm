@@ -211,6 +211,27 @@ void window() {
                 !shown.settingValues[0].enabled && shown.settingValues[0].stringValue.length == 0,
             "Gain mode choice: " + handler.kinds(gain_mode_id) + ", " +
                 text(shown.settingValues[1].stringValue));
+    const auto check_delay = [&](convolver::GainMode next) {
+        const auto refresh = [&] { [shown refresh]; };
+        const auto current = delayed_gain_report(p, c, next, refresh, [&] {
+            refresh();
+            require(mode.indexOfSelectedItem == static_cast<NSInteger>(next) &&
+                        [shown.settingValues[0].stringValue isEqualToString:@"…"] &&
+                        !shown.settingValues[0].editable && !shown.settingSliders[0].enabled &&
+                        shown.settingValues[1].hidden &&
+                        shown.settingValues[1].stringValue.length == 0 &&
+                        text(shown.settingSliders[0].accessibilityValueDescription) ==
+                            convolver::view::pending_gain_help,
+                    "pending Gain: " + text(shown.settingValues[0].stringValue) + " | " +
+                        text(shown.settingValues[1].stringValue));
+        });
+        require(text(shown.settingValues[0].stringValue) == current.gain_played &&
+                    text(shown.settingValues[1].stringValue) == current.gain_note &&
+                    shown.settingValues[1].hidden == current.gain_note.empty(),
+                "Gain did not follow the matching report: " +
+                    text(shown.settingValues[0].stringValue));
+    };
+    check_delay(convolver::GainMode::estimate); // Hide the old note until the report arrives.
     [mode selectItemAtIndex:0];
     [mode sendAction:mode.action to:mode.target];
     [shown refresh];
@@ -323,6 +344,7 @@ void window() {
                 !shown.settingSliders[0].enabled,
             "Auto gain must be readable, read-only and current on selection");
     colours_follow_appearance(shown.settingValues[0]);
+    check_delay(convolver::GainMode::no_clipping); // Hide Estimated's number this time.
     [mode selectItemAtIndex:0];
     [mode sendAction:mode.action to:mode.target];
     require(shown.settingValues[0].editable && shown.settingSliders[0].enabled &&
