@@ -12,8 +12,9 @@
   fault once, so nothing was logged twice. `lv2.adapter`'s
   `fault_reports_once_each` checks that the invalid samples reported add up
   to those sent, on one processor and on the one a new Latency builds, with
-  synchronous, immediate and threaded workers. A fault counted in the block
-  where a new processor takes over is still lost (DIAG-48).
+  synchronous, immediate and threaded workers, and after the queue refuses
+  a report. A fault the replaced processor counts after the control side
+  last observed it is still never logged (DIAG-48).
 
 ## Done
 

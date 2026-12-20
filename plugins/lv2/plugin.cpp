@@ -1176,7 +1176,8 @@ void report_faults(Instance& p) {
     Request r;
     r.kind = RequestKind::faults;
     if (p.schedule->schedule_work(p.schedule->handle, sizeof r, &r) != LV2_WORKER_SUCCESS) {
-        // No work() ran, so nothing else has stored since.
+        // No work() ran for this request, so the old total is put back (a
+        // stale request from before activation can only ask once more).
         p.faults_reported.store(previous, std::memory_order_relaxed);
         p.fault_report_queued.store(false, std::memory_order_release);
     }

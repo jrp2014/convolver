@@ -106,7 +106,7 @@ goes first whenever one is found.
 | --- | --- | --- | --- |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
-| 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: DIAG-47; PERF-84, then PERF-85; API-4, PLUG-104 (after PLUG-102) and TEST-4; PLUG-105 after the Option E windows have run in hosts. The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
+| 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: DIAG-47; PERF-84, then PERF-85; API-4, PLUG-104 (after PLUG-102) and TEST-4; PLUG-105 after the Option E windows have run in hosts. The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
 
 ### Depends on
 
@@ -146,7 +146,6 @@ goes first whenever one is found.
 | **REL-42** | Windows code signing and Linux packaging after 1.0, which ships unsigned Windows installers and a Linux ZIP copied by hand | Whether to sign the Windows files, and how; whether to offer a Linux package, and which |
 | **LV2-12** | Mismatch shown on the LV2 status port, which shows Load failed for it today | Whether to add a sixth value to the port |
 | **EDGE-26** | Optional stereo width for reverb | Which channel layouts, control and saved settings to support |
-| **DIAG-48** | Faults in the block where a new processor takes over go unreported (found with DIAG-46, 20 December 2026) | Where it goes in the order |
 | **PLUG-88** | Whether VST3 could be a single component ([plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#8-vst3s-processor-and-controller)) | Whether to change the VST3 plug-in's classes and saved state, once the report shows what hosts and 1.0 projects do |
 
 ### Parked
@@ -383,14 +382,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   no message and a 2-in/6-out crossover's bypass says the outputs are
   silent; and the host makes room for the taller window, with Choose Filter
   keeping focus and the controls below it reachable.
-
-- [ ] **DIAG-48 — Faults in the block where a new processor takes over.**
-  A fault the playing processor counts after the control side last observed
-  it and before the audio thread adopts its replacement (a new Latency; in
-  the Audio Unit and VST3 also restored state with another Latency) is never
-  logged, and Fault shows only for that block. **Done when** a test in each
-  format shows such a fault reported once, without the audio thread
-  allocating or locking.
 
 ## FFmpeg integration
 
@@ -856,6 +847,16 @@ and weaker atomics without a measurement and a correctness argument.
   control-plane code by design ([implementation map](docs/develop/architecture.md#components-and-source-of-truth)).
   **Done when** a study says whether `HostInstance` can serve it while
   keeping its worker and lifecycle, and jrp decides.
+- [ ] **DIAG-48 — Faults just before a new processor takes over.** Found
+  with DIAG-46: a fault the playing processor counts after the control side
+  last observed it and before the audio thread adopts its replacement (a new
+  Latency; in the Audio Unit and VST3 also restored state with another
+  Latency) is never logged, and Fault shows only for that block. Audio is
+  unaffected. jrp's view: low priority. A fix could have
+  `PlayingProcessor::reclaim()` let the control side observe each replaced
+  processor before freeing it. **Done when** a test in each format shows
+  such a fault reported once, without the audio thread allocating or
+  locking.
 - [ ] **CI-114 — One place for GitHub API calls and release policy.**
   `ci_scope.py` and `nightly.py` repeat the same API calls; the macOS
   deployment target is written in four files; the image patterns of

@@ -2873,15 +2873,6 @@ void skipped_runs_logged(host::World& world) {
     p.deactivate();
 }
 
-// DIAG-46 (the outside review of 19 December 2026): run() records the
-// fault total it schedules a report for after schedule_work() returns, and
-// work() records the total it logged, so with a synchronous worker (work()
-// inside schedule_work(), as when a host free-wheels) or a quick worker
-// thread, run()'s older total can land last. Whatever the order, every
-// invalid sample is reported exactly once: the counts the log's lines give
-// add up to the samples sent, never fewer (a report lost) or more (given
-// twice). One invalid sample in each of several runs, faster than the
-// threaded worker reports them.
 // The invalid samples the log reports: "the host sent invalid samples
 // (once)" or "(N times)".
 std::uint64_t invalid_samples_reported(host::Plugin& p) {
@@ -2898,8 +2889,13 @@ std::uint64_t invalid_samples_reported(host::Plugin& p) {
     return reported;
 }
 
-// DIAG-46: each fault is reported once, on one processor and on the one a
-// new Latency builds after the first's faults were reported.
+// DIAG-46 (the outside review of 19 December 2026): each invalid sample is
+// reported exactly once, so the counts the log's lines give add up to the
+// samples sent, never fewer (a report lost or held back) or more (given
+// twice): on one processor, with one invalid sample in each of several runs,
+// faster than the threaded worker reports them; on the processor a new
+// Latency builds after the first's faults were reported, which counts from
+// 0 again; and after the worker's queue refuses a report.
 void fault_reports_once_each(host::World& world, const fs::path& work) {
     const auto files = worker_files(work);
     for (const auto mode :
@@ -2937,6 +2933,15 @@ void fault_reports_once_each(host::World& world, const fs::path& work) {
         const auto more = invalid_samples_reported(*p) - reported;
         check(more == replaced, label + std::to_string(more) + " invalid samples reported for " +
                                     std::to_string(replaced) + " sent to the new processor");
+        // run() puts back the total it recorded, so the next run() asks again.
+        p->schedules_to_fail = 1;
+        static_cast<void>(render(*p, invalid, 64, 64));
+        p->schedules_to_fail = 0;
+        settle(*p);
+        settle(*p);
+        const auto refused = invalid_samples_reported(*p) - reported - more;
+        check(refused == 1, label + std::to_string(refused) +
+                                " invalid samples reported for 1 sent while the queue refused");
     }
 }
 
