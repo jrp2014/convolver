@@ -1265,6 +1265,9 @@ void window(const fs::path& picture) {
 // PLUG-50: the note under the Gain row is in the size a view asks for
 // before it is attached, so a project restored in No clipping opens with
 // room for it and asks the host for no other height once it shows it.
+// Windows open on the workspace the last one showed: this runs after
+// mix_note(), which leaves Speakers. Details would also add its Audio facts
+// after opening, which this test does not check.
 void gain_note_in_opening_size() {
     HostApplication context;
     Handler handler; // Outlive the controller and the view, which hold them.
