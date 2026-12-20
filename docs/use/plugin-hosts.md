@@ -225,7 +225,7 @@ Windows, with Convolver 1.4.14, on 19 December 2026.
   kept playing the 44.1 kHz filter: at 48 and 96 kHz every delay was too
   short (an echo meant for 300 ms came at 276 and 138 ms). Status stayed
   Active, though the log recorded the refused rate.
-  The corrected source build follows the new rate. A [configuration list](plugin-filters.md#configuration-lists) plays its
+  Releases after 1.4.14 follow the new rate. A [configuration list](plugin-filters.md#configuration-lists) plays its
   filter for that rate, and a single filter made for another rate plays
   silence and shows **Mismatch**. In jrp's retest, Converter exports
   placed the echo at 300 ms at 44.1, 48 and 96 kHz.
@@ -245,15 +245,15 @@ build of Convolver 1.4.14, on 19 December 2026.
   it has finished setting up its own record of it, and the plug-in's
   "parameters changed" notice then reaches that unfinished record
   ([trace reading](../archive/reviews/2026-12-19-qtractor-vst3-crash.md)).
-  The corrected source build avoids that notice during setup. In jrp's
-  retest the plug-in loaded, both sessions reopened and the filter played
+  Releases after 1.4.14 avoid that notice during setup. In jrp's
+  retest of a source build with the fix the plug-in loaded, both sessions reopened and the filter played
   as expected.
 
 ## Pedalboard
 
 [Pedalboard](https://github.com/spotify/pedalboard) is a Python library that
 runs plug-ins on audio arrays. jrp ran the VST3 plug-in in Pedalboard 0.9.26
-on Windows and Ubuntu on 19 December 2026: 35 of 36 checks passed, including
+on Windows and Ubuntu on 19 December 2026: with 1.4.14, 35 of 36 checks passed, including
 every stereo example, Gain, Mix and Bypass, saved state in a new process and
 on the other system, and the whole Reservoir tail. A build of the fix below
 passed all 36 on both.
@@ -261,7 +261,7 @@ passed all 36 on both.
 - **Growing calls.** Pedalboard starts the plug-in for the first call's
   length. When a later call was longer, Convolver 1.4.14 played
   only the first call's frames through the filter and the rest dry, and
-  lost the tail. The corrected build keeps the tail. With 1.4.14,
+  lost the tail. Releases after 1.4.14 keep the tail. With 1.4.14,
   make the first call the longest, for example a call of silence as long
   as the longest call that follows.
 - **`reset=False`** keeps the filter's tail from one `process()` call to the

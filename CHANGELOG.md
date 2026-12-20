@@ -26,6 +26,17 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Changed
 
+- Host notes (HOST-24): foobar2000 2.26.4, Qtractor 1.5.11 and Pedalboard
+  0.9.26 have their own sections, with what 1.4.14 got wrong in each and
+  jrp's retries of the fix. See
+  [foobar2000](docs/use/plugin-hosts.md#foobar2000),
+  [Qtractor](docs/use/plugin-hosts.md#qtractor) and
+  [Pedalboard](docs/use/plugin-hosts.md#pedalboard).
+- Known limitation (HOST-24): in VST3, a host's own parameter list can show
+  Status late after the host starts the plug-in or changes its rate or
+  buses, as Convolver no longer asks the host to read its parameters again
+  at those moments. See
+  [the Status parameter](docs/use/plugin-status.md#the-status-parameter).
 - Plug-in window (PLUG-102), on macOS and Windows, in the agreed Option E
   layout with today's functions: Choose Filter, the filter's name, the
   status and Bypass on one line; a problems area that shows the problem
@@ -74,6 +85,14 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Tests (HOST-24): the new `vst3.pedalboard` plays the bundle in Pedalboard
+  with growing calls and a rate change, against a direct convolution; it
+  skips itself without the `pedalboard` module, which the Linux VST3 CI job
+  installs. `vst3.adapter` adds `rate_changed_while_active` and
+  `larger_blocks_while_active`, which replay foobar2000's and JUCE's call
+  orders. See [Pedalboard](docs/develop/plugin-testing.md#pedalboard).
+  The Qtractor 1.5.11 crash traces are read in a
+  [dated record](docs/archive/reviews/2026-12-19-qtractor-vst3-crash.md).
 - Scripts and tests (REL-53): every Python text file read or written under
   `scripts/` and `tests/` names UTF-8, so Windows no longer reads release
   notes, manifests and fixtures as cp1252; 329 calls had named no

@@ -56,13 +56,17 @@ pre-commit runs it whenever the file changes.
   Messages for a silent filter, mismatched channels and bypass are shorter,
   and [troubleshooting]({docs}/troubleshooting.md#a-plug-in-plays-silence)
   starts with three checks for missing audio.
-- VST3 fixes from host tests of 1.4.14: in foobar2000, which gives the
-  track's rate only after starting the plug-in, Convolver now plays the
-  filter for that rate rather than staying in Mismatch; in Pedalboard, and
-  other hosts that send a larger block during playback, the filter's tail
-  is kept rather than cut; and opening Convolver in Qtractor 1.5.11 no
-  longer crashes Qtractor
-  ([notes for particular hosts]({docs}/plugin-hosts.md)).
+- VST3 fixes from host tests of 1.4.14: in foobar2000 2.26.4, whose
+  adapter switches a running plug-in to each track's rate, Convolver now
+  follows the new rate, so a configuration list plays its filter for that
+  rate rather than the 44.1 kHz one, whose delays came too early; in
+  Pedalboard 0.9.26, and other hosts that send a longer call than the
+  first, the whole call is filtered and the tail kept, where 1.4.14 played
+  the rest dry; and inserting the plug-in no longer crashes Qtractor
+  1.5.11. The host notes gain sections for the three
+  ([foobar2000]({docs}/plugin-hosts.md#foobar2000),
+  [Qtractor]({docs}/plugin-hosts.md#qtractor),
+  [Pedalboard]({docs}/plugin-hosts.md#pedalboard)).
 - On macOS, the VST3 plug-in and the Audio Unit no longer ask the system's
   audio reader to open a `.cfg` or `.txt` file as audio before reading it
   as text, which could delay a first load by hundreds of milliseconds.
@@ -138,6 +142,11 @@ pre-commit runs it whenever the file changes.
 - <!-- full releases --> In Ardour, a crossover cannot play in the VST3
   plug-in; on Linux use the LV2 plug-in on a Flexible-I/O track
   ([Ardour]({docs}/plugin-hosts.md#ardour)).
+- In VST3, a host's own parameter list can show Status late after the
+  host starts the plug-in or changes its rate or buses, as Convolver no
+  longer asks a host that is setting it up to read its parameters again;
+  Convolver's window and log show it at once ([the Status
+  parameter]({docs}/plugin-status.md#the-status-parameter)).
 - GarageBand never lets a plug-in read the Downloads or Desktop folder,
   even a file chosen in Convolver's window: copy the filter's folder, with
   its sound files, into your Music folder, for example `Music/Convolver`,

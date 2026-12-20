@@ -1651,6 +1651,18 @@ Contents: [direction](#direction) · [releases](#releases) ·
   whole explanation as its tooltip; the output names and levels are in
   the window's text size; and the bar says **Outputs** instead of
   Speakers while no output has a speaker's name.
+- **19 December 2026.** When a host changes the sample rate while the
+  plug-in runs, Convolver accepts the new rate and starts again at it: a
+  configuration list switches to its entry for the new rate; with no
+  matching filter it keeps the configuration, shows Mismatch and plays
+  silence, in bypass too; when the original rate returns it plays that
+  filter again. The old history is cleared and the change logged. The
+  filter is never resampled or played at the wrong rate (jrp, after the
+  foobar2000 2.26.4 host test).
+- **19 December 2026.** A VST3 host's own display of Status may lag after
+  the host starts the plug-in or changes its settings, because Convolver
+  does not ask a host that is setting it up to read its parameters again;
+  this is a documented limitation (jrp, choosing HOST-24's approach).
 
 ## Identities and file formats
 
