@@ -177,7 +177,7 @@ class HostInstance {
             return p->meters();
         return std::nullopt;
     }
-    // PLUG-10, under the control lock: the window's Reset Peaks.
+    // PLUG-10, under the control lock: the window's Clear Peaks.
     void reset_meters() noexcept {
         if (auto* p = host())
             p->reset_meters();

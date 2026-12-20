@@ -221,7 +221,7 @@ class Effect final : public ausdk::AUBase {
     // PLUG-10, for the window (meters_property): the playing processor's
     // output meters, nullopt while none plays, or `busy` set while a load or
     // the Latency work holds the control lock (the window keeps what it
-    // read last); and its Reset Peaks, false when busy.
+    // read last); and its Clear Peaks, false when busy.
     std::optional<HostMeters> meters(bool& busy);
     bool reset_meters();
 

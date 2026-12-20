@@ -515,7 +515,7 @@ class Controller final : public Steinberg::Vst::EditController,
     void log(const std::string& line);
     // PLUG-10: the processor's output meters, for the window's Output
     // section (none while unpaired or while the host has the plug-in
-    // stopped), and its Reset Peaks.
+    // stopped), and its Clear Peaks.
     std::optional<HostMeters> meters();
     void reset_meters();
     // Has the processor load the filter file at `path` (UTF-8); false if it

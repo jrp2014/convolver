@@ -2726,7 +2726,7 @@ void meters_words() {
                  {.peak = 0, .level = 0, .overs = 0}};
     const auto text = meters_text(m);
     require(text == "Output meters, since the host last started the plug-in, a filter was "
-                    "loaded or Reset Peaks was pressed (12 s of audio):\n"
+                    "loaded or Clear Peaks was pressed (12 s of audio):\n"
                     "Peak: +3.5 dBFS on Out 2; 14 samples over full scale\n"
                     "Out 1: peak −6.0 dBFS, level −12.0 dBFS when copied\n"
                     "Out 2: peak +3.5 dBFS, 14 samples over full scale, level −20.0 dBFS when "
@@ -2739,7 +2739,7 @@ void meters_words() {
     // Without a rate the time is left out, not shown empty.
     auto no_rate = m;
     no_rate.sample_rate = 0;
-    require(contains(meters_text(no_rate), "Reset Peaks was pressed:\n"),
+    require(contains(meters_text(no_rate), "Clear Peaks was pressed:\n"),
             "meters without a rate:\n" + meters_text(no_rate));
     // A count no audio could reach in a lifetime still reads as a time.
     no_rate.sample_rate = 1;
@@ -2789,7 +2789,7 @@ void processing_time_words() {
             "processing time without a block");
     m.processing.block = 512;
     const std::string since = "since the host last started the plug-in, a filter was loaded or "
-                              "Reset Peaks was pressed";
+                              "Clear Peaks was pressed";
     const HostReference about{
         "About these figures",
         "Convolver's own processing time, measured by the clock, so it includes any time the "

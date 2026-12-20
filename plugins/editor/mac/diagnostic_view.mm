@@ -405,7 +405,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     OutputMeterReader meterReader_;
     std::optional<OutputMeterContent> metersShown_;
     std::vector<convolver::HostReference> timeShown_; // EDGE-23: in Technical details.
-    BOOL resetWanted_; // Reset Peaks pressed and not yet taken (meterReset).
+    BOOL resetWanted_; // Clear Peaks pressed and not yet taken (meterReset).
     // PLUG-102: the problems area's message and the fix its button does,
     // the description's line, and Speakers as shown.
     NSImageView* problemSymbol_;
@@ -696,7 +696,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     fixed_width(bar, inner);
     [self add:bar after:10];
 
-    // Speakers (PLUG-10, PLUG-102): the summary with Reset Peaks at its
+    // Speakers (PLUG-10, PLUG-102): the summary with Clear Peaks at its
     // end; a row for each output (speaker_rows_text()), scrolling past
     // most_text; then a slot of fixed height that says what the levels
     // measure, or while samples have gone over full scale what to do.
@@ -708,19 +708,18 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _outputSummaryField.selectable = NO;
     _outputSummaryField.accessibilityLabel = @(words::output);
     stretches(_outputSummaryField);
-    _resetPeaksButton = [NSButton buttonWithTitle:@(words::reset_peaks)
+    _clearPeaksButton = [NSButton buttonWithTitle:@(words::clear_peaks)
                                            target:self
-                                           action:@selector(resetPeaks:)];
-    _resetPeaksButton.controlSize = NSControlSizeSmall;
-    _resetPeaksButton.font = small_font();
-    _resetPeaksButton.toolTip =
-        @"Starts the peaks and the counts of samples over full scale afresh.";
-    [_resetPeaksButton
+                                           action:@selector(clearPeaks:)];
+    _clearPeaksButton.controlSize = NSControlSizeSmall;
+    _clearPeaksButton.font = small_font();
+    _clearPeaksButton.toolTip = @(clear_peaks_help);
+    [_clearPeaksButton
         setContentCompressionResistancePriority:NSLayoutPriorityRequired
                                  forOrientation:NSLayoutConstraintOrientationHorizontal];
     NSStackView* summary_row = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 8);
     [summary_row addView:_outputSummaryField inGravity:NSStackViewGravityLeading];
-    [summary_row addView:_resetPeaksButton inGravity:NSStackViewGravityTrailing];
+    [summary_row addView:_clearPeaksButton inGravity:NSStackViewGravityTrailing];
     fixed_width(summary_row, inner);
     rowsScroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, inner, 40)];
     rowsScroll_.hasVerticalScroller = YES;
@@ -1172,7 +1171,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // refresh changes only Speakers' text (showSpeakers): never the problems
 // area, Details or the window's size.
 - (void)showMeters {
-    // Reset Peaks the plug-in could not take yet: asked again.
+    // Clear Peaks the plug-in could not take yet: asked again.
     if (resetWanted_)
         resetWanted_ = _meterReset && !_meterReset();
     if (_meterSource == nil) {
@@ -1252,7 +1251,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                          : nil
                        forSegment:at];
     }
-    _resetPeaksButton.enabled = metersShown_ && metersShown_->available && _meterReset != nil;
+    _clearPeaksButton.enabled = metersShown_ && metersShown_->available && _meterReset != nil;
     speakersShown_ = std::move(shown);
     if (!laid_out)
         [self fit];
@@ -1312,7 +1311,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         reference_text(technical_details(shown_->reference, timeShown_));
 }
 
-- (void)resetPeaks:(id)sender {
+- (void)clearPeaks:(id)sender {
     static_cast<void>(sender);
     resetWanted_ = _meterReset != nil;
     [self showMeters];

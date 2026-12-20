@@ -477,7 +477,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     std::array<HWND, workspaces.size()> workspace_buttons_{};
     Workspace workspace_ = chosen_workspace();
     // Speakers (PLUG-10, PLUG-102), and what it shows.
-    HWND output_summary_ = nullptr, reset_peaks_ = nullptr, output_rows_ = nullptr;
+    HWND output_summary_ = nullptr, clear_peaks_ = nullptr, output_rows_ = nullptr;
     HWND output_advice_ = nullptr;
     std::optional<SpeakersContent> speakers_shown_;
     // Details.
@@ -790,7 +790,7 @@ void Editor::forget_controls() {
     headline_ = message_ = problem_fix_ = nullptr;
     description_ = watch_note_ = show_label_ = nullptr;
     workspace_buttons_ = {};
-    output_summary_ = reset_peaks_ = output_rows_ = output_advice_ = nullptr;
+    output_summary_ = clear_peaks_ = output_rows_ = output_advice_ = nullptr;
     title_ = audio_heading_ = nullptr;
     reference_toggle_ = diagnostics_ = log_ = reference_ = nullptr;
     mix_note_ = nullptr;
@@ -1172,14 +1172,14 @@ void Editor::create_controls() {
         workspace_buttons_[i] = make(L"BUTTON", wide(workspace_name(workspaces[i], true)),
                                      shown | WS_TABSTOP | BS_RADIOBUTTON | BS_PUSHLIKE,
                                      win::workspace_first + static_cast<int>(i));
-    // Speakers (PLUG-10): the summary with Reset Peaks at its end; a row for
+    // Speakers (PLUG-10): the summary with Clear Peaks at its end; a row for
     // each output in read-only text that does not wrap (selectable, and
     // scrolling past most_text); then a slot of fixed height that says what
     // the levels measure, or while samples have gone over full scale what
     // to do. A meter refresh sets only their text.
     output_summary_ = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::output_summary);
-    reset_peaks_ =
-        make(L"BUTTON", wide(words::reset_peaks), WS_TABSTOP | BS_PUSHBUTTON, win::reset_peaks);
+    clear_peaks_ =
+        make(L"BUTTON", wide(words::clear_peaks), WS_TABSTOP | BS_PUSHBUTTON, win::clear_peaks);
     output_rows_ = make(L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_READONLY | ES_AUTOHSCROLL,
                         win::output_rows);
     name_for_screen_readers(output_rows_, L"Output levels");
@@ -1274,7 +1274,7 @@ void Editor::create_controls() {
     add_tip(bypass_, wide(bypass_help));
     add_tip(choose_, wide(choose_help(true))); // The split button's arrow opens the menu.
     add_tip(diagnostics_, wide(diagnostics_help));
-    add_tip(reset_peaks_, L"Starts the peaks and the counts of samples over full scale afresh.");
+    add_tip(clear_peaks_, wide(clear_peaks_help));
     add_tip(log_, wide(log_help("File Explorer")));
     for (const auto& s : settings_) {
         if (s.list) { // PLUG-65: Gain mode's and Latency's, shared with macOS.
@@ -1393,7 +1393,7 @@ void Editor::scale_to(double scale) {
         font(headline_, strong_);
         font(audio_heading_, strong_);
         for (HWND control : {choose_, bypass_, message_, problem_fix_, description_, show_label_,
-                             output_summary_, reset_peaks_, reference_toggle_, diagnostics_, log_})
+                             output_summary_, clear_peaks_, reference_toggle_, diagnostics_, log_})
             font(control, body_);
         for (HWND button : workspace_buttons_)
             font(button, body_);
@@ -1641,10 +1641,10 @@ int Editor::arrange(bool place_controls, bool defer) {
 
         // Speakers.
         {
-            const int reset_wide = button_wide(wide(words::reset_peaks));
+            const int reset_wide = button_wide(wide(words::clear_peaks));
             put(output_summary_, left, y + (button - line) / 2, full - reset_wide - px(8), line,
                 on_speakers);
-            put(reset_peaks_, left + full - reset_wide, y, reset_wide, button, on_speakers);
+            put(clear_peaks_, left + full - reset_wide, y, reset_wide, button, on_speakers);
             if (on_speakers)
                 y += button + px(6);
             if (rows_h > 0) {
@@ -1992,7 +1992,7 @@ void Editor::show_speakers() {
     set_text(workspace_buttons_[at], s.over ? L"\u26A0 " + name : name);
     set_tip(workspace_buttons_[at],
             s.over ? L"Samples went over full scale: " + name + L" says what to do." : L"");
-    EnableWindow(reset_peaks_, meters.available);
+    EnableWindow(clear_peaks_, meters.available);
     speakers_shown_ = std::move(shown);
     if (!laid_out && !arrange_held_) {
         arrange(true);
@@ -2442,7 +2442,7 @@ void Editor::command(int id, int code, HWND control) {
     case win::diagnostics:
         copy_diagnostics(diagnostics_);
         break;
-    case win::reset_peaks:
+    case win::clear_peaks:
         if (controller)
             owner().reset_meters();
         show_meters();
