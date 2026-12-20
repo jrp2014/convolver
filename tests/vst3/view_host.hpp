@@ -52,6 +52,29 @@ class Frame final : public IPlugFrame {
     bool refuse = false;
 };
 
+// PLUG-102: a paired controller normally gets the new report at once.
+// Leave it with the previous report while the host sets the new mode.
+// Reconnecting delivers the pending choice without a second edit or a sleep.
+inline HostReport delayed_gain_report(Processor& p, Controller& c, GainMode next,
+                                      const auto& refresh, const auto& check_pending) {
+    const auto held = c.report();
+    require(held && held->reported_gain_mode != next, "need a different Gain mode to test a delay");
+    require(c.disconnect(&p) == kResultOk, "hold the previous Gain report");
+    refresh(); // Let the meters settle before checking the note's effect on layout.
+    require(c.setParamNormalized(gain_mode_id, normalized_gain_mode(next)) == kResultOk,
+            "set Gain mode while disconnected");
+    check_pending();
+    require(c.report() == held, "the Gain report changed before reconnection");
+    require(c.connect(&p) == kResultOk, "reconnect after delayed Gain report");
+    refresh();
+    const auto current = c.report();
+    require(current && current->reported_gain_mode == next,
+            "new Gain report missing after reconnection");
+    require(held->gain_played.empty() ? !current->gain_note.empty() : !current->gain_played.empty(),
+            "matching Gain report lost its note or number");
+    return *current;
+}
+
 // PLUG-22 with PLUG-23, CI-67: the host side of both windows' Mix-note
 // case. A six-channel (5.1) track restores a saved 2->6 crossover and
 // activates it, so the filter leaves no dry signal and the report dims Mix.

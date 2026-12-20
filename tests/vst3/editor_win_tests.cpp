@@ -565,6 +565,26 @@ void window(const fs::path& picture) {
     require(text(gain_note) == L"Each filter gets its own gain when it loads." &&
                 IsWindowVisible(gain_note) && fits(gain_note) && mix_top() == with_note,
             "the host's No clipping did not bring the note back: " + utf8(text(gain_note)));
+    const auto check_delay = [&](convolver::GainMode next) {
+        const auto refresh = [&] { tick(shown, win::refresh_timer); };
+        const auto current = delayed_gain_report(p, c, next, refresh, [&] {
+            const bool had_note = IsWindowVisible(gain_note) != FALSE;
+            const LONG before = mix_top();
+            refresh();
+            require(SendMessageW(mode, CB_GETCURSEL, 0, 0) == static_cast<LRESULT>(next) &&
+                        text(gain_box) == L"\u2026" &&
+                        (GetWindowLongPtrW(gain_box, GWL_STYLE) & ES_READONLY) &&
+                        !IsWindowEnabled(gain) && text(gain_note).empty() &&
+                        !IsWindowVisible(gain_note) && (!had_note || mix_top() < before),
+                    "pending Gain: " + utf8(text(gain_box)) + " | " + utf8(text(gain_note)));
+            reads(gain, L"Waiting for the gain for this mode.", "pending Gain");
+        });
+        require(utf8(text(gain_box)) == current.gain_played &&
+                    utf8(text(gain_note)) == current.gain_note &&
+                    (IsWindowVisible(gain_note) != FALSE) == !current.gain_note.empty(),
+                "Gain did not follow the matching report: " + utf8(text(gain_box)));
+    };
+    check_delay(convolver::GainMode::estimate); // Hide the old note until the report arrives.
     SendMessageW(mode, CB_SETCURSEL, 0, 0);
     SendMessageW(shown, WM_COMMAND,
                  MAKEWPARAM(win::settings + win::setting_stride + win::control, CBN_SELCHANGE),
@@ -776,6 +796,17 @@ void window(const fs::path& picture) {
     require(!(GetWindowLongPtrW(gain_box, GWL_STYLE) & ES_READONLY) && text(gain_box) == manual &&
                 IsWindowEnabled(gain),
             "Manual must restore the editable gain immediately");
+
+    // Reconnecting adopts the processor's values. This test host recorded
+    // the earlier Gain and Mix edits without sending them in an audio block.
+    const auto saved_gain = c.getParamNormalized(gain_id);
+    const auto saved_mix = c.getParamNormalized(mix_id);
+    choose_gain(1);
+    check_delay(convolver::GainMode::no_clipping); // Hide Estimated's number this time.
+    c.setParamNormalized(gain_id, saved_gain);
+    c.setParamNormalized(mix_id, saved_mix);
+    choose_gain(0);
+
     const auto active_tip = tip_text(shown, item(shown, win::status));
     require(!active_tip.empty() && active_tip != no_filter_tip,
             "the status word's tooltip did not follow the status: " + utf8(active_tip));

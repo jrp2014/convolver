@@ -444,6 +444,15 @@ own view and checks its own controls and note. PLUG-67: the secondary text
 follows the appearance it is drawn in rather than the one it was made in,
 and the filter facts' headings have tooltips only while a filter is loaded.
 
+Both VST3 editor tests use `delayed_gain_report` (PLUG-102) to hold back a
+Gain mode report. The host disconnects the controller from the processor,
+then changes mode while the controller still has the previous report.
+Without a filter, the old note must disappear. With a filter, the old
+number must disappear. Both windows show a read-only ellipsis and tell
+screen readers that the gain is pending. On Windows the Mix row moves up
+when the note goes. Reconnecting must show the matching note or number
+on the next refresh without a second edit.
+
 On Windows `vst3.editor` (`tests/vst3/editor_win_tests.cpp`, VST3-12) opens
 the Win32 window the same way, attached to a host window on the desktop, and
 works it through its controls as a user would: HWND only, not resizable,
