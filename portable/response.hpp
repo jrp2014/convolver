@@ -34,9 +34,13 @@ inline constexpr std::size_t envelope_columns = 1000;
 // below which the band filter's own ringing is measured).
 struct DecayTimes {
     std::optional<double> edt_s, t20_s, t30_s;
-    double range_db = 0;          // How far the decay falls before the floor or the end.
-    bool noise_floor = false;     // False: integrated to the end.
-    bool analysed = false;        // False: the band lies above the Nyquist frequency.
+    double range_db = 0;      // How far the decay falls before the floor or the end.
+    bool noise_floor = false; // False: integrated to the end.
+    bool analysed = false;    // False: the band lies above the Nyquist frequency.
+    // A time was left out although the decay fell far enough: the curve
+    // reaches the middle of the fitted levels only at the end (flat, then a
+    // drop) or does not fall.
+    bool not_straight = false;
     std::size_t limit_frames = 0; // The integration limit; the curve covers [0, limit).
 };
 struct PathResponse {

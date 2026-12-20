@@ -184,11 +184,15 @@ What each figure means:
   so silence before the sound does not count: EDT is fitted from 0 to -10 dB, T20 from -5 to -25 dB, T30 from
   -5 to -35 dB. The curve is integrated to where the response meets its
   noise floor, found by Lundeby's method; a response that ends in silence
-  or is still decaying at its end is integrated to its end. A time is given
+  or is still decaying at its end is integrated to its end. The floor and
+  the range are measured from the first sound, so a delay changes no decay
+  measure. A time is given
   only when the decay spans enough above the floor: 20 dB for EDT, 35 dB
-  for T20 and 45 dB for T30, and when the fitted line falls between half
-  and twice the levels it was fitted between: a curve that stays flat and
-  then drops, such as noise before a late click, is not a straight decay.
+  for T20 and 45 dB for T30, and when the curve is straight enough to fit:
+  a curve that stays near the upper level for the first nine tenths of the
+  fit and only then drops, such as noise before a late click, gives none,
+  and the line says the curve is not a straight line. A strong first
+  arrival, which drops at once and then decays, keeps its times.
   The octave bands use sixth-order Butterworth
   filters, and a band's time is left out when it is too short for the band
   (bandwidth times time below 16), since it would measure the band filter.
@@ -209,10 +213,10 @@ filter to analyse, and the text report says which.
 | `pairs_left_out` | Pairs beyond the 64 analysed |
 | `pairs[].input`, `output`, `delay_frames`, `frames`, `transform_frames`, `silent` | The pair (numbered from 0), its delay, its length, the transform's length, and whether every sample is zero |
 | `pairs[].summary` | The text report's `impulse`, `frequency`, `phase` and `decay` lines |
-| `pairs[].paths[]` | Each path in the pair: `path` (its index in the configuration's `paths`), `gain` (input route gain times output route gain, sign included) and, when the pair has more than one path, its own `magnitude_db` |
+| `pairs[].paths[]` | Each path in the pair: `path` (its index in the configuration's `paths`), `gain` (input route gain times output route gain, sign included) and, when the pair has more than one path, its own `magnitude_db`, also when the paths cancel and the pair is silent |
 | `pairs[].impulse` | `first_arrival_s`, `first_arrival_frame`, `peak_s`, `peak`, `polarity`, `end_60_db_s`; `start` (the samples from `start_frame`, 5 ms before the first arrival to 50 ms after it) and `envelope_db` (at most 1,000 columns of `envelope_frames_per_column` frames each, the largest sample in dB below the peak) |
 | `pairs[].magnitude_db`, `phase_deg`, `group_delay_ms` | One value per cell; `phase_window` is `whole` or `start` |
-| `pairs[].decay[]` | One entry for each band analysed, the whole band first: `centre_hz` (null for the whole band), `span_s` (where the curve was integrated to), `decay_db` (400 points from 0 to `span_s`, in dB of the band's energy from its first arrival, so above 0 dB before it), `edt_s`, `t20_s`, `t30_s` (null when not measurable), `range_db` (how far the decay falls above the floor or before the end) and `noise_floor` |
+| `pairs[].decay[]` | One entry for each band analysed, the whole band first: `centre_hz` (null for the whole band), `span_s` (where the curve was integrated to), `decay_db` (400 points from 0 to `span_s`, in dB of the band's energy from its first arrival, so above 0 dB before it), `edt_s`, `t20_s`, `t30_s` (null when not measurable), `range_db` (how far the decay falls above the floor or before the end), `noise_floor` and `straight` (false when a time was left out because the curve is not straight) |
 
 A value that does not exist, such as the level of silence, is `null`. The
 analysis reads every sample and transforms each pair, so it takes longer

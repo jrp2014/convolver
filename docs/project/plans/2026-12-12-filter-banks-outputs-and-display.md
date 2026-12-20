@@ -983,8 +983,10 @@ build on:
   forward filtering), since it would measure the band filter's ringing.
 - Each band's curve and fits start at that band's own onset (its first
   sample within 20 dB of its peak before the integration limit), and a
-  time is left out when its fitted line falls less than half or more than
-  twice the levels it was fitted between, since the decay is not straight.
+  time is left out when the curve reaches the middle of the fitted levels
+  only in the last tenth of the fit (flat, then a drop), since the decay is
+  not straight. The noise floor and the range are measured from the first
+  sound, so a delay changes nothing.
 - Loudness is not part of `FilterResponse`: EDGE-4's `pink_level_db()`
   (`portable/comparison.hpp`) already gives it.
 - With four bins needed in a cell, some cells use direct sums until the

@@ -5,6 +5,8 @@
 #include "response.hpp"
 #include "third_party/ooura/fftsg_double.hpp"
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <cmath>
 #include <complex>
 #include <cstdio>
@@ -325,10 +327,12 @@ std::optional<std::pair<double, double>> regression(const std::vector<double>& x
 struct Envelope {
     std::vector<double> centre, level;
 };
-Envelope intervals(const std::vector<double>& energy, std::size_t frames, std::size_t length) {
+// Mean levels of `length`-frame intervals of [from, frames).
+Envelope intervals(const std::vector<double>& energy, std::size_t from, std::size_t frames,
+                   std::size_t length) {
     Envelope e;
     length = std::max<std::size_t>(length, 1);
-    for (std::size_t start = 0; start < frames; start += length) {
+    for (std::size_t start = from; start < frames; start += length) {
         const auto end = std::min(frames, start + length);
         double sum = 0;
         for (auto i = start; i < end; ++i)
@@ -367,10 +371,13 @@ struct Floor {
     std::size_t limit = 0;
     double noise_db = 0;
 };
-std::optional<Floor> lundeby(const std::vector<double>& energy, std::size_t frames, int rate) {
-    const auto tail = std::max<std::size_t>(frames / 10, 1);
+// The response is [first, frames): its intervals start at its first sound,
+// so leading silence (a delay) changes nothing.
+std::optional<Floor> lundeby(const std::vector<double>& energy, std::size_t first,
+                             std::size_t frames, int rate) {
+    const auto tail = std::max<std::size_t>((frames - first) / 10, 1);
     // 1-2: 10 ms intervals; the noise from the last tenth.
-    auto e = intervals(energy, frames, frames_of(0.01, rate));
+    auto e = intervals(energy, first, frames, frames_of(0.01, rate));
     double noise = mean_db(energy, frames - tail, frames);
     const auto loudest =
         static_cast<std::size_t>(std::distance(e.level.begin(), std::ranges::max_element(e.level)));
@@ -383,10 +390,10 @@ std::optional<Floor> lundeby(const std::vector<double>& energy, std::size_t fram
         // 5-6: five intervals for every 10 dB of decay.
         const double per_10_db = -10 / line->first;
         const auto length = static_cast<std::size_t>(std::max(1.0, std::round(per_10_db / 5)));
-        e = intervals(energy, frames, length);
+        e = intervals(energy, first, frames, length);
         // 7: the noise from where the decay would be 10 dB below it, at least the last tenth.
-        const double from =
-            std::clamp(crossing + per_10_db, 0.0, static_cast<double>(frames - tail));
+        const double from = std::clamp(crossing + per_10_db, static_cast<double>(first),
+                                       static_cast<double>(frames - tail));
         noise = mean_db(energy, static_cast<std::size_t>(from), frames);
         // 8: the late decay, from 25 dB to 5 dB above the noise.
         const auto peak = static_cast<std::size_t>(
@@ -404,8 +411,8 @@ std::optional<Floor> lundeby(const std::vector<double>& energy, std::size_t fram
     }
     Floor f;
     f.noise_db = noise;
-    f.limit = static_cast<std::size_t>(
-        std::clamp(std::round(crossing), 1.0, static_cast<double>(frames)));
+    f.limit = static_cast<std::size_t>(std::clamp(
+        std::round(crossing), static_cast<double>(first + 1), static_cast<double>(frames)));
     return f;
 }
 
@@ -422,20 +429,24 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
     Decay result;
     result.times.analysed = true;
     std::vector<double> energy(x.size());
-    std::size_t last = 0;
+    std::size_t first = x.size(), last = 0;
     for (std::size_t i = 0; i < x.size(); ++i) {
         energy[i] = x[i] * x[i];
-        if (energy[i] > 0)
+        if (energy[i] > 0) {
+            first = std::min(first, i);
             last = i + 1;
+        }
     }
     if (last == 0)
         return result; // Silent.
-    const auto frames = std::min(content, x.size());
-    const auto block = intervals(energy, frames, frames_of(0.01, rate));
+    // The levels, the noise floor and the range are measured from the first
+    // sound: a delay before it must not change the decay's measures.
+    const auto frames = std::max(std::min(content, x.size()), first + 1);
+    const auto block = intervals(energy, first, frames, frames_of(0.01, rate));
     const double loudest = *std::ranges::max_element(block.level);
     // No noise floor when the last tenth is silent or still decaying: its
     // second half more than 3 dB below its first.
-    const auto tail = std::max<std::size_t>(frames / 10, 1);
+    const auto tail = std::max<std::size_t>((frames - first) / 10, 1);
     const auto middle = frames - tail / 2; // One frame: no second half, so no floor.
     const double first_half = mean_db(energy, frames - tail, middle);
     const double second_half = mean_db(energy, middle, frames);
@@ -448,7 +459,7 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
                 break;
             }
         result.times.range_db = loudest - end_level;
-    } else if (const auto floor = lundeby(energy, frames, rate)) {
+    } else if (const auto floor = lundeby(energy, first, frames, rate)) {
         result.times.noise_floor = true;
         result.times.range_db = loudest - floor->noise_db;
         limit = std::min(floor->limit, last);
@@ -459,6 +470,8 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
     }
     // Schroeder's integral, in place, relative to its total. Levels in dB are
     // taken only where the curve and the fits need them.
+    // The limit is after the first sound, so the integral is not zero.
+    limit = std::clamp(limit, first + 1, last);
     double sum = 0;
     for (auto i = limit; i-- > 0;) {
         sum += energy[i];
@@ -484,7 +497,7 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
             ++onset;
     }
     // The curve and the fits share this 0 dB, so a plotted curve meets its
-    // fitted lines; before the onset the curve is slightly above 0 dB.
+    // fitted lines; before the onset the curve is above 0 dB.
     const double from_onset = d[onset];
     result.curve.resize(decay_curve_points);
     for (std::size_t k = 0; k < decay_curve_points; ++k)
@@ -492,7 +505,8 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
             db_power(d[std::min(limit - 1, k * limit / (decay_curve_points - 1))] / from_onset));
     // Fit the curve between two levels relative to the energy from the onset:
     // from the first frame after the onset at or below `top` dB to the first
-    // frame below `bottom` dB.
+    // frame below `bottom` dB. A fit that fails although the curve falls that
+    // far marks the band's decay as not straight.
     const auto fit = [&](double top, double bottom) -> std::optional<double> {
         const double upper = from_onset * std::pow(10.0, top / 10);
         const double lower = from_onset * std::pow(10.0, bottom / 10);
@@ -501,10 +515,12 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
         const auto end = std::find_if(begin, d.end(), [&](double v) { return v < lower; });
         if (end == d.end()) // The curve never falls that far before the limit.
             return std::nullopt;
-        // Least squares of level against time, accumulated without copies.
+        // Least squares of level against time from `begin`, accumulated
+        // without copies; time from `begin` keeps a long delay's large
+        // times out of the sums.
         double n = 0, st = 0, sy = 0, stt = 0, sty = 0;
         for (auto it = begin; it != end; ++it) {
-            const double t = static_cast<double>(std::distance(d.begin(), it)) / rate;
+            const double t = static_cast<double>(std::distance(begin, it)) / rate;
             const double y = db_power(*it / from_onset);
             n += 1;
             st += t;
@@ -513,19 +529,22 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
             sty += t * y;
         }
         const double denominator = n * stt - st * st;
-        if (n < 2 || denominator <= 0)
+        if (n < 2 || denominator <= 0) // The curve falls that far within one frame.
             return std::nullopt;
         const double slope = (n * sty - st * sy) / denominator;
-        if (slope >= 0)
+        // A straight decay reaches the middle of the two levels halfway
+        // through the fitted frames; a curve that drops and then flattens
+        // (a strong first arrival, a double slope) reaches it sooner. One
+        // that stays near the upper level and then drops (noise before a
+        // late spike, say) reaches it only at the end: a line through it
+        // would give a meaningless time.
+        const double midpoint = from_onset * std::pow(10.0, (top + bottom) / 20);
+        const auto halfway = std::find_if(begin, end, [&](double v) { return v <= midpoint; });
+        const bool late = 10 * std::distance(begin, halfway) > 9 * std::distance(begin, end);
+        if (slope >= 0 || late) {
+            result.times.not_straight = true;
             return std::nullopt;
-        // A straight decay's fitted line falls about as far as the levels it
-        // was fitted between. A curve that stays flat and then drops (noise
-        // before a late spike, say) gives a line that does not: its time
-        // would be meaningless, so none is given.
-        const double span_s = static_cast<double>(std::distance(begin, end) - 1) / rate;
-        const double fall = -slope * span_s, levels = top - bottom;
-        if (fall < 0.5 * levels || fall > 2 * levels)
-            return std::nullopt;
+        }
         return -60 / slope;
     };
     const double range = result.times.range_db;
@@ -576,14 +595,26 @@ PairResponse analyse_pair(const Configuration& c, std::size_t input, std::size_t
     for (std::size_t n = 0; n < h.size(); ++n)
         if (std::abs(h[n]) > std::abs(h[peak]))
             peak = n;
+    // Each path's own magnitude, on the pair's transform: also when the
+    // pair is silent, since paths that cancel each have a response.
+    const auto path_magnitudes = [&](std::size_t arrival) {
+        if (parts.size() < 2)
+            return;
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            const auto own = summed(c, {parts[i]}, r.delay_frames, r.frames);
+            const auto cells_of =
+                evaluate(own, 0, r.transform_frames, rate, edges, arrival, false, buffers, cancel);
+            r.paths[i].magnitude_db.resize(cells);
+            for (std::size_t k = 0; k < cells; ++k)
+                r.paths[i].magnitude_db[k] = static_cast<float>(db_power(cells_of.power[k]));
+        }
+    };
     r.silent = h.empty() || h[peak] == 0;
     if (r.silent) {
         r.magnitude_db.assign(cells, static_cast<float>(minus_infinity));
         r.phase_deg.assign(cells, static_cast<float>(nan));
         r.group_delay_ms.assign(cells, nan);
-        for (auto& p : r.paths)
-            if (parts.size() > 1)
-                p.magnitude_db.assign(cells, static_cast<float>(minus_infinity));
+        path_magnitudes(0);
         return r;
     }
     const double top = std::abs(h[peak]);
@@ -664,16 +695,7 @@ PairResponse analyse_pair(const Configuration& c, std::size_t input, std::size_t
                     t->reset();
         }
     }
-    // Each path's own magnitude, on the pair's transform.
-    if (parts.size() > 1)
-        for (std::size_t i = 0; i < parts.size(); ++i) {
-            const auto own = summed(c, {parts[i]}, r.delay_frames, r.frames);
-            const auto cells_of =
-                evaluate(own, 0, r.transform_frames, rate, edges, arrival, false, buffers, cancel);
-            r.paths[i].magnitude_db.resize(cells);
-            for (std::size_t k = 0; k < cells; ++k)
-                r.paths[i].magnitude_db[k] = static_cast<float>(db_power(cells_of.power[k]));
-        }
+    path_magnitudes(arrival);
     return r;
 }
 
@@ -682,9 +704,15 @@ PairResponse analyse_pair(const Configuration& c, std::size_t input, std::size_t
 // A fixed-point decimal, with a sign when `sign` is set, in the C locale's
 // digits (the summaries never use a locale's separators).
 std::string fixed(double v, int decimals, bool sign = false) {
+    // std::to_chars ignores the locale: a host running with decimal commas
+    // gets the same digits as the command line.
     std::array<char, 64> buffer{};
-    std::snprintf(buffer.data(), buffer.size(), sign ? "%+.*f" : "%.*f", decimals, v);
-    return buffer.data();
+    char* at = buffer.data();
+    if (sign && !std::signbit(v))
+        *at++ = '+';
+    const auto written =
+        std::to_chars(at, buffer.data() + buffer.size(), v, std::chars_format::fixed, decimals);
+    return {buffer.data(), written.ptr};
 }
 std::string seconds(double s) {
     if (std::abs(s) < 1)
@@ -851,7 +879,9 @@ std::string decay_words(const PairResponse& p, int rate) {
         const auto after_peak = seconds(static_cast<double>(p.frames - p.peak_frame) / rate);
         const auto range = decibels(std::max(0.0, broadband.range_db));
         text += "reverberation time not measurable (";
-        if (broadband.noise_floor)
+        if (broadband.not_straight)
+            text += "the decay curve is not a straight line)";
+        else if (broadband.noise_floor)
             text += "the decay reaches only " + range + " above the noise)";
         else if (broadband.range_db < 1)
             text += "the response ends " + after_peak + " after its peak)";
@@ -904,6 +934,25 @@ FilterResponse analyse_response(const Configuration& c, const ResponseOptions& o
     if ((!c.input_delays.empty() && c.input_delays.size() != c.input_channels) ||
         (!c.output_delays.empty() && c.output_delays.size() != c.output_channels))
         throw std::invalid_argument("response analysis: a delay for each channel or none");
+    std::size_t longest = 0;
+    for (const auto& path : c.paths) {
+        if (!std::ranges::all_of(path.impulse, [](float v) { return std::isfinite(v); }))
+            throw std::invalid_argument("response analysis: a sample is not finite");
+        for (const auto* routes : {&path.inputs, &path.outputs})
+            for (const auto& r : *routes)
+                if (!std::isfinite(r.gain))
+                    throw std::invalid_argument("response analysis: a route gain is not finite");
+        longest = std::max(longest, path.impulse.size());
+    }
+    const auto delays = [](const std::vector<std::size_t>& d) {
+        return d.empty() ? std::size_t{0} : *std::ranges::max_element(d);
+    };
+    // The transforms take an int size: keep every pair's length below 2^29
+    // frames (about 3 hours at 48 kHz), so the transform stays at or below 2^30.
+    constexpr std::size_t most_frames = std::size_t{1} << 29;
+    if (longest > most_frames ||
+        delays(c.input_delays) + delays(c.output_delays) > most_frames - longest)
+        throw std::invalid_argument("response analysis: a response longer than 2^29 frames");
     // Each pair's contributions, by input then output.
     std::map<std::pair<std::size_t, std::size_t>, std::vector<Contribution>> pairs;
     for (std::size_t p = 0; p < c.paths.size(); ++p) {

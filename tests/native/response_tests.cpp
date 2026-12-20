@@ -13,6 +13,7 @@
 #include "response.hpp"
 #include <algorithm>
 #include <atomic>
+#include <clocale>
 #include <cmath>
 #include <complex>
 #include <cstdio>
@@ -317,6 +318,17 @@ void silence() {
     const auto cancelled = convolver::analyse_response(twice);
     require(cancelled.pairs.at(0).silent && cancelled.pairs[0].paths.size() == 2,
             "cancelling paths: silent, both paths listed");
+    // Each still has its own response (jrp's outside review of 1329765 found
+    // both null): the same magnitude, the oracle's.
+    const auto& pair = cancelled.pairs[0];
+    const auto alone = oracle_pair(mono(48000, {0.25f, -0.5f}), 0, 0);
+    const auto cells = oracle_cells(alone, 48000, 0);
+    for (const auto& path : pair.paths) {
+        require(path.magnitude_db.size() == cells.size(), "cancelling paths: each path's curve");
+        for (std::size_t k = 0; k < cells.size(); ++k)
+            require(std::abs(path.magnitude_db[k] - db(cells[k].power)) <= 0.01,
+                    "cancelling paths: each path's magnitude, the oracle's");
+    }
 }
 
 // A routed stereo response: true-stereo paths with gains, a signed zero route
@@ -525,9 +537,65 @@ void decay_from_onset() {
     }
 }
 
-// Jacobsen's limit: a decay too short for the 125 Hz band's bandwidth
-// (88 Hz times 50 ms is 4.4, below 16) has no time in that band, while the
-// whole band reports one.
+// A strong first arrival: the curve drops by D dB at once and then decays
+// with RT60 1.0 s. The times are kept (the review of 1329765 found a rule
+// that dropped EDT above about D = 5 dB and T30 above about 20 dB).
+void strong_first_arrival() {
+    const int rate = 8000;
+    for (const double drop_db : {7.0, 21.0}) {
+        auto taps = decaying_noise(rate, 2.5, 1.0, -400);
+        double tail = 0;
+        for (std::size_t n = 1; n < taps.size(); ++n)
+            tail += static_cast<double>(taps[n]) * taps[n];
+        taps[0] = static_cast<float>(std::sqrt(tail * (std::pow(10.0, drop_db / 10) - 1)));
+        const auto r = convolver::analyse_response(mono(rate, taps));
+        const auto& t = r.pairs.at(0).decay[0];
+        // At 21 dB the curve passes -10 dB within one frame, so EDT has no
+        // line to fit.
+        require(!t.not_straight && t.t20_s && t.t30_s && t.edt_s.has_value() == (drop_db < 10),
+                "strong first arrival: every time kept");
+        require(std::abs(*t.t30_s - 1.0) <= 0.05,
+                "strong first arrival: T30 within 5% of the tail's 1.0 s");
+        // EDT is measured from the arrival, so the drop shortens it.
+        require(!t.edt_s || *t.edt_s < 1.05, "strong first arrival: EDT no longer than the tail's");
+        std::printf("First arrival %g dB above the tail: T20 %.3f s, T30 %.3f s\n", drop_db,
+                    *t.t20_s, *t.t30_s);
+    }
+}
+
+// A delay changes no decay measure: a truncated exponential decay (RT60
+// 0.15 s, ending 0.1 s in, about 40 dB down, so only T20 applies) gives the
+// same times after 1, 240 (5 ms) and 4,801 frames of silence, in every band
+// (jrp's outside review of 1329765 found T20 0.149 s became unmeasurable
+// after a 5 ms delay, since the 10 ms intervals started at frame 0).
+void delay_keeps_decay() {
+    const int rate = 48000;
+    std::vector<float> decay(static_cast<std::size_t>(0.1 * rate));
+    for (std::size_t n = 0; n < decay.size(); ++n)
+        decay[n] = static_cast<float>(std::pow(10.0, -3 * static_cast<double>(n) / rate / 0.15));
+    const auto times = [&](std::size_t lead) {
+        Configuration c = mono(rate, decay);
+        c.input_delays = {lead};
+        return convolver::analyse_response(c).pairs.at(0).decay;
+    };
+    const auto alone = times(0);
+    require(alone[0].t20_s && std::abs(*alone[0].t20_s - 0.15) < 0.003,
+            "truncated decay: T20 0.15 s");
+    for (const std::size_t lead : {std::size_t{1}, std::size_t{240}, std::size_t{4801}}) {
+        const auto delayed = times(lead);
+        for (std::size_t b = 0; b < convolver::decay_bands; ++b) {
+            const auto same = [](const std::optional<double>& x, const std::optional<double>& y) {
+                return x.has_value() == y.has_value() && (!x || std::abs(*x - *y) <= 1e-9 * *y);
+            };
+            require(same(delayed[b].edt_s, alone[b].edt_s) &&
+                        same(delayed[b].t20_s, alone[b].t20_s) &&
+                        same(delayed[b].t30_s, alone[b].t30_s) &&
+                        std::abs(delayed[b].range_db - alone[b].range_db) < 1e-9,
+                    "a delay leaves every band's decay times and range the same");
+        }
+    }
+}
+
 // A decaying 1 kHz tone over light noise with a late spike, louder than the
 // tone, that Lundeby's method leaves out with the noise. The curve keeps
 // its 0 dB at an onset before the integration limit (the review of c3640d8
@@ -549,15 +617,20 @@ void late_spike() {
     const auto& p = r.pairs.at(0);
     for (std::size_t b = 0; b < convolver::decay_bands; ++b) {
         for (const float level : p.decay_db[b])
-            require(!std::isfinite(level) || level < 10,
+            require(std::isnan(level) == false && level < 10,
                     "late spike: the curve stays below 10 dB of its onset");
         for (const auto& time : {p.decay[b].edt_s, p.decay[b].t20_s, p.decay[b].t30_s})
             require(!time || *time < 2, "late spike: no decay time longer than the response");
     }
     require(p.decay[4].t20_s && std::abs(*p.decay[4].t20_s - 0.2) < 0.01,
             "late spike: the tone's 1 kHz band keeps its T20");
+    require(p.decay[1].not_straight && !p.decay[1].edt_s,
+            "late spike: the 125 Hz band's decay is not straight, so it has no EDT");
 }
 
+// Jacobsen's limit: a decay too short for the 125 Hz band's bandwidth
+// (88 Hz times 50 ms is 4.4, below 16) has no time in that band, while the
+// whole band reports one.
 void band_limit() {
     const int rate = 16000;
     const auto r = convolver::analyse_response(mono(rate, decaying_noise(rate, 0.3, 0.05, -400)));
@@ -621,6 +694,23 @@ void limits_and_cancellation() {
         refused = true;
     }
     require(refused, "a route to a missing output is refused");
+    // Values the analysis cannot use are refused, not analysed.
+    const auto refuses = [](const Configuration& bad) {
+        try {
+            (void)convolver::analyse_response(bad);
+        } catch (const std::invalid_argument&) {
+            return true;
+        }
+        return false;
+    };
+    auto nan_tap = mono(48000, {1, std::numeric_limits<float>::quiet_NaN()});
+    require(refuses(nan_tap), "a sample that is not finite is refused");
+    auto infinite_gain = mono(48000, {1});
+    infinite_gain.paths[0].inputs[0].gain = std::numeric_limits<float>::infinity();
+    require(refuses(infinite_gain), "a route gain that is not finite is refused");
+    auto too_long = mono(48000, {1});
+    too_long.input_delays = {std::size_t{1} << 29};
+    require(refuses(too_long), "a response longer than 2^29 frames is refused");
 }
 
 void summaries() {
@@ -642,6 +732,33 @@ void summaries() {
     require(flat.at(0).frequency ==
                 "In 1 to Out 1: flat at 0.0 dB between 20 Hz and 20 kHz (1/6-octave smoothing).",
             "flat summary: " + flat.at(0).frequency);
+    // The decay line gives the true reason a time is missing: a curve that is
+    // not straight, not "the decay reaches only 94 dB" (jrp's outside review
+    // of 1329765), and the plain number formatting ignores the locale.
+    auto curved = convolver::analyse_response(mono(48000, {1}));
+    auto& band = curved.pairs.at(0).decay[0];
+    band.range_db = 94;
+    band.noise_floor = true;
+    band.not_straight = true;
+    const auto reason = convolver::response_summaries(curved).at(0).decay;
+    require(reason == "In 1 to Out 1: reverberation time not measurable (the decay curve is not a "
+                      "straight line).",
+            "decay summary names the curve's shape: " + reason);
+    band.not_straight = false;
+    const auto range = convolver::response_summaries(curved).at(0).decay;
+    require(range.find("the decay reaches only 94 dB above the noise") != std::string::npos,
+            "decay summary names the range: " + range);
+    // Under a locale with decimal commas, as some hosts run, the summaries
+    // keep their points. Machines without such a locale skip this.
+    for (const char* name : {"de_DE.UTF-8", "de_DE.utf8", "de_DE", "German_Germany.1252"}) {
+        if (std::setlocale(LC_NUMERIC, name) == nullptr)
+            continue;
+        const auto local = convolver::response_summaries(r).at(0).impulse;
+        std::setlocale(LC_NUMERIC, "C");
+        require(local == words.impulse, "summaries ignore the locale: " + local);
+        std::printf("Summaries checked under the %s locale\n", name);
+        break;
+    }
 }
 } // namespace
 
@@ -657,6 +774,8 @@ int main() {
         decay_from_onset();
         band_limit();
         late_spike();
+        strong_first_arrival();
+        delay_keeps_decay();
         start_window_phase();
         limits_and_cancellation();
         summaries();
