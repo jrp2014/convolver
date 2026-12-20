@@ -33,8 +33,8 @@ tried, and with which version, are on the
   1.4.14 and earlier then kept the first rate's filter, with every delay
   too short; later versions follow the new rate. Load a configuration list
   with a filter for each rate your music uses.
-- Qtractor 1.5.11 crashes when the VST3 plug-in is inserted. Use the LV2
-  plug-in there.
+- Qtractor 1.5.11 crashed when Convolver 1.4.14's VST3 plug-in was
+  inserted; later versions load there. The LV2 plug-in works in either.
 
 Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
 [REAPER](#reaper) · [Ardour](#ardour) · [Carla](#carla) ·
@@ -227,8 +227,8 @@ Windows, with Convolver 1.4.14, on 19 December 2026.
   Later versions follow the new rate, as if the host had stopped and
   started the plug-in: a [configuration list](plugin-filters.md#configuration-lists) plays its
   filter for that rate, and a single filter made for another rate plays
-  silence and shows **Mismatch**. This has not yet been retried in
-  foobar2000 itself.
+  silence and shows **Mismatch**. jrp's retry with a build of the fix
+  played the 300 ms echo at 44.1, 48 and 96 kHz.
 - **Use a configuration list** with a filter for each rate in your music
   library, such as 44.1, 48 and 96 kHz, so that every track is filtered.
 
@@ -240,14 +240,15 @@ build of Convolver 1.4.14, on 19 December 2026.
 - **The LV2 plug-in works.** A stereo filter chosen in its properties played
   as expected, and the saved session reopened and played the same after the
   filter files were moved away.
-- **Qtractor 1.5.11 crashes when the VST3 plug-in is inserted**, with or
-  without a filter. Use the LV2 plug-in there. The crash traces point into
-  Qtractor's own code: it starts the plug-in before it has finished setting
-  up its own record of it, and the plug-in's first "parameters changed"
-  notice then reaches that unfinished record
+- **The VST3 plug-in of 1.4.14 and earlier crashes Qtractor 1.5.11 when
+  inserted**, with or without a filter. Qtractor starts the plug-in before
+  it has finished setting up its own record of it, and the plug-in's
+  "parameters changed" notice then reaches that unfinished record
   ([trace reading](../archive/reviews/2026-12-19-qtractor-vst3-crash.md)).
-  Qtractor 1.6.3 changed that order, so newer versions may not crash; this
-  has not been tried.
+  Later versions wait until the host has finished: jrp's retry with a
+  build of the fix inserted the plug-in, reopened both sessions and played
+  the filter as expected. Qtractor 1.6.3 and later changed that order
+  themselves.
 
 ## Pedalboard
 
@@ -255,7 +256,8 @@ build of Convolver 1.4.14, on 19 December 2026.
 runs plug-ins on audio arrays. jrp ran the VST3 plug-in in Pedalboard 0.9.26
 on Windows and Ubuntu on 19 December 2026: 35 of 36 checks passed, including
 every stereo example, Gain, Mix and Bypass, saved state in a new process and
-on the other system, and the whole Reservoir tail.
+on the other system, and the whole Reservoir tail. A build of the fix below
+passed all 36 on both.
 
 - **Growing calls.** Pedalboard starts the plug-in for the first call's
   length. When a later call was longer, Convolver 1.4.14 and earlier played

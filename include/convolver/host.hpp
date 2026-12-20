@@ -1331,6 +1331,11 @@ class HostProcessor {
     // The default settings at that latency.
     HostProcessor(const HostPlayback& playback, std::size_t max_frames, AnyLatency block);
     ~HostProcessor();
+    // Control thread: change the callback limit between blocks. The internal
+    // chunk size, filter, history and ramps stay as they were. Invalid limits
+    // leave the old limit in force. max_frames() is safe on the audio thread.
+    bool set_max_frames(std::size_t frames) noexcept;
+    std::size_t max_frames() const noexcept;
     HostProcessor(const HostProcessor&) = delete;
     HostProcessor& operator=(const HostProcessor&) = delete;
     // Prepare off-thread; latest pending state wins. A filter that is published
@@ -1449,9 +1454,6 @@ class HostProcessor {
     }
     std::size_t latency_frames() const noexcept;
     std::size_t tail_frames() const noexcept;
-    // The most frames one process() call takes, as built (VST3-36: VST3's
-    // process() plays a longer call in parts of this many frames). Any thread.
-    std::size_t max_frames() const noexcept;
     // PLUG-10: the output meters (HostMeters), all of one moment: a reading
     // that overlaps the audio thread's change of them is read again. Control
     // side: allocates, and may wait briefly for the audio thread.

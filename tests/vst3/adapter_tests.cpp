@@ -318,17 +318,12 @@ void edge_cases() {
     // block's end leaves its echo for the next block, and a reset asked for
     // from another thread in between drops it. Then asked for over and over
     // while blocks play, it resets between blocks, never inside one.
-    // VST3-36: a reset is asked for when processing starts again
-    // (setProcessing(false), then true), not by a repeated true.
     {
         buffers.input.silenceFlags = 0;
         left.fill(0);
         left[511] = 1;
         require(p.process(d) == kResultOk, "impulse before a reset");
-        std::thread starter([&] {
-            p.setProcessing(false);
-            p.setProcessing(true);
-        });
+        std::thread starter([&] { p.setProcessing(true); });
         starter.join();
         left[511] = 0;
         require(p.process(d) == kResultOk, "block after a reset");
@@ -337,10 +332,8 @@ void edge_cases() {
                 "the echo played on after setProcessing(true)");
         std::atomic<bool> playing{true};
         std::thread restarting([&] {
-            while (playing.load()) {
-                p.setProcessing(false);
+            while (playing.load())
                 p.setProcessing(true);
-            }
         });
         bool finite = true;
         for (int block = 0; block < 200; ++block) {
@@ -4287,6 +4280,166 @@ void refused_state_keeps_parameters() {
     c.terminate();
     p.terminate();
 }
+// HOST-24: foobar2000's VST adapter activates at a provisional rate and
+// restores a list before it supplies the track rate, all before processing.
+void active_track_rate() {
+    HostApplication context;
+    Processor p;
+    require(p.initialize(&context) == kResultOk, "track initialize");
+    activate_audio_buses(p);
+    ProcessSetup setup{kRealtime, kSample32, 512, 44100};
+    require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk, "track start");
+    auto entries = std::make_shared<convolver::HostList>();
+    for (const auto rate : {44100, 48000, 96000}) {
+        const auto position = static_cast<unsigned>(entries->size()) + 1;
+        std::vector<float> taps(position + 1);
+        taps.back() = 1;
+        convolver::Configuration filter{rate, 2, 2, 0, {}, {}, {{taps, {{0, 1}}, {{1, 1}}}}};
+        entries->push_back({position, false, false, std::to_string(rate) + ".cfg",
+                            std::make_shared<convolver::Configuration>(std::move(filter))});
+    }
+    convolver::HostState saved;
+    saved.list = entries;
+    require(p.setState(state_stream(saved, "track list").get()) == kResultOk, "track restore");
+    setup.sampleRate = 48000;
+    require(p.setupProcessing(setup) == kResultOk && p.getTailSamples() == 2, "track 48 kHz");
+    // Starting the transport does not by itself render any audio.
+    p.setProcessing(true);
+    setup.sampleRate = 96000;
+    require(p.setupProcessing(setup) == kResultOk && p.getTailSamples() == 3, "track 96 kHz");
+    p.setProcessing(true);
+    std::array<float, 8> in{1}, zero{}, left{}, right{};
+    FloatBlock<2> block({in.data(), zero.data()}, {left.data(), right.data()}, 8);
+    require(p.process(block.data) == kResultOk && std::abs(right[3] - 1.f) < 1e-5 &&
+                std::abs(right[1]) < 1e-5 && std::abs(right[2]) < 1e-5,
+            "track played stale entry");
+    // A new rate starts a new stream. A list with no matching entry
+    // must go silent, then recover without another restore.
+    setup.sampleRate = 88200;
+    require(p.setupProcessing(setup) == kResultOk && p.process(block.data) == kResultOk &&
+                block.output.silenceFlags == 3,
+            "unmatched rate played stale audio");
+    p.setProcessing(false);
+    setup.sampleRate = 44100;
+    require(p.setupProcessing(setup) == kResultOk && p.getTailSamples() == 1 &&
+                p.setProcessing(true) == kResultOk && p.process(block.data) == kResultOk &&
+                std::abs(right[1] - 1.f) < 1e-5 && std::abs(right[3]) < 1e-5,
+            "stopped stream did not follow the next rate");
+    p.setProcessing(false);
+    setup.sampleRate = 48000;
+    require(p.setupProcessing(setup) == kResultOk && p.setActive(false) == kResultOk,
+            "unrendered rate probe");
+    setup.sampleRate = 44100;
+    require(p.setupProcessing(setup) == kResultOk &&
+                p.setState(state_stream(saved, "probe list").get()) == kResultOk &&
+                p.status().status == convolver::HostStatus::active,
+            "an unrendered probe lost the last rate that played");
+    p.terminate();
+}
+
+// HOST-24: Qtractor installs the controller handler before it has finished
+// constructing its plug-in. Keep status readable without re-entering the host.
+void activation_callbacks() {
+    HostApplication context;
+    Handler handler;
+    Processor p;
+    Controller c;
+    require(initialize_connected(context, handler, p, c), "callbacks initialize");
+    handler.restarts.clear();
+    activate_audio_buses(p);
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
+            "callbacks activate");
+    require(handler.restarts.empty(), "restart inside setup or activation");
+    require(c.setParamNormalized(gain_id, normalized_gain(-6)) == kResultOk &&
+                handler.restarts.empty(),
+            "status restart inside the next gain edit");
+    require(p.setActive(false) == kResultOk && handler.restarts.empty(), "restart inside stop");
+
+    // A worker restore waiting for its first UI call must not re-enter
+    // the host either. The next window refresh still reports the latency.
+    convolver::HostState restored;
+    restored.settings = convolver::HostSettings{.gain_db = -12, .latency = 1024};
+    auto component = state_stream(restored, "callbacks component");
+    auto controller = state_stream(restored, "callbacks controller");
+    bool accepted = false;
+    std::thread worker([&] {
+        accepted = p.setState(component.get()) == kResultOk &&
+                   c.setComponentState(controller.get()) == kResultOk;
+    });
+    worker.join();
+    require(accepted && p.setActive(true) == kResultOk && handler.restarts.empty(),
+            "restart while taking a worker restore inside activation");
+    require(c.getParamNormalized(gain_id) == normalized_gain(-12) && c.report() &&
+                handler.latency_restarts() == 1,
+            "deferred restore did not reach the controller");
+    p.setActive(false);
+    c.terminate();
+    p.terminate();
+}
+
+// HOST-24: growing the negotiated maximum in an uninterrupted stream
+// must preserve the impulse at the first block's end through repeated starts.
+void growing_blocks() {
+    HostApplication context;
+    Processor p;
+    require(p.initialize(&context) == kResultOk, "grow initialize");
+    activate_audio_buses(p);
+    convolver::HostState saved;
+    std::vector<float> taps(501);
+    taps.back() = 1;
+    saved.configuration =
+        convolver::Configuration{48000, 2, 2, 0, {}, {}, {{taps, {{0, 1}}, {{1, 1}}}}};
+    require(p.setState(state_stream(saved, "grow state").get()) == kResultOk, "grow restore");
+    std::array<float, 1024> in{}, zero{}, left{}, right{};
+    // All combinations of repeating activation and processing, including
+    // neither. A stop before, during or after setup must break continuity.
+    for (const bool activate : {false, true}) {
+        for (const bool start : {false, true}) {
+            for (const int stop : {-1, 0, 1, 2}) {
+                in[16] = 1;
+                int offset = 0;
+                for (const int frames : {17, 63, 127, 257, 1023}) {
+                    const bool boundary = frames == 127;
+                    if (boundary && stop == 0)
+                        p.setProcessing(false);
+                    SpeakerArrangement stereo = SpeakerArr::kStereo;
+                    ProcessSetup setup{kRealtime, kSample32, frames, 48000};
+                    require(p.setupProcessing(setup) == kResultOk, "grow setup");
+                    if (boundary && stop == 1)
+                        p.setProcessing(false);
+                    require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk,
+                            "grow buses");
+                    if (!offset || activate)
+                        require(p.setActive(true) == kResultOk, "grow activate");
+                    if (boundary && stop == 2)
+                        p.setProcessing(false);
+                    if (!offset || start || (boundary && stop >= 0))
+                        require(p.setProcessing(true) == kResultOk, "grow start");
+                    FloatBlock<2> block({in.data(), zero.data()}, {left.data(), right.data()},
+                                        frames);
+                    require(p.process(block.data) == kResultOk, "grow process");
+                    for (int i = 0; i < frames; ++i) {
+                        const float expected = offset + i == 516 && stop < 0 ? 1.f : 0.f;
+                        require(std::abs(right[static_cast<std::size_t>(i)] - expected) < 1e-5,
+                                stop < 0 ? "grow lost the delayed impulse" : "stop kept the tail");
+                    }
+                    offset += frames;
+                    in.fill(0);
+                }
+                p.setProcessing(false);
+            }
+        }
+    }
+    ProcessSetup bad{kRealtime, kSample32, 0, 48000};
+    require(p.setupProcessing(bad) != kResultOk, "grow accepted zero maximum");
+    FloatBlock<2> oversized({in.data(), zero.data()}, {left.data(), right.data()}, 1024);
+    require(p.process(oversized.data) == kInvalidArgument, "grow accepted unannounced size");
+    p.setProcessing(false);
+    p.setActive(false);
+    p.terminate();
+}
+
 // EDGE-1 (jrp, 6 December 2026), in Audacity 4.0.2's order: a list chosen
 // in the window before the host has played is kept whole, as a single
 // filter is, and saved as the list (state version 6). Audacity's flush at
@@ -4362,7 +4515,7 @@ void list_follows_host() {
     p.terminate();
 }
 
-// VST3-36: a mono 16-bit WAV of 0.5 at frame 0 and 0.25 at `echo`.
+// HOST-24: a mono 16-bit WAV of 0.5 at frame 0 and 0.25 at `echo`.
 void write_echo_wav(const std::filesystem::path& path, int rate, int echo) {
     std::ofstream out(path, std::ios::binary);
     const auto put = [&](std::uint32_t value, int bytes) {
@@ -4386,7 +4539,7 @@ void write_echo_wav(const std::filesystem::path& path, int rate, int echo) {
         put(f == 0 ? 16384 : f == frames - 1 ? 8192 : 0, 2);
     require(static_cast<bool>(out), "could not write " + path.string());
 }
-// VST3-36: mono audio through process() in calls of `sizes` frames, in
+// HOST-24: mono audio through process() in calls of `sizes` frames, in
 // order, each after `before` (the host's calls ahead of it); the output.
 std::vector<float> play_mono(Processor& p, const std::vector<float>& input,
                              const std::vector<int>& sizes,
@@ -4423,7 +4576,7 @@ float echo_error(const std::vector<float>& input, const std::vector<float>& outp
         worst = std::max(worst, std::abs(output[i] - expected[i]));
     return worst;
 }
-// VST3-36 (jrp's foobar2000 2.26.4 test of 1.4.14, 19 December 2026): its
+// HOST-24 (jrp's foobar2000 2.26.4 test of 1.4.14, 19 December 2026): its
 // VST adapter starts each track's instance at 44100 Hz, restores the
 // state, then sets the track's rate while the plug-in is active and plays
 // without starting it again. Refused, the 44.1 kHz filter played at 48 and
@@ -4488,9 +4641,8 @@ void rate_changed_while_active() {
     const auto silent = play_mono(p, impulse, {512});
     require(std::all_of(silent.begin(), silent.end(), [](float x) { return x == 0; }),
             "rate while active: a filter played at 96 kHz");
-    require(c.diagnostics().find("The host changed the sample rate from 48000 Hz to 96000 Hz "
-                                 "without stopping the plug-in first") != std::string::npos,
-            "rate while active: the log does not say the host changed the rate");
+    require(c.diagnostics().find("Started at 96000 Hz") != std::string::npos,
+            "rate while active: the log does not say the plug-in started at the new rate");
     // The host stops and starts at 48 kHz, as the SDK says: the entry plays.
     setup.sampleRate = 48000;
     require(p.setProcessing(false) == kResultOk && p.setActive(false) == kResultOk &&
@@ -4524,7 +4676,7 @@ void rate_changed_while_active() {
     p.terminate();
     std::filesystem::remove_all(folder);
 }
-// VST3-36 (jrp's Pedalboard 0.9.26 tests of 1.4.14 on Windows and Ubuntu,
+// HOST-24 (jrp's Pedalboard 0.9.26 tests of 1.4.14 on Windows and Ubuntu,
 // 19 December 2026): Pedalboard's JUCE host starts the plug-in for the
 // first call's frames and, when a later call is longer, sets the larger
 // block and the same buses while the plug-in is active, starts it again
@@ -5758,11 +5910,15 @@ void messages_through_proxies() {
         deliver();
         check(shown(report()).status_name == "No filter", "proxy report");
         SpeakerArrangement mono = SpeakerArr::kMono;
+        handler.restarts.clear();
         check(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "proxy buses");
         activate_audio_buses(p);
         ProcessSetup setup{kRealtime, kSample32, 512, 48000};
         check(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
               "proxy activate");
+        check(c.setParamNormalized(gain_id, normalized_gain(-6)) == kResultOk &&
+                  handler.restarts.empty(),
+              "proxy activation restarted the next edit");
         check(shown(report()).sample_rate == 48000, "proxy report after activation");
         // A new Latency: the host reads it when asked to restart, so it must
         // be asked only once the processor has it.
@@ -7343,6 +7499,9 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"chosen_preset_without_set_dirty", [] { chosen_preset(false); }},
         {"chosen_preset_before_activation", chosen_preset_before_activation},
         {"chosen_before_host_plays", chosen_before_host_plays},
+        {"active_track_rate", active_track_rate},
+        {"activation_callbacks", activation_callbacks},
+        {"growing_blocks", growing_blocks},
         {"list_follows_host", list_follows_host},
         {"rate_changed_while_active", rate_changed_while_active},
         {"larger_blocks_while_active", larger_blocks_while_active},

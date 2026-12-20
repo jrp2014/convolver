@@ -7,7 +7,7 @@ Pedalboard drives the plug-in from Python one call at a time, so it reaches
 host orders the SDK's own hosts do not: it starts the plug-in for the first
 call's frames, and when a later call is longer it sets the larger block and
 starts the plug-in again without stopping it; a new sample rate it sets the
-same way (VST3-36, from jrp's Pedalboard 0.9.26 tests of 1.4.14 on Windows
+same way (HOST-24, from jrp's Pedalboard 0.9.26 tests of 1.4.14 on Windows
 and Ubuntu, 19 December 2026). Each case compares the audio with a direct
 double-precision convolution, or with exact silence.
 
@@ -98,11 +98,11 @@ def main():
 
         check('fixed blocks', error(np, play(np, fresh(), source, RATE, (512,)), expected))
         # Pedalboard sets each larger block while the plug-in is active.
-        # Before VST3-36 the first 17 frames were filtered and the rest
+        # Before HOST-24 the first 17 frames were filtered and the rest
         # passed through dry.
         check('growing blocks', error(np, play(np, fresh(), source, RATE, GROWING), expected))
         # A new rate while active: the 48 kHz filter must not play at
-        # 44.1 kHz (before VST3-36 it did, as in foobar2000), and plays
+        # 44.1 kHz (before HOST-24 it did, as in foobar2000), and plays
         # again, from silence, back at 48 kHz.
         plugin = fresh()
         check('before a rate change', error(np, play(np, plugin, source, RATE, (512,)), expected))

@@ -3,7 +3,8 @@
 
 > **Dated record.** jrp's host test of a source build of 1.4.14
 > (`d4ea55e`) in Qtractor 1.5.11 on Ubuntu 26.04.1 (ARM64), and how its
-> crash traces were read for VST3-36. Not retried since.
+> crash traces were read. jrp's retry with the HOST-24 branch is under
+> [Outcome](#outcome).
 
 ## What jrp saw
 
@@ -43,7 +44,11 @@ Convolver never sends. No later Qtractor was tried.
 
 ## Outcome
 
-Not a Convolver defect: the call is legal and the fault is in Qtractor's
-order of construction. The [host notes](../../use/plugin-hosts.md#qtractor)
-advise the LV2 plug-in in Qtractor 1.5. A Convolver-side workaround (not
-asking for a restart during an activation) was offered to jrp and not made.
+The fault is in Qtractor's order of construction: the restart request is
+legal. HOST-24 (PR #724) still stops Convolver from asking a host to
+restart while the host is setting the plug-in up (activation, processing
+settings, buses), and tells it at its next call instead, so a host like
+Qtractor 1.5.11 is not re-entered half-built. jrp's retry of that branch in
+Qtractor 1.5.11 on the same machine, the same day, inserted the VST3
+plug-in, restored both sessions and played the filter as expected. The
+[host notes](../../use/plugin-hosts.md#qtractor) record it.

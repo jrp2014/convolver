@@ -287,7 +287,9 @@ struct HostProcessor::Impl {
     static_assert(std::atomic<std::size_t>::is_always_lock_free);
     static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
     const int rate;
-    const std::size_t inputs, outputs, maximum, chunk, block;
+    const std::size_t inputs, outputs;
+    std::atomic<std::size_t> maximum{0};
+    const std::size_t chunk, block;
     const Instance instance; // PERF-55.
     // PLUG-17: the ramps' and the crossfade's lengths at this rate.
     const std::size_t setting_ramp = frames_at(rate, setting_ramp_at_reference);
@@ -365,7 +367,7 @@ struct HostProcessor::Impl {
     // `timing_resets_done`; until then a reader shows the figures as reset.
     std::atomic<std::uint64_t> timed_calls{0}, timed_ns{0}, longest_ns{0}, overruns{0},
         timed_frames{0}, timing_resets_done{0}, timing_writes{0};
-    std::uint64_t budget_ns = 0; // The time of `maximum` frames at `rate`.
+    std::atomic<std::uint64_t> budget_ns{0}; // The time of `maximum` frames at `rate`.
     bool timing_reset_pending() const noexcept {
         return meter_resets.load(std::memory_order_acquire) !=
                timing_resets_done.load(std::memory_order_acquire);
@@ -505,14 +507,22 @@ struct HostProcessor::Impl {
                 Reclaimer::shared().leave(std::exchange(impl, nullptr));
         }
     } registration{this};
+    bool set_max_frames(std::size_t frames) noexcept {
+        if (rate <= 0 || !frames || frames > max_block_frames ||
+            std::max(inputs, outputs) * frames > (1U << 24))
+            return false;
+        budget_ns.store(static_cast<std::uint64_t>(std::llround(static_cast<double>(frames) * 1e9 /
+                                                                static_cast<double>(rate))),
+                        std::memory_order_relaxed);
+        maximum.store(frames, std::memory_order_release);
+        return true;
+    }
     Impl(const Configuration& c, bool has_dry, const FilterGains& gains, std::size_t maximum_,
          std::size_t block_, const HostSettings& settings, std::size_t inputs_)
         : rate(c.sample_rate), inputs(std::max(inputs_, c.input_channels)),
-          outputs(c.output_channels), maximum(maximum_), chunk(std::min(maximum_, process_chunk)),
-          block(block_) {
+          outputs(c.output_channels), chunk(std::min(maximum_, process_chunk)), block(block_) {
         if (!c.input_channels || !outputs || inputs > max_channel_count ||
-            outputs > max_channel_count || !maximum || maximum > max_block_frames ||
-            std::max(inputs, outputs) * maximum > (1U << 24) ||
+            outputs > max_channel_count || !set_max_frames(maximum_) ||
             (inputs_ && inputs_ < c.input_channels) || (has_dry && outputs > inputs))
             throw std::invalid_argument("invalid host channel count or callback capacity");
         auto prepared = std::make_unique<Prepared>(c, has_dry, block, gains, instance.number);
@@ -532,8 +542,6 @@ struct HostProcessor::Impl {
         chunk_peak.resize(outputs);
         chunk_overs.resize(outputs);
         meter_fall = output_meter_fall_db / 20 * std::numbers::ln10 / rate;
-        budget_ns = static_cast<std::uint64_t>(
-            std::llround(static_cast<double>(maximum) * 1e9 / static_cast<double>(rate)));
         tail.store(prepared->engine.tail_frames());
         current = latest = prepared.release();
         set_db = clamp_gain_db(settings.gain_db);
@@ -682,7 +690,8 @@ struct HostProcessor::Impl {
     template <class T>
     bool process(std::span<const T* const> in, std::span<T* const> out,
                  std::size_t frames) noexcept {
-        if (frames > maximum || in.size() > inputs || out.size() > outputs) {
+        if (frames > maximum.load(std::memory_order_acquire) || in.size() > inputs ||
+            out.size() > outputs) {
             silent = 0; // Nothing written, nothing promised.
             count(invalid_call);
             return false;
@@ -1122,9 +1131,6 @@ void HostProcessor::silence(std::uint64_t through) noexcept {
 std::size_t HostProcessor::latency_frames() const noexcept {
     return impl_->block;
 }
-std::size_t HostProcessor::max_frames() const noexcept {
-    return impl_->maximum;
-}
 std::size_t HostProcessor::tail_frames() const noexcept {
     return impl_->tail.load();
 }
@@ -1203,7 +1209,7 @@ HostMeters HostProcessor::meters() const {
             time = {};
         break;
     }
-    time.block = impl_->maximum;
+    time.block = max_frames();
     // Reset Peaks was pressed and no audio has come since: as the audio
     // thread will start them, keeping only the level now.
     if (pending) {
@@ -1214,6 +1220,12 @@ HostMeters HostProcessor::meters() const {
         m.frames = 0;
     }
     return m;
+}
+bool HostProcessor::set_max_frames(std::size_t frames) noexcept {
+    return impl_->set_max_frames(frames);
+}
+std::size_t HostProcessor::max_frames() const noexcept {
+    return impl_->maximum.load(std::memory_order_acquire);
 }
 float HostProcessor::output_level() const noexcept {
     float loudest = 0;
@@ -1247,7 +1259,7 @@ void HostProcessor::count_time(std::chrono::nanoseconds spent, std::size_t frame
         i.timed_frames.store(i.timed_frames.load(relaxed) + frames, release);
         if (ns > i.longest_ns.load(relaxed))
             i.longest_ns.store(ns, release);
-        if (ns > i.budget_ns)
+        if (ns > i.budget_ns.load(relaxed))
             i.overruns.store(i.overruns.load(relaxed) + 1, release);
     });
 }

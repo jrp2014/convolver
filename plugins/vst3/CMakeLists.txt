@@ -297,7 +297,7 @@ if(CONVOLVER_BUILD_TESTS)
             # As the package manifest records them; "=" keeps a leading "-" a value.
             "--flags=${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_RELEASE}")
         set_tests_properties(vst3.upgrade PROPERTIES LABELS "vst3;real-libraries;upgrade" TIMEOUT 300)
-        # VST3-36: the bundle in Pedalboard, a JUCE host that changes the block
+        # HOST-24: the bundle in Pedalboard, a JUCE host that changes the block
         # size and rate while the plug-in is active; skipped without the
         # pedalboard module (docs/develop/plugin-testing.md#pedalboard).
         if(TARGET convolver_preset_tool)

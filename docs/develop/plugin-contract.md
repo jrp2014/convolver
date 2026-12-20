@@ -299,6 +299,38 @@ before they set the sample rate and channel layout (VST3 `setState` before
   file, restored state or a session the host is opening), and
   `vst3.adapter`'s `restored_while_host_settles` replays REAPER's order.
 
+### VST3 setup and transport (HOST-24)
+
+[Steinberg's processor contract](https://steinbergmedia.github.io/vst3_doc/vstinterfaces/classSteinberg_1_1Vst_1_1IAudioProcessor.html)
+puts `setupProcessing` on the UI thread while disabled. The adapter also
+accepts setup on the control thread between audio calls while active.
+Overlapping setup and processing is outside this contract. The adapter
+separates three responsibilities.
+
+- **Activation** prepares the processor and selects the saved filter for
+  the rate and buses. A repeated activation keeps it. While active, the
+  host can repeat the same bus arrangements. A different layout requires
+  deactivation. A new rate starts a new stream. Preparation follows the
+  same path as activation, and each audio call holds one processor
+  throughout. If preparation fails, the old rate cannot play on.
+- **The block limit** bounds each callback. It can change between blocks.
+  The processor works in chunks that fit its existing buffers. A new limit
+  changes the callback budget and the guard against oversized blocks,
+  leaving the filter, its history and its ramps alone.
+- **Transport** determines continuity. Setup for the same stream keeps the
+  tail whether the host repeats either start call or neither. A stop ends
+  continuity. A new start requests a reset on the audio thread, as does a
+  standalone `setProcessing(true)`.
+
+The adapter tests `active_track_rate`, `growing_blocks` and
+`activation_callbacks` check these rules and the
+[controller notifications](plugin-diagnostics.md);
+`rate_changed_while_active` and `larger_blocks_while_active` replay
+foobar2000's and JUCE's orders, and `vst3.pedalboard` plays the bundle in
+[Pedalboard](plugin-testing.md#pedalboard). The Audio Unit binds
+its formats at initialization. LV2 gets the rate when instantiated and
+already divides large callbacks into smaller ones.
+
 ### Configuration lists
 
 EDGE-1 (part 1; [plan](../archive/plans/2026-12-05-edge-1-portable-filter-lists.md),
@@ -582,10 +614,7 @@ Keeping history is for changes made while audio plays. Restoring a session
 after the host has reset or reactivated the plug-in starts from empty
 history, as [initial restoration](#initial-restoration-and-live-replacement)
 says, and keeping stale history there would be wrong (jrp, 12 November
-2026). A VST3 host that starts the plug-in again or says processing started
-again without stopping it first has done neither, so the history is kept
-then; a new rate starts from empty history ([format notes](#format-notes),
-VST3-36).
+2026).
 
 During playback, restored state or a chosen preset whose filter is the one
 already playing keeps it (PLUG-38, 13 November 2026), so a preset change or
@@ -605,8 +634,7 @@ update as for any accepted load. VST3 state that the host marks as a
 project being opened (`kProject`) is a session (`HostRequestKind::session`),
 which `HostFilter::load()` never counts as playing, so it still replaces the
 filter and reopening a project keeps nothing from the session before; a reset or reactivation
-clears history as always (a VST3 start or `setProcessing(true)` that repeats
-one without a stop is neither: VST3-36). LV2 files chosen through `patch:Set` go through
+clears history as always. LV2 files chosen through `patch:Set` go through
 the worker, which keeps the filter only if no newer request has arrived by
 then; until PLUG-39 step 1b they always replaced it (jrp aligned LV2 with
 the other formats on 13 November 2026). `lv2.adapter`'s `rechosen_files`
@@ -1091,14 +1119,14 @@ format does it with `PlayingProcessor` (LV2 since LV2-10;
   processor (VST3's `process()`, the Audio Unit's `Render`, LV2's `run()`)
   adopts the newest offer when it starts and holds it, in a mark of its
   own, until it returns. Nothing a mark holds is freed. A reset the host
-  asks for on another thread (VST3's `setProcessing(true)`, which hosts may
+  asks for on another thread (a VST3 [transport start](#vst3-setup-and-transport-host-24), which hosts may
   call while `process()` runs; the Audio Unit's `Reset`) only stores a
   request, which the reader carries out before its next block (ROBUST-18),
   so nothing else uses the processor at the same time.
 - **The host reads the new latency at once.** The offered processor's
   latency is what `getLatencySamples()` and `GetLatency()` report from the
   moment it is offered, and the host is told in the same control call
-  (VST3's restart request, the Audio Unit's property listeners), without
+  for a settings edit (VST3's restart request, the Audio Unit's property listeners), without
   waiting for a callback, which may never come while playback is stopped
   (VST3-16). The latency and tail the host reads without the control lock
   are atomics that one function in each adapter writes
@@ -1204,21 +1232,6 @@ How each adapter meets the contract where its format differs:
   It converts only on the UI thread (`initialize`, `getParamStringByValue`),
   because the SDK's converter is one object for the whole module. The
   Status wording itself stays ASCII.
-  The SDK has the host stop the plug-in before it changes its processing
-  settings, but foobar2000's VST adapter 0.15 sets a track's rate while the
-  plug-in is active, and JUCE hosts (Pedalboard 0.9.26) set a larger block
-  and the same buses then and start it again without stopping it (VST3-36,
-  jrp's host tests of 1.4.14). So `setupProcessing` while active is taken as
-  a stop and start would take it: a new rate starts the plug-in again at
-  once (the list entry for it, or Mismatch's silence, from the next block),
-  and the block or sample size alone keeps the processor and its history,
-  with `process()` playing a call longer than it was built for in parts.
-  `setBusArrangements` while active takes the same buses and refuses others;
-  `setActive(true)` while active keeps the processor when the rate and buses
-  are those it started with; and only a `setProcessing(true)` that follows
-  `false` or a start asks for a reset, not one that repeats it
-  (`vst3.adapter` `rate_changed_while_active`, `larger_blocks_while_active`;
-  `vst3.pedalboard`).
 - **Audio Unit:** latency and tail are reported in seconds, with a property
   change notification when either changes, except while the host
   uninitializes the unit, which reads them again when it next asks; the

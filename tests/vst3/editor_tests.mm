@@ -234,9 +234,10 @@ void window() {
                     .location != NSNotFound,
             "Latency note after a failed choice " + text(shown.settingValues[3].stringValue));
     require(p.setActive(false) == kResultOk && p.setActive(true) == kResultOk &&
-                p.getLatencySamples() == 2048 && handler.latency_restarts() == 2,
-            "restart: " + std::to_string(handler.latency_restarts()) + " latency restarts");
+                p.getLatencySamples() == 2048 && handler.latency_restarts() == 1,
+            "latency restart inside activation");
     [shown refresh];
+    require(handler.latency_restarts() == 2, "missing latency restart after activation");
     require([shown.settingValues[3].stringValue isEqualToString:@"Adds 42.7 ms"],
             "Latency note after the restart " + text(shown.settingValues[3].stringValue));
 

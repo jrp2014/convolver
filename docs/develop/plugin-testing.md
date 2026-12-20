@@ -641,7 +641,7 @@ convolution (tolerance 1e-5): in calls of 512 frames; in calls of 17, 63,
 127, 257 and 1023 frames, for which Pedalboard sets each larger block while
 the plug-in is active; and across a change to 44.1 kHz and back, which must
 play exact silence at 44.1 kHz (Mismatch) and the filter again at 48 kHz
-(VST3-36). It runs where `vst3.validator` runs, and skips itself (exit code
+(HOST-24). It runs where `vst3.validator` runs, and skips itself (exit code
 77) when the `pedalboard` and `numpy` modules are missing; CI installs their
 newest releases for the Linux VST3 job. To run it locally:
 

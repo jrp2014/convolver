@@ -178,7 +178,7 @@ jobs:
         env:
           TRIPLET: ${{ matrix.triplet || 'x64-windows-static-md' }}
         run: vcpkg install "fftw3:$env:TRIPLET" "libsndfile[core]:$env:TRIPLET"
-      # VST3-36: Pedalboard, a JUCE host that changes the block size and rate
+      # HOST-24: Pedalboard, a JUCE host that changes the block size and rate
       # while the plug-in is active, for vst3.pedalboard (which skips itself
       # without it); its newest release, on Linux only.
       - name: Pedalboard
