@@ -423,11 +423,9 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
             // PLUG-42 (jrp, 21 November 2026): a filter kept although it
             // does not suit the host plays at the next start that suits it.
             if (filter.kept_unsuited()) {
-                const auto hint = list_rate_hint(filter, *explained, facts.host);
-                m.plays += hint.empty()
-                               ? " The filter is kept and waits until the host next starts "
-                                 "the plug-in with matching settings."
-                               : hint;
+                m.plays += list_rate_hint(filter, *explained, facts.host);
+                m.plays += " The filter is kept and waits until the host next starts "
+                           "the plug-in with matching settings.";
             }
         }
         // DIAG-28 (jrp, 4 December 2026): a restored failure says first what

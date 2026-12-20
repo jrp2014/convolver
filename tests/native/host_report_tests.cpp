@@ -2069,19 +2069,19 @@ void kept_list() {
                 contains(r.fix, "Set the host's project or audio device to 48000 Hz to play "
                                 "stereo48.cfg."),
             "explanation: " + r.explanation);
-    // DIAG-34: a list with entries at two rates, neither the host's, names
-    // both wherever it says what it waits for, not only the suggested one.
+    // DIAG-34: report all list rates in the details. The early hint gives
+    // only the rates that suit this track, then says the list is kept.
     {
-        const auto both = std::make_shared<const HostList>(HostList{
+        const auto choices = std::make_shared<const HostList>(HostList{
             {1, false, false, "slow.cfg", std::make_shared<const Configuration>(filter(44100, 2))},
             {2, false, false, "fast.cfg", std::make_shared<const Configuration>(filter(96000, 2))},
             {3, false, false, "surround.cfg",
              std::make_shared<const Configuration>(filter(88200, 6))}});
         HostFilter g(8);
-        HostState two;
-        two.list = both;
+        HostState listed;
+        listed.list = choices;
         g.load(
-            two, stereo, [](const HostPlayback&) {}, request, nullptr,
+            listed, stereo, [](const HostPlayback&) {}, request, nullptr,
             HostLoadCheck::keep_until_suited);
         g.confirm();
         const auto line = host_status(g, stereo, true, {});
@@ -2089,10 +2089,13 @@ void kept_list() {
         require(g.kept_unsuited() &&
                     contains(line.text,
                              "waiting for 44100, 88200 or 96000 Hz: the host runs at 48000 Hz") &&
-                    contains(gr.plays, "This track can use 44100 or 96000 Hz.") &&
+                    contains(gr.plays, "This track can use 44100 or 96000 Hz. The filter is kept "
+                                       "and waits until the host next starts the plug-in with "
+                                       "matching settings.") &&
                     fact(gr, "Host sample rate").note ==
                         "the filter is for 44100, 88200 or 96000 Hz",
-                "a list's rates: " + line.text + " | " + fact(gr, "Host sample rate").note);
+                "a list's rates: " + line.text + " | " + gr.plays + " | " +
+                    fact(gr, "Host sample rate").note);
     }
     // Channels only: the suggestion keeps the host's rate.
     const auto quad = f.activation(HostLayout{48000, 4, 4});

@@ -311,7 +311,8 @@ parts in a different order. From the top, the window has:
   for 2 inputs on a host track with 6, say. On **Mismatch**, the line starts
   with **Filter**. When the sample rate rules out every entry in a list,
   the message above suggests up to three rates that fit the track's channels
-  before listing the entries. The watch note, while
+  before listing the entries. Convolver keeps the list and tries it again
+  when the host next starts the plug-in. The watch note, while
   Auto-Reload is on, sits at the end of the same line, so turning it on or
   off moves nothing.
 - **Show: Speakers · Details**, a bar that chooses what the space under it
