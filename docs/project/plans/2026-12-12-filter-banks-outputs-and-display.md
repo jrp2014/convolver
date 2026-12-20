@@ -477,7 +477,7 @@ plug-in, which always ship together, so this is no saved or permanent format.
 
 ### What switching sounds like
 
-For a prepared switch with no transition in progress, warm-up starts
+For a prepared switch with no crossfade in progress, warm-up starts
 at the requested sample. The audible change comes later. The incoming filter needs enough
 past input to play a delayed correction without a gap. Its first arrival
 or largest tap can precede a substantial part of the response.
@@ -498,9 +498,10 @@ The proposal is to end each slot's warm-up, fixed at preparation, where
 every routed pair's remaining energy, delays included, falls below about
 −80 dB of that pair's total. The historical DRC corrections
 (`historical/Media/Filter.wav`, `32bitFilterDRC.wav` and `Filter3.wav`,
-65,536 taps at 44.1 kHz) peak at 25 ms. At that point the energy still to
-come is only 17 to 18 dB below their total, so warming up only to the
-peak or first arrival would lose the correction's low end at the fade.
+65,536 taps at 44.1 kHz) peak at 25 to 27 ms. Just after the peak, the
+energy still to come is only 2 to 4 dB below their total, and 5 ms later
+it is still 7 to 18 dB below. Warming up only to the peak or first
+arrival would therefore lose much of the correction at the fade.
 Their remaining energy falls below −80 dB after 0.42 to 0.87 s, against
 1.49 s for the full tail. The evaluation renders a switch both ways with
 music and compares the fades by ear and against an uninterrupted engine.

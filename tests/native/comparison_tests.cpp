@@ -148,9 +148,10 @@ Configuration linear_phase() {
     return a;
 }
 void delayed() {
-    // During the fade a request waits for it to end, the newest winning:
-    // C replaces a return to A asked for one frame into the fade, and C
-    // asked for on the fade's last frame still waits.
+    // From the fade's first frame a request waits for the fade to end, the
+    // newest winning: a return to A asked for on that frame waits, and C
+    // replaces it, whether asked for one frame later or on the fade's last
+    // frame.
     auto a = mono(.25f), b = late(), c = mono(.5f);
     std::array<ComparisonFilter, 3> filters{{{a}, {b}, {c}}};
     for (std::size_t request : {4801u, 5055u})
@@ -159,7 +160,7 @@ void delayed() {
             std::array<float, 5400> in{}, out{};
             in.fill(1);
             const std::array<std::pair<std::size_t, std::size_t>, 3> selections{
-                {{0, 1}, {4801, 0}, {request, 2}}};
+                {{0, 1}, {4800, 0}, {request, 2}}};
             require(render(bank, in, out, block, selections), "rapid delayed selections");
             for (std::size_t i = 0; i < out.size(); ++i) {
                 const double expected = i < 4800   ? .25
