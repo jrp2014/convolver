@@ -288,9 +288,11 @@ forward. The pull request records its local sanitizer run instead
 
 CI-115 adds the [Audio Unit Release PFFFT suite](plugin-testing.md#plug-in-format-tests)
 on a second Mac for changes to the engine, FFT backends, partitioning,
-kernels, gain calculations and processing, their tests and the build
-files that select or fetch the backend. The file lists are `AU_PFFFT`
-and `AU_PFFFT_PREFIXES` in `scripts/ci_scope.py`. Keep them current when
+kernels, gain calculations and processing, the build files that select or
+fetch the backend, and the tests that suite builds: the PLUG-2 harness, the
+oracle it compares with and the AU tests named there. Native tests alone do
+not select it, as the suite does not build them (CI-122). The file lists
+are `AU_PFFFT` and `AU_PFFFT_PREFIXES` in `scripts/ci_scope.py`. Keep them current when
 moving this code. Changes to the AU workflow or the scope script also
 exercise the rule. A missing or empty diff selects PFFFT as a precaution.
 
