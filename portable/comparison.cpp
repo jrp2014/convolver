@@ -91,9 +91,13 @@ std::optional<double> pink_level_db(const Configuration& c) {
     return 10 * std::log10(power / reference);
 }
 
-PreparedComparison::PreparedComparison(std::span<const ComparisonFilter> filters, bool match) {
+PreparedComparison::PreparedComparison(std::span<const ComparisonFilter> filters, bool match,
+                                       std::size_t partner)
+    : partner_(partner) {
     if (filters.size() < 2 || filters.size() > 8)
         throw std::invalid_argument("Comparison needs two to eight filters");
+    if (!partner || partner >= filters.size())
+        throw std::invalid_argument("Invalid comparison partner");
     const auto& first = filters.front().filter;
     std::size_t budget = 256u << 20;
     for (const auto& [c, gain] : filters) {
@@ -117,7 +121,9 @@ PreparedComparison::PreparedComparison(std::span<const ComparisonFilter> filters
             quietest = std::min(quietest, *level);
         }
         slots_.push_back({Engine(c), level, gain});
-        if (detail::EngineAccess::reset_bytes(slots_.back().engine) > max_reset_bytes)
+        // A bank of two never resets an engine on the audio thread.
+        if (filters.size() > 2 &&
+            detail::EngineAccess::reset_bytes(slots_.back().engine) > max_reset_bytes)
             throw std::length_error("Comparison exceeds the switch reset budget");
     }
     for (auto& slot : slots_) {
@@ -131,10 +137,18 @@ PreparedComparison::PreparedComparison(std::span<const ComparisonFilter> filters
 std::optional<double> PreparedComparison::offset_db(std::size_t slot) const {
     return slots_.at(slot).offset;
 }
+bool PreparedComparison::compare_with(std::size_t slot) noexcept {
+    if (slot >= slots_.size() || slot == active_ || fading_)
+        return false;
+    requested_ = slot;
+    play_requested_ = false;
+    return true;
+}
 bool PreparedComparison::select(std::size_t slot) noexcept {
     if (slot >= slots_.size())
         return false;
     requested_ = slot;
+    play_requested_ = true;
     return true;
 }
 bool PreparedComparison::process(std::span<const float> in, std::span<float> out,
@@ -155,50 +169,48 @@ bool PreparedComparison::process(std::span<const float> in, std::span<float> out
             return false;
     }
     while (frames) {
-        // A request waits only for a crossfade. Until the fade starts the
-        // pending slot has not been heard, so a newer request replaces it:
-        // the playing slot cancels the switch, another slot warms afresh.
-        if (requested_ != next_ && (active_ == next_ || warm_remaining_)) {
-            next_ = requested_;
-            warm_remaining_ = 0;
-            if (next_ != active_) {
-                auto& incoming = slots_[next_].engine;
+        // Only replacing the partner loses history. Coalesce requests
+        // before touching either engine, and never interrupt a fade.
+        if (!fading_ && requested_ != active_) {
+            if (requested_ != partner_) {
+                partner_ = requested_;
+                auto& incoming = slots_[partner_].engine;
                 incoming.reset();
-                // At zero latency, after this many frames even the last
-                // routed tap has history. A peak or first arrival is too early.
                 warm_remaining_ = incoming.tail_frames();
             }
+            fading_ = play_requested_ && !warm_remaining_;
         }
-        const bool switching = next_ != active_;
-        const bool fading = switching && !warm_remaining_;
         auto count = std::min(frames, chunk);
         if (warm_remaining_)
             count = std::min(count, warm_remaining_);
-        else if (fading)
+        else if (fading_)
             count = std::min(count, fade_frames_ - position_);
         auto src = in.empty() ? in : in.first(count * inputs);
         auto dst = out.first(count * outputs);
         auto& a = slots_[active_];
-        auto& b = slots_[next_];
+        auto& b = slots_[partner_];
         detail::EngineAccess::process_interleaved_checked(a.engine, src, dst, count);
-        if (switching)
-            detail::EngineAccess::process_interleaved_checked(b.engine, src, scratch_, count);
-        if (warm_remaining_)
-            warm_remaining_ -= count;
+        detail::EngineAccess::process_interleaved_checked(b.engine, src, scratch_, count);
         for (std::size_t f = 0; f < count; ++f) {
             const double mix =
-                fading ? static_cast<double>(++position_) / static_cast<double>(fade_frames_) : 0.;
+                fading_ ? static_cast<double>(++position_) / static_cast<double>(fade_frames_) : 0.;
             for (std::size_t ch = 0; ch < outputs; ++ch) {
                 auto i = f * outputs + ch;
                 double value = dst[i] * a.gain;
-                if (fading)
+                if (fading_)
                     value = std::lerp(value, scratch_[i] * b.gain, mix);
                 dst[i] = static_cast<float>(value);
             }
         }
-        if (position_ == fade_frames_) {
-            active_ = next_;
+        if (warm_remaining_) {
+            warm_remaining_ -= count;
+            // Commit at the exact boundary, including when the next
+            // callback brings a request on the first frame of the fade.
+            fading_ = !warm_remaining_ && play_requested_ && requested_ == partner_;
+        } else if (position_ == fade_frames_) {
+            std::swap(active_, partner_);
             position_ = 0;
+            fading_ = false;
         }
         if (!in.empty())
             in = in.subspan(src.size());

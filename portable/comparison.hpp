@@ -13,17 +13,20 @@ struct ComparisonFilter {
     double gain_db = 0;          // Gain already chosen by the host, before matching.
 };
 
-// Private wet-only processor. Prepare once off-thread. select() and process()
+// Private wet-only processor. Prepare once off-thread. Selection and processing
 // run on the same audio thread. The caller splits a block at a selection.
 class PreparedComparison {
   public:
-    explicit PreparedComparison(std::span<const ComparisonFilter> filters, bool match = false);
+    // Slot zero plays first. Its partner also runs from the first sample.
+    explicit PreparedComparison(std::span<const ComparisonFilter> filters, bool match = false,
+                                std::size_t partner = 1);
     std::optional<double> offset_db(std::size_t slot) const;
-    // Takes effect at the next processed sample. The playing slot stays at
-    // full level while the selected one warms up for its whole tail, then
-    // they crossfade. A selection during warm-up replaces the pending one
-    // (the playing slot cancels it); during the crossfade it waits, the
-    // newest winning. False for a slot that does not exist.
+    // Choose the other side without playing it. Refuse an invalid slot,
+    // the playing slot or a change during a fade.
+    bool compare_with(std::size_t slot) noexcept;
+    // A ready partner fades at the next sample. A new partner needs
+    // its full tail first. The newest selection replaces a pending
+    // switch during warm-up and waits during a fade.
     bool select(std::size_t slot) noexcept;
     // Interleaved as for Engine. Short buffers, overlap or nonfinite input
     // return false without writing output or advancing either engine.
@@ -37,7 +40,8 @@ class PreparedComparison {
     };
     std::vector<Slot> slots_;
     std::vector<float> scratch_;
-    std::size_t active_ = 0, next_ = 0, requested_ = 0, position_ = 0;
+    std::size_t active_ = 0, partner_, requested_ = 0, position_ = 0;
+    bool play_requested_ = false, fading_ = false;
     std::size_t fade_frames_ = 0, warm_remaining_ = 0;
 };
 } // namespace convolver

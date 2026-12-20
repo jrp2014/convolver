@@ -5,9 +5,11 @@
 
 - Filter comparison (EDGE-4) has a private processor for preparing
   corrections, matching their wet levels by attenuation and switching
-  with a crossfade. The plug-ins do not offer these controls yet.
+  with a crossfade. Both sides play through the same input continuously
+  so the fade between them can start at once. The plug-ins do not offer
+  these controls yet.
 - Engine delay lines now reset in constant time per channel. A prepared
-  comparison limits the other buffers cleared at a switch.
+  bank of more than two limits the buffers cleared for a new partner.
 
 ## Decisions: Plug-in behaviour
 
@@ -27,3 +29,9 @@
   energy falling below −80 dB, has been compared in renders and by
   listening
   ([filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#what-switching-sounds-like)).
+- **20 December 2026.** Run the two filters under comparison continuously,
+  including the selected pair in a larger bank. Leave the other prepared
+  slots idle. Warm a new partner while the playing filter carries on.
+  Keep ordinary single-filter playback at its existing cost
+  ([filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#what-switching-sounds-like),
+  [measurements](../docs/develop/fft-measurements.md#continuous-ab-comparison)).

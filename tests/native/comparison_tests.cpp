@@ -147,6 +147,56 @@ Configuration linear_phase() {
     a.paths[0].impulse.back() = .125f;
     return a;
 }
+// Each side needs samples from before the selection, even on a return.
+// A cold start, a reset on selection or a wait for the tail all fail here.
+void continuous() {
+    auto a = mono(.25f), b = late(), c = mono(1);
+    a.input_delays = {1024};
+    std::array<ComparisonFilter, 3> filters{{{a}, {b}, {c}}};
+    std::array<float, 7000> in{}, out{};
+    for (std::size_t i = 0; i < in.size(); ++i)
+        in[i] = static_cast<float>(i % 29 + 1) / 32;
+    const std::array<std::pair<std::size_t, std::size_t>, 2> selections{{{5001, 1}, {6001, 0}}};
+    for (std::size_t size : {2u, 3u})
+        for (std::size_t block : {1u, 77u, 600u}) {
+            PreparedComparison bank(std::span{filters}.first(size), true);
+            require(render(bank, in, out, block, selections), "continuous comparison failed");
+            for (std::size_t i = 0; i < in.size(); ++i) {
+                const double x = i < 1024 ? 0 : .25 * in[i - 1024];
+                const double y = i < 4800 ? 0 : -.25 * in[i - 4800];
+                const double mix = i < 5001   ? 0
+                                   : i < 5257 ? static_cast<double>(i - 5000) / 256
+                                   : i < 6001 ? 1
+                                   : i < 6257 ? static_cast<double>(6256 - i) / 256
+                                              : 0;
+                require(out[i] == x * (1 - mix) + y * mix, "pair lost history or delayed a fade");
+            }
+        }
+}
+void long_tail() {
+    // One impulse before the switch. The partner alone has echoes at
+    // the end of a ten-second response, one per output, 17 frames apart.
+    auto a = mono(1), b = mono(0);
+    a.output_channels = b.output_channels = 2;
+    b.paths.front().impulse.resize(480000);
+    b.paths.front().impulse.back() = .5f;
+    b.paths.push_back({{-.25f}, {{0, 1}}, {{1, 1}}});
+    b.output_delays = {0, 479982};
+    std::array<ComparisonFilter, 2> filters{{{a}, {b}}};
+    PreparedComparison bank(filters);
+    std::array<float, 1> impulse{1};
+    std::array<float, 2> first{};
+    std::vector<float> tail(2 * 480000);
+    audio_thread = true;
+    const bool ok = bank.process(impulse, first, 1) && bank.select(1) &&
+                    bank.process({}, tail, 1) && !bank.compare_with(1) &&
+                    bank.process({}, std::span(tail).subspan(2), 479999);
+    audio_thread = false;
+    require(ok, "failed to drain comparison pair");
+    // Allow FFT roundoff within 2e-5 of the peak. The pure delay is exact.
+    require(std::abs(tail[2 * 479998] - .5f) < 1e-5f && tail[2 * 479981 + 1] == -.25f,
+            "lost a delayed channel or the end of a reverb");
+}
 void delayed() {
     // From the fade's first frame a request waits for the fade to end, the
     // newest winning: a return to A asked for on that frame waits, and C
@@ -156,7 +206,7 @@ void delayed() {
     std::array<ComparisonFilter, 3> filters{{{a}, {b}, {c}}};
     for (std::size_t request : {4801u, 5055u})
         for (std::size_t block : {1u, 77u, 600u}) {
-            PreparedComparison bank(filters);
+            PreparedComparison bank(filters, false, 2);
             std::array<float, 5400> in{}, out{};
             in.fill(1);
             const std::array<std::pair<std::size_t, std::size_t>, 3> selections{
@@ -177,14 +227,14 @@ void cancelled() {
     // warm-up frame, cancels the switch: the output is the playing engine's,
     // bit for bit, as if B had never been selected.
     auto a = linear_phase(), b = late();
-    std::array<ComparisonFilter, 2> filters{{{a}, {b}}};
+    std::array<ComparisonFilter, 3> filters{{{a}, {b}, {a}}};
     std::array<float, 6400> in{}, reference{}, out{};
     for (std::size_t i = 0; i < in.size(); ++i)
         in[i] = static_cast<float>(i % 31) / 32;
     Engine(a).process(in, reference, in.size());
     for (std::size_t request : {1001u, 5799u})
         for (std::size_t block : {1u, 77u, 600u}) {
-            PreparedComparison bank(filters);
+            PreparedComparison bank(filters, false, 2);
             const std::array<std::pair<std::size_t, std::size_t>, 2> selections{
                 {{1000, 1}, {request, 0}}};
             require(render(bank, in, out, block, selections), "cancelled switch");
@@ -201,7 +251,7 @@ void replaced() {
     std::array<ComparisonFilter, 3> filters{{{a}, {b}, {c}}};
     for (std::size_t request : {1000u, 4799u})
         for (std::size_t block : {1u, 77u, 600u}) {
-            PreparedComparison bank(filters);
+            PreparedComparison bank(filters, false, 2);
             std::array<float, 7400> in{}, out{};
             in.fill(1);
             const std::array<std::pair<std::size_t, std::size_t>, 2> selections{
@@ -214,6 +264,41 @@ void replaced() {
                                             ? .25 + .25 * static_cast<double>(i - fade + 1) / 256
                                             : .5;
                 require(out[i] == expected, "replaced switch played B or moved C's fade");
+            }
+        }
+}
+void candidate() {
+    auto a = mono(.25f), b = mono(.5f), c = late();
+    std::array<ComparisonFilter, 3> filters{{{a}, {b}, {c}}};
+    for (std::size_t invalid : {0u, 3u}) {
+        try {
+            PreparedComparison bank(filters, false, invalid);
+        } catch (const std::invalid_argument&) {
+            continue;
+        }
+        require(false, "accepted a missing or already playing initial partner");
+    }
+    for (std::size_t play : {2000u, 6000u})
+        for (std::size_t block : {1u, 77u, 600u}) {
+            PreparedComparison bank(filters);
+            std::array<float, 7000> in{}, out{};
+            in.fill(1);
+            audio_thread = true;
+            bool ok = bank.process(in, out, 100) && !bank.compare_with(0) &&
+                      !bank.compare_with(3) && bank.compare_with(2);
+            audio_thread = false;
+            require(ok, "choose a candidate without playing it");
+            // Relative to the choice. Play before ready waits only for the
+            // remaining history. Play afterwards must fade immediately.
+            const std::array<std::pair<std::size_t, std::size_t>, 1> selections{{{play, 2}}};
+            require(render(bank, in, out, block, selections), "play the chosen candidate");
+            const auto fade = std::max<std::size_t>(4800, play);
+            for (std::size_t i = 0; i < out.size(); ++i) {
+                const double expected = i < fade ? .25
+                                        : i < fade + 256
+                                            ? .25 - .5 * static_cast<double>(i - fade + 1) / 256
+                                            : -.25;
+                require(out[i] == expected, "candidate played by itself or lost its history");
             }
         }
 }
@@ -240,9 +325,7 @@ void identical() {
                 require(bank.select(1), "identical slot refused");
             }
         }
-        // Different FFT block alignments allow single-precision rounding.
-        for (std::size_t i = 2501; i < out.size(); ++i)
-            require(std::abs(out[i] - reference[i]) < 2e-6f, "identical switch lost history");
+        require(out == reference, "identical switch changed the uninterrupted signal");
     }
 }
 void reset_limit() {
@@ -250,7 +333,9 @@ void reset_limit() {
     a.output_channels = 32;
     a.paths.front().impulse.resize(131072);
     a.paths.front().impulse.back() = 1;
-    std::array<ComparisonFilter, 2> filters{{{a}, {a}}};
+    // No reset can occur with just the continuous pair.
+    std::array<ComparisonFilter, 3> filters{{{a}, {a}, {a}}};
+    PreparedComparison pair(std::span{filters}.first(2), false);
     try {
         PreparedComparison bank(filters);
     } catch (const std::length_error&) {
@@ -284,6 +369,9 @@ int main() {
                             {"direct", direct},
                             {"matching", matching},
                             {"switching", switching},
+                            {"continuous", continuous},
+                            {"candidate", candidate},
+                            {"long_tail", long_tail},
                             {"delayed", delayed},
                             {"cancelled", cancelled},
                             {"replaced", replaced},

@@ -84,7 +84,11 @@ cases.
 - `native.comparison` checks the private wet-only comparison processor
   with matching on and off, a direct pink-noise power integral for a comb
   filter, signed routes, silent slots and allocation-guarded switches at
-  several callback sizes. A delayed impulse checks the exact warm-up and
+  several callback sizes. Both sides of the pair retain their history
+  through a switch and back. A ten-second impulse checks that a late
+  reflection and a second output's delay survive a switch during silence.
+  Choosing a candidate starts its history without playing it. A delayed
+  impulse outside the pair checks the exact warm-up and
   that selections during a crossfade wait. Selections during warm-up are
   checked too: a return to the playing slot must leave its output
   bit-identical to an uninterrupted engine, and another slot must start

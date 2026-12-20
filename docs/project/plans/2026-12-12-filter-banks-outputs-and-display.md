@@ -207,8 +207,9 @@ makes no such claim.
 
 ### Switching
 
-There are two ways: from the window by re-preparing, and from the host
-with every slot prepared.
+A prepared pair switches the same way from the window and the host.
+The window can also switch by re-preparing for banks outside the limits
+for prepared switching.
 
 **From the window: re-prepared.** A switch is a load of the other slot's
 filter through `HostFilter::load()`, by a new overload that takes the shared
@@ -246,16 +247,18 @@ bounce than in playback, so the same project could render differently. So
 host switching is offered only for a bank whose every slot is **prepared
 inside the load** that restores or builds it:
 
-- `HostProcessor` will hold a prepared engine per slot. On a selection the
-  audio thread resets the incoming engine and feeds it the same input
-  as the playing one. The playing slot stays at full level throughout
-  [warm-up](#what-switching-sounds-like), then the two crossfade over
-  5.33 ms. Neither engine allocates, locks or does I/O.
+- `HostProcessor` will hold a prepared engine per slot. The private
+  processor feeds the playing filter and its partner the same input
+  continuously. All other slots stay idle. Within the pair a selection
+  starts a 5.33 ms crossfade without resetting either engine. Only a new
+  partner needs [warm-up](#what-switching-sounds-like). Neither engine
+  allocates, locks or does I/O on the audio thread.
 - Reset marks stage history stale. Each input and output delay line
   resets in constant time by counting how many more samples to read as
   zero. Reset still clears output rings, recent input and direct tap
-  history. The private processor limits these clears to 1 MiB per slot,
-  separately from the bank's memory budget. Step 4 measures the reset
+  history. Only banks of three or more can replace a partner. For those
+  banks the private processor limits clears to 1 MiB per slot, separately
+  from the bank's memory budget. Step 4 measures the reset
   and both engines running together against the shortest callback
   before fixing the limit for host switching.
 - Every slot is prepared in the load, so a render started the moment a
@@ -277,8 +280,10 @@ inside the load** that restores or builds it:
   constants before host switching ships. Larger banks keep switching from
   the window. A bank of room corrections
   fits easily (a 65,536-tap correction prepares in about a millisecond and
-  takes a few MiB); two 30 s true-stereo reverbs (76 MiB each prepared) do
-  not.
+  takes a few MiB). Two 30 s true-stereo reverbs at 48 kHz fit the
+  memory budget, but exceed the current matching analysis limit
+  ([measurements](../../develop/fft-measurements.md#continuous-ab-comparison)).
+  Their eligibility for host switching still needs load qualification.
 - **A bank that does not qualify** says so in the comparison and the Status,
   with the sizes ("Host switching is off: this bank's prepared filters
   would need 340 MiB, and at most 256 MiB is prepared for host
@@ -305,8 +310,8 @@ inside the load** that restores or builds it:
 A request during another switch's warm-up replaces that switch, since
 nothing of the pending slot has been heard yet (jrp, 20 December 2026). A
 request for the slot still playing cancels the switch, and its output
-carries on unchanged. A request for another slot starts that slot's
-warm-up from the request's sample. A request during a crossfade waits for
+carries on unchanged. A request for a different partner starts that
+slot's warm-up from the request's sample. A request during a crossfade waits for
 the crossfade to end, and the newest request wins. `HostProcessor`
 adopts a new filter only when no crossfade is running. Today it adopts only at the start of a
 `process()` call, so a waiting switch would land at the first call after
@@ -477,20 +482,27 @@ plug-in, which always ship together, so this is no saved or permanent format.
 
 ### What switching sounds like
 
-For a prepared switch with no crossfade in progress, warm-up starts
-at the requested sample. The audible change comes later. The incoming filter needs enough
-past input to play a delayed correction without a gap. Its first arrival
-or largest tap can precede a substantial part of the response.
+**Within the pair.** Both filters receive every input sample from the
+start, including silence. Selecting the other side starts the 5.33 ms
+fade on the requested sample when no fade is in progress. The old side
+keeps running after the fade, so switching back is just as quick. A
+65,536-tap correction at 44.1 kHz keeps its history across the switch
+without a 1.49 s wait. A reverb retains reflections of earlier sounds.
 
-The private zero-latency processor waits the incoming engine's full
+**Changing the pair.** In a larger bank, **Compare with…** replaces only
+the partner. It starts that engine without changing what plays. **Play**
+waits only for any warm-up still left. A direct selection outside the
+pair does both together. After the fade the previous playing slot is
+the new partner. Only two engines run at a time. A bank of two never
+needs a reset to switch. Ordinary single-filter playback uses one engine.
+
+The private zero-latency processor warms a new partner for its full
 declared tail, fixed at preparation. This is the longest routed path's
 input delay plus its impulse length minus one plus its output delay.
-A single tap with no delays fades immediately. A 4,800-frame delay at
-48 kHz keeps the old filter playing for 100 ms before the fade. A
-65,536-tap correction at 44.1 kHz takes about 1.49 s, even if the file
-ends in zeros. Long reverbs can take seconds. Test that wait with music
-before settling the rule for the plug-ins. Changing callback size or
-machine load must never change the wait.
+A single tap with no delays is ready immediately. A 4,800-frame delay
+at 48 kHz needs 100 ms of history. Long reverbs can take seconds.
+The current filter plays at full level throughout. Changing callback
+size or machine load must never change the wait.
 
 **Open: a shorter warm-up.** The full tail stays until rendered
 comparisons and listening justify a shorter wait (jrp, 20 December 2026).
@@ -506,9 +518,8 @@ Their remaining energy falls below −80 dB after 0.42 to 0.87 s, against
 1.49 s for the full tail. The evaluation renders a switch both ways with
 music and compares the fades by ear and against an uninterrupted engine.
 
-The window's re-prepared replacement still has the load behaviour
-[above](#switching). An immediate comparison with full history would
-need stored input or every slot running continuously.
+The window uses the re-prepared replacement behaviour
+[above](#switching) for banks that cannot keep a prepared pair.
 
 ### Where the bank lives and how the window reaches it
 
@@ -1860,7 +1871,7 @@ harder to trace.
 | 1. Today's window in the agreed layout (PLUG-102) | Both windows rebuilt to the agreed layout with today's functionality only: Choose Filter, the name and Status on one line, problems in the agreed form, the filter described from what `HostFilter` already knows (rate, channels, length, true stereo, the list's entry: the crossover points wait for the analysis in step 6), the quiet line, the workspace bar with today's output levels in Speakers and today's Host and signal and Technical details in Details, playback with today's controls; nothing removed, no bank, speaker or display feature yet. The [layout policy](#layout-policy) lives in `portable/window_model` with tests of its decisions, and the editor tests take over the probes' checks at the three sizes and the extremes, and the walkthrough's scripted checks. The window still fits its content, as today: the larger sizes and resizing arrive with the plot and the table, so no step leaves an empty space to fill | None | M | `vst3.editor`, `au.editor` and the Windows editor tests; accessible names; Light and Dark screenshots; jrp's REAPER and GarageBand checks with VoiceOver; a Windows tester's check; the usability walkthrough with a listener new to Convolver, without coaching, on the real window ([step 0's record](../../archive/test-results/2026-12-19-option-e-design/README.md#the-walkthroughs)); the sizes and pictures checked against that record |
 | 2. Banks in the window (EDGE-4) | Slots with stable letters and names, the uncorrected-reference mark, CNVS 7 (bank and neutral output settings, written whenever bank information remains), re-prepared switching through the new request kind, Before and Now on Auto-Reload with the pause and Keep, the comparison with candidates that never switch, the quiet line and the exceptions that need no analysis, `convolver-preset` banks, all in the layout step 1 built | None: a switch is an ordinary replacement | M | `native.journeys` (add, remove keeping letters, switch, refuse unsuited, Before kept, paused and ended, Keep Before not reloading, same-filter restore), state round trips (saving during a comparison reopens the selected version; a bank reduced to slot C reopens as C; earlier versions written only when nothing bank-specific remains) and the 64 MiB refusal, a render test of a switch (crossfade, no gap), `native.window_model` |
 | 3. Level matching and blind (EDGE-4, the EDGE-14 measure) | `convolver_analysis` with the double-precision transform and loudness; the per-filter offset, attenuation only | A fixed gain per filter, bit-identical while unset | S–M | Oracle tests with the worst error reported; loudness against the oracle; matched slots within 0.1 dB of the quietest and never raised; silent slots left out; Clip-safe peaks still within full scale; blind hides names in the window and Status and restores the settings after |
-| 4. Host switching (EDGE-4, VST3-2) | Prepared slots in `HostProcessor` with their figures, the size rule's constants fixed by measurement, the Filter Slot parameter and its recall, the Filter Bank program list, the `filter_slot` port, the identities registered, the bank's tail, delay lines that reset in constant time; labelled `version:minor` for LV2 | Prepared engines chosen by index and reset on the audio thread | M–L | A switch lands at its format's precision (the sample on VST3) in renders at several callback sizes, real-time and offline sample-identical; the outgoing filter at full level during a fixed warm-up, then the 5.33 ms fade; delayed impulses, identical linear-phase corrections and rapid requests during warm-up and the fade; the reset's time at the size rule's limit; a bounce switching by automation to the longest-tailed slot renders its whole tail; refused selections keep playing and recall correctly; `engine_tests.cpp`'s allocation check; `vst3.unload` and lifecycle tests; jrp's REAPER program-change check |
+| 4. Host switching (EDGE-4, VST3-2) | Prepared slots in `HostProcessor` with their figures, the size rule's constants fixed by measurement, the Filter Slot parameter and its recall, the Filter Bank program list, the `filter_slot` port, the identities registered, the bank's tail, delay lines that reset in constant time; labelled `version:minor` for LV2 | Continuous pair, reset only a new partner | M–L | A switch lands at its format's precision (the sample on VST3) in renders at several callback sizes, real-time and offline sample-identical; immediate fades within the pair, the playing filter at full level while a new partner warms up; delayed impulses, identical linear-phase corrections and rapid requests during warm-up and the fade; the reset's time at the size rule's limit; a bounce switching by automation to the longest-tailed slot renders its whole tail; refused selections keep playing and recall correctly; `engine_tests.cpp`'s allocation check; `vst3.unload` and lifecycle tests; jrp's REAPER program-change check |
 | 5. Outputs panel (EDGE-20) | The output stage with one combined ramp per output, its saved settings and layout check, peaks with trim and the dry share, the Speakers panel in both windows | A per-output gain and delay, skipped at neutral | M | Exact gain, delay and polarity against the oracle; bit-identical at neutral; ramps without clicks (render test); solo never passes unfiltered audio and mute wins over solo; settings withheld for another layout; **a numerical transition test**: identity filter, full-scale input, Clip-safe, trim 0 → +6 dB, every output sample at or below full scale through the ramp (independent ramps would reach +1.02 dB), repeated for polarity, mute, solo, a Gain-mode change during the ramp and a trim change during a switch's crossfade; the dry-share bound and its exception at Mix 70% and under Bypass |
 | 6. Analysis on the command line (EDGE-2) | `analyse_response()`, `response_summaries()`, `--inspect --response` with paths and routing | None | M | The direct-DFT oracle; plain `--inspect` no slower; the cost for PERF-3's workloads |
 | 7. The display on macOS (EDGE-2) | Five views of the effective response and Filter only, the selected speaker, paths, annotations, findings, the cursor on demand, the decay-times disclosure, the large-bass-boost advisory, Audio Graph, Copy Data, the overlay, remembered preferences, the 760 and 960 sizes and resizing | None | M | `vst3.editor` and `au.editor`; `vst3.unload` with an analysis running; Light and Dark screenshots; jrp's check with VoiceOver |
@@ -1874,9 +1885,8 @@ other applications (EDGE-21), and combining filters offline (EDGE-22).
 
 ## Deferred
 
-- **Keeping the tail across a switch**: every slot running at once, so a
-  reverb is already built when chosen. Its processor time grows with the
-  number of slots.
+- **Running every slot in a larger bank** would keep all their tails
+  ready. Processor time would grow with the number of slots.
 - **Hearing the difference** between two slots. Needs both running.
 - **ABX with a score**, and saving blind results (jrp, 12 December 2026).
 - **Volume-dependent correction** chosen automatically by playback level
@@ -1957,8 +1967,8 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
    keeps the accepted filter, explains why and recalls correctly; numbers
    reserved [above](#which-slot-plays-one-record).
 6. **Prepared slots.** Every selectable slot prepared, with its gain and
-   matching figures, in the load when host switching is on; never a late
-   switch; eligibility by sizes, independent of machine load, with 256 MiB
+   matching figures, in the load when host switching is on. Only the comparison pair
+   runs continuously. Eligibility by sizes, independent of machine load, with 256 MiB
    as the first memory target, fixed by measurement; window switching for
    larger banks, clearly marked. Tests: rapid switching, delayed filters,
    offline renders at different callback sizes. "Repeatable rendering is
