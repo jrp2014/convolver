@@ -259,10 +259,14 @@ tresult PLUGIN_API Controller::notify(IMessage* message) try {
     const std::string_view id = message->getMessageID();
     if (id == lifecycle_message) {
         // HOST-24: the host may still be constructing its instance, even
-        // if the handler is installed and a restore is waiting.
-        take_restore_from_other_thread(Announce::lifecycle);
+        // if the handler is installed and a restore is waiting. VST3-42: a
+        // host that keeps a copy of Status is told a new one at once, as it
+        // may read nothing else that would tell it; the same for the
+        // restore or pairing taken first, which may be what changes Status.
+        const auto announce = status_read_.load() ? Announce::status : Announce::lifecycle;
+        take_restore_from_other_thread(announce);
         if (on_ui_thread())
-            refresh(false, Announce::lifecycle);
+            refresh(false, announce);
         return kResultOk;
     }
     take_restore_from_other_thread(Announce::everything);
@@ -431,6 +435,8 @@ ParamValue PLUGIN_API Controller::getParamNormalized(ParamID id) try {
     // call EditController's, so that a restore cannot land in the middle of
     // another call.
     take_restore_from_other_thread(Announce::nothing);
+    if (id == status_id)
+        status_read_.store(true); // VST3-42: the host now holds a copy.
     return EditController::getParamNormalized(id);
 } catch (...) {
     return EditController::getParamNormalized(id);
@@ -470,7 +476,10 @@ void Controller::apply_view(PairView view, bool adopt_all, Announce announce) {
     // The host requested this configuration. A status-only change needs
     // no parameter reload, even later: restarting inside the next gain edit
     // can overwrite it with the old gain. Real restores still count below.
-    bool changed = status_changed && announce != Announce::lifecycle;
+    // VST3-42: Announce::status asks for one now instead (below), for a host
+    // that has read Status.
+    const bool configuring = announce == Announce::lifecycle || announce == Announce::status;
+    bool changed = status_changed && !configuring;
     const auto set = [&](ParamID id, ParamValue value) {
         if (EditController::getParamNormalized(id) == value)
             return;
@@ -504,7 +513,11 @@ void Controller::apply_view(PairView view, bool adopt_all, Announce announce) {
     // by the user, so performEdit does not apply). Hosts may ignore this.
     // A read (Announce::nothing) leaves it to the next refresh on the UI
     // thread, which then asks the host whatever changed (VST3-31).
-    if (announce == Announce::nothing || announce == Announce::lifecycle) {
+    if (announce == Announce::status && status_changed && on_ui_thread()) {
+        // VST3-42: the reload tells the other values too.
+        paired_.values_untold = false;
+        restart(kParamValuesChanged);
+    } else if (announce == Announce::nothing || configuring) {
         paired_.values_untold = paired_.values_untold || changed;
     } else if (announce == Announce::latency) {
         // VST3-32: setComponentState leaves the values to the host, which
@@ -532,7 +545,7 @@ void Controller::apply_view(PairView view, bool adopt_all, Announce announce) {
         told = view.latency;
         return;
     }
-    if (announce == Announce::nothing || announce == Announce::lifecycle) {
+    if (announce == Announce::nothing || configuring) {
         paired_.latency_untold = true; // The next refresh on the UI thread tells it.
         return;
     }
@@ -676,6 +689,8 @@ tresult PLUGIN_API Controller::getParamStringByValue(ParamID id, ParamValue valu
         to_string128(latency_value_text(latency_frames(value), rate), string);
         return kResultOk;
     }
+    if (id == status_id)
+        status_read_.store(true); // VST3-42: as getParamNormalized().
     // ROBUST-18: by index, as hosts that keep normalized values as float
     // pass back a value a rounding away from the one they read.
     if (id == status_id &&

@@ -1668,6 +1668,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   the host starts the plug-in or changes its settings, because Convolver
   does not ask a host that is setting it up to read its parameters again;
   this is a documented limitation (jrp, choosing HOST-24's approach).
+  Replaced 20 December 2026 (VST3-42).
 - **19 December 2026.** For prepared filter comparisons (EDGE-4), keep
   the playing filter at full level while the incoming one builds up its
   history. A deterministic wait is acceptable, a gap in the music is not.

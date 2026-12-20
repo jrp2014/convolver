@@ -32,11 +32,6 @@ yet folded in are in [`changes/`](changes/README.md).
   [foobar2000](docs/use/plugin-hosts.md#foobar2000),
   [Qtractor](docs/use/plugin-hosts.md#qtractor) and
   [Pedalboard](docs/use/plugin-hosts.md#pedalboard).
-- Known limitation (HOST-24): in VST3, a host's own parameter list can show
-  Status late after the host starts the plug-in or changes its rate or
-  buses, as Convolver no longer asks the host to read its parameters again
-  at those moments. See
-  [the Status parameter](docs/use/plugin-status.md#the-status-parameter).
 - Plug-in window (PLUG-102), on macOS and Windows, in the agreed Option E
   layout with today's functions: Choose Filter, the filter's name, the
   status and Bypass on one line; a problems area that shows the problem

@@ -142,11 +142,6 @@ pre-commit runs it whenever the file changes.
 - <!-- full releases --> In Ardour, a crossover cannot play in the VST3
   plug-in; on Linux use the LV2 plug-in on a Flexible-I/O track
   ([Ardour]({docs}/plugin-hosts.md#ardour)).
-- In VST3, a host's own parameter list can show Status late after the
-  host starts the plug-in or changes its rate or buses, as Convolver no
-  longer asks a host that is setting it up to read its parameters again;
-  Convolver's window and log show it at once ([the Status
-  parameter]({docs}/plugin-status.md#the-status-parameter)).
 - GarageBand never lets a plug-in read the Downloads or Desktop folder,
   even a file chosen in Convolver's window: copy the filter's folder, with
   its sound files, into your Music folder, for example `Music/Convolver`,

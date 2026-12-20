@@ -248,6 +248,11 @@ build of Convolver 1.4.14, on 19 December 2026.
   Releases after 1.4.14 avoid that notice during setup. In jrp's
   retest of a source build with the fix the plug-in loaded, both sessions reopened and the filter played
   as expected.
+- **The crash is a Qtractor bug, fixed in later Qtractor.** Qtractor 1.7.1
+  loads the VST3 plug-in of 1.4.14 and of later releases without
+  crashing (a headless check, 20 December 2026). Use the newest Qtractor
+  if you can; Ubuntu 26.04 still packages 1.5.11, which needs a Convolver
+  release after 1.4.14.
 
 ## Pedalboard
 
