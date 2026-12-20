@@ -155,13 +155,19 @@ bool PreparedComparison::process(std::span<const float> in, std::span<float> out
             return false;
     }
     while (frames) {
-        if (active_ == next_ && requested_ != active_) {
+        // A request waits only for a crossfade. Until the fade starts the
+        // pending slot has not been heard, so a newer request replaces it:
+        // the playing slot cancels the switch, another slot warms afresh.
+        if (requested_ != next_ && (active_ == next_ || warm_remaining_)) {
             next_ = requested_;
-            auto& incoming = slots_[next_].engine;
-            incoming.reset();
-            // At zero latency, after this many frames even the last
-            // routed tap has history. A peak or first arrival is too early.
-            warm_remaining_ = incoming.tail_frames();
+            warm_remaining_ = 0;
+            if (next_ != active_) {
+                auto& incoming = slots_[next_].engine;
+                incoming.reset();
+                // At zero latency, after this many frames even the last
+                // routed tap has history. A peak or first arrival is too early.
+                warm_remaining_ = incoming.tail_frames();
+            }
         }
         const bool switching = next_ != active_;
         const bool fading = switching && !warm_remaining_;

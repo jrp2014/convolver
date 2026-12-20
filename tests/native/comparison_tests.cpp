@@ -8,6 +8,8 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <span>
+#include <utility>
 
 using namespace convolver;
 namespace {
@@ -106,33 +108,59 @@ void switching() {
         }
     }
 }
-void delayed() {
-    auto a = mono(.25f), b = mono(-.25f), c = mono(.5f);
+// Renders `in` in blocks of `block` frames under the allocation guard,
+// selecting each slot at its frame, in order.
+template <std::size_t N>
+bool render(PreparedComparison& bank, const std::array<float, N>& in, std::array<float, N>& out,
+            std::size_t block, std::span<const std::pair<std::size_t, std::size_t>> selections) {
+    std::size_t at = 0;
+    const auto play = [&](std::size_t end) {
+        while (at < end) {
+            const auto frames = std::min(block, end - at);
+            if (!bank.process(std::span(in).subspan(at), std::span(out).subspan(at), frames))
+                return false;
+            at += frames;
+        }
+        return true;
+    };
+    audio_thread = true;
+    bool ok = true;
+    for (const auto& [frame, slot] : selections)
+        ok = ok && play(frame) && bank.select(slot);
+    ok = ok && play(N);
+    audio_thread = false;
+    return ok;
+}
+// One tap of -0.25 whose whole tail, 4,800 frames, is input and output delay.
+Configuration late() {
+    auto b = mono(-.25f);
     b.input_delays = {101};
     b.output_delays = {4699};
-    for (std::size_t request : {4799u, 4801u})
+    return b;
+}
+// Symmetric FIR with early energy and a late echo. Starting the fade at the
+// centre tap would still lose the echo.
+Configuration linear_phase() {
+    auto a = mono(.125f);
+    a.paths[0].impulse.resize(2049);
+    a.paths[0].impulse[1024] = .5f;
+    a.paths[0].impulse.back() = .125f;
+    return a;
+}
+void delayed() {
+    // During the fade a request waits for it to end, the newest winning:
+    // C replaces a return to A asked for one frame into the fade, and C
+    // asked for on the fade's last frame still waits.
+    auto a = mono(.25f), b = late(), c = mono(.5f);
+    std::array<ComparisonFilter, 3> filters{{{a}, {b}, {c}}};
+    for (std::size_t request : {4801u, 5055u})
         for (std::size_t block : {1u, 77u, 600u}) {
-            std::array<ComparisonFilter, 3> filters{{{a}, {b}, {c}}};
             PreparedComparison bank(filters);
             std::array<float, 5400> in{}, out{};
             in.fill(1);
-            std::size_t at = 0;
-            auto play = [&](std::size_t end) {
-                while (at < end) {
-                    auto frames = std::min(block, end - at);
-                    if (!bank.process(std::span(in).subspan(at), std::span(out).subspan(at),
-                                      frames))
-                        return false;
-                    at += frames;
-                }
-                return true;
-            };
-            audio_thread = true;
-            // C supersedes a return to A during warm-up or during the fade.
-            bool ok = bank.select(1) && play(17) && bank.select(0) && play(request) &&
-                      bank.select(2) && play(in.size());
-            audio_thread = false;
-            require(ok, "rapid delayed selections");
+            const std::array<std::pair<std::size_t, std::size_t>, 3> selections{
+                {{0, 1}, {4801, 0}, {request, 2}}};
+            require(render(bank, in, out, block, selections), "rapid delayed selections");
             for (std::size_t i = 0; i < out.size(); ++i) {
                 const double expected = i < 4800   ? .25
                                         : i < 5056 ? .25 - .5 * static_cast<double>(i - 4799) / 256
@@ -143,13 +171,53 @@ void delayed() {
             }
         }
 }
+void cancelled() {
+    // Returning to the playing slot during B's warm-up, as late as its last
+    // warm-up frame, cancels the switch: the output is the playing engine's,
+    // bit for bit, as if B had never been selected.
+    auto a = linear_phase(), b = late();
+    std::array<ComparisonFilter, 2> filters{{{a}, {b}}};
+    std::array<float, 6400> in{}, reference{}, out{};
+    for (std::size_t i = 0; i < in.size(); ++i)
+        in[i] = static_cast<float>(i % 31) / 32;
+    Engine(a).process(in, reference, in.size());
+    for (std::size_t request : {1001u, 5799u})
+        for (std::size_t block : {1u, 77u, 600u}) {
+            PreparedComparison bank(filters);
+            const std::array<std::pair<std::size_t, std::size_t>, 2> selections{
+                {{1000, 1}, {request, 0}}};
+            require(render(bank, in, out, block, selections), "cancelled switch");
+            require(out == reference, "a cancelled switch changed the output");
+        }
+}
+void replaced() {
+    // Selecting C during B's warm-up, as late as its last warm-up frame,
+    // starts C's warm-up there. B is never heard and A plays at full level
+    // until C's 2,000-frame warm-up ends.
+    auto a = mono(.25f), b = late(), c = mono(.5f);
+    c.input_delays = {50};
+    c.output_delays = {1950};
+    std::array<ComparisonFilter, 3> filters{{{a}, {b}, {c}}};
+    for (std::size_t request : {1000u, 4799u})
+        for (std::size_t block : {1u, 77u, 600u}) {
+            PreparedComparison bank(filters);
+            std::array<float, 7400> in{}, out{};
+            in.fill(1);
+            const std::array<std::pair<std::size_t, std::size_t>, 2> selections{
+                {{0, 1}, {request, 2}}};
+            require(render(bank, in, out, block, selections), "replaced switch");
+            const auto fade = request + 2000;
+            for (std::size_t i = 0; i < out.size(); ++i) {
+                const double expected = i < fade ? .25
+                                        : i < fade + 256
+                                            ? .25 + .25 * static_cast<double>(i - fade + 1) / 256
+                                            : .5;
+                require(out[i] == expected, "replaced switch played B or moved C's fade");
+            }
+        }
+}
 void identical() {
-    // Symmetric FIR with early energy and a late echo. Starting the fade
-    // at the centre tap would still lose the echo.
-    auto a = mono(.125f);
-    a.paths[0].impulse.resize(2049);
-    a.paths[0].impulse[1024] = .5f;
-    a.paths[0].impulse.back() = .125f;
+    auto a = linear_phase();
     std::array<ComparisonFilter, 2> filters{{{a}, {a}}};
     std::array<float, 6000> in{}, reference{}, out{};
     for (std::size_t i = 0; i < in.size(); ++i)
@@ -216,6 +284,8 @@ int main() {
                             {"matching", matching},
                             {"switching", switching},
                             {"delayed", delayed},
+                            {"cancelled", cancelled},
+                            {"replaced", replaced},
                             {"identical", identical},
                             {"reset_limit", reset_limit},
                             {"invalid_buffers", invalid_buffers}},

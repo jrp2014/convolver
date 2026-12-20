@@ -19,6 +19,11 @@ class PreparedComparison {
   public:
     explicit PreparedComparison(std::span<const ComparisonFilter> filters, bool match = false);
     std::optional<double> offset_db(std::size_t slot) const;
+    // Takes effect at the next processed sample. The playing slot stays at
+    // full level while the selected one warms up for its whole tail, then
+    // they crossfade. A selection during warm-up replaces the pending one
+    // (the playing slot cancels it); during the crossfade it waits, the
+    // newest winning. False for a slot that does not exist.
     bool select(std::size_t slot) noexcept;
     // Interleaved as for Engine. Short buffers, overlap or nonfinite input
     // return false without writing output or advancing either engine.

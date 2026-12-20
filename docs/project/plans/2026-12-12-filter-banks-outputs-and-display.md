@@ -302,8 +302,12 @@ inside the load** that restores or builds it:
 | Audio Unit | The render call: today's adapter reads parameters once per render (`GetParameterRT`); the sample needs the Audio Unit's scheduled parameter events, a piece of work of its own |
 | LV2 | The `run()` call: a control port holds one value per call |
 
-A switch asked for during another switch's warm-up or crossfade waits
-for that crossfade to end. The newest request wins. `HostProcessor`
+A request during another switch's warm-up replaces that switch, since
+nothing of the pending slot has been heard yet (jrp, 20 December 2026). A
+request for the slot still playing cancels the switch, and its output
+carries on unchanged. A request for another slot starts that slot's
+warm-up from the request's sample. A request during a crossfade waits for
+the crossfade to end, and the newest request wins. `HostProcessor`
 adopts a new filter only when no crossfade is running. Today it adopts only at the start of a
 `process()` call, so a waiting switch would land at the first call after
 the crossfade ends, which depends on the callback size. For host
@@ -487,6 +491,19 @@ A single tap with no delays fades immediately. A 4,800-frame delay at
 ends in zeros. Long reverbs can take seconds. Test that wait with music
 before settling the rule for the plug-ins. Changing callback size or
 machine load must never change the wait.
+
+**Open: a shorter warm-up.** The full tail stays until rendered
+comparisons and listening justify a shorter wait (jrp, 20 December 2026).
+The proposal is to end each slot's warm-up, fixed at preparation, where
+every routed pair's remaining energy, delays included, falls below about
+−80 dB of that pair's total. The historical DRC corrections
+(`historical/Media/Filter.wav`, `32bitFilterDRC.wav` and `Filter3.wav`,
+65,536 taps at 44.1 kHz) peak at 25 ms. At that point the energy still to
+come is only 17 to 18 dB below their total, so warming up only to the
+peak or first arrival would lose the correction's low end at the fade.
+Their remaining energy falls below −80 dB after 0.42 to 0.87 s, against
+1.49 s for the full tail. The evaluation renders a switch both ways with
+music and compares the fades by ear and against an uninterrupted engine.
 
 The window's re-prepared replacement still has the load behaviour
 [above](#switching). An immediate comparison with full history would
@@ -1889,7 +1906,7 @@ other applications (EDGE-21), and combining filters offline (EDGE-22).
 | Saving during a comparison | The project reopens with a different version | The version selected is saved, and a test reopens it |
 | Matching hides a level problem | A slot sounds quieter than it plays outside the comparison | The offsets are always shown; matching only attenuates; off by default |
 | Output settings on another layout | A delay or trim meant for a tweeter reaches another driver | Settings record their layout and are withheld when it differs |
-| A switch during a switch | The second switch waits for the first warm-up and 5.33 ms crossfade | Stated; the same in every render; newest request wins |
+| A switch during a switch | During warm-up the second request replaces the first, and a request for the playing slot cancels it; during the 5.33 ms crossfade it waits | Stated; counted in samples, so the same in every render; newest request wins |
 | Preparing every slot | Memory and load time grow with the bank, and a Latency or rate change prepares every slot again | Host switching only within the load-timing limits and a memory budget, refused clearly past them |
 | The 64 MiB limit with several reverbs | A bank of long reverbs does not fit | Refused with the sizes; EDGE-12 raises the limit later |
 | A re-prepared window switch rebuilds the tail | Users think a slot is drier | The guide and tooltip say so; tail keeping is deferred |

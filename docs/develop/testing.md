@@ -85,8 +85,11 @@ cases.
   with matching on and off, a direct pink-noise power integral for a comb
   filter, signed routes, silent slots and allocation-guarded switches at
   several callback sizes. A delayed impulse checks the exact warm-up and
-  queued selections. Identical linear-phase corrections are compared with
-  an uninterrupted engine. The tests also check the reset budget and
+  that selections during a crossfade wait. Selections during warm-up are
+  checked too: a return to the playing slot must leave its output
+  bit-identical to an uninterrupted engine, and another slot must start
+  its own warm-up at once. Identical linear-phase corrections are compared
+  with an uninterrupted engine. The tests also check the reset budget and
   refusal of invalid buffers before any audio is written. They do not
   exercise a plug-in or its window.
 - `native.fft`: independent direct DFT, canonical spectrum layout, DC/Nyquist,

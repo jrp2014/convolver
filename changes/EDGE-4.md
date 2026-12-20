@@ -18,3 +18,12 @@
   load, then crossfade over 5.33 ms. Test delayed impulses, linear-phase
   corrections and rapid switches
   ([filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#what-switching-sounds-like)).
+- **20 December 2026.** A selection during a prepared switch's warm-up
+  replaces that switch, because nothing of the pending filter has been
+  heard. Selecting the filter still playing cancels the switch, and
+  selecting another starts that filter's warm-up at once. Only a
+  crossfade already under way finishes first. The warm-up stays the
+  incoming filter's full tail until a shorter rule, such as the remaining
+  energy falling below −80 dB, has been compared in renders and by
+  listening
+  ([filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#what-switching-sounds-like)).
