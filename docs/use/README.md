@@ -15,8 +15,9 @@ file](configuration.md) for a crossover, or a [list](plugin-filters.md#configura
 to switch filters with the sample rate. Convolver applies filters you
 [make or obtain elsewhere](concepts.md#where-each-comes-from).
 
-**Status.** Hands-on [host checks](../project/status.md) cover macOS.
-Windows and Linux have automated tests only.
+**Status.** Tests include macOS and virtual machines running Windows or
+Linux. Check the [tested versions and limitations](../project/host-compatibility.md)
+for your host and plug-in format.
 
 [Examples and performance measurements](features.md)
 
@@ -27,7 +28,7 @@ Windows and Linux have automated tests only.
 | Filter sound files (WAV, AIFF, CAF and others), or a stream through a pipe | [Your first filter](first-filter.md) | [Check file rendering with the command line](check-files-with-the-command-line.md), [command-line reference](command-line.md) |
 | Filter audio in a DAW or other plug-in host | [Install](install.md), then [your first sound in a host](first-sound-in-a-host.md) | [Check a stereo filter in a host](check-a-stereo-filter.md), [check a crossover in a host](check-a-crossover-in-a-host.md), [plug-in presets](presets.md), [how the plug-ins behave](plugins.md) |
 | Filter everything Windows plays | [Equalizer APO export](equalizer-apo.md) | |
-| Filter everything Linux plays | [Install](install.md), then [system-wide filtering with PipeWire](pipewire.md) | |
+| Filter one program or the whole Linux desktop | [Install](install.md), then [system-wide filtering with PipeWire](pipewire.md) | |
 | Use a filter made for Roon, JRiver, Audiolense or the old Windows Convolver | [Other programs](other-programs.md) | [Configuration files](configuration.md) |
 | Share filters I made or recorded with other people | [Publish filters for Convolver](publish-filters.md) | [Configuration files](configuration.md), [plug-in presets](presets.md) |
 | Try a reverb without one of my own | [Free impulse responses to try](free-impulse-responses.md) | [Mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |
@@ -83,7 +84,7 @@ you need that proof.
 | [Plug-in settings, latency and bypass](plugin-settings.md) | Reference | Gain, Gain mode, Mix and Latency, which Gain mode to choose, and what bypass plays |
 | [Plug-in status and the Convolver log](plugin-status.md) | Reference | What each Status means, and where the log is |
 | [Convolver's window](plugin-window.md) | Reference | Each part of the window in the Audio Unit and in the VST3 plug-in on macOS and Windows |
-| [Notes for particular hosts](plugin-hosts.md) | Reference | What sets Audacity, GarageBand, REAPER, Ardour, Carla and ZestBay apart |
+| [Notes for particular hosts](plugin-hosts.md) | Reference | Host controls, channels, files and workarounds |
 | [The LV2 plug-in](plugin-lv2.md) | Reference | Its channel layouts, ports and Filter parameter |
 | [Limits](limits.md) | Reference | What Convolver does not do |
 | [Index](index-of-terms.md) | Reference | Every option, setting, `.cfg` field, message code and term, and the page that explains it |

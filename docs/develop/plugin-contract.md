@@ -802,9 +802,14 @@ the plan's Gain modes (12 November 2026); its meters follow later
   plays silence in both modes, which the log and the window say. Without a filter both figures are 0 dB.
   The log line `gain_mode_line()` and `settings_words()` give the mode and
   the gain it plays (`gain_words()`). In the macOS and Windows windows the
-  Gain mode menu leads the Gain row (PLUG-50): outside Manual, the Gain
-  slider and box are disabled, the box shows the report's `gain_played`
-  (`gain_played()`) and the slider sits at its number, `gain_played_db`
+  Gain mode menu leads the Gain row (PLUG-50). Outside Manual the slider
+  is disabled. While the menu and the report's `reported_gain_mode` disagree,
+  the box shows an ellipsis and the previous note is hidden. Once they agree,
+  the box shows `gain_played` (`gain_played()`) as read-only text at normal
+  contrast. On Windows the read-only box takes focus, and its number can be
+  selected and copied; on macOS the field is neither selectable nor
+  focusable, so no focus ring or selection appears on a field the user
+  cannot edit. The slider sits at its number, `gain_played_db`
   (PLUG-55: never parsed back from the text), and `gain_note` (`gain_note()`) says under the row
   what the box cannot (no filter, no figure, or DIAG-31: Clip-safe for a
   filter whose bound is far above
@@ -1197,6 +1202,7 @@ what the host sees stale. These are every such call; the audio threads
 | --- | --- | --- | --- | --- |
 | Audio Unit | The window's report (`Effect::report()`) | Builds the report from the diagnostics snapshot (`Effect::Diagnostics`) and the Gain, Mix, bypass, latency and tail set now | Every control change publishes a new snapshot (`update_status()`) before it lets the lock go, and then notifies the window, so the snapshot describes what plays until the holder finishes. Faults `Render` counted since, and a chosen filter the host now renders (PLUG-27's confirmation), are taken in at the next read that gets the lock | `au.adapter` `report_while_latency_work_holds_lock`; `au.editor` (a restore held open) |
 | Audio Unit | Bypass (`SetProperty`, `kAudioUnitProperty_BypassEffect`) | Stores the bypass and wakes the Latency work's serial queue (AU-16) | The queue may wait for the lock, then updates the Status and tells the host and the window, even when the Status value is the same both ways (no filter, a failed load, a filter waiting for the host's settings), since the text and the report still change (AU-20); a run woken for something else updates it only when its value is still the one for the other bypass setting (`host_status_value()`), and a Fault that Render wrote stays until the host reads the Status text, which explains it | `au.adapter` `bypass_while_latency_work_holds_lock`, `bypass_without_filter_while_latency_work_holds_lock` |
+| Audio Unit | The Status notification after a change (`Effect::notify_status()`), from every caller but the Latency work, among them the window's report and the bypass right after a lock they only tried (AU-23) | Wakes the Latency work's serial queue (`request_status()`), when writing the log lines has changed whether the log can be written and the Status must say so; otherwise it needs no lock | The queue may wait for the lock; a run woken this way always reads whether the log was written, updates the Status and tells the host and the window, as for the bypass | `au.adapter` `bypass_while_lock_taken_before_notifying` (the log stops being writable while a held run has the lock) |
 | LV2 | `deactivate()` | Waits for it: it only tries first, to signal the tests (`WorkerPoint::deactivate_waits`) | It does not skip | `lv2.adapter` `held_while_deactivating` |
 | VST3 | None | Every call takes its locks without trying | | |
 

@@ -832,10 +832,12 @@ warnings in the SDKs, those libraries and libsndfile are theirs.
 
 A false warning is silenced with a `#pragma GCC diagnostic ignored` (or
 `clang`) inside `#if ... !defined(CONVOLVER_CHECK_FALSE_WARNINGS)`, with a
-comment that says why. A correct warning that the code is right to ignore,
-such as `-Wformat-nonliteral` where a format is one of several literals, or
-`-Wold-style-cast` on an Objective-C object cast, has its pragma and reason
-without that guard, since no compiler will stop giving it. The overnight full CI's newest-GCC job runs
+comment that says why. A correct warning that the code is right to ignore
+would have its pragma and reason without that guard, since no compiler will
+stop giving it; none has one today. Where a format is one of several
+literals, each branch passes its literal to `snprintf`, or the number goes
+through `decimal_text.hpp`; an Objective-C object cast is a `static_cast`
+(CI-116, CI-117 and CI-120). The overnight full CI's newest-GCC job runs
 `scripts/check_false_warnings.py`, which builds the native targets with
 that macro defined, in Debug and Release, with the newest GCC, and lists in
 its summary whether each silenced warning is still given; one that no longer
@@ -912,7 +914,9 @@ that function carries the pragma and the reason, as any false warning does
 (CI-48). The newest GCC does not give it, so the overnight check lists
 these as no longer given; they go once the Linux candidate builds with GCC
 12.4 or later. It depends on what GCC inlines, so other joins of that shape
-carry no pragma until GCC warns about them.
+carry no pragma until GCC warns about them. Where the join is one piece
+added to a string, appending the pieces (`type += '-'; type += text;`)
+makes no temporary and no warning, so it needs no pragma (CI-118).
 
 Contributors' own machines are not held to this; the
 [dependencies](#dependencies) above say what a source build needs.

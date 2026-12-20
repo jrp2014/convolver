@@ -3530,6 +3530,82 @@ void restored_settings_before_handover() {
     c.terminate();
     p.terminate();
 }
+// DIAG-47 (the outside review of 19 December 2026): the figures logged for
+// a refused call are that call's. A block passes process()'s check and is
+// held (holding_for_tests) while the host shrinks its largest block below
+// it (setupProcessing() while active), so HostProcessor refuses and counts
+// the call itself. The log names that block's frames and the new largest
+// block, not an earlier refusal's, nor the frames of the part of the block
+// that bypass automation split off.
+namespace refusal {
+std::atomic<bool> inside{false}, leave{false};
+void hold_block() {
+    inside.store(true);
+    while (!leave.load())
+        std::this_thread::yield();
+}
+} // namespace refusal
+void refusal_figures_are_the_calls() {
+    HostApplication context;
+    Processor p;
+    SpeakerArrangement mono = SpeakerArr::kMono;
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    require(p.initialize(&context) == kResultOk &&
+                p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk &&
+                p.activateBus(kAudio, kInput, 0, true) == kResultOk &&
+                p.activateBus(kAudio, kOutput, 0, true) == kResultOk &&
+                p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk &&
+                p.setProcessing(true) == kResultOk,
+            "refusal figures activate");
+    std::array<float, 1024> in{}, out{};
+    FloatBlock<1> buffers({in.data()}, {out.data()}, 1024);
+    auto& d = buffers.data;
+    const convolver::test_log::LogSince log(process_log);
+    MemoryStream saved;
+    // An earlier refusal, logged.
+    d.numSamples = 600;
+    require(p.process(d) == kInvalidArgument && p.getState(&saved) == kResultOk,
+            "refusal figures: an oversized block");
+    auto text = log.text();
+    require(text.find("The last call it refused had 600 frames; the host had set up blocks of "
+                      "up to 512") != std::string::npos,
+            "refusal figures: the first refusal was not logged: " + text);
+    const auto first = text.size();
+    struct Unhook { // A failed check below must not leave the hook set.
+        ~Unhook() {
+            holding_for_tests = nullptr;
+        }
+    } unhook;
+    holding_for_tests = refusal::hold_block;
+    d.numSamples = 400;
+    // Bypass automation splits the block: its first 100 frames play, and
+    // the rest is refused, but the figures are the call's.
+    ParameterChanges automation(1);
+    int32 index = 0;
+    automation.addParameterData(bypass_id, index)->addPoint(100, 0, index);
+    d.inputParameterChanges = &automation;
+    std::atomic<tresult> played{kResultOk};
+    std::thread audio([&] { played.store(p.process(d)); });
+    while (!refusal::inside.load())
+        std::this_thread::yield();
+    holding_for_tests = nullptr;
+    ProcessSetup smaller{kRealtime, kSample32, 256, 48000};
+    const bool shrunk = p.setupProcessing(smaller) == kResultOk;
+    refusal::leave.store(true);
+    audio.join();
+    require(shrunk && played.load() == kInvalidArgument,
+            "refusal figures: the held block was not refused once the largest block shrank");
+    require(p.getState(&saved) == kResultOk, "refusal figures save");
+    text = log.text().substr(first);
+    require(text.find("The last call it refused had 400 frames; the host had set up blocks of "
+                      "up to 256") != std::string::npos &&
+                text.find("600 frames") == std::string::npos,
+            "refusal figures: the call HostProcessor refused was explained with other figures: " +
+                text);
+    p.setProcessing(false);
+    p.setActive(false);
+    p.terminate();
+}
 // VST3-16 and PLUG-39 step 3: the same handover, step by step. process() is
 // held inside a block (holding_for_tests) while another thread chooses a new
 // Latency. The choice returns while process() still holds the old
@@ -7568,6 +7644,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"estimate_waits", estimate_waits},
         {"log_written_on_return", log_written_on_return},
         {"skipped_blocks_logged", skipped_blocks_logged},
+        {"refusal_figures_are_the_calls", refusal_figures_are_the_calls},
         {"same_filter_keeps_history", [] { same_filter_restore(false); }},
         {"same_filter_as_project_starts_clean", [] { same_filter_restore(true); }},
         {"save_overlapping_replacement", save_overlapping_replacement},

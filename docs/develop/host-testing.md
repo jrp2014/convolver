@@ -5,8 +5,9 @@
 
 For anyone testing Convolver's plug-ins or exports in a real host: what to
 record, the smoke test for a release, the steps in each first host, and the
-fuller qualification a later release may need. Automated tests are in
-[testing](testing.md).
+fuller qualification a later release may need. For the results by version
+see [host compatibility](../project/host-compatibility.md). Automated tests
+are in [plug-in tests](plugin-testing.md).
 
 **In short:** every release's host test is the
 [smoke test for a release](#smoke-test-for-a-release): one guided script on
@@ -100,19 +101,11 @@ or later. These host versions were checked on 23 October 2026:
 
 ## Hosts in CI
 
-Five independent hosts play the plug-ins unattended in CI: pluginval
-(JUCE) validates all three formats, AVAudioEngine (Apple's own hosting
-stack) renders the Audio Unit, a headless Ardour session records,
-reopens and exports the LV2 and VST3 plug-ins, a session saved at a larger
-Latency included, and overnight Jalv plays every LV2 layout and Carla
-loads, saves and reopens the LV2 and VST3 plug-ins. Each checks its audio
-against the oracle where it renders
-([plug-in tests](plugin-testing.md#pluginval), [AVAudioEngine](plugin-testing.md#avaudioengine-render),
-[Ardour](plugin-testing.md#ardour-headless), [Jalv](plugin-testing.md#jalv-headless),
-[Carla](plugin-testing.md#carla-headless)). They make the named-host tests below
-less likely to find a defect, but do not replace them: none of them is a
-host that users run as they would, with windows, devices and saved
-projects of their own.
+[Plug-in tests](plugin-testing.md#plug-in-format-tests) describes what
+each validator and headless host checks, including Pedalboard, AVAudioEngine,
+Ardour, Jalv and Carla. The [compatibility tables](../project/host-compatibility.md)
+distinguish their results from checks with windows, devices and saved
+projects in a user's session.
 
 The Win32 VST3 job also checks that x86 VSTHost loads the current module
 and starts it in stereo, skipping the check with a warning when no verified
@@ -193,23 +186,11 @@ These are tools for developers, not evidence that a DAW works.
 
 ## LV2 hosts
 
-LV2-4's host matrix. A result counts only for the host version named.
-
-| Host | How it was run | Result |
-| --- | --- | --- |
-| Ardour 9.0 | Headless, in CI on every LV2 change ([Ardour](plugin-testing.md#ardour-headless)) | Records, reopens and exports the three first-use examples within 1e-5 of the oracle, at Latency 0 and in sessions saved at 256 and 1024, which reopen at that latency and in time |
-| PipeWire 1.6.8 `filter-chain` | By hand in a cloud session, 12 November 2026, on virtual devices ([below](#pipewire-filter-chain)) | Works: the first-use stereo and crossover examples match `expected.wav`; a list switches entries when the rate changes; a filter that does not fit is silent and explained in the log |
-| PipeWire 1.0.5 (Ubuntu 24.04) | Same session | Does not work: Ubuntu builds it without LV2 support. With the LV2 module built from the same source, the plug-in starts but receives no filter (it plays as with no filter), because PipeWire before 1.6 ignores `config` for LV2 |
-| PipeWire 1.6.0 and 1.6.1 | Not tried | Not recommended: 1.6.2 fixed the default and range values PipeWire gives LV2 controls |
-| Jalv 1.6.8 (Ubuntu 24.04), console and `jalv.gtk3 -g` | By hand in a cloud session, 12 December 2026, on JACK's dummy driver and under Xvfb ([below](#jalv-and-carla)) | Works: stereo and crossover match `expected.wav`; status, Output peak, Samples over full scale and the Filter chooser work. Jalv tells JACK the plug-in's latency on the wrong ports, so set Latency to 0 |
-| Jalv 1.8.2 | Same session, built from source | Does not work: Jalv crashes in its process callback as the plug-in starts (Jalv's fault, fixed in 1.10.0) |
-| Jalv 1.10.0 | Same session, built from source | Plays correctly, but shows no status or meters and tells JACK no latency: Jalv passes only event outputs back from the audio thread |
-| Jalv 1.10.0 (newest release, built from source) and 1.8.0 (Ubuntu 26.04), console | Headless, in the LV2 workflow's overnight, weekly and manual runs, on JACK's dummy driver ([Jalv](plugin-testing.md#jalv-headless), HOST-23; both run in a cloud session on 15 December 2026) | Every layout plays within 1.3e-7 of the oracle, by path and as a preset, at Latency 0 and 256 and at Gain −6 dB. Both show `?` for Status and Reported latency, and both crash when given a filter by path in 1 in, 2 out (Jalv's control index bug, [below](#jalv-and-carla)); 1.8.0 reports the latency on the wrong JACK ports, 1.10.0 reports none |
-| Carla 2.5.8 (Ubuntu 24.04), headless | Same session, through Carla's Python backend | Works since a linked `.cfg` resolves beside the real file: stereo and crossover match `expected.wav`, and status and Output peak update. Its window was not tried |
-| PipeWire 1.6.11 `filter-chain` | Same session, on virtual devices, with configurations written by `convolver --pipewire-config` | Works: stereo and crossover match `expected.wav` |
-| Carla 2.5.10 (Ubuntu 26.04), headless | In the LV2 and VST3 workflows' overnight, weekly and manual runs, through Carla's engine on JACK's dummy driver ([Carla](plugin-testing.md#carla-headless), HOST-23; run in a cloud session on 15 December 2026) | LV2: mono, stereo and crossover play within 1.3e-7 of the oracle, at Latency 0 and 256, Status Active, also after Carla saves and reopens the project. VST3: stereo and mono play, also after reopening; a crossover plays silence, as Carla runs the VST3 plug-in at 2 in, 2 out. Carla tells JACK no latency |
-| Jalv 1.6.8 through PipeWire 1.6.11's JACK layer (`pw-jack`) | Same session | Works: stereo matches `expected.wav`, in time |
-| REAPER (Linux), Qtractor; any of these on a desktop with a real sound card | Not yet tried | |
+The [Linux host matrix](../project/host-compatibility.md#linux-hosts)
+covers Ardour, Qtractor, Carla, Jalv and PipeWire by version and format.
+The session details below give the builds, devices and measurements
+behind the [PipeWire](#pipewire-filter-chain) and [Jalv and Carla](#jalv-and-carla)
+results.
 
 ### PipeWire filter-chain
 
@@ -305,10 +286,18 @@ outputs from the same cycle, and the recording was compared with
   plug-in with 2 inputs and 2 outputs whatever JACK ports it shows (16 for
   Convolver), after first offering a 63-channel input arrangement, so a
   crossover needs the LV2 plug-in there.
-- **Not checked:** a person using the Jalv window or Carla's window, a real
-  sound card, PipeWire on a desktop session, REAPER and Qtractor.
+- **Outside these runs** were a person using the Jalv or Carla window,
+  a real sound card and a desktop PipeWire session. See the separate
+  [Qtractor checks](../project/host-compatibility.md#ardour-and-qtractor).
 
 ## Every report
+
+When adding a report, update [host compatibility](../project/host-compatibility.md)
+in the same change. Link the dated evidence. Keep the failing version and
+symptom alongside the workaround and the first verified retest. Distinguish
+a source fix from a test of the published package, and a successful load
+from measured playback. Update the [user notes](../use/plugin-hosts.md)
+if the advice changes.
 
 Record host version, OS version/build, CPU architecture, package SHA-256, FFT
 backend, sample rate, input/output channel layout, buffer size and exact steps/results.
@@ -385,10 +374,12 @@ What it takes care of, and what you do:
   switch between them is plain by ear and on the meters, so a noisy room
   does not matter.
 - **Where to read Status.** The questions are answered from Convolver's
-  window: the badge beside the filter's name (Active, Mismatch, Load
-  failed), the facts under it (Sample rate, Channels) and **Technical
+  window: the badge beside the filter's name (Active in VST3, Loaded in
+  the Audio Unit, Mismatch, Load failed), the facts under it (Sample rate, Channels) and **Technical
   details**. The host's Status parameter line is the `Status:` line of
-  **Copy Diagnostics**.
+  **Copy Diagnostics**. A host can bypass the Audio Unit without sending
+  `kAudioUnitProperty_BypassEffect`. In that case expect Loaded and check
+  bypass by ear and at the host's power button.
 - **Audio fault.** If the window or Status ever shows Audio fault (orange),
   note when; the script asks at the end, and checks the hosts' lines in
   the Convolver log for it, leaving out `auval`'s, which come from calls
@@ -649,7 +640,8 @@ Diagnostics** and paste it into the report with the log.
    new track six channels (its **Route** button, *Track channels: 6*), put
    the test file on it, add Convolver and choose `formats.txt` there:
    Status reads `Filter loaded: 48000 Hz, 2 in, 6 out; plug-in inputs 3-6
-   ignored.`, the List entry is `crossover/filter.cfg`, and six meter bars
+   ignored.`, the List entry is `crossover/filter.cfg`, and the button reads
+   **Outputs**. Check that the six rows have no 5.1 speaker names. Six meter bars
    move, bars 3 and 6 (the tweeters) clearly lower (about 19 dB on the
    listening clip).
 9. The window and settings (macOS, VST3-11). Use a source checkout's

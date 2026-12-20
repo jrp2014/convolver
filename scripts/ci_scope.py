@@ -90,10 +90,11 @@ branch.
 
 A ready pull request that changes only portable code (PORTABLE, less
 PLATFORM_FILES and the build configuration), tests and documentation adds
-one runner to the Linux jobs (CI-84, jrp, 6 December 2026): the matrix
+the following to the Linux jobs (CI-84, jrp, 6 December 2026): the matrix
 entries marked "ready", today the Apple silicon VST3 job with the AUTO
 backend, which builds the core with Accelerate and loads the plug-in in the
-validator. The scope job still answers full=false, so the other macOS and
+validator, plus the AU Release PFFFT suite for DSP changes (CI-115).
+The scope job still answers full=false, so the other macOS and
 Windows jobs wait for main's post-merge run. A change to a file one
 platform alone builds or runs, to the build configuration, the toolchain,
 CI or anything that builds the candidates runs every platform as before.
@@ -170,7 +171,7 @@ IMAGE_FILE = re.compile(r'!\[[^\]]*\]\(\s*([^)\s]+)|<img\s[^>]*?src\s*=\s*["\'](
 # platform builds the same way, apart from small platform branches. A ready
 # pull request that changes only these, tests and documentation runs the
 # Linux jobs and the matrix entries marked "ready" (the Apple silicon VST3
-# job); main's post-merge run and each release's tag runs test the other
+# job), plus AU PFFFT for the files below (CI-115). Main and release tags test the other
 # platforms. Build files (CMakeLists.txt, *.cmake), the files in CANDIDATES
 # and PLATFORM_FILES are not portable here.
 PORTABLE = (
@@ -319,14 +320,17 @@ VERSIONING = ('scripts/version_source.py', 'tests/versioning_tests.py')
 VERSIONING_WORKFLOWS = {'regression'}
 # Files only the candidate workflow uses (CI-34), apart from RELEASE_SHARED.
 RELEASE = ('scripts/release/', 'tests/release/', 'packaging/')
-# Release files that other workflows use too: they count as code.
-RELEASE_SHARED = (
-    # PFFFT builds, plug-in workflows and pluginval resolve their sources here.
+# PFFFT builds, plug-in workflows and pluginval resolve their sources here.
+FFT_SOURCES = (
     'scripts/release/resolve.py',
     'scripts/release/sources.py',
     'scripts/release/upstream.py',  # resolve.py imports it.
     'scripts/release/contract.py',  # resolve.py and sources.py import it.
     'packaging/release-policy.json',  # contract.py reads it.
+)
+# Release files that other workflows use too: they count as code.
+RELEASE_SHARED = (
+    *FFT_SOURCES,
     'packaging/trademarks/vst.json',  # plugins/vst3/CMakeLists.txt reads it.
 )
 # Release files that only publishing reads (CI-62): the evidence a production
@@ -380,6 +384,53 @@ CANDIDATES = (
     '.github/actions/newest-compiler/',  # Chooses the compiler that builds them (CI-43).
     'portable/third_party/',  # Shipped dependencies and their records.
 )
+# CI-115: the AU's alternative Mac build. Match file families so another
+# backend or a split kernel implementation is covered without listing every
+# extension. The build and source resolver can change which FFT is used.
+AU_PFFFT = (
+    'CMakeLists.txt',
+    'CMakePresets.json',
+    'cmake/ConvolverPluginPackaging.cmake',
+    'plugins/au/CMakeLists.txt',
+    'cmake/ConvolverPffft.cmake',
+    'cmake/FindConvolverFFTW.cmake',
+    *FFT_SOURCES,
+    'scripts/ci_scope.py',
+    '.github/workflows/au.yml',
+    'include/convolver/engine.hpp',
+    'include/convolver/host.hpp',
+    'portable/host.cpp',
+    'portable/host_processor.cpp',
+    'portable/host_common.hpp',
+    'portable/playing_processor.hpp',
+    'portable/denormals.hpp',
+    'portable/immortal.hpp',
+    'portable/third_party/ooura/',
+    'portable/third_party/pffft/',
+    'plugins/au/effect.cpp',
+    'plugins/au/effect.hpp',
+    'tests/au/bundle_tests.py',
+    'tests/au/harness_tests.cpp',
+    'tests/native/oracle.hpp',
+    'tests/native/transition_stress.cpp',
+)
+AU_PFFFT_PREFIXES = (
+    'portable/fft',
+    'portable/engine',
+    'portable/partition',
+    'portable/kernels',
+    'portable/routed_kernels',
+    'portable/attenuation',
+    'portable/figure_cache',
+    'tests/native/backend_',
+    'tests/native/engine',
+    'tests/native/fft',
+    'tests/native/kernel',
+    'tests/native/partition',
+    'tests/native/playing_processor',
+    'tests/native/pffft',
+)
+
 # What the fuzz targets are built from (CI-34): for a pull request, the fuzz
 # workflow runs only when one of these changes, or the workflow itself. The
 # sources are those compiled into the four targets on the Linux runner, as
@@ -745,6 +796,11 @@ def candidates(paths, kind_of=page_kind, commits=None):
     return False
 
 
+def au_pffft(paths):
+    """CI-115: keep the alternative build when the diff is empty or unavailable."""
+    return not paths or any(matches(path, AU_PFFFT) or path.startswith(AU_PFFFT_PREFIXES) for path in paths)
+
+
 def fuzzed(paths, kind_of=page_kind):
     """Whether a pull request changing these paths runs the fuzz targets."""
     return any(matches(path, FUZZED) and kind_of(path) == 'code' for path in paths)
@@ -1060,7 +1116,7 @@ def main(argv=None):
     parser.add_argument(
         '--workflow', choices=WORKFLOWS, help='the workflow asking, by file name (default: any workflow)'
     )
-    parser.add_argument('--github-output', help='append build=…, package=…, full=… and proving=… here')
+    parser.add_argument('--github-output', help='append build, package, full, proving and (for au) pffft here')
     parser.add_argument(
         '--matrix',
         action='append',
@@ -1152,20 +1208,32 @@ def main(argv=None):
                     )
             else:
                 lines.append(f'This workflow ({args.workflow}) needs them, so it runs.')
+    # A portable ready run is still partial. Only the AU workflow needs
+    # the extra build and only when it cannot carry an earlier pass.
+    pffft = args.event != 'pull_request' or au_pffft(paths)
     if ready:
         lines.append(
             'Only portable code, tests and documentation changed: this ready pull request runs the Linux jobs '
-            'and the Apple silicon VST3 job (CI-84). The other platforms run on main after the merge; to run '
-            'them sooner, start the workflows by hand on the branch.'
+            'and the Apple silicon VST3 job (CI-84).'
         )
+        if pffft and args.workflow != 'au':
+            lines.append('These files also select the Audio Unit Release PFFFT suite (CI-115).')
     elif not full:
         lines.append(
-            'A draft pull request runs Lint and the Linux jobs only (CI-54). Marking it ready runs every '
-            'platform; to run them sooner, start the workflows by hand on the branch.'
+            'A draft pull request runs Lint and the Linux jobs only (CI-54). Marking it ready runs the selected '
+            'platforms; to run them sooner, start the workflows by hand on the branch.'
         )
-    if args.workflow:
-        lines.append(f'This workflow ({args.workflow}) ' + ('runs.' if runs(answer) else 'is skipped.'))
     outputs = dict(answer, full=full, proving=runs(answer) and full and not carried)
+    if args.workflow == 'au':
+        outputs['pffft'] = runs(answer) and (full or ready) and pffft
+        if not runs(answer) or not (full or ready):
+            lines.append('The Audio Unit job is skipped.')
+        elif not full:
+            lines.append('Audio Unit (CI-115): ' + ('Release PFFFT only.' if pffft else 'no Mac build needed.'))
+        else:
+            lines.append('Audio Unit Release PFFFT (CI-115): ' + ('selected.' if pffft else 'skipped for these files.'))
+    elif args.workflow:
+        lines.append(f'This workflow ({args.workflow}) ' + ('runs.' if runs(answer) else 'is skipped.'))
     for option in args.matrix:
         name, _, variable = option.partition('=')
         outputs[name] = json.dumps(matrix(os.environ[variable], full=full, ready=ready), separators=(',', ':'))

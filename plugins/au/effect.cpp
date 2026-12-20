@@ -205,12 +205,19 @@ Effect::Effect(AudioComponentInstance instance)
     latency_queue_ = std::make_unique<LatencyQueue>(*this);
 }
 
+void Effect::PostConstructor() {
+    const Locked lock(*this);
+    layout_ = stream_layout(); // AUBase's default formats, until the host sets its own.
+}
+
 Effect::~Effect() {
     latency_queue_.reset(); // Waits for Latency work already running.
     main_notices_.reset();  // After it: that work may have posted notices.
 }
 
-HostLayout Effect::layout() {
+HostLayout Effect::stream_layout() {
+    if (const auto hook = stream_formats_read_for_tests)
+        hook(GetComponentInstance());
     const auto in = Input(0).GetStreamFormat(), out = Output(0).GetStreamFormat();
     return {static_cast<int>(out.mSampleRate), in.mChannelsPerFrame, out.mChannelsPerFrame};
 }
@@ -313,17 +320,23 @@ bool Effect::ValidFormat(AudioUnitScope scope, AudioUnitElement element,
 OSStatus Effect::ChangeStreamFormat(AudioUnitScope scope, AudioUnitElement element,
                                     const AudioStreamBasicDescription& previous,
                                     const AudioStreamBasicDescription& next) {
+    // AUBase stores the format unguarded, and tells its listeners on this
+    // thread, which may call back into the unit: so not under the lock.
     const auto result = AUBase::ChangeStreamFormat(scope, element, previous, next);
     if (result != noErr)
         return result;
     host_rate_.store(Output(0).GetStreamFormat().mSampleRate);
-    if (previous.mSampleRate != next.mSampleRate)
-        timing_changed(); // Seconds depend on the rate.
     {
-        // Whether the filter counts as checked depends on the formats.
+        // The copy the other threads read, from the thread that set the
+        // formats (AU-23), before the listeners below are told: one that sets
+        // them again then copies its own after this. Whether the filter
+        // counts as checked depends on the formats.
         const Locked lock(*this);
+        layout_ = stream_layout();
         update_status();
     }
+    if (previous.mSampleRate != next.mSampleRate)
+        timing_changed(); // Seconds depend on the rate.
     notify_status();
     return result;
 }
@@ -417,7 +430,8 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
         // left them stale. Otherwise only when the Status value is still the
         // one for the other bypass setting. A Fault that Render wrote is
         // neither, and stays until the host reads the Status text, which
-        // explains it.
+        // explains it. AU-23: a status notification that found the lock
+        // taken wakes it the same way (notify_status()).
         const auto status_for = [&](bool bypassed) {
             return static_cast<AudioUnitParameterValue>(
                 host_status_value(core_.filter, known_layout(), current, bypassed)); // DIAG-40
@@ -444,7 +458,7 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
     // `changed`: uninitialized, the Latency the next initialization uses,
     // which the Status line and report show (AU-19).
     if (latency_applied || mode_applied || bypass_shown || changed)
-        notify_status();
+        notify_status(true); // On the queue, which may wait (AU-23).
     // Finished: the tests' witness (AU-14).
     if (const auto hook = latency_progress_for_tests)
         hook(GetComponentInstance(), 0, seen);

@@ -3,8 +3,11 @@
 """--inspect / --validate command-line contracts: modes, exit codes, JSON schema 1,
 escaping and determinism. Standard library only."""
 
+import cmath
 import json
+import math
 import os
+import random
 import struct
 import subprocess
 import sys
@@ -156,10 +159,201 @@ def raw_filter_reports():
         call(['--inspect', 'raw.cfg', '--raw-filter-format', 'u8'], 2, d)
 
 
+def cell_magnitudes(taps, rate):
+    """EDGE-2's independent check: each 1/48-octave cell's power average of
+    H(f) = sum h[n] e^(-j w n), at the padded transform's bins inside the cell
+    when there are at least four, otherwise at four evenly spaced frequencies."""
+    wanted = max(len(taps), min(8 * len(taps), rate / 0.145))
+    size = 1
+    while size < wanted:
+        size *= 2
+    edges = []
+    k = 0
+    while 10 * 2 ** (k / 48) < rate / 2:
+        edges.append(10 * 2 ** (k / 48))
+        k += 1
+    edges.append(rate / 2)
+    levels = []
+    for c in range(len(edges) - 1):
+        lo, hi, top = edges[c], edges[c + 1], c + 2 == len(edges)
+        bins = [
+            b * rate / size
+            for b in range(size // 2 + 1)
+            if lo <= b * rate / size and (b * rate / size < hi or (top and b * rate / size <= hi))
+        ]
+        freqs = bins if len(bins) >= 4 else [lo + (j + 0.5) * (hi - lo) / 4 for j in range(4)]
+        power = sum(
+            abs(sum(h * cmath.exp(-2j * math.pi * f * n / rate) for n, h in enumerate(taps))) ** 2 for f in freqs
+        )
+        power /= len(freqs)
+        levels.append(10 * math.log10(power) if power > 0 else None)
+    return edges, levels
+
+
+def response_reports():
+    """EDGE-2: --inspect --response reports each input-to-output pair, checked
+    against independent double-precision calculations; plain --inspect is
+    unchanged; the option's misuse is refused."""
+    with tempfile.TemporaryDirectory(prefix='convolver-response-') as t:
+        d = Path(t)
+        taps = [0.0, 0.0, 1.0, -0.5, 0.25]
+        wav(d / 'ir.wav', taps)
+        # Input 1 reaches output 1 inverted ("-0") and input 2 at 0.25; input 2 is delayed 0.5 ms.
+        (d / 'room.cfg').write_text('48000 2 2 0\n0 0.5\n0 0\nir.wav\n0\n-0 1.25\n1\n', encoding='utf-8')
+        plain = report(['--inspect', str(d / 'room.cfg')])
+        assert 'response' not in plain['configurations'][0], 'plain --inspect has no response'
+        r = report(['--inspect', str(d / 'room.cfg'), '--response'])
+        leaf = r['configurations'][0]
+        assert {k: v for k, v in leaf.items() if k != 'response'} == plain['configurations'][0]
+        response = leaf['response']
+        assert response['sample_rate'] == 48000 and response['pairs_left_out'] == 0
+        pairs = response['pairs']
+        assert [(p['input'], p['output']) for p in pairs] == [(0, 1), (1, 1)], pairs
+        assert pairs[0]['paths'] == [{'path': 0, 'gain': -1, 'magnitude_db': None}]
+        assert pairs[1]['paths'] == [{'path': 0, 'gain': 0.25, 'magnitude_db': None}]
+        assert pairs[0]['delay_frames'] == 0 and pairs[1]['delay_frames'] == 24
+        assert pairs[0]['impulse']['first_arrival_frame'] == 2 and pairs[0]['impulse']['peak_polarity'] == 'negative'
+        assert pairs[1]['impulse']['first_arrival_frame'] == 26
+        start = pairs[1]['impulse']['start']
+        assert start[26 - pairs[1]['impulse']['start_frame'] :][:3] == [0.25, -0.125, 0.0625], start
+        edges, levels = cell_magnitudes(taps, 48000)
+        assert len(response['cells']['edges_hz']) == len(edges)
+        assert all(abs(a - b) < 1e-9 * b for a, b in zip(response['cells']['edges_hz'], edges))
+        for pair, gain in ((pairs[0], 1.0), (pairs[1], 0.25)):
+            assert len(pair['magnitude_db']) == len(levels)
+            for got, level in zip(pair['magnitude_db'], levels):
+                expected = level + 20 * math.log10(gain)
+                assert abs(got - expected) <= 0.01, (got, expected)
+        # The pure delay of input 2 adds 0.5 ms of group delay at every audible cell.
+        for a, b in zip(pairs[0]['group_delay_ms'], pairs[1]['group_delay_ms']):
+            assert (a is None) == (b is None) and (a is None or abs(b - a - 0.5) < 1e-9), (a, b)
+        # The decay curves carry no decay times (EDGE-27).
+        broadband = pairs[0]['decay'][0]
+        assert broadband['centre_hz'] is None and len(broadband['decay_db']) == 400, broadband
+        keys = {'centre_hz', 'span_s', 'decay_db', 'range_db', 'noise_floor', 'noise_floor_s'}
+        assert set(broadband) == keys, broadband
+        assert response['routing'][1] == 'In 1 to Out 2: path 1 (ir.wav channel 0), inverted', response['routing']
+        assert pairs[1]['summary']['impulse'].startswith('In 2 to Out 2: first arrival at 0.542 ms, positive')
+        text = call(['--inspect', str(d / 'room.cfg'), '--response'], 0).stdout.decode('utf-8')
+        assert '  response (the filter as designed' in text and '    Impulse: In 1 to Out 2: first arrival' in text, (
+            text
+        )
+        # Silence, and a mono filter played on each of two channels.
+        wav(d / 'silent.wav', [0.0] * 64)
+        silent = report(['--inspect', str(d / 'silent.wav'), '--response'])['configurations'][0]['response']['pairs'][0]
+        assert silent['silent'] and all(v is None for v in silent['magnitude_db'])
+        assert 'silent' in silent['summary']['frequency']
+        each = report(['--inspect', str(d / 'ir.wav'), '--input-channels', '2', '--response'])['configurations'][0]
+        assert each['layout'] == 'each-channel'
+        assert [(p['input'], p['output'], p['paths'][0]['path']) for p in each['response']['pairs']] == [
+            (0, 0, 0),
+            (1, 1, 0),
+        ]
+        # Unverified coefficients: the response is null.
+        (d / 'absent.cfg').write_text('48000 1 1 0\n0\n0\nmissing.wav\n0\n0\n0\n', encoding='utf-8')
+        assert report(['--inspect', str(d / 'absent.cfg'), '--response'], 1)['configurations'][0]['response'] is None
+        # One missing file under --all-configurations drops every decoded filter (PERF-45): the
+        # verified entries say why their response is null instead of claiming they were not verified.
+        (d / 'list.txt').write_text('room.cfg\nabsent.cfg\n', encoding='utf-8')
+        every = report(['--inspect', str(d / 'list.txt'), '--all-configurations', '--response'], 1)
+        assert [(c['coefficients_verified'], c['response']) for c in every['configurations']] == [
+            (True, None),
+            (False, None),
+        ], every['configurations']
+        text = call(['--inspect', str(d / 'list.txt'), '--all-configurations', '--response'], 1).stdout.decode()
+        assert 'response not analysed: the report has an error, so no filter is kept for analysis' in text, text
+        assert 'response not analysed: the coefficients were not verified' in text, text
+        for args in (
+            ['--validate', str(d / 'room.cfg'), '--response'],
+            ['--inspect', str(d / 'room.cfg'), '--syntax-only', '--response'],
+            ['--pipewire-config', str(d / 'room.cfg'), '--response'],
+        ):
+            assert b'--response' in call(args, 2).stderr, args
+
+
+def decay_ends():
+    """EDGE-2, jrp's review of 45e53d9: the decay summary claims a noise floor
+    and a range only where the response supports them, and gives the first
+    arrival's sign apart from the peak's. Values are checked, not only keys."""
+    rate = 48000
+
+    def analyse(d, name, taps):
+        wav(d / name, taps, rate)
+        pair = report(['--inspect', str(d / name), '--response'])['configurations'][0]['response']['pairs'][0]
+        for band in pair['decay']:
+            assert band['range_db'] is None or band['range_db'] >= 0, (name, band['centre_hz'], band['range_db'])
+            assert band['noise_floor'] in ('found', 'none', 'indeterminate'), band['noise_floor']
+            assert (band['noise_floor_s'] is not None) == (band['noise_floor'] == 'found'), band
+            if band['noise_floor'] == 'indeterminate':
+                assert band['range_db'] is None, (name, band)
+        return pair, pair['decay'][0]
+
+    with tempfile.TemporaryDirectory(prefix='convolver-decay-') as t:
+        d = Path(t)
+        # Two taps, 1 and 0.5, 100 ms apart: the tail rises, so no floor and no range is claimed.
+        two = [0.0] * 4801
+        two[0], two[4800] = 1.0, 0.5
+        pair, broadband = analyse(d, 'two.wav', two)
+        assert broadband['noise_floor'] == 'indeterminate' and broadband['range_db'] is None, broadband
+        assert abs(broadband['span_s'] - 4801 / rate) < 1e-12, broadband
+        assert 'indeterminate, so no decay range is given' in pair['summary']['decay'], pair['summary']
+        # The same taps then 100 ms of zeros: padding says nothing about the floor, so the same answer.
+        pair, broadband = analyse(d, 'two_then_silence.wav', two + [0.0] * 4800)
+        assert broadband['noise_floor'] == 'indeterminate' and broadband['range_db'] is None, broadband
+        # A noise-free exponential (RT60 0.25 s) that ends 0.5 s in, the halves of its last tenth 6 dB
+        # apart, then zeros: no floor, and the range from its first 10 ms to its last 10 ms with sound.
+        falling = [10 ** (-3 * n / rate / 0.25) * (1 if n % 2 == 0 else -1) for n in range(rate // 2)]
+        pair, broadband = analyse(d, 'falling.wav', falling + [0.0] * 4800)
+
+        def level(part):
+            return 10 * math.log10(sum(v * v for v in part) / len(part))
+
+        expected = level(falling[:480]) - level(falling[-480:])
+        assert broadband['noise_floor'] == 'none' and broadband['noise_floor_s'] is None, broadband
+        assert abs(broadband['range_db'] - expected) < 1e-3, (broadband['range_db'], expected)
+        assert f'decays {expected:.0f} dB before the response ends at 500.00 ms' in pair['summary']['decay'], pair[
+            'summary'
+        ]
+        # A noise-free exponential, 30 dB down after 1 s and cut off there: no noise to measure, so no floor.
+        cut = [10 ** (-1.5 * n / rate) * (1 if n % 2 == 0 else -1) for n in range(rate)]
+        pair, broadband = analyse(d, 'cut.wav', cut)
+        assert all(band['noise_floor'] != 'found' for band in pair['decay']), pair['decay']
+        assert broadband['noise_floor'] == 'indeterminate' and broadband['range_db'] is None, broadband
+        # A negative first arrival before a larger positive peak; the response ends just after it.
+        pair, broadband = analyse(d, 'lead.wav', [-0.5, 0.0, 0.0, 0.0, 1.0])
+        impulse = pair['impulse']
+        assert impulse['first_arrival_frame'] == 0 and impulse['first_arrival_polarity'] == 'negative', impulse
+        assert impulse['peak_s'] == 4 / rate and impulse['peak_polarity'] == 'positive', impulse
+        assert ', negative; peak at 0.083 ms, positive;' in pair['summary']['impulse'], pair['summary']
+        assert broadband['noise_floor'] == 'none' and broadband['range_db'] == 0, broadband
+        assert pair['summary']['decay'] == 'In 1 to Out 1: the response ends 0.021 ms after its peak.', pair['summary']
+        # Noise decaying 60 dB in 0.5 s over a floor 60 dB down, padded with 0.5 s of zeros, which say
+        # nothing about the floor. At 1 s the floor is found and the curve stops where the decay meets
+        # it. At 0.6 s the decay meets it at about 0.51 s, and the noise is not measured 10 dB below it
+        # within the last tenth, as Lundeby's method needs: the end is indeterminate.
+        for seconds, found in ((1.0, True), (0.6, False)):
+            noise = random.Random(7)
+            floored = [
+                noise.gauss(0, 1) * 10 ** (-3 * n / rate / 0.5) + noise.gauss(0, 1) * 1e-3
+                for n in range(int(seconds * rate))
+            ]
+            pair, broadband = analyse(d, f'floored_{seconds}.wav', floored + [0.0] * (rate // 2))
+            if found:
+                assert broadband['noise_floor'] == 'found' and 55 < broadband['range_db'] < 65, broadband
+                assert broadband['noise_floor_s'] == broadband['span_s'] and 0.45 < broadband['span_s'] < 0.6, broadband
+                assert 'to the noise floor, which it meets at' in pair['summary']['decay'], pair['summary']
+                # The octave bands from 500 Hz are judged up to the last sound too, not through the zeros.
+                assert all(band['noise_floor'] == 'found' for band in pair['decay'][3:]), pair['decay']
+            else:
+                assert broadband['noise_floor'] == 'indeterminate' and broadband['range_db'] is None, broadband
+
+
 def main():
     raw_filter_reports()
     assert b'--inspect' in call(['--help'], 0).stdout
     assert b'--syntax-only' in call(['--inspect', '--help'], 0).stdout
+    inspect_help = call(['--inspect', '--help'], 0).stdout
+    assert b'energy decay curves' in inspect_help and b'decay times' not in inspect_help, inspect_help
     assert b'--syntax-only' in call(['--inspect', '-h'], 0).stdout  # IO-18
     with tempfile.TemporaryDirectory(prefix='convolver-inspect-') as t:
         d = Path(t)
@@ -329,6 +523,8 @@ def main():
 
 
 if __name__ == '__main__':
+    response_reports()
+    decay_ends()
     damaged_audio_reports()
     filesystem_error_reports()
     invalid_utf8_warnings()

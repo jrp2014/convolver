@@ -481,7 +481,7 @@ run mv "$LIST_DIR-moved-away" "$LIST_DIR"
 pause "Still at 48 kHz: in Convolver's window, Choose File... > $INSTALLED_FORMATS (the shipped example, the installed copy) and play 5 s; open Technical details. Then $(rate_steps 96000), and play 5 s."
 ask "F4. At 48 kHz: List entry names stereo/filter.cfg, Sample rate 48000 Hz; at 96 kHz: stereo-96000.cfg and 96000 Hz? (This filter is a short room, so read the window rather than listen.)"
 pause "Now $(rate_steps 48000). Insert a NEW track, give it six channels (its Route button, then Track channels: 6), put $WORK/transients-48000-stereo.wav on it, insert Convolver (VST3) and Choose File... > $INSTALLED_FORMATS. Play 5 s and watch the track's meter."
-ask "F5. Window: badge Active, Channels 2 in -> 6 out? List entry names crossover/filter.cfg? Six meter bars moving, with bars 3 and 6 (the tweeters) clearly lower, about 19 dB?"
+ask "F5. Window: badge Active, Channels 2 in -> 6 out? List entry names crossover/filter.cfg? Button labelled Outputs, with no 5.1 speaker names? Six meter bars moving, with bars 3 and 6 (the tweeters) clearly lower, about 19 dB?"
 # PLUG-45: the Reservoir example puts about 63 MiB of filter data in the
 # project for each instance, close to the 64 MiB limit; saving and reopening
 # it is checked once in a real host at each release.
@@ -495,19 +495,19 @@ pause "Quit REAPER (don't save)."
 say ""
 say "== G. Audio Unit on Apple silicon: GarageBand (about 9 minutes)"
 pause "Open GarageBand; dismiss anything it or macOS asks first (microphone, audio device, What's New, sound library). New empty project (44.1 kHz), drag $WORK/transients-44100-stereo.wav onto an audio track, and add Convolver (Audio Units > Convolver) to that track."
-ask "G1. Does the window say $VERSION and No filter loaded?"
+ask "G1. Does the window say No filter loaded and Show > Details say $VERSION?"
 # The installed copy, as the user guide says: in jrp's 1.2.7 run GarageBand
 # refused filter.cfg itself, chosen in this script's folder in Downloads
 # (AU-22).
 pause "In the window, Choose File..., press Command-Shift-G and open $SUPPORT/examples/echo-44100-stereo/filter.cfg, then play the first 7 s. Then bypass it in the plug-in's header and play again."
-ask "G2. Window: badge Active, Sample rate 44100 Hz? Each click back 3 times, a falling staircase on the meter, and none when bypassed?"
+ask "G2. Window: badge Loaded, Sample rate 44100 Hz? Each click back 3 times, a falling staircase on the meter, and none when bypassed?"
 # AU-22, about a minute: GarageBand's Audio Unit hosting process never reads
 # the Downloads folder, and Convolver should say so and keep playing. The
 # copy goes in a new folder of its own there, whatever FOLDER is, and only
 # that folder is removed.
 if DOWNLOADS_COPY=$(mktemp -d "$HOME/Downloads/convolver-g3.XXXXXX") && run cp -R "$WORK/echo-44100-stereo" "$DOWNLOADS_COPY/"; then
   pause "Turn the plug-in's bypass off. In the window, Choose File..., press Command-Shift-G and open $DOWNLOADS_COPY/echo-44100-stereo/filter.cfg. Then play the first 7 s again."
-  ask "G3. Does Could not load identify the copy in Downloads and Still playing the installed example? Does the red box say macOS prevents this Audio Unit from reading Downloads and suggest copying the folder to Music/Convolver? Badge still Active and each click back 3 times on the meter? Open Technical details and record the reason under Failed load details."
+  ask "G3. Does Could not load identify the copy in Downloads and Still playing the installed example? Does the red box say macOS prevents this Audio Unit from reading Downloads and suggest copying the folder to Music/Convolver? Badge still Loaded and each click back 3 times on the meter? Open Technical details and record the reason under Failed load details."
   run rm -rf "$DOWNLOADS_COPY"
 else
   say "Could not copy the example into a new folder in $HOME/Downloads: G3 skipped."
@@ -517,7 +517,7 @@ fi
 RESERVOIR_BAND="$WORK/reservoir.band"
 pause "Turn the plug-in's bypass off. In Convolver's window Choose Filter > Try an Example > Reservoir, and play the first 10 s. Then File > Save As..., save the project as $RESERVOIR_BAND (press Command-Shift-G for the folder), note roughly how long saving took, and quit GarageBand."
 pause "Open $RESERVOIR_BAND in GarageBand (File > Open...), open Convolver's window and play the first 10 s."
-ask "G4. Reservoir: after each click a long, dark wash that keeps ringing, before and after reopening? Window after reopening: reservoir.txt, badge Active? Did saving and opening each take a few seconds at most (say how long)?"
+ask "G4. Reservoir: after each click a long, dark wash that keeps ringing, before and after reopening? Window after reopening: reservoir.txt, badge Loaded? Did saving and opening each take a few seconds at most (say how long)?"
 pause "Quit GarageBand (don't save)."
 
 restore_arm() {
@@ -559,7 +559,7 @@ if [ -n "$ROSETTA" ]; then
   say "Starting REAPER under Rosetta for the Audio Unit."
   "$WRAPPER" >/dev/null 2>&1 &
   pause "In Activity Monitor's CPU view, find REAPER and read its Kind column. Then in REAPER: new project at 48 kHz, put $WORK/transients-48000-stereo.wav on a stereo track, insert Convolver from the AU list (AU: Convolver), and in its window Choose File... > $WORK/echo-48000-stereo/filter.cfg. Play the first 7 s, then toggle bypass."
-  ask "H1. REAPER's Kind is Intel? Window says $VERSION, badge Active, Sample rate 48000 Hz? Echo staircase on the meter, gone when bypassed?"
+  ask "H1. REAPER's Kind is Intel? Details says $VERSION, badge Loaded, Sample rate 48000 Hz? Echo staircase on the meter, gone when bypassed?"
   pause "Quit REAPER (don't save)."
   restore_arm || exit 1
   check "Apple silicon VST3 $VERSION in place" test "$(version_of "$USER_VST3")" = "$VERSION"
@@ -571,7 +571,7 @@ fi
 say ""
 say "== I. Corner cases: a rate the list has no entry for, and a file that does not fit (about 5 minutes)"
 pause "Open REAPER (Apple silicon), open $LIST_PROJECT (saved at 96 kHz), then $(rate_steps 48000). Play 5 s: the staircase. Stop, $(rate_steps 44100), and play 7 s."
-ask "I1. At 44.1 kHz: silence on the meter, the badge Mismatch (orange), and a message naming the list's entries and the rates that would play one?"
+ask "I1. At 44.1 kHz: silence on the meter, the badge Mismatch (orange), and usable rates visible before the entry names, without scrolling?"
 pause "Stop, $(rate_steps 48000), and play 7 s."
 ask "I2. Back at 48 kHz: the staircase again and the badge Active, without choosing the list again?"
 pause "While the staircase plays, Choose File... > $WORK/echo-44100-stereo/filter.cfg in Convolver's window (a 44.1 kHz filter)."

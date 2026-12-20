@@ -388,16 +388,26 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // output. Counted by the audio thread, taken under the control lock.
     enum SkippedKind : std::size_t { skipped_inactive, skipped_no_input, skipped_no_output };
     detail::SkippedCalls<3> skipped_;
-    // The last refused call: why (refused_shape or refused_channels; 0
-    // before one), its frames and the largest block set up then, and its
-    // buses' channels.
+    // The last refused call: why (refused_shape or refused_channels), its
+    // frames and the largest block set up then, and its buses' channels.
+    // DIAG-47: written only by the audio thread (record_refusal()), for
+    // every refused call, the ones HostProcessor refuses itself included,
+    // under a sequence count that is odd while a record is written, so that
+    // observe_faults() reads one call's figures or none, and explains each
+    // record once.
     enum Refusal : std::int32_t { refused_shape = 1, refused_channels = 2 };
+    std::atomic<std::uint32_t> refusal_sequence_{0};
     std::atomic<std::int32_t> refusal_{0}, refused_frames_{0}, refused_largest_{0},
         refused_inputs_{0}, refused_outputs_{0};
+    // Control lock: the sequence count last explained.
+    std::uint32_t refusal_explained_ = 0;
     // Audio thread: counts a call refused before it played, as a fault
     // with a processor and as a skipped block without one.
     void refuse_block(HostProcessor*, const Steinberg::Vst::ProcessData&,
                       Refusal = refused_shape) noexcept;
+    // Audio thread: records a refused call's figures (above).
+    void record_refusal(const Steinberg::Vst::ProcessData&, std::int32_t frames,
+                        std::int32_t largest, Refusal) noexcept;
     // Audio thread: counts a call with no input or nowhere for its output.
     void count_missing_buffers(const Steinberg::Vst::ProcessData&) noexcept;
     int inputs_ = 2, outputs_ = 2;

@@ -18,6 +18,16 @@ binds those to the global namespace). The transform code is otherwise unchanged;
 it is third-party code and is not reformatted or linted.
 `tests/native/fft_tests.cpp` checks the backend against a direct DFT.
 
+`fftsg_double.cpp` (EDGE-2) is the same source with the sample type as
+`double`, the type upstream's `fftsg.c` uses, in its own namespace
+(`convolver::detail::ooura_double`). The response analysis
+(`portable/response.cpp`, behind `convolver --inspect --response`) uses it,
+so its results are the same on every platform whatever FFT the engine uses;
+it is compiled in every configuration, and every package carries this
+notice. `tests/native/response_tests.cpp` checks the analysis against a
+direct DFT. The two files differ only in that type and the namespace, and
+the header comment that says so; keep them in step.
+
 ## Upstream comparison: 21 October 2026
 
 Checked against the official `fft.tgz` and `fft2d.tgz` downloads. The upstream

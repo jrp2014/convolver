@@ -7,7 +7,7 @@
 # through AVAudioEngine (AU-15). Debug builds run the AU tests under ASan and
 # UBSan, and the adapter test under ThreadSanitizer (AU-3); a last Release
 # build runs the AU tests with PFFFT, the Mac's alternative FFT (FFT-7),
-# except on pull requests (CI-86).
+# on relevant ready pull requests (CI-115) and all other full runs.
 name: Audio Unit
 
 'on':
@@ -56,6 +56,7 @@ jobs:
     outputs:
       build: ${{ steps.scope.outputs.build }}
       full: ${{ steps.scope.outputs.full }}
+      pffft: ${{ steps.scope.outputs.pffft }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -74,8 +75,11 @@ jobs:
   # of one run cannot build against different releases.
   sdk:
     needs: scope
-    # The Audio Unit builds only on macOS, so a draft skips it (CI-54).
-    if: needs.scope.outputs.build == 'true' && needs.scope.outputs.full == 'true'
+    # A ready portable DSP change needs just the PFFFT build. Neither
+    # flag is set on a draft (CI-54, CI-115).
+    if: >-
+      needs.scope.outputs.build == 'true' &&
+      (needs.scope.outputs.full == 'true' || needs.scope.outputs.pffft == 'true')
     name: Newest AudioUnitSDK
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -96,16 +100,17 @@ jobs:
         run: python3 scripts/release/resolve.py explain-failure --suspect audiounitsdk
   au:
     # Skipped with the sdk job when the scope job finds nothing to build.
-    needs: sdk
+    needs: [scope, sdk]
     # A fixed image label: the newest generally available macOS image
     # (docs/develop/build.md#compilers-and-ci-machines). GitHub still updates
     # its Xcode and macOS point releases, so the versions are logged for each
     # run.
     runs-on: macos-26
-    # The Release build, both sanitizer builds and the PFFFT build (not on
-    # pull requests, CI-86), one after the other (CI-51, FFT-7).
+    # Keep the selected builds on one runner (CI-51). A portable DSP
+    # change uses the same SDK and cache but skips the regular builds.
     timeout-minutes: 45
     env:
+      FULL: ${{ needs.scope.outputs.full }}
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
@@ -147,12 +152,15 @@ jobs:
       # for the CLI and the tests, never linked into the component, which reads
       # filter files with AudioToolbox (au.bundle checks its libraries).
       - name: Configure
+        if: env.FULL == 'true'
         run: >-
           cmake -S . -B build-au -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_AU=ON
           "-DCONVOLVER_AU_SDK=$RUNNER_TEMP/sources/AudioUnitSDK" -DCONVOLVER_LEGACY_TESTS=OFF
       - name: Build the component, CLI and tests
+        if: env.FULL == 'true'
         run: cmake --build build-au
       - name: AU adapter and PLUG-2 harness
+        if: env.FULL == 'true'
         # CI-86: the core and CLI suite runs in the VST3 workflow's macOS job,
         # Release with Accelerate on the same image; the repository checks
         # and package consumers run in the native jobs
@@ -164,14 +172,14 @@ jobs:
       # tables and the summary from its log, also when they passed or were
       # skipped as not qualified (docs/develop/plugin-testing.md#load-timing-perf-9).
       - name: Load timings
-        if: always()
+        if: always() && env.FULL == 'true'
         shell: bash
         run: >-
           sed -n '/load timing (/,/load timing: /p'
           build-au/Testing/Temporary/LastTest.log || true
       # PERF-13: every callback's record, with the build and machine.
       - name: Keep the load-timing records
-        if: always()
+        if: always() && env.FULL == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: load-timing-${{ github.job }}-${{ strategy.job-index }}-attempt-${{ github.run_attempt }}
@@ -179,6 +187,7 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
       - name: Install for this user
+        if: env.FULL == 'true'
         run: |
           components="$HOME/Library/Audio/Plug-Ins/Components"
           mkdir -p "$components"
@@ -188,6 +197,7 @@ jobs:
           auval -a | grep -i conv || true
       # AU-6: auval also lists and loads Convolver's window.
       - name: auval (strict)
+        if: env.FULL == 'true'
         shell: bash  # With pipefail, so auval's own failure still fails the step.
         run: |
           auval -strict -v aufx Conv CONV | tee auval.txt
@@ -198,12 +208,14 @@ jobs:
       # also in GarageBand's order (restored while running, at 44.1 kHz),
       # with Latency chosen while running, and after a ClassInfo round trip.
       - name: AVAudioEngine renders the first-use examples in the hosts' orders
+        if: env.FULL == 'true'
         run: python tests/au/avaudioengine_tests.py build-au/convolver-preset
       # COMPAT-1: the ClassInfo each published preview's Audio Unit saved
       # (tests/upgrade/*/au.json), restored in this build's installed unit
       # through AVAudioEngine; the same latency, and the expected audio
       # within upgrade.cli's bound.
       - name: Restores the published previews' Audio Unit state
+        if: env.FULL == 'true'
         run: |
           xcrun swiftc -O -o "$RUNNER_TEMP/avaudioengine_render" tests/au/avaudioengine_render.swift
           python tests/upgrade/run_upgrade.py --au-render "$RUNNER_TEMP/avaudioengine_render"
@@ -211,9 +223,11 @@ jobs:
       # editor tests opening the window. The formal check uses the newest
       # full release (CI-6).
       - name: Newest pluginval release
+        if: env.FULL == 'true'
         id: pluginval
         uses: ./.github/actions/pluginval
       - name: pluginval
+        if: env.FULL == 'true'
         env:
           PLUGINVAL: ${{ steps.pluginval.outputs.path }}
           VERSION: ${{ steps.pluginval.outputs.version }}
@@ -277,13 +291,13 @@ jobs:
       # one (tests/au/au_host.hpp), but the Release copy goes first anyway,
       # as on the separate machines these builds had before.
       - name: Remove the installed Release component
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.FULL == 'true' }}
         run: |
           rm -rf "$HOME/Library/Audio/Plug-Ins/Components/Convolver.component"
           killall -9 AudioComponentRegistrar 2>/dev/null || true
       - name: FFTW for the fallback build
         id: asan-tools
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && env.FULL == 'true' }}
         run: brew install fftw
       - name: Configure the ASan and UBSan build (Debug, fallbacks)
         id: asan-configure
@@ -311,7 +325,7 @@ jobs:
       # ASan, so it is a build of its own, of that one test.
       - name: Configure the ThreadSanitizer build (Debug)
         id: tsan-configure
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && env.FULL == 'true' }}
         run: >-
           cmake -S . -B build-au-tsan -DCMAKE_BUILD_TYPE=Debug
           -DCONVOLVER_BUILD_AU=ON "-DCONVOLVER_AU_SDK=$RUNNER_TEMP/sources/AudioUnitSDK"
@@ -344,12 +358,11 @@ jobs:
       # FFT-7: PFFFT is a Mac build option beside Accelerate, the default.
       # The component built with it, its in-process tests and au.bundle,
       # which checks that PFFFT's and Ooura's notices are inside and that
-      # the executable exports only the factory. Pull requests skip it, as
-      # the Mac ships Accelerate (CI-86); pushes to main, the weekly run and
-      # the release tag's dispatch build it.
+      # the executable exports only the factory. CI-115 selects this on
+      # ready DSP pull requests and keeps it on main, schedules and dispatches.
       - name: Configure the PFFFT build (Release)
         id: pffft-configure
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name != 'pull_request' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.scope.outputs.pffft == 'true' }}
         run: >-
           cmake -S . -B build-au-pffft -DCMAKE_BUILD_TYPE=Release
           -DCONVOLVER_BUILD_AU=ON "-DCONVOLVER_AU_SDK=$RUNNER_TEMP/sources/AudioUnitSDK"

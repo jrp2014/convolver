@@ -4,26 +4,18 @@
 [Using Convolver](README.md) · [Install](install.md) ·
 [How the plug-ins behave](plugin-lv2.md#lv2-filter-files)
 
-For anyone on Linux who wants a Convolver filter applied to everything the
-computer plays. You will add a sound device called **Room correction** to
-PipeWire that runs the Convolver LV2 plug-in.
+On Linux, you can filter the sound from one program or the whole desktop.
+PipeWire runs Convolver for you. There is no separate Convolver window to open.
 
-**In short:**
+**Already saved the PipeWire .conf file?** [Restart PipeWire](#start-the-device),
+then [choose which programs to filter](#choose-which-programs-to-filter).
+Only sound sent to the new output goes through your filter.
 
-- PipeWire's `filter-chain` module can run the Convolver LV2 plug-in as a
-  virtual output device. Whatever plays to that device is filtered, then
-  played on your real device.
-- It needs **PipeWire 1.6.2 or later with its LV2 support**. Versions
-  before 1.6 start the plug-in without a filter: audio passes unfiltered, or
-  is silent for a layout with more outputs than inputs. Ubuntu 24.04's
-  PipeWire (1.0) has no LV2 support at all.
-- One command writes the small configuration file that names the plug-in's
-  channel layout and your filter: an IR file, a `.cfg` or a configuration
-  list.
-- The filter is read for the rate PipeWire runs at, 48 kHz unless you allow
-  others. When PipeWire changes rate, a configuration list chooses its entry
-  for the new rate; nothing is resampled. A filter that does not fit plays
-  silence, and PipeWire's log says why.
+Player → **Room correction** → sound card or USB audio interface
+
+This guide names the virtual output **Room correction**. If you used a
+different `--name`, look for that name. If you left out `--name`, look
+for **Convolver** followed by your filter's file name.
 
 **Status:** this setup was tried with PipeWire 1.6.8 and 1.6.11 on virtual
 devices only, not yet on a desktop with a real sound card
@@ -31,6 +23,8 @@ devices only, not yet on a desktop with a real sound card
 
 Contents: [check your PipeWire](#check-your-pipewire) ·
 [add the device](#add-the-room-correction-device) ·
+[desktop](#filter-the-whole-desktop) · [one program](#filter-one-program-with-zestbay) ·
+[crossovers](#check-the-crossover-outputs) ·
 [choose a filter for each rate](#choose-a-filter-for-each-rate) ·
 [compared with PipeWire's own convolver](#compared-with-pipewires-own-convolver) ·
 [troubleshooting](#troubleshooting)
@@ -41,101 +35,168 @@ Contents: [check your PipeWire](#check-your-pipewire) ·
 pipewire --version
 ```
 
-The version must be 1.6.2 or later: versions before 1.6 ignore the filter
-setting below, and 1.6.2 fixed how PipeWire sets an LV2 plug-in's controls.
-PipeWire's LV2 support is often a separate package: on Ubuntu 26.04,
-which has PipeWire 1.6, it is `libspa-0.2-modules-extra`. Then install the Convolver bundle in
-`~/.lv2/` as described in [install](install.md). PipeWire runs as a service,
-so it finds plug-ins only in the usual LV2 folders, not through an `LV2_PATH`
-set in a terminal.
+You need **PipeWire 1.6.2 or later with LV2 support**. Versions before
+1.6 ignore the filter setting. Version 1.6.2 fixed how PipeWire sets an
+LV2 plug-in's controls. Ubuntu 24.04 ships PipeWire 1.0 without LV2
+support. On Ubuntu 26.04, install `libspa-0.2-modules-extra` for LV2.
+
+[Install the Convolver LV2 bundle](install.md) in `~/.lv2/`. PipeWire runs
+as a service, so it searches the usual LV2 folders and ignores an
+`LV2_PATH` set in a terminal.
 
 ## Add the Room correction device
 
-1. Write the configuration with Convolver's command-line tool, naming your
-   filter (an IR file, `.cfg` or configuration list) and the name the device
-   should have in the sound settings:
+Replace `~/room/room.cfg` below with your IR file, `.cfg` or configuration
+list. From the unpacked Linux download, use `./bin/convolver` in place of
+`convolver` if the command is not on your path. For a first test with
+ordinary stereo speakers or headphones at 48 kHz, you can use the supplied
+`examples/echo-48000-stereo/filter.cfg`.
 
-   ```sh
-   mkdir -p ~/.config/pipewire/pipewire.conf.d
-   convolver --pipewire-config ~/room/room.cfg --name "Room correction" > /tmp/convolver-room.conf && mv /tmp/convolver-room.conf ~/.config/pipewire/pipewire.conf.d/convolver-room.conf
-   ```
+```sh
+mkdir -p ~/.config/pipewire/pipewire.conf.d
+convolver --pipewire-config ~/room/room.cfg --name "Room correction" > /tmp/convolver-room.conf && mv /tmp/convolver-room.conf ~/.config/pipewire/pipewire.conf.d/convolver-room.conf
+```
 
-   The file is moved into place only when the command succeeds, so
-   running it again for a new filter never empties a working file.
+The command checks the filter at 48 kHz. For another rate, add
+`--sample-rate` and the rate in Hz before the `>`. Only a successful
+[check](#how-the-command-chooses-the-device) replaces the installed
+`convolver-room.conf`. Keep the filter files in place.
 
-   It checks that the filter plays at 48 kHz, PipeWire's usual rate (give
-   `--sample-rate` for another), and chooses the plug-in whose channel
-   counts play it ([LV2 layouts](plugin-lv2.md#lv2-channel-layouts)): a
-   mono or stereo filter gives a stereo device, and a stereo crossover into
-   six outputs gives a stereo device with six outputs. A configuration
-   list is checked as the plug-in reads it: every entry must be readable,
-   and the entry the plug-in plays at that rate labels the outputs. It
-   writes nothing, and says why, for a filter that cannot be played or
-   that no layout fits.
-   The file names the filter by its full path, so keep the filter where it
-   is. To send the result to one particular device rather than the default
-   output, add `--target "<device name>"`: the name is the `node.name` that
-   `pw-cli ls Node` or `wpctl inspect <id>` shows.
+## Start the device
 
-   The outputs are labelled with the `.cfg`'s speakers when it names them,
-   otherwise in the WAVE order for their count, which sound cards' surround
-   profiles also use (for six, `FL FR FC LFE RL RR`; PipeWire's own 5.1 has
-   `SL SR` instead of `RL RR`); the file's first lines list which output gets
-   which label. PipeWire connects them to the device's channels of the same
-   name, so check that order against your wiring for a crossover. Counts
-   with no usual order, such as 9, 12 or 16, are labelled `AUX0` onwards.
-   The device always runs a discrete plug-in: PipeWire has no labels for
-   Ambisonics channels.
+**Using an active crossover?** Keep the amplifiers off until you have
+[checked each output](#check-the-crossover-outputs). A direct link from
+a player to the sound card can send full-range audio to a tweeter.
 
-2. If you prefer to write the file yourself, this is what the command
-   writes for a stereo filter (the path must be absolute):
-
-   ```text
-   context.modules = [
-     { name = libpipewire-module-filter-chain
-       flags = [ nofail ]
-       args = {
-         node.description = "Room correction"
-         filter.graph = {
-           nodes = [
-             { type = lv2  name = convolver
-               plugin = "https://github.com/jrp2014/convolver/lv2#discrete-2-2"
-               config = {
-                 "https://github.com/jrp2014/convolver/lv2#filter" = "/home/me/room/room.cfg"
-               }
-             }
-           ]
-         }
-         capture.props = { node.name = "convolver_room_correction" media.class = Audio/Sink audio.position = [ FL FR ] }
-         playback.props = { node.name = "convolver_room_correction.output" node.passive = true audio.position = [ FL FR ] }
-       }
-     }
-   ]
-   ```
-
-   `flags = [ nofail ]` lets PipeWire start, without this device, if the
-   plug-in cannot be loaded; without it, a mistake here stops all sound.
-
-3. Restart PipeWire:
+1. Pause playback and turn the volume down. Restarting PipeWire briefly
+   interrupts all sound.
 
    ```sh
    systemctl --user restart pipewire
    ```
 
-4. Choose **Room correction** as the output in your desktop's sound settings,
-   or with `wpctl set-default <id>` (the id from `wpctl status`). To filter
-   one program only, link it to Room correction in a PipeWire patchbay such
-   as ZestBay ([notes on ZestBay](plugin-hosts.md#zestbay)).
+2. Open your desktop's sound settings and look for **Room correction**
+   among the output devices. With WirePlumber, you can also run
+   `wpctl status` and look under **Audio → Sinks**. If it is missing,
+   see [troubleshooting](#troubleshooting).
 
-**How to tell it worked:** play something. With a filter that changes the
-sound clearly (a test configuration that silences one side, for example), the
-change is heard at once. Turn the volume down first if the filter adds gain.
+## Choose which programs to filter
 
-PipeWire reads the filter file each time it starts the device: when sound
-begins after the device has been idle for a few seconds, and when PipeWire
-changes rate. An edited file is therefore heard after the next pause, and
-keep the file where the configuration says: if it is moved or broken, the
-device is silent from the next start.
+### Filter the whole desktop
+
+Select **Room correction** as the output in your desktop's sound settings.
+With WirePlumber you can instead run `wpctl set-default <id>`, replacing
+`<id>` with the number beside **Room correction** in `wpctl status`.
+
+Start playback. If a player still uses the sound card directly, select
+**Room correction** in that player's output settings or set it to use the
+system default and reopen it.
+
+### Filter one program with ZestBay
+
+Leave your usual output as the desktop default. If the program has an
+output selector, you can simply choose **Room correction** there.
+Otherwise, use ZestBay to connect it.
+
+1. Open [ZestBay](plugin-hosts.md#zestbay) and start playback in the
+   program so its audio ports appear.
+2. Find the program and the existing **Room correction** device. PipeWire
+   has already loaded Convolver with your filter. Adding another plug-in
+   in ZestBay would leave that copy without a filter.
+3. Disconnect the program's direct links to the sound card. Drag its left
+   output to the left input of **Room correction** and its right output
+   to the right input. Leave other programs' links alone.
+4. Check that the filtered outputs go to your sound card or interface.
+   PipeWire normally connects them for you. A second, direct path from
+   the program to the card mixes unfiltered sound into what you hear.
+
+With auto-learn on by default, ZestBay saves these links as a rule.
+It reconnects the program to **Room correction** each time it plays.
+**Exclusive mode** is also on by default and removes the direct link
+to the sound card. If you turn it off, that link can return. To delete
+the rule, disconnect all the wires from the program to **Room correction**
+in ZestBay.
+
+## Check that the filter is playing
+
+**Using an active crossover?** Keep the amplifiers off and
+[check each output](#check-the-crossover-outputs) before listening.
+
+Turn the volume down and play a short sound. With the stereo echo example
+you should hear three fading repeats. If you hear only the original sound,
+[check the player's output and the PipeWire version](#troubleshooting).
+
+To switch from the example to your own filter, repeat
+[the setup](#add-the-room-correction-device) with your file, restart
+PipeWire and check the routing again.
+
+If you edit a filter in place, stop playback for a few seconds so the
+device goes idle. PipeWire reads the file again when playback resumes
+or the rate changes. A missing or unreadable file gives silence.
+
+## Check the crossover outputs
+
+Read the `Outputs in the filter's order` line near the top of the generated
+`.conf`. Trace each band from the [crossover configuration](configuration.md#a-crossover-example)
+through its PipeWire label to the physical socket wired to that driver.
+Check the links in a patchbay and verify the signal on each output with
+meters or a recording before switching on the amplifiers.
+
+PipeWire connects channels by label. The command uses the speakers named
+in the `.cfg` or, if unspecified, the WAVE order for the channel count.
+For six outputs that order is `FL FR FC LFE RL RR`. PipeWire's own 5.1
+layout uses `SL SR` in place of `RL RR`. Check the actual links even if
+both devices show six channels. Counts with no usual order, such as
+9, 12 or 16, use `AUX0` onwards.
+
+## How the command chooses the device
+
+`convolver --pipewire-config` selects the [LV2 layout](plugin-lv2.md#lv2-channel-layouts)
+that fits the filter. A mono or stereo filter gives a stereo device.
+A stereo three-way crossover gives two inputs and six outputs. The
+plug-in always uses discrete channels because PipeWire has no labels for
+Ambisonics channels.
+
+Every entry in a configuration list must be readable. The entry for the
+chosen rate supplies the output labels. If the filter cannot play or no
+layout fits, the command explains why and writes nothing.
+
+To send the filtered sound to a specific device, add
+`--target "<device name>"` before the `>`. Use the `node.name` shown by
+`pw-cli ls Node` or `wpctl inspect <id>`.
+
+## Write the PipeWire file by hand
+
+Skip this section if you used `--pipewire-config`. For a stereo filter,
+save the following as `~/.config/pipewire/pipewire.conf.d/convolver-room.conf`.
+Replace `/home/me/room/room.cfg` with the absolute path to your filter,
+then [start the device](#start-the-device).
+
+```text
+context.modules = [
+  { name = libpipewire-module-filter-chain
+    flags = [ nofail ]
+    args = {
+      node.description = "Room correction"
+      filter.graph = {
+        nodes = [
+          { type = lv2  name = convolver
+            plugin = "https://github.com/jrp2014/convolver/lv2#discrete-2-2"
+            config = {
+              "https://github.com/jrp2014/convolver/lv2#filter" = "/home/me/room/room.cfg"
+            }
+          }
+        ]
+      }
+      capture.props = { node.name = "convolver_room_correction" media.class = Audio/Sink audio.position = [ FL FR ] }
+      playback.props = { node.name = "convolver_room_correction.output" node.passive = true audio.position = [ FL FR ] }
+    }
+  }
+]
+```
+
+`flags = [ nofail ]` lets PipeWire start, without this device, if the
+plug-in cannot be loaded. Without it, a mistake here can stop all sound.
 
 ## Choose a filter for each rate
 
@@ -198,8 +259,10 @@ the simpler choice. Convolver adds:
   PipeWire has no LV2 support, or the plug-in is not in `~/.lv2/` (for
   either, the log says `can't load plugin type 'lv2'`). Read the log:
   `journalctl --user -u pipewire -b`.
-- **The device plays, but unfiltered.** PipeWire is older than 1.6 and did
-  not pass the filter to the plug-in. Upgrade PipeWire.
+- **The sound is unchanged.** Check that the player sends audio to
+  **Room correction** and has no direct link to the sound card. PipeWire
+  versions before 1.6 ignore the filter setting. Use 1.6.2 or later with
+  LV2 support.
 - **Silence.** The filter does not fit PipeWire's rate or the layout's
   channel counts, the file has moved, or, with a layout that has more
   outputs than inputs, PipeWire is older than 1.6. PipeWire writes Convolver's explanation to its log only

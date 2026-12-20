@@ -206,8 +206,8 @@ rather than copying over it, so no files from the old version stay inside
 the bundle. Then open your host and let it rescan. `lv2ls` (in Debian's
 and Ubuntu's `lilv-utils`) lists the LV2 plug-ins a host will see;
 Convolver appears once per channel layout
-([LV2 layouts](plugin-lv2.md#lv2-channel-layouts)). To filter everything the
-computer plays, continue with [PipeWire](pipewire.md).
+([LV2 layouts](plugin-lv2.md#lv2-channel-layouts)). To filter one program or
+the whole desktop, [set up a PipeWire output](pipewire.md).
 
 <a id="where-each-plug-in-goes"></a>
 
@@ -280,7 +280,8 @@ name of a 32-bit program.
 - A 32-bit host has at most 4 GB of memory for itself and all its
   plug-ins, so very long or many-channel filters may fail to load there
   when they would load in a 64-bit host.
-- It has been checked only automatically, on GitHub's Windows test machines, so far.
+- In [32-bit VSTHost](plugin-hosts.md#vsthost), use 1.58 for Convolver's
+  Bypass and Mix controls. See the [versions tested](../project/host-compatibility.md#windows-hosts).
 
 <a id="what-a-preview-package-contains"></a>
 
@@ -342,7 +343,9 @@ if you pass on a changed plug-in.
 - `vst3sdk.txt`: the VST 3 SDK's MIT licence. Each plug-in's own credits, in
   `Convolver.vst3/Contents/Resources/NOTICE.txt`, say which licence covers it.
 - The licences of the other code built in: the FFT code on Windows and Linux
-  (`PFFFT.txt` and `Ooura.txt`), the LV2 headers on Linux (`lv2.txt`), and on
+  (`PFFFT.txt`), Ooura's FFT on every platform (`Ooura.txt`: the FFT code
+  on Windows and Linux, and the command line's response analysis
+  everywhere), the LV2 headers on Linux (`lv2.txt`), and on
   macOS the Audio Unit's notice and AudioUnitSDK's licence
   (`Convolver-AU.txt` and `audiounitsdk.txt`, also inside the component in
   `Contents/Resources/licenses/`).

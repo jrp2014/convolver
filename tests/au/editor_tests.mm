@@ -56,11 +56,6 @@
 }
 @end
 
-// The view factory returns an NSView*; these tests cast it to Convolver's
-// view class the usual Objective-C way
-// (-Wold-style-cast, CI-107).
-#pragma clang diagnostic ignored "-Wold-style-cast"
-
 using namespace convolver;
 using au_test::check;
 using au_test::Unit;
@@ -328,7 +323,7 @@ void window() {
     id<AUCocoaUIBase> factory = [[factory_class alloc] init];
     NSView* made = [factory uiViewForAudioUnit:unit.get() withSize:NSMakeSize(0, 0)];
     require([made isKindOfClass:[CONVOLVER_DIAGNOSTIC_VIEW class]], "no Convolver view");
-    CONVOLVER_DIAGNOSTIC_VIEW* view = (CONVOLVER_DIAGNOSTIC_VIEW*)made;
+    CONVOLVER_DIAGNOSTIC_VIEW* view = static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>(made);
     // Fitted to its content, whatever size the host offers (jrp's GarageBand
     // run: the first version filled a large window and left it mostly blank).
     // The bounds allow the form (Filter, Gain, Mix, Latency) and the Audio
@@ -556,7 +551,7 @@ void window() {
     check(unit.configure(44100, 2, 2, 512), "stereo formats");
     check(unit.initialize(), "stereo initialization");
     [view refresh];
-    require([view.statusField.stringValue isEqualToString:@"Active"],
+    require([view.statusField.stringValue isEqualToString:@"Loaded"],
             "window status on stereo " + text(view.statusField.stringValue));
 
     // Gain and Mix as sliders with their values typed beside them (jrp's
@@ -768,9 +763,10 @@ void window() {
     const auto mode_note = [&](bool shown) {
         for (int i = 0; i < 500; ++i) {
             [view refresh];
-            const BOOL says = view.settingValues[0].stringValue.length > 0 ||
+            const BOOL says = (view.settingValues[0].stringValue.length > 0 &&
+                               ![view.settingValues[0].stringValue isEqualToString:@"…"]) ||
                               view.settingValues[1].stringValue.length > 0;
-            if (shown ? !view.settingSliders[0].enabled && !view.settingValues[0].enabled && says
+            if (shown ? !view.settingSliders[0].enabled && !view.settingValues[0].editable && says
                       : view.settingSliders[0].enabled &&
                             view.settingValues[1].stringValue.length == 0)
                 return true;
@@ -869,7 +865,7 @@ void window() {
     check(unit.load(state_of(identity(44100, 1))), "mono preset");
     check(unit.initialize(), "mono initialization with a mono filter");
     [view refresh];
-    require([view.statusField.stringValue isEqualToString:@"Active"],
+    require([view.statusField.stringValue isEqualToString:@"Loaded"],
             "window status after the fix " + text(view.statusField.stringValue));
 
     // PLUG-82: a host change while typing keeps the unfinished text. After
@@ -919,6 +915,84 @@ void window() {
     // read stops, so the unit can be disposed of (the independent review).
     [host close];
     require(![view refreshIfShown], "a closed window still reads the unit");
+    [view removeFromSuperview];
+    unit.uninitialize();
+}
+
+// PLUG-102: delay delivery to the window, not the worker. The AU can
+// already report the new parameter before its worker runs.
+void delayed_gain_report(bool loaded) {
+    Unit unit;
+    if (loaded)
+        check(unit.load(state_of(identity(44100, 2))), "preset for delayed Gain");
+    check(unit.configure(44100, 2, 2, 512), "delayed Gain formats");
+    check(unit.initialize(), "delayed Gain initialization");
+    const auto before = loaded ? GainMode::estimate : GainMode::no_clipping;
+    const auto next = loaded ? GainMode::no_clipping : GainMode::estimate;
+    check(AudioUnitSetParameter(unit.get(), au::gain_mode_parameter, kAudioUnitScope_Global, 0,
+                                static_cast<AudioUnitParameterValue>(before), 0),
+          "initial Gain mode");
+
+    Class factory_class = NSClassFromString(@CONVOLVER_TEXT(CONVOLVER_AU_VIEW_FACTORY));
+    id<AUCocoaUIBase> factory = [[factory_class alloc] init];
+    auto* view = static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>([factory uiViewForAudioUnit:unit.get()
+                                                                            withSize:NSZeroSize]);
+    RetainedHostWindow* host =
+        [[RetainedHostWindow alloc] initWithContentRect:view.frame
+                                              styleMask:NSWindowStyleMaskTitled
+                                                backing:NSBackingStoreBuffered
+                                                  defer:NO];
+    host.releasedWhenClosed = NO;
+    host.showing = YES;
+    [host.contentView addSubview:view];
+    // Only the menu's one-shot refresh can fetch the matching report.
+    NSTimer* timer = [view valueForKey:@"timer_"];
+    require(timer.valid, "missing AU refresh timer");
+    [timer invalidate];
+    ConvolverReportSource source = [view valueForKey:@"report_"];
+    require(source != nil, "missing AU report source");
+    const auto held = source();
+    NSTextField* box = view.settingValues[0];
+    NSTextField* note = view.settingValues[1];
+    NSSlider* slider = view.settingSliders[0];
+    NSPopUpButton* mode = view.settingMenus[0];
+    require(held && held->reported_gain_mode == before &&
+                (loaded ? !held->gain_played.empty() && text(box.stringValue) == held->gain_played
+                        : !held->gain_note.empty() && text(note.stringValue) == held->gain_note &&
+                              !note.hidden),
+            "missing initial AU Gain number or note");
+    // Keep the factory's real parameter callbacks. Only the synchronous
+    // read in the menu action sees the previous report.
+    ConvolverReportSource delayed = ^{
+      return held;
+    };
+    [view setValue:[delayed copy] forKey:@"report_"];
+    [mode selectItemAtIndex:static_cast<NSInteger>(next)];
+    [mode sendAction:mode.action to:mode.target];
+    [view setValue:source forKey:@"report_"];
+    require(mode.indexOfSelectedItem == static_cast<NSInteger>(next) &&
+                [box.stringValue isEqualToString:@"…"] && box.enabled && !box.editable &&
+                !slider.enabled && note.hidden && note.stringValue.length == 0 &&
+                text(slider.accessibilityValueDescription) == convolver::view::pending_gain_help,
+            "pending AU Gain: " + text(box.stringValue) + " | " + text(note.stringValue));
+
+    const auto current = report(unit);
+    require(current.reported_gain_mode == next &&
+                !(loaded ? current.gain_played : current.gain_note).empty(),
+            "missing matching AU Gain report");
+    // Pump the main queue without refreshing the view ourselves. The
+    // deadline bounds a missing callback, not the time it takes on CI.
+    NSDate* deadline = [NSDate dateWithTimeIntervalSinceNow:5];
+    while ([box.stringValue isEqualToString:@"…"] && deadline.timeIntervalSinceNow > 0)
+        [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+    const auto spoken = loaded ? current.gain_played + " dB" : current.gain_note;
+    require(text(box.stringValue) == current.gain_played &&
+                text(note.stringValue) == current.gain_note &&
+                note.hidden == current.gain_note.empty() && !timer.valid &&
+                text(slider.accessibilityValueDescription) == spoken,
+            "AU Gain after the menu's follow-up: " + text(box.stringValue) + " | " +
+                text(note.stringValue) + " | " + text(slider.accessibilityValueDescription));
+    [host close];
     [view removeFromSuperview];
     unit.uninitialize();
 }
@@ -1241,8 +1315,8 @@ void files() {
     Class factory_class = NSClassFromString(@CONVOLVER_TEXT(CONVOLVER_AU_VIEW_FACTORY));
     id<AUCocoaUIBase> factory = [[factory_class alloc] init];
     CONVOLVER_DIAGNOSTIC_VIEW* view =
-        (CONVOLVER_DIAGNOSTIC_VIEW*)[factory uiViewForAudioUnit:unit.get()
-                                                       withSize:NSMakeSize(0, 0)];
+        static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>([factory uiViewForAudioUnit:unit.get()
+                                                                   withSize:NSMakeSize(0, 0)]);
     // PLUG-50: one Choose Filter pull-down holds every file action.
     require(!view.chooseButton.hidden && view.chooseButton.pullsDown &&
                 [view.chooseButton.itemArray.firstObject.title isEqualToString:@"Choose Filter"] &&
@@ -1265,7 +1339,8 @@ void files() {
             "a chosen file sent no ClassInfo or PresentPreset notification");
     require(present_preset(unit) == "stereo.wav", "present preset: " + present_preset(unit));
     auto r = report(unit);
-    require(r.status_name == "Active" && [view.statusField.stringValue isEqualToString:@"Active"],
+    require(r.status_name == "Active" && [view.statusField.stringValue isEqualToString:@"Loaded"] &&
+                [view.statusField.toolTip containsString:@"bypass"],
             "after the stereo file: " + text(r.status_name) + ": " + text(r.explanation));
     require(contains(reference_text(r), stereo.c_str()) &&
                 [view.filterNameField.stringValue isEqualToString:@"stereo.wav"],
@@ -1395,7 +1470,7 @@ void files() {
     NSString* expected_still =
         [NSString stringWithFormat:@"Still playing “%@”.", @(long_named.filename().c_str())];
     require(report(unit).status_name == "Load failed" &&
-                [view.statusField.stringValue isEqualToString:@"Active"] &&
+                [view.statusField.stringValue isEqualToString:@"Loaded"] &&
                 !report(unit).problem.empty() &&
                 [view.problemHeadlineField.stringValue
                     isEqualToString:@"Could not load “three.wav”."] &&
@@ -1463,8 +1538,9 @@ void files() {
     // steady, while copied diagnostics still say what plays.
     unit.set_bypass(true);
     [view refresh];
-    require(report(unit).status_name == "Bypassed" && NSHeight(view.frame) == active_height &&
-                view.problemsArea.hidden &&
+    require(report(unit).status_name == "Bypassed" &&
+                [view.statusField.stringValue isEqualToString:@"Bypassed"] &&
+                NSHeight(view.frame) == active_height && view.problemsArea.hidden &&
                 contains(diagnostics(unit), "Bypassed: the input plays unfiltered."),
             "ordinary stereo bypass: height " + std::to_string(NSHeight(view.frame)) + " vs " +
                 std::to_string(active_height));
@@ -1505,8 +1581,8 @@ void files() {
     Unit other;
     check(other.configure(44100, 2, 2, 512), "second stereo instance");
     check(other.initialize(), "second initialization");
-    auto* second = (CONVOLVER_DIAGNOSTIC_VIEW*)[factory uiViewForAudioUnit:other.get()
-                                                                  withSize:NSZeroSize];
+    auto* second = static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>([factory uiViewForAudioUnit:other.get()
+                                                                              withSize:NSZeroSize]);
     NSWindow* other_host = [[NSWindow alloc] initWithContentRect:second.frame
                                                        styleMask:NSWindowStyleMaskTitled
                                                          backing:NSBackingStoreBuffered
@@ -1519,8 +1595,8 @@ void files() {
     require(![view finishChoosing:first_pick URL:url(three)],
             "first instance accepted the incompatible file");
     [second refresh];
-    require([view.statusField.stringValue isEqualToString:@"Active"] &&
-                [second.statusField.stringValue isEqualToString:@"Active"] &&
+    require([view.statusField.stringValue isEqualToString:@"Loaded"] &&
+                [second.statusField.stringValue isEqualToString:@"Loaded"] &&
                 [view.problemHeadlineField.stringValue containsString:@"three.wav"] &&
                 second.problemsArea.hidden && loaded_path(unit) == again.string() &&
                 loaded_path(other) == stereo.string(),
@@ -1614,8 +1690,8 @@ void files() {
     // silence message in the window.
     {
         CONVOLVER_DIAGNOSTIC_VIEW* wide_view =
-            (CONVOLVER_DIAGNOSTIC_VIEW*)[factory uiViewForAudioUnit:wide.get()
-                                                           withSize:NSMakeSize(0, 0)];
+            static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>([factory uiViewForAudioUnit:wide.get()
+                                                                       withSize:NSMakeSize(0, 0)]);
         wide.set_bypass(true);
         [wide_view refresh];
         // PLUG-102: it is not a problem, so it takes the problems area's
@@ -1911,6 +1987,8 @@ int main() {
             const au_test::LogSince log(au_test::use_test_log("convolver-editor-tests.log"));
             properties(log);
             window();
+            delayed_gain_report(false);
+            delayed_gain_report(true);
             details_scroll();
             meters_never_move_the_window();
             files();

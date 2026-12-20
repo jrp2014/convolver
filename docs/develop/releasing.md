@@ -930,10 +930,11 @@ libsndfile is LGPL-2.1-or-later; the VST3 SDK is MIT; AudioUnitSDK is
 Apache-2.0 (`licenses/audiounitsdk.txt` in macOS packages); the built-in
 PFFFT, in the Linux and Windows packages, carries FFTPACK's NCAR licence and
 its authors' BSD-style notices, shipped as `licenses/PFFFT.txt`, and the
-built-in Ooura FFT, which PFFFT builds use for transforms under 32 points,
-has a permissive notice, shipped as `licenses/Ooura.txt`
-(`verify_artifact.py` refuses a package without the notices of its
-backend). Packages include
+built-in Ooura FFT, which PFFFT builds use for transforms under 32 points
+and every package's command line uses for `--inspect --response`, has a
+permissive notice, shipped as `licenses/Ooura.txt` in every package
+(`verify_artifact.py` refuses a package without it or without the notices
+of its backend). Packages include
 the upstream author and licence files, and FFTW's notice only in builds that use
 it. The VST Compatible logo is Steinberg's, from the VST 3 SDK's documentation
 (MIT), used under Steinberg's

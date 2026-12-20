@@ -330,7 +330,18 @@ if(CONVOLVER_BUILD_NATIVE)
     target_include_directories(convolver_host PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
     set(native_targets convolver_core convolver_host)
     # EDGE-4: private, independent of the plug-in windows and installed API.
-    add_library(convolver_analysis STATIC portable/comparison.cpp)
+    # EDGE-2: the response analysis, with its own double-precision copy of
+    # Ooura's transform, compiled whatever the engine's FFT backend.
+    set(ooura_double_source portable/third_party/ooura/fftsg_double.cpp)
+    add_library(convolver_analysis STATIC portable/comparison.cpp portable/response.cpp
+        ${ooura_double_source})
+    # Third-party code is compiled as published, without the project's warnings;
+    # strict floating point on MSVC ARM64 as for the single-precision copy (FFT-11).
+    set_source_files_properties(${ooura_double_source} PROPERTIES
+        COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>")
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64")
+        set_property(SOURCE ${ooura_double_source} APPEND PROPERTY COMPILE_OPTIONS /fp:strict)
+    endif()
     target_link_libraries(convolver_analysis PUBLIC Convolver::core)
     set_target_properties(convolver_analysis PROPERTIES POSITION_INDEPENDENT_CODE ON)
     list(APPEND native_targets convolver_analysis)
@@ -414,7 +425,7 @@ if(CONVOLVER_BUILD_NATIVE)
         if(MINGW)
             target_link_options(convolver_cli PRIVATE -municode)
         endif()
-        target_link_libraries(convolver_cli PRIVATE Convolver::core Convolver::io)
+        target_link_libraries(convolver_cli PRIVATE Convolver::core Convolver::io convolver_analysis)
         add_executable(convolver_preset_tool portable/cli_entry.cpp portable/preset_main.cpp portable/cli_files.cpp)
         add_dependencies(convolver_preset_tool convolver_build_version)
         target_include_directories(convolver_preset_tool PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -534,6 +545,8 @@ if(CONVOLVER_BUILD_NATIVE)
         endfunction()
         convolver_native_test(native.comparison convolver_comparison_tests
             SOURCES tests/native/comparison_tests.cpp LIBRARIES convolver_analysis)
+        convolver_native_test(native.response convolver_response_tests
+            SOURCES tests/native/response_tests.cpp LIBRARIES convolver_analysis)
         convolver_native_test(native.fft convolver_fft_tests
             SOURCES tests/native/fft_tests.cpp LIBRARIES convolver_core)
         if(fft_backend STREQUAL "PFFFT")
@@ -782,7 +795,9 @@ if(CONVOLVER_BUILD_NATIVE)
     # licence asks for its notice in every binary copy.
     set(license_dir "${CMAKE_INSTALL_DOCDIR}/licenses")
     install(FILES COPYING DESTINATION ${license_dir} RENAME Convolver.txt)
-    if(fft_backend STREQUAL "OOURA" OR fft_backend STREQUAL "PFFFT")
+    # EDGE-2: the command line's response analysis compiles Ooura's
+    # double-precision copy in, whatever the FFT backend.
+    if(fft_backend STREQUAL "OOURA" OR fft_backend STREQUAL "PFFFT" OR CONVOLVER_BUILD_CLI)
         install(FILES portable/third_party/ooura/README.md DESTINATION ${license_dir} RENAME Ooura.txt)
     endif()
     if(fft_backend STREQUAL "PFFFT")

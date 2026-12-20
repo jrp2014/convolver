@@ -11,8 +11,10 @@ playing** before adjusting the filter. **Fix** tells you what to try next.
 for paths and routing.
 
 On Linux, use the [host's controls](first-sound-in-a-host.md#on-linux).
-On Windows, only the [automated test host](../project/status.md#what-the-tests-do-not-establish)
-has opened the window so far.
+On Windows, the [VSTHost checks](../project/host-compatibility.md#windows-hosts)
+covered Bypass and Mix in the earlier layout. The
+[rearranged window](../project/status.md#what-the-tests-do-not-establish)
+still needs a check in a Windows host.
 
 Contents: [opening it](#opening-the-window) · [what it shows](#what-the-window-shows) ·
 [in VST3](#in-vst3) · [on Windows](#on-windows)
@@ -66,23 +68,27 @@ parts in a different order. From the top, the window has:
   name saved with it, or "Saved filter (no name)" without one, unless it holds
   the same filter that already plays, which keeps its name. An empty instance
   reads "No filter loaded" and invites you to choose a filter.
-- **The status**, on the top line after the name, describes this instance. If a new
-  choice fails while the previous filter still works, its badge stays **Active**,
-  and the host's Status parameter records the failed load. A bypassed filter
-  shows **Bypassed**; a filter loaded before the host has sent its audio
+- **The status**, on the top line after the name, describes this instance.
+  A ready filter shows **Active** in VST3 and **Loaded** in the Audio Unit.
+  Check the host's power button to see whether you can hear the Audio Unit.
+  A host can bypass it without telling it, so the badge can still say **Loaded**.
+  When Convolver receives the bypass command it shows **Bypassed**.
+  If a new choice fails while the previous filter still works, the badge
+  stays **Active** or **Loaded** and the host's Status parameter records the
+  failed load. A filter loaded before the host has sent its audio
   settings shows **Waiting for host**; a kept filter that does not suit the
   host's sample rate or channels shows **Mismatch**; a filter that suits
   the host but plays no sound, with no dry signal from Mix, shows
   **Silent**; and a refusal with
   nothing left to play shows **Load failed**, as the Status parameter does.
-  The symbol is coloured for Active (green), Load failed (red), and Audio
+  The symbol is coloured for Active or Loaded (green), Load failed (red), and Audio
   fault, Mismatch and Silent (orange, Silent with the warning symbol); the
   word is in the ordinary text colour, so it
-  reads at any tone. Waiting for host is plain. Active and Waiting for host
+  reads at any tone. Waiting for host is plain. Active, Loaded and Waiting for host
   turn orange when their own message reports a problem (a filter that plays
   as silence while Mix's dry signal is heard, a Gain mode with no gain for
   the filter while the dry signal is heard, speaker labels that
-  differ), and Active then shows the warning symbol (a triangle on macOS,
+  differ), and Active or Loaded then shows the warning symbol (a triangle on macOS,
   a filled dot on Windows), so a problem is never shown in green; a refused file does not change them, as the
   problems area says it in red. Hold the pointer over the
   word for what it means and when it clears.
@@ -304,7 +310,11 @@ parts in a different order. From the top, the window has:
   are labelled for, when the filter names them. Hold the pointer over it
   for the length in taps. These are the filter's values; Host and signal
   (in Details) gives the host's, which need not be the same: a filter made
-  for 2 inputs on a host track with 6, say. The watch note, while
+  for 2 inputs on a host track with 6, say. On **Mismatch**, the line starts
+  with **Filter**. When the sample rate rules out every entry in a list,
+  the message above suggests up to three rates that fit the track's channels
+  before listing the entries. Convolver keeps the list and tries it again
+  when the host next starts the plug-in. The watch note, while
   Auto-Reload is on, sits at the end of the same line, so turning it on or
   off moves nothing.
 - **Show: Speakers · Details**, a bar that chooses what the space under it
@@ -314,9 +324,11 @@ parts in a different order. From the top, the window has:
 - **Speakers** (named **Outputs** while no output has a speaker's name,
   from the filter or the host): a line for each of the filter's outputs with the speaker it
   is labelled for (from the filter's own channel layout, or the host's when
-  the filter names none and the counts agree) and what feeds it
+  the filter names none and has as many inputs as outputs) and what feeds it
   (`In 1 delayed 1 frame`), from the moment a filter loads, and the level
-  each actually plays once audio does. The levels are measured on the samples
+  each actually plays once audio does. A two-in, six-out crossover without
+  speaker labels shows **Outputs** and **Out 1** to **Out 6** even on a 5.1
+  track. The levels are measured on the samples
   the host receives (Theoretical peak, above, is the most the filter could
   reach); an output the host gives no channel for counts as silent. The
   measurements start afresh when a filter loads, when the host starts the
@@ -444,9 +456,10 @@ parts in a different order. From the top, the window has:
     when you hold the pointer over it.
     The Gain row starts with the **Gain mode** menu (Manual, Auto (Estimated)
     or Clip-safe (Static), [settings](plugin-settings.md#settings)). With Manual, the slider and box are Gain.
-    With Estimated or Clip-safe, the slider and box are dimmed and show the
-    gain that mode plays for the filter; Gain keeps its value and plays again
-    when you choose Manual. A note under the row says what the box cannot: that
+    With Estimated or Clip-safe, the slider dims and the box shows the
+    calculated gain at full contrast. You can read the value but cannot edit
+    it. You may briefly see **…** while the new mode takes effect. Choose
+    Manual to return to the gain you set. A note under the row says what the box cannot: that
     each filter gets its own gain when it loads, while none is loaded; that the
     mode cannot work out a gain from the filter's IR values, so there is no
     filtered sound (the problems area says why and what to do while the filter

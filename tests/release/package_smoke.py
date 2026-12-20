@@ -129,12 +129,16 @@ FFT_NOTICES = {
 
 
 def check_fft_notices(root, cli):
-    """The staged tools' FFT backend, as --version names it, has its notices."""
+    """The staged tools' FFT backend, as --version names it, has its notices,
+    and tools with EDGE-2's response analysis (in any backend) have Ooura's."""
     version = subprocess.run([str(cli), '--version'], check=True, text=True, capture_output=True).stdout
     found = re.search(r'^FFT backend: (\S+)', version, re.MULTILINE)
     assert found, f'no FFT backend line in --version:\n{version}'
     for name in FFT_NOTICES.get(found.group(1), ()):
         assert (root / name).is_file(), f'{found.group(1)} build without its notice: {name}'
+    usage = subprocess.run([str(cli), '--inspect', '--help'], check=True, text=True, capture_output=True).stdout
+    if '--response' in usage:
+        assert (root / 'licenses/Ooura.txt').is_file(), 'tools with --response without licenses/Ooura.txt'
 
 
 # REL-1: the licence materials libsndfile's Apple ALAC code needs. A pull

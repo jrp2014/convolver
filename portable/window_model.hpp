@@ -164,12 +164,13 @@ std::string reload_title(const std::string& path);
 // is on for a file: "Reloads when room.cfg changes."; empty otherwise.
 std::string watch_note(const std::string& path, bool watching);
 
-// PLUG-50: whether the Gain row shows what the Gain mode plays: the mode
-// (its index; NaN when the plug-in cannot say) is anything but Manual (0),
-// and the report already says what it plays (`played` or `note`, the
-// report's gain_played and gain_note). Until the plug-in has applied a new
-// mode, Gain stays as it was. The Gain setting itself is kept for Manual.
-bool gain_moded(double mode, std::string_view played, std::string_view note);
+// A host parameter can reach the menu before the corresponding report.
+// Never pair one mode's figure or advice with another mode.
+enum class GainDisplay { manual, automatic, pending };
+GainDisplay gain_display(double choice, GainMode reported);
+inline constexpr const char* automatic_gain_help =
+    "This mode sets the gain. Choose Manual to edit it.";
+inline constexpr const char* pending_gain_help = "Waiting for the gain for this mode.";
 
 // VST3-33: the value a screen reader reads for the Gain or Mix slider: the
 // number its box shows (setting_text(), or the gain a Gain mode plays) with
