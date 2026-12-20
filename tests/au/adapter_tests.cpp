@@ -2941,11 +2941,36 @@ void bypass_while_lock_taken_before_notifying() {
 // orders the work's read before the host's write but the component itself:
 // without the copy ThreadSanitizer reports the race (au.yml runs au.adapter
 // under it). Every build checks that the formats then take effect.
+// The thread that reads AUBase's formats is checked too
+// (au::stream_formats_read_for_tests): only the test's own threads, which set
+// them, may.
+std::atomic<AudioComponentInstance> formats_unit{nullptr};
+std::mutex formats_readers_lock;
+std::vector<std::thread::id> formats_readers; // Under formats_readers_lock.
+void note_formats_read(AudioComponentInstance unit) noexcept {
+    if (unit != formats_unit.load())
+        return;
+    try {
+        const std::lock_guard lock(formats_readers_lock);
+        formats_readers.push_back(std::this_thread::get_id());
+    } catch (...) {
+    }
+}
 void formats_while_latency_work_runs() {
     Unit unit;
     check(unit.configure(48000, 2, 2, 512), "formats");
     check(unit.load(state_of(stereo(48000))), "filter");
     require(latency_settled(unit), "the load's Latency run did not finish");
+    {
+        const std::lock_guard lock(formats_readers_lock);
+        formats_readers.clear();
+    }
+    formats_unit = unit.get();
+    struct Stop {
+        ~Stop() {
+            formats_unit = nullptr;
+        }
+    } stop;
     const HoldScope scope(unit.get(), LatencyHold::At::locked);
     auto& hold = scope.hold;
     set_parameter(unit, au::latency_parameter, 3.f);
@@ -2960,7 +2985,9 @@ void formats_while_latency_work_runs() {
     // The host's call writes AUBase's formats, then waits for the lock the
     // held run has.
     std::exception_ptr failed;
+    std::atomic<std::thread::id> host_id{};
     std::thread host([&] {
+        host_id = std::this_thread::get_id();
         try {
             check(unit.configure(44100, 2, 2, 512), "formats while the work holds the lock");
         } catch (...) {
@@ -2972,6 +2999,17 @@ void formats_while_latency_work_runs() {
     if (failed)
         std::rethrow_exception(failed);
     require(latency_settled(unit), "the Latency work did not finish");
+    {
+        const std::lock_guard lock(formats_readers_lock);
+        const auto main_id = std::this_thread::get_id();
+        const auto others =
+            std::count_if(formats_readers.begin(), formats_readers.end(), [&](std::thread::id id) {
+                return id != main_id && id != host_id.load();
+            });
+        require(others == 0, std::to_string(others) +
+                                 " reads of AUBase's stream formats on a thread that does not "
+                                 "set them (the Latency work's)");
+    }
     check(unit.initialize(), "initialization at the new rate");
     const auto text = status_text(unit);
     require(text.find("44100") != std::string::npos,
@@ -3102,6 +3140,7 @@ int main(int argc, char** argv) {
     };
     au::latency_closing_for_tests = closing_latency;
     au::status_notifying_for_tests = hold_notification; // AU-23, idle until a test names a thread.
+    au::stream_formats_read_for_tests = note_formats_read; // AU-23, idle until a test names a unit.
     if (argc == 3 && std::string(argv[1]) == "--end-abruptly")
         return log_then_end(argv[2]);
     const auto failed = convolver::test::run_cases(

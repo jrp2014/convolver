@@ -211,6 +211,8 @@ Effect::~Effect() {
 }
 
 HostLayout Effect::layout() {
+    if (const auto hook = stream_formats_read_for_tests)
+        hook(GetComponentInstance());
     const auto in = Input(0).GetStreamFormat(), out = Output(0).GetStreamFormat();
     return {static_cast<int>(out.mSampleRate), in.mChannelsPerFrame, out.mChannelsPerFrame};
 }

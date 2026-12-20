@@ -138,6 +138,11 @@ inline void (*offered_for_tests)() = nullptr;
 // control lock just after a call that only tried it (the bypass) let it go.
 // Null in the component; change it only while no unit is in use.
 inline void (*status_notifying_for_tests)(AudioComponentInstance unit) noexcept = nullptr;
+// For the tests only (AU-23): when set, every read of AUBase's stream formats
+// calls it first, on the reading thread, so that au.adapter can check that
+// they are read only on the thread that sets them. Null in the component;
+// change it only while no unit is in use.
+inline void (*stream_formats_read_for_tests)(AudioComponentInstance unit) noexcept = nullptr;
 
 // One input bus and one output bus, 1 to 16 channels each (counts may differ),
 // following the shared adapter contract
