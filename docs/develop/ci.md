@@ -14,10 +14,10 @@ ready are in the [workflow guide](workflow.md#full-ci-runs).
 
 - Collect the evidence a failed run leaves before retrying it, and retry a
   recognised intermittent failure once on the same commit.
-- A draft runs Lint and the Linux jobs. Marking it ready adds the Apple
-  silicon VST3 job when it changes only portable code, and every platform
-  otherwise. Documentation-only and one-format pull requests run less, by
-  the scope rules below.
+- A draft runs Lint and the Linux jobs. A ready portable pull request adds
+  Apple silicon VST3 and, for FFT and convolution changes, the Audio Unit
+  PFFFT suite. The scope rules below cover documentation, single-format
+  changes and changes that need every platform.
 
 Contents: [evidence from failed CI runs](#evidence-from-failed-ci-runs) ·
 [intermittent failures](#intermittent-failures) ·
@@ -130,8 +130,8 @@ one process and count one CPU (CI-73).
 
 Every job but the few-second `scope` jobs has a time limit
 (`timeout-minutes`): 10 to 30 minutes for most; 45 for the Audio Unit job,
-which runs its Release, both sanitizer and (except on pull requests, CI-86)
-PFFFT builds in turn (CI-51), and for
+which runs the selected Release, sanitizer and PFFFT builds in turn
+(CI-51, CI-115), and for
 the fuzz job, whose manual runs, lasting as long as asked, keep GitHub's 360
 (CI-52), apart from the overnight run's 60-second campaigns; 60 for the native Windows job, the VST3 matrix (which has a
 Windows leg), the VST3 sanitizer builds and the release candidates, whose
@@ -181,7 +181,7 @@ or use Actions, then "Run workflow" on the branch. A draft pull request runs
 Lint and the Linux jobs only, and a later push runs only what changed since
 the last full run that passed
 ([drafts and later pushes](#drafts-and-later-pushes)). A ready pull request
-that changes only portable code adds one Mac
+that changes only portable code adds one Mac, or two for FFT and convolution
 ([below](#portable-code-on-a-ready-pull-request)). A new commit on a pull request
 cancels the runs still going for the commit it replaces. Runs on `main` and
 manual runs are never cancelled this way. Re-run only the latest commit's runs:
@@ -196,8 +196,8 @@ one job: splitting them (CI-11, not done) would only make the candidates queue
 longer. For the same reason the Audio Unit workflow runs its Release, ASan and
 UBSan, and ThreadSanitizer builds in one job (CI-51), so a pull request that
 runs every platform takes three macOS runners, or five with the candidates,
-instead of five or seven; one that changes only portable code, or only one
-plug-in format's files, takes one (CI-84).
+instead of five or seven. A change to one plug-in format takes one Mac
+at most. Portable changes take one or two (CI-84, CI-115).
 When the same commit also ran for the branch push, and older
 commits kept running, jobs on 22 October 2026 waited a median of 10 minutes for
 a macOS runner (up to an hour) while taking about 3 minutes to run.
@@ -275,16 +275,30 @@ preview also passes every workflow started by hand on its tag
 ### Portable code on a ready pull request
 
 A ready pull request that changes only portable code runs the Linux jobs
-and one Mac, the Apple silicon VST3 job with the `AUTO` backend (CI-84,
+and the Apple silicon VST3 job with the `AUTO` backend (CI-84,
 jrp, 6 December 2026: "a local pass gives you most of what running on
 different platforms will, as we are largely relying on SDKs"). That job
 builds the core with Accelerate and loads the plug-in in the validator,
 which a second Linux run cannot. The native macOS and Windows jobs, the
-Windows VST3 jobs and the Audio Unit workflow run on `main` after the merge
+Windows VST3 jobs and the full Audio Unit workflow run on `main` after the merge
 ([later pushes](#drafts-and-later-pushes)) and on each release's tag, so a
 break only one of those platforms shows is found on `main` and fixed
 forward. The pull request records its local sanitizer run instead
 ([full CI runs](workflow.md#full-ci-runs)).
+
+CI-115 adds the [Audio Unit Release PFFFT suite](plugin-testing.md#plug-in-format-tests)
+on a second Mac for changes to the engine, FFT backends, partitioning,
+kernels, gain calculations and processing, their tests and the build
+files that select or fetch the backend. The file lists are `AU_PFFFT`
+and `AU_PFFFT_PREFIXES` in `scripts/ci_scope.py`. Keep them current when
+moving this code. Changes to the AU workflow or the scope script also
+exercise the rule. A missing or empty diff selects PFFFT as a precaution.
+
+For a portable change that second Mac runs only the PFFFT suite. The
+regular AU builds, validators and sanitizer runs keep their existing
+scope. If they already run, the PFFFT suite follows on the same runner.
+A window-only change skips PFFFT. Drafts still skip Mac jobs. See the
+Audio Unit scope summary for the decision on a particular push.
 
 Portable code here is `PORTABLE` in [`ci_scope.py`](../../scripts/ci_scope.py):
 `portable/`, `include/`, `tests/native/`, `tests/plugins/`, the VST3 and LV2
@@ -697,7 +711,7 @@ another job runs only its own format's tests. The CTest labels select them.
 | `repository` label: `versioning`, `identities`, `examples.fixtures`, `documentation` (no build option changes them) | Native full builds with Clang on Linux and macOS and with MSVC on Windows; the release candidates, except `versioning` | Native g++, PFFFT, Ooura and Accelerate builds; VST3; Audio Unit; `versioning` in the candidates (it builds disposable Git repositories, which nothing in the source archive changes; pre-commit also runs it when its files change, CI-86) |
 | `backend-independent` label: `native.load_timing_harness` (the load-timing harness's self-test on made-up records and a mock adapter; no FFT backend, build type, file library or core-only shape changes it, and it takes 15 to 29 s on the macOS runner) | The full build of each native job; VST3 for 32-bit Windows, as no native job is 32-bit; the candidates. The Release load-timing tests (`vst3.load_timing`, `au.load_timing`) run the harness's code on macOS | The Accelerate, PFFFT and Ooura builds; every core-only build; VST3 on macOS and 64-bit Windows; Audio Unit (CI-41, CI-86) |
 | `consumer` label: `packaging.consumer.*` (the CMake development package) | Every native build | VST3, Audio Unit and the release candidates (none of them ships that package; the candidates' ZIP has its own relocation and smoke tests) |
-| Core and CLI suite (`native.*`, `compatibility.corpus`, `upgrade.cli`, `export.*`, `plugins.presets`, `examples.first_use`, `fuzz.replay.*`) | Every native build (except the `backend-independent` label, above; on macOS the PFFFT and Ooura builds are Release without sanitizers, as the Mac ships neither and native Clang on Linux runs both with ASan and UBSan; PFFFT's NEON code so runs only in Release), VST3 on macOS (Release Accelerate on `macos-latest`; the one Mac job of a ready pull request that changes only portable code), VST3 on Windows (Release MSVC with PFFFT and I/O, for x64 and for 32-bit x86), the candidates; `native.ffmpeg_pipe` only in native g++ Release on Linux, the one job that installs FFmpeg | VST3 on Linux (Release with PFFFT has the compiler, flags and image of native g++ Release's PFFFT build; Debug with sanitizers and FFTW those of native Clang Debug); Audio Unit (its Release Accelerate build on `macos-26` is the VST3 macOS job's configuration, on the same image while `macos-latest` is macOS 26, CI-86) |
+| Core and CLI suite (`native.*`, `compatibility.corpus`, `upgrade.cli`, `export.*`, `plugins.presets`, `examples.first_use`, `fuzz.replay.*`) | Every native build (except the `backend-independent` label, above; on macOS the PFFFT and Ooura builds are Release without sanitizers, as the Mac ships neither and native Clang on Linux runs both with ASan and UBSan; PFFFT's NEON code so runs only in Release), VST3 on macOS (Release Accelerate on `macos-latest`; the Mac job common to ready portable pull requests), VST3 on Windows (Release MSVC with PFFFT and I/O, for x64 and for 32-bit x86), the candidates; `native.ffmpeg_pipe` only in native g++ Release on Linux, the one job that installs FFmpeg | VST3 on Linux (Release with PFFFT has the compiler, flags and image of native g++ Release's PFFFT build; Debug with sanitizers and FFTW those of native Clang Debug); Audio Unit (its Release Accelerate build on `macos-26` is the VST3 macOS job's configuration, on the same image while `macos-latest` is macOS 26, CI-86) |
 | Historical extraction tests (`regression.*`, which test only `historical/`) | Native Clang Debug with sanitizers on Linux | Native g++, macOS (CI-86) and Windows; the backend and core-only builds; the plug-in jobs; the candidates |
 | Format and release tests (`vst3.*`, `au.*`, `lv2.*`, `release.*`) | Their format's jobs and the candidates | — |
 

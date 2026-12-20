@@ -865,10 +865,11 @@ Latency work's lock while bypass changes. Every report is printed and any
 report fails the test; a step first checks that the test program links the
 ThreadSanitizer runtime, so an uninstrumented build cannot pass. Last, a
 Release build with `-DCONVOLVER_FFT_BACKEND=PFFFT`, the Mac's alternative to
-Accelerate (FFT-7), runs every AU test except load timing (not on pull
-requests, since the Mac ships Accelerate: CI-86), among them
+Accelerate (FFT-7), runs every AU test except load timing. This includes
 `au.bundle`, which checks that PFFFT's and Ooura's notices are inside the
-component. Named host results (Logic, GarageBand, SoundSource, Live, REAPER, FL Studio) are
+component. The Mac ships Accelerate, so on pull requests only
+[relevant ready changes](ci.md#portable-code-on-a-ready-pull-request)
+run the PFFFT suite (CI-86, CI-115). Named host results (Logic, GarageBand, SoundSource, Live, REAPER, FL Studio) are
 AU-4.
 
 ### AVAudioEngine render
