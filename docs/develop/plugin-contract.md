@@ -806,7 +806,10 @@ the plan's Gain modes (12 November 2026); its meters follow later
   is disabled. While the menu and the report's `reported_gain_mode` disagree,
   the box shows an ellipsis and the previous note is hidden. Once they agree,
   the box shows `gain_played` (`gain_played()`) as read-only text at normal
-  contrast. The slider sits at its number, `gain_played_db`
+  contrast. On Windows the read-only box takes focus, and its number can be
+  selected and copied; on macOS the field is neither selectable nor
+  focusable, so no focus ring or selection appears on a field the user
+  cannot edit. The slider sits at its number, `gain_played_db`
   (PLUG-55: never parsed back from the text), and `gain_note` (`gain_note()`) says under the row
   what the box cannot (no filter, no figure, or DIAG-31: Clip-safe for a
   filter whose bound is far above

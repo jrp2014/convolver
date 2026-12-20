@@ -546,6 +546,25 @@ void window(const fs::path& picture) {
                 fits(setting(shown, 1, win::value)),
             "the note under the Gain row is not in the notes' small type, or is cut off");
     reads(gain, L"Each filter gets its own gain when it loads.", "Gain in No clipping");
+    // The host's Manual (automation, its own controls): the note goes and
+    // the rows below close up over it, as on macOS; the host's No clipping
+    // brings both back. arrange() sizes the note to the text shown.
+    HWND gain_note = setting(shown, 1, win::value);
+    const auto mix_top = [&] {
+        RECT r{};
+        GetWindowRect(setting(shown, 2, win::control), &r);
+        return r.top;
+    };
+    const LONG with_note = mix_top();
+    c.setParamNormalized(gain_mode_id, 0.0);
+    tick(shown, win::refresh_timer);
+    require(text(gain_note).empty() && !IsWindowVisible(gain_note) && mix_top() < with_note,
+            "the host's Manual left the note's space: " + utf8(text(gain_note)));
+    c.setParamNormalized(gain_mode_id, 1.0);
+    tick(shown, win::refresh_timer);
+    require(text(gain_note) == L"Each filter gets its own gain when it loads." &&
+                IsWindowVisible(gain_note) && fits(gain_note) && mix_top() == with_note,
+            "the host's No clipping did not bring the note back: " + utf8(text(gain_note)));
     SendMessageW(mode, CB_SETCURSEL, 0, 0);
     SendMessageW(shown, WM_COMMAND,
                  MAKEWPARAM(win::settings + win::setting_stride + win::control, CBN_SELCHANGE),

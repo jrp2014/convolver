@@ -1345,17 +1345,19 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // else differs from what is shown, the problems, the facts and the rest.
 - (void)show:(const WindowContent&)c {
     _titleField.stringValue = ns(c.title);
-    // An AU host can route around the unit without setting its bypass
-    // property. A bypass the unit does receive still reads Bypassed.
+    // A window with no Bypass checkbox (the Audio Unit's: its host has its
+    // own button, and can route around the unit without setting its bypass
+    // property) cannot say Active: the host may be bypassing the plug-in.
+    // A bypass the plug-in does receive still reads Bypassed.
     const bool loaded = !bypass_ && c.status == static_cast<int>(convolver::HostStatus::active);
     _statusField.stringValue = loaded ? @"Loaded" : ns(c.status_name);
     // PLUG-52 (jrp's look at the window, 26 November 2026): the word in
     // the label colour, which reads at any tone; the symbol carries the colour.
     _statusField.textColor = [NSColor labelColor];
-    _statusField.toolTip =
-        loaded ? @"Loaded: the filter is ready. Check the host's power button "
-                 @"for bypass. The host can bypass this Audio Unit without telling it."
-               : (c.status_help.empty() ? nil : ns(c.status_help));
+    _statusField.toolTip = loaded
+                               ? @"Loaded: the filter is ready. Check the host's power button "
+                                 @"for bypass. The host can bypass this plug-in without telling it."
+                               : (c.status_help.empty() ? nil : ns(c.status_help));
     _statusField.accessibilityHelp = _statusField.toolTip;
     _bypassButton.toolTip = ns(c.bypass_help);               // DIAG-17: what bypass plays now.
     _bypassButton.accessibilityHelp = _bypassButton.toolTip; // DIAG-30: and for VoiceOver.
