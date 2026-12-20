@@ -7,6 +7,7 @@ import cmath
 import json
 import math
 import os
+import random
 import struct
 import subprocess
 import sys
@@ -211,7 +212,7 @@ def response_reports():
         assert pairs[0]['paths'] == [{'path': 0, 'gain': -1, 'magnitude_db': None}]
         assert pairs[1]['paths'] == [{'path': 0, 'gain': 0.25, 'magnitude_db': None}]
         assert pairs[0]['delay_frames'] == 0 and pairs[1]['delay_frames'] == 24
-        assert pairs[0]['impulse']['first_arrival_frame'] == 2 and pairs[0]['impulse']['polarity'] == 'negative'
+        assert pairs[0]['impulse']['first_arrival_frame'] == 2 and pairs[0]['impulse']['peak_polarity'] == 'negative'
         assert pairs[1]['impulse']['first_arrival_frame'] == 26
         start = pairs[1]['impulse']['start']
         assert start[26 - pairs[1]['impulse']['start_frame'] :][:3] == [0.25, -0.125, 0.0625], start
@@ -229,7 +230,8 @@ def response_reports():
         # The decay curves carry no decay times (EDGE-27).
         broadband = pairs[0]['decay'][0]
         assert broadband['centre_hz'] is None and len(broadband['decay_db']) == 400, broadband
-        assert set(broadband) == {'centre_hz', 'span_s', 'decay_db', 'range_db', 'noise_floor'}, broadband
+        keys = {'centre_hz', 'span_s', 'decay_db', 'range_db', 'noise_floor', 'noise_floor_s'}
+        assert set(broadband) == keys, broadband
         assert response['routing'][1] == 'In 1 to Out 2: path 1 (ir.wav channel 0), inverted', response['routing']
         assert pairs[1]['summary']['impulse'].startswith('In 2 to Out 2: first arrival at 0.542 ms, positive')
         text = call(['--inspect', str(d / 'room.cfg'), '--response'], 0).stdout.decode('utf-8')
@@ -269,10 +271,67 @@ def response_reports():
             assert b'--response' in call(args, 2).stderr, args
 
 
+def decay_ends():
+    """EDGE-2, jrp's review of 45e53d9: the decay summary claims a noise floor
+    and a range only where the response supports them, and gives the first
+    arrival's sign apart from the peak's. Values are checked, not only keys."""
+    rate = 48000
+
+    def analyse(d, name, taps):
+        wav(d / name, taps, rate)
+        pair = report(['--inspect', str(d / name), '--response'])['configurations'][0]['response']['pairs'][0]
+        for band in pair['decay']:
+            assert band['range_db'] is None or band['range_db'] >= 0, (name, band['centre_hz'], band['range_db'])
+            assert band['noise_floor'] in ('found', 'none', 'indeterminate'), band['noise_floor']
+            assert (band['noise_floor_s'] is not None) == (band['noise_floor'] == 'found'), band
+            if band['noise_floor'] == 'indeterminate':
+                assert band['range_db'] is None, (name, band)
+        return pair, pair['decay'][0]
+
+    with tempfile.TemporaryDirectory(prefix='convolver-decay-') as t:
+        d = Path(t)
+        # Two taps, 1 and 0.5, 100 ms apart: the tail rises, so no floor and no range is claimed.
+        two = [0.0] * 4801
+        two[0], two[4800] = 1.0, 0.5
+        pair, broadband = analyse(d, 'two.wav', two)
+        assert broadband['noise_floor'] == 'indeterminate' and broadband['range_db'] is None, broadband
+        assert abs(broadband['span_s'] - 4801 / rate) < 1e-12, broadband
+        assert 'indeterminate, so no decay range is given' in pair['summary']['decay'], pair['summary']
+        # The same taps then 100 ms of silence: it ends in silence, 6.02 dB below its loudest 10 ms.
+        pair, broadband = analyse(d, 'two_then_silence.wav', two + [0.0] * 4800)
+        assert broadband['noise_floor'] == 'none' and broadband['noise_floor_s'] is None, broadband
+        assert abs(broadband['range_db'] - 20 * math.log10(2)) < 1e-6, broadband
+        assert 'decays 6 dB before the response ends at 100.02 ms' in pair['summary']['decay'], pair['summary']
+        # A noise-free exponential, 30 dB down after 1 s and cut off there: no noise to measure, so no floor.
+        cut = [10 ** (-1.5 * n / rate) * (1 if n % 2 == 0 else -1) for n in range(rate)]
+        pair, broadband = analyse(d, 'cut.wav', cut)
+        assert all(band['noise_floor'] != 'found' for band in pair['decay']), pair['decay']
+        assert broadband['noise_floor'] == 'indeterminate' and broadband['range_db'] is None, broadband
+        # A negative first arrival before a larger positive peak; the response ends just after it.
+        pair, broadband = analyse(d, 'lead.wav', [-0.5, 0.0, 0.0, 0.0, 1.0])
+        impulse = pair['impulse']
+        assert impulse['first_arrival_frame'] == 0 and impulse['first_arrival_polarity'] == 'negative', impulse
+        assert impulse['peak_s'] == 4 / rate and impulse['peak_polarity'] == 'positive', impulse
+        assert ', negative; peak at 0.083 ms, positive;' in pair['summary']['impulse'], pair['summary']
+        assert broadband['noise_floor'] == 'none' and broadband['range_db'] == 0, broadband
+        assert pair['summary']['decay'] == 'In 1 to Out 1: the response ends 0.021 ms after its peak.', pair['summary']
+        # Noise decaying 60 dB in 0.3 s over a floor 60 dB down: the floor is found, and the curve stops there.
+        noise = random.Random(7)
+        floored = [
+            noise.gauss(0, 1) * 10 ** (-3 * n / rate / 0.3) + noise.gauss(0, 1) * 1e-3 for n in range(rate * 3 // 2)
+        ]
+        pair, broadband = analyse(d, 'floored.wav', floored)
+        assert broadband['noise_floor'] == 'found' and 55 < broadband['range_db'] < 65, broadband
+        assert broadband['noise_floor_s'] == broadband['span_s'] and 0.25 < broadband['span_s'] < 0.4, broadband
+        assert 'to the noise floor, which it meets at' in pair['summary']['decay'], pair['summary']
+
+
 def main():
     raw_filter_reports()
     assert b'--inspect' in call(['--help'], 0).stdout
     assert b'--syntax-only' in call(['--inspect', '--help'], 0).stdout
+    inspect_help = call(['--inspect', '--help'], 0).stdout
+    assert b'energy decay curves' in inspect_help and b'decay times' not in inspect_help, inspect_help
     assert b'--syntax-only' in call(['--inspect', '-h'], 0).stdout  # IO-18
     with tempfile.TemporaryDirectory(prefix='convolver-inspect-') as t:
         d = Path(t)
@@ -443,6 +502,7 @@ def main():
 
 if __name__ == '__main__':
     response_reports()
+    decay_ends()
     damaged_audio_reports()
     filesystem_error_reports()
     invalid_utf8_warnings()

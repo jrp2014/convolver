@@ -27,14 +27,23 @@ inline constexpr std::size_t decay_curve_points = 400;
 inline constexpr std::size_t envelope_columns = 1000;
 
 // Schroeder's backward integral of a band's energy, integrated to where the
-// response meets its noise floor (Lundeby's method) or, with no noise floor,
-// to its end. Decay times (EDT, T20, T30) are not reported: deciding when a
-// curve supports one is open research (EDGE-27).
+// response meets an established noise floor (Lundeby's method) or otherwise to
+// its end. Decay times (EDT, T20, T30) are not reported: deciding when a curve
+// supports one is open research (EDGE-27).
+enum class NoiseFloor {
+    none,          // The response ends in silence or is still decaying at its end.
+    found,         // Lundeby's method found where the decay meets the noise.
+    indeterminate, // The tail is neither silent, clearly decaying nor an established floor.
+};
 struct DecayCurve {
-    double range_db = 0;          // How far the decay falls before the floor or the end.
-    bool noise_floor = false;     // False: integrated to the end.
+    // From the loudest 10 ms to the noise floor (found) or to the last sounding
+    // 10 ms (none); empty when the floor is indeterminate.
+    std::optional<double> range_db;
+    NoiseFloor noise_floor = NoiseFloor::none;
     bool analysed = false;        // False: the band lies above the Nyquist frequency.
     std::size_t limit_frames = 0; // The integration limit; the curve covers [0, limit).
+    // Where the decay meets the floor; set only when the floor was found.
+    std::optional<std::size_t> floor_frames;
 };
 struct PathResponse {
     std::size_t index = 0; // In Configuration::paths.
@@ -70,7 +79,8 @@ struct PairResponse {
     // The first sample within 20 dB of the peak (ISO 3382-1's onset), the
     // peak, and the end of the last sample within 60 dB of it.
     std::size_t first_arrival_frame = 0, peak_frame = 0, end_60_db_frame = 0;
-    double peak = 0; // Signed.
+    double peak = 0;          // Signed.
+    double first_arrival = 0; // Signed: the sample at first_arrival_frame.
     // Decay curves in dB relative to each band's energy from its onset (its
     // first sample within 20 dB of its peak before the integration limit),
     // decay_curve_points each, evenly over [0, limit_frames) of the band's

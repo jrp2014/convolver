@@ -7,8 +7,8 @@
 // averages and sums the decay energy directly. Acceptance (the plan's
 // "Computing the analysis"): each cell's magnitude within 0.01 dB wherever it
 // is within 60 dB of the maximum; a pure delay's group delay within 1e-9 s;
-// the decay curve within 0.01 dB of a direct backward sum; first arrival exact
-// to the sample; routing sums exact.
+// first arrival exact to the sample; routing sums exact. This file also holds
+// the decay curve to within 0.01 dB of a direct backward sum.
 #include "require.hpp"
 #include "response.hpp"
 #include <algorithm>
@@ -408,7 +408,8 @@ void decay_curves() {
         const auto c = mono(rate, decaying_noise(rate, 3.5, 2.0, -400));
         const auto r = convolver::analyse_response(c);
         const auto& p = r.pairs.at(0);
-        require(!p.decay[0].noise_floor, "exponential decay: no noise floor");
+        require(p.decay[0].noise_floor == convolver::NoiseFloor::none && !p.decay[0].floor_frames,
+                "exponential decay: no noise floor");
         require(p.phase_from_start, "exponential decay: phase from the Start window");
         // The broadband curve against the energy summed directly to the end,
         // relative to the energy from the onset (the first sample within
@@ -448,15 +449,16 @@ void decay_curves() {
         const auto c = mono(rate, decaying_noise(rate, 4.0, 2.0, -80));
         const auto r = convolver::analyse_response(c);
         const auto& d = r.pairs.at(0).decay[0];
-        require(d.noise_floor && d.range_db > 70 && d.range_db < 90,
+        require(d.noise_floor == convolver::NoiseFloor::found && d.range_db > 70 &&
+                    d.range_db < 90 && d.floor_frames == d.limit_frames,
                 "noise floor found at about 80 dB");
         // A 2.0 s decay meets a floor 80 dB down after about 2.7 s.
         require(std::abs(static_cast<double>(d.limit_frames) / rate - 2.67) < 0.2,
                 "noise floor: the curve stops where the decay meets it");
-        std::printf("Over an -80 dB noise floor: range %.1f dB, to %.2f s\n", d.range_db,
+        std::printf("Over an -80 dB noise floor: range %.1f dB, to %.2f s\n", *d.range_db,
                     static_cast<double>(d.limit_frames) / rate);
         const auto words = convolver::response_summaries(r).at(0);
-        require(words.decay.find("to the noise floor, at ") != std::string::npos,
+        require(words.decay.find("to the noise floor, which it meets at 2.") != std::string::npos,
                 "noise floor: summary: " + words.decay);
     }
 }
@@ -473,7 +475,7 @@ void band_curves() {
     for (std::size_t phase = 0; phase < 3; ++phase) {
         const auto is_slow = [&](std::size_t b) { return (b - 1) % 3 == phase; };
         Noise noise(static_cast<unsigned>(13 + phase));
-        std::vector<float> taps(static_cast<std::size_t>(2.0 * rate));
+        std::vector<float> taps(static_cast<std::size_t>(3.0 * rate));
         for (std::size_t n = 0; n < taps.size(); ++n) {
             const double t = static_cast<double>(n) / rate;
             double v = 1e-4 * noise.gaussian();
@@ -486,7 +488,8 @@ void band_curves() {
         const auto& p = r.pairs.at(0);
         for (std::size_t b = 1; b < convolver::decay_bands; ++b) {
             const auto& d = p.decay[b];
-            require(d.analysed && d.noise_floor, "band curves: analysed, over a noise floor");
+            require(d.analysed && d.noise_floor == convolver::NoiseFloor::found,
+                    "band curves: analysed, over a noise floor");
             // The curve's point nearest 0.5 s after the onset (frame 0).
             const auto k = static_cast<std::size_t>(
                 std::lround(0.5 * rate * (convolver::decay_curve_points - 1) /
@@ -524,16 +527,24 @@ void delay_keeps_decay() {
             return convolver::analyse_response(c).pairs.at(0).decay;
         };
         const auto alone = curves(0);
-        require(alone[0].range_db > 30, "decay before a delay: more than 30 dB of decay");
-        require(decay != &floored || alone[0].noise_floor,
-                "decay before a delay: Lundeby's method finds the floor");
+        // The truncated decay drops only 2 dB across its last tenth, so its end
+        // is indeterminate; the floored one reaches an established floor.
+        require(decay == &floored
+                    ? alone[0].noise_floor == convolver::NoiseFloor::found && alone[0].range_db > 30
+                    : alone[0].noise_floor == convolver::NoiseFloor::indeterminate &&
+                          !alone[0].range_db,
+                "decay before a delay: the floor found, or the cut-off end indeterminate");
         for (const std::size_t lead : {std::size_t{1}, std::size_t{240}, std::size_t{4801}}) {
             const auto delayed = curves(lead);
             for (std::size_t b = 0; b < convolver::decay_bands; ++b)
-                require(std::abs(delayed[b].range_db - alone[b].range_db) < 1e-9 &&
-                            delayed[b].noise_floor == alone[b].noise_floor &&
-                            delayed[b].limit_frames == alone[b].limit_frames + lead,
-                        "a delay leaves every band's range, floor and limit the same");
+                require(
+                    delayed[b].range_db.has_value() == alone[b].range_db.has_value() &&
+                        std::abs(delayed[b].range_db.value_or(0) - alone[b].range_db.value_or(0)) <
+                            1e-9 &&
+                        delayed[b].noise_floor == alone[b].noise_floor &&
+                        delayed[b].limit_frames == alone[b].limit_frames + lead &&
+                        delayed[b].floor_frames.has_value() == alone[b].floor_frames.has_value(),
+                    "a delay leaves every band's range, floor and limit the same");
         }
     }
 }
@@ -680,8 +691,8 @@ void summaries() {
     const auto r = convolver::analyse_response(mono(48000, taps));
     const auto words = convolver::response_summaries(r).at(0);
     require(words.impulse ==
-                "In 1 to Out 1: first arrival at 2.083 ms, negative; peak at 2.083 ms; falls 60 "
-                "dB below the peak by 2.125 ms.",
+                "In 1 to Out 1: first arrival at 2.083 ms, negative; peak at 2.083 ms, negative; "
+                "falls 60 dB below the peak by 2.125 ms.",
             "impulse summary: " + words.impulse);
     require(words.phase.find("group delay") != std::string::npos &&
                 words.phase.find("including the first arrival at 2.083 ms") != std::string::npos,
@@ -697,11 +708,14 @@ void summaries() {
     auto& band = decayed.pairs.at(0).decay[0];
     band.range_db = 94;
     band.limit_frames = 96000;
-    band.noise_floor = true;
+    band.floor_frames = 96000;
+    band.noise_floor = convolver::NoiseFloor::found;
     require(convolver::response_summaries(decayed).at(0).decay ==
-                "In 1 to Out 1: the energy decays 94 dB to the noise floor, at 2.00 s.",
+                "In 1 to Out 1: the energy decays 94 dB to the noise floor, which it meets at "
+                "2.00 s.",
             "decay summary over a floor: " + convolver::response_summaries(decayed).at(0).decay);
-    band.noise_floor = false;
+    band.floor_frames.reset();
+    band.noise_floor = convolver::NoiseFloor::none;
     require(convolver::response_summaries(decayed).at(0).decay ==
                 "In 1 to Out 1: the energy decays 94 dB before the response ends at 2.00 s.",
             "decay summary to the end: " + convolver::response_summaries(decayed).at(0).decay);

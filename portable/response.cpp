@@ -40,13 +40,13 @@ double db_power(double p) {
 std::size_t frames_of(double seconds, int rate) {
     return static_cast<std::size_t>(std::llround(seconds * rate));
 }
-// The padded transform: a power of two at or above max(L, min(8L, rate / 0.145 Hz)).
 // i * total / parts in 64 bits: a 32-bit size_t would overflow for a long
 // response (i * total passes 2^32 beyond about 89 s at 48 kHz).
 std::size_t spread(std::size_t i, std::size_t total, std::size_t parts) {
     return static_cast<std::size_t>(static_cast<std::uint64_t>(i) * total / parts);
 }
 
+// The padded transform: a power of two at or above max(L, min(8L, rate / 0.145 Hz)).
 std::size_t transform_size(std::size_t frames, int rate) {
     // At most 2^30 (Ooura's transform takes an int), whatever the rate.
     const auto fine = static_cast<std::size_t>(
@@ -376,7 +376,10 @@ std::optional<std::pair<double, double>> fit_envelope(const Envelope& e, std::si
 
 // Lundeby, Vigran, Bietz and Vorländer (1995): where the decay meets the
 // noise floor, in frames, and the floor's level in dB. Nullopt when no decay
-// is found above the noise.
+// is found above the noise, or when the floor is not established: the method
+// measures the noise only after the decay has fallen 10 dB below it, over at
+// least the last tenth, so a crossing later than that leaves the noise
+// unmeasured (a response cut off while still decaying slowly).
 struct Floor {
     std::size_t limit = 0;
     double noise_db = 0;
@@ -419,6 +422,8 @@ std::optional<Floor> lundeby(const std::vector<double>& energy, std::size_t firs
         if (settled)
             break;
     }
+    if (crossing - 10 / line->first > static_cast<double>(frames - tail))
+        return std::nullopt;
     Floor f;
     f.noise_db = noise;
     f.limit = static_cast<std::size_t>(std::clamp(
@@ -454,13 +459,19 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
     const auto block = intervals(energy, first, frames, frames_of(0.01, rate));
     const double loudest = *std::ranges::max_element(block.level);
     // No noise floor when the last tenth is silent or still decaying: its
-    // second half more than 3 dB below its first.
+    // second half more than 3 dB below its first. A noise floor is steady, so a
+    // tail whose second half is more than 3 dB louder (a late arrival) has none
+    // either. A response cut off before it has decayed for its own RT60 drops
+    // less than 3 dB; Lundeby's method then finds no established floor, and
+    // the end is indeterminate (better detection is EDGE-27's).
     const auto tail = std::max<std::size_t>((frames - first) / 10, 1);
     const auto middle = frames - tail / 2; // One frame: no second half, so no floor.
     const double first_half = mean_db(energy, frames - tail, middle);
     const double second_half = mean_db(energy, middle, frames);
+    const bool still_decaying = !std::isfinite(second_half) || second_half < first_half - 3;
+    const bool steady = second_half <= first_half + 3;
     std::size_t limit = last;
-    if (!std::isfinite(second_half) || second_half < first_half - 3) {
+    if (still_decaying) {
         double end_level = minus_infinity;
         for (auto i = block.level.size(); i-- > 0;)
             if (std::isfinite(block.level[i])) {
@@ -468,19 +479,22 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
                 break;
             }
         result.summary.range_db = loudest - end_level;
-    } else if (const auto floor = lundeby(energy, first, frames, rate)) {
-        result.summary.noise_floor = true;
+    } else if (const auto floor =
+                   steady ? lundeby(energy, first, frames, rate) : std::optional<Floor>{};
+               floor && floor->noise_db < loudest) {
+        result.summary.noise_floor = NoiseFloor::found;
         result.summary.range_db = loudest - floor->noise_db;
         limit = std::min(floor->limit, last);
     } else {
-        // No decay found more than 10 dB above the noise: no time is measured.
-        result.summary.noise_floor = true;
-        result.summary.range_db = std::min(loudest - second_half, 10.0);
+        // Neither silent, clearly decaying nor an established floor: no range
+        // is claimed, and the curve runs to the end.
+        result.summary.noise_floor = NoiseFloor::indeterminate;
     }
-    // Schroeder's integral, in place, relative to its total. Levels in dB are
-    // taken only where the curve and the fits need them.
+    // Schroeder's integral, in place, relative to its total.
     // The limit is after the first sound, so the integral is not zero.
     limit = std::clamp(limit, first + 1, last);
+    if (result.summary.noise_floor == NoiseFloor::found)
+        result.summary.floor_frames = limit;
     double sum = 0;
     for (auto i = limit; i-- > 0;) {
         sum += energy[i];
@@ -581,6 +595,7 @@ PairResponse analyse_pair(const Configuration& c, std::size_t input, std::size_t
     while (std::abs(h[arrival]) < 0.1 * top)
         ++arrival;
     r.first_arrival_frame = arrival;
+    r.first_arrival = h[arrival];
     std::size_t end = h.size();
     while (std::abs(h[end - 1]) < 1e-3 * top)
         --end;
@@ -633,13 +648,19 @@ PairResponse analyse_pair(const Configuration& c, std::size_t input, std::size_t
         const bool audible = db_power(whole.power[k]) >= loudest - 40;
         r.group_delay_ms[k] = audible ? phase_cells.delay[k] * 1000 / rate : nan;
     }
-    // Decay, broadband and by octave.
+    // Decay, broadband and by octave. Silence at the end of the response shows
+    // it has no noise floor; a band filter rings on through it, so a band's
+    // floor and range are judged only up to the response's last sound.
+    auto sounding = h.size();
+    while (sounding > 0 && h[sounding - 1] == 0)
+        --sounding;
     for (std::size_t b = 0; b < decay_bands; ++b) {
         check(cancel);
         const double centre = decay_band_centres_hz[b];
         if (b > 0 && centre * std::numbers::sqrt2 >= rate / 2.0)
             continue; // The band reaches the Nyquist frequency.
-        auto band = decay(b == 0 ? h : band_filtered(h, centre, rate), h.size(), rate);
+        auto band = b == 0 ? decay(h, h.size(), rate)
+                           : decay(band_filtered(h, centre, rate), sounding, rate);
         r.decay[b] = band.summary;
         r.decay_db[b] = std::move(band.curve);
     }
@@ -707,8 +728,9 @@ std::string impulse_words(const PairResponse& p, int rate) {
     const double r = rate;
     return pair_name(p) + ": first arrival at " +
            seconds(static_cast<double>(p.first_arrival_frame) / r) + ", " +
-           (p.peak > 0 ? "positive" : "negative") + "; peak at " +
-           seconds(static_cast<double>(p.peak_frame) / r) + "; falls 60 dB below the peak by " +
+           (p.first_arrival > 0 ? "positive" : "negative") + "; peak at " +
+           seconds(static_cast<double>(p.peak_frame) / r) + ", " +
+           (p.peak > 0 ? "positive" : "negative") + "; falls 60 dB below the peak by " +
            seconds(static_cast<double>(p.end_60_db_frame) / r) + ".";
 }
 std::string frequency_words(const PairResponse& p, const std::vector<double>& edges) {
@@ -796,22 +818,25 @@ std::string phase_words(const PairResponse& p, const std::vector<double>& edges,
                 "since the decay lasts longer than 0.5 s";
     return text + ".";
 }
-// A decay time to the precision it has: hundredths of a second, or whole
-// milliseconds below 0.1 s.
 // What the whole band's energy decay curve shows. No decay time: when a
 // curve supports one is open research (EDGE-27).
 std::string decay_words(const PairResponse& p, int rate) {
     std::string text = pair_name(p) + ": ";
     const auto& broadband = p.decay[0];
-    const auto range = decibels(std::max(0.0, broadband.range_db));
-    const auto span = seconds(static_cast<double>(broadband.limit_frames) / rate);
-    if (broadband.noise_floor)
-        text += "the energy decays " + range + " to the noise floor, at " + span;
-    else if (broadband.range_db >= 1)
-        text += "the energy decays " + range + " before the response ends at " + span;
+    const auto at = [&](std::size_t frames) { return seconds(static_cast<double>(frames) / rate); };
+    const double range = broadband.range_db.value_or(0);
+    if (broadband.noise_floor == NoiseFloor::found)
+        text += "the energy decays " + decibels(range) + " to the noise floor, which it meets at " +
+                at(broadband.floor_frames.value_or(broadband.limit_frames));
+    else if (broadband.noise_floor == NoiseFloor::indeterminate)
+        text += "whether the energy reaches a noise floor is indeterminate, so no decay range is "
+                "given; the curve runs to the end at " +
+                at(broadband.limit_frames);
+    else if (range >= 1)
+        text += "the energy decays " + decibels(range) + " before the response ends at " +
+                at(broadband.limit_frames);
     else
-        text += "the response ends " +
-                seconds(static_cast<double>(p.frames - p.peak_frame) / rate) + " after its peak";
+        text += "the response ends " + at(p.frames - p.peak_frame) + " after its peak";
     return text + ".";
 }
 std::string gain_words(double g) {

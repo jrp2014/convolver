@@ -45,7 +45,7 @@ FILTER is an IR file, a .cfg or a configuration list.
   --json                   Print one JSON report (schema 1) on stdout
   --response               With --inspect: also analyse what the filter does from
                            each input to each output (impulse, magnitude, phase,
-                           group delay, decay, decay times and routing); reads
+                           group delay, energy decay curves and routing); reads
                            every sample and takes longer
 Exit status: 0 valid, 1 invalid, unreadable or report write failed, 2 invalid usage.
 
@@ -368,11 +368,12 @@ void response(Json& j, const InspectedResponse& inspected) {
             j.key("first_arrival_s");
             j.number(at(p.first_arrival_frame));
             j.field("first_arrival_frame", p.first_arrival_frame);
+            j.field("first_arrival_polarity", p.first_arrival > 0 ? "positive" : "negative");
             j.key("peak_s");
             j.number(at(p.peak_frame));
             j.key("peak");
             j.number(p.peak);
-            j.field("polarity", p.peak > 0 ? "positive" : "negative");
+            j.field("peak_polarity", p.peak > 0 ? "positive" : "negative");
             j.key("end_60_db_s");
             j.number(at(p.end_60_db_frame));
         }
@@ -399,8 +400,12 @@ void response(Json& j, const InspectedResponse& inspected) {
             j.number(static_cast<double>(t.limit_frames) / rate);
             j.numbers("decay_db", p.decay_db[b]);
             j.key("range_db");
-            j.number(t.range_db);
-            j.boolean("noise_floor", t.noise_floor);
+            t.range_db ? j.number(*t.range_db) : j.null();
+            j.field("noise_floor", t.noise_floor == NoiseFloor::found           ? "found"
+                                   : t.noise_floor == NoiseFloor::indeterminate ? "indeterminate"
+                                                                                : "none");
+            j.key("noise_floor_s");
+            t.floor_frames ? j.number(static_cast<double>(*t.floor_frames) / rate) : j.null();
             j.close('}');
         }
         j.close(']');

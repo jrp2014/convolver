@@ -2037,7 +2037,8 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
     comparisons between filters. Individual contributing paths remain
     identifiable where the source information is available. The installed
     library API is considered separately after API-1." Plain `--inspect`
-    stays fast.
+    stays fast. *Since amended:* decay times moved to EDGE-27 (jrp,
+    20 December 2026); EDGE-2 reports energy decay curves without them.
 
 12. **The window's purpose** (jrp's review of the whole-window mock-ups,
     12 December 2026, evening). "The window should help someone make a
