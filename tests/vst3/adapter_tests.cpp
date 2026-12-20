@@ -3817,10 +3817,10 @@ void report_and_files() {
         require(c.meters()->processing.calls == 3, "a call with no frames was timed");
     }
     c.reset_meters();
-    require(c.meters()->frames == 0, "Reset Peaks through the controller");
-    // EDGE-23: Reset Peaks starts the processing time afresh too; an offline
+    require(c.meters()->frames == 0, "Clear Peaks through the controller");
+    // EDGE-23: Clear Peaks starts the processing time afresh too; an offline
     // render's call is noted, not timed.
-    require(c.meters()->processing.calls == 0, "processing time after Reset Peaks");
+    require(c.meters()->processing.calls == 0, "processing time after Clear Peaks");
     play_block(p, 1, 1, 64, kOffline);
     play_block(p, 1, 1, 64, kPrefetch); // Nuendo's offline prefetch: not real time either.
     require(c.meters()->processing.calls == 0 && c.meters()->processing.offline &&

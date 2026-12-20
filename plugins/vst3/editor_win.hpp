@@ -28,10 +28,10 @@ enum Control : int {
     watch_note,        // PLUG-76: at the end of the description's line while Auto-Reload is on.
     show_label = 130,  // "Show:" before the bar.
     workspace_first,   // The bar's buttons, workspace_first + i in workspaces' order.
-    // Speakers (PLUG-10): the summary, Reset Peaks, a row for each output,
+    // Speakers (PLUG-10): the summary, Clear Peaks, a row for each output,
     // and the slot that says what the levels measure or what to do.
     output_summary = 140,
-    reset_peaks,
+    clear_peaks,
     output_rows,
     output_advice,
     // Details: which instance this is; then Host and signal (audio_heading,

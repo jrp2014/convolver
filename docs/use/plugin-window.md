@@ -321,7 +321,12 @@ parts in a different order. From the top, the window has:
   reach); an output the host gives no channel for counts as silent. The
   measurements start afresh when a filter loads, when the host starts the
   plug-in again (as it does after a change of Latency or of its audio
-  settings), and when you press **Reset Peaks**, at the end of the first line.
+  settings), and when you press **Clear Peaks**, the button at the
+  right-hand end of the first line. It clears the peaks, the count of
+  samples over full scale and the Processing time figures in Details, and
+  measures again from that moment; it changes neither the sound nor any
+  setting. Use it after a change, such as a lower Gain, to see whether any
+  new samples go over.
   Just after a filter loads they include the previous filter's sound
   fading out.
   - The first line gives the loudest output's peak since then and how many
@@ -329,7 +334,7 @@ parts in a different order. From the top, the window has:
     samples over full scale`. When samples went over, the line is orange,
     after a warning sign, and the one-line note under the levels says what
     to do: choose Gain mode Clip-safe (Static) or a lower Gain, then press
-    Reset Peaks (otherwise it says what the levels measure). Its tooltip
+    Clear Peaks (otherwise it says what the levels measure). Its tooltip
     says the rest: samples over full scale clip where the audio becomes
     fixed point (a sound card, a 16- or 24-bit file), and Gain does not
     reach the unfiltered input that Bypass or a Mix below 100% plays, so if

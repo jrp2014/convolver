@@ -3712,7 +3712,7 @@ template <class T> void output_meters() {
     require(bypassed.peak == 1.5f && bypassed.overs == 4 * 64 - 8,
             "bypass's output measured (" + std::to_string(bypassed.overs) + " over)");
 }
-// PLUG-10 (Codex review, 12 December 2026): Reset Peaks pressed while audio
+// PLUG-10 (Codex review, 12 December 2026): Clear Peaks pressed while audio
 // plays never gives a reading that contradicts itself (samples over full
 // scale with no peak, or counts without frames), and one pressed while the
 // host is stopped shows at once and lasts.
@@ -3750,9 +3750,9 @@ void meters_reset_while_playing() {
     audio.join();
     require(wrong == 0, std::to_string(wrong) + " of " + std::to_string(readings) +
                             " readings contradict themselves, first: " + first);
-    // The host stopped: Reset Peaks shows at once, for as long as it stays
+    // The host stopped: Clear Peaks shows at once, for as long as it stays
     // stopped, with the level now kept; the next audio starts afresh. (Loud
-    // audio first, after the loop's last Reset Peaks.)
+    // audio first, after the loop's last Clear Peaks.)
     {
         std::array<float, 64> loud{}, heard{};
         loud.fill(1.5f);
@@ -3770,7 +3770,7 @@ void meters_reset_while_playing() {
         const auto m = host.meters();
         require(m.frames == 0 && m.outputs[0].peak == 0 && m.outputs[0].overs == 0 &&
                     m.outputs[0].level == before.outputs[0].level,
-                "Reset Peaks while stopped");
+                "Clear Peaks while stopped");
     }
     audio_thread = true;
     const auto overs = host.output_overs();
@@ -3785,7 +3785,7 @@ void meters_reset_while_playing() {
     // loud input through them).
     require(overs == 0 && after.frames == 8 && after.outputs[0].overs <= 8 &&
                 before.outputs[0].overs > 8,
-            "the first audio after Reset Peaks: " + std::to_string(overs) + " over before it, " +
+            "the first audio after Clear Peaks: " + std::to_string(overs) + " over before it, " +
                 std::to_string(after.outputs[0].overs) + " over and peak " +
                 std::to_string(after.outputs[0].peak) + " in " + std::to_string(after.frames) +
                 " frames");
@@ -3853,10 +3853,10 @@ void processing_time() {
     audio_thread = false;
     require(host.meters().processing.overruns == 1 && host.meters().processing.offline,
             "a call within the time allowed, or an offline call");
-    // Reset Peaks: shown as reset at once, started afresh at the next call.
+    // Clear Peaks: shown as reset at once, started afresh at the next call.
     host.reset_meters();
     require(host.meters().processing == HostProcessingTime{.block = 480},
-            "processing time after Reset Peaks");
+            "processing time after Clear Peaks");
     audio_thread = true;
     host.count_time(1ms, 100);
     audio_thread = false;
@@ -3865,7 +3865,7 @@ void processing_time() {
                                                            .longest = 1'000'000,
                                                            .frames = 100,
                                                            .block = 480},
-            "counted afresh after Reset Peaks");
+            "counted afresh after Clear Peaks");
     // An accepted load starts them afresh too (HostFilter::load resets the meters).
     HostFilter f(8);
     f.load(HostState{mono(2)}, layout, [&](const HostPlayback& p) { host.play(p); }, {}, &host);
@@ -3885,7 +3885,7 @@ void processing_time() {
             "smaller callback did not lower its budget");
 }
 // EDGE-23 (jrp's audit of PR 697, 17 December 2026): a reading while the
-// audio thread counts, and while Reset Peaks starts the figures afresh, is
+// audio thread counts, and while Clear Peaks starts the figures afresh, is
 // always of one moment: every call here takes 1000 ns for 10 frames, so
 // any reading has nanoseconds and frames in step with calls, never one call
 // counted in one figure and not yet in another, nor figures from both sides

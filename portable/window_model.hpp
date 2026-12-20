@@ -146,6 +146,8 @@ extern const char* const facts_help;
 extern const char* const bypass_help;
 std::string choose_help(bool split);
 extern const char* const diagnostics_help;
+// PLUG-107: Clear Peaks' tooltip, the same in both windows.
+extern const char* const clear_peaks_help;
 std::string log_help(std::string_view file_manager);
 extern const char* const reload_help;
 extern const char* const watch_help;
@@ -433,7 +435,7 @@ class FileWatch {
 // read on the window's timer). Words for its heading and its button.
 namespace words {
 inline constexpr const char* output = "Output";
-inline constexpr const char* reset_peaks = "Reset Peaks";
+inline constexpr const char* clear_peaks = "Clear Peaks";
 inline constexpr const char* details = "Details"; // PLUG-102: the bar's other workspace.
 inline constexpr const char* show = "Show:";      // Before the bar.
 } // namespace words
@@ -442,7 +444,7 @@ inline constexpr double meter_active_db = -80;
 // Meters that have measured no more audio for this long mean the host has
 // stopped calling the plug-in: longer than the window's refresh_ms and than
 // any host's block, so a refresh between two blocks, or one made at once
-// after Reset Peaks or a load, does not show a playing output as stopped.
+// after Clear Peaks or a load, does not show a playing output as stopped.
 inline constexpr int meter_stop_ms = 1000;
 // At most this many outputs get a line of their own; the rest are counted
 // in one more line, and Copy Diagnostics lists them all.

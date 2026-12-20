@@ -479,17 +479,17 @@ void window(const fs::path& picture) {
                     text(item(shown, win::workspace_first)) == speakers_word(shown) &&
                     text(item(shown, win::workspace_first + 1)) == L"Details" &&
                     !IsWindowVisible(item(shown, win::reference_toggle)) &&
-                    IsWindowVisible(item(shown, win::reset_peaks)) &&
-                    IsWindowEnabled(item(shown, win::reset_peaks)) &&
+                    IsWindowVisible(item(shown, win::clear_peaks)) &&
+                    IsWindowEnabled(item(shown, win::clear_peaks)) &&
                     summary.find(L"no samples over full scale") != std::wstring::npos &&
                     text(item(shown, win::output_rows)).find(L"Out 1\t") == 0 &&
                     IsWindowVisible(item(shown, win::output_advice)) &&
                     !text(item(shown, win::output_advice)).empty(),
                 "Speakers: " + utf8(summary) + " | " + utf8(text(item(shown, win::output_rows))));
-        click(item(shown, win::reset_peaks));
+        click(item(shown, win::clear_peaks));
         pump();
         require(text(item(shown, win::output_summary)).find(L" in 0.0 s;") != std::wstring::npos,
-                "Reset Peaks: " + utf8(text(item(shown, win::output_summary))));
+                "Clear Peaks: " + utf8(text(item(shown, win::output_summary))));
     }
     HWND gain = setting(shown, 0, win::control);
     HWND gain_box = setting(shown, 0, win::value);
@@ -779,7 +779,7 @@ void window(const fs::path& picture) {
     // Speakers' words. The window keeps its size and place, a selection
     // in the rows holds their words back until it goes, and samples over
     // full scale show in Speakers and on its button in the bar, moving
-    // nothing; Reset Peaks puts it back.
+    // nothing; Clear Peaks puts it back.
     {
         HWND rows = item(shown, win::output_rows);
         HWND speakers = item(shown, win::workspace_first);
@@ -818,12 +818,12 @@ void window(const fs::path& picture) {
         require(text(speakers).find(L"\u26A0 ") == 0, "clipping not shown from Details");
         show_workspace(shown, convolver::view::Workspace::speakers);
         require(same_rect(own_rect(shown), steady), "Speakers came back at another size");
-        click(item(shown, win::reset_peaks));
+        click(item(shown, win::clear_peaks));
         tick(shown, win::refresh_timer);
         require(text(item(shown, win::output_summary)).find(L"\u26A0") == std::wstring::npos &&
                     text(speakers) == speakers_word(shown) &&
                     text(item(shown, win::output_advice)).find(L"Clip-safe") == std::wstring::npos,
-                "after Reset Peaks: " + utf8(text(item(shown, win::output_summary))));
+                "after Clear Peaks: " + utf8(text(item(shown, win::output_summary))));
         SetFocus(shown);
     }
 

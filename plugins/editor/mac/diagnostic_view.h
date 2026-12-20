@@ -8,7 +8,7 @@
 // has to say instead; the filter described, with the reload-watch note
 // beside it; the workspace bar ("Show: Speakers · Details" until the plot
 // arrives, decision 24) and the workspace it chooses: Speakers, with each
-// output's speaker, route and level and Reset Peaks, or Details, with Host
+// output's speaker, route and level and Clear Peaks, or Details, with Host
 // and signal and the folded Technical details (the instance, file,
 // software and log lines, Processing time, Copy Diagnostics and Show Log);
 // then playback: Gain (led by the Gain mode menu), Mix and Latency, as
@@ -55,7 +55,7 @@ typedef NSString* _Nullable (^ConvolverDiagnosticsSource)(void);
 // says what plays and why.
 typedef BOOL (^ConvolverFileLoader)(NSString* path);
 // PLUG-10: the playing processor's output meters (portable/host.hpp), or none
-// while the host has the plug-in stopped; and the Reset Peaks action, which
+// while the host has the plug-in stopped; and the Clear Peaks action, which
 // returns whether the plug-in took it (the Audio Unit cannot while a load
 // holds it: the view asks again at each refresh until it can).
 typedef std::optional<convolver::HostMeters> (^ConvolverMeterSource)(void);
@@ -79,12 +79,12 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // Reads the report now.
 - (void)refresh;
 // PLUG-10: where Speakers reads the meters, each refresh, and what its
-// Reset Peaks button does. Without `meterSource` it shows the outputs
+// Clear Peaks button does. Without `meterSource` it shows the outputs
 // alone; a format sets both after init.
 @property(copy, nonatomic, nullable) ConvolverMeterSource meterSource;
 @property(copy, nonatomic, nullable) ConvolverMeterReset meterReset;
-// Reset Peaks, as its button does: resets the meters and reads them again.
-- (void)resetPeaks:(nullable id)sender;
+// Clear Peaks, as its button does: resets the meters and reads them again.
+- (void)clearPeaks:(nullable id)sender;
 // What the view does twice a second while it is in a window, which catches
 // faults the audio thread signals without telling anyone: reads the report
 // only while the window is on screen, so a host that keeps a closed or
@@ -191,11 +191,11 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // samples over full scale, on one line), one row for each output (its
 // speaker and level, then what feeds it), a slot of fixed height that says
 // what the levels measure, or what to do once samples went over full
-// scale, and Reset Peaks beside the summary.
+// scale, and Clear Peaks beside the summary.
 @property(readonly, nonatomic) NSTextField* outputSummaryField;
 @property(readonly, nonatomic) NSTextField* outputAdviceField;
 @property(readonly, nonatomic) NSTextField* outputRowsField;
-@property(readonly, nonatomic) NSButton* resetPeaksButton;
+@property(readonly, nonatomic) NSButton* clearPeaksButton;
 // In Details, the instance, file, software and log lines and their
 // disclosure button, with Copy Diagnostics and Show Log on the same row.
 @property(readonly, nonatomic) NSButton* referenceButton;

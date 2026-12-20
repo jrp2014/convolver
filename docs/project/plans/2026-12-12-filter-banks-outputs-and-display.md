@@ -745,7 +745,7 @@ curve on the plot.
   audition, not saved: soloing outputs plays only them, and **Mute takes
   precedence over Solo**, so a muted output stays silent when soloed. While
   any output is soloed a **Clear Solo** button shows above the table.
-- **Resets.** **Reset Peaks** resets the meters, as today; **Reset
+- **Resets.** **Clear Peaks** clears the meters, as today; **Reset
   Alignment** returns every Trim, Delay and Polarity to neutral and
   unmutes every output, after a confirmation that names what will change.
 - **Where it acts.** In `HostProcessor`'s per-output mix, after the
@@ -1137,7 +1137,7 @@ flowchart LR
 
 BruteFIR reports a real-time index; Convolver's measurements of callback
 time stay in developer pages. Under **Technical details** a **Processing
-time** line gives these figures, since the last Reset Peaks, as plain
+time** line gives these figures, since the last Clear Peaks, as plain
 numbers with no gauge, bar or coloured indicator (jrp, 12 December 2026):
 
 | Fact | Example |
@@ -1170,7 +1170,7 @@ numbers with no gauge, bar or coloured indicator (jrp, 12 December 2026):
   share is the total time over the audio time processed.
 - **Counters of its own.** Each adapter keeps the count, the total, the
   maximum and the overruns in relaxed atomics that only the audio thread
-  writes, with a reset generation that Reset Peaks advances and the audio
+  writes, with a reset generation that Clear Peaks advances and the audio
   thread honours at its next call. They are not part of the meters'
   publication (`HostProcessor::publish_meters()`, once per processing
   chunk, which one host callback can span several times). No allocation
@@ -1189,7 +1189,7 @@ numbers with no gauge, bar or coloured indicator (jrp, 12 December 2026):
 [diagnostics contract](../../develop/plugin-diagnostics.md)) as above, except
 that the counters live once in the shared `HostProcessor` that VST3 and the
 Audio Unit both play through (`count_time()`, apart from the meters'
-publication), reset with the Output measurements (Reset Peaks, an accepted
+publication), reset with the Output measurements (Clear Peaks, an accepted
 load, a new start) so both cover the same audio, and the figures are
 shown, after jrp's review of PR 697, as short labelled lines (Processing
 time, Average block, Longest block, Blocks over the largest block's time,
@@ -1451,7 +1451,7 @@ slot that is not playing (a candidate or any other loaded slot) says so
 after it clips. Exceptions are ordered most serious first, then by when
 each first appeared: a **failure** (a refusal or a fault, saying what
 plays instead), then what **has happened** (clipping, late buffers: kept
-until Reset Peaks starts the measurements afresh or its fix is used,
+until Clear Peaks starts the measurements afresh or its fix is used,
 never acknowledged away), then what **could happen** (a candidate that
 could clip, naming the slot before any switch), then **notes**. An
 **advisory**, such as the large bass boost, stays with the finding it
@@ -1985,7 +1985,7 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
    alignment staying on during Bypass and saying so; Trim −24 to +12 dB in
    0.1 dB steps; Delay 0 to 50 ms in whole samples, entered in ms or
    samples with single-sample steps; Polarity Normal or Inverted; Mute
-   saved, Solo temporary, Mute over Solo, Clear Solo; Reset Peaks and
+   saved, Solo temporary, Mute over Solo, Clear Solo; Clear Peaks and
    Reset Alignment; protection against another layout; peaks including
    trim; a compact table; host automation deferred.
 10. **The display.** The mock-up is the visual baseline; all five views

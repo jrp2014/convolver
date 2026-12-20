@@ -326,6 +326,10 @@ std::string choose_help(bool split) {
 const char* const diagnostics_help = "Copies this report and Convolver's recent log lines, ready "
                                      "to paste into a problem report.";
 
+const char* const clear_peaks_help =
+    "Clears the peaks, the count of samples over full scale and the processing time. "
+    "Measuring starts again at once; the sound and the settings stay as they are.";
+
 std::string log_help(std::string_view file_manager) {
     return "Shows the Convolver log file in " + std::string(file_manager) + ".";
 }
@@ -779,7 +783,7 @@ std::string more_outputs(std::size_t rest) {
 std::string meter_help() {
     return "What the plug-in's outputs actually played, measured on the samples the host "
            "receives, since the host last started the plug-in, a filter was loaded or " +
-           std::string(words::reset_peaks) + " was pressed. The theoretical peak under " +
+           std::string(words::clear_peaks) + " was pressed. The theoretical peak under " +
            words::host_and_signal +
            " is the most the filter could reach; these are what the audio reached.";
 }
@@ -788,19 +792,19 @@ std::string clip_advice() {
     return "Samples over full scale clip where the audio becomes fixed point, as for a sound "
            "card or a 16- or 24-bit file. Choose Gain mode Clip-safe (Static), or set a lower "
            "Gain in Manual, then press " +
-           std::string(words::reset_peaks) +
+           std::string(words::clear_peaks) +
            ". Gain does not reach the unfiltered input that Bypass or a Mix below 100% plays: "
            "if that is over full scale, lower the level coming into the plug-in.";
 }
 
 std::string meter_note() {
-    return "What the outputs played since the host started the plug-in, a filter loaded or " +
-           std::string(words::reset_peaks) + ".";
+    return "Measured since the host started the plug-in, a filter loaded or you pressed " +
+           std::string(words::clear_peaks) + ".";
 }
 
 std::string clip_note() {
     return "Choose Gain mode Clip-safe (Static), or a lower Gain, then press " +
-           std::string(words::reset_peaks) + ".";
+           std::string(words::clear_peaks) + ".";
 }
 
 OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& meters,
@@ -834,7 +838,7 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
     for (std::size_t c = 0; c < m.outputs.size() && c < meter_rows; ++c) {
         const auto& o = m.outputs[c];
         OutputMeterRow row;
-        // Just after Reset Peaks the level can still be high from before
+        // Just after Clear Peaks the level can still be high from before
         // it: an output is receiving audio only once it has played since.
         row.active = !stopped && o.peak > 0 && o.level >= active;
         row.name = "Out " + std::to_string(c + 1);
@@ -860,7 +864,7 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
         more.level = more_outputs(rest);
         content.rows.push_back(std::move(more));
     }
-    // EDGE-23: at once when it starts or starts again (Reset Peaks, a new
+    // EDGE-23: at once when it starts or starts again (Clear Peaks, a new
     // filter or start), otherwise every processing_time_ms at most.
     const auto calls = m.processing.calls;
     if (time_lines_.empty() || calls < time_calls_ ||

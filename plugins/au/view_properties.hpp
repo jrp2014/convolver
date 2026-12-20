@@ -40,7 +40,7 @@ inline constexpr AudioUnitPropertyID report_count_property = 64003;
 // host has not started the unit). Reading it returns an error while a load
 // or a Latency change holds the unit, which the window waits out.
 inline constexpr AudioUnitPropertyID meters_property = 64004;
-// PLUG-10: write-only, global. A UInt32 of any value: Reset Peaks, which
+// PLUG-10: write-only, global. A UInt32 of any value: Clear Peaks, which
 // starts the meters' peaks and counts afresh. Returns an error while a load
 // or a Latency change holds the unit (an accepted load resets them anyway).
 inline constexpr AudioUnitPropertyID reset_meters_property = 64005;
