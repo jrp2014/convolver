@@ -56,11 +56,6 @@
 }
 @end
 
-// The view factory returns an NSView*; these tests cast it to Convolver's
-// view class the usual Objective-C way
-// (-Wold-style-cast, CI-107).
-#pragma clang diagnostic ignored "-Wold-style-cast"
-
 using namespace convolver;
 using au_test::check;
 using au_test::Unit;
@@ -328,7 +323,7 @@ void window() {
     id<AUCocoaUIBase> factory = [[factory_class alloc] init];
     NSView* made = [factory uiViewForAudioUnit:unit.get() withSize:NSMakeSize(0, 0)];
     require([made isKindOfClass:[CONVOLVER_DIAGNOSTIC_VIEW class]], "no Convolver view");
-    CONVOLVER_DIAGNOSTIC_VIEW* view = (CONVOLVER_DIAGNOSTIC_VIEW*)made;
+    CONVOLVER_DIAGNOSTIC_VIEW* view = static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>(made);
     // Fitted to its content, whatever size the host offers (jrp's GarageBand
     // run: the first version filled a large window and left it mostly blank).
     // The bounds allow the form (Filter, Gain, Mix, Latency) and the Audio
@@ -940,8 +935,8 @@ void delayed_gain_report(bool loaded) {
 
     Class factory_class = NSClassFromString(@CONVOLVER_TEXT(CONVOLVER_AU_VIEW_FACTORY));
     id<AUCocoaUIBase> factory = [[factory_class alloc] init];
-    auto* view = (CONVOLVER_DIAGNOSTIC_VIEW*)[factory uiViewForAudioUnit:unit.get()
-                                                                withSize:NSZeroSize];
+    auto* view = static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>([factory uiViewForAudioUnit:unit.get()
+                                                                            withSize:NSZeroSize]);
     RetainedHostWindow* host =
         [[RetainedHostWindow alloc] initWithContentRect:view.frame
                                               styleMask:NSWindowStyleMaskTitled
@@ -1320,8 +1315,8 @@ void files() {
     Class factory_class = NSClassFromString(@CONVOLVER_TEXT(CONVOLVER_AU_VIEW_FACTORY));
     id<AUCocoaUIBase> factory = [[factory_class alloc] init];
     CONVOLVER_DIAGNOSTIC_VIEW* view =
-        (CONVOLVER_DIAGNOSTIC_VIEW*)[factory uiViewForAudioUnit:unit.get()
-                                                       withSize:NSMakeSize(0, 0)];
+        static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>([factory uiViewForAudioUnit:unit.get()
+                                                                   withSize:NSMakeSize(0, 0)]);
     // PLUG-50: one Choose Filter pull-down holds every file action.
     require(!view.chooseButton.hidden && view.chooseButton.pullsDown &&
                 [view.chooseButton.itemArray.firstObject.title isEqualToString:@"Choose Filter"] &&
@@ -1586,8 +1581,8 @@ void files() {
     Unit other;
     check(other.configure(44100, 2, 2, 512), "second stereo instance");
     check(other.initialize(), "second initialization");
-    auto* second = (CONVOLVER_DIAGNOSTIC_VIEW*)[factory uiViewForAudioUnit:other.get()
-                                                                  withSize:NSZeroSize];
+    auto* second = static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>([factory uiViewForAudioUnit:other.get()
+                                                                              withSize:NSZeroSize]);
     NSWindow* other_host = [[NSWindow alloc] initWithContentRect:second.frame
                                                        styleMask:NSWindowStyleMaskTitled
                                                          backing:NSBackingStoreBuffered
@@ -1695,8 +1690,8 @@ void files() {
     // silence message in the window.
     {
         CONVOLVER_DIAGNOSTIC_VIEW* wide_view =
-            (CONVOLVER_DIAGNOSTIC_VIEW*)[factory uiViewForAudioUnit:wide.get()
-                                                           withSize:NSMakeSize(0, 0)];
+            static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>([factory uiViewForAudioUnit:wide.get()
+                                                                       withSize:NSMakeSize(0, 0)]);
         wide.set_bypass(true);
         [wide_view refresh];
         // PLUG-102: it is not a problem, so it takes the problems area's
