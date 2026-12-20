@@ -983,9 +983,12 @@ build on:
   forward filtering), since it would measure the band filter's ringing.
 - Each band's curve and fits start at that band's own onset (its first
   sample within 20 dB of its peak before the integration limit), and a
-  time is left out unless the curve falls steadily through its range: the
-  curve falls through at least half of it within the fitted frames, and
-  the fitted line falls at least half as far as the curve. The noise floor and the range are measured from the first
+  time is measured by a least-squares line, then kept only when the data
+  support it (jrp, 20 Dec): reliability (the range gates and Jacobsen's
+  limit), coverage (the samples reach half of ten equal steps of the
+  range) and linearity (r² at least 0.98); otherwise its issue says
+  which. A fixed acceptance suite in `tests/native/response_tests.cpp`
+  holds every counterexample the reviews of #735 found. The noise floor and the range are measured from the first
   sound, so a delay changes nothing.
 - Loudness is not part of `FilterResponse`: EDGE-4's `pink_level_db()`
   (`portable/comparison.hpp`) already gives it.

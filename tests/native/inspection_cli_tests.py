@@ -226,6 +226,15 @@ def response_reports():
         # The pure delay of input 2 adds 0.5 ms of group delay at every audible cell.
         for a, b in zip(pairs[0]['group_delay_ms'], pairs[1]['group_delay_ms']):
             assert (a is None) == (b is None) and (a is None or abs(b - a - 0.5) < 1e-9), (a, b)
+        # A five-tap filter has no decay time, and each says why.
+        broadband = pairs[0]['decay'][0]
+        assert broadband['centre_hz'] is None and broadband['t20_s'] is None, broadband
+        assert {broadband[k] for k in ('edt_issue', 't20_issue', 't30_issue')} <= {
+            'range',
+            'end',
+            'coverage',
+            'linearity',
+        }, broadband
         assert response['routing'][1] == 'In 1 to Out 2: path 1 (ir.wav channel 0), inverted', response['routing']
         assert pairs[1]['summary']['impulse'].startswith('In 2 to Out 2: first arrival at 0.542 ms, positive')
         text = call(['--inspect', str(d / 'room.cfg'), '--response'], 0).stdout.decode('utf-8')

@@ -28,20 +28,30 @@ inline constexpr std::size_t envelope_columns = 1000;
 
 // ISO 3382-1 decay times from Schroeder's backward integral, integrated to
 // where the response meets its noise floor (Lundeby's method) or, with no
-// noise floor, to its end. A time is present only when the decay spans
-// enough above the floor (EDT 20 dB, T20 35 dB, T30 45 dB) and, in an octave
-// band, when the bandwidth times the time is at least 16 (Jacobsen's limit,
-// below which the band filter's own ringing is measured).
+// noise floor, to its end. Each time is measured by a least-squares line
+// through the curve between its two levels, then kept only when the data
+// support it; otherwise it is absent and its issue says why.
+enum class DecayIssue : unsigned char {
+    none,      // Measured and kept.
+    range,     // Reliability: the decay spans too little above the floor or before the
+               // end (EDT 20 dB, T20 35 dB, T30 45 dB), or the band is silent.
+    end,       // The curve does not fall to the lower level before its limit.
+    coverage,  // Coverage: the fitted samples fill fewer than half of ten equal steps of the
+               // range (the curve jumps across it, or sits on a plateau in it).
+    linearity, // Linearity: the samples are not close to a straight, falling line (r^2
+               // below 0.98).
+    band,      // Reliability: an octave band's bandwidth times the time is below 16
+               // (Jacobsen's limit, below which the band filter's own ringing is measured).
+};
+// "range", "end", "coverage", "linearity" or "band"; empty for none.
+const char* decay_issue_name(DecayIssue);
 struct DecayTimes {
     std::optional<double> edt_s, t20_s, t30_s;
-    double range_db = 0;      // How far the decay falls before the floor or the end.
-    bool noise_floor = false; // False: integrated to the end.
-    bool analysed = false;    // False: the band lies above the Nyquist frequency.
-    // Why T20 is missing although the decay spans its 35 dB: the curve does
-    // not fall steadily through the range (it jumps across most of it, sits
-    // on a plateau, or stays flat and then drops), or it ends before falling
-    // 25 dB below the onset.
-    bool unsteady = false, cut_short = false;
+    DecayIssue edt_issue = DecayIssue::none, t20_issue = DecayIssue::none,
+               t30_issue = DecayIssue::none;
+    double range_db = 0;          // How far the decay falls before the floor or the end.
+    bool noise_floor = false;     // False: integrated to the end.
+    bool analysed = false;        // False: the band lies above the Nyquist frequency.
     double depth_db = 0;          // How far the curve falls from the onset to its last frame.
     std::size_t limit_frames = 0; // The integration limit; the curve covers [0, limit).
 };

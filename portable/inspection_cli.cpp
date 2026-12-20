@@ -407,7 +407,12 @@ void response(Json& j, const InspectedResponse& inspected) {
             j.key("range_db");
             j.number(t.range_db);
             j.boolean("noise_floor", t.noise_floor);
-            j.boolean("steady", !t.unsteady);
+            for (const auto& [name, issue] :
+                 {std::pair{"edt_issue", t.edt_issue}, std::pair{"t20_issue", t.t20_issue},
+                  std::pair{"t30_issue", t.t30_issue}}) {
+                j.key(name);
+                issue == DecayIssue::none ? j.null() : j.value(decay_issue_name(issue));
+            }
             j.close('}');
         }
         j.close(']');

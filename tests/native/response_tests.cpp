@@ -18,6 +18,7 @@
 #include <complex>
 #include <cstdio>
 #include <exception>
+#include <functional>
 #include <limits>
 #include <numbers>
 #include <random>
@@ -537,37 +538,6 @@ void decay_from_onset() {
     }
 }
 
-// A strong first arrival: the curve drops by D dB at once and then decays
-// with RT60 1.0 s. A time is kept while the curve falls steadily through at
-// least half of its range: at 7 dB, T20 and T30 (the review of 1329765 found
-// a rule that dropped them) but not EDT, whose range is mostly the jump; at
-// 21 dB none, and the summary says the curve does not fall steadily.
-void strong_first_arrival() {
-    const int rate = 8000;
-    for (const double drop_db : {7.0, 21.0}) {
-        auto taps = decaying_noise(rate, 2.5, 1.0, -400);
-        double tail = 0;
-        for (std::size_t n = 1; n < taps.size(); ++n)
-            tail += static_cast<double>(taps[n]) * taps[n];
-        taps[0] = static_cast<float>(std::sqrt(tail * (std::pow(10.0, drop_db / 10) - 1)));
-        const auto r = convolver::analyse_response(mono(rate, taps));
-        const auto& t = r.pairs.at(0).decay[0];
-        require(!t.edt_s, "strong first arrival: no EDT across a jump");
-        if (drop_db < 10) {
-            require(!t.unsteady && t.t20_s && t.t30_s, "strong first arrival: T20 and T30 kept");
-            require(std::abs(*t.t20_s - 1.0) <= 0.05 && std::abs(*t.t30_s - 1.0) <= 0.05,
-                    "strong first arrival: T20 and T30 within 5% of the tail's 1.0 s");
-            std::printf("First arrival 7 dB above the tail: T20 %.3f s, T30 %.3f s\n", *t.t20_s,
-                        *t.t30_s);
-        } else {
-            require(t.unsteady && !t.t20_s && !t.t30_s, "very strong first arrival: no time");
-            const auto words = convolver::response_summaries(r).at(0).decay;
-            require(words.find("the decay curve does not fall steadily") != std::string::npos,
-                    "very strong first arrival: the reason: " + words);
-        }
-    }
-}
-
 // A delay changes no decay measure: a truncated exponential decay (RT60
 // 0.15 s, ending 0.1 s in, about 40 dB down, so only T20 applies) and a noise
 // decay over a floor give the same times after 1, 240 (5 ms) and 4,801
@@ -639,69 +609,173 @@ void curve_from_onset() {
         "curve from the onset: the first point is the whole energy over the energy from the onset");
 }
 
-// A decaying 1 kHz tone over light noise with a late spike, louder than the
-// tone, that Lundeby's method leaves out with the noise. The curve keeps
-// its 0 dB at an onset before the integration limit (the review of c3640d8
-// found it turned upside down, up to +110 dB), and a band whose curve is
-// flat and then drops (noise before the spike) gives no time rather than
-// one of minutes.
-void late_spike() {
-    const int rate = 48000;
-    Noise noise(17);
-    std::vector<float> taps(2 * static_cast<std::size_t>(rate));
-    for (std::size_t n = 0; n < taps.size(); ++n) {
-        const double t = static_cast<double>(n) / rate;
-        taps[n] = static_cast<float>(0.05 * std::sin(2 * std::numbers::pi * 1000 * t) *
-                                         std::pow(10.0, -3 * t / 0.2) +
-                                     5.7e-5 * noise.gaussian());
-    }
-    taps[static_cast<std::size_t>(0.8 * rate)] = 0.6f;
+// The decay times' fixed acceptance suite: every counterexample the reviews
+// of #735 found, each with what the analysis must say. A time is measured,
+// then kept only when the decay spans enough above the floor (reliability),
+// its samples cover the range (coverage) and lie close to a falling line
+// (linearity); otherwise its issue says why. In every case and band, a kept
+// time is at most 15 times the response's length: a line through samples
+// that cover half of a range cannot be shallower than that.
+struct Expect {
+    std::optional<double> edt_s, t20_s, t30_s; // Broadband.
+    convolver::DecayIssue t20_issue = convolver::DecayIssue::none;
+    const char* words = nullptr; // In the broadband decay line.
+    double tolerance = 0.05;     // Relative, for the times.
+};
+void accept(const char* name, int rate, const std::vector<float>& taps, const Expect& expect,
+            const std::function<void(const PairResponse&)>& more = {}) {
     const auto r = convolver::analyse_response(mono(rate, taps));
     const auto& p = r.pairs.at(0);
-    for (std::size_t b = 0; b < convolver::decay_bands; ++b) {
-        for (const float level : p.decay_db[b])
-            require(std::isnan(level) == false && level < 10,
-                    "late spike: the curve stays below 10 dB of its onset");
-        for (const auto& time : {p.decay[b].edt_s, p.decay[b].t20_s, p.decay[b].t30_s})
-            require(!time || *time < 2, "late spike: no decay time longer than the response");
-    }
-    require(p.decay[4].t20_s && std::abs(*p.decay[4].t20_s - 0.2) < 0.01,
-            "late spike: the tone's 1 kHz band keeps its T20");
-    require(!p.decay[1].edt_s && !p.decay[1].t20_s && !p.decay[2].edt_s && !p.decay[2].t20_s,
-            "late spike: the 125 Hz and 250 Hz bands (noise, then the spike) have no time");
-}
-
-// Sparse taps: a curve of steps and plateaus has no decay time (jrp's
-// outside review of 4a742bf found 333 s and 2,591 s for 125 ms responses),
-// and the summary says why: not "reaches only" a range it exceeds.
-void sparse_taps() {
-    const int rate = 48000;
-    struct Case {
-        std::vector<std::pair<std::size_t, float>> taps;
-        std::size_t frames;
-        const char* words; // The broadband reason.
+    const double seconds = static_cast<double>(taps.size()) / rate;
+    const std::string what = std::string("acceptance: ") + name + ": ";
+    for (const auto& band : p.decay)
+        for (const auto& time : {band.edt_s, band.t20_s, band.t30_s})
+            require(!time || *time <= 15 * seconds, what + "no time beyond 15 times the length");
+    const auto& t = p.decay[0];
+    const auto near = [&](const std::optional<double>& got, const std::optional<double>& want) {
+        return got.has_value() == want.has_value() &&
+               (!want || std::abs(*got - *want) <= expect.tolerance * *want);
     };
-    const std::array<Case, 4> cases{{
-        {{{0, 1}, {2000, 0.1f}, {4000, 0.01f}, {5999, 0.001f}}, 6000, "reaches only 10 dB"},
-        {{{0, 1}, {500, 0.3f}, {3000, 0.03f}, {5900, 0.002f}}, 6000, "does not fall steadily"},
-        {{{0, 1}, {4800, 0.5f}}, 9600, "reaches only 6 dB"},
-        {{{0, 1}, {4800, 0.001f}}, 9600, "does not fall steadily"},
-    }};
-    for (const auto& c : cases) {
-        std::vector<float> taps(c.frames, 0);
-        for (const auto& [at, value] : c.taps)
-            taps[at] = value;
-        const auto r = convolver::analyse_response(mono(rate, taps));
-        const auto& p = r.pairs.at(0);
-        require(!p.decay[0].edt_s && !p.decay[0].t20_s && !p.decay[0].t30_s,
-                "sparse taps: no broadband time");
-        // A band's own filter rings for a few tenths of a second after each
-        // tap; nothing measures seconds.
-        for (const auto& band : p.decay)
-            for (const auto& time : {band.edt_s, band.t20_s, band.t30_s})
-                require(!time || *time < 0.5, "sparse taps: no band time of seconds");
-        const auto words = convolver::response_summaries(r).at(0).decay;
-        require(words.find(c.words) != std::string::npos, "sparse taps: the reason: " + words);
+    const auto shown = [](const std::optional<double>& v) {
+        return v ? std::to_string(*v) : std::string("none");
+    };
+    require(near(t.edt_s, expect.edt_s) && near(t.t20_s, expect.t20_s) &&
+                near(t.t30_s, expect.t30_s),
+            what + "broadband EDT " + shown(t.edt_s) + ", T20 " + shown(t.t20_s) + ", T30 " +
+                shown(t.t30_s));
+    require(t.t20_issue == expect.t20_issue,
+            what + "T20's issue is " + convolver::decay_issue_name(t.t20_issue));
+    if (expect.words) {
+        const auto line = convolver::response_summaries(r).at(0).decay;
+        require(line.find(expect.words) != std::string::npos, what + line);
+    }
+    if (more)
+        more(p);
+}
+std::vector<float> impulses(std::size_t frames,
+                            std::initializer_list<std::pair<std::size_t, float>> at) {
+    std::vector<float> taps(frames, 0);
+    for (const auto& [n, v] : at)
+        taps[n] = v;
+    return taps;
+}
+void acceptance_suite() {
+    using convolver::DecayIssue;
+    // Review 1: a 1.0 s noise decay after 200 ms of silence (EDT was 2.32 s).
+    {
+        const int rate = 8000;
+        auto taps = std::vector<float>(1600, 0);
+        const auto decay = decaying_noise(rate, 2.5, 1.0, -400);
+        taps.insert(taps.end(), decay.begin(), decay.end());
+        accept("1.0 s decay after 200 ms of silence", rate, taps, {1.0, 1.0, 1.0});
+    }
+    // Review 3: a 1 kHz tone decaying with RT60 0.2 s over light noise, and a
+    // spike louder than the tone at 0.8 s (the curve read +110 dB, and the
+    // 125 Hz and 250 Hz bands gave EDTs of 168 s and 316 s).
+    {
+        const int rate = 48000;
+        Noise noise(17);
+        std::vector<float> taps(2 * static_cast<std::size_t>(rate));
+        for (std::size_t n = 0; n < taps.size(); ++n) {
+            const double t = static_cast<double>(n) / rate;
+            taps[n] = static_cast<float>(0.05 * std::sin(2 * std::numbers::pi * 1000 * t) *
+                                             std::pow(10.0, -3 * t / 0.2) +
+                                         5.7e-5 * noise.gaussian());
+        }
+        taps[static_cast<std::size_t>(0.8 * rate)] = 0.6f;
+        accept("late spike", rate, taps, {0.2, {}, {}, DecayIssue::range, "23 dB above the noise"},
+               [](const PairResponse& p) {
+                   for (const auto& curve : p.decay_db)
+                       for (const float level : curve)
+                           require(!std::isnan(level) && level < 10,
+                                   "acceptance: late spike: the curve stays below +10 dB");
+                   require(p.decay[4].t20_s && std::abs(*p.decay[4].t20_s - 0.2) < 0.01,
+                           "acceptance: late spike: the tone's 1 kHz band keeps T20 0.2 s");
+                   require(!p.decay[1].edt_s && !p.decay[1].t20_s && !p.decay[2].edt_s &&
+                               !p.decay[2].t20_s,
+                           "acceptance: late spike: no time at 125 Hz and 250 Hz");
+               });
+    }
+    // Review 4: a first arrival 7 dB and 21 dB above a 1.0 s tail (a rule
+    // dropped the tail's times). At 7 dB EDT's range is mostly the jump; at
+    // 21 dB so is T20's, and T30's samples cover just half of its range.
+    for (const double drop_db : {7.0, 21.0}) {
+        const int rate = 8000;
+        auto taps = decaying_noise(rate, 2.5, 1.0, -400);
+        double tail = 0;
+        for (std::size_t n = 1; n < taps.size(); ++n)
+            tail += static_cast<double>(taps[n]) * taps[n];
+        taps[0] = static_cast<float>(std::sqrt(tail * (std::pow(10.0, drop_db / 10) - 1)));
+        if (drop_db < 10)
+            accept("first arrival 7 dB above the tail", rate, taps, {{}, 1.0, 1.0});
+        else
+            accept("first arrival 21 dB above the tail", rate, taps,
+                   {{}, {}, 1.0, DecayIssue::coverage});
+    }
+    // jrp, 1329765: a decay truncated 0.1 s in (RT60 0.15 s, about 40 dB down)
+    // after a 5 ms delay (T20 0.149 s became unmeasurable).
+    {
+        const int rate = 48000;
+        std::vector<float> taps(240, 0);
+        for (std::size_t n = 0; n < static_cast<std::size_t>(0.1 * rate); ++n)
+            taps.push_back(
+                static_cast<float>(std::pow(10.0, -3 * static_cast<double>(n) / rate / 0.15)));
+        accept("truncated 0.15 s decay after 5 ms", rate, taps, {0.15, 0.15, {}});
+    }
+    // jrp, 1329765 and 4a742bf: a tap and one 60 dB down (it said "reaches
+    // only" a range it exceeded).
+    accept("two taps 60 dB apart", 48000, impulses(9600, {{0, 1}, {4800, 0.001f}}),
+           {{}, {}, {}, DecayIssue::coverage, "jumps across most of its measuring range"});
+    // jrp, 4a742bf: four sparse taps in 125 ms (333 s and 2,591 s).
+    accept("four taps, 20 dB steps", 48000,
+           impulses(6000, {{0, 1}, {2000, 0.1f}, {4000, 0.01f}, {5999, 0.001f}}),
+           {{}, {}, {}, DecayIssue::range, "reaches only 10 dB"});
+    accept("four taps, uneven", 48000,
+           impulses(6000, {{0, 1}, {500, 0.3f}, {3000, 0.03f}, {5900, 0.002f}}),
+           {{}, {}, {}, DecayIssue::coverage, "jumps across most of its measuring range"});
+    // Review 5: a tap and one 6 dB down 100 ms later (band EDTs of 1.8 s to 77 s).
+    accept("two taps 100 ms apart", 48000, impulses(9600, {{0, 1}, {4800, 0.5f}}),
+           {{}, {}, {}, DecayIssue::range, "reaches only 6 dB"});
+    // Review 5: a direct sound 9 dB above a 1.0 s tail that starts 30 ms
+    // later (EDT 2.70 s), and a first sample 10 dB above the tail with no
+    // gap (EDT 0.001 s from two samples).
+    for (const std::size_t gap : {std::size_t{240}, std::size_t{0}}) {
+        const int rate = 8000;
+        auto tail = decaying_noise(rate, 2.5, 1.0, -400);
+        double energy = 0;
+        for (const auto v : tail)
+            energy += static_cast<double>(v) * v;
+        std::vector<float> taps(gap + 1, 0);
+        taps[0] =
+            static_cast<float>(std::sqrt(energy * (std::pow(10.0, (gap ? 9 : 10) / 10.0) - 1)));
+        taps.insert(taps.end(), tail.begin(), tail.end());
+        // The tail's times remain: fitted from 9 or 10 dB down, over less of
+        // the noise, so within 10%.
+        accept(gap ? "direct 9 dB above a tail 30 ms later" : "first sample 10 dB above the tail",
+               rate, taps, {{}, 1.0, 1.0, DecayIssue::none, nullptr, 0.1});
+    }
+    // jrp, on 4a742bf: a plateau in the range. A tap, 104 ms of noise 120 dB
+    // down, then a tap 20 dB down with a quiet tail: the curve sits near -20 dB
+    // across T30's range, falling about 0.002 dB across the samples, and a
+    // near-perfect line through them gave T30 1,658 s.
+    {
+        const int rate = 48000;
+        Noise noise(23);
+        std::vector<float> taps(6000, 0);
+        taps[0] = 1;
+        for (std::size_t n = 1; n < 5000; ++n)
+            taps[n] = static_cast<float>(1e-6 * noise.gaussian());
+        taps[5000] = 0.1f;
+        for (std::size_t n = 5001; n < taps.size(); ++n) // A quiet, fast tail.
+            taps[n] =
+                static_cast<float>(1e-3 * std::pow(10.0, -3 * static_cast<double>(n - 5000) / 480));
+        accept("plateau at -20 dB", rate, taps,
+               {{}, {}, {}, DecayIssue::coverage, "jumps across most of its measuring range"},
+               [](const PairResponse& p) {
+                   require(
+                       p.decay[0].range_db >= 45 && p.decay[0].t30_issue == DecayIssue::coverage,
+                       "acceptance: plateau at -20 dB: T30 measured, then refused for coverage");
+               });
     }
 }
 
@@ -822,12 +896,12 @@ void summaries() {
     auto& band = curved.pairs.at(0).decay[0];
     band.range_db = 94;
     band.noise_floor = true;
-    band.unsteady = true;
+    band.t20_issue = convolver::DecayIssue::linearity;
     const auto reason = convolver::response_summaries(curved).at(0).decay;
-    require(reason == "In 1 to Out 1: reverberation time not measurable (the decay curve does not "
-                      "fall steadily).",
+    require(reason == "In 1 to Out 1: reverberation time not measurable (the decay curve is not a "
+                      "straight line).",
             "decay summary names the curve's shape: " + reason);
-    band.unsteady = false;
+    band.t20_issue = convolver::DecayIssue::range;
     const auto range = convolver::response_summaries(curved).at(0).decay;
     require(range.find("the decay reaches only 94 dB above the noise") != std::string::npos,
             "decay summary names the range: " + range);
@@ -856,9 +930,7 @@ int main() {
         decay_times();
         decay_from_onset();
         band_limit();
-        sparse_taps();
-        late_spike();
-        strong_first_arrival();
+        acceptance_suite();
         delay_keeps_decay();
         curve_from_onset();
         start_window_phase();
