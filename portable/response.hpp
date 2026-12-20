@@ -19,7 +19,7 @@ namespace convolver {
 struct ResponseOptions {
     std::size_t max_pairs = 64; // Pairs beyond this are counted, not analysed.
 };
-// The decay curves and times: the whole band first, then the octave bands.
+// The decay curves: the whole band first, then the octave bands.
 inline constexpr std::size_t decay_bands = 8;
 inline constexpr std::array<double, decay_bands> decay_band_centres_hz{0,    125,  250,  500,
                                                                        1000, 2000, 4000, 8000};

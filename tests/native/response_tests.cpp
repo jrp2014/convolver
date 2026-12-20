@@ -7,8 +7,8 @@
 // averages and sums the decay energy directly. Acceptance (the plan's
 // "Computing the analysis"): each cell's magnitude within 0.01 dB wherever it
 // is within 60 dB of the maximum; a pure delay's group delay within 1e-9 s;
-// T30 of an exponential decay of RT60 2.0 s within 2%; first arrival exact to
-// the sample; routing sums exact.
+// the decay curve within 0.01 dB of a direct backward sum; first arrival exact
+// to the sample; routing sums exact.
 #include "require.hpp"
 #include "response.hpp"
 #include <algorithm>

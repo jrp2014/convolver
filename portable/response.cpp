@@ -429,14 +429,14 @@ std::optional<Floor> lundeby(const std::vector<double>& energy, std::size_t firs
 // The band's decay curve (Schroeder's backward integral, relative to the
 // energy from the band's onset) up to its integration limit.
 struct Decay {
-    DecayCurve times;
-    std::vector<float> curve; // decay_curve_points over [0, times.limit_frames).
+    DecayCurve summary;
+    std::vector<float> curve; // decay_curve_points over [0, summary.limit_frames).
 };
 // `content` frames are the response; any after them are a band filter's
 // ringing, which the curve integrates but the noise floor and the range ignore.
 Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
     Decay result;
-    result.times.analysed = true;
+    result.summary.analysed = true;
     std::vector<double> energy(x.size());
     std::size_t first = x.size(), last = 0;
     for (std::size_t i = 0; i < x.size(); ++i) {
@@ -467,15 +467,15 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
                 end_level = block.level[i];
                 break;
             }
-        result.times.range_db = loudest - end_level;
+        result.summary.range_db = loudest - end_level;
     } else if (const auto floor = lundeby(energy, first, frames, rate)) {
-        result.times.noise_floor = true;
-        result.times.range_db = loudest - floor->noise_db;
+        result.summary.noise_floor = true;
+        result.summary.range_db = loudest - floor->noise_db;
         limit = std::min(floor->limit, last);
     } else {
         // No decay found more than 10 dB above the noise: no time is measured.
-        result.times.noise_floor = true;
-        result.times.range_db = std::min(loudest - second_half, 10.0);
+        result.summary.noise_floor = true;
+        result.summary.range_db = std::min(loudest - second_half, 10.0);
     }
     // Schroeder's integral, in place, relative to its total. Levels in dB are
     // taken only where the curve and the fits need them.
@@ -490,10 +490,10 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
     for (auto& v : energy)
         v /= sum;
     const auto& d = energy;
-    result.times.limit_frames = limit;
-    // ISO 3382-1 fits the decay from its onset: the band's first sample within
-    // 20 dB of its peak. Before it, leading silence (or a band filter's delay)
-    // would hold the curve near 0 dB and lengthen EDT.
+    result.summary.limit_frames = limit;
+    // The curve starts at the band's onset, its first sample within 20 dB of its
+    // peak, as ISO 3382-1 measures decays. Before it, leading silence (or a band
+    // filter's delay) would hold the curve near 0 dB.
     // The peak is taken before the integration limit: a later spike that
     // Lundeby's method left out with the noise would leave no onset, and
     // the curve's 0 dB would fall at the limit.
@@ -640,7 +640,7 @@ PairResponse analyse_pair(const Configuration& c, std::size_t input, std::size_t
         if (b > 0 && centre * std::numbers::sqrt2 >= rate / 2.0)
             continue; // The band reaches the Nyquist frequency.
         auto band = decay(b == 0 ? h : band_filtered(h, centre, rate), h.size(), rate);
-        r.decay[b] = band.times;
+        r.decay[b] = band.summary;
         r.decay_db[b] = std::move(band.curve);
     }
     path_magnitudes(arrival);
