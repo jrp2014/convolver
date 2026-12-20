@@ -625,6 +625,23 @@ filter's key took 13.3 ms, the gain figures 6.8 ms and reading the state
 to Audacity's start with 0.19.21; the start in Audacity has not been
 timed again with this build.
 
+PERF-84 (20 December 2026): a configuration list given to the tool is
+restored whole, as the plug-in keeps it, and plays its 48 kHz entry; the
+parts then also time the list's check and the estimated gain figure.
+Each filter of a restored list used to be validated (every tap read to
+check that it is finite) up to five times: when decoded, again in the
+list's check after decoding, when the plug-in checked the list, when it
+found the estimated gain figure and at every save. A decoded state and
+what the plug-in holds are now marked as validated, so each filter is
+validated once, when it is decoded (`native.host`
+`filters_validated_once`). For a list of six 10 s stereo filters at 44.1
+to 192 kHz (a 52 MB state), on a 4-core Linux cloud machine (Release,
+Clang 23, FFTW, medians of 20 trials in four alternating rounds of each
+build), the whole restore and save fell from 133 to 103 ms: `setState`
+from 81 to 63 ms and `getState` from 39 to 28 ms. A single 10 s filter's
+`getState` fell from 0.9 to 0.4 ms; the rest of its restore was within
+the spread.
+
 Two small changes were tried and not kept then: decoding the samples in
 one copy made no measurable difference, and summing a single path's gain
 figures without the shared buffer saved about 9 ms at 120 s, too little for

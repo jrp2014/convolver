@@ -686,6 +686,7 @@ HostSnapshot HostFilter::snapshot() const {
     // Save the whole list in place of its playing entry. Only a filter
     // carries a preset name. A failed first load reopens silent.
     HostSnapshot saved;
+    saved.validated = true; // Every filter was validated when it was accepted.
     saved.failed = failed();
     if (current_.filter)
         saved.preset_name = accepted_.preset;
@@ -888,7 +889,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         // ROBUST-18: a list a saved state could not hold (an adapter's own
         // mistake, as decoding and importing check the same) is refused
         // before any entry is read.
-        if (list && !storable_host_list(*list))
+        if (list && !storable_host_list(*list, state.validated))
             refuse(HostFailureKind::state_unreadable,
                    {.problem =
                         "the list of filters is damaged: it has too few or too many entries, an "
