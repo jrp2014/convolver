@@ -936,7 +936,6 @@ detail; change one only for an explicit need, with compatibility tests.
 | One FFT backend per binary; only FFTW has measured plans and wisdom | None | [FFT guide](docs/develop/fft-backends.md#selection-and-contract) |
 | FFTW wisdom is CPU-, build- and size-sensitive and process-global | None | [Planning](docs/use/command-line-fft-tuning.md) |
 | Core processing takes interleaved float buffers that must not overlap | None | [Engine API](docs/develop/library.md#engine-api) |
-| A VST3 host's own parameter list can show Status late after the host starts the plug-in or changes its rate or buses | None | [The Status parameter](docs/use/plugin-status.md#the-status-parameter) |
 | Latency and filter replacement are not instantaneous | None | [Replacement](docs/develop/plugin-contract.md#replacement-and-threads) |
 | Callback safety depends on the thread contract | None | [Invariants](docs/develop/architecture.md#invariants-to-preserve) |
 | Resource limits cap channels, paths, delays, text, IRs and state | EDGE-12 | [Core limits](docs/develop/library.md#resource-limits) |
