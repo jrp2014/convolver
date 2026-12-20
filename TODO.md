@@ -105,7 +105,6 @@ goes first whenever one is found.
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
-| 4 | **CI-121** | Catch duplicate TODO IDs across open pull requests in Lint | Prevent collisions before merge |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 | 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: DIAG-47; PERF-84, then PERF-85; API-4, PLUG-104 (after PLUG-102) and TEST-4; PLUG-105 after the Option E windows have run in hosts. The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
 
@@ -914,10 +913,6 @@ Two smaller notes from jrp's outside review of the 1.4.31 release
   not cross. **Done when** the night runs them, reports a regression past
   that threshold as an incident and records each night's figures for
   comparison, within the night's hour.
-
-- [ ] **CI-121 — Check open pull requests for duplicate TODO IDs.**
-  **Done when** Lint tells the later pull request which earlier one
-  already claims a new ID, without flagging references to existing work.
 
 - [ ] **CI-85 — Check what the portable pull request scope saves.** Since
   CI-84 (6 December 2026) a ready pull request that changes only portable

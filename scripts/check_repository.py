@@ -7,16 +7,19 @@ only the standard library and read files; they never change anything. Run
 from anywhere: python3 scripts/check_repository.py [--root DIR]. Large binary
 files are checked in the staged change (a commit hook); with --base COMMIT,
 only they are checked, in the commits since COMMIT (a pull request in CI).
+With --open-pr NUMBER, compare new TODO IDs with earlier open PRs via GitHub.
 """
 
 import argparse
 import ast
+import base64
+import os
 import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from helpers import GitError, git
+from helpers import GitError, git, github
 
 # Dated records and preserved copies: never rewritten, so not held to these rules.
 RECORDS = ('historical/', 'docs/historical/', 'docs/archive/', 'docs/review-2026-10/')
@@ -171,6 +174,11 @@ def read(root, name):
     return (root / name).read_text(encoding='utf-8', errors='replace')
 
 
+def done_section(text):
+    done = re.search(r'^## Done[ \t]*\n(.*?)(?=^#|\Z)', text, re.MULTILINE | re.DOTALL)
+    return done.group(1) if done else ''
+
+
 def check_todo_ids(root, files, errors):
     if not (root / 'TODO.md').exists():
         errors.append('TODO.md: missing')
@@ -201,8 +209,7 @@ def check_todo_ids(root, files, errors):
             continue
         # Only the Done section folds into TODO; a ticked line anywhere else
         # would land in another page and leave the ID undefined.
-        done = re.search(r'^## Done[ \t]*\n(.*?)(?=^#|\Z)', read(root, name), re.MULTILINE | re.DOTALL)
-        for match in TODO_DEFINITION.finditer(done.group(1) if done else ''):
+        for match in TODO_DEFINITION.finditer(done_section(read(root, name))):
             identifier = match.group(2)
             if match.group(1) == ' ':
                 errors.append(f'{name}: {identifier} is not ticked; a fragment lists only finished items')
@@ -226,6 +233,114 @@ def check_todo_ids(root, files, errors):
                         f'{name}:{number}: {identifier} is not defined in TODO.md; add the item there or correct the ID'
                     )
     return defined
+
+
+# The leading IDs in a PR title reserve work before the records exist.
+# Stop at the first descriptive word, even in a title without a colon.
+TITLE_ID = re.compile(r'([A-Z][A-Z0-9]*)-(\d+)(?:\.\.(?:\1-)?(\d+))?(?![\w-])')
+
+
+def title_ids(title):
+    rest = title.strip()
+    ids = set()
+    while match := TITLE_ID.match(rest):
+        group, first, last = match.groups()
+        ids.add(f'{group}-{first}')
+        # A typo in someone else's range must not expand without bound.
+        if last and 0 < int(last) - int(first) < 1000:
+            ids.update(f'{group}-{n}' for n in range(int(first) + 1, int(last) + 1))
+        rest = re.sub(r'^[\s,/+&]*(?:and\s+)?', '', rest[match.end() :])
+    return ids
+
+
+def claims(title, records, known):
+    """New IDs only. A reference or work on an existing item is not a reservation."""
+    ids = title_ids(title)
+    for name, text in records.items():
+        if is_fragment(name):
+            match = re.match(r'changes/([A-Z][A-Z0-9]*-\d+)(?:-|\.md$)', name)
+            if match:
+                ids.add(match.group(1))
+        definitions = done_section(text) if is_fragment(name) else text
+        ids.update(match.group(2) for match in TODO_DEFINITION.finditer(definitions))
+    return ids - known
+
+
+def base_ids(root):
+    """The first parent of the PR merge is the base, before this PR's claims."""
+    names = git('ls-tree', '-rz', '--name-only', 'HEAD^1', '--', 'TODO.md', FRAGMENTS, TODO_ARCHIVE, cwd=root)
+    ids = set()
+    for name in names.split('\0'):
+        if name == 'TODO.md' or is_fragment(name) or (name.startswith(TODO_ARCHIVE) and name.endswith('.md')):
+            text = git('show', 'HEAD^1:' + name, cwd=root)
+            for match in TODO_DEFINITION.finditer(done_section(text) if is_fragment(name) else text):
+                if name == 'TODO.md' or match.group(1) != ' ':
+                    ids.add(match.group(2))
+    return ids
+
+
+def pages(path, limit=None):
+    page = 1
+    while True:
+        rows = github(f'{path}per_page=100&page={page}')
+        yield from rows
+        if len(rows) < 100:
+            return
+        if limit and page * 100 >= limit:
+            raise ValueError(f'cannot check all files at the {limit}-file GitHub limit')
+        page += 1
+
+
+def open_pulls(repo):
+    return pages(f'/repos/{repo}/pulls?state=open&sort=created&direction=asc&')
+
+
+def pull_records(repo, number):
+    """Read only changed records, by blob ID. A patch can be missing or truncated."""
+    records = {}
+    for item in pages(f'/repos/{repo}/pulls/{number}/files?', limit=3000):
+        name = item['filename']
+        if item['status'] == 'removed' or not (name == 'TODO.md' or is_fragment(name)):
+            continue
+        blob = github(f'/repos/{repo}/git/blobs/{item["sha"]}')
+        if blob['encoding'] != 'base64':
+            raise ValueError(f'unexpected blob encoding for PR #{number}')
+        records[name] = base64.b64decode(blob['content']).decode('utf-8')
+    return records
+
+
+def conflicts(repo, number, known):
+    """The lowest open PR number keeps each ID, including drafts."""
+    titles = {pr['number']: pr['title'] for pr in open_pulls(repo)}
+    if number not in titles:
+        raise ValueError(f'PR #{number} is not in the open pull requests')
+    ours = claims(titles[number], pull_records(repo, number), known)
+    owners = {}
+    for earlier in sorted(titles):
+        if earlier >= number or not ours:
+            break
+        other = claims(titles[earlier], pull_records(repo, earlier), known)
+        for identifier in ours & other:
+            owners[identifier] = earlier
+        ours -= other
+    return owners
+
+
+def check_open_claims(root, number):
+    try:
+        repo = os.environ['GITHUB_REPOSITORY']
+        owners = conflicts(repo, number, base_ids(root))
+    except (GitError, OSError, KeyError, TypeError, ValueError) as error:
+        print(f'Could not check open TODO claims for PR #{number}: {error}', file=sys.stderr)
+        return 1
+    for identifier, earlier in sorted(owners.items()):
+        print(
+            f'::error::{identifier} is already claimed by https://github.com/{repo}/pull/{earlier}. '
+            f'Use the next free ID in PR #{number} and update its title, records and references.'
+        )
+    if not owners:
+        print(f'No new TODO ID in PR #{number} conflicts with an earlier open pull request.')
+    return int(bool(owners))
 
 
 def check_user_pages(root, files, defined, errors):
@@ -793,12 +908,16 @@ def check(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[1])
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--open-pr', type=int, help='check new TODO IDs against earlier open PRs (Lint only)')
+    mode.add_argument(
         '--base',
         metavar='COMMIT',
         help='check the large files that HEAD adds since COMMIT (a pull request in CI), instead of the staged change',
     )
     args = parser.parse_args()
+    if args.open_pr is not None:
+        return check_open_claims(args.root.resolve(), args.open_pr)
     if args.base:
         # The other rules hold for the whole tree, so pre-commit has checked them.
         errors = []
