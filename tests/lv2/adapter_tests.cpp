@@ -2882,6 +2882,24 @@ void skipped_runs_logged(host::World& world) {
 // add up to the samples sent, never fewer (a report lost) or more (given
 // twice). One invalid sample in each of several runs, faster than the
 // threaded worker reports them.
+// The invalid samples the log reports: "the host sent invalid samples
+// (once)" or "(N times)".
+std::uint64_t invalid_samples_reported(host::Plugin& p) {
+    std::uint64_t reported = 0;
+    const std::lock_guard lock(p.log.mutex);
+    const std::string marker = "the host sent invalid samples (";
+    for (const auto& m : p.log.messages) {
+        const auto at = m.text.find(marker);
+        if (at == std::string::npos)
+            continue;
+        const auto count = m.text.substr(at + marker.size());
+        reported += count.rfind("once", 0) == 0 ? 1 : std::stoull(count);
+    }
+    return reported;
+}
+
+// DIAG-46: each fault is reported once, on one processor and on the one a
+// new Latency builds after the first's faults were reported.
 void fault_reports_once_each(host::World& world, const fs::path& work) {
     const auto files = worker_files(work);
     for (const auto mode :
@@ -2896,29 +2914,29 @@ void fault_reports_once_each(host::World& world, const fs::path& work) {
             const std::lock_guard lock(p->log.mutex);
             p->log.messages.clear();
         }
-        constexpr int runs = 12;
         std::vector<float> invalid(2 * 64, 0.f);
         invalid[10] = std::numeric_limits<float>::quiet_NaN();
-        for (int i = 0; i < runs; ++i)
-            static_cast<void>(render(*p, invalid, 64, 64));
+        const auto send = [&](int runs) {
+            for (int i = 0; i < runs; ++i)
+                static_cast<void>(render(*p, invalid, 64, 64));
+            settle(*p);
+            settle(*p);
+        };
+        constexpr int first = 12, replaced = 3;
+        send(first);
+        const auto reported = invalid_samples_reported(*p);
+        check(reported == first, label + std::to_string(reported) +
+                                     " invalid samples reported for " + std::to_string(first) +
+                                     " sent");
+        // A new processor counts from 0, below the total already reported.
+        p->latency_frames = 256;
         settle(*p);
         settle(*p);
-        // "the host sent invalid samples (once)" or "(N times)".
-        std::uint64_t reported = 0;
-        {
-            const std::lock_guard lock(p->log.mutex);
-            const std::string marker = "the host sent invalid samples (";
-            for (const auto& m : p->log.messages) {
-                const auto at = m.text.find(marker);
-                if (at == std::string::npos)
-                    continue;
-                const auto count = m.text.substr(at + marker.size());
-                reported += count.rfind("once", 0) == 0 ? 1 : std::stoull(count);
-            }
-        }
-        check(reported == runs, label + std::to_string(reported) +
-                                    " invalid samples reported for " + std::to_string(runs) +
-                                    " sent");
+        check(p->latency == 256, label + "the new Latency plays");
+        send(replaced);
+        const auto more = invalid_samples_reported(*p) - reported;
+        check(more == replaced, label + std::to_string(more) + " invalid samples reported for " +
+                                    std::to_string(replaced) + " sent to the new processor");
     }
 }
 

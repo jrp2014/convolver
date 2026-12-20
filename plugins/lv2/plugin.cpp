@@ -238,19 +238,15 @@ struct Instance {
     // measured from is the processor's (HostProcessor::clear_faults(), which
     // HostFilter::load calls on an accepted load; a new processor starts at 0).
     std::atomic<bool> fault_report_queued{false};
-    // The fault total the last report covers: set by run() once
-    // schedule_work() has accepted a report, and by work() once it has
-    // logged. DIAG-46: run()'s store can land after work()'s, with a
-    // synchronous worker (work() inside schedule_work(), as when a host
-    // free-wheels) or a quick worker thread, leaving the total run() saw
-    // rather than the one work() logged. On the same processor that is
-    // never more than work() logged, as only run() counts faults and it is
-    // busy scheduling meanwhile, so at worst run() asks for one more report,
-    // which finds nothing new to log (HostFilter::observe() returns each
-    // fault once, under `control`). A total taken from the processor that
-    // played before the newest is replaced when run() adopts the newest
-    // (reset to 0 when no report is queued) or by the queued report's work(). No report is lost or
-    // given twice (lv2.adapter fault_reports_once_each).
+    // The fault total the last report covers, which only decides when run()
+    // asks for another: set by run() just before schedule_work() (put back
+    // if the queue refuses) and by work() once it has logged, so work()'s
+    // store always comes last, even when work() runs inside schedule_work()
+    // (DIAG-46). Reset to 0 when run() adopts a new processor with no report
+    // queued; a queued report's work() stores the new processor's total.
+    // Logging cannot repeat a fault: HostFilter::observe() returns each one
+    // once, under `control`. A fault the replaced processor counted after
+    // the control side last observed it is never logged (DIAG-48).
     std::atomic<std::uint64_t> faults_reported{0};
     // ROBUST-17: blocks run() played with no processor, writing silence:
     // before activation, after deactivation, or when activation could not
@@ -1166,22 +1162,24 @@ Status shown_status(const Instance& p) {
 
 // DIAG-1: new faults are explained by work(), outside the audio thread. One
 // report at a time; a host without a worker explains them at the next save,
-// restore, activation or deactivation. The total is stored after
-// schedule_work() returns, which may be after work() has stored its own
-// (faults_reported, DIAG-46).
+// restore, activation or deactivation. The total is stored before
+// schedule_work(), so a work() that runs inside it, or on a quick worker
+// thread, stores last (faults_reported, DIAG-46).
 void report_faults(Instance& p) {
     const auto total = fault_total(p);
+    const auto previous = p.faults_reported.load(std::memory_order_relaxed);
     // Only for faults no report was scheduled for yet.
-    if (!p.schedule || !p.playing || !p.playing->faults_since_clear() ||
-        total <= p.faults_reported.load(std::memory_order_relaxed) ||
+    if (!p.schedule || !p.playing || !p.playing->faults_since_clear() || total <= previous ||
         p.fault_report_queued.exchange(true, std::memory_order_acq_rel))
         return;
+    p.faults_reported.store(total, std::memory_order_relaxed);
     Request r;
     r.kind = RequestKind::faults;
-    if (p.schedule->schedule_work(p.schedule->handle, sizeof r, &r) == LV2_WORKER_SUCCESS)
-        p.faults_reported.store(total, std::memory_order_relaxed);
-    else
+    if (p.schedule->schedule_work(p.schedule->handle, sizeof r, &r) != LV2_WORKER_SUCCESS) {
+        // No work() ran, so nothing else has stored since.
+        p.faults_reported.store(previous, std::memory_order_relaxed);
         p.fault_report_queued.store(false, std::memory_order_release);
+    }
 }
 
 // Asks the worker to apply a newly chosen setting (WorkerSetting): LV2-7, a

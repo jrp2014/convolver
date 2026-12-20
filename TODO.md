@@ -384,6 +384,14 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   silent; and the host makes room for the taller window, with Choose Filter
   keeping focus and the controls below it reachable.
 
+- [ ] **DIAG-48 — Faults in the block where a new processor takes over.**
+  A fault the playing processor counts after the control side last observed
+  it and before the audio thread adopts its replacement (a new Latency; in
+  the Audio Unit and VST3 also restored state with another Latency) is never
+  logged, and Fault shows only for that block. **Done when** a test in each
+  format shows such a fault reported once, without the audio thread
+  allocating or locking.
+
 ## FFmpeg integration
 
 Parked by jrp: a patched FFmpeg tree adds uncomfortable coupling, and the
@@ -789,19 +797,6 @@ and weaker atomics without a measurement and a correctness argument.
   call `HostProcessor` counts itself can be explained with an older
   refusal's figures. **Done when** a test shows stale or mixed figures and
   the fix passes it, or shows none can occur.
-- [ ] **DIAG-48 — Faults in the block where a new processor takes over.**
-  Found with DIAG-46: a fault the playing processor counts after the control
-  side last observed it (`log_faults()`, `observe_faults()`) and before the
-  audio thread adopts its replacement (a new Latency, a Gain mode or a load
-  that builds one) is never logged, and the Status does not show it, since
-  observing reads the newest processor and the replaced one is then freed.
-  Shown in LV2 with a synchronous and a threaded worker: one invalid sample
-  in the block where the Latency changes is neither logged nor shown, where
-  the same block without the change logs it (a probe on `main` at
-  `9ff1d0f`, 20 December 2026). The Audio Unit and VST3 observe the same way
-  (`HostInstance::observe_faults()`). **Done when** a test in each format
-  shows such a fault reported once, without the audio thread allocating or
-  locking.
 - [ ] **PERF-84 — Validate a filter once when loading.** A configuration
   list restored cold is validated up to five times per entry (decode,
   `check_host_list`, `storable_host_list`, the tail, the estimate), and

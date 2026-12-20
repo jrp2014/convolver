@@ -3,16 +3,21 @@
 
 ## For contributors
 
-- LV2 (DIAG-46): the fault total `run()` records after scheduling a report
-  can land after the one `work()` records, with a synchronous or quick
-  worker. It is never more than was logged, and `HostFilter::observe()`
-  returns each fault once, so no report is lost or given twice; the comment
-  on `faults_reported` now says so, and `lv2.adapter`'s
-  `fault_reports_once_each` checks that the invalid samples reported add
-  up to those sent, with synchronous, immediate and threaded workers.
+- LV2 (DIAG-46): `run()` now records the fault total a report covers
+  before scheduling it, and puts the old total back if the queue refuses,
+  so the total `work()` records after logging always lands last. Before,
+  a worker thread pre-empted at the wrong moment could leave the replaced
+  processor's total in place, holding back the next processor's reports
+  until its count passed it. `HostFilter::observe()` already returned each
+  fault once, so nothing was logged twice. `lv2.adapter`'s
+  `fault_reports_once_each` checks that the invalid samples reported add up
+  to those sent, on one processor and on the one a new Latency builds, with
+  synchronous, immediate and threaded workers. A fault counted in the block
+  where a new processor takes over is still lost (DIAG-48).
 
 ## Done
 
-- [x] **DIAG-46 — LV2 fault-report ordering.** 20 December 2026, no
-  report can be lost or given twice; the comment states the invariant
+- [x] **DIAG-46 — LV2 fault-report ordering.** 20 December 2026, PR #741:
+  the total is recorded before the report is scheduled, and a test checks
+  each fault is reported once on the same and a replacement processor
   ([LV2 adapter](../plugins/lv2/plugin.cpp)).
