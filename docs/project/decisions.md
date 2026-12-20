@@ -1663,6 +1663,28 @@ Contents: [direction](#direction) · [releases](#releases) ·
   the host starts the plug-in or changes its settings, because Convolver
   does not ask a host that is setting it up to read its parameters again;
   this is a documented limitation (jrp, choosing HOST-24's approach).
+- **19 December 2026.** For prepared filter comparisons (EDGE-4), keep
+  the playing filter at full level while the incoming one builds up its
+  history. A deterministic wait is acceptable, a gap in the music is not.
+  Set the wait at preparation, independently of callback size and machine
+  load, then crossfade over 5.33 ms. Test delayed impulses, linear-phase
+  corrections and rapid switches
+  ([filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#what-switching-sounds-like)).
+- **20 December 2026.** A selection during a prepared switch's warm-up
+  replaces that switch, because nothing of the pending filter has been
+  heard. Selecting the filter still playing cancels the switch, and
+  selecting another starts that filter's warm-up at once. Only a
+  crossfade already under way finishes first. The warm-up stays the
+  incoming filter's full tail until a shorter rule, such as the remaining
+  energy falling below −80 dB, has been compared in renders and by
+  listening
+  ([filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#what-switching-sounds-like)).
+- **20 December 2026.** Run the two filters under comparison continuously,
+  including the selected pair in a larger bank. Leave the other prepared
+  slots idle. Warm a new partner while the playing filter carries on.
+  Keep ordinary single-filter playback at its existing cost
+  ([filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#what-switching-sounds-like),
+  [measurements](../develop/fft-measurements.md#continuous-ab-comparison)).
 
 ## Identities and file formats
 

@@ -85,6 +85,13 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Filter comparison (EDGE-4) has a private processor for preparing
+  corrections, matching their wet levels by attenuation and switching
+  with a crossfade. Both sides play through the same input continuously
+  so the fade between them can start at once. The plug-ins do not offer
+  these controls yet.
+- Engine delay lines now reset in constant time per channel. A prepared
+  bank of more than two limits the buffers cleared for a new partner.
 - Tests (HOST-24): the new `vst3.pedalboard` plays the bundle in Pedalboard
   with growing calls and a rate change, against a direct convolution; it
   skips itself without the `pedalboard` module, which the Linux VST3 CI job
