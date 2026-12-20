@@ -329,6 +329,11 @@ if(CONVOLVER_BUILD_NATIVE)
     # The speaker table of plugins/identities.json (PLUG-4), used by speaker_notice.
     target_include_directories(convolver_host PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
     set(native_targets convolver_core convolver_host)
+    # EDGE-4: private, independent of the plug-in windows and installed API.
+    add_library(convolver_analysis STATIC portable/comparison.cpp)
+    target_link_libraries(convolver_analysis PUBLIC Convolver::core)
+    set_target_properties(convolver_analysis PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    list(APPEND native_targets convolver_analysis)
     # PLUG-3: preset files for every plug-in format, without any plug-in SDK.
     # Private to this build (not installed); adapters and the preset tool link it.
     add_library(convolver_presets STATIC portable/presets.cpp)
@@ -424,6 +429,11 @@ if(CONVOLVER_BUILD_NATIVE)
         list(APPEND native_targets convolver_cli convolver_preset_tool convolver_equalizer_apo)
     endif()
     if(CONVOLVER_BUILD_BENCHMARKS)
+        # EDGE-4: a single filter and a continuous comparison pair.
+        add_executable(convolver_comparison_benchmark tests/native/benchmarks/comparison.cpp)
+        target_include_directories(convolver_comparison_benchmark PRIVATE portable)
+        target_link_libraries(convolver_comparison_benchmark PRIVATE convolver_analysis)
+        list(APPEND native_targets convolver_comparison_benchmark)
         add_executable(convolver_benchmark tests/native/benchmark.cpp)
         target_include_directories(convolver_benchmark PRIVATE portable)
         target_link_libraries(convolver_benchmark PRIVATE convolver_core)
@@ -515,6 +525,8 @@ if(CONVOLVER_BUILD_NATIVE)
             set_tests_properties(${name} PROPERTIES LABELS "${arg_LABELS}" TIMEOUT 120)
             set(test_targets ${test_targets} ${target} PARENT_SCOPE)
         endfunction()
+        convolver_native_test(native.comparison convolver_comparison_tests
+            SOURCES tests/native/comparison_tests.cpp LIBRARIES convolver_analysis)
         convolver_native_test(native.fft convolver_fft_tests
             SOURCES tests/native/fft_tests.cpp LIBRARIES convolver_core)
         if(fft_backend STREQUAL "PFFFT")

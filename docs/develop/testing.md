@@ -81,6 +81,21 @@ and `native.engine.idle_baseline`). The lifecycle tests and
 still stop at their first failure, which goes when one is next split into
 cases.
 
+- `native.comparison` checks the private wet-only comparison processor
+  with matching on and off, a direct pink-noise power integral for a comb
+  filter, signed routes, silent slots and allocation-guarded switches at
+  several callback sizes. Both sides of the pair retain their history
+  through a switch and back. A ten-second impulse checks that a late
+  reflection and a second output's delay survive a switch during silence.
+  Choosing a candidate starts its history without playing it. A delayed
+  impulse outside the pair checks the exact warm-up and
+  that selections during a crossfade wait. Selections during warm-up are
+  checked too: a return to the playing slot must leave its output
+  bit-identical to an uninterrupted engine, and another slot must start
+  its own warm-up at once. Identical linear-phase corrections are compared
+  with an uninterrupted engine. The tests also check the reset budget and
+  refusal of invalid buffers before any audio is written. They do not
+  exercise a plug-in or its window.
 - `native.fft`: independent direct DFT, canonical spectrum layout, DC/Nyquist,
   forward/inverse normalization and padded lengths. At lengths 16 and 32
   it also inverts the exact spectrum of a delayed impulse, independently

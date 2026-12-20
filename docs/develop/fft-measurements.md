@@ -120,7 +120,8 @@ measurements ([reproduce](#reproduce)). The conclusions that guide current
 choices are in the FFT guide; read this page when you need the evidence or
 are about to measure again.
 
-Contents: [comparison with Zita](#comparison-with-zita-convolver) ·
+Contents: [continuous A/B comparison](#continuous-ab-comparison) ·
+[comparison with Zita](#comparison-with-zita-convolver) ·
 [comparing Accelerate and FFTW](#comparing-accelerate-and-fftw) ·
 [backend and wisdom comparison](#backend-and-wisdom-comparison) ·
 [Ooura with the new engine](#ooura-with-the-nonuniform-engine) ·
@@ -141,6 +142,54 @@ Contents: [comparison with Zita](#comparison-with-zita-convolver) ·
 [performance then and now](#performance-then-and-now) ·
 [extreme levels and the FFTW plan](#extreme-levels-and-the-fftw-plan) ·
 [reproduce](#reproduce)
+
+## Continuous A/B comparison
+
+On 20 December 2026, on an Apple M5 Max with AppleClang 21 and Accelerate,
+the private comparison processor took 2.00 to 2.07 times as long per
+callback as a single engine. Both filters run even between selections.
+The 8 × 8 matrix took the largest share of the available time. In that
+case each output sums eight separate convolutions per filter.
+
+[Raw results](../benchmarks/2026-12-20-edge4-pair.csv) at 48 kHz, zero
+latency, 64 and 256 frames. The table gives the 64-frame results in
+microseconds, with 1,333 µs available. Mean and 99th percentile (p99)
+are the medians of three runs. Maximum is the slowest call in any run.
+Memory counts the engine buffers used for admission, excluding input
+files, analysis scratch space and other process memory.
+
+| Filter | One mean | Pair mean | Pair p99 | Pair maximum | Pair buffers (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Stereo correction | 3.53 | 7.17 | 15.54 | 29.00 | 4.65 |
+| Crossover, 2 in and 6 out | 8.05 | 16.19 | 23.92 | 40.83 | 13.40 |
+| Eight independent channels | 13.37 | 26.80 | 35.08 | 58.33 | 17.78 |
+| 8 × 8 matrix, 64 paths | 70.72 | 146.68 | 170.58 | 787.54 | 133.31 |
+| Stereo reverb, 10 s | 4.81 | 9.76 | 53.71 | 68.50 | 32.59 |
+| Stereo reverb, 30 s | 7.52 | 15.29 | 51.29 | 83.38 | 90.59 |
+| True stereo reverb, 30 s | 13.27 | 27.06 | 59.29 | 87.21 | 179.10 |
+
+No pair call exceeded its period in 107,520 timed calls across both
+block sizes. These were unpaced wall times on one Mac. They exclude
+host scheduling, plug-in overhead and preparation. They cannot establish
+how many instances will meet a host deadline. Matching was off. The
+30 s responses exceed the prototype's 1,048,576-tap matching limit.
+
+The [benchmark](../../tests/native/benchmarks/comparison.cpp) uses
+distinct seeded noise for the two filters. Corrections, crossover and
+matrix have 65,536 taps per path. Reverbs use decaying noise, with
+two paths for stereo and four for true stereo. Each engine processes
+at least a full response of input before timing. The benchmark alternates
+the order of the single engine and pair each round, processes 262,144
+frames per run and switches the pair every 8,192 frames, including the
+5.33 ms fades. It checks for nonfinite output outside the timer.
+
+To repeat on a Mac with Accelerate, from the repository root, run
+
+```sh
+cmake -S . -B build-pair -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_BENCHMARKS=ON
+cmake --build build-pair --target convolver_comparison_benchmark
+build-pair/convolver_comparison_benchmark > pair.csv
+```
 
 ## Comparison with Zita Convolver
 

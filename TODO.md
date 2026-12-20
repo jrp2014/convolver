@@ -616,7 +616,11 @@ and the owner's decision its row names, and keeps its
   and the host's program selection with the crossfade, optionally at
   matched loudness (attenuation only), within the saved-state limit
   together, a host switch landing the same in every render and a project
-  reopening as it sounded when saved. Effort M to L.
+  reopening as it sounded when saved. Effort M to L. **Remains:** the
+  window, host switching (step 4), saved state, automation, blind
+  comparison, Clip-safe qualification and a listening check of the
+  wait for a new partner. The private processor runs the comparison
+  pair continuously and warms a replacement while the current slot plays.
 - [ ] **EDGE-5 — Publish the workloads and the evidence.** **Done when**
   the guides state PERF-3's workloads beside other convolvers and a
   `docs/use/` page shows a `--compare` null test, with jrp's approval of the
