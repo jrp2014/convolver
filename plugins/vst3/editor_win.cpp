@@ -419,6 +419,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void read_settings();
     void read_bypass();
     double plain(const Setting& s);
+    std::wstring gain_note_shown();
     int position(const Setting& s, double value) const;
     double value_at(const Setting& s, LRESULT position) const;
     std::wstring watch_note_text() const;
@@ -1755,9 +1756,11 @@ int Editor::arrange(bool place_controls, bool defer) {
                 y + (row_h - line) / 2, px(unit_width), line);
             y += row_h;
             if (mode) {
-                // What the box cannot say in Estimated or Clip-safe: the
-                // note read_settings() shows, none while the mode is pending.
-                const int h = wrapped_height(small_, window_text(mode->value), content_wide);
+                // What the box cannot say in Estimated or Clip-safe, none
+                // while the mode is pending: from the content and the
+                // parameter, so the size asked for before the controls exist
+                // has it.
+                const int h = wrapped_height(small_, gain_note_shown(), content_wide);
                 put(mode->value, content_left, y + px(4), content_wide, h, h > 0);
                 y += h > 0 ? h + px(4) : 0;
             }
@@ -2234,6 +2237,16 @@ double Editor::plain(const Setting& s) {
     return p ? p->toPlain(controller->getParamNormalized(s.tag)) : NAN;
 }
 
+// PLUG-50: the note under the Gain row, only while the report is for the
+// mode the parameter has (gain_display()); read_settings() shows it and
+// arrange() makes room for it.
+std::wstring Editor::gain_note_shown() {
+    const double choice = gain_mode_ != SIZE_MAX ? plain(settings_[gain_mode_]) : NAN;
+    return gain_display(choice, content_.reported_gain_mode) == GainDisplay::automatic
+               ? wide(content_.gain_note)
+               : L"";
+}
+
 int Editor::position(const Setting& s, double value) const {
     // PLUG-52: Gain along its taper, in thousandths of the travel.
     if (s.taper)
@@ -2307,7 +2320,7 @@ void Editor::read_settings() {
             // Latency, the time it adds. arrange() sizes both to their text.
             const std::wstring note =
                 i == gain_mode_
-                    ? (display == GainDisplay::automatic ? wide(content_.gain_note) : L"")
+                    ? gain_note_shown()
                     : wide(latency_choice_note(index, content_.sample_rate, content_.latency_waits,
                                                content_.latency_next_start));
             if (window_text(s.value) != note) {

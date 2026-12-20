@@ -546,9 +546,9 @@ void window(const fs::path& picture) {
                 fits(setting(shown, 1, win::value)),
             "the note under the Gain row is not in the notes' small type, or is cut off");
     reads(gain, L"Each filter gets its own gain when it loads.", "Gain in No clipping");
-    // The host's Manual (automation, its own controls): the note goes and
-    // the rows below close up over it, as on macOS; the host's No clipping
-    // brings both back. arrange() sizes the note to the text shown.
+    // The host's Manual (its generic controls, or a preset): the note goes
+    // and the rows below close up over it, as on macOS; the host's No
+    // clipping brings both back.
     HWND gain_note = setting(shown, 1, win::value);
     const auto mix_top = [&] {
         RECT r{};
@@ -1262,6 +1262,56 @@ void window(const fs::path& picture) {
     p.terminate();
 }
 
+// PLUG-50: the note under the Gain row is in the size a view asks for
+// before it is attached, so a project restored in No clipping opens with
+// room for it and asks the host for no other height once it shows it.
+void gain_note_in_opening_size() {
+    HostApplication context;
+    Handler handler; // Outlive the controller and the view, which hold them.
+    Frame frame;
+    Processor p;
+    Controller c;
+    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
+                c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
+                c.connect(&p) == kResultOk,
+            "opening size: initialize");
+    SpeakerArrangement mono = SpeakerArr::kMono;
+    require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "opening size: buses");
+    p.activateBus(kAudio, kInput, 0, true);
+    p.activateBus(kAudio, kOutput, 0, true);
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
+            "opening size: activate");
+    c.setParamNormalized(gain_mode_id, 1.0); // No clipping, with no filter.
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue && view->setFrame(&frame) == kResultTrue,
+            "opening size: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "opening size: attach");
+    pump();
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "opening size: no window");
+    tick(shown, win::refresh_timer);
+    HWND note = setting(shown, 1, win::value);
+    std::string heights;
+    for (const auto& asked : frame.asked)
+        if (asked.getHeight() != size.getHeight())
+            heights += " " + std::to_string(asked.getHeight());
+    require(text(note) == L"Each filter gets its own gain when it loads." &&
+                IsWindowVisible(note) && fits(note) && heights.empty(),
+            "the opening size of " + std::to_string(size.getHeight()) +
+                " did not hold the Gain note: asked" + heights + ", note " + utf8(text(note)));
+    require(view->removed() == kResultOk, "opening size: remove");
+    view->release();
+    DestroyWindow(host);
+    p.setActive(false);
+    p.disconnect(&c);
+    c.disconnect(&p);
+    c.terminate();
+    p.terminate();
+}
+
 // PLUG-22 with PLUG-23: a 2->6 crossover on a six-channel track has no dry
 // signal, so Mix is dimmed with the report's note under it, across
 // refreshes, and the Audio section names the ignored inputs.
@@ -1325,6 +1375,7 @@ int main(int argc, char** argv) {
     try {
         window(argc > 1 ? fs::path(argv[1]) : fs::path());
         mix_note();
+        gain_note_in_opening_size();
         std::cout << "VST3 window checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
