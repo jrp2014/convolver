@@ -325,17 +325,18 @@ OSStatus Effect::ChangeStreamFormat(AudioUnitScope scope, AudioUnitElement eleme
     const auto result = AUBase::ChangeStreamFormat(scope, element, previous, next);
     if (result != noErr)
         return result;
-    const auto formats = stream_layout(); // On the thread that set them (AU-23).
     host_rate_.store(Output(0).GetStreamFormat().mSampleRate);
-    if (previous.mSampleRate != next.mSampleRate)
-        timing_changed(); // Seconds depend on the rate.
     {
-        // The copy the other threads read; whether the filter counts as
-        // checked depends on the formats.
+        // The copy the other threads read, from the thread that set the
+        // formats (AU-23), before the listeners below are told: one that sets
+        // them again then copies its own after this. Whether the filter
+        // counts as checked depends on the formats.
         const Locked lock(*this);
-        layout_ = formats;
+        layout_ = stream_layout();
         update_status();
     }
+    if (previous.mSampleRate != next.mSampleRate)
+        timing_changed(); // Seconds depend on the rate.
     notify_status();
     return result;
 }
