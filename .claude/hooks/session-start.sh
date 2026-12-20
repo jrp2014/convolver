@@ -102,6 +102,17 @@ install_newest_clang() {
   "${bin}/clang++" --version | head -1
 }
 
+# Pedalboard loads the Release bundle in a separate Python environment.
+install_pedalboard() {
+  local venv="${HOME}/.cache/convolver-pedalboard"
+  if { [ -x "${venv}/bin/python" ] || python3 -m venv "$venv"; } &&
+     "${venv}/bin/python" -m pip install -q --only-binary=:all: --upgrade pedalboard numpy; then
+    echo "For vst3.pedalboard configure with -DPython3_EXECUTABLE=${venv}/bin/python" >> "$status"
+  else
+    warn "Could not install Pedalboard and NumPy. The optional vst3.pedalboard test may skip."
+  fi
+}
+
 # The plug-in host tests' tools: xvfb for pluginval (JUCE needs an X server)
 # and Ardour's headless tools (the Ardour test of the LV2 and VST3 plug-ins). They are large and
 # few changes need them, so they install in the background.
@@ -178,5 +189,6 @@ install_build_tools || true
 install_newest_cmake || true
 install_newest_clang || true
 install_host_test_tools || true
+install_pedalboard || true
 install_lint_hook || true
 report_tools || true

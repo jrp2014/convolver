@@ -179,11 +179,13 @@ jobs:
           TRIPLET: ${{ matrix.triplet || 'x64-windows-static-md' }}
         run: vcpkg install "fftw3:$env:TRIPLET" "libsndfile[core]:$env:TRIPLET"
       # HOST-24: Pedalboard, a JUCE host that changes the block size and rate
-      # while the plug-in is active, for vst3.pedalboard (which skips itself
-      # without it); its newest release, on Linux only.
+      # while the plug-in is active. Require vst3.pedalboard here even if
+      # CMake finds a different interpreter without the modules.
       - name: Pedalboard
         if: runner.os == 'Linux'
-        run: python -m pip install --upgrade pedalboard numpy
+        run: |
+          python -m pip install --only-binary=:all: --upgrade pedalboard numpy
+          echo "CONVOLVER_REQUIRE_PEDALBOARD=1" >> "$GITHUB_ENV"
       # CI-6: the formal tests use the newest full pluginval release (not a
       # beta); the summary records its version and checksum, checked against
       # GitHub's published digest where there is one.

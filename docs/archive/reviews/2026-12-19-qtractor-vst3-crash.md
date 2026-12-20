@@ -47,8 +47,8 @@ Convolver never sends. No later Qtractor was tried.
 The fault is in Qtractor's order of construction: the restart request is
 legal. HOST-24 (PR #724) still stops Convolver from asking a host to
 restart while the host is setting the plug-in up (activation, processing
-settings, buses), and tells it at its next call instead, so a host like
-Qtractor 1.5.11 is not re-entered half-built. jrp's retry of that branch in
+settings, buses). The host can read Status on its next query without
+being called back during construction. jrp's retry of that branch in
 Qtractor 1.5.11 on the same machine, the same day, inserted the VST3
 plug-in, restored both sessions and played the filter as expected. The
 [host notes](../../use/plugin-hosts.md#qtractor) record it.

@@ -4572,8 +4572,10 @@ float echo_error(const std::vector<float>& input, const std::vector<float>& outp
                 expected[at] += input[i] * level;
     }
     float worst = 0;
-    for (std::size_t i = 0; i < output.size(); ++i)
+    for (std::size_t i = 0; i < output.size(); ++i) {
+        require(std::isfinite(output[i]), "non-finite sample in the echo");
         worst = std::max(worst, std::abs(output[i] - expected[i]));
+    }
     return worst;
 }
 // HOST-24 (jrp's foobar2000 2.26.4 test of 1.4.14, 19 December 2026): its
@@ -4618,11 +4620,24 @@ void rate_changed_while_active() {
     });
     require(echo_error(late, across, 30) < 1e-6f,
             "rate while active: the same settings cut the echo");
+    // Start an echo in a float block and finish it in a double block.
+    auto switched = play_mono(p, std::vector<float>(late.begin(), late.begin() + 512), {512});
     ProcessSetup doubles = setup;
     doubles.symbolicSampleSize = kSample64;
-    require(p.setupProcessing(doubles) == kResultOk &&
-                echo_error(impulse, play_mono(p, impulse, {512}), 30) < 1e-6f,
-            "rate while active: a new sample size refused or interrupted");
+    std::array<double, 512> samples{};
+    double* channel = samples.data();
+    AudioBusBuffers input{}, output{};
+    input.numChannels = output.numChannels = 1;
+    input.channelBuffers64 = output.channelBuffers64 = &channel;
+    auto data = process_data(input, output);
+    data.symbolicSampleSize = kSample64;
+    data.numSamples = 512;
+    require(p.setupProcessing(doubles) == kResultOk && p.process(data) == kResultOk,
+            "rate while active: double block refused");
+    for (const auto sample : samples)
+        switched.push_back(static_cast<float>(sample));
+    require(echo_error(late, switched, 30) < 1e-6f,
+            "rate while active: changing sample size interrupted the echo");
     setup.sampleRate = 48000;
     require(p.setupProcessing(setup) == kResultOk, "rate while active: 48 kHz refused");
     auto status = p.status();

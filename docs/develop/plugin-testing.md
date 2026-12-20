@@ -630,24 +630,25 @@ VST3 acceptance test and the Audio Unit's [AVAudioEngine render](#avaudioengine-
 
 ### Pedalboard
 
-[Pedalboard](https://github.com/spotify/pedalboard) (Spotify, GPL-3.0) is a
-Python library that runs plug-ins through JUCE, one `process()` call at a
-time, so it reaches host orders the SDK's hosts do not. `vst3.pedalboard`
-([`tests/vst3/pedalboard_tests.py`](../../tests/vst3/pedalboard_tests.py))
-makes a preset with `convolver-preset` from a stereo impulse WAV whose taps
-lie beyond the first call's frames, loads it in the bundle, and compares
-noise played with `reset=False` against a direct double-precision
-convolution (tolerance 1e-5): in calls of 512 frames; in calls of 17, 63,
-127, 257 and 1023 frames, for which Pedalboard sets each larger block while
-the plug-in is active; and across a change to 44.1 kHz and back, which must
-play exact silence at 44.1 kHz (Mismatch) and the filter again at 48 kHz
-(HOST-24). It runs where `vst3.validator` runs, and skips itself (exit code
-77) when the `pedalboard` and `numpy` modules are missing; CI installs their
-newest releases for the Linux VST3 job. To run it locally:
+[Pedalboard](https://github.com/spotify/pedalboard) runs the VST3 bundle
+through JUCE. The [test](../../tests/vst3/pedalboard_tests.py) loads a
+48 kHz stereo preset and compares the output with direct double-precision
+convolution (absolute error below 1e-5). It plays 512-frame blocks and
+then tests a fresh instance with blocks of 17, 63, 127, 257 and 1023 frames.
+With `reset=False`, echoes from earlier blocks must survive each increase.
+A separate instance must play exact silence at 44.1 kHz and match the
+reference again on return to 48 kHz (HOST-24).
+
+The Linux VST3 job requires Pedalboard and NumPy. Cloud sessions record
+the Python interpreter for this test in `~/.cache/convolver-setup.txt`.
+For a local
+[VST3 Release build](build.md#vst3), install them in the Python environment
+CMake selected. The test skips with code 77 if they are missing. It needs
+runtime validation and the preset tool.
 
 ```sh
 python3 -m pip install pedalboard numpy
-python3 tests/vst3/pedalboard_tests.py build/VST3/Release/Convolver.vst3 build/convolver-preset
+ctest --test-dir build-vst3 -C Release -R '^vst3[.]pedalboard$' --no-tests=error -V
 ```
 
 ### Audio Unit tests

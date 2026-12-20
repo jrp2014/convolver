@@ -15,6 +15,7 @@ Needs the pedalboard and numpy modules; without them the test is skipped
 (exit code 77). See docs/develop/plugin-testing.md#pedalboard.
 """
 
+import os
 import pathlib
 import subprocess
 import sys
@@ -69,7 +70,9 @@ def main():
     try:
         import numpy as np
         from pedalboard import load_plugin
-    except ImportError as e:
+    except ModuleNotFoundError as e:
+        if e.name not in ('numpy', 'pedalboard') or os.environ.get('CONVOLVER_REQUIRE_PEDALBOARD') == '1':
+            raise
         print(f'Skipped: {e}. Install the pedalboard and numpy modules to run this test.')
         return SKIPPED
     length = max(p for taps in TAPS for p, _ in taps) + 1
@@ -105,7 +108,9 @@ def main():
         # 44.1 kHz (before HOST-24 it did, as in foobar2000), and plays
         # again, from silence, back at 48 kHz.
         plugin = fresh()
-        check('before a rate change', error(np, play(np, plugin, source, RATE, (512,)), expected))
+        # Switch while echoes are pending. None may reappear on return.
+        before = play(np, plugin, source[:, :-length], RATE, (512,))
+        check('before a rate change', error(np, before, np.asarray(expected)[:, :-length]))
         silence = np.zeros_like(source)
         check('another rate (exact silence)', error(np, play(np, plugin, source, 44100, (512,)), silence), exact=True)
         check('the rate again', error(np, play(np, plugin, source, RATE, (512,)), expected))

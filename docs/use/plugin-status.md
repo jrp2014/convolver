@@ -38,11 +38,11 @@ example (some hosts show only the status name in the first column):
 | Bypassed | `Bypassed: the input plays unfiltered.` (`Bypassed: silent, as the filter's inputs and outputs differ.` for a filter with different input and output counts, such as a crossover) |
 
 In VST3, a host's own parameter list can show Status late after the host
-starts the plug-in or changes its rate or buses: Convolver updates Status
-then but does not ask the host to read its parameters again, since asking
-at that moment can crash a host that is still setting the plug-in up
-The host shows the new Status when it next reads it, and
-Convolver's window and log always show the current one.
+starts the plug-in or changes its rate or buses. Convolver updates Status
+without asking the host to read its parameters again during setup. Such
+a request can crash a host that is still setting up the plug-in. The host
+shows the new Status when it next reads it. To check sooner, look in
+Convolver's window or log.
 
 **Active** means a filter is loaded and the host has started the plug-in at
 a rate and channel layout the filter suits. It does not follow the host's
