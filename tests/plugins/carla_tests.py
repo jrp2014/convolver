@@ -31,7 +31,9 @@ which it saw (docs/develop/host-testing.md#jalv-and-carla):
   compensate it.
 - Carla 2.5.10 runs a VST3 plug-in with 2 inputs and 2 outputs whatever its
   JACK ports (it shows Convolver's 16 of each), so the crossover's VST3
-  preset (2 in, 6 out) plays silence, and its Status says why.
+  preset (2 in, 6 out) plays silence.
+- Carla can keep the initial VST3 Status "Waiting for host" after setup.
+  The audio checks still apply on first load and after reopening.
 
 Needs jackd and libjack (JACK 2) and Carla's `libcarla_standalone2.so` and
 `carla_backend.py` (`--carla DIR`, default /usr/share/carla, with the
@@ -70,7 +72,8 @@ CASES = {
 KNOWN = {
     'latency': 'Carla tells JACK no latency for the plug-in, so a JACK graph does not compensate it',
     'vst3-stereo': 'Carla runs a VST3 plug-in with 2 inputs and 2 outputs whatever its JACK ports, so the '
-    "crossover's VST3 preset (2 in, 6 out) plays silence and its Status says why",
+    "crossover's VST3 preset (2 in, 6 out) plays silence",
+    'vst3-status': 'Carla keeps the VST3 Status "Waiting for host" after setup',
 }
 # JUCE's base-64 form, which Carla's VST3 state uses: "SIZE." and then 6 bits
 # a character, least significant first.
@@ -172,6 +175,23 @@ class Carla:
         self.host.engine_close()
 
 
+def expect_silence(format_name, fixture_name, state, seen):
+    """Select the audio check without treating a stale Status as evidence of silence."""
+    # HOST-24: re-entering the host to reload parameters during setup crashes Qtractor.
+    # Carla 2.5.10 can retain the pre-activation value (3/7 as a float) and its label.
+    waiting = state[1] == 'Waiting for host'
+    if waiting:
+        assert format_name == 'VST3' and state[0] == 0.4285714328289032, f'{format_name} {fixture_name}: {state}'
+        seen.add('vst3-status')
+    mismatch = 'Silent, waiting for 2 in, 6 out: the host has 2 in, 2 out.'
+    if format_name == 'VST3' and fixture_name == 'crossover' and (waiting or state[1].startswith(mismatch)):
+        return True
+    assert waiting or state[0] == 0 or state[1].startswith('Filter loaded'), (
+        f'{format_name} {fixture_name}: Status {state}'
+    )
+    return False
+
+
 def check(carla, server, format_name, bundle, plugin_tool, directory, fixture_name, latency, seen):
     fixture = fixtures()[fixture_name]
     inputs, outputs = fixture['inputs'], fixture['outputs']
@@ -226,26 +246,23 @@ def check(carla, server, format_name, bundle, plugin_tool, directory, fixture_na
         carla.load(path)
         values = carla.parameters()
         state = values[status]
-        known_text = 'Silent, waiting for 2 in, 6 out: the host has 2 in, 2 out.'
-        if format_name == 'VST3' and fixture_name == 'crossover' and state[1].startswith(known_text):
-            # Carla's known limit; if Carla gives the plug-in its 2 in, 6 out,
-            # the case plays below like any other and the summary says so.
-            # Its Status promises silence: play the input and check that.
-            played = [[0.0] * LEAD + channel for channel in signal[:inputs]]
-            recorded, _ = play(server, sources[:inputs], sinks, played, frames)
-            loudest = max(abs(v) for channel in recorded for v in channel)
-            assert loudest == 0.0, f'{name} {attempt}: Status says silent, but an output peaks at {loudest:.3g}'
-            seen.add('vst3-stereo')
-            print(f'Carla {name} {attempt}: silent as Carla gives the VST3 2 in, 2 out (known); Status {state[1]!r}')
-            if attempt == 'loaded':
-                carla.save(saved)
-            carla.clear()
-            continue
-        assert state[0] == 0 or state[1].startswith('Filter loaded'), f'{name} {attempt}: Status {state}'
+        silent = expect_silence(format_name, fixture_name, state, seen)
         if reported:
             assert values[reported][0] == latency, f'{name} {attempt}: reports latency {values[reported][0]}'
         played = [[0.0] * LEAD + channel for channel in signal[:inputs]]
         recorded, ranges = play(server, sources[:inputs], sinks, played, frames)
+        if silent:
+            # Check every sample, including the four outputs outside the stereo bus.
+            assert len(recorded) == outputs and all(len(channel) == frames for channel in recorded)
+            assert all(v == 0 for channel in recorded for v in channel), (
+                f'{name} {attempt}: expected silence, Status {state}'
+            )
+            seen.add('vst3-stereo')
+            print(f'Carla {name} {attempt}: silent with 2 in, 2 out (known); Status {state[1]!r}', flush=True)
+            if attempt == 'loaded':
+                carla.save(saved)
+            carla.clear()
+            continue
         expected = render(
             signal[:inputs],
             paths,
@@ -334,7 +351,7 @@ def main():
         f'- Known Carla limit ({"seen, accepted" if key in seen else "not seen: if Carla changed, update the docs"}): '
         f'{text}.'
         for key, text in KNOWN.items()
-        if (key == 'vst3-stereo') == (format_name == 'VST3')
+        if key.startswith('vst3-') == (format_name == 'VST3')
     ]
     print(f'Carla ({format_name}): {len(CASES[format_name])} cases, worst error against the oracle {worst:.3g}')
     print('\n'.join(lines))

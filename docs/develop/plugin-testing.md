@@ -1280,8 +1280,12 @@ Carla's limits are accepted only in the form seen, and each run lists them:
 Carla tells JACK no latency for the plug-in, and Carla 2.5.10 runs a VST3
 plug-in with 2 inputs and 2 outputs whatever JACK ports it shows (16 of
 each for Convolver; it first offers a 63-channel input arrangement, which
-the plug-in declines), so the crossover's VST3 preset plays silence and its
-Status says why. The jobs run when the workflows are started by hand
+the plug-in declines), so the crossover's VST3 preset plays silence.
+Carla can keep the initial VST3 Status “Waiting for host” (3/7 rounded to
+single precision). HOST-24 avoids requesting a parameter reload during
+setup because that crashes Qtractor 1.5.11. With this exact reading the
+test still requires mono and stereo to match the oracle and all six
+crossover outputs to be silent, on load and after reopening. The jobs run when the workflows are started by hand
 (overnight and on release tags) and on their Monday runs, as the Jalv job
 does. [`host_checks_tests.py`](../../tests/plugins/host_checks_tests.py)
 checks the parts of both tests that need no host in pre-commit. To run it

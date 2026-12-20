@@ -154,7 +154,8 @@ window, in CI.
 - **VST3 plug-in.** Carla shows 16 inputs and 16 outputs for Convolver's
   VST3 plug-in but runs it with 2 of each, so a stereo filter plays, a
   mono filter plays on each of the two channels, and a crossover plays
-  silence, with the reason in the plug-in's Status. Use the LV2 plug-in
+  silence. Carla can keep showing **Waiting for host** even while audio
+  plays or when the crossover needs six outputs. Use the LV2 plug-in
   ("Convolver (2 in, 6 out)") for a crossover.
 - **LV2 plug-in.** The mono, stereo and crossover examples play, Carla
   shows Status, and a saved project reopens with its filter. Carla keeps the filter

@@ -98,6 +98,25 @@ class JackLatency(unittest.TestCase):
 
 
 class CarlaVst3State(unittest.TestCase):
+    def test_waiting_only_changes_the_crossover_audio_check(self):
+        waiting = (struct.unpack('f', struct.pack('f', 3 / 7))[0], 'Waiting for host')
+        for fixture, _ in carla_tests.CASES['VST3']:
+            seen = set()
+            self.assertEqual(carla_tests.expect_silence('VST3', fixture, waiting, seen), fixture == 'crossover')
+            self.assertEqual(seen, {'vst3-status'})
+        for state in [(0, 'Waiting for host'), (waiting[0], 'Fault'), (waiting[0], 'Waiting for host now')]:
+            with self.assertRaises(AssertionError):
+                carla_tests.expect_silence('VST3', 'crossover', state, set())
+        with self.assertRaises(AssertionError):
+            carla_tests.expect_silence('LV2', 'stereo', waiting, set())
+
+    def test_crossover_with_current_status(self):
+        mismatch = (0.5, 'Silent, waiting for 2 in, 6 out: the host has 2 in, 2 out.')
+        self.assertTrue(carla_tests.expect_silence('VST3', 'crossover', mismatch, set()))
+        self.assertFalse(carla_tests.expect_silence('VST3', 'crossover', (0, 'Active'), set()))
+        with self.assertRaises(AssertionError):
+            carla_tests.expect_silence('VST3', 'stereo', mismatch, set())
+
     def test_juce_base64_round_trip(self):
         for data in (b'', b'\0', b'CNVS\x03\0\0\0', bytes(range(256))):
             with self.subTest(size=len(data)):
