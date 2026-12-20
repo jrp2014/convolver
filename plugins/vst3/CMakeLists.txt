@@ -297,6 +297,16 @@ if(CONVOLVER_BUILD_TESTS)
             # As the package manifest records them; "=" keeps a leading "-" a value.
             "--flags=${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_RELEASE}")
         set_tests_properties(vst3.upgrade PROPERTIES LABELS "vst3;real-libraries;upgrade" TIMEOUT 300)
+        # HOST-24: the bundle in Pedalboard, a JUCE host that changes the block
+        # size and rate while the plug-in is active; skipped without the
+        # pedalboard module (docs/develop/plugin-testing.md#pedalboard).
+        if(TARGET convolver_preset_tool)
+            add_test(NAME vst3.pedalboard COMMAND "${CMAKE_COMMAND}" -E env "PYTHONDONTWRITEBYTECODE=1"
+                "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/vst3/pedalboard_tests.py"
+                "${bundle}" "$<TARGET_FILE:convolver_preset_tool>")
+            set_tests_properties(vst3.pedalboard PROPERTIES LABELS "vst3;real-libraries;pedalboard"
+                TIMEOUT 300 SKIP_RETURN_CODE 77)
+        endif()
         # ROBUST-20: unloading the bundle while a leaked instance's freeing
         # thread runs returns, and on Windows the library then unloads on
         # that thread as it ends, where Convolver once joined the thread from
