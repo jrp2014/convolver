@@ -62,7 +62,7 @@ def run(args):
 def cases(package, folder):
     """Every preset the package ships, with the filter a user would pick for the CLI."""
     found = []
-    for entry in json.loads((package / folder / 'examples.json').read_text()):
+    for entry in json.loads((package / folder / 'examples.json').read_text(encoding='utf-8')):
         name = entry['name']
         found.append(
             {
@@ -147,7 +147,7 @@ def main():
         sys.exit(f'{out} exists: retained files are never regenerated')
     cli = package / 'bin/convolver'
     bundle = package / 'VST3/Convolver.vst3'
-    manifest = json.loads((package / 'artifact-manifest.json').read_text())
+    manifest = json.loads((package / 'artifact-manifest.json').read_text(encoding='utf-8'))
     if manifest['version'] != args.version or manifest['source_commit'] != args.source_commit:
         sys.exit('the package is not the named version and commit')
 
@@ -211,7 +211,7 @@ def main():
         },
         'cases': found,
     }
-    (out / 'manifest.json').write_text(json.dumps(record, indent=2) + '\n')
+    (out / 'manifest.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
     print(f'captured {len(found)} cases into {out}')
 
 

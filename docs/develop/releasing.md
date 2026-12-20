@@ -68,7 +68,8 @@ the installers. The package phase takes only a work directory that its own
 build phase finished, for the same platform and source bundle, and only
 once. It runs its scripts and installer sources from a fresh copy of the
 bundle, checked against its manifest, not from the copy the build and its
-tests used. Ordinary runs stop there.
+tests used; the installers' generated sources come from that copy's
+`installers.py`, identities and scripts, never the checkout's (REL-51). Ordinary runs stop there.
 
 ### Sign a macOS candidate
 

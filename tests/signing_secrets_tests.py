@@ -186,10 +186,10 @@ class SigningSecrets(unittest.TestCase):
 
     def uploads(self):
         log = self.dir / 'set.log'
-        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+        return [json.loads(line) for line in log.read_text(encoding='utf-8').splitlines()] if log.exists() else []
 
     def security_calls(self):
-        return [json.loads(line) for line in (self.dir / 'security.log').read_text().splitlines()]
+        return [json.loads(line) for line in (self.dir / 'security.log').read_text(encoding='utf-8').splitlines()]
 
     def assert_keychains_deleted(self):
         calls = self.security_calls()
@@ -420,7 +420,9 @@ class SigningSecrets(unittest.TestCase):
 
     def test_check_reports_files_when_github_is_unreachable(self):
         self.passwords = {'application.p12': 'typo'}
-        (self.dir / 'bin' / 'gh').write_text(f'#!{sys.executable}\nimport sys\nsys.exit("not logged in")\n')
+        (self.dir / 'bin' / 'gh').write_text(
+            f'#!{sys.executable}\nimport sys\nsys.exit("not logged in")\n', encoding='utf-8'
+        )
         status, output = self.run_script('check', '--application', str(self.application))
         self.assertEqual(status, 1)
         self.assertIn('MAC verification failed', output)

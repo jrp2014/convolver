@@ -49,7 +49,7 @@ class PackagedDocsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             source = Path(temporary)
             (source / 'docs/use').mkdir(parents=True)
-            (source / 'docs/use/plugins.md').write_text('# Plug-ins\n\n' + logo + '\n')
+            (source / 'docs/use/plugins.md').write_text('# Plug-ins\n\n' + logo + '\n', encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'does not exist'):
                 package_docs.package(source, ['docs/use/plugins.md'], ['docs/use/images'], source / 'out', '1.2.3')
 
@@ -58,19 +58,20 @@ class PackagedDocsTests(unittest.TestCase):
             source, output = Path(temporary) / 'source', Path(temporary) / 'docs'
             (source / 'docs/use').mkdir(parents=True)
             (source / 'docs/use/presets.md').write_text(
-                '<!-- SPDX -->\n# Presets\n\nSee [build](../develop/build.md) and [install](install.md).\n'
+                '<!-- SPDX -->\n# Presets\n\nSee [build](../develop/build.md) and [install](install.md).\n',
+                encoding='utf-8',
             )
-            (source / 'docs/use/install.md').write_text('<!-- SPDX -->\n# Install\n')
+            (source / 'docs/use/install.md').write_text('<!-- SPDX -->\n# Install\n', encoding='utf-8')
             pages = ['docs/use/presets.md', 'docs/use/install.md']
             package_docs.package(source, pages, [], output, '1.2.3')
-            text = (output / 'use/presets.md').read_text()
+            text = (output / 'use/presets.md').read_text(encoding='utf-8')
             self.assertIn('# Presets\n\n> The copy of `docs/use/presets.md` from Convolver 1.2.3.', text)
             self.assertIn('(https://github.com/jrp2014/convolver/tree/v1.2.3)', text)
             self.assertIn(f'See [build]({BASE}/docs/develop/build.md) and [install](install.md).', text)
             self.assertTrue((output / 'use/install.md').is_file())
             # The packaged commit, when known, is more exact than the tag.
             package_docs.package(source, pages, [], output, '1.2.3', 'abc123')
-            text = (output / 'use/presets.md').read_text()
+            text = (output / 'use/presets.md').read_text(encoding='utf-8')
             self.assertIn('(https://github.com/jrp2014/convolver/tree/abc123)', text)
             self.assertIn('See [build](https://github.com/jrp2014/convolver/blob/abc123/docs/develop/build.md)', text)
 

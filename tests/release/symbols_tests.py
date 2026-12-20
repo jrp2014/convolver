@@ -351,7 +351,7 @@ class SymbolTests(unittest.TestCase):
         # check rightly refuses).
         c = self.root / f'{output.name}.c'
         obj = self.root / f'{output.name}.o'
-        c.write_text(source)
+        c.write_text(source, encoding='utf-8')
         subprocess.run([compiler, '-g', '-c', str(c), '-o', str(obj)], check=True)
         subprocess.run([compiler, *flags, str(obj), '-o', str(output)], check=True)
 

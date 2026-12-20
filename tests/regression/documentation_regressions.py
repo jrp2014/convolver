@@ -137,7 +137,7 @@ def check_links(base, paths):
 
 
 def check_archive(root):
-    manifest = json.loads((root / MANIFEST).read_text())
+    manifest = json.loads((root / MANIFEST).read_text(encoding='utf-8'))
     require(len(manifest['files']) == 99, 'expected 99 preserved files')
     paths = check_files(root, manifest['files'])
     base = (root / ARCHIVE).resolve()
@@ -152,7 +152,7 @@ def check_archive(root):
     recorded = Counter((link['from'], link['attribute'], link['url']) for link in manifest['links'])
     require(inventory == recorded, 'parsed reference inventory differs from manifest')
     # This checks the saved audit against the preserved pages, not the live site.
-    audit = json.loads((root / AUDIT).read_text())
+    audit = json.loads((root / AUDIT).read_text(encoding='utf-8'))
     require(
         len(audit['pages']) == 18 and {p['page'] for p in audit['pages']} == PAGES,
         'saved SourceForge audit page inventory changed',

@@ -20,7 +20,7 @@ def write_tools(directory, tools):
     directory.mkdir(parents=True, exist_ok=True)
     for name, body in tools.items():
         path = directory / name
-        path.write_text('#!/bin/sh\n' + body)
+        path.write_text('#!/bin/sh\n' + body, encoding='utf-8')
         path.chmod(0o755)
 
 
@@ -33,18 +33,19 @@ def hook_function(source, name):
 def hook_script(root, name, replacements=()):
     """A script that runs the hook's real function name, with its warn helper and
     status file, after replacing each (original, new) text that must occur once."""
-    source = HOOK.read_text()
+    source = HOOK.read_text(encoding='utf-8')
     function = hook_function(source, name)
     for original, new in replacements:
         if function.count(original) != 1:
             raise AssertionError(f'{name} no longer contains {original!r} once')
         function = function.replace(original, new)
     status = root / 'status.txt'
-    status.write_text('Convolver cloud setup\n')
+    status.write_text('Convolver cloud setup\n', encoding='utf-8')
     script = root / f'{name}.sh'
     script.write_text(
         'set -euo pipefail\n'
-        f'status={shlex.quote(str(status))}\n' + hook_function(source, 'warn') + function + f'\n{name} || true\n'
+        f'status={shlex.quote(str(status))}\n' + hook_function(source, 'warn') + function + f'\n{name} || true\n',
+        encoding='utf-8',
     )
     return script, status
 
@@ -89,7 +90,7 @@ class CloudSetupTests(unittest.TestCase):
             result = subprocess.run(['bash', str(script)], capture_output=True, text=True, check=False)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('Could not update the Clang tools', result.stderr)
-            self.assertIn('FAILED: Could not update the Clang tools', status.read_text())
+            self.assertIn('FAILED: Could not update the Clang tools', status.read_text(encoding='utf-8'))
             self.assertTrue(marker.exists(), 'Clang download failure prevented Git-hook setup')
 
     def test_blocked_llvm_download_keeps_image_clang_and_changes_nothing(self):
@@ -111,8 +112,8 @@ class CloudSetupTests(unittest.TestCase):
             result = run_with_stubs(script, stubs)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('Could not install LLVM 23 from apt.llvm.org', result.stderr)
-            self.assertIn('FAILED: Could not install LLVM 23 from apt.llvm.org', status.read_text())
-            self.assertIn("using the image's Clang 18.1.3", status.read_text())
+            self.assertIn('FAILED: Could not install LLVM 23 from apt.llvm.org', status.read_text(encoding='utf-8'))
+            self.assertIn("using the image's Clang 18.1.3", status.read_text(encoding='utf-8'))
             self.assertFalse(calls.exists(), 'apt-get ran although the key download failed')
             self.assertEqual(list(bin_dir.iterdir()), [], 'a failed install changed the compiler links')
 
@@ -136,7 +137,7 @@ class CloudSetupTests(unittest.TestCase):
             for tool in ('clang', 'clang++', 'llvm-symbolizer'):
                 self.assertEqual((bin_dir / tool).resolve(), (llvm_bin / tool).resolve())
             self.assertIn('clang version 23.1.0', result.stdout)
-            self.assertNotIn('FAILED', status.read_text())
+            self.assertNotIn('FAILED', status.read_text(encoding='utf-8'))
 
     def test_failed_cmake_download_keeps_ubuntu_cmake_and_changes_nothing(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -150,7 +151,8 @@ class CloudSetupTests(unittest.TestCase):
             result = run_with_stubs(script, stubs)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn(
-                'FAILED: Could not install the newest CMake from PyPI; using cmake version 3.28.3', status.read_text()
+                'FAILED: Could not install the newest CMake from PyPI; using cmake version 3.28.3',
+                status.read_text(encoding='utf-8'),
             )
             self.assertEqual(list(bin_dir.iterdir()), [], 'a failed download changed the CMake links')
 
@@ -176,7 +178,7 @@ class CloudSetupTests(unittest.TestCase):
             for tool in ('cmake', 'ctest', 'cpack'):
                 self.assertEqual((bin_dir / tool).resolve(), (venv / 'bin' / tool).resolve())
             self.assertIn('cmake version 4.5.1', result.stdout)
-            self.assertNotIn('FAILED', status.read_text())
+            self.assertNotIn('FAILED', status.read_text(encoding='utf-8'))
 
     def test_status_file_ends_with_tools_and_whether_every_step_succeeded(self):
         for failed in (False, True):
@@ -189,13 +191,13 @@ class CloudSetupTests(unittest.TestCase):
                 )
                 script, status = hook_script(root, 'report_tools')
                 if failed:
-                    with status.open('a') as file:
+                    with status.open('a', encoding='utf-8') as file:
                         file.write(
                             'FAILED: Could not install the newest CMake from PyPI; using cmake version 3.28.3.\n'
                         )
                 result = run_with_stubs(script, stubs)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                text = status.read_text()
+                text = status.read_text(encoding='utf-8')
                 self.assertIn('clang++: clang version 23.1.0', text)
                 self.assertIn('cmake: cmake version 4.5.1', text)
                 self.assertIn('pre-commit: ', text)

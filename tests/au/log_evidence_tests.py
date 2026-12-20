@@ -42,7 +42,7 @@ def end_abruptly(test, how, folder):
     build = folder / 'build'
     log = build / LOG
     log.parent.mkdir(parents=True)
-    log.write_text(EARLIER * (LARGEST_LOG // len(EARLIER) + 1))
+    log.write_text(EARLIER * (LARGEST_LOG // len(EARLIER) + 1), encoding='utf-8')
     env = {**os.environ, 'CONVOLVER_LOG': str(log)}
     child = subprocess.Popen(
         [test, '--end-abruptly', how], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
@@ -66,11 +66,13 @@ def end_abruptly(test, how, folder):
     current = evidence / LOG
     old = evidence / LOG.with_name(LOG.name + '.old')
     check(str(LOG) in copied and current.is_file(), f'{how}: the log was not collected: {copied}')
-    text = current.read_text(errors='replace')
+    text = current.read_text(errors='replace', encoding='utf-8')
     check(f'(process {child.pid})' in text, f'{how}: the collected log lacks the line process {child.pid} wrote')
     check(old.is_file(), f'{how}: the rotated log was not collected: {copied}')
     check(EARLIER not in text, f'{how}: the log was not rotated, so ".old" was not exercised')
-    check(old.read_text(errors='replace').startswith(EARLIER), f'{how}: ".old" lacks the earlier text')
+    check(
+        old.read_text(errors='replace', encoding='utf-8').startswith(EARLIER), f'{how}: ".old" lacks the earlier text'
+    )
     print(f'{how}: exit status {child.returncode}; collected {", ".join(copied)}')
 
 

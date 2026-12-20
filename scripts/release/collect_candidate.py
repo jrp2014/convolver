@@ -15,7 +15,7 @@ args = parser.parse_args()
 policy = load_policy(Path(__file__).resolve().parents[2] / 'packaging/release-policy.json')
 assets, platforms, commits = {}, [], set()
 for receipt in sorted(args.root.glob('*-candidate.json')):
-    candidate = json.loads(receipt.read_text())
+    candidate = json.loads(receipt.read_text(encoding='utf-8'))
     if candidate['version'] != policy['version']:
         raise ValueError('mixed candidate versions')
     commits.add(candidate['source_commit'])
@@ -36,8 +36,9 @@ result = {
 check(result, policy, args.root)
 if args.output.exists():
     raise ValueError('candidate output already exists')
-args.output.write_text(json.dumps(result, indent=2) + '\n')
+args.output.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
 (args.root / 'SHA256SUMS').write_text(
-    ''.join(f'{asset["sha256"]}  {asset["name"]}\n' for asset in sorted(assets.values(), key=lambda a: a['name']))
+    ''.join(f'{asset["sha256"]}  {asset["name"]}\n' for asset in sorted(assets.values(), key=lambda a: a['name'])),
+    encoding='utf-8',
 )
 print('Complete developer-preview candidate collected; production gates remain incomplete')

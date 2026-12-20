@@ -420,7 +420,7 @@ def prepare(stage, output, system, policy, architecture='x86_64', reader=None):
         raise ValueError('installer stage must not contain symlinks')
     mapping = destinations(files, system, architecture=architecture)
     output.mkdir(parents=True)
-    (output / 'owned-files.json').write_text(json.dumps(mapping, indent=2) + '\n')
+    (output / 'owned-files.json').write_text(json.dumps(mapping, indent=2) + '\n', encoding='utf-8')
     if system == 'Windows':
         common = windows_folders(architecture)['common']
         bundle = common + '\\VST3\\Convolver.vst3'
@@ -459,7 +459,7 @@ def prepare(stage, output, system, policy, architecture='x86_64', reader=None):
         uninstall += [f'RMDir "{p}"' for p in sorted(directories, key=lambda p: (-p.count('\\'), p))]
         (output / 'install-files.nsh').write_text('\n'.join(install) + '\n', encoding='utf-8')
         (output / 'uninstall-files.nsh').write_text('\n'.join(uninstall) + '\n', encoding='utf-8')
-        (output / 'version.nsh').write_text(f'!define CONVOLVER_VERSION "{policy["version"]}"\n')
+        (output / 'version.nsh').write_text(f'!define CONVOLVER_VERSION "{policy["version"]}"\n', encoding='utf-8')
         # REL-31: run on a per-user copy's moduleinfo.json before installing.
         shutil.copyfile(reader, output / 'moduleinfo-reader.exe')
         # REL-28: the installer's architecture (packaging/windows/installer.nsi).
@@ -487,7 +487,8 @@ def prepare(stage, output, system, policy, architecture='x86_64', reader=None):
                     f'!define CONVOLVER_PROCESSOR_CID "{registry["vst3"]["processor_class_id"]}"',
                 ]
             )
-            + '\n'
+            + '\n',
+            encoding='utf-8',
         )
     else:
         # One payload per installer package: VST3/ and Components/ become

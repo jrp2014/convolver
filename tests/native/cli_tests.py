@@ -182,9 +182,9 @@ def exit_status_tests(d):
         assert p.returncode == 2, (args, p.returncode, p.stderr.decode(errors='replace'))
         assert p.stderr.startswith(b'convolver: '), (args, p.stderr)
     bad = d / 'status-bad.cfg'
-    bad.write_text('48000 1 1 0\n0\n0\nstatus-ir.wav\n5\n0\n0\n')
+    bad.write_text('48000 1 1 0\n0\n0\nstatus-ir.wav\n5\n0\n0\n', encoding='utf-8')
     decimal = d / 'status-decimal.cfg'
-    decimal.write_text('48000.5 1 1 0\n0\n0\nstatus-ir.wav\n0\n0\n0\n')
+    decimal.write_text('48000.5 1 1 0\n0\n0\nstatus-ir.wav\n0\n0\n0\n', encoding='utf-8')
     operational = (
         (['--filter', d / 'missing.wav', '--input', src, '--output', out], b'missing.wav'),
         (['--filter', ir, '--input', src, '--output', src], b'the output is the same file as the input'),
@@ -238,7 +238,7 @@ def failure_message_tests(d):
     pcm(truncated, list(range(100)))
     truncated.write_bytes(truncated.read_bytes()[:-20])
     damaged_cfg = d / 'msg-damaged.cfg'
-    damaged_cfg.write_text('48000 1 1 0\n0\n0\nmsg-truncated.wav\n0\n0\n0\n')
+    damaged_cfg.write_text('48000 1 1 0\n0\n0\nmsg-truncated.wav\n0\n0\n0\n', encoding='utf-8')
     binary = d / 'msg-binary.bin'
     binary.write_bytes(bytes(range(256)))
     # A whole WAV whose format chunk names an unknown encoding: libsndfile's own refusal.
@@ -425,9 +425,9 @@ def refused_sound_filter_tests(d):
             assert report['diagnostics'][0]['code'] == 'unreadable-asset', (ir, extra, report)
     # A container marker alone does not make a file a sound file: a list
     # whose first entry starts with FORM is still read as a list.
-    (d / 'FORMAT.cfg').write_text('48000 1 1 0\n0\n0\nrefused-in.wav\n0\n0\n0\n')
+    (d / 'FORMAT.cfg').write_text('48000 1 1 0\n0\n0\nrefused-in.wav\n0\n0\n0\n', encoding='utf-8')
     listed = d / 'refused-list.txt'
-    listed.write_text('FORMAT.cfg\n')
+    listed.write_text('FORMAT.cfg\n', encoding='utf-8')
     call(['--filter', listed, '--input', good, '--output', out])
 
 
@@ -467,7 +467,7 @@ def default_layout_tests(d):
     near(floats(dst)[2], interleave(out_left, out_right))
     # An exact match anywhere in a list wins, with no note.
     float_wave(d / 'dl-stereo.wav', [(1.0, 0.5)], channels=2)
-    (d / 'dl-list.txt').write_text('dl-mono.wav\ndl-stereo.wav\n')
+    (d / 'dl-list.txt').write_text('dl-mono.wav\ndl-stereo.wav\n', encoding='utf-8')
     p = call(['--filter', d / 'dl-list.txt', '--input', src, '--output', dst])
     assert b'on its own' not in p.stderr, p.stderr
     near(floats(dst)[2], interleave(left, [0.5 * v for v in right]))
@@ -482,14 +482,14 @@ def default_layout_tests(d):
     ], entry['paths']
     report = json.loads(call(['--inspect', d / 'dl-list.txt', '--input-channels', '2', '--json']).stdout)
     assert report['configurations'][0]['layout'] == 'as-written', report
-    (d / 'dl-mono-list.txt').write_text('dl-hall.wav\ndl-mono.wav\n')
+    (d / 'dl-mono-list.txt').write_text('dl-hall.wav\ndl-mono.wav\n', encoding='utf-8')
     report = json.loads(call(['--inspect', d / 'dl-mono-list.txt', '--input-channels', '3', '--json']).stdout)
     assert report['configurations'][0]['layout'] == 'each-channel', report
     traversal = report['selection']['traversal']
     assert [step['outcome'] for step in traversal] == ['list', 'input-mismatch', 'selected'], traversal
     # Validated as it renders, laid out on the requested channels: 2,049
     # paths are within the engine's 4,096 for one channel, not for two.
-    (d / 'dl-many.cfg').write_text('48000 1 1 0\n0\n0\n' + 'dl-mono.wav\n0\n0\n0\n' * 2049)
+    (d / 'dl-many.cfg').write_text('48000 1 1 0\n0\n0\n' + 'dl-mono.wav\n0\n0\n0\n' * 2049, encoding='utf-8')
     call(['--validate', d / 'dl-many.cfg'])
     p = call(['--validate', d / 'dl-many.cfg', '--input-channels', '2'], ok=False)
     assert b'4096' in p.stdout + p.stderr or b'4,096' in p.stdout + p.stderr, p.stdout + p.stderr
@@ -606,7 +606,7 @@ def automatic_gain_tests(d):
     }
     for name, (text, source, peak) in cases.items():
         cfg = d / f'ag-{name}.cfg'
-        cfg.write_text(text)
+        cfg.write_text(text, encoding='utf-8')
         p = call(['--filter', cfg, '--input', source, '--output', dst, '--gain-db', 'no-clip'])
         err = p.stderr.decode()
         db = float(re.search(r'no-clip gain (-?[0-9.]+) dB', err).group(1))
@@ -618,7 +618,7 @@ def automatic_gain_tests(d):
         near(gained, plain)
     # ROBUST-11: a filter whose taps are all zero plays as silence: a warning,
     # and no figure from either mode, so the gain stays 0 dB.
-    (d / 'ag-silent.cfg').write_text('48000 1 1 0\n0\n0\n' + path('ag-zero.wav', '0', '0'))
+    (d / 'ag-silent.cfg').write_text('48000 1 1 0\n0\n0\n' + path('ag-zero.wav', '0', '0'), encoding='utf-8')
     for mode in ('no-clip', 'auto'):
         err = call(['--filter', d / 'ag-silent.cfg', '--input', src, '--output', dst, '--gain-db', mode]).stderr
         # GAIN-5: no figure is printed under either label (GAIN-4 renamed
@@ -729,14 +729,14 @@ def unsearchable_folder_tests(d):
         return
     locked = d / 'locked'
     locked.mkdir()
-    (locked / 'filter.cfg').write_text('48000 1 1 0\n0\n0\n')
+    (locked / 'filter.cfg').write_text('48000 1 1 0\n0\n0\n', encoding='utf-8')
     pcm(locked / 'impulse.wav', [16384])
     pcm(locked / 'in.wav', [1000, -1000])
     src = d / 'locked-in.wav'
     pcm(src, [1000, -1000])
     # Filters in a readable folder that name IR files beneath the locked one.
     for name in ('impulse.wav', 'absent.wav'):
-        (d / f'locked-{name}.cfg').write_text(f'48000 1 1 0\n0\n0\nlocked/{name}\n0\n0\n0\n')
+        (d / f'locked-{name}.cfg').write_text(f'48000 1 1 0\n0\n0\nlocked/{name}\n0\n0\n0\n', encoding='utf-8')
     locked.chmod(0)
     try:
         try:
@@ -760,7 +760,7 @@ def unsearchable_folder_tests(d):
             ]
         good = d / 'locked-good.cfg'
         pcm(d / 'locked-good-ir.wav', [16384])
-        good.write_text('48000 1 1 0\n0\n0\nlocked-good-ir.wav\n0\n0\n0\n')
+        good.write_text('48000 1 1 0\n0\n0\nlocked-good-ir.wav\n0\n0\n0\n', encoding='utf-8')
         for name in ('in.wav', 'absent.wav'):
             cases.append((['--filter', good, '--input', locked / name, '--output', out], f'--input {name}'))
         for args, where in cases:
@@ -891,10 +891,10 @@ def piped_filter_tests(d):
     pcm(four, [16384, 0, 0, 8192, -4096, 2048, 1024, 0], channels=4)
     same_as_file(four, lambda f: ['--filter', f], 'a four-channel IR played as true stereo')
     absolute = d / 'pf-absolute.cfg'
-    absolute.write_text(f'48000 2 2 0\n0 0\n0 0\n{ir.resolve()}\n0\n0\n0\n{ir.resolve()}\n0\n1\n1\n')
+    absolute.write_text(f'48000 2 2 0\n0 0\n0 0\n{ir.resolve()}\n0\n0\n0\n{ir.resolve()}\n0\n1\n1\n', encoding='utf-8')
     same_as_file(absolute, lambda f: ['--filter', f], 'a .cfg naming its IR by full path')
     listed = d / 'pf-list.txt'
-    listed.write_text(f'{absolute.resolve()}\n')
+    listed.write_text(f'{absolute.resolve()}\n', encoding='utf-8')
     same_as_file(listed, lambda f: ['--filter', f], 'a configuration list')
     flac = b'(FLAC output available)' in call(['--version']).stdout
     if flac:
@@ -909,7 +909,7 @@ def piped_filter_tests(d):
         assert b'It comes from a pipe' in errors and b'-f wav -' in errors, errors
     # A relative IR name has no folder to be found in; the message says why.
     relative = d / 'pf-relative.cfg'
-    relative.write_text('48000 1 1 0\n0\n0\npf-ir.wav\n0\n0\n0\n')
+    relative.write_text('48000 1 1 0\n0\n0\npf-ir.wav\n0\n0\n0\n', encoding='utf-8')
     errors = through_fd(relative, ['--filter', '{fd}', '--input', src, '--output', d / 'pf-out.wav'], ok=False, env=env)
     assert b'came from a pipe' in errors and b'full paths' in errors, errors
     assert str(temporary).encode() not in errors, 'the message must name the pipe, not its copy'
@@ -957,7 +957,9 @@ def piped_filter_tests(d):
     errors = through_fd(absolute, ['--inspect', '{fd}'], ok=False)
     assert b'is a pipe, which --inspect and --validate can read only' in errors, errors
     # A file redirected to /dev/stdin, as the input or as the filter.
-    (d / 'pf-stereo.cfg').write_text('48000 2 2 0\n0 0\n0 0\npf-ir.wav\n0\n0\n0\npf-ir.wav\n0\n1\n1\n')
+    (d / 'pf-stereo.cfg').write_text(
+        '48000 2 2 0\n0 0\n0 0\npf-ir.wav\n0\n0\n0\npf-ir.wav\n0\n1\n1\n', encoding='utf-8'
+    )
     reference, out = d / 'pf-reference.wav', d / 'pf-out.wav'
     call(['--filter', ir, '--input', src, '--output', reference])
     # A configuration redirected so finds its IR files beside its own file.
@@ -996,7 +998,7 @@ def clip_report_tests(d):
     """
     ir = d / 'clip-ir.wav'
     pcm(ir, [16384, 0], channels=2)  # 0.5 on the left, silence on the right.
-    (d / 'clip.cfg').write_text('48000 2 2 0\n0 0\n0 0\nclip-ir.wav\n0\n0\n0\nclip-ir.wav\n1\n1\n1\n')
+    (d / 'clip.cfg').write_text('48000 2 2 0\n0 0\n0 0\nclip-ir.wav\n0\n0\n0\nclip-ir.wav\n1\n1\n1\n', encoding='utf-8')
     cfg = d / 'clip.cfg'
     src = d / 'clip-in.wav'
     float_wave(src, [(0.9 * math.sin(i / 7), 0.9) for i in range(4800)], channels=2)
@@ -1101,9 +1103,9 @@ def output_selection_tests(d):
     dst = d / 'os-out.wav'
     pcm(ir, [16384])
     pcm(src, [1000, -2000, 3000])
-    (d / 'os-wide.cfg').write_text('48000 1 3 0\n0\n0 0 0\nos-ir.wav\n0\n0\n0 1 2\n')
-    (d / 'os-narrow.cfg').write_text('48000 1 1 0\n0\n0\nos-ir.wav\n0\n0\n0\n')
-    (d / 'os-list.txt').write_text('os-wide.cfg\nos-narrow.cfg\n')
+    (d / 'os-wide.cfg').write_text('48000 1 3 0\n0\n0 0 0\nos-ir.wav\n0\n0\n0 1 2\n', encoding='utf-8')
+    (d / 'os-narrow.cfg').write_text('48000 1 1 0\n0\n0\nos-ir.wav\n0\n0\n0\n', encoding='utf-8')
+    (d / 'os-list.txt').write_text('os-wide.cfg\nos-narrow.cfg\n', encoding='utf-8')
     base = ['--filter', d / 'os-list.txt', '--input', src, '--output', dst]
     call(base)
     assert floats(dst)[0] == 3
@@ -1127,9 +1129,9 @@ def later_entry_tests(d):
     pcm(d / 'le-48k.wav', [16384])
     pcm(d / 'le-44k.wav', [8192], rate=44100)
     pcm(d / 'le-cfg-ir.wav', [4096], rate=44100)
-    (d / 'le-44k.cfg').write_text('44100 1 1 0\n0\n0\nle-cfg-ir.wav\n0\n0\n0\n')
-    (d / 'le-nested.txt').write_text('le-44k.cfg\n')
-    (d / 'le-list.txt').write_text('le-48k.wav\nle-44k.wav\nle-nested.txt\n')
+    (d / 'le-44k.cfg').write_text('44100 1 1 0\n0\n0\nle-cfg-ir.wav\n0\n0\n0\n', encoding='utf-8')
+    (d / 'le-nested.txt').write_text('le-44k.cfg\n', encoding='utf-8')
+    (d / 'le-list.txt').write_text('le-48k.wav\nle-44k.wav\nle-nested.txt\n', encoding='utf-8')
     for victim in ('le-44k.wav', 'le-44k.cfg', 'le-cfg-ir.wav', 'le-nested.txt'):
         target = d / victim
         original = target.read_bytes()
@@ -1137,8 +1139,8 @@ def later_entry_tests(d):
         assert b'the output is the same file as' in p.stderr, (victim, p.stderr)
         assert target.read_bytes() == original, f'{victim}, named after the chosen entry, must not be overwritten'
     # The 48 kHz IR is chosen; what comes after it need not be there.
-    (d / 'le-missing-ir.cfg').write_text('44100 1 1 0\n0\n0\nle-not-there.wav\n0\n0\n0\n')
-    (d / 'le-sparse.txt').write_text('le-48k.wav\nle-missing-ir.cfg\nle-not-there.cfg\n')
+    (d / 'le-missing-ir.cfg').write_text('44100 1 1 0\n0\n0\nle-not-there.wav\n0\n0\n0\n', encoding='utf-8')
+    (d / 'le-sparse.txt').write_text('le-48k.wav\nle-missing-ir.cfg\nle-not-there.cfg\n', encoding='utf-8')
     out = d / 'le-out.wav'
     call(['--filter', d / 'le-sparse.txt', '--input', src, '--output', out])
     assert floats(out)[2] == [v / 32768 / 2 for v in (1000, -2000, 3000)], floats(out)
@@ -1146,7 +1148,7 @@ def later_entry_tests(d):
     # pipe that nothing writes would wait for ever.
     if hasattr(os, 'mkfifo'):
         os.mkfifo(d / 'le-pipe.wav')
-        (d / 'le-piped.txt').write_text('le-48k.wav\nle-pipe.wav\n')
+        (d / 'le-piped.txt').write_text('le-48k.wav\nle-pipe.wav\n', encoding='utf-8')
         call(['--filter', d / 'le-piped.txt', '--input', src, '--output', out], timeout=60)
         assert floats(out)[2] == [v / 32768 / 2 for v in (1000, -2000, 3000)], floats(out)
 
@@ -1164,7 +1166,8 @@ def repeatability_tests(d):
     pcm(src, [(i * 104729) % 30001 - 15000 for i in range(2 * 3000)], channels=2)
     cfg = d / 'rep.cfg'
     cfg.write_text(
-        '48000 2 6 3f\n0 0\n0 0 0 0 0 0\n' + ''.join(f'rep-ir.wav\n0\n{o % 2}\n{o}.{o + 1}\n' for o in range(6))
+        '48000 2 6 3f\n0 0\n0 0 0 0 0 0\n' + ''.join(f'rep-ir.wav\n0\n{o % 2}\n{o}.{o + 1}\n' for o in range(6)),
+        encoding='utf-8',
     )
     first = None
     for run in range(20):
@@ -1229,7 +1232,8 @@ def speaker_map_tests(d):
         cfg = d / f'sm-{mask:x}-{outputs}.cfg'
         cfg.write_text(
             f'48000 2 {outputs} {mask:x}\n0 0\n{" ".join("0" * outputs)}\n'
-            + ''.join(f'sm-ir.wav\n0\n0\n{o}.{o + 1}\n' for o in range(outputs))
+            + ''.join(f'sm-ir.wav\n0\n0\n{o}.{o + 1}\n' for o in range(outputs)),
+            encoding='utf-8',
         )
         return cfg
 
@@ -1327,29 +1331,29 @@ def diagnostics_audit_tests(d):
     # A folder named as an IR file is there, so it is not "not found".
     (d / 'diag-folder.wav').mkdir()
     cfg = d / 'diag-folder.cfg'
-    cfg.write_text('48000 1 1 0\n0\n0\ndiag-folder.wav\n0\n0\n0\n')
+    cfg.write_text('48000 1 1 0\n0\n0\ndiag-folder.wav\n0\n0\n0\n', encoding='utf-8')
     text = stderr_text(call(['--validate', cfg], ok=False).stderr)
     assert 'is a folder, not a sound file' in text and 'not found' not in text, text
     # A negative delay is not told to be smaller; a large one is given the
     # limit in milliseconds at the configuration's rate.
     cfg = d / 'diag-delay.cfg'
-    cfg.write_text('48000 1 1 0\n-5\n0\nx.wav\n0\n0\n0\n')
+    cfg.write_text('48000 1 1 0\n-5\n0\nx.wav\n0\n0\n0\n', encoding='utf-8')
     text = stderr_text(call(['--validate', cfg], ok=False).stderr)
     assert 'Use 0 or a positive delay on line 2.' in text and 'smaller' not in text, text
-    cfg.write_text('48000 1 1 0\n400000\n0\nx.wav\n0\n0\n0\n')
+    cfg.write_text('48000 1 1 0\n400000\n0\nx.wav\n0\n0\n0\n', encoding='utf-8')
     text = stderr_text(call(['--validate', cfg], ok=False).stderr)
     assert 'Use a delay of at most 349525 ms at 48000 Hz (16777216 frames) on line 2.' in text, text
     # A raw filter is mono: its advice names the sample type, not a channel
     # count, nor --raw-format, which is for --input.
     (d / 'diag-short.pcm').write_bytes(b'abc')
     cfg = d / 'diag-raw.cfg'
-    cfg.write_text('48000 1 1 0\n0\n0\ndiag-short.pcm\n0\n0\n0\n')
+    cfg.write_text('48000 1 1 0\n0\n0\ndiag-short.pcm\n0\n0\n0\n', encoding='utf-8')
     text = stderr_text(call(['--validate', cfg], ok=False).stderr)
     assert '--raw-filter-format' in text and 'channel count' not in text and '--raw-format ' not in text, text
     # A folder or an unopenable file with a raw filter's name is unreadable,
     # not a damaged raw filter, and gets no sample-type advice.
     (d / 'diag-folder.pcm').mkdir()
-    cfg.write_text('48000 1 1 0\n0\n0\ndiag-folder.pcm\n0\n0\n0\n')
+    cfg.write_text('48000 1 1 0\n0\n0\ndiag-folder.pcm\n0\n0\n0\n', encoding='utf-8')
     text = stderr_text(call(['--validate', cfg], ok=False).stderr)
     assert 'is a folder, not a sound file' in text and '[unreadable-asset]' in text, text
     assert '--raw-filter-format' not in text, text
@@ -1358,7 +1362,7 @@ def diagnostics_audit_tests(d):
         locked.write_bytes(bytes(8))
         locked.chmod(0)
         try:
-            cfg.write_text('48000 1 1 0\n0\n0\ndiag-locked.pcm\n0\n0\n0\n')
+            cfg.write_text('48000 1 1 0\n0\n0\ndiag-locked.pcm\n0\n0\n0\n', encoding='utf-8')
             text = stderr_text(call(['--validate', cfg], ok=False).stderr)
             assert '[unreadable-asset]' in text and '--raw-filter-format' not in text, text
         finally:
@@ -1582,7 +1586,7 @@ def container_tests(d):
         p = call(['--filter', ir, '--input', ogg, '--output', d / 'ct-fake.wav'], ok=False)
         assert b'an Ogg file' in p.stderr and b'oggdec' in p.stderr, p.stderr
         assert b'flac --decode' not in p.stderr, p.stderr
-        (d / 'ct-fake.cfg').write_text('48000 1 1 0\n0\n0\nct-fake.flac\n0\n0\n0\n')
+        (d / 'ct-fake.cfg').write_text('48000 1 1 0\n0\n0\nct-fake.flac\n0\n0\n0\n', encoding='utf-8')
         p = call(['--filter', d / 'ct-fake.cfg', '--input', d / 'ct.aiff', '--output', d / 'ct-fake.wav'], ok=False)
         assert b'built without FLAC' in p.stderr and b'looked for' not in p.stderr, p.stderr
         # A named pipe is never reopened to sniff it: that would block forever.
@@ -1601,7 +1605,7 @@ def container_tests(d):
     # A DRC-style .pcm filter in a configuration.
     (d / 'ct.pcm').write_bytes(struct.pack('<2f', 0.5, 0.25))
     cfg = d / 'ct-raw.cfg'
-    cfg.write_text('48000 1 1 0\n0\n0\nct.pcm\n0\n0\n0\n')
+    cfg.write_text('48000 1 1 0\n0\n0\nct.pcm\n0\n0\n0\n', encoding='utf-8')
     p = call(
         ['--filter', cfg, '--raw-input', '48000', '1', '--input', '-', '--output', '-', '--output-format', 'raw-float'],
         data=raw,
@@ -1637,7 +1641,7 @@ def container_tests(d):
         (d / sub).mkdir()
         (d / sub / 'x.pcm').write_bytes(struct.pack('<f', 1))
     two = d / 'ct-two.cfg'
-    two.write_text('48000 1 1 0\n0\n0\nct-a/x.pcm\n0\n0\n0\nct-b/x.pcm\n0\n0\n0\n')
+    two.write_text('48000 1 1 0\n0\n0\nct-a/x.pcm\n0\n0\n0\nct-b/x.pcm\n0\n0\n0\n', encoding='utf-8')
     p = call(
         ['--filter', two, '--raw-input', '48000', '1', '--input', '-', '--output', '-', '--output-format', 'raw-float'],
         data=raw,
@@ -1711,12 +1715,12 @@ def main():
         pcm(ir, [16384, 8192])
         pcm(src, [8192, 4096, -4096, 2048], channels=2)
         cfg = d / 'matrix.cfg'
-        cfg.write_text('48000 2 3 0\n0 0.020833333333333333\n0 0 0\nir.wav\n0\n-0 1.5\n0 2.5\n')
+        cfg.write_text('48000 2 3 0\n0 0.020833333333333333\n0 0 0\nir.wav\n0\n-0 1.5\n0 2.5\n', encoding='utf-8')
         call(['--filter', cfg, '--input', src, '--output', dst, '--block-size', '3'])
         ch, rate, y = floats(dst)
         assert ch == 3
         # Exact delay truncation belongs to parser tests; use a zero-delay config here.
-        cfg.write_text('48000 2 3 0\n0 0\n0 0 0\nir.wav\n0\n-0 1.5\n0 2.5\n')
+        cfg.write_text('48000 2 3 0\n0 0\n0 0 0\nir.wav\n0\n-0 1.5\n0 2.5\n', encoding='utf-8')
         call(['--filter', cfg, '--input', src, '--output', dst, '--block-size', '3'])
         mixed = [-0.25 + 0.5 * 0.125, 0.125 + 0.5 * 0.0625]
         z = [mixed[0] * 0.5, mixed[1] * 0.5 + mixed[0] * 0.25, mixed[1] * 0.25]
@@ -1769,7 +1773,7 @@ def main():
         call(['--filter', cfg, '--input', src, '--output', ir], ok=False)
         assert ir.read_bytes() == original_ir
         listing = d / 'filters.txt'
-        listing.write_text('matrix.cfg\n')
+        listing.write_text('matrix.cfg\n', encoding='utf-8')
         original_cfg = cfg.read_bytes()
         call(['--filter', listing, '--input', src, '--output', cfg], ok=False)
         assert cfg.read_bytes() == original_cfg

@@ -278,7 +278,7 @@ def main():
         run('--name', 'Raum «ü» <A&B> "q" \\', work / 'mono.cfg', root / 'Fork.vstpreset')
         # A raw filter is embedded as f32le, and the tool says so.
         (work / 'drc.pcm').write_bytes(b'\0\0\0\x3f')
-        (work / 'raw.cfg').write_text('44100 1 1 0\n0\n0\ndrc.pcm\n0\n0\n0\n')
+        (work / 'raw.cfg').write_text('44100 1 1 0\n0\n0\ndrc.pcm\n0\n0\n0\n', encoding='utf-8')
         note = run(work / 'raw.cfg', root / 'Raw.vstpreset').stderr
         assert "raw filter 'drc.pcm' read as mono f32le at 44100 Hz" in note, note
         assert vstpreset_filter_name(root / 'Raw.vstpreset') == 'raw.cfg'
@@ -581,7 +581,8 @@ def message_tests(root):
     room = root / 'room.aupreset'
     room.write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
-        '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict/>\n</plist>\n'
+        '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict/>\n</plist>\n',
+        encoding='utf-8',
     )
     message = run(room, root / 'g.vstpreset', ok=False).stderr
     for text in ('an Audio Unit preset (.aupreset), not a filter', 'converts only a .vstpreset'):

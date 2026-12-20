@@ -66,11 +66,11 @@ with tempfile.TemporaryDirectory() as directory:
         wav.setsampwidth(2)
         wav.setframerate(48000)
         wav.writeframes(struct.pack('<h', 16384))
-    (root / 'stereo.cfg').write_text('48000 2 2 0\n0 0\n0 0\nir.wav\n0\n0\n0 1\n')
-    (root / 'upmix.cfg').write_text('48000 2 6 0\n0 0\n0 0 0 0 0 0\nir.wav\n0\n0\n0 1 2 3 4 5\n')
+    (root / 'stereo.cfg').write_text('48000 2 2 0\n0 0\n0 0\nir.wav\n0\n0\n0 1\n', encoding='utf-8')
+    (root / 'upmix.cfg').write_text('48000 2 6 0\n0 0\n0 0 0 0 0 0\nir.wav\n0\n0\n0 1 2 3 4 5\n', encoding='utf-8')
     wide = ' '.join(['0'] * 17)
-    (root / 'wide.cfg').write_text(f'48000 17 17 0\n{wide}\n{wide}\nir.wav\n0\n0\n0\n')
-    (root / 'list.txt').write_text('stereo.cfg\nupmix.cfg\n')
+    (root / 'wide.cfg').write_text(f'48000 17 17 0\n{wide}\n{wide}\nir.wav\n0\n0\n0\n', encoding='utf-8')
+    (root / 'list.txt').write_text('stereo.cfg\nupmix.cfg\n', encoding='utf-8')
 
     def make(name, *options):
         target = root / name

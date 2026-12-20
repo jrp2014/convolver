@@ -166,7 +166,7 @@ def main():
         'files': {str(p.relative_to(out)): sha256(p) for p in sorted(set(new_files))},
         'cases': found,
     }
-    (out / 'lv2.json').write_text(json.dumps(lv2_record, indent=2) + '\n')
+    (out / 'lv2.json').write_text(json.dumps(lv2_record, indent=2) + '\n', encoding='utf-8')
     print(f'captured {len(found)} LV2 states into {out / "lv2-state"}')
 
 
