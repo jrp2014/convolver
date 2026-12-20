@@ -924,6 +924,84 @@ void window() {
     unit.uninitialize();
 }
 
+// PLUG-102: delay delivery to the window, not the worker. The AU can
+// already report the new parameter before its worker runs.
+void delayed_gain_report(bool loaded) {
+    Unit unit;
+    if (loaded)
+        check(unit.load(state_of(identity(44100, 2))), "preset for delayed Gain");
+    check(unit.configure(44100, 2, 2, 512), "delayed Gain formats");
+    check(unit.initialize(), "delayed Gain initialization");
+    const auto before = loaded ? GainMode::estimate : GainMode::no_clipping;
+    const auto next = loaded ? GainMode::no_clipping : GainMode::estimate;
+    check(AudioUnitSetParameter(unit.get(), au::gain_mode_parameter, kAudioUnitScope_Global, 0,
+                                static_cast<AudioUnitParameterValue>(before), 0),
+          "initial Gain mode");
+
+    Class factory_class = NSClassFromString(@CONVOLVER_TEXT(CONVOLVER_AU_VIEW_FACTORY));
+    id<AUCocoaUIBase> factory = [[factory_class alloc] init];
+    auto* view = (CONVOLVER_DIAGNOSTIC_VIEW*)[factory uiViewForAudioUnit:unit.get()
+                                                                withSize:NSZeroSize];
+    RetainedHostWindow* host =
+        [[RetainedHostWindow alloc] initWithContentRect:view.frame
+                                              styleMask:NSWindowStyleMaskTitled
+                                                backing:NSBackingStoreBuffered
+                                                  defer:NO];
+    host.releasedWhenClosed = NO;
+    host.showing = YES;
+    [host.contentView addSubview:view];
+    // Only the menu's one-shot refresh can fetch the matching report.
+    NSTimer* timer = [view valueForKey:@"timer_"];
+    require(timer.valid, "missing AU refresh timer");
+    [timer invalidate];
+    ConvolverReportSource source = [view valueForKey:@"report_"];
+    require(source != nil, "missing AU report source");
+    const auto held = source();
+    NSTextField* box = view.settingValues[0];
+    NSTextField* note = view.settingValues[1];
+    NSSlider* slider = view.settingSliders[0];
+    NSPopUpButton* mode = view.settingMenus[0];
+    require(held && held->reported_gain_mode == before &&
+                (loaded ? !held->gain_played.empty() && text(box.stringValue) == held->gain_played
+                        : !held->gain_note.empty() && text(note.stringValue) == held->gain_note &&
+                              !note.hidden),
+            "missing initial AU Gain number or note");
+    // Keep the factory's real parameter callbacks. Only the synchronous
+    // read in the menu action sees the previous report.
+    ConvolverReportSource delayed = ^{
+      return held;
+    };
+    [view setValue:[delayed copy] forKey:@"report_"];
+    [mode selectItemAtIndex:static_cast<NSInteger>(next)];
+    [mode sendAction:mode.action to:mode.target];
+    [view setValue:source forKey:@"report_"];
+    require(mode.indexOfSelectedItem == static_cast<NSInteger>(next) &&
+                [box.stringValue isEqualToString:@"…"] && box.enabled && !box.editable &&
+                !slider.enabled && note.hidden && note.stringValue.length == 0 &&
+                text(slider.accessibilityValueDescription) == convolver::view::pending_gain_help,
+            "pending AU Gain: " + text(box.stringValue) + " | " + text(note.stringValue));
+
+    const auto current = report(unit);
+    require(current.reported_gain_mode == next &&
+                !(loaded ? current.gain_played : current.gain_note).empty(),
+            "missing matching AU Gain report");
+    // Pump the main queue without refreshing the view ourselves. The
+    // deadline bounds a missing callback, not the time it takes on CI.
+    NSDate* deadline = [NSDate dateWithTimeIntervalSinceNow:5];
+    while ([box.stringValue isEqualToString:@"…"] && deadline.timeIntervalSinceNow > 0)
+        [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+    const auto spoken = loaded ? current.gain_played + " dB" : current.gain_note;
+    require(text(box.stringValue) == current.gain_played &&
+                text(note.stringValue) == current.gain_note &&
+                note.hidden == current.gain_note.empty() && !timer.valid &&
+                text(slider.accessibilityValueDescription) == spoken,
+            "AU Gain after the menu's follow-up: " + text(box.stringValue) + " | " +
+                text(note.stringValue) + " | " + text(slider.accessibilityValueDescription));
+    [host close];
+    [view removeFromSuperview];
+    unit.uninitialize();
+}
+
 // A live report replacement should reveal its first row, but an unrelated
 // update must leave the reader's scroll position alone.
 void details_scroll() {
@@ -1914,6 +1992,8 @@ int main() {
             const au_test::LogSince log(au_test::use_test_log("convolver-editor-tests.log"));
             properties(log);
             window();
+            delayed_gain_report(false);
+            delayed_gain_report(true);
             details_scroll();
             meters_never_move_the_window();
             files();
