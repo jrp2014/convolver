@@ -14,6 +14,14 @@
 # it), and then the fetched packages are installed. Packages fetched before
 # a switch stay in apt's cache.
 #
+# A source outside Ubuntu that the runner image lists, such as
+# packages.microsoft.com, can fail the index on its own (a 403 on
+# 20 December 2026 failed the fuzz job, and dropping two good Ubuntu
+# mirrors did not help). The packages installed here all come from Ubuntu,
+# so when apt names such a source as failed, its file in APT_SOURCES_DIR
+# (/etc/apt/sources.list.d) is turned off for the job instead, and the
+# Ubuntu mirrors stay as they were (CI-123).
+#
 # Usage: scripts/apt_install.sh [APT-GET OPTIONS] PACKAGE...
 #   for example scripts/apt_install.sh --no-install-recommends ardour ninja-build
 # Each option must be one word: an option whose value is a separate word
@@ -26,6 +34,9 @@ set -euo pipefail
 
 limit=${APT_FETCH_SECONDS:-240}
 mirrors=${APT_MIRRORS_FILE:-/etc/apt/apt-mirrors.txt}
+sources_dir=${APT_SOURCES_DIR:-/etc/apt/sources.list.d}
+update_log=$(mktemp)
+trap 'rm -f "$update_log"' EXIT
 options=()
 packages=()
 for argument in "$@"; do
@@ -62,12 +73,30 @@ switch_mirror() {
   fi
 }
 
+# Turns off, for this job, each file in the sources folder that names a host
+# outside ubuntu.com that apt's last update could not fetch from; true if it
+# turned any off. apt ignores a file ending in .disabled.
+drop_failing_sources() {
+  local host file dropped=1
+  while read -r host; do
+    [[ -n $host && ! $host =~ (^|\.)ubuntu\.com$ ]] || continue
+    for file in "$sources_dir"/*.list "$sources_dir"/*.sources; do
+      if [[ -f $file ]] && grep -q -F "://$host/" "$file"; then
+        echo "::warning::apt could not fetch from $host, a source outside Ubuntu that these packages do not need; turning off ${file##*/} for this job (CI-123)."
+        sudo mv "$file" "$file.disabled"
+        dropped=0
+      fi
+    done
+  done < <(sed -n -E 's|.*Failed to fetch https?://([^/: ]+).*|\1|p' "$update_log" | sort -u)
+  return "$dropped"
+}
+
 fetch() {
   local bound=()
   if (($1 > 0)); then
     bound=(timeout --kill-after=10 "$1")
   fi
-  ${bound[@]+"${bound[@]}"} sudo "${apt[@]}" update &&
+  ${bound[@]+"${bound[@]}"} sudo "${apt[@]}" update 2>&1 | tee "$update_log" &&
     ${bound[@]+"${bound[@]}"} sudo "${apt[@]}" install -y --download-only ${options[@]+"${options[@]}"} "${packages[@]}"
 }
 
@@ -80,7 +109,7 @@ for attempt in 1 2 3; do
   fetch "$seconds" && break
   status=$?
   if ((attempt == 3)); then
-    echo "::error::apt could not fetch ${packages[*]} after switching mirrors twice (exit $status)."
+    echo "::error::apt could not fetch ${packages[*]} in three tries (exit $status)."
     exit "$status"
   fi
   if ((status == 124 || status == 137)); then
@@ -88,7 +117,11 @@ for attempt in 1 2 3; do
   else
     reason="failed (exit $status) after $((SECONDS - started)) s"
   fi
-  echo "::warning::apt's fetch of ${packages[*]} $reason, try $attempt of 3; switching the Ubuntu mirror."
-  switch_mirror
+  if drop_failing_sources; then
+    echo "::warning::apt's fetch of ${packages[*]} $reason, try $attempt of 3; trying again without that source."
+  else
+    echo "::warning::apt's fetch of ${packages[*]} $reason, try $attempt of 3; switching the Ubuntu mirror."
+    switch_mirror
+  fi
 done
 sudo "${apt[@]}" install -y ${options[@]+"${options[@]}"} "${packages[@]}"
