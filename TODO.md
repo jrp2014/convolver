@@ -601,6 +601,10 @@ and the owner's decision its row names, and keeps its
   silence and spectral nulls included. Individual contributing paths remain
   identifiable where the source information is available (jrp, 12 December
   2026). The installed library API is considered separately after API-1. Effort M.
+  **Remains:** the displays, steps 7 (macOS) and 8 (Windows), with their
+  accessibility; the command-line analysis (step 6,
+  [`--inspect --response`](docs/use/command-line-checks.md#what-a-filter-does))
+  is built.
 - [ ] **EDGE-4 — Selectable filter banks, level-matched.** Rank 1 since
   12 December 2026, with VST3-2
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#9-compare-two-filters-level-matched)):

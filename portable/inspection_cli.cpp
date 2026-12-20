@@ -2,12 +2,14 @@
 #include "inspection_cli.hpp"
 #include "advice.hpp"
 #include "cli_files.hpp"
+#include "config_parse.hpp"
 #include "convolver/host.hpp"
 #include "convolver/io.hpp"
 #include "convolver_identities.hpp"
 #include "convolver_version.hpp"
 #include "decimal_text.hpp"
 #include "list_selection.hpp"
+#include "response.hpp"
 #include "sound_files.hpp"
 #include "true_stereo.hpp"
 #include "utf8.hpp"
@@ -41,6 +43,10 @@ FILTER is an IR file, a .cfg or a configuration list.
                            f32le; any --raw-format name)
   --warnings-as-errors     Fail when any warning is reported
   --json                   Print one JSON report (schema 1) on stdout
+  --response               With --inspect: also analyse what the filter does from
+                           each input to each output (impulse, magnitude, phase,
+                           group delay, decay, decay times and routing); reads
+                           every sample and takes longer
 Exit status: 0 valid, 1 invalid, unreadable or report write failed, 2 invalid usage.
 
        convolver --pipewire-config FILTER [--name TEXT] [--target NODE] [options]
@@ -202,6 +208,34 @@ class Json {
         if (!check_only_)
             raw(decimal(f));
     }
+    // EDGE-2: a measurement, null when it is not finite (silence, a level of
+    // minus infinity or an undefined phase).
+    void number(float f) {
+        if (check_only_)
+            return;
+        std::isfinite(f) ? raw(decimal(f)) : null();
+    }
+    void number(double d) {
+        if (check_only_)
+            return;
+        if (!std::isfinite(d))
+            return null();
+        std::array<char, 32> buffer{};
+        const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), d);
+        if (error != std::errc{})
+            throw std::runtime_error("cannot format a measurement");
+        raw(std::string_view(buffer.data(), static_cast<std::size_t>(end - buffer.data())));
+    }
+    template <class T> void array(const std::vector<T>& values) {
+        open('[');
+        for (const auto v : values)
+            number(v);
+        close(']');
+    }
+    template <class T> void numbers(std::string_view name, const std::vector<T>& values) {
+        key(name);
+        array(values);
+    }
     void boolean(std::string_view name, bool b) {
         key(name);
         raw(b ? "true" : "false");
@@ -267,7 +301,123 @@ void delay(Json& j, const InspectedDelay& d) {
     j.field("milliseconds", d.milliseconds);
     j.field("frames", d.frames);
 }
-void configuration(Json& j, const InspectedConfiguration& c) {
+// EDGE-2: one configuration's response, with its paths numbered as the
+// report numbers them (a filter played on each channel repeats the file's
+// own paths for each channel).
+struct InspectedResponse {
+    FilterResponse response;
+    std::vector<std::size_t> report_path; // For each analysed path.
+    std::vector<std::string> path_names;  // For each analysed path.
+    std::vector<ResponseSummary> summaries;
+    std::vector<std::string> routing;
+};
+// What the analysis includes, for the text and JSON reports.
+constexpr std::string_view response_scope =
+    "the filter as designed, with its routing gains and delays and nothing after it";
+void response(Json& j, const InspectedResponse& inspected) {
+    const auto& r = inspected.response;
+    j.key("response");
+    j.open('{');
+    j.field("includes", response_scope);
+    j.field("sample_rate", r.sample_rate);
+    j.key("cells");
+    j.open('{');
+    j.field("resolution", "1/48 octave");
+    j.numbers("edges_hz", r.cell_edges_hz);
+    j.close('}');
+    j.field("pairs_left_out", r.pairs_left_out);
+    j.key("routing");
+    j.open('[');
+    for (const auto& line : inspected.routing)
+        j.value(line);
+    j.close(']');
+    j.key("pairs");
+    j.open('[');
+    for (std::size_t i = 0; i < r.pairs.size(); ++i) {
+        const auto& p = r.pairs[i];
+        const auto& words = inspected.summaries[i];
+        const double rate = r.sample_rate;
+        const auto at = [&](std::size_t frame) { return static_cast<double>(frame) / rate; };
+        j.open('{');
+        j.field("input", p.input);
+        j.field("output", p.output);
+        j.field("delay_frames", p.delay_frames);
+        j.field("frames", p.frames);
+        j.field("transform_frames", p.transform_frames);
+        j.boolean("silent", p.silent);
+        j.key("summary");
+        j.open('{');
+        j.field("impulse", words.impulse);
+        j.field("frequency", words.frequency);
+        j.field("phase", words.phase);
+        j.field("decay", words.decay);
+        j.close('}');
+        j.objects("paths", p.paths, [&](Json& json, const PathResponse& path) {
+            json.field("path", inspected.report_path[path.index]);
+            json.key("gain");
+            json.number(path.gain);
+            json.key("magnitude_db");
+            if (path.magnitude_db.empty())
+                json.null();
+            else
+                json.array(path.magnitude_db);
+        });
+        j.key("impulse");
+        j.open('{');
+        if (!p.silent) {
+            j.key("first_arrival_s");
+            j.number(at(p.first_arrival_frame));
+            j.field("first_arrival_frame", p.first_arrival_frame);
+            j.key("peak_s");
+            j.number(at(p.peak_frame));
+            j.key("peak");
+            j.number(p.peak);
+            j.field("polarity", p.peak > 0 ? "positive" : "negative");
+            j.key("end_60_db_s");
+            j.number(at(p.end_60_db_frame));
+        }
+        j.field("start_frame", p.start_frame);
+        j.numbers("start", p.start);
+        j.key("envelope_frames_per_column");
+        j.number(p.envelope_frames_per_column);
+        j.numbers("envelope_db", p.envelope_db);
+        j.close('}');
+        j.numbers("magnitude_db", p.magnitude_db);
+        j.field("phase_window", p.phase_from_start ? "start" : "whole");
+        j.numbers("phase_deg", p.phase_deg);
+        j.numbers("group_delay_ms", p.group_delay_ms);
+        j.key("decay");
+        j.open('[');
+        for (std::size_t b = 0; b < decay_bands; ++b) {
+            const auto& t = p.decay[b];
+            if (!t.analysed)
+                continue;
+            j.open('{');
+            j.key("centre_hz");
+            b == 0 ? j.null() : j.number(decay_band_centres_hz[b]);
+            j.key("span_s");
+            j.number(static_cast<double>(t.limit_frames) / rate);
+            j.numbers("decay_db", p.decay_db[b]);
+            j.key("edt_s");
+            t.edt_s ? j.number(*t.edt_s) : j.null();
+            j.key("t20_s");
+            t.t20_s ? j.number(*t.t20_s) : j.null();
+            j.key("t30_s");
+            t.t30_s ? j.number(*t.t30_s) : j.null();
+            j.key("range_db");
+            j.number(t.range_db);
+            j.boolean("noise_floor", t.noise_floor);
+            j.close('}');
+        }
+        j.close(']');
+        j.close('}');
+    }
+    j.close(']');
+    j.close('}');
+}
+using Responses = std::vector<std::optional<InspectedResponse>>;
+void configuration(Json& j, const InspectedConfiguration& c,
+                   const std::optional<InspectedResponse>* analysed) {
     j.field("file", utf8_generic_string(c.file));
     j.objects("include_chain", c.include_chain, position);
     j.field("kind", c.sound_file ? "sound-file" : "configuration");
@@ -325,6 +475,13 @@ void configuration(Json& j, const InspectedConfiguration& c) {
         j.value(e);
     j.close(']');
     j.close('}');
+    // EDGE-2: only with --response, null where the coefficients were not verified.
+    if (analysed && *analysed)
+        response(j, **analysed);
+    else if (analysed) {
+        j.key("response");
+        j.null();
+    }
 }
 bool passes(const InspectionReport& r, bool warnings_as_errors) {
     return r.valid &&
@@ -371,7 +528,25 @@ void print_diagnostics(const InspectionReport& r) {
 std::string gain(float g) {
     return g == 1 ? "" : " x" + decimal(g);
 }
-void print_report(const InspectionReport& r, bool validate, bool warnings_as_errors) {
+// EDGE-2: the summaries of each pair, after the routing.
+void print_response(const std::optional<InspectedResponse>& analysed) {
+    auto& out = std::cout;
+    if (!analysed) {
+        out << "  response not analysed: the coefficients were not verified\n";
+        return;
+    }
+    out << "  response (" << response_scope << "):\n";
+    for (const auto& line : analysed->routing)
+        out << "    " << line << '\n';
+    for (const auto& words : analysed->summaries) {
+        out << "    Impulse: " << words.impulse << '\n';
+        out << "    Frequency: " << words.frequency << '\n';
+        out << "    Phase: " << words.phase << '\n';
+        out << "    Decay: " << words.decay << '\n';
+    }
+}
+void print_report(const InspectionReport& r, bool validate, bool warnings_as_errors,
+                  const Responses* responses) {
     auto& out = std::cout;
     const bool ok = passes(r, warnings_as_errors);
     if (validate) {
@@ -391,7 +566,8 @@ void print_report(const InspectionReport& r, bool validate, bool warnings_as_err
     for (const auto& s : r.traversal)
         if (s.outcome != "selected" && s.outcome != "validated")
             out << "  " << s.outcome << ": " << utf8_generic_string(s.file) << '\n';
-    for (const auto& c : r.configurations) {
+    for (std::size_t index = 0; index < r.configurations.size(); ++index) {
+        const auto& c = r.configurations[index];
         out << '\n' << utf8_generic_string(c.file) << (c.sound_file ? " (IR file)" : "") << '\n';
         out << "  " << c.sample_rate << " Hz, " << c.input_channels << " in, " << c.output_channels
             << " out, channel mask 0x" << std::hex << c.channel_mask << std::dec << '\n';
@@ -439,6 +615,8 @@ void print_report(const InspectionReport& r, bool validate, bool warnings_as_err
                    "decoding)\n";
         else
             out << "  coefficients and renderability not verified\n";
+        if (responses)
+            print_response((*responses)[index]);
     }
     out << '\n' << (ok ? "Valid" : "Invalid");
     if (r.options.syntax_only)
@@ -447,7 +625,7 @@ void print_report(const InspectionReport& r, bool validate, bool warnings_as_err
 }
 
 Json serialize_report(const InspectionReport& r, bool validate, bool warnings_as_errors,
-                      bool check_only = false) {
+                      const Responses* responses, bool check_only = false) {
     Json j(check_only);
     j.open('{');
     j.field("schema_version", InspectionReport::schema_version);
@@ -488,7 +666,14 @@ Json serialize_report(const InspectionReport& r, bool validate, bool warnings_as
         json.field("output_channels", s.output_channels);
     });
     j.close('}');
-    j.objects("configurations", r.configurations, configuration);
+    j.key("configurations");
+    j.open('[');
+    for (std::size_t i = 0; i < r.configurations.size(); ++i) {
+        j.open('{');
+        configuration(j, r.configurations[i], responses ? &(*responses)[i] : nullptr);
+        j.close('}');
+    }
+    j.close(']');
     j.objects("diagnostics", r.diagnostics, [](Json& json, const Diagnostic& d) {
         json.field("code", d.code);
         json.field("severity", severity(d.severity));
@@ -503,9 +688,10 @@ Json serialize_report(const InspectionReport& r, bool validate, bool warnings_as
 // Check human reports without building JSON. For JSON, the writer itself
 // checks the text. Only invalid input needs a second pass to include the
 // warning and apply --warnings-as-errors to the verdict.
-std::string checked_report(InspectionReport& r, bool json, bool validate, bool warnings_as_errors) {
+std::string checked_report(InspectionReport& r, bool json, bool validate, bool warnings_as_errors,
+                           const Responses* responses = nullptr) {
     {
-        auto report = serialize_report(r, validate, warnings_as_errors, !json);
+        auto report = serialize_report(r, validate, warnings_as_errors, responses, !json);
         if (!report.replaced_invalid_utf8)
             return std::move(report.out);
     }
@@ -516,7 +702,40 @@ std::string checked_report(InspectionReport& r, bool json, bool validate, bool w
                                  "U+FFFD. Use UTF-8 for file names and configuration text"});
     if (!json)
         return {};
-    return serialize_report(r, validate, warnings_as_errors).out;
+    return serialize_report(r, validate, warnings_as_errors, responses).out;
+}
+// EDGE-2: analyse each configuration that inspection verified, with its paths
+// named and numbered as the report gives them.
+Responses analyse(const InspectionReport& r, std::vector<std::optional<Configuration>>& decoded) {
+    Responses out(r.configurations.size());
+    for (std::size_t i = 0; i < r.configurations.size() && i < decoded.size(); ++i) {
+        if (!decoded[i])
+            continue;
+        const auto& reported = r.configurations[i].paths;
+        InspectedResponse inspected;
+        inspected.response = analyse_response(*decoded[i]);
+        decoded[i].reset(); // The samples are no longer needed.
+        const auto analysed_paths = [&] {
+            std::size_t n = 0;
+            for (const auto& p : inspected.response.pairs)
+                for (const auto& path : p.paths)
+                    n = std::max(n, path.index + 1);
+            return n;
+        }();
+        for (std::size_t k = 0; k < analysed_paths; ++k) {
+            // Played on each channel, the file's paths repeat for each channel.
+            const auto index = reported.empty() ? k : k % reported.size();
+            inspected.report_path.push_back(index);
+            inspected.path_names.push_back(index < reported.size()
+                                               ? reported[index].reference + " channel " +
+                                                     std::to_string(reported[index].ir_channel)
+                                               : std::string());
+        }
+        inspected.summaries = response_summaries(inspected.response);
+        inspected.routing = routing_summary(inspected.response, inspected.path_names);
+        out[i] = std::move(inspected);
+    }
+    return out;
 }
 // --- PipeWire filter-chain configuration (LV2-15) --------------------------------
 
@@ -812,7 +1031,7 @@ int run_inspection(int argc, char** argv) {
     std::filesystem::path path;
     bool validate = false, json = false, warnings_as_errors = false, mode = false;
     bool raw_format = false;
-    bool pipewire = false;
+    bool pipewire = false, analyse_responses = false;
     PipeWireRequest request;
     bool named = false;
     for (int i = 1; i < argc; ++i)
@@ -858,6 +1077,8 @@ int run_inspection(int argc, char** argv) {
                 warnings_as_errors = true;
             else if (option == "--json")
                 json = true;
+            else if (option == "--response")
+                analyse_responses = true;
             else if (option == "--raw-filter-format") {
                 const auto name = value();
                 const auto parsed = parse_raw_encoding(name);
@@ -894,6 +1115,10 @@ int run_inspection(int argc, char** argv) {
              warnings_as_errors || options.profile != InspectionProfile::convolver))
             throw Usage("--pipewire-config takes only --name, --target, --sample-rate, "
                         "--input-channels and --output-channels");
+        if (analyse_responses && (validate || pipewire))
+            throw Usage("--response is for --inspect: it reports what the filter does");
+        if (analyse_responses && options.syntax_only)
+            throw Usage("--response needs the IR files, which --syntax-only does not open");
         if (pipewire && raw_format)
             throw Usage("--pipewire-config takes no --raw-filter-format: the LV2 plug-in "
                         "always reads a headerless .pcm or .raw filter as f32le");
@@ -921,13 +1146,22 @@ int run_inspection(int argc, char** argv) {
     if (pipewire)
         return print_pipewire_config(path, options, request);
     try {
-        auto report = inspect_configuration(readable_path(path), options);
-        const auto encoded = checked_report(report, json, validate, warnings_as_errors);
+        // EDGE-2: --response keeps the filters inspection decoded, so plain
+        // inspection decodes, holds and transforms nothing more than before.
+        std::vector<std::optional<Configuration>> decoded;
+        auto report = analyse_responses ? detail::inspect_configuration(readable_path(path),
+                                                                        options, {}, &decoded)
+                                        : inspect_configuration(readable_path(path), options);
+        std::optional<Responses> responses;
+        if (analyse_responses)
+            responses = analyse(report, decoded);
+        const auto* analysed = responses ? &*responses : nullptr;
+        const auto encoded = checked_report(report, json, validate, warnings_as_errors, analysed);
         print_diagnostics(report);
         if (json)
             std::cout << encoded << '\n';
         else
-            print_report(report, validate, warnings_as_errors);
+            print_report(report, validate, warnings_as_errors, analysed);
         if (passes(report, warnings_as_errors))
             return 0;
         pipe_note();

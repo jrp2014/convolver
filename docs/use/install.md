@@ -342,7 +342,9 @@ if you pass on a changed plug-in.
 - `vst3sdk.txt`: the VST 3 SDK's MIT licence. Each plug-in's own credits, in
   `Convolver.vst3/Contents/Resources/NOTICE.txt`, say which licence covers it.
 - The licences of the other code built in: the FFT code on Windows and Linux
-  (`PFFFT.txt` and `Ooura.txt`), the LV2 headers on Linux (`lv2.txt`), and on
+  (`PFFFT.txt`), Ooura's FFT on every platform (`Ooura.txt`: the FFT code
+  on Windows and Linux, and the command line's response analysis
+  everywhere), the LV2 headers on Linux (`lv2.txt`), and on
   macOS the Audio Unit's notice and AudioUnitSDK's licence
   (`Convolver-AU.txt` and `audiounitsdk.txt`, also inside the component in
   `Contents/Resources/licenses/`).

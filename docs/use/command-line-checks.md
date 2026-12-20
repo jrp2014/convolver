@@ -12,11 +12,15 @@ whether a render matches the file it should.
 - `--inspect` shows what a configuration, IR file or list resolves to,
   without rendering; `--validate` checks it and prints a one-line result.
   `--json` gives a machine-readable report.
+- `--inspect FILTER --response` adds what the filter does from each input
+  to each output: its impulse, frequency response, phase, group delay,
+  decay times and routing.
 - `--compare OUTPUT EXPECTED` checks a render, such as a plug-in host's,
   sample for sample against the file it should match, and says why when it
   does not.
 
 Contents: [inspecting and validating configurations](#inspecting-and-validating-configurations) ·
+[what a filter does](#what-a-filter-does) ·
 [comparing two files](#comparing-two-files)
 
 ## Inspecting and validating configurations
@@ -25,7 +29,8 @@ Contents: [inspecting and validating configurations](#inspecting-and-validating-
 rendering; `--validate` checks it and prints a one-line result. Both use the
 loader's own parser, list selection and limits, decode the selected IRs, and run
 the engine's validation and storage accounting. Neither plans FFTs, changes FFTW
-wisdom or writes files.
+wisdom or writes files, and without `--response` neither transforms the
+filter.
 
 ```sh
 convolver --inspect room.cfg
@@ -111,6 +116,103 @@ release notes say when.
 [Other programs](other-programs.md) lists the `portable-paths` profile's
 warnings and what is known about other programs that read the format. The same
 report is available to C++ programs ([library guide](../develop/library.md#inspecting-configurations)).
+
+## What a filter does
+
+`--response` adds to `--inspect` what the filter does to the sound from each
+input to each output it reaches. It is for checking a room correction, a
+crossover or a reverb before you listen: where a crossover's legs meet,
+how much a correction boosts, when the sound arrives and how long a reverb
+lasts.
+
+```sh
+convolver --inspect room.cfg --response
+convolver --inspect hall.wav --input-channels 2 --response --json
+```
+
+Each **pair** is one input and one output: every path between them added
+together, with its route gains and signs, and the input's and the output's
+delays. That is what you hear from that input at that output, so a
+crossover leg that two paths feed is one pair. The analysis describes the
+filter as designed, with its routing and nothing after it: a plug-in's
+Gain, Mix and other settings are not part of a filter file. Silence is
+reported as silence. At most 64 pairs are analysed; any more are counted.
+
+The text report adds, under each configuration, the routing (each pair's
+paths with their file, channel, gain and delay) and four lines a pair. For
+`examples/first-use/crossover/filter.cfg`:
+
+```text
+  response (the filter as designed, with its routing gains and delays and nothing after it):
+    6 pairs from 6 routes:
+    In 1 to Out 1: path 1 (crossover.wav channel 0)
+    In 1 to Out 2: path 2 (crossover.wav channel 1)
+    In 1 to Out 3: path 3 (crossover.wav channel 2), -6.0 dB; delayed 0.500 ms (24 samples)
+    ...
+    Impulse: In 1 to Out 3: first arrival at 1.792 ms, positive; peak at 1.833 ms; falls 60 dB below the peak by 1.938 ms.
+    Frequency: In 1 to Out 3: from -109.1 dB at 20.1 Hz to -6.0 dB at 20 kHz between 20 Hz and 20 kHz; 6 dB below its highest at 6.2 kHz (1/6-octave smoothing).
+    Phase: In 1 to Out 3: group delay 1.833 ms at 1.0 kHz, not shown (too quiet) at 100 Hz, after a 1.792 ms first arrival.
+    Decay: In 1 to Out 3: reverberation time not measurable (the response ends 1.375 ms after its peak).
+```
+
+Inputs and outputs are numbered from 1 in these lines, as a listener counts
+them; routes, IR channels and the JSON number them from 0, as a `.cfg` does.
+
+What each figure means:
+
+- **Impulse.** The **first arrival** is the first sample within 20 dB of the
+  peak, the onset ISO 3382-1 uses; its polarity is the peak's sign. The
+  response **falls 60 dB below the peak** after its last sample within 60 dB
+  of it.
+- **Frequency.** The level in dB in cells 1/48 octave wide from 10 Hz to
+  half the sample rate. A cell's level is the average power of the response
+  at the cell's frequencies: the frequencies of a fine transform of the whole
+  response inside the cell when there are at least four, otherwise four
+  frequencies evenly spread across it, evaluated directly. So a long
+  reverb's fine detail is averaged, not sampled. The text describes the
+  level with 1/6-octave smoothing between 20 Hz and 20 kHz.
+- **Phase and group delay.** The phase is taken after removing the first
+  arrival's delay. The group delay includes it, and is left out (null in
+  JSON) where the level is more than 40 dB below its highest. When the
+  decay lasts longer than 0.5 s after the first arrival, both come from 5 ms
+  before to 50 ms after the first arrival, since a diffuse tail's phase is
+  noise.
+- **Decay.** The energy decay curve (Schroeder's backward integral), for the
+  whole band and for octave bands from 125 Hz to 8 kHz, with ISO 3382-1's
+  decay times: EDT fitted from 0 to -10 dB, T20 from -5 to -25 dB, T30 from
+  -5 to -35 dB. The curve is integrated to where the response meets its
+  noise floor, found by Lundeby's method; a response that ends in silence
+  or is still decaying at its end is integrated to its end. A time is given
+  only when the decay spans enough above the floor: 20 dB for EDT, 35 dB
+  for T20 and 45 dB for T30. The octave bands use sixth-order Butterworth
+  filters, and a band's time is left out when it is too short for the band
+  (bandwidth times time below 16), since it would measure the band filter.
+  Short filters such as most room corrections and crossovers have no
+  measurable reverberation time, and the line says why.
+
+With `--json`, each configuration inspected in detail gains a `response`
+object (null when its coefficients were not verified):
+
+| Key | What it holds |
+| --- | --- |
+| `includes` | What the analysis includes, in words |
+| `sample_rate`, `cells.edges_hz` | The rate, and the edges of the 1/48-octave cells, from 10 Hz to half the rate |
+| `routing` | The routing lines of the text report |
+| `pairs_left_out` | Pairs beyond the 64 analysed |
+| `pairs[].input`, `output`, `delay_frames`, `frames`, `transform_frames`, `silent` | The pair (numbered from 0), its delay, its length, the transform's length, and whether every sample is zero |
+| `pairs[].summary` | The text report's `impulse`, `frequency`, `phase` and `decay` lines |
+| `pairs[].paths[]` | Each path in the pair: `path` (its index in the configuration's `paths`), `gain` (input route gain times output route gain, sign included) and, when the pair has more than one path, its own `magnitude_db` |
+| `pairs[].impulse` | `first_arrival_s`, `first_arrival_frame`, `peak_s`, `peak`, `polarity`, `end_60_db_s`; `start` (the samples from `start_frame`, 5 ms before the first arrival to 50 ms after it) and `envelope_db` (at most 1,000 columns of `envelope_frames_per_column` frames each, the largest sample in dB below the peak) |
+| `pairs[].magnitude_db`, `phase_deg`, `group_delay_ms` | One value per cell; `phase_window` is `whole` or `start` |
+| `pairs[].decay[]` | One entry for each band analysed, the whole band first: `centre_hz` (null for the whole band), `span_s` (where the curve was integrated to), `decay_db` (400 points from 0 to `span_s`, in dB of the band's energy), `edt_s`, `t20_s`, `t30_s` (null when not measurable), `range_db` (how far the decay falls above the floor or before the end) and `noise_floor` |
+
+A value that does not exist, such as the level of silence, is `null`. The
+analysis reads every sample and transforms each pair, so it takes longer
+and uses more memory than plain inspection: on a 4-core cloud machine, a
+fraction of a second for stereo room correction, about 4.5 s for an 8 × 8
+matrix of 65,536-tap filters at 96 kHz, and about 7 s and 235 MiB for a
+60 s true-stereo reverb at 96 kHz
+([measurements](../archive/test-results/2026-12-20-edge-2-response-cost/README.md)).
 
 ## Comparing two files
 

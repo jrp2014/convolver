@@ -963,6 +963,32 @@ arrival 0.21 ms later; T30 at 1 kHz 1.92 s → 2.05 s."
 
 ### Computing the analysis
 
+**Built in step 6** (EDGE-2, pull request #735) as
+[`portable/response.hpp`](../../../portable/response.hpp), behind
+[`--inspect --response`](../../use/command-line-checks.md#what-a-filter-does).
+It follows this section except in these details, which steps 7 and 8
+build on:
+
+- The summaries are a `ResponseSummary` for each pair (the Impulse,
+  Frequency, Phase and Decay lines), and `routing_summary()` names each
+  path with what the caller knows of its source.
+- Group delay is kept in double precision: the 10^−9 s acceptance for a
+  long delay is finer than a float holds.
+- Each decay curve's 400 points cover its own band's integration limit, so
+  no full-length curve is kept.
+- Every pair lists its paths with their gains; a path's own magnitude is
+  computed only when the pair has more than one.
+- EDT needs 20 dB above the floor. An octave band's decay time is left
+  out when its bandwidth times the time is below 16 (Jacobsen's limit for
+  forward filtering), since it would measure the band filter's ringing.
+- Loudness is not part of `FilterResponse`: EDGE-4's `pink_level_db()`
+  (`portable/comparison.hpp`) already gives it.
+- With four bins needed in a cell, a filter needs direct sums until its
+  transform reaches four times `rate / 0.145 Hz` (about 27.5 s of filter),
+  for example below 25 Hz for 65,536 taps at 48 kHz. The cost on PERF-3's
+  workloads is in the
+  [measurement record](../../archive/test-results/2026-12-20-edge-2-response-cost/README.md).
+
 A new private static library, `convolver_analysis`, holds the analysis, the
 loudness for level matching and the summary text, so both the plug-ins
 (`convolver_host`) and the command line (`convolver_cli`, which links only

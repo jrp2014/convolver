@@ -3,7 +3,9 @@
 """--inspect / --validate command-line contracts: modes, exit codes, JSON schema 1,
 escaping and determinism. Standard library only."""
 
+import cmath
 import json
+import math
 import os
 import struct
 import subprocess
@@ -154,6 +156,102 @@ def raw_filter_reports():
         assert path['raw_format'] == 's16be' and path['frames'] == 4, path
         assert report(['--inspect', 'wav.cfg'], 0, d)['configurations'][0]['paths'][0]['ir']['raw_format'] is None
         call(['--inspect', 'raw.cfg', '--raw-filter-format', 'u8'], 2, d)
+
+
+def cell_magnitudes(taps, rate):
+    """EDGE-2's independent check: each 1/48-octave cell's power average of
+    H(f) = sum h[n] e^(-j w n), at the padded transform's bins inside the cell
+    when there are at least four, otherwise at four evenly spaced frequencies."""
+    wanted = max(len(taps), min(8 * len(taps), rate / 0.145))
+    size = 1
+    while size < wanted:
+        size *= 2
+    edges = []
+    k = 0
+    while 10 * 2 ** (k / 48) < rate / 2:
+        edges.append(10 * 2 ** (k / 48))
+        k += 1
+    edges.append(rate / 2)
+    levels = []
+    for c in range(len(edges) - 1):
+        lo, hi, top = edges[c], edges[c + 1], c + 2 == len(edges)
+        bins = [
+            b * rate / size
+            for b in range(size // 2 + 1)
+            if lo <= b * rate / size and (b * rate / size < hi or (top and b * rate / size <= hi))
+        ]
+        freqs = bins if len(bins) >= 4 else [lo + (j + 0.5) * (hi - lo) / 4 for j in range(4)]
+        power = sum(
+            abs(sum(h * cmath.exp(-2j * math.pi * f * n / rate) for n, h in enumerate(taps))) ** 2 for f in freqs
+        )
+        power /= len(freqs)
+        levels.append(10 * math.log10(power) if power > 0 else None)
+    return edges, levels
+
+
+def response_reports():
+    """EDGE-2: --inspect --response reports each input-to-output pair, checked
+    against independent double-precision calculations; plain --inspect is
+    unchanged; the option's misuse is refused."""
+    with tempfile.TemporaryDirectory(prefix='convolver-response-') as t:
+        d = Path(t)
+        taps = [0.0, 0.0, 1.0, -0.5, 0.25]
+        wav(d / 'ir.wav', taps)
+        # Input 1 reaches output 1 inverted ("-0") and input 2 at 0.25; input 2 is delayed 0.5 ms.
+        (d / 'room.cfg').write_text('48000 2 2 0\n0 0.5\n0 0\nir.wav\n0\n-0 1.25\n1\n', encoding='utf-8')
+        plain = report(['--inspect', str(d / 'room.cfg')])
+        assert 'response' not in plain['configurations'][0], 'plain --inspect has no response'
+        r = report(['--inspect', str(d / 'room.cfg'), '--response'])
+        leaf = r['configurations'][0]
+        assert {k: v for k, v in leaf.items() if k != 'response'} == plain['configurations'][0]
+        response = leaf['response']
+        assert response['sample_rate'] == 48000 and response['pairs_left_out'] == 0
+        pairs = response['pairs']
+        assert [(p['input'], p['output']) for p in pairs] == [(0, 1), (1, 1)], pairs
+        assert pairs[0]['paths'] == [{'path': 0, 'gain': -1, 'magnitude_db': None}]
+        assert pairs[1]['paths'] == [{'path': 0, 'gain': 0.25, 'magnitude_db': None}]
+        assert pairs[0]['delay_frames'] == 0 and pairs[1]['delay_frames'] == 24
+        assert pairs[0]['impulse']['first_arrival_frame'] == 2 and pairs[0]['impulse']['polarity'] == 'negative'
+        assert pairs[1]['impulse']['first_arrival_frame'] == 26
+        start = pairs[1]['impulse']['start']
+        assert start[26 - pairs[1]['impulse']['start_frame'] :][:3] == [0.25, -0.125, 0.0625], start
+        edges, levels = cell_magnitudes(taps, 48000)
+        assert len(response['cells']['edges_hz']) == len(edges)
+        assert all(abs(a - b) < 1e-9 * b for a, b in zip(response['cells']['edges_hz'], edges))
+        for pair, gain in ((pairs[0], 1.0), (pairs[1], 0.25)):
+            assert len(pair['magnitude_db']) == len(levels)
+            for got, level in zip(pair['magnitude_db'], levels):
+                expected = level + 20 * math.log10(gain)
+                assert abs(got - expected) <= 0.01, (got, expected)
+        # The pure delay of input 2 adds 0.5 ms of group delay at every audible cell.
+        for a, b in zip(pairs[0]['group_delay_ms'], pairs[1]['group_delay_ms']):
+            assert (a is None) == (b is None) and (a is None or abs(b - a - 0.5) < 1e-9), (a, b)
+        assert response['routing'][1] == 'In 1 to Out 2: path 1 (ir.wav channel 0), inverted', response['routing']
+        assert pairs[1]['summary']['impulse'].startswith('In 2 to Out 2: first arrival at 0.542 ms, positive')
+        text = call(['--inspect', str(d / 'room.cfg'), '--response'], 0).stdout.decode('utf-8')
+        assert '  response (the filter as designed' in text and '    Impulse: In 1 to Out 2: first arrival' in text, (
+            text
+        )
+        # Silence, and a mono filter played on each of two channels.
+        wav(d / 'silent.wav', [0.0] * 64)
+        silent = report(['--inspect', str(d / 'silent.wav'), '--response'])['configurations'][0]['response']['pairs'][0]
+        assert silent['silent'] and all(v is None for v in silent['magnitude_db'])
+        assert 'silent' in silent['summary']['frequency']
+        each = report(['--inspect', str(d / 'ir.wav'), '--input-channels', '2', '--response'])['configurations'][0]
+        assert each['layout'] == 'each-channel'
+        assert [(p['input'], p['output'], p['paths'][0]['path']) for p in each['response']['pairs']] == [
+            (0, 0, 0),
+            (1, 1, 0),
+        ]
+        # Unverified coefficients: the response is null.
+        (d / 'absent.cfg').write_text('48000 1 1 0\n0\n0\nmissing.wav\n0\n0\n0\n', encoding='utf-8')
+        assert report(['--inspect', str(d / 'absent.cfg'), '--response'], 1)['configurations'][0]['response'] is None
+        for args in (
+            ['--validate', str(d / 'room.cfg'), '--response'],
+            ['--inspect', str(d / 'room.cfg'), '--syntax-only', '--response'],
+            ['--pipewire-config', str(d / 'room.cfg'), '--response'],
+        ):
+            assert b'--response' in call(args, 2).stderr, args
 
 
 def main():
@@ -329,6 +427,7 @@ def main():
 
 
 if __name__ == '__main__':
+    response_reports()
     damaged_audio_reports()
     filesystem_error_reports()
     invalid_utf8_warnings()
