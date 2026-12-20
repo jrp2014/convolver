@@ -475,11 +475,14 @@ approve or merge; jrp does that.
 Each item in [TODO](../../TODO.md) has a stable ID. Do not reuse or renumber IDs;
 add new ones after the highest in their group, counting the open pull
 requests as well as `main` (their titles and their `TODO.md` and `changes/`
-files), since several agents add items at once. If two pull requests still
-take the same ID, the [repository checks](#automated-checks) fail the
-other one's lint once the first is on `main` (two fragments of the same
-name conflict sooner); the later one takes the next free number before
-anything else changes. An open item is a line or
+files), since several agents add items at once. If two open pull requests
+claim the same new ID, the lower pull request number keeps it.
+[Lint](#automated-checks) tells the later one which ID to change and links
+to the earlier one. Take the next free number, update the title, TODO
+entry, fragment name and references, then push. For a title-only fix,
+re-run Lint.
+
+An open item is a line or
 two: what remains (**Remains**, when part is built), what counts as
 finished (**Done when**) and, when it is not to be done now, what would
 justify it (**Worth doing when**). When a pull request advances an item,
@@ -585,6 +588,15 @@ contradict the record ([decision](../project/decisions.md#documentation)):
   never edited.
 
 ## Automated checks
+
+On opening, reopening, pushing to or marking a pull request ready, Lint
+checks its new TODO IDs against earlier open pull requests, including
+drafts (CI-121). It reads the leading IDs in each title (including ranges
+such as `CI-1..3` and lists such as `DIAG-46/47`), definitions in a changed TODO, and the names and
+**Done** entries of changed fragments. It ignores references in prose
+and IDs already defined on the base branch, so two follow-ups to the same
+item can proceed. This read-only GitHub check runs only in CI. If GitHub
+cannot supply the records, Lint fails and you can re-run it.
 
 `scripts/check_repository.py` runs in pre-commit and lint CI. It checks that:
 
