@@ -3417,8 +3417,7 @@ void refusal_figures_are_the_calls() {
     // Bypass automation splits the block: its first 100 frames play, and
     // the rest is refused, but the figures are the call's.
     ParameterChanges automation(1);
-    int32 index = 0;
-    automation.addParameterData(bypass_id, index)->addPoint(100, 0, index);
+    add_edit(automation, bypass_id, 0, 100);
     d.inputParameterChanges = &automation;
     std::atomic<tresult> played{kResultOk};
     std::thread audio([&] { played.store(p.process(d)); });
@@ -3438,9 +3437,7 @@ void refusal_figures_are_the_calls() {
                 text.find("600 frames") == std::string::npos,
             "refusal figures: the call HostProcessor refused was explained with other figures: " +
                 text);
-    p.setProcessing(false);
-    p.setActive(false);
-    p.terminate();
+    stop_and_terminate(p);
 }
 // VST3-16 and PLUG-39 step 3: the same handover, step by step. process() is
 // held inside a block (holding_for_tests) while another thread chooses a new
