@@ -110,7 +110,17 @@ Otherwise, use ZestBay to connect it.
    PipeWire normally connects them for you. A second, direct path from
    the program to the card mixes unfiltered sound into what you hear.
 
+With auto-learn on by default, ZestBay saves these links as a rule.
+It reconnects the program to **Room correction** each time it plays.
+**Exclusive mode** is also on by default and removes the direct link
+to the sound card. If you turn it off, that link can return. To delete
+the rule, disconnect all the wires from the program to **Room correction**
+in ZestBay.
+
 ## Check that the filter is playing
+
+**Using an active crossover?** Keep the amplifiers off and
+[check each output](#check-the-crossover-outputs) before listening.
 
 Turn the volume down and play a short sound. With the stereo echo example
 you should hear three fading repeats. If you hear only the original sound,
