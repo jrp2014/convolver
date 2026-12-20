@@ -65,6 +65,15 @@ std::string utf8(const std::wstring& text) {
                         nullptr, nullptr);
     return out;
 }
+std::wstring wide(const std::string& text) {
+    if (text.empty())
+        return {};
+    const int n =
+        MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    std::wstring out(static_cast<std::size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), n);
+    return out;
+}
 std::wstring text(HWND control) {
     const int n = GetWindowTextLengthW(control);
     std::wstring out(static_cast<std::size_t>(n) + 1, L'\0');
@@ -577,7 +586,7 @@ void window(const fs::path& picture) {
                         !IsWindowEnabled(gain) && text(gain_note).empty() &&
                         !IsWindowVisible(gain_note) && (!had_note || mix_top() < before),
                     "pending Gain: " + utf8(text(gain_box)) + " | " + utf8(text(gain_note)));
-            reads(gain, L"Waiting for the gain for this mode.", "pending Gain");
+            reads(gain, wide(convolver::view::pending_gain_help), "pending Gain");
         });
         require(utf8(text(gain_box)) == current.gain_played &&
                     utf8(text(gain_note)) == current.gain_note &&

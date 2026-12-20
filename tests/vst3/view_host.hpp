@@ -70,6 +70,9 @@ inline HostReport delayed_gain_report(Processor& p, Controller& c, GainMode next
     const auto current = c.report();
     require(current && current->reported_gain_mode == next,
             "new Gain report missing after reconnection");
+    // Fits the two changes the window tests make: from a note (Clip-safe, no
+    // filter) the new mode must bring its own note; from a number (Estimated
+    // with a filter) its own number. A third pairing needs its own check here.
     require(held->gain_played.empty() ? !current->gain_note.empty() : !current->gain_played.empty(),
             "matching Gain report lost its note or number");
     return *current;
