@@ -177,12 +177,27 @@ class Stream(unittest.TestCase):
         self.addCleanup(conn.close)
         conn.request('GET', '/')
         self.assertIn(b'Apply together', conn.getresponse().read())
-        headers = {'Origin': f'http://{url.netloc}', 'Content-Type': 'application/json'}
-        conn.request('POST', '/control', '{"mix":0}', headers)
+        good = {'Origin': f'http://{url.netloc}', 'Content-Type': 'application/json', 'X-Control': url.fragment}
+        # Each request lacks one thing: the token, the page's own origin, the
+        # JSON type that forces a browser's preflight, or the loopback host
+        # name (a rebound DNS name reaching 127.0.0.1).
+        for change in [
+            {'X-Control': None},
+            {'X-Control': 'x' * len(url.fragment)},
+            {'Origin': 'http://evil.example'},
+            {'Content-Type': 'text/plain'},
+            {'Host': f'evil.example:{url.port}'},
+        ]:
+            headers = {k: v for k, v in {**good, **change}.items() if v is not None}
+            conn.request('POST', '/control', '{"mix":0}', headers)
+            response = conn.getresponse()
+            response.read()
+            self.assertEqual(response.status, 403, change)
+        conn.request('GET', '/', headers={'Host': f'evil.example:{url.port}'})
         response = conn.getresponse()
         response.read()
-        self.assertEqual(response.status, 403)
-        headers['X-Control'] = url.fragment
+        self.assertEqual(response.status, 404)
+        headers = good
         conn.request('POST', '/control', '{"mix":0,"mix":1}', headers)
         self.assertFalse(json.loads(conn.getresponse().read())['ok'])
         conn.request('POST', '/control', '{"mix":0}', headers)
@@ -193,6 +208,19 @@ class Stream(unittest.TestCase):
         self.assertEqual(status['mix'], 0)
         self.assertEqual(status['levels'], [0.5])
         self.assertIn('half.wav', status['files'][0])
+
+    def test_partial_frame(self):
+        # The complete frames before a partial one at the end still play,
+        # then the player says what it dropped and fails.
+        self.start()
+        self.player.stdin.write(struct.pack('<2f', 0.5, -0.5) + b'\0\0')
+        self.player.stdin.close()
+        self.assertEqual(self.player.stdout.read(), struct.pack('<2f', 0.25, -0.25))
+        self.assertEqual(self.player.wait(timeout=10), 1)
+        self.assertIn(b'its last 2 bytes were not played', self.player.stderr.read())
+        self.player.stdout.close()
+        self.player.stderr.close()
+        self.player = None
 
     def test_extended_stream_with_changes(self):
         # Ten seconds of audio pass while 160 groups are queued, refused while
@@ -276,8 +304,12 @@ class Stream(unittest.TestCase):
             + url.netloc.encode()
             + b'\r\nContent-Type: application/json\r\nX-Control: '
             + url.fragment.encode()
-            + b'\r\nContent-Length: 40\r\n\r\n{"mix":0,'
+            + b'\r\nContent-Length: 40\r\n\r\n{"bypass":true}'
         )
+        # A whole, valid group, but shorter than announced: the browser went
+        # away, so none of it may apply.
+        broken.shutdown(socket.SHUT_WR)
+        self.assertIn(b' 400 ', broken.recv(4096))
         broken.close()
         conn = http.client.HTTPConnection(url.hostname, url.port, timeout=5)
         self.addCleanup(conn.close)

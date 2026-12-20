@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hmac
 import json
 import secrets
 import socket
@@ -128,7 +129,8 @@ def controller(client, names):
                 self.path != '/control'
                 or self.headers.get('Host') != host
                 or self.headers.get('Origin') != origin
-                or self.headers.get('X-Control') != token
+                or not hmac.compare_digest(self.headers.get('X-Control', '').encode(), token.encode())
+                or 'Transfer-Encoding' in self.headers
                 or self.headers.get('Content-Type') != 'application/json'
             ):
                 self.send_error(403)
@@ -137,7 +139,11 @@ def controller(client, names):
                 size = int(self.headers.get('Content-Length', '0'))
                 if not 0 < size <= 4096:
                     raise ValueError
-                result = client.exchange(self.rfile.read(size))
+                body = self.rfile.read(size)
+                if len(body) != size:
+                    # The browser went away part way: send nothing on.
+                    raise ValueError
+                result = client.exchange(body)
                 if 'filter' in result:
                     result['files'] = names
                 self.respond('application/json', json.dumps(result).encode('ascii'))
@@ -184,7 +190,9 @@ def main():
                     thread = threading.Thread(target=server.serve_forever, daemon=True)
                     thread.start()
                     try:
-                        return player.wait()
+                        code = player.wait()
+                        # Killed by a signal: the shell's 128 + signal number.
+                        return 128 - code if code < 0 else code
                     finally:
                         server.shutdown()
             finally:

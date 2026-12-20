@@ -10,9 +10,10 @@ what the samples and timings show.
 in 45.8 seconds of wall time. Each of the seven changes made in the page was
 applied and shown as applied within 0.4 seconds of the click. Where the
 Identity filter played, before the first change and after the last, the
-output was bit-identical to the decoded music. No step between neighbouring
-output samples near a change was larger than the music's own largest step,
-so the switches left no click that the samples show.
+output was bit-identical to the decoded music. Near each change, the
+largest step between neighbouring output samples was no larger than the
+music's own largest step there, give or take 0.015. That rules out a
+gross discontinuity, not a quieter click: only listening can.
 
 ## Setup
 

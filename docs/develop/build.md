@@ -453,8 +453,13 @@ escapes. Each line gets one reply, in order.
 - At zero processing latency each block holds the greater of 256 frames
   and the duration of the replacement fade rounded up to whole frames
   (256 at 48 kHz). The final block may be shorter. EOF ends the stream
-  after the last complete frame. Supply zeros to drain the tail. A partial
-  frame is an error. Closing the controller leaves streaming active.
+  after the last complete frame. Supply zeros to drain the tail. Input
+  that ends part way through a frame still plays its complete frames,
+  then the player exits with status 1 and says how many bytes it did not
+  play. Closing the controller leaves streaming active.
+- Input samples that are not finite (NaN or infinity) play as silence, as
+  in the plug-ins' [processing boundary](plugin-contract.md#replacement-and-threads);
+  the status reply does not count them yet.
 
 ## Plug-ins
 

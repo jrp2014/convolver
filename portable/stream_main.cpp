@@ -10,6 +10,7 @@
 #include <csignal>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 #include <sys/socket.h>
 #include <thread>
 #include <unistd.h>
@@ -66,15 +67,22 @@ void pump(HostProcessor& processor, StreamControl& control, HostLayout layout, s
     for (std::size_t c = 0; c < layout.outputs; ++c)
         targets[c] = out.data() + c * frames;
     const auto stride = layout.inputs * sizeof(float);
+    std::size_t partial = 0;
     for (;;) {
         std::cin.read(reinterpret_cast<char*>(pcm.data()),
                       static_cast<std::streamsize>(frames * stride));
         auto bytes = static_cast<std::size_t>(std::cin.gcount());
-        if (std::cin.bad() || (std::cin.fail() && !std::cin.eof()) || bytes % stride)
-            throw std::runtime_error("Input read failed or ended mid-frame");
-        if (!bytes)
-            return;
+        if (std::cin.bad() || (std::cin.fail() && !std::cin.eof()))
+            throw std::runtime_error("Reading the input PCM failed");
+        // Only the last read can be short. Its complete frames still play
+        // before a partial frame at the end is reported.
         const auto count = bytes / stride;
+        partial = bytes % stride;
+        if (!count) {
+            if (partial)
+                break;
+            return;
+        }
         for (std::size_t i = 0; i < count; ++i)
             for (std::size_t c = 0; c < layout.inputs; ++c)
                 in[c * frames + i] = pcm[i * layout.inputs + c];
@@ -91,7 +99,11 @@ void pump(HostProcessor& processor, StreamControl& control, HostLayout layout, s
             .flush();
         if (!std::cout)
             throw std::runtime_error("Output write failed");
+        if (partial)
+            break;
     }
+    throw std::runtime_error("The input ended part way through a frame: its last " +
+                             std::to_string(partial) + " bytes were not played");
 }
 } // namespace
 
@@ -130,6 +142,9 @@ int main(int argc, char** argv) try {
         } catch (const std::exception& error) {
             std::cerr << "Control stopped: " << error.what() << '\n';
         }
+        // Whatever ended the control thread, the controller sees the channel
+        // close rather than waiting for a reply that will never come.
+        shutdown(fd, SHUT_RDWR);
     });
     try {
         pump(processor, control, layout, frames);
