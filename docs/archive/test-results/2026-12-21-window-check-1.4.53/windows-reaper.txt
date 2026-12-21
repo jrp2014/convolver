@@ -1,0 +1,379 @@
+22:05:09 loaded
+22:05:10 start device 48000 512 play 0 tracks 1 Add FX: Track 1 transients-48000-stereo: Convolver
+22:05:10 meter 0.0 0.0
+22:05:10 Gain 0.0
+22:05:10 Bypass Off
+22:05:10 Status No filter: audio passes unchanged. Choose a filter or load a Convolver preset.
+22:05:10 Bypass normal
+22:08:29 play device 48000 512 play 1 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:08:29 meter 0.0 0.0
+22:08:29 Gain 0.0
+22:08:29 Bypass Off
+22:08:29 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:08:29 Bypass normal
+22:08:31 meter device 48000 512 play 1 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:08:31 meter 0.00057665654458106 0.016980232670903
+22:08:31 Gain 0.0
+22:08:31 Bypass Off
+22:08:31 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:08:31 Bypass normal
+22:08:32 stop device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:08:32 meter 1.4294146311045e-008 0.00031771036447026
+22:08:32 Gain 0.0
+22:08:32 Bypass Off
+22:08:32 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:08:32 Bypass normal
+22:16:09 typed device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:16:09 meter 1.7598161150545e-008 1.7598161150545e-008
+22:16:09 Gain 0.0
+22:16:09 Bypass Off
+22:16:09 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:16:09 Bypass normal
+22:16:11 escape device 48000 512 play 0 tracks 1 Close FX config: Track 1 transients-48000-stereo: Convolver
+22:16:11 meter 1.7598161150545e-008 1.7598161150545e-008
+22:16:11 Gain -3.0
+22:16:11 Bypass Off
+22:16:11 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:16:11 Bypass normal
+22:16:13 space device 48000 512 play 0 tracks 1 Close FX config: Track 1 transients-48000-stereo: Convolver
+22:16:13 meter 1.7598161150545e-008 1.7598161150545e-008
+22:16:13 Gain -3.0
+22:16:13 Bypass Off
+22:16:13 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:16:13 Bypass normal
+22:16:29 stop device 48000 512 play 0 tracks 1 Close FX config: Track 1 transients-48000-stereo: Convolver
+22:16:29 meter 1.7598161150545e-008 1.7598161150545e-008
+22:16:29 Gain -3.0
+22:16:29 Bypass Off
+22:16:29 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:16:29 Bypass normal
+22:18:19 show device 48000 512 play 0 tracks 1 Close FX config: Track 1 transients-48000-stereo: Convolver
+22:18:19 meter 1.7598161150545e-008 1.7598161150545e-008
+22:18:19 Gain -3.0
+22:18:19 Bypass Off
+22:18:19 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:18:19 Bypass normal
+22:18:47 typed12 device 48000 512 play 0 tracks 1 Close FX config: Track 1 transients-48000-stereo: Convolver
+22:18:47 meter 1.7598161150545e-008 1.7598161150545e-008
+22:18:47 Gain -3.0
+22:18:47 Bypass Off
+22:18:47 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:18:47 Bypass normal
+22:19:02 aftertyped device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:19:02 meter 1.7598161150545e-008 1.7598161150545e-008
+22:19:02 Gain -12.0
+22:19:02 Bypass Off
+22:19:02 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:19:02 Bypass normal
+22:19:18 N3return device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:19:18 meter 1.7598161150545e-008 1.7598161150545e-008
+22:19:18 Gain -12.0
+22:19:18 Bypass Off
+22:19:18 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:19:18 Bypass normal
+22:19:20 N3space device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:19:20 meter 1.7598161150545e-008 1.7598161150545e-008
+22:19:20 Gain -12.0
+22:19:20 Bypass Off
+22:19:20 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:19:20 Bypass normal
+22:19:22 stop device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:19:22 meter 1.7598161150545e-008 1.7598161150545e-008
+22:19:22 Gain -12.0
+22:19:22 Bypass Off
+22:19:22 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:19:22 Bypass normal
+22:20:18 space2 device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:20:18 meter 1.7598161150545e-008 1.7598161150545e-008
+22:20:18 Gain -12.0
+22:20:18 Bypass Off
+22:20:18 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:20:18 Bypass normal
+22:20:20 N4click device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:20:20 meter 1.7598161150545e-008 1.7598161150545e-008
+22:20:20 Gain -6.5
+22:20:20 Bypass Off
+22:20:20 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:20:20 Bypass normal
+22:20:21 undo device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:20:21 meter 1.7598161150545e-008 1.7598161150545e-008
+22:20:21 Gain -12.0
+22:20:21 Bypass Off
+22:20:21 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:20:21 Bypass normal
+22:20:23 N4undo device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:20:23 meter 1.7598161150545e-008 1.7598161150545e-008
+22:20:23 Gain -12.0
+22:20:23 Bypass Off
+22:20:23 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:20:23 Bypass normal
+22:20:26 N4ctrl device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:20:26 meter 1.7598161150545e-008 1.7598161150545e-008
+22:20:26 Gain 0.0
+22:20:26 Bypass Off
+22:20:26 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:20:26 Bypass normal
+22:20:26 undo device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:20:26 meter 1.7598161150545e-008 1.7598161150545e-008
+22:20:26 Gain -12.0
+22:20:26 Bypass Off
+22:20:26 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:20:26 Bypass normal
+22:20:28 N4undoctrl device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:20:28 meter 1.7598161150545e-008 1.7598161150545e-008
+22:20:28 Gain -12.0
+22:20:28 Bypass Off
+22:20:28 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:20:28 Bypass normal
+22:20:30 bypassed device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:20:30 meter 1.7598161150545e-008 1.7598161150545e-008
+22:20:30 Gain -12.0
+22:20:30 Bypass On
+22:20:30 Status Bypassed: the input plays unfiltered.
+22:20:30 Bypass normal
+22:20:32 enabled device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:20:32 meter 1.7598161150545e-008 1.7598161150545e-008
+22:20:32 Gain -12.0
+22:20:32 Bypass Off
+22:20:32 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:20:32 Bypass normal
+22:20:52 play device 48000 512 play 1 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:20:52 meter 1.7598161150545e-008 1.7598161150545e-008
+22:20:52 Gain -12.0
+22:20:52 Bypass Off
+22:20:52 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:20:52 Bypass normal
+22:20:54 refused device 48000 512 play 1 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:20:54 meter 2.0798555851798e-005 0.00061243446543813
+22:20:54 Gain -12.0
+22:20:54 Bypass Off
+22:20:54 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:20:54 Bypass normal
+22:20:55 stop device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:20:55 meter 0.0042652413249016 0.0042652413249016
+22:20:55 Gain -12.0
+22:20:55 Bypass Off
+22:20:55 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:20:55 Bypass normal
+22:21:07 play device 48000 512 play 1 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:21:07 meter 1.3033891299585e-008 1.3033891299585e-008
+22:21:07 Gain -12.0
+22:21:07 Bypass Off
+22:21:07 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:21:07 Bypass normal
+22:21:11 stop device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:21:11 meter 0.0040914928540587 0.0040914928540587
+22:21:11 Gain -12.0
+22:21:11 Bypass Off
+22:21:11 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:21:11 Bypass normal
+22:21:20 play device 48000 512 play 1 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:21:20 meter 1.6497729404819e-008 1.6497729404819e-008
+22:21:20 Gain -12.0
+22:21:20 Bypass Off
+22:21:20 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:21:20 Bypass normal
+22:21:22 stop device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:21:22 meter 2.0798554032808e-005 0.00060400291113183
+22:21:22 Gain -12.0
+22:21:22 Bypass Off
+22:21:22 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:21:22 Bypass normal
+22:23:20 Narrator device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:23:20 meter 1.6497727628462e-008 1.3033892187764e-008
+22:23:20 Gain -12.0
+22:23:20 Bypass Off
+22:23:20 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:23:20 Bypass normal
+22:33:34 N7sliders device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:33:34 meter 1.6497727628462e-008 1.3033892187764e-008
+22:33:34 Gain -10.9
+22:33:34 Bypass Off
+22:33:34 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:33:34 Bypass normal
+22:34:03 verify12 device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:34:03 meter 1.6497727628462e-008 1.3033892187764e-008
+22:34:03 Gain -10.9
+22:34:03 Bypass Off
+22:34:03 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:34:03 Bypass normal
+22:34:07 verifyEscape device 48000 512 play 0 tracks 1 Close FX config: Track 1 transients-48000-stereo: Convolver
+22:34:07 meter 1.6497727628462e-008 1.3033892187764e-008
+22:34:07 Gain -3.0
+22:34:07 Bypass Off
+22:34:07 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:34:07 Bypass normal
+22:34:07 show device 48000 512 play 0 tracks 1 Close FX config: Track 1 transients-48000-stereo: Convolver
+22:34:07 meter 1.6497727628462e-008 1.3033892187764e-008
+22:34:07 Gain -3.0
+22:34:07 Bypass Off
+22:34:07 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:34:07 Bypass normal
+22:34:25 afterReturn device 48000 512 play 0 tracks 1 Close FX config: Track 1 transients-48000-stereo: Convolver
+22:34:25 meter 1.6497727628462e-008 1.3033892187764e-008
+22:34:25 Gain -3.0
+22:34:25 Bypass Off
+22:34:25 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:34:25 Bypass normal
+22:34:28 afterBlur device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:34:28 meter 1.6497727628462e-008 1.3033892187764e-008
+22:34:28 Gain -12.0
+22:34:28 Bypass Off
+22:34:28 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:34:28 Bypass normal
+22:34:47 verify device 48000 512 play 0 tracks 1 Adjust FX: Track 1 transients-48000-stereo: Convolver
+22:34:47 meter 1.6497727628462e-008 1.3033892187764e-008
+22:34:47 Gain 0.0
+22:34:47 Bypass Off
+22:34:47 Status No filter: audio passes unchanged. Choose a filter or load a Convolver preset.
+22:34:47 Bypass normal
+22:35:08 echoVerify device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:35:08 meter 1.6497727628462e-008 1.3033892187764e-008
+22:35:08 Gain 0.0
+22:35:08 Bypass Off
+22:35:08 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:35:08 Bypass normal
+22:35:13 WRetestEnter device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:35:13 meter 1.6497727628462e-008 1.3033892187764e-008
+22:35:13 Gain 0.0
+22:35:13 Bypass Off
+22:35:13 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:35:13 Bypass normal
+22:35:15 WRetestTab device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:35:15 meter 1.6497727628462e-008 1.3033892187764e-008
+22:35:15 Gain -12.0
+22:35:15 Bypass Off
+22:35:15 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:35:15 Bypass normal
+22:35:19 WRetestEsc device 48000 512 play 0 tracks 1 Close FX config: Track 1 transients-48000-stereo: Convolver
+22:35:19 meter 1.6497727628462e-008 1.3033892187764e-008
+22:35:19 Gain -3.0
+22:35:19 Bypass Off
+22:35:19 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:35:19 Bypass normal
+22:35:20 show device 48000 512 play 0 tracks 1 Close FX config: Track 1 transients-48000-stereo: Convolver
+22:35:20 meter 1.6497727628462e-008 1.3033892187764e-008
+22:35:20 Gain -3.0
+22:35:20 Bypass Off
+22:35:20 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:35:20 Bypass normal
+22:35:34 reset12 device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:35:34 meter 1.6497727628462e-008 1.3033892187764e-008
+22:35:34 Gain -12.0
+22:35:34 Bypass Off
+22:35:34 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:35:34 Bypass normal
+22:35:36 clickTrial device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:35:36 meter 1.6497727628462e-008 1.3033892187764e-008
+22:35:36 Gain -6.5
+22:35:36 Bypass Off
+22:35:36 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:35:36 Bypass normal
+22:35:37 undo device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:35:37 meter 1.6497727628462e-008 1.3033892187764e-008
+22:35:37 Gain -12.0
+22:35:37 Bypass Off
+22:35:37 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:35:37 Bypass normal
+22:35:37 undoTrial device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:35:37 meter 1.6497727628462e-008 1.3033892187764e-008
+22:35:37 Gain -12.0
+22:35:37 Bypass Off
+22:35:37 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:35:37 Bypass normal
+22:35:40 ctrlTrial device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:35:40 meter 1.6497727628462e-008 1.3033892187764e-008
+22:35:40 Gain 0.0
+22:35:40 Bypass Off
+22:35:40 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:35:40 Bypass normal
+22:35:40 undo device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:35:40 meter 1.6497727628462e-008 1.3033892187764e-008
+22:35:40 Gain -12.0
+22:35:40 Bypass Off
+22:35:40 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:35:40 Bypass normal
+22:35:41 undoCtrlTrial device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:35:41 meter 1.6497727628462e-008 1.3033892187764e-008
+22:35:41 Gain -12.0
+22:35:41 Bypass Off
+22:35:41 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:35:41 Bypass normal
+22:36:02 N7 device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:36:02 meter 1.6497727628462e-008 1.3033892187764e-008
+22:36:02 Gain -10.9
+22:36:02 Bypass Off
+22:36:02 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:36:02 Bypass normal
+22:36:39 N7second device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:36:39 meter 1.6497727628462e-008 1.3033892187764e-008
+22:36:39 Gain -10.9
+22:36:39 Bypass Off
+22:36:39 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:36:39 Bypass normal
+22:38:15 N7refusal device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:38:15 meter 1.8447991578796e-008 1.8447991578796e-008
+22:38:15 Gain -10.9
+22:38:15 Bypass Off
+22:38:15 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:38:15 Bypass normal
+22:38:36 echoVerify device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:38:36 meter 1.8447991578796e-008 1.8447991578796e-008
+22:38:36 Gain -10.9
+22:38:36 Bypass Off
+22:38:36 Status Filter loaded: 48000 Hz, 2 in, 2 out.
+22:38:36 Bypass normal
+22:38:58 N7repeatRefusal device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:38:58 meter 1.8447991578796e-008 1.8447991578796e-008
+22:38:58 Gain -10.9
+22:38:58 Bypass Off
+22:38:58 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:38:58 Bypass normal
+22:40:50 routedReturn device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:40:50 meter 1.8447991578796e-008 1.8447991578796e-008
+22:40:50 Gain -12.0
+22:40:50 Bypass Off
+22:40:50 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:40:50 Bypass normal
+22:40:52 routedBlur device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:40:52 meter 1.8447991578796e-008 1.8447991578796e-008
+22:40:52 Gain -12.0
+22:40:52 Bypass Off
+22:40:52 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:40:52 Bypass normal
+22:40:55 routedEscape device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:40:55 meter 1.8447991578796e-008 1.8447991578796e-008
+22:40:55 Gain -12.0
+22:40:55 Bypass Off
+22:40:55 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:40:55 Bypass normal
+22:41:14 defaultAgainReturn device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:41:14 meter 1.8447991578796e-008 1.8447991578796e-008
+22:41:14 Gain -12.0
+22:41:14 Bypass Off
+22:41:14 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:41:14 Bypass normal
+22:41:16 defaultAgainBlur device 48000 512 play 0 tracks 1 Edit FX parameter: Track 1 transients-48000-stereo: Convolver
+22:41:16 meter 1.8447991578796e-008 1.8447991578796e-008
+22:41:16 Gain -8.0
+22:41:16 Bypass Off
+22:41:16 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:41:16 Bypass normal
+22:41:20 defaultAgainEscape device 48000 512 play 0 tracks 1 Close FX config: Track 1 transients-48000-stereo: Convolver
+22:41:20 meter 1.8447991578796e-008 1.8447991578796e-008
+22:41:20 Gain -2.0
+22:41:20 Bypass Off
+22:41:20 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:41:20 Bypass normal
+22:41:20 show device 48000 512 play 0 tracks 1 Close FX config: Track 1 transients-48000-stereo: Convolver
+22:41:20 meter 1.8447991578796e-008 1.8447991578796e-008
+22:41:20 Gain -2.0
+22:41:20 Bypass Off
+22:41:20 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:41:20 Bypass normal
+22:41:29 stop device 48000 512 play 0 tracks 1 Close FX config: Track 1 transients-48000-stereo: Convolver
+22:41:29 meter 1.8447991578796e-008 1.8447991578796e-008
+22:41:29 Gain -2.0
+22:41:29 Bypass Off
+22:41:29 Status Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.
+22:41:29 Bypass normal

@@ -12,10 +12,9 @@ playing** before adjusting the filter. **Fix** tells you what to try next.
 for paths and routing.
 
 On Linux, use the [host's controls](first-sound-in-a-host.md#on-linux).
-On Windows, the [VSTHost checks](../project/host-compatibility.md#windows-hosts)
-covered Bypass and Mix in the earlier layout. The
-[rearranged window](../project/status.md#what-the-tests-do-not-establish)
-still needs a check in a Windows host.
+On Windows, the [REAPER and Audacity checks](../project/host-compatibility.md#windows-hosts)
+covered the rearranged window in 1.4.53. See the [REAPER notes](plugin-hosts.md#reaper)
+before using Escape to cancel an edit.
 
 Contents: [opening it](#opening-the-window) · [what it shows](#what-the-window-shows) ·
 [in VST3](#in-vst3) · [on Windows](#on-windows)
@@ -627,12 +626,14 @@ as the VST3 window above, except:
   checkbox. Scroll inside the details to read a long report.
 - Tab and Shift+Tab move between the window's controls, unless the host
   takes those keys for itself first.
-- Each control has a name that screen readers (Narrator, NVDA) read
-  through UI Automation, and the Gain and Mix sliders give their settings
-  as their values ("-6 dB", "50% wet"), also after a key, a drag or the
-  host's automation moves them. A new problem, and samples going over full
-  scale, are announced once through UI Automation. What Narrator and NVDA
-  announce from any of these has not yet been checked in a host. The window follows the screen's scaling, and uses only the
+- The window gives screen readers control names and slider values through
+  UI Automation. In [REAPER on Windows with Convolver 1.4.53](../project/host-compatibility.md#windows-hosts),
+  Narrator reported Gain as a percentage of the slider's travel (48% at
+  −12 dB). Tab to the Gain box to read the value in dB. Mix is the
+  percentage of wet sound. If a file fails to load, move to the message
+  to read the reason. Narrator may skip the warning when it appears.
+  NVDA still needs checking.
+- The window follows the screen's scaling and uses only the
   system's colours in high-contrast mode; it stays light in a dark host,
   since Windows' standard controls have no dark style.
 - **Show Log in Explorer** selects the log in File Explorer. The software line names

@@ -34,6 +34,8 @@ of both host and plug-in. AU means Audio Unit.
 
 | Host and format | Convolver and check | Observed result | Workaround or retest |
 | --- | --- | --- | --- |
+| REAPER 7.86 · VST3 | [1.4.53, macOS 27.3](../archive/reviews/2026-12-21-window-check-1.4.53.md#mac), scripted input | **Partial.** One undo restored Gain and the peak. Space started playback on two focused controls. Technical details had no clear scroll cue. | [Click the controls](../use/plugin-hosts.md#reaper). VoiceOver announcements remain open. |
+| GarageBand 10.4.15 · AU | [1.4.53, macOS 27.3](../archive/reviews/2026-12-21-window-check-1.4.53.md#mac), scripted input | **Passed for these steps.** Echo moved both meters. Tab cycled within the editor. VoiceOver reached the labelled controls. | Listening and a manual Mix drag remain open. |
 | Audacity 4.0.2 · VST3 | [0.12.8 candidate](../archive/reviews/2026-11-08-v0128-host-checks.md), export after choosing an echo | **Failed.** The editor showed Active but the export was dry. | [0.16.14 candidate](../archive/reviews/2026-11-21-vst3-17-audacity-pass.md) exported the filter correctly, also after reopening. |
 | Audacity 4.0.2 · VST3 | [0.14.0](../archive/reviews/2026-11-20-vst3-17-audacity.md), choose before playback | **Failed.** The initial 44.1 kHz setup caused refusal of a 48 kHz filter. | [0.16.14 candidate](../archive/reviews/2026-11-21-vst3-17-audacity-pass.md) passed this step with a single filter. |
 | Audacity 4.0.2 · VST3 | [0.18.10 source](../archive/reviews/2026-11-22-live-session-0.18.10.md), export before playback | **Partial.** One filter worked. A configuration list gave silent exports. | Choose the list again after playback. [Fixed in 0.18.12](../../CHANGELOG.md#01812---2026-11-23). The [1.2.19 installer](../archive/reviews/2026-12-13-mac-todo-session.md#part-4-audacity-vst3-48-khz) passed before playback too. [Playback and export rates](../use/plugin-hosts.md#audacity) can differ. |
@@ -53,6 +55,8 @@ Parallels, using x64 and x86 emulation respectively.
 
 | Host and format | Convolver and check | Observed result | Workaround or retest |
 | --- | --- | --- | --- |
+| REAPER 7.86 x64 · VST3 | [1.4.53, Windows 11 on Arm](../archive/reviews/2026-12-21-window-check-1.4.53.md#windows), scripted input | **Partial.** Trackbar reset and undo worked. Escape applied an edit. Narrator gave a percentage for Gain and Speech Recap missed two refusals. | [Send all keyboard input to plug-in](../use/plugin-hosts.md#reaper) restored Return and Escape. Tab to the Gain box for dB. |
+| Audacity 3.7.9 x64 · VST3 | [1.4.53, Windows 11 on Arm](../archive/reviews/2026-12-21-window-check-1.4.53.md#windows), realtime effect | **Passed for these steps.** The whole window opened and Echo moved both output meters at 44.1 kHz. | No listening or export check. |
 | foobar2000 2.26.4 x64, VST adapter 0.15 · VST3 | [1.4.14](../use/plugin-hosts.md#foobar2000), Converter exports | **Failed.** The 44.1 kHz filter stayed active. A 300 ms echo arrived at 276 ms at 48 kHz and 138 ms at 96 kHz. | [PR #724](https://github.com/jrp2014/convolver/pull/724) restored 300 ms at all three rates with a list covering them. |
 | VSTHost 1.57 x86 · VST3 | [0.22.87 and local 1.4.10](../archive/test-results/2026-12-18-vsthost-parameters/README.md), Wave Recorder | **Failed.** The reverb remained audible with editor Bypass or Mix at 0%. | Use the host's **PlugIn › Bypass** or switch to 1.58. |
 | VSTHost 1.58 x86 · VST3 | [0.22.87](../archive/test-results/2026-12-18-vsthost-parameters/README.md), same playback test | **Passed.** Both bypass controls and Mix at 0% gave dry audio. | [Separate stopped-engine test](../develop/host-testing.md#vsthost-158-on-windows-32-bit) found a 1,000-edit queue limit. Restart the engine and retry refused edits. |
@@ -141,6 +145,7 @@ skipped check or an advisory warning.
   Carla windows and real sound hardware. Qtractor's virtual machine run
   used no physical sound card.
 - [Outstanding checks](status.md#what-the-tests-do-not-establish) include
-  the rearranged Windows window in a named host and the remaining listening
-  and accessibility checks. [Other configuration readers](../use/other-programs.md)
+  a person's Windows keyboard and screen reader checks after the scripted
+  [window checks](../archive/reviews/2026-12-21-window-check-1.4.53.md)
+  and the remaining listening checks. [Other configuration readers](../use/other-programs.md)
   are a separate compatibility question.

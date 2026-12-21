@@ -43,7 +43,9 @@ none with the host's bypass. It was the first look at the rearranged window
 were measured from renders, meters and recordings, not listened to. A packaged LV2
 run, a Windows window test in a named host and the
 [independent walkthrough](#next-milestone-an-independent-user-runs-a-preview)
-are still open; the [checks table](#checks-left-before-publication) gives
+are still open. The Windows check needs a person after the
+[scripted runs in REAPER and Audacity](../archive/reviews/2026-12-21-window-check-1.4.53.md#windows).
+The [checks table](#checks-left-before-publication) gives
 the build and result of each host check and the retests due on the next
 release. This page's release, feature table and checks were brought up to
 date with 1.4.31 (`ba0b49c6`) on 20 December 2026; the rest of it was last
@@ -295,13 +297,13 @@ describe it:
 - In Ardour: a mono filter on a Flexible-I/O track's VST3 plug-in (checked
   with Ardour 9 by automated tests, not in Ardour's window); Convolver's
   window in Ardour on macOS or Windows; the Audio Unit in Ardour on macOS.
-- On macOS: VoiceOver with the window; a Gain or Mix drag recorded as one
-  change for undo and automation in GarageBand or Logic.
-- On Windows, the rearranged window in a named host. The earlier
-  [VSTHost runs](host-compatibility.md#windows-hosts) checked Bypass and Mix.
-  Still open are Ctrl-click to reset a trackbar, Tab between
-  controls in a host that takes keys, and a screen reader (CI checks the
-  controls' names through UI Automation).
+- The [1.4.53 window checks](../archive/reviews/2026-12-21-window-check-1.4.53.md)
+  used scripted input. On macOS, recheck Space in REAPER and VoiceOver's
+  refusal and copy announcements. A person still needs to check a Gain
+  or Mix drag for undo and automation in GarageBand or Logic.
+- On Windows, the scripted REAPER and Audacity checks leave a person's
+  keyboard and screen reader checks open. Recheck Return and Escape,
+  Narrator's slider values and refusal announcements, and try NVDA.
 
 ## Direction
 
