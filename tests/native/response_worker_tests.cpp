@@ -50,14 +50,15 @@ void wait_idle(const ResponseAnalysis& a) {
     require(!a.running(), "the thread returns once it has nothing to do");
 }
 
-// A long stereo reverb: long enough that an analysis is still running
-// when the test asks for another.
+// A long stereo reverb: an analysis of it is still running when the test
+// asks for another at once (a fast machine analyses 8 s in well under a
+// second, so the tests never wait before they ask).
 Configuration long_reverb() {
     Configuration c;
     c.sample_rate = 16000;
     c.input_channels = c.output_channels = 2;
     for (std::size_t ch = 0; ch < 2; ++ch)
-        c.paths.push_back({decaying_noise(16000, 8.0, 3.0, -400, 5 + static_cast<unsigned>(ch)),
+        c.paths.push_back({decaying_noise(16000, 30.0, 3.0, -400, 5 + static_cast<unsigned>(ch)),
                            {{ch, 1}},
                            {{ch, 1}}});
     return c;
@@ -109,14 +110,12 @@ void newest_request_first() {
     const auto slow = shared(long_reverb());
     const auto quick = shared(mono(48000, {1, 0.5f}));
     require(a.request(slow, 1).state == State::analysing, "the slow one starts");
-    std::this_thread::sleep_for(20ms);
     // Another filter now plays: its request cancels the slow one's analysis.
     const auto answer = wait_for(a, quick, 2);
     require(answer.state == State::ready, "the newest request is answered");
     wait_idle(a);
     // The cancelled analysis was not kept: asking for it starts it again.
     require(a.request(slow, 1).state == State::analysing, "a cancelled analysis is not kept");
-    std::this_thread::sleep_for(20ms);
     // The window closes: the analysis in progress stops and keeps nothing.
     const auto started = std::chrono::steady_clock::now();
     a.cancel();
@@ -167,7 +166,6 @@ void closed_while_leaked() {
     const auto slow = shared(long_reverb());
     auto leaked = std::make_unique<ResponseAnalysis>();
     require(leaked->request(slow, 1).state == State::analysing, "started");
-    std::this_thread::sleep_for(20ms);
     const auto started = std::chrono::steady_clock::now();
     ResponseAnalysis::close_all(); // Waits, except with Microsoft's C runtime.
     wait_idle(*leaked);
