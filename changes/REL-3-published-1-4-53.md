@@ -4,8 +4,10 @@
 ## For contributors
 
 - Releases (REL-3): 1.4.53 was published on 21 December 2026. The
-  changelog has its heading, and the README, the status page, TODO and the
-  signing guide name it; the status page keeps 1.4.53's results, and
+  changelog has its heading, and the README, the status page, TODO, the
+  signing guide, the features page and the
+  [host compatibility](../docs/project/host-compatibility.md) page name it;
+  the status page keeps 1.4.53's results, and
   1.4.31's results and candidate runs moved to the
   [earlier host results](../docs/archive/releases/2026-12-08-earlier-host-results.md)
   and [candidate runs](../docs/archive/releases/2026-11-30-candidate-runs.md).
