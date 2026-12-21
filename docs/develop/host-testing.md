@@ -1368,8 +1368,9 @@ numbered question (N1, N2, …) in a line, with the details in
     the display scaling (*Settings › System › Display › Scale*).
 11. Turn on Narrator (Windows logo key + Ctrl + Enter). Tab to the Gain
     trackbar, then press the Right arrow key twice; do the same for the Mix
-    trackbar. Choose the 44.1 kHz file again, then press **Copy
-    Diagnostics**. Turn Narrator off.
+    trackbar. Choose **Try an Example › Echo** to clear step 8's refusal
+    (the same refusal shown again is not announced), then choose the
+    44.1 kHz file again, and press **Copy Diagnostics**. Turn Narrator off.
     **N7.** What did Narrator say when each trackbar took the focus (CI
     checks that it is given the setting, such as "-12 dB" and "100% wet")
     and after each key; did it announce the refusal once; and what did it
@@ -1377,7 +1378,8 @@ numbered question (N1, N2, …) in a line, with the details in
     instead of the setting, such as a bare number or a percentage of the
     trackbar's travel. Where the bar offers **Response**, record too what
     Narrator says as Tab reaches its controls and the plot (EDGE-2). With
-    NVDA installed, repeat this step with NVDA.
+    NVDA installed, repeat this step with NVDA, clearing the refusal with
+    Echo first again.
 12. In a second host that shows plug-in windows, such as foobar2000 with
     its VST adapter, add Convolver, open its window, choose **Try an
     Example › Echo** and play.
