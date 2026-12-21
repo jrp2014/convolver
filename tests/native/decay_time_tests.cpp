@@ -695,6 +695,33 @@ void words() {
         has(convolver::decay_time_reason(r.pairs.at(0).decay[0], 1, 0),
             "the curve is not a straight fall across T20's range (non-linearity ");
     }
+    // A value just past its limit is shown with the decimals that tell them
+    // apart (an outside review found "non-linearity 10 per mille, at most
+    // 10" for 10.4993).
+    {
+        DecayCurve curve;
+        curve.range_db = 34.6;
+        convolver::DecayFit fit;
+        fit.seconds = 1;
+        fit.nonlinearity = 10.4993;
+        fit.step_db = 2.04;
+        fit.end_margin_db = 9.96;
+        const auto reason = [&](DecayIssue issue) {
+            curve.times[1].issue = issue;
+            curve.times[1].fit = fit;
+            return convolver::decay_time_reason(curve, 1, 0);
+        };
+        has(reason(DecayIssue::linearity), "(non-linearity 10.5 per mille, at most 10)");
+        has(reason(DecayIssue::coverage), "falls 2.04 dB from one sample to the next, and T20 "
+                                          "allows 2.0 dB");
+        has(reason(DecayIssue::end), "(margin 9.96 dB, 10 dB needed)");
+        has(reason(DecayIssue::range), "the decay range is 34.6 dB and T20 needs 35 dB");
+        // Well past the limit, the usual precision.
+        fit.nonlinearity = 42.4;
+        curve.range_db = 6.2;
+        has(reason(DecayIssue::linearity), "(non-linearity 42 per mille, at most 10)");
+        has(reason(DecayIssue::range), "the decay range is 6 dB and T20 needs 35 dB");
+    }
     // Every issue has a name; a given time has none.
     for (const auto issue :
          {DecayIssue::silent, DecayIssue::range, DecayIssue::incomplete, DecayIssue::coverage,

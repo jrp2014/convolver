@@ -797,6 +797,14 @@ std::string level(double db) {
 std::string decibels(double db) {
     return fixed(db, 0) + " dB";
 }
+// A measured value beside the limit it failed: with as many decimals as it
+// takes to read differently from the limit, so that the refusal explains
+// itself (10.4993 against 10 reads 10.5, not 10).
+std::string beside(double value, double limit, int decimals) {
+    while (decimals < 6 && fixed(value, decimals) == fixed(limit, decimals))
+        ++decimals;
+    return fixed(value, decimals);
+}
 // The 1/6-octave smoothing the display opens with: power averages over the
 // cells within 1/12 octave of each cell's centre.
 std::vector<double> smoothed(const std::vector<float>& magnitude_db) {
@@ -1016,14 +1024,14 @@ std::string decay_time_reason(const DecayCurve& curve, std::size_t time, double 
     case DecayIssue::silent:
         return "the band is silent";
     case DecayIssue::range:
-        return "the decay range is " + decibels(curve.range_db.value_or(0)) + " and " + name +
-               " needs " + decibels(interval.range_db);
+        return "the decay range is " + beside(curve.range_db.value_or(0), interval.range_db, 0) +
+               " dB and " + name + " needs " + decibels(interval.range_db);
     case DecayIssue::incomplete:
         return "the curve ends before it falls to " + decibels(interval.lower_db);
     case DecayIssue::coverage:
         if (!t.fit)
             return "the curve steps across " + name + "'s whole range from one sample to the next";
-        return "the curve falls " + fixed(t.fit->step_db, 1) +
+        return "the curve falls " + beside(t.fit->step_db, decay_largest_step * width, 1) +
                " dB from one sample to the next, and " + name + " allows " +
                fixed(decay_largest_step * width, 1) + " dB";
     case DecayIssue::end:
@@ -1032,13 +1040,13 @@ std::string decay_time_reason(const DecayCurve& curve, std::size_t time, double 
                           "'s range to keep it from shaping the curve there"
                     : "the response's end is too close to " + name +
                           "'s range, so noise or a cut-off there may shape the curve") +
-               " (margin " + fixed(t.fit ? t.fit->end_margin_db : 0, 1) + " dB, " +
-               fixed(decay_end_margin_db, 0) + " dB needed)";
+               " (margin " + beside(t.fit ? t.fit->end_margin_db : 0, decay_end_margin_db, 1) +
+               " dB, " + fixed(decay_end_margin_db, 0) + " dB needed)";
     case DecayIssue::linearity:
         if (!t.fit || !std::isfinite(t.fit->seconds))
             return "the curve does not fall across " + name + "'s range";
         return "the curve is not a straight fall across " + name + "'s range (non-linearity " +
-               fixed(t.fit->nonlinearity, 0) + " per mille, at most " +
+               beside(t.fit->nonlinearity, decay_most_nonlinearity, 0) + " per mille, at most " +
                fixed(decay_most_nonlinearity, 0) + ")";
     case DecayIssue::band:
         return seconds(t.fit ? t.fit->seconds : 0) + " is too short a decay for the " +
