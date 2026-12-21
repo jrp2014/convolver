@@ -598,9 +598,6 @@ struct SpeakersContent {
 SpeakersContent speakers_content(const WindowContent& c, const OutputMeterContent& meters);
 // Whether any of the listed rows names a speaker.
 bool speakers_named(const std::vector<SpeakerRow>& rows);
-// Whether two Speakers have the same rows apart from their levels, so the
-// window keeps its layout.
-bool same_outputs(const SpeakersContent& a, const SpeakersContent& b);
 // PLUG-105: what a window changes to show `now` where it shows `shown`
 // (nothing yet when the window has just opened); nothing when they are the
 // same. `selecting`: the reader has some of the rows' text selected, so

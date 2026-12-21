@@ -992,11 +992,15 @@ bool speakers_named(const std::vector<SpeakerRow>& rows) {
                                [](const SpeakerRow& r) { return !r.speaker.empty(); });
 }
 
+namespace {
+// Whether two Speakers have the same rows apart from their levels, so the
+// window keeps its layout.
 bool same_outputs(const SpeakersContent& a, const SpeakersContent& b) {
     return std::ranges::equal(a.rows, b.rows, [](const SpeakerRow& x, const SpeakerRow& y) {
         return x.name == y.name && x.speaker == y.speaker && x.feed == y.feed;
     });
 }
+} // namespace
 
 std::optional<SpeakersUpdate> speakers_update(const std::optional<SpeakersContent>& shown,
                                               const SpeakersContent& now, bool selecting) {

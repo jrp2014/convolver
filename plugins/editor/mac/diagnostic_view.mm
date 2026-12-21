@@ -1237,9 +1237,13 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                           accessibilityDescription:@"Samples over full scale"]
                               : nil
             forSegment:at];
-        const auto help = speakers_tab_help(s);
-        [_workspaceBar setToolTip:help.empty() ? nil : ns(help) forSegment:at];
     }
+    // As the name, which can change while samples stay over full scale.
+    const auto help = speakers_tab_help(s);
+    NSString* tip = help.empty() ? nil : ns(help);
+    if (!(tip == [_workspaceBar toolTipForSegment:at] ||
+          [tip isEqualToString:[_workspaceBar toolTipForSegment:at]]))
+        [_workspaceBar setToolTip:tip forSegment:at];
     _clearPeaksButton.enabled = metersShown_ && metersShown_->available && _meterReset != nil;
     speakersShown_ = u->shown;
     if (u->lay_out)
