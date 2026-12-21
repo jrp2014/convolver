@@ -378,7 +378,8 @@ tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) try {
             why = "while the plug-in is active, its largest block can change only to one the "
                   "processor playing can hold, at most " +
                   std::to_string(HostProcessor::max_block_samples) +
-                  " samples a block across its channels. Blocks of up to " +
+                  " samples a block in all, counting each channel of its wider side (inputs or "
+                  "outputs). Blocks of up to " +
                   std::to_string(host()->max_frames()) + " samples stay in force.";
         if (!why.empty()) {
             core_.lines.add([&] {

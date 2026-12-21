@@ -13,4 +13,4 @@
 ## Done
 
 - [x] **DIAG-49 — Say whose commit the Software line names.** 21 December
-  2026 ([supporting libraries](../docs/develop/build.md#supporting-libraries)).
+  2026, PR #776 ([supporting libraries](../docs/develop/build.md#supporting-libraries)).

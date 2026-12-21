@@ -4510,8 +4510,9 @@ void refused_resize_logged() {
     require(log.text().find("Refused the host's processing settings (48000 Hz, blocks of up to "
                             "1024 samples): while the plug-in is active, its largest block can "
                             "change only to one the processor playing can hold, at most 16777216 "
-                            "samples a block across its channels. Blocks of up to 512 samples "
-                            "stay in force.") != std::string::npos,
+                            "samples a block in all, counting each channel of its wider side "
+                            "(inputs or outputs). Blocks of up to 512 samples stay in force.") !=
+                std::string::npos,
             "refused resize not logged: " + log.text());
     std::array<float, 1024> in{}, left{}, right{};
     FloatBlock<2> block({in.data(), in.data()}, {left.data(), right.data()}, 1024);
