@@ -778,7 +778,10 @@ Five CTest tests run when the adapter is built (label `au`):
   sanitizer report does, and after it is killed (CI-27). Each run starts
   with a log past 1 MiB, so the line it writes rotates the earlier text to
   `.old`, and both files must be collected.
-- `au.editor`: the window (AU-6). The report and diagnostics properties
+- `au.editor`: the window (AU-6). With a refusal showing, `details_scroll`
+  leaves 150 points below the host window, opens Technical details, then
+  checks a second expansion with more space. Both Mac editor tests check
+  the scrollbar on a long report (PLUG-109). The report and diagnostics properties
   (types, read-only, change notifications; the report decodes whole) for a stereo preset on a mono
   track (and a preset restored again and again, whose identical failure is
   logged once), then the view the factory makes, attached to an off-screen

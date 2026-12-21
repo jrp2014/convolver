@@ -1039,6 +1039,46 @@ void details_scroll() {
     [view refresh];
     require(at_top() && [field.stringValue hasPrefix:@"Refused file"],
             "new details did not start at the top");
+
+    // PLUG-109: leave 150 points below the refusal, 50 short of the
+    // usual expansion. Include space for the host's own footer.
+    [view showReference:NO];
+    current.status.status = HostStatus::load_failed;
+    current.filter_refused = "Could not load “Downloads/filter.cfg”.";
+    current.filter_playing = "Still playing “Music/filter.cfg”.";
+    current.problem = "macOS prevents this Audio Unit from reading Downloads.";
+    current.fix = "Copy the whole filter folder, including its audio files, to Music/Convolver.";
+    [view refresh];
+    const NSSize closed = view.frame.size;
+    const NSRect screen = NSScreen.mainScreen.visibleFrame;
+    auto* host =
+        [[NSWindow alloc] initWithContentRect:NSMakeRect(NSMinX(screen) + 10, NSMinY(screen) + 150,
+                                                         closed.width, closed.height + 32)
+                                    styleMask:NSWindowStyleMaskTitled
+                                      backing:NSBackingStoreBuffered
+                                        defer:NO];
+    host.releasedWhenClosed = NO;
+    [host.contentView addSubview:view];
+    [view setFrameOrigin:NSMakePoint(0, 32)];
+    [host orderFrontRegardless];
+    const NSRect frame = host.frame;
+    [view showReference:YES];
+    const CGFloat growth = NSHeight(view.frame) - closed.height;
+    require(growth > 100 && growth <= NSMinY(frame) - NSMinY(screen) &&
+                NSEqualRects(frame, host.frame) && view.availableHeight == 0,
+            "expanded details ran off screen or changed the host window: growth " +
+                std::to_string(growth));
+    NSScrollView* scroll = field.enclosingScrollView;
+    require(scroll.scrollerStyle == NSScrollerStyleLegacy && scroll.verticalScroller &&
+                !scroll.verticalScroller.hidden,
+            "long details have no visible scroll cue at rest");
+    [view showReference:NO];
+    [host setFrameOrigin:NSMakePoint(NSMinX(frame), NSMinY(screen) + 220)];
+    [view showReference:YES];
+    require(NSHeight(view.frame) > closed.height + growth,
+            "the temporary screen limit survived a move to more space");
+    [view removeFromSuperview];
+    [host close];
 }
 
 // PLUG-102 (jrp's review of #675, 19 December 2026): the meters change
@@ -1204,8 +1244,8 @@ void meters_never_move_the_window() {
                  .height);
     require(view.fitCount == details_fits && NSEqualRects(view.frame, details_frame) &&
                 contains(view.referenceField.stringValue, "Average block") &&
-                NSHeight(view.referenceField.frame) >= details_needs,
-            "Processing time after the selection fitted the window or was not shown: " +
+                NSHeight(view.referenceField.frame) >= details_needs + 4,
+            "Processing time after the selection moved the window or lost its bottom margin: " +
                 text(view.referenceField.stringValue));
     // Its last line can be scrolled to (jrp's and Codex's review of
     // 10e6c7d7: the frame stayed 294 points while the text needed 342).

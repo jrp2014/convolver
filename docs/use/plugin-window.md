@@ -50,6 +50,12 @@ window opens at the width you gave the last one, and at least at the
 height. Everything is in the window at its smallest size, so a host that
 does not let you resize it loses nothing.
 
+On macOS, **Technical details** keeps a scrollbar visible when there is
+more to read. Scroll inside the report to reach the Log line. Near the
+bottom of the screen, the window uses the room left below it. The problem
+text and the report can each shrink to a few lines. If there is less
+room than that, move the host's window up and reopen the details.
+
 ## What the window shows
 
 <img src="images/window-reaper-stereo.jpg" alt="Convolver 1.3.22's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz, in its earlier layout: Active, the filter's facts, Host audio settings 48000 Hz, 2 in to 2 out, matching the filter, and in the Output section a peak of −24.1 dBFS on Out 1 with no samples over full scale" width="560">

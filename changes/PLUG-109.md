@@ -9,4 +9,5 @@
 ## Done
 
 - [x] **PLUG-109 — Make Technical details scrolling visible and keep the
-  expanded window on screen.** 21 December 2026.
+  expanded window on screen.** 21 December 2026, PR #768
+  ([window](../docs/use/plugin-window.md#opening-the-window)).
