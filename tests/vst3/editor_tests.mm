@@ -787,6 +787,24 @@ void window() {
                  ])
                 require(v.hidden || NSMaxX(in_view(v)) <= NSWidth(shown.frame) + 0.5,
                         "resizing: " + text(v.className) + " outside the window" + at_w);
+            // Prose and the settings' notes: within a readable width, and
+            // none cut off (each as tall as its text at the width it has).
+            NSMutableArray<NSTextField*>* readable = [NSMutableArray arrayWithArray:@[
+                response.headlineField, response.captionField, shown.mixNoteField
+            ]];
+            [readable addObjectsFromArray:shown.settingValues];
+            for (NSTextField* field in readable) {
+                if (field.hidden || field.window == nil || field.editable ||
+                    field.stringValue.length == 0)
+                    continue; // The Gain box is a typed value, not a note.
+                const NSRect r = in_view(field);
+                const CGFloat needs =
+                    [field.cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(r), CGFLOAT_MAX)].height;
+                require(NSMaxX(r) <= 20 + 660 && needs <= NSHeight(r) + 1,
+                        "resizing: \"" + text(field.stringValue) + "\" in " +
+                            text(NSStringFromRect(r)) + ", needing " + std::to_string(needs) +
+                            " high" + at_w);
+            }
             plot_width = plot_now;
         }
         ViewRect kept_size(0, 0, 960, 800);

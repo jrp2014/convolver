@@ -659,7 +659,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [problem_row.trailingAnchor
             constraintEqualToAnchor:_problemsArea.contentView.trailingAnchor]
     ]];
-    widths_.view(_problemsArea, inner);
+    widths_.prose(_problemsArea, inner); // The fix stays by the words.
     [self add:_problemsArea after:8];
 
     // The filter described, with the watch note (PLUG-76) at the end of the
@@ -824,7 +824,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [disclosure addView:_diagnosticsButton inGravity:NSStackViewGravityTrailing];
     [disclosure addView:_logButton inGravity:NSStackViewGravityTrailing];
     [disclosure setCustomSpacing:12 afterView:_diagnosticsButton];
-    widths_.view(disclosure, inner);
+    widths_.prose(disclosure, inner); // Its buttons stay by the text.
     [details addArrangedSubview:disclosure];
     [details setCustomSpacing:0 afterView:disclosure];
     detailsScroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, inner, 40)];
@@ -1334,7 +1334,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         name.accessibilityElement = NO; // DIAG-30: the value carries the label.
         fixed_width(name, fact_label);
         NSTextField* value =
-            wrapping(body_font(), [NSColor labelColor], widths_.now() - fact_label - 10);
+            wrapping(body_font(), [NSColor labelColor], widths_.reading() - fact_label - 10);
         value.allowsEditingTextAttributes = YES; // Keeps the note's colour when selected.
         value.attributedStringValue = fact_text(ns(fact.value), ns(fact.note), fact.problem);
         value.toolTip = help;
@@ -1343,7 +1343,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         NSStackView* row = stack(@[ name, value ], NSUserInterfaceLayoutOrientationHorizontal, 10);
         row.alignment = NSLayoutAttributeFirstBaseline;
         row.distribution = NSStackViewDistributionFill;
-        fixed_width(row, widths_.now());
+        fixed_width(row, widths_.reading()); // EDGE-2: its notes are prose.
         [audio_ addArrangedSubview:row];
         [labels addObject:name];
         [values addObject:value];

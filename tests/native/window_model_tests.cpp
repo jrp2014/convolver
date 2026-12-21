@@ -350,7 +350,8 @@ void size_tests() {
                 window_width(std::nan("")) == layout::width,
             "no width given: the smallest");
     require(window_width(300) == layout::width && window_width(760) == 760 &&
-                window_width(3440) == 3440 && window_width(1e9) == layout::most_width,
+                window_width(3440) == 3440 && window_width(7680) == 7680 &&
+                window_width(1e9) == layout::most_width,
             "a given width: no less than the least, and no design limit above");
     // Prose keeps to about 75 characters a line, or its least width.
     require(reading_width(520, 0, 7) == 520, "at the least width, the width it has");

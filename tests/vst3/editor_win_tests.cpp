@@ -1531,7 +1531,7 @@ void mix_note() {
 
 // EDGE-2: the user resizes the window where the host lets them. The host
 // asks checkSizeConstraint() for each size while the edge is dragged, then
-// gives it (onSize): the window takes a width from 560 to 1,600 units and
+// gives it (onSize): the window takes a width of 560 units or more and
 // a height no shorter than its content at its least; the plot takes the
 // extra height and width, and gives up height first, down to its least;
 // where the window is wide enough, Show Cursor and Copy Data stand beside
@@ -1695,6 +1695,13 @@ void window_resizing() {
     // trackbar and value together; buttons keep their own size; nothing
     // leaves the window.
     int plot_width = 0, least_track = 0, least_headline = 0, least_choose = 0, least_bypass = 0;
+    // Prose and the settings' parts: where each ends, from the window's
+    // left, in the smallest window.
+    const std::vector<HWND> readable{
+        item(shown, win::response_headline), item(shown, win::response_caption),
+        setting(shown, 0, win::value),       setting(shown, 1, win::value),
+        setting(shown, 3, win::value),       item(shown, win::mix_note)};
+    std::vector<int> least_ends(readable.size());
     for (const int w : {560, 760, 1280, 1920, 3440}) {
         ViewRect at(0, 0, units(w), units(900));
         require(view->checkSizeConstraint(&at) == kResultTrue && view->onSize(&at) == kResultTrue,
@@ -1715,6 +1722,15 @@ void window_resizing() {
         const std::string at_w = " at " + std::to_string(w);
         require(std::abs(now - width_of(plot_opened) - units(w - 560)) <= 2 && now > plot_width,
                 "resizing: the plot " + std::to_string(now) + " wide" + at_w);
+        for (std::size_t k = 0; k < readable.size(); ++k) {
+            const RECT r = own_rect(readable[k]);
+            const int ends = r.right - own_rect(shown).left;
+            if (w == 560)
+                least_ends[k] = ends;
+            require(!IsWindowVisible(readable[k]) || ends <= std::max(least_ends[k], units(660)),
+                    "resizing: control " + std::to_string(GetDlgCtrlID(readable[k])) + " ends " +
+                        std::to_string(ends) + " from the left" + at_w);
+        }
         require(width_of(track) <= least_track + units(100) &&
                     value.left - track.right <= units(16) &&
                     headline <= std::max(least_headline, units(640)),

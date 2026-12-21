@@ -172,6 +172,11 @@ class Widths {
     CGFloat now() const {
         return now_;
     }
+    // The readable width now (reading_width()): prose and the settings'
+    // rows take it less their fixed amounts, so each fits in the one it is in.
+    CGFloat reading() const {
+        return reading_width(now_, extra(), character_);
+    }
     // How much wider than made.
     CGFloat extra() const {
         return now_ - made_;
@@ -184,8 +189,7 @@ class Widths {
         bool prose;
     };
     template <class Item> CGFloat width(const Entry<Item>& e) const {
-        const CGFloat wide = now_ - e.less;
-        return e.prose ? reading_width(wide, extra(), character_) : wide;
+        return (e.prose ? reading() : now_) - e.less;
     }
     void add(NSView* view, CGFloat wide, bool prose) {
         view.translatesAutoresizingMaskIntoConstraints = NO;

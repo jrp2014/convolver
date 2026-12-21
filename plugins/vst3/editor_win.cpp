@@ -1657,7 +1657,8 @@ int Editor::arrange(bool place_controls, bool defer) {
     const int fix_wide =
         std::max(button_wide(wide(words::copy_diagnostics)), button_wide(wide(words::choose_file)));
     const int words_left = left + 1 + inset + symbol + px(8);
-    const int words_wide = reading(full - 2 - 2 * inset - symbol - px(8) - fix_wide - px(8));
+    // The box, its words and its fix keep to the readable width together.
+    const int words_wide = prose - 2 - 2 * inset - symbol - px(8) - fix_wide - px(8);
     const std::wstring headline = top ? crlf(wide(top->headline)) : std::wstring();
     const std::wstring explanation = top ? message_text(*top) : std::wstring();
     const int headline_h = top ? std::max(line, wrapped_height(strong_, headline, words_wide)) : 0;
@@ -1731,11 +1732,11 @@ int Editor::arrange(bool place_controls, bool defer) {
                 put(message_, 0, 0, 0, 0, false);
             }
             const bool fixable = top->action != WindowAction::none;
-            put(problem_fix_, left + full - 1 - inset - fix_wide, inside, fix_wide, button,
+            put(problem_fix_, left + prose - 1 - inset - fix_wide, inside, fix_wide, button,
                 fixable);
             const int bottom =
                 std::max({words_end, inside + symbol, fixable ? inside + button : 0}) + inset + 1;
-            box_ = RECT{left, box_top, left + full, bottom};
+            box_ = RECT{left, box_top, left + prose, bottom};
             y = bottom + px(10);
         } else {
             for (HWND control : {headline_, message_, problem_fix_})
@@ -2059,11 +2060,11 @@ int Editor::arrange(bool place_controls, bool defer) {
                     continue;
                 }
                 const auto& fact = c.audio[i];
-                const int value_left = left + facts + gap, value_wide = full - facts - gap;
+                const int value_left = left + facts + gap, value_wide = prose - facts - gap;
                 const int value = std::min(extent(body_, wide(fact.value)).cx + px(2), value_wide);
                 const std::wstring note_text = window_text(row.note);
                 const int note_left = value_left + value + px(6);
-                const int note_wide = std::max(left + full - note_left, 0);
+                const int note_wide = std::max(left + prose - note_left, 0);
                 const int note_h = wrapped_height(body_, note_text, note_wide);
                 put(row.label, left, y, facts, line);
                 put(row.value, value_left, y, value, line);
@@ -2077,8 +2078,9 @@ int Editor::arrange(bool place_controls, bool defer) {
             const std::wstring toggle = L"Show technical details";
             put(reference_toggle_, left, y + (button - px(check_height)) / 2, check_wide(toggle),
                 px(check_height), d);
-            put(diagnostics_, left + full - log_wide - px(12) - copy_wide, y, copy_wide, button, d);
-            put(log_, left + full - log_wide, y, log_wide, button, d);
+            put(diagnostics_, left + prose - log_wide - px(12) - copy_wide, y, copy_wide, button,
+                d);
+            put(log_, left + prose - log_wide, y, log_wide, button, d);
             if (d)
                 y += button + px(8);
             put(reference_, left, y, prose, details_h, details_shown);

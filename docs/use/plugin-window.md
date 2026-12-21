@@ -43,8 +43,9 @@ The first window opens 560 points wide (on Windows, 560 units of 1/96
 inch, larger at higher display scaling) and as tall as its content. Where
 the host lets you resize a plug-in's window, drag its edge to make it as
 wide and as tall as you like. The plot, the Routing table and file names
-take the extra width. Messages, notes and Technical details keep to lines
-of about 75 characters, and the Gain, Mix and Latency rows keep their
+take the extra width. Messages, notes and Technical details, with the
+buttons beside them, stay as wide as in the smallest window (lines of
+about 75 characters), and the Gain, Mix and Latency rows keep their
 controls and values together, so a wider window is never harder to read.
 Buttons keep their size. A taller window gives the room to the plot. A shorter window takes height from the
 plot first, then from the parts that scroll. In a VST3 host the window

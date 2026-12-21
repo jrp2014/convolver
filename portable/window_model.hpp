@@ -34,9 +34,10 @@ namespace convolver::view {
 namespace layout {
 inline constexpr double width = 560;
 // No limit of design (jrp, 21 December 2026, removing the 1,600 of the
-// plan's test range): only far beyond any screen, so that a size in pixels
-// still fits the systems' integer sizes.
-inline constexpr double most_width = 30000;
+// plan's test range): only beyond any screen (an 8K display is 7,680 pixels
+// wide), so that a size in pixels at 400% scaling still fits the 16-bit
+// sizes Windows messages carry.
+inline constexpr double most_width = 8000;
 // EDGE-2 (jrp, 21 December 2026): "readability the constraint on the
 // contents": a line of prose holds about this many characters at most.
 inline constexpr double line_characters = 75;
@@ -145,12 +146,13 @@ double message_height(double text, double most);
 // none given), no less than layout::width (and within layout::most_width).
 double window_width(double given);
 
-// EDGE-2: the width of a part holding prose (a message, a note, Technical
-// details) or the settings' rows, which keep their controls together: what
-// it would take across the window (`wide`), at most a line of
+// EDGE-2: the readable width: of the window's content (`wide`), the part
+// that prose (messages, notes, Technical details) and the settings' rows,
+// which keep their controls together, take: at most a line of
 // layout::line_characters characters of `character` average width, but
 // never narrower than at the least width (`wide` less the window's `extra`
-// width over it).
+// width over it), so in practice the width they have in the smallest
+// window. Each part inside keeps its fixed amount less than it.
 double reading_width(double wide, double extra, double character);
 
 // EDGE-2: how the window fits the height it has. The plot is the Response

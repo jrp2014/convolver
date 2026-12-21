@@ -6,9 +6,9 @@
 - Plug-in windows (EDGE-2): the window can be made wider and taller where
   the host lets a plug-in window be resized, from 560 points wide with no
   widest. The plot, the Routing table and file names take the extra
-  width; messages, notes and Technical details keep to lines of about 75
-  characters, and the Gain, Mix and Latency rows keep their controls
-  together, so a wider window is never harder to read. In a window 760
+  width; messages, notes and Technical details stay as wide as in the
+  smallest window (lines of about 75 characters), and the Gain, Mix and
+  Latency rows keep their controls together, so a wider window is never harder to read. In a window 760
   points wide or wider, where the line has room, **Show Cursor** and
   **Copy Data** sit beside **Plot shows** instead of under **Plot
   options**. The window opens at the size it was last given. See [the
