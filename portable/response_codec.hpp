@@ -5,6 +5,7 @@
 // window, which always ship together: not a stable format.
 #pragma once
 #include "response.hpp"
+#include "response_worker.hpp"
 #include <optional>
 #include <string>
 #include <string_view>
@@ -17,4 +18,8 @@ std::string encode_response(const FilterResponse&);
 // truncated or longer text, another encoding, or counts or values a
 // response cannot hold.
 std::optional<FilterResponse> decode_response(std::string_view bytes);
+// An answer's state, the identity of its filter and why it failed, without
+// the response, which a window reads apart only when the identity is new.
+std::string encode_response_state(const ResponseAnalysis::Answer&);
+std::optional<ResponseAnalysis::Answer> decode_response_state(std::string_view bytes);
 } // namespace convolver

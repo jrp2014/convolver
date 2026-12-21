@@ -232,6 +232,29 @@ template <class A, class Response> bool fields(A& a, Response& r) {
 }
 } // namespace
 
+std::string encode_response_state(const ResponseAnalysis::Answer& a) {
+    Writer w;
+    w.u64(magic);
+    w.u64(encoding + 100); // The state's own encoding.
+    w.u64(static_cast<std::uint64_t>(a.state));
+    w.u64(a.identity);
+    w.u64(a.failure.size());
+    w.bytes += a.failure;
+    return std::move(w.bytes);
+}
+
+std::optional<ResponseAnalysis::Answer> decode_response_state(std::string_view bytes) {
+    Reader reader(bytes);
+    std::uint64_t m = 0, e = 0, length = 0;
+    ResponseAnalysis::Answer a;
+    if (!reader.u64(m) || m != magic || !reader.u64(e) || e != encoding + 100 ||
+        !reader.enumeration(a.state, ResponseAnalysis::State::failed) || !reader.u64(a.identity) ||
+        !reader.u64(length) || length != bytes.size() - 5 * 8)
+        return std::nullopt;
+    a.failure = std::string(bytes.substr(5 * 8));
+    return a;
+}
+
 std::string encode_response(const FilterResponse& r) {
     Writer w;
     w.u64(magic);

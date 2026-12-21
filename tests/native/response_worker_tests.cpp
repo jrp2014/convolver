@@ -202,6 +202,18 @@ void codec_refuses() {
     auto huge = bytes;
     std::memset(huge.data() + 24, 0xff, 8); // The cell count.
     require(!convolver::decode_response(huge), "a count past its bound allocates nothing");
+    // The state a window reads first.
+    ResponseAnalysis::Answer a;
+    a.state = State::failed;
+    a.identity = 0x0123456789abcdefULL;
+    a.failure = "Convolver ran out of memory analysing this filter. It still plays.";
+    const auto state = convolver::decode_response_state(convolver::encode_response_state(a));
+    require(state && state->state == a.state && state->identity == a.identity &&
+                state->failure == a.failure && !state->response,
+            "the state round-trips");
+    require(!convolver::decode_response_state(bytes), "a response is not a state");
+    require(!convolver::decode_response_state(convolver::encode_response_state(a) + "x"),
+            "a state with more bytes");
     // Every truncation is refused, none crashes.
     for (std::size_t n = 0; n < bytes.size(); n += 7)
         require(!convolver::decode_response(bytes.substr(0, n)), "a truncation");

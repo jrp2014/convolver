@@ -23,6 +23,7 @@
 // changed_message only says "read me again".
 #include "convolver/host.hpp"
 #include "host_report.hpp"
+#include "response_worker.hpp"
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
@@ -116,6 +117,11 @@ class ProcessorLink {
     // has the plug-in stopped), and the window's Clear Peaks.
     virtual std::optional<HostMeters> meters() = 0;
     virtual void reset_meters() = 0;
+    // EDGE-2 step 7: the playing filter's response while the window shows
+    // Response (HostInstance::response()), and when it stops showing it.
+    // The response is shared, not copied: both halves are in one process.
+    virtual ResponseAnalysis::Answer response() = 0;
+    virtual void stop_response() = 0;
 
   protected:
     ~ProcessorLink() = default;

@@ -934,6 +934,14 @@ std::optional<HostMeters> Controller::meters() {
 void Controller::reset_meters() {
     with_processor([](ProcessorLink& p) { p.reset_meters(); });
 }
+ResponseAnalysis::Answer Controller::response() {
+    ResponseAnalysis::Answer a;
+    with_processor([&](ProcessorLink& p) { a = p.response(); });
+    return a;
+}
+void Controller::stop_response() {
+    with_processor([](ProcessorLink& p) { p.stop_response(); });
+}
 bool Controller::load_file(const std::string& path) {
     if (path.empty())
         return false;

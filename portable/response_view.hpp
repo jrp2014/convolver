@@ -14,6 +14,7 @@
 #include "host_report.hpp"
 #include "response.hpp"
 #include "response_worker.hpp"
+#include "window_model.hpp"
 #include <array>
 #include <cstddef>
 #include <filesystem>
@@ -173,6 +174,13 @@ struct ResponseSource {
     bool mix_applies = true;         // False without a dry signal (mix_note).
     bool bypass = false;
 };
+// What both windows pass: the analysis's answer, the report (null without
+// one) and the settings as the window's controls hold them: the Gain
+// setting in dB, the Gain mode's menu index and Mix in percent (NaN when
+// unknown). The gain the filter plays at follows gain_display(): Manual's
+// setting, or the mode's figure once the report has it for that mode.
+ResponseSource response_source(const ResponseAnalysis::Answer& answer, const HostReport* report,
+                               double gain_db, double gain_mode, double mix_percent);
 // What the user has chosen in the workspace.
 struct ResponseChoices {
     ResponseView view = ResponseView::frequency;
@@ -224,7 +232,6 @@ inline constexpr double bass_advisory_hz = 100;
 inline constexpr double bass_advisory_db = 6;
 
 namespace words {
-inline constexpr const char* response = "Response";
 inline constexpr const char* view = "View:";
 inline constexpr const char* input = "Input:";
 inline constexpr const char* plot_shows = "Plot shows:";

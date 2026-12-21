@@ -14,6 +14,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <numbers>
 #include <string>
 #include <vector>
@@ -173,6 +174,32 @@ void effective_and_caption() {
             "bypass");
 }
 
+void source_from_report() {
+    const auto r = std::make_shared<const FilterResponse>(analyse_response(mono(rate, {1})));
+    ResponseAnalysis::Answer a;
+    a.state = State::ready;
+    a.response = r;
+    HostReport report;
+    report.filter_name = "room.cfg";
+    report.outputs = {{"Out 1", "Front left", ""}};
+    report.reported_gain_mode = GainMode::set;
+    auto s = response_source(a, &report, -4.5, 0, 50);
+    require(s.gain_known && s.gain_db == -4.5 && s.mix == 0.5 && s.mix_applies && !s.bypass,
+            "Manual: the Gain setting");
+    report.reported_gain_mode = GainMode::no_clipping;
+    report.gain_played_db = -9.25;
+    s = response_source(a, &report, -4.5, 2, 100);
+    require(s.gain_known && s.gain_db == -9.25, "Clip-safe: the mode's figure");
+    s = response_source(a, &report, -4.5, 1, 100);
+    require(!s.gain_known, "a mode whose figure has not come yet");
+    report.mix_note = "No dry signal.";
+    report.status.status = HostStatus::bypassed;
+    s = response_source(a, &report, 0, 0, 30);
+    require(!s.mix_applies && s.bypass && s.filter_name == "room.cfg" &&
+                s.outputs.at(0).speaker == "Front left" && s.response == r.get(),
+            "the rest from the report");
+}
+
 void impulse_view() {
     Configuration c = mono(rate, std::vector<float>(200, 0));
     c.paths[0].impulse[100] = -0.5f;
@@ -330,6 +357,7 @@ int main(int argc, char** argv) {
             {"messages", messages},
             {"frequency_view", frequency_view},
             {"effective_and_caption", effective_and_caption},
+            {"source_from_report", source_from_report},
             {"impulse_view", impulse_view},
             {"phase_view", phase_view},
             {"decay_view", decay_view},

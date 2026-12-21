@@ -3,6 +3,7 @@
 #include "response_view.hpp"
 #include "decimal_text.hpp"
 #include "recent_files.hpp"
+#include "window_model.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -496,6 +497,35 @@ double PlotAxis::value_at(double f) const {
 }
 
 // --- The workspace's content -----------------------------------------------------
+
+ResponseSource response_source(const ResponseAnalysis::Answer& answer, const HostReport* report,
+                               double gain_db, double gain_mode, double mix_percent) {
+    ResponseSource s;
+    s.state = answer.state;
+    s.response = answer.response.get();
+    s.failure = answer.failure;
+    if (!report)
+        return s;
+    s.filter_name = report->filter_name;
+    s.outputs = report->outputs;
+    switch (gain_display(gain_mode, report->reported_gain_mode)) {
+    case GainDisplay::manual:
+        s.gain_db = std::isfinite(gain_db) ? gain_db : 0;
+        s.gain_known = std::isfinite(gain_db);
+        break;
+    case GainDisplay::automatic:
+        s.gain_known = report->gain_played_db.has_value();
+        s.gain_db = report->gain_played_db.value_or(0);
+        break;
+    case GainDisplay::pending:
+        s.gain_known = false;
+        break;
+    }
+    s.mix = std::isfinite(mix_percent) ? std::clamp(mix_percent / 100, 0.0, 1.0) : 1;
+    s.mix_applies = report->mix_note.empty();
+    s.bypass = report->status.status == HostStatus::bypassed;
+    return s;
+}
 
 ResponseContent response_content(const ResponseSource& source, const ResponseChoices& choices) {
     ResponseContent c;
