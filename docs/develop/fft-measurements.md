@@ -67,6 +67,10 @@
   PFFFT on the [M5 Max](#m5-max-scheduler-results). The Accelerate
   crossover peak rose by 167 ns. See the [Linux comparison](#avoiding-simultaneous-transforms)
   and the [hosted results](#native-windows-arm64-msvc-after-fft-11) for other machines.
+- Mixing when nothing ramps (PERF-85, 21 December 2026): reading the
+  shares as constants took 4–8% less time per frame with short filters,
+  where the mix is much of the work, with the same output bits
+  ([mixing in the steady state](#mixing-in-the-steady-state)).
 - Many instances on one host thread (PERF-55, 7 December 2026): with each
   living instance's schedule started at its own point, the 99th-percentile
   callback of eight to 32 instances fell by 35–53% in 64-frame callbacks,
@@ -3143,6 +3147,49 @@ percentage change with moves enabled. Check the individual trials in
 those measurements on an idle machine to see whether the increase
 persists. The model run checks that the output bits match.
 
+## Mixing in the steady state
+
+**Result:** reading the wet and dry shares as constants when nothing ramps
+(PERF-85), instead of copying the first frame's shares through each
+1,024-frame chunk, took 4.2–8.4% less time per frame and instance where
+the mix is a large part of the work (short filters), with the output the
+same bit for bit. With a 65,536-tap filter the mix is a small part, and the
+difference was within the machine's noise.
+
+Measured on 21 December 2026 on the 4-core Intel Xeon cloud VM at 2.30 GHz,
+Clang 23 Release builds with Ubuntu's FFTW 3.3.10, `convolver_instances_benchmark
+--flat-out`: eight instances of a stereo or multichannel filter of noise,
+one path per channel, at 48 kHz, played in series as fast as they could
+for 2 s a run. Baseline `main` at `be8165c`; candidate the PERF-85 branch.
+Six rounds alternated the builds (five for Latency 256). The figures are
+medians of the rounds, in ns per frame and instance
+([raw data](../benchmarks/2026-12-21-perf85-steady-mixing.csv), session 2
+and 3).
+
+| Filter | Channels | Callback, frames | Latency, frames | Baseline | PERF-85 | Change |
+| --- | --- | --- | --- | --- | --- | --- |
+| 256 taps | 2 | 64 | 0 | 25.6 | 24.5 | −4.2% |
+| 256 taps | 8 | 1,024 | 0 | 99.1 | 94.8 | −4.3% |
+| 256 taps | 8 | 1,024 | 256 | 71.2 | 67.5 | −5.3% |
+| 64 taps | 16 | 1,024 | 0 | 108.8 | 99.7 | −8.4% |
+| 65,536 taps | 2 | 512 | 0 | 124.6 | 119.0 | −4.5%, noise |
+
+The 65,536-tap runs fell into two groups, about 100 and 130 ns, in both
+builds (from 97 to 142 ns), so that row shows no difference. Two other ways
+were measured and not taken: only dropping the copy of the outgoing
+filter's share, which nothing read in the steady state, changed the short
+filters by −1.8% to −0.2% (session 2); and reading every frame's share
+through a step of 0 or 1 made them 1.1–4.3% slower (session 1).
+
+Bit for bit: `native.host`'s `long_callbacks_chunked` compares, bit for
+bit, the same audio played in callbacks of different lengths through a
+replacement and new settings, so it fails if the steady chunks mix
+differently from the ramping ones. In addition, a scratch program played 400 callbacks of 1 to 4,096 frames
+through a stereo filter with a dry signal, in float at Latency 0 and 256 and
+in double at Latency 0 and 128, while changing Gain, Mix, bypass and mute
+and replacing the filter. All 21 MB of output from the baseline and
+candidate libraries were the same.
+
 ## Supported workloads
 
 PERF-3's one measurement exercise (21 November 2026): callback times,
@@ -4066,6 +4113,38 @@ for round in 1 2 3; do
   done
 done
 ```
+
+### Mixing in the steady state
+
+Build `convolver_instances_benchmark` (Release,
+`-DCONVOLVER_BUILD_BENCHMARKS=ON`) from each revision. Session 2 alternated
+three builds: the baseline, the candidate, and a third (`no_old_fill`) with
+only the line that copied the outgoing filter's share removed from the
+baseline. Session 3 alternated the baseline and candidate at Latency 256:
+
+```sh
+for round in 1 2 3 4 5 6; do
+  for build in build-base build-no-old-fill build-candidate; do
+    for args in "--taps 256 --channels 8 --callback 1024" \
+        "--taps 64 --channels 16 --callback 1024" \
+        "--taps 256 --channels 2 --callback 64" \
+        "--taps 65536 --channels 2 --callback 512"; do
+      $build/convolver_instances_benchmark $args --instances 8 --seconds 2 --flat-out |
+        tail -1 | sed "s|^|$build,|"
+    done
+  done
+done
+for round in 1 2 3 4 5; do
+  for build in build-base build-candidate; do
+    $build/convolver_instances_benchmark --taps 256 --channels 8 --callback 1024 \
+      --latency 256 --instances 8 --seconds 2 --flat-out | tail -1 | sed "s|^|$build,|"
+  done
+done
+```
+
+Session 1 ran the first three workloads five times each, for 3 s, with a
+build that kept the baseline's copies out and read every share at
+`t * step`, `step` being 0 in the steady state and 1 otherwise.
 
 ### Supported workloads
 
