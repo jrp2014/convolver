@@ -4,7 +4,8 @@
 [Using Convolver](README.md) · [How the plug-ins behave](plugins.md)
 
 On macOS and in VST® 3 on Windows, the window shows the active filter, any
-problem with it, each output's speaker and level, and the current
+problem with it, what the filter does to the sound (**Show: Response**),
+each output's speaker and level, and the current
 [settings](plugin-settings.md). After a failed change, check **Still
 playing** before adjusting the filter. **Fix** tells you what to try next.
 **Show: Details** has the host's values; expand **Technical details** there
@@ -317,10 +318,67 @@ parts in a different order. From the top, the window has:
   when the host next starts the plug-in. The watch note, while
   Auto-Reload is on, sits at the end of the same line, so turning it on or
   off moves nothing.
-- **Show: Speakers · Details**, a bar that chooses what the space under it
-  shows. The window opens on the one shown last, in any Convolver window
-  the host has open. While samples have gone over full scale, Speakers'
-  button carries a warning sign, so it shows from Details too.
+- **Show: Response · Speakers · Details**, a bar that chooses what the
+  space under it shows. The first window opens on Response; after that,
+  each window opens on the one shown last, in any Convolver window the
+  host has open. While samples have gone over full scale, Speakers'
+  button carries a warning sign, so it shows from the others too.
+- **Response**: a plot of what the playing filter does, from the chosen
+  input to each output it reaches, and one finding about the selected
+  speaker under it. Convolver analyses the filter in the background while
+  Response is shown, at low priority and never on the audio thread, so
+  the plot reads "Analysing …" for a moment after a filter loads; the
+  sound is not affected, and leaving Response stops the analysis. The
+  plot draws the same numbers as
+  [`--inspect --response`](command-line-checks.md#what-a-filter-does).
+  - **View:** chooses what the plot shows. **Impulse** is the response to
+    a single click: when each speaker first sounds, its polarity and what
+    follows; **Start** shows its first milliseconds and **Whole** all of
+    it. **Frequency** is how much the filter boosts or cuts each
+    frequency, in dB. **Phase** is the filter's timing at each frequency,
+    with group delay. **Decay** is the energy left after each moment, in
+    dB; **Show Bands** adds the octave bands. **Routing** replaces the plot
+    with a table of which inputs feed which outputs, with each route's
+    gain and delay. Hold the pointer over the menu for what each view is
+    for. Until you choose a view, the window opens on Decay for a filter
+    that sounds for more than half a second after its first arrival, such
+    as a reverb, and on Frequency otherwise.
+  - **Input:**, shown when more than one input reaches an output, chooses
+    the input whose responses are drawn.
+  - The legend above the plot names each speaker beside the colour and
+    line pattern of its curve; choose one, or click its curve, to select
+    it. Each curve also carries its speaker's name at its end, so the plot
+    reads without colour. The selected speaker's curve is drawn on top and
+    the others fainter.
+  - **Plot shows:** **Effective response** (the default) is the filter as
+    each speaker receives it, at the gain it plays at with the current
+    Gain and Gain mode; **Filter only** is the filter as designed, with its
+    routing but nothing after it. The caption under the plot says which,
+    and what Mix and Bypass change about what you hear.
+  - **Plot options** shows a row with **Smoothing:** (Frequency only;
+    1/6 octave unless you choose otherwise), **Show Cursor**, **Show
+    Paths** (Frequency, when the filter has several paths to a speaker)
+    and **Copy Data**, which copies the curves shown as tab-separated
+    values with their units, for a spreadsheet.
+  - With **Show Cursor** on, a line under the plot reads each curve's
+    value where the cursor stands, such as `Cursor at 63.0 Hz: Out 1
+    −1.8 dB · Out 2 −28.4 dB`. Click or drag on the plot to move it; with
+    the plot focused, Left and Right move it one step (Shift for ten),
+    Home and End go to the ends.
+  - Under the caption, the finding about the selected speaker, in bold,
+    with a suggestion after **Try:** where there is one, and a warning
+    where the filter boosts the bass by more than 6 dB above its level
+    between 200 Hz and 2 kHz. **More about this filter** opens the rest
+    of what the analysis found, and **Decay times by band** the decay
+    times (EDT, T20, T30) for each octave band, or why one is not given.
+  - **Speaker:** at the bottom chooses the selected speaker too, with its
+    level now as a bar and in words.
+
+  The view, the smoothing, the options and the disclosures you open are
+  remembered for the next window, in a file beside the recent files. For
+  a screen reader the plot is a chart (an audio graph on macOS) named
+  with its view and speakers, whose value is the summary of every curve
+  and the cursor line.
 - **Speakers** (named **Outputs** while no output has a speaker's name,
   from the filter or the host): a line for each of the filter's outputs with the speaker it
   is labelled for (from the filter's own channel layout, or the host's when

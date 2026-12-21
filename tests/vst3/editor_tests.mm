@@ -790,7 +790,7 @@ void output_section_follows_meters() {
     // PLUG-102: samples over full scale stay in Speakers, with a sign on
     // its segment of the bar; the problems area is for the report's problem.
     require([view.workspaceBar imageForSegment:1] != nil &&
-                [[view.workspaceBar toolTipForSegment:0] length] > 0,
+                [[view.workspaceBar toolTipForSegment:1] length] > 0,
             "no sign of clipping on the bar");
     [view.clearPeaksButton performClick:nil];
     require(resets == 1 && [view.outputAdviceField.stringValue containsString:@"Clip-safe"],

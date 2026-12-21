@@ -101,7 +101,8 @@ void ResponsePlot::register_class(HMODULE module) {
     plot.style = CS_HREDRAW | CS_VREDRAW;
     plot.lpfnWndProc = window_proc;
     plot.hInstance = module;
-    plot.hCursor = LoadCursorW(nullptr, IDC_CROSS);
+    plot.hCursor =
+        LoadCursorW(nullptr, MAKEINTRESOURCEW(32515)); // IDC_CROSS, wide without UNICODE.
     plot.lpszClassName = plot_class;
     RegisterClassExW(&plot);
 }

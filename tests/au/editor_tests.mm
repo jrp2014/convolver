@@ -1157,7 +1157,7 @@ void meters_never_move_the_window() {
                 [view.outputSummaryField.stringValue hasPrefix:@"⚠︎"] &&
                 contains(view.outputAdviceField.stringValue, "Clip-safe") &&
                 [view.workspaceBar imageForSegment:1] != nil &&
-                [view.workspaceBar imageForSegment:1] == nil,
+                [view.workspaceBar imageForSegment:2] == nil,
             "clipping moved the window to " + text(NSStringFromRect(view.frame)) +
                 " or was not shown: " + text(view.outputSummaryField.stringValue));
     // Long words on a row are cut, not wrapped: still no move.
