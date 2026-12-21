@@ -2264,7 +2264,7 @@ figures only, with no gauge or traffic-light colours; and the mock-up's
 visual language applies throughout Convolver's window.
 
 **Still open**, for the step that needs it: the usability walkthrough
-with a listener new to Convolver (step 1, on the real window); version 7's byte-level
+with a listener new to Convolver (step 1, on the real window, run once step 7 has made Response the default view: jrp, 21 December 2026); version 7's byte-level
 specification and compatibility tests (step 2); the most a host-switched
 reset may zero (step 4); and the constants of the size rule, which step 4
 fixes by measurement and reports to jrp. TODO's EDGE-2,

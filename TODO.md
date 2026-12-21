@@ -313,7 +313,9 @@ done once for all three formats:
   can scroll to see Technical details. The smoke test rechecks the first
   four and takes the Light pictures; the
   [steps for the rest](docs/develop/host-testing.md#the-window-in-a-host)
-  cover VoiceOver, Narrator, the keyboard order, Dark and the walkthrough. **Done when** both
+  cover VoiceOver, Narrator, the keyboard order, Dark and the walkthrough,
+  which waits until step 7 has made Response the default view (jrp, 21
+  December 2026), so the tester meets the window most users will get. **Done when** both
   windows follow the agreed layout at its sizes, with their tests,
   accessible names, the keyboard order, Light and Dark screenshots checked against
   [the agreed design](docs/archive/test-results/2026-12-19-option-e-design/README.md),
