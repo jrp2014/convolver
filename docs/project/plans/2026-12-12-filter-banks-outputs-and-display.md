@@ -986,6 +986,9 @@ build on:
   integration limit), and the noise floor and the range are measured from
   the first sound, so a delay changes nothing. #735's commit 862cc58 keeps
   the last attempt and its acceptance suite of every counterexample.
+  *Since:* EDGE-27 added the times, each given only when its curve passes
+  coverage, linearity and reliability checks chosen on measured responses
+  ([research record](../../archive/test-results/2026-12-20-edge-27-decay-times/README.md)).
 - Loudness is not part of `FilterResponse`: EDGE-4's `pink_level_db()`
   (`portable/comparison.hpp`) already gives it.
 - With four bins needed in a cell, some cells use direct sums until the

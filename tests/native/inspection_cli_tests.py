@@ -227,11 +227,15 @@ def response_reports():
         # The pure delay of input 2 adds 0.5 ms of group delay at every audible cell.
         for a, b in zip(pairs[0]['group_delay_ms'], pairs[1]['group_delay_ms']):
             assert (a is None) == (b is None) and (a is None or abs(b - a - 0.5) < 1e-9), (a, b)
-        # The decay curves carry no decay times (EDGE-27).
+        # EDGE-27: five taps have no decay to time, so each time is refused with its check and its reason.
         broadband = pairs[0]['decay'][0]
         assert broadband['centre_hz'] is None and len(broadband['decay_db']) == 400, broadband
-        keys = {'centre_hz', 'span_s', 'decay_db', 'range_db', 'noise_floor', 'noise_floor_s'}
+        keys = {'centre_hz', 'span_s', 'decay_db', 'range_db', 'noise_floor', 'noise_floor_s', 'edt', 't20', 't30'}
         assert set(broadband) == keys, broadband
+        for name in ('edt', 't20', 't30'):
+            time = broadband[name]
+            assert set(time) == {'seconds', 'not_given', 'fit'} and time['seconds'] is None, (name, time)
+            assert time['not_given']['check'] == 'range' and 'the decay range is' in time['not_given']['reason'], time
         assert response['routing'][1] == 'In 1 to Out 2: path 1 (ir.wav channel 0), inverted', response['routing']
         assert pairs[1]['summary']['impulse'].startswith('In 2 to Out 2: first arrival at 0.542 ms, positive')
         text = call(['--inspect', str(d / 'room.cfg'), '--response'], 0).stdout.decode('utf-8')
@@ -314,7 +318,10 @@ def decay_ends():
         assert impulse['peak_s'] == 4 / rate and impulse['peak_polarity'] == 'positive', impulse
         assert ', negative; peak at 0.083 ms, positive;' in pair['summary']['impulse'], pair['summary']
         assert broadband['noise_floor'] == 'none' and broadband['range_db'] == 0, broadband
-        assert pair['summary']['decay'] == 'In 1 to Out 1: the response ends 0.021 ms after its peak.', pair['summary']
+        assert pair['summary']['decay'] == (
+            'In 1 to Out 1: the response ends 0.021 ms after its peak. '
+            'No decay times: the decay range is 0 dB and EDT needs 20 dB, T20 35 dB and T30 45 dB.'
+        ), pair['summary']
         # Noise decaying 60 dB in 0.3 s over a floor 60 dB down: the floor is found, and the curve stops there.
         noise = random.Random(7)
         floored = [
@@ -324,6 +331,65 @@ def decay_ends():
         assert broadband['noise_floor'] == 'found' and 55 < broadband['range_db'] < 65, broadband
         assert broadband['noise_floor_s'] == broadband['span_s'] and 0.25 < broadband['span_s'] < 0.4, broadband
         assert 'to the noise floor, which it meets at' in pair['summary']['decay'], pair['summary']
+        decay_times(d, rate, pair, broadband)
+
+
+def decay_times(d, rate, floored, broadband):
+    """EDGE-27: a decay time is given only when the curve supports it, and a
+    refused one names the check it failed and says why. The acceptance suite is
+    tests/native/decay_time_tests.cpp; this checks what the command prints."""
+    fit_keys = {
+        'seconds',
+        'samples',
+        'first_db',
+        'last_db',
+        'largest_step_db',
+        'nonlinearity_per_mille',
+        'end_margin_db',
+    }
+    checks = {'silent', 'range', 'incomplete', 'coverage', 'end', 'linearity', 'band'}
+
+    def consistent(pair):
+        for band in pair['decay']:
+            for name in ('edt', 't20', 't30'):
+                time = band[name]
+                assert (time['seconds'] is None) != (time['not_given'] is None), (name, time)
+                if time['not_given'] is not None:
+                    assert time['not_given']['check'] in checks and time['not_given']['reason'], (name, time)
+                if time['seconds'] is not None:
+                    assert set(time['fit']) == fit_keys and time['seconds'] == time['fit']['seconds'], (name, time)
+                    assert time['fit']['nonlinearity_per_mille'] <= 10, (name, time)
+
+    # The noise above decays 60 dB in 0.3 s over a floor 60 dB down: all three times, each within 10%.
+    consistent(floored)
+    for name in ('edt', 't20', 't30'):
+        assert abs(broadband[name]['seconds'] - 0.3) < 0.03 and broadband[name]['not_given'] is None, broadband[name]
+    assert '. T30 0.3' in floored['summary']['decay'] and '; EDT 0.' in floored['summary']['decay'], floored['summary']
+
+    def analyse(name, taps):
+        wav(d / name, taps, rate)
+        pair = report(['--inspect', str(d / name), '--response'])['configurations'][0]['response']['pairs'][0]
+        consistent(pair)
+        return pair, pair['decay'][0]
+
+    # Four arrivals with a fall of 16.6 dB between two of them (after jrp's study of isolated steps):
+    # no line through that is a decay time.
+    step = [0.0] * 6000
+    step[0], step[1200], step[2400], step[3360] = 1.0, 0.5, 0.075, 0.0003125
+    pair, broadband = analyse('one_step.wav', step)
+    assert all(broadband[name]['seconds'] is None for name in ('edt', 't20', 't30')), broadband
+    assert broadband['t20']['not_given']['check'] == 'coverage', broadband['t20']
+    assert 'falls 16.6 dB from one sample to the next, and T20 allows 2.0 dB' in pair['summary']['decay'], pair
+    # A file of 0.2 s whose level has fallen 0.0002 dB (review of 862cc58): 45 dB of range is not there.
+    tiny = [10 ** (-0.0001 * n / rate) * (1 if n % 2 == 0 else -1) for n in range(rate // 5)]
+    pair, broadband = analyse('tiny.wav', tiny)
+    assert all(broadband[name]['seconds'] is None for name in ('edt', 't20', 't30')), broadband
+    # The same noise cut off 30 dB down: T20's line would end 5 dB above the cut, so it is refused as too near the end.
+    noise = random.Random(7)
+    cut = [noise.gauss(0, 1) * 10 ** (-3 * n / rate / 0.3) for n in range(rate * 15 // 100)]
+    pair, broadband = analyse('cut_noise.wav', cut)
+    assert broadband['t20']['seconds'] is None and broadband['t30']['seconds'] is None, broadband
+    assert broadband['t20']['not_given']['check'] in ('end', 'range', 'incomplete'), broadband['t20']
 
 
 def main():
@@ -331,7 +397,7 @@ def main():
     assert b'--inspect' in call(['--help'], 0).stdout
     assert b'--syntax-only' in call(['--inspect', '--help'], 0).stdout
     inspect_help = call(['--inspect', '--help'], 0).stdout
-    assert b'energy decay curves' in inspect_help and b'decay times' not in inspect_help, inspect_help
+    assert b'energy decay curves, decay times' in inspect_help, inspect_help
     assert b'--syntax-only' in call(['--inspect', '-h'], 0).stdout  # IO-18
     with tempfile.TemporaryDirectory(prefix='convolver-inspect-') as t:
         d = Path(t)

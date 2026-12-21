@@ -1,0 +1,15 @@
+development variants
+955 reference times (the original response under the frozen policy)
+  frozen policy            within 5%:  12375  5-10%:    6  off by more than 10%:    2 (cut 2, faded 0, noise 0)  refused:  15312
+  range gates only         within 5%:  15372  5-10%:  693  off by more than 10%:  458 (cut 8, faded 446, noise 4)  refused:  11172
+  A: span 90%, r .99       within 5%:  12411  5-10%:    7  off by more than 10%:    2 (cut 2, faded 0, noise 0)  refused:  15275
+  B: worst error 10%       within 5%:  11406  5-10%:    5  off by more than 10%:    2 (cut 2, faded 0, noise 0)  refused:  16282
+  step 10%, 20 per mille   within 5%:  12411  5-10%:    7  off by more than 10%:    2 (cut 2, faded 0, noise 0)  refused:  15275
+
+held-out variants
+466 reference times (the original response under the frozen policy)
+  frozen policy            within 5%:   7215  5-10%:    8  off by more than 10%:    0 (cut 0, faded 0, noise 0)  refused:   6291
+  range gates only         within 5%:   8359  5-10%:  342  off by more than 10%:  280 (cut 1, faded 279, noise 0)  refused:   4533
+  A: span 90%, r .99       within 5%:   7229  5-10%:    8  off by more than 10%:    0 (cut 0, faded 0, noise 0)  refused:   6277
+  B: worst error 10%       within 5%:   6699  5-10%:    8  off by more than 10%:    0 (cut 0, faded 0, noise 0)  refused:   6807
+  step 10%, 20 per mille   within 5%:   7229  5-10%:    8  off by more than 10%:    0 (cut 0, faded 0, noise 0)  refused:   6277

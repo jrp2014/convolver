@@ -28,13 +28,73 @@ inline constexpr std::size_t envelope_columns = 1000;
 
 // Schroeder's backward integral of a band's energy, integrated to where the
 // response meets an established noise floor (Lundeby's method) or otherwise to
-// its end. Decay times (EDT, T20, T30) are not reported: deciding when a curve
-// supports one is open research (EDGE-27).
+// its end.
 enum class NoiseFloor {
     none,          // The response ends in silence or is still decaying at its end.
     found,         // Lundeby's method found where the decay meets the noise.
     indeterminate, // The tail is neither silent, clearly decaying nor an established floor.
 };
+// EDGE-27: a decay time is measured first, then given only when the curve
+// supports it. The measurement is the least-squares line through every
+// sample of the curve from the first at or below the interval's upper level
+// to the last at or above its lower level; the time is how long that line
+// takes to fall 60 dB. Three independent checks decide whether to trust it:
+// - reliability: the decay range reaches 10 dB below the lower level
+//   (ISO 3382-1), the end margin is at least decay_end_margin_db, and in an
+//   octave band the bandwidth times the time is at least 16 (Jacobsen);
+// - coverage: the curve reaches the lower level, and no step in level
+//   without a sample is larger than decay_largest_step of the interval;
+// - linearity: the line falls, and ISO 3382-2 Annex B's non-linearity,
+//   1000 (1 - r^2), is at most decay_most_nonlinearity.
+// The research behind the rule and its thresholds:
+// docs/archive/test-results/2026-12-20-edge-27-decay-times/README.md.
+inline constexpr double decay_end_margin_db = 10;
+inline constexpr double decay_largest_step = 0.1;
+inline constexpr double decay_most_nonlinearity = 10; // Per mille.
+inline constexpr double decay_least_bandwidth_time = 16;
+// Why a time is not given: the first check that fails, in this order.
+enum class DecayIssue {
+    none,       // The time is given.
+    silent,     // The band has no energy.
+    range,      // Reliability: the decay range is under the interval's range_db.
+    incomplete, // Coverage: the curve ends before it falls to the lower level.
+    coverage,   // Coverage: a step in level without a sample is too large.
+    end,        // Reliability: the end margin is too small.
+    linearity,  // Linearity: the line does not fall, or the curve is not straight.
+    band,       // Reliability: the time is too short for the octave band's filter.
+};
+// The line fitted for one decay time and the evidence the checks use.
+struct DecayFit {
+    double seconds = 0;               // The line's fall of 60 dB; infinity when it does not fall.
+    std::size_t samples = 0;          // Fitted samples, one a frame.
+    double first_db = 0, last_db = 0; // The first and the last fitted sample.
+    // The largest step in level that no sample falls in: between successive
+    // samples, from the upper level to the first, and from the last to the
+    // lower level.
+    double step_db = 0;
+    double nonlinearity = 0; // 1000 (1 - r^2), per mille.
+    // How far the curve at the last fitted sample is above the energy that
+    // the response's last tenth, at its mean level, would hold from there to
+    // the integration limit: were that tenth a steady noise floor, or the
+    // level a cut-off decay stopped at, it could not have moved the curve
+    // within the fit by more than about 0.4 dB at 10 dB. Infinity when the
+    // last tenth is silent.
+    double end_margin_db = 0;
+};
+struct DecayTime {
+    std::optional<double> seconds; // Set only when issue is none.
+    DecayIssue issue = DecayIssue::silent;
+    // Whenever at least two samples lie in the interval, trusted or not.
+    std::optional<DecayFit> fit;
+};
+inline constexpr std::size_t decay_times = 3; // EDT, T20, T30.
+struct DecayInterval {
+    const char* name;
+    double upper_db, lower_db; // The levels the line is fitted between.
+    double range_db;           // The decay range the time needs: 10 dB below the lower level.
+};
+inline constexpr std::array<DecayInterval, decay_times> decay_intervals{
+    {{"EDT", 0, -10, 20}, {"T20", -5, -25, 35}, {"T30", -5, -35, 45}}};
 struct DecayCurve {
     // From the loudest 10 ms to the noise floor (found) or to the last sounding
     // 10 ms (none); empty when the floor is indeterminate.
@@ -44,6 +104,7 @@ struct DecayCurve {
     std::size_t limit_frames = 0; // The integration limit; the curve covers [0, limit).
     // Where the decay meets the floor; set only when the floor was found.
     std::optional<std::size_t> floor_frames;
+    std::array<DecayTime, decay_times> times; // As decay_intervals.
 };
 struct PathResponse {
     std::size_t index = 0; // In Configuration::paths.
@@ -114,6 +175,12 @@ struct ResponseSummary {
 [[nodiscard]] std::vector<ResponseSummary> response_summaries(const FilterResponse&);
 [[nodiscard]] std::vector<std::string>
 routing_summary(const FilterResponse&, std::span<const std::string> path_names = {});
+// A decay time's issue as one word ("coverage"; "" when the time is given),
+// and why the time is not given in plain words with the figures that decided
+// it ("" when it is given). `time` is decay_intervals' index; `centre_hz`
+// is the band's (0 for the whole band).
+[[nodiscard]] const char* decay_issue_name(DecayIssue);
+[[nodiscard]] std::string decay_time_reason(const DecayCurve&, std::size_t time, double centre_hz);
 // A pair's name in the summaries: "In 1 to Out 2" (channels numbered from 1).
 [[nodiscard]] std::string pair_name(const PairResponse&);
 } // namespace convolver

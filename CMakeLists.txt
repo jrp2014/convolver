@@ -547,6 +547,10 @@ if(CONVOLVER_BUILD_NATIVE)
             SOURCES tests/native/comparison_tests.cpp LIBRARIES convolver_analysis)
         convolver_native_test(native.response convolver_response_tests
             SOURCES tests/native/response_tests.cpp LIBRARIES convolver_analysis)
+        convolver_native_test(native.decay_times convolver_decay_time_tests
+            SOURCES tests/native/decay_time_tests.cpp LIBRARIES convolver_analysis)
+        # 151 whole analyses: about 5 s optimised and 80 s with sanitizers.
+        set_tests_properties(native.decay_times PROPERTIES TIMEOUT 300)
         convolver_native_test(native.fft convolver_fft_tests
             SOURCES tests/native/fft_tests.cpp LIBRARIES convolver_core)
         if(fft_backend STREQUAL "PFFFT")
