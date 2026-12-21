@@ -3974,7 +3974,8 @@ void filters_validated_once() {
                               std::to_string(read) + " taps to validate, not " +
                               std::to_string(taps));
     // A list put in place of the one decoded is validated in full when
-    // saved and when loaded, even if it reuses the decoded list's address.
+    // saved and when loaded: the mark must name the list held, not one
+    // that is merely still alive.
     auto decoded = decode_host_state(bytes);
     const auto original = decoded.list; // Still alive, and still not the one held.
     decoded.list = std::make_shared<const HostList>(*original);

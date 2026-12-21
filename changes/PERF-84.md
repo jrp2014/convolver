@@ -22,13 +22,14 @@
   place is validated in full; `detail::estimate_attenuation()`
   no longer validates, as every caller has. `native.host`
   `filters_validated_once` counts the taps read to validate
-  (`detail::count_validated_taps()`), `native.filter_file` refuses a list
-  not decoded whose entry is invalid as damaged, and
+  (`detail::count_validated_taps()`), `native.filter_file` refuses as
+  damaged a list that was not decoded and has an invalid entry, and
   `convolver_vst3_restore_benchmark` restores a list whole.
 
 ## Done
 
 - [x] **PERF-84 — Validate a filter once when loading.** 20 December
   2026, PR #750: each filter of a restored list is validated once, when
-  decoded (preparing the entry that plays still reads its taps); the restore benchmark shows 133 ms before and 103 ms after
+  decoded (preparing the entry that plays still reads its taps); the
+  restore benchmark shows 133 ms before and 103 ms after
   ([state codec](../portable/state.cpp)).
