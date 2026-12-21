@@ -692,15 +692,30 @@ void list_import(const fs::path& dir) {
     // ROBUST-18: a list a saved state could not hold, which decoding and
     // importing never give but an adapter could build, is refused before
     // any entry is read: an entry marked as an IR file that is not shaped
-    // as one read as it is, an entry without a filter, one entry or none.
-    // The filter playing before stays.
+    // as one read as it is, an entry without a filter, one entry or none,
+    // and (PERF-84: a list not decoded is still validated in full) an
+    // entry with a nonfinite tap, one routed to a channel it lacks, and one
+    // delayed past the engine's limit. The filter playing before stays.
     Configuration odd{44100, 4, 4, 0, {}, {}, {}};
     for (std::size_t c = 0; c < 5; ++c)
         odd.paths.push_back({{1.f}, {{c % 4, 1.f}}, {{c % 4, 1.f}}});
     const auto mono_filter = std::make_shared<const Configuration>(
         Configuration{48000, 1, 1, 0, {}, {}, {{{1.f}, {{0, 1.f}}, {{0, 1.f}}}}});
     const HostListEntry second{2, false, false, "b.cfg", mono_filter};
+    const auto invalid = [&](auto&& change) {
+        auto c = *mono_filter;
+        change(c);
+        return HostList{{1, false, false, "a.cfg", std::make_shared<const Configuration>(c)},
+                        second};
+    };
     const std::vector<std::pair<std::string, HostList>> damaged{
+        {"an entry with a nonfinite tap", invalid([](Configuration& c) {
+             c.paths[0].impulse[0] = std::numeric_limits<float>::quiet_NaN();
+         })},
+        {"an entry routed to a missing channel",
+         invalid([](Configuration& c) { c.paths[0].outputs[0].channel = 1; })},
+        {"an entry delayed past the engine's limit",
+         invalid([](Configuration& c) { c.input_delays = {max_engine_delay_frames + 1}; })},
         {"an odd IR-file entry",
          {{1, true, false, "odd.wav", std::make_shared<const Configuration>(odd)}, second}},
         {"an entry without a filter", {{1, false, false, "a.cfg", nullptr}, second}},
@@ -723,8 +738,11 @@ void list_import(const fs::path& dir) {
         }
         require(refused && holding.rejection() &&
                     holding.rejection()->kind == HostFailureKind::state_unreadable &&
+                    has(holding.rejection()->message.problem, "the list of filters is damaged") &&
                     !holding.list() && holding.filter() && holding.filter()->sample_rate == 48000,
-                "a list with " + what + " was not refused, or the filter before did not stay");
+                "a list with " + what +
+                    " was not refused as damaged, or the filter before did "
+                    "not stay");
     }
 }
 

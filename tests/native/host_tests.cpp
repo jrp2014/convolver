@@ -9,6 +9,7 @@
 #include "host_activation.hpp"
 #include "host_log.hpp"
 #include "oracle.hpp"
+#include "partitions.hpp"
 #include "require.hpp"
 #include "temp_path.hpp"
 #include <algorithm>
@@ -3917,6 +3918,91 @@ void processing_time_while_playing() {
     require(torn.empty(), "a torn reading of the processing time: " + torn);
     require(counted > 0, "no reading saw a call counted");
 }
+// PERF-84: a configuration list restored and saved again has each filter's
+// taps read for validation once, when the state is decoded: not again when
+// the list is checked, its figures found, or it is saved.
+void filters_validated_once() {
+    detail::clear_figure_cache(); // Figures found here, not remembered.
+    const auto entry = [](int rate, float scale) {
+        Configuration c{rate, 2, 2, 0, {}, {}, {}};
+        for (std::size_t channel = 0; channel < 2; ++channel) {
+            std::vector<float> taps(1000, 0.f);
+            taps[0] = scale;
+            taps[999] = scale / 4;
+            c.paths.push_back({std::move(taps), {{channel, 1}}, {{channel, 1}}});
+        }
+        return std::make_shared<const Configuration>(std::move(c));
+    };
+    HostState listed;
+    listed.list = std::make_shared<const HostList>(
+        HostList{{1, false, false, "a.cfg", entry(44100, 0.5f)},
+                 {2, false, false, "b.cfg", entry(48000, 0.25f)},
+                 {3, false, false, "c.cfg", entry(96000, 0.125f)}});
+    const auto bytes = encode_host_state(listed);
+    constexpr std::size_t taps = 3 * 2 * 1000;
+    std::size_t read = 0;
+    struct Stop { // A failed check below must not leave the counter set.
+        ~Stop() {
+            detail::count_validated_taps(nullptr);
+        }
+    } stop;
+    detail::count_validated_taps(&read);
+    auto state = decode_host_state(bytes);
+    require(read == taps, "decoding read " + std::to_string(read) + " taps to validate, not " +
+                              std::to_string(taps));
+    read = 0;
+    HostFilter f(8);
+    f.load(std::move(state), HostLayout{48000, 2, 2}, {}, {});
+    require(f.list() && f.filter() && f.filter()->sample_rate == 48000,
+            "the restored list does not play its 48 kHz entry");
+    require(read == 0, "loading the decoded list read " + std::to_string(read) +
+                           " taps again to validate them");
+    const auto saved = f.snapshot();
+    const auto again = encode_host_state(saved.view());
+    require(read == 0, "saving the list read " + std::to_string(read) + " taps to validate them");
+    require(again == bytes, "the list saved again differs from the one restored");
+    // A state not decoded, as a chosen file brings it, is validated in full,
+    // and so is a filter or list put in place of the one HostFilter held.
+    static_cast<void>(encode_host_state(listed));
+    require(read == taps, "saving a list not decoded read " + std::to_string(read) +
+                              " taps to validate, not " + std::to_string(taps));
+    read = 0;
+    auto replaced = saved;
+    replaced.list = std::make_shared<const HostList>(*saved.list);
+    static_cast<void>(encode_host_state(replaced.view()));
+    require(read == taps, "saving a list put in place of the held one read " +
+                              std::to_string(read) + " taps to validate, not " +
+                              std::to_string(taps));
+    // A list put in place of the one decoded is validated in full when
+    // saved and when loaded: the mark must name the list held, not one
+    // that is merely still alive.
+    auto decoded = decode_host_state(bytes);
+    const auto original = decoded.list; // Still alive, and still not the one held.
+    decoded.list = std::make_shared<const HostList>(*original);
+    read = 0;
+    static_cast<void>(encode_host_state(decoded));
+    require(read == taps, "saving a list put in place of the decoded one read " +
+                              std::to_string(read) + " taps to validate, not " +
+                              std::to_string(taps));
+    read = 0;
+    HostFilter other_list(8);
+    other_list.load(std::move(decoded), HostLayout{48000, 2, 2}, {}, {});
+    require(read == taps, "loading a list put in place of the decoded one read " +
+                              std::to_string(read) + " taps to validate, not " +
+                              std::to_string(taps));
+    // A single filter HostFilter holds is saved without validating it again.
+    HostFilter single(8);
+    single.load(HostState{*entry(48000, 0.5f)}, HostLayout{48000, 2, 2}, {}, {});
+    read = 0;
+    const auto one = single.snapshot();
+    static_cast<void>(encode_host_state(one.view()));
+    require(read == 0, "saving the held filter read " + std::to_string(read) + " taps");
+    auto other = one;
+    other.configuration = std::make_shared<const Configuration>(*one.configuration);
+    static_cast<void>(encode_host_state(other.view()));
+    require(read == 2 * 1000, "saving a filter put in place of the held one read " +
+                                  std::to_string(read) + " taps to validate, not 2000");
+}
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--exit-with-a-filter-to-free")
         return exit_with_a_filter_to_free();
@@ -3944,6 +4030,7 @@ int main(int argc, char** argv) {
             {"unrecorded_failures", unrecorded_failures},
             {"saved_state_limit", saved_state_limit},
             {"saved_state_bytes", saved_state_bytes},
+            {"filters_validated_once", filters_validated_once},
             {"status_lines", status_lines},
             {"status_ordering", status_ordering},
             {"filter_names", filter_names},

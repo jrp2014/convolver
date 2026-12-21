@@ -460,8 +460,7 @@ double noise_peak(const Configuration& c, double worst_peak) {
 }
 } // namespace
 AttenuationEstimate detail::estimate_attenuation(const Configuration& c, double worst_peak) {
-    validate_configuration(c);
-    AttenuationEstimate result;
+    AttenuationEstimate result; // PERF-84: `c` was validated by the caller.
     result.worst_case_peak = worst_peak;
     result.worst_case_attenuation_db = attenuation_db(worst_peak);
     double peak = noise_peak(c, worst_peak);

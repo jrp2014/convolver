@@ -167,6 +167,12 @@ struct HostState {
     // versions refuse as newer; every state without a list keeps its older
     // version. Null for no list.
     std::shared_ptr<const HostList> list = nullptr;
+    // PERF-84: the list decode_host_state() read, every filter of which it
+    // validated, so that HostFilter::load() and encode_host_state() do not
+    // validate them again while `list` is still that list (its entries are
+    // immutable). Weak, so that a list put in its place, even at the freed
+    // list's address, is validated in full. Never saved.
+    std::weak_ptr<const HostList> validated_list{};
 };
 // PERF-26 (jrp's review of 7bd024f): a state to save that borrows its
 // filter and name. A plug-in captures what it saves under its lock as a
@@ -176,15 +182,19 @@ struct HostState {
 struct HostStateView {
     HostStateView(const Configuration* configuration_, bool bypass_, bool failed_,
                   std::optional<HostSettings> settings_, std::string_view preset_name_,
-                  const HostList* list_ = nullptr) noexcept
+                  const HostList* list_ = nullptr, bool validated_ = false) noexcept
         : configuration(configuration_), bypass(bypass_), failed(failed_), settings(settings_),
-          preset_name(preset_name_), list(list_) {}
+          preset_name(preset_name_), list(list_), validated(validated_) {}
     const Configuration* configuration; // HostState::configuration
     bool bypass;
     bool failed;
     std::optional<HostSettings> settings;
     std::string_view preset_name;
     const HostList* list; // HostState::list
+    // PERF-84: every filter it holds was validated already
+    // (HostState::validated_list, HostSnapshot::validated), so
+    // encode_host_state() checks only the rest.
+    bool validated;
 };
 HostStateView view_of(const HostState&) noexcept;
 // What a plug-in saves, taken in one step (HostFilter::snapshot()): the
@@ -198,8 +208,17 @@ struct HostSnapshot {
     std::optional<HostSettings> settings = std::nullopt;
     std::string preset_name{};
     std::shared_ptr<const HostList> list = nullptr; // EDGE-1: never with configuration.
+    // PERF-84: the filter or list HostFilter::snapshot() took, which it
+    // validated when it accepted it, so saving does not validate it again
+    // while `configuration` or `list` still holds it. Weak, so that one put
+    // in its place, even at a freed one's address, is validated in full.
+    std::weak_ptr<const void> validated{};
     HostStateView view() const noexcept {
-        return {configuration.get(), bypass, failed, settings, preset_name, list.get()};
+        const void* held = list ? static_cast<const void*>(list.get())
+                                : static_cast<const void*>(configuration.get());
+        const auto vouched = validated.lock();
+        return {configuration.get(),          bypass, failed, settings, preset_name, list.get(),
+                held && vouched.get() == held};
     }
 };
 // PLUG-53: at most this many bytes of UTF-8, so the name fits in the room a
@@ -256,8 +275,10 @@ Advice host_state_size_error(const HostState&);
 // increasing positions, a filter each, valid labels and configurations.
 // HostFilter::load refuses any other list before reading it. Throws only
 // what running out of memory throws: a configuration past the engine's
-// limits (std::length_error) is one a state cannot hold either.
-bool storable_host_list(const HostList&);
+// limits (std::length_error) is one a state cannot hold either. PERF-84:
+// `validated`, for a list whose filters were validated already (one
+// decode_host_state() read), checks only the rest.
+bool storable_host_list(const HostList&, bool validated = false);
 // Throws NewerHostState for state from a newer Convolver, std::length_error
 // above the size limit, and std::invalid_argument for anything else malformed.
 HostState decode_host_state(std::span<const std::byte>);
