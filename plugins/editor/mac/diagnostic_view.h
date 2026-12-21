@@ -171,6 +171,17 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // details then give up height, down to a few lines each, and scroll, so
 // everything stays in reach.
 @property(nonatomic) CGFloat availableHeight;
+// EDGE-2: a size the host gave the view other than its own: the user
+// resized the window (`user`: kept as the window's least height and
+// remembered for the next window), or the host kept it to this size. The
+// view takes the width, from 560 to 1,600 points, and fits its height to
+// the content and the height given (fit_height() in window_model.hpp). An
+// Audio Unit's host gives it by setting the view's frame.
+- (void)takeSize:(NSSize)size user:(BOOL)user;
+// The nearest size to `size` the view can take: its width within 560 to
+// 1,600 points, and at least the height its content takes at the view's
+// width with the plot and the scrolling parts at their least.
+- (NSSize)sizeWithin:(NSSize)size;
 // How many times the view has laid itself out and fitted its height, for
 // the tests: a meter refresh must not.
 @property(readonly, nonatomic) NSUInteger fitCount;

@@ -6,6 +6,7 @@
 #include "window_model.hpp"
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <fstream>
 #include <functional>
@@ -423,6 +424,13 @@ ResponsePreferences read_response_preferences(const std::filesystem::path& file)
             p.decay_times = flag(value);
         } else if (key == "options") {
             p.options = flag(value);
+        } else if (key == "width" || key == "height") {
+            int number = 0;
+            const auto [end, error] =
+                std::from_chars(value.data(), value.data() + value.size(), number);
+            if (error == std::errc() && end == value.data() + value.size() && number >= 0 &&
+                number <= 100000)
+                (key == "width" ? p.window_width : p.window_height) = number;
         }
     }
     return p;
@@ -451,6 +459,8 @@ bool write_response_preferences(const std::filesystem::path& file, const Respons
             << "bands=" << flag(p.bands) << '\n'
             << "decay times=" << flag(p.decay_times) << '\n'
             << "options=" << flag(p.options) << '\n';
+        if (p.window_width > 0 && p.window_height > 0)
+            out << "width=" << p.window_width << '\n' << "height=" << p.window_height << '\n';
         if (!out.flush())
             return false;
     }

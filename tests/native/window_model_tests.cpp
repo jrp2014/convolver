@@ -343,6 +343,45 @@ void slot_tests() {
     require(message_height(500, 200) == 200, "the most before scrolling");
 }
 
+// EDGE-2: the window's width within its least and most, and how the
+// height it is given is shared out.
+void size_tests() {
+    require(window_width(0) == layout::width && window_width(-5) == layout::width &&
+                window_width(std::nan("")) == layout::width,
+            "no width given: the smallest");
+    require(window_width(300) == layout::width && window_width(760) == 760 &&
+                window_width(5000) == layout::most_width,
+            "a given width within the least and most");
+
+    // No height given: everything at its own height.
+    const FittedHeight own = fit_height(600, 0, 180, {120, 60});
+    require(own == FittedHeight{600, 180, {120, 60}, 0}, "no height given: the content's");
+    // More room: all of it to the plot, or under the workspace without one.
+    require(fit_height(600, 680, 180, {120}) == FittedHeight{680, 260, {120}, 0},
+            "the plot takes the extra height");
+    require(fit_height(600, 680, 0, {120}) == FittedHeight{680, 0, {120}, 80},
+            "no plot: the extra height is left under the workspace");
+    // Less: the plot first, down to its least, then the tallest part.
+    require(fit_height(600, 560, 180, {120, 60}) == FittedHeight{560, 140, {120, 60}, 0},
+            "the plot gives up height first");
+    const FittedHeight shorter = fit_height(600, 470, 180, {120, 60});
+    // 130 to find: 70 from the plot, then 60 from the 120 part.
+    require(shorter.height == 470 && shorter.plot == least_plot && shorter.parts[0] == 60 &&
+                shorter.parts[1] == 60,
+            "the tallest part gives next");
+    const FittedHeight tallest_first = fit_height(500, 440, 0, {90, 100});
+    // 60 to find: the taller part gives what it can, 52, then the other 8.
+    require(tallest_first == FittedHeight{440, 0, {82, least_part}, 0},
+            "the tallest part gives first");
+    // Not enough room even at the least: taller than given.
+    const FittedHeight short_window = fit_height(600, 300, 180, {120, 60});
+    require(short_window.plot == least_plot && short_window.parts[0] == least_part &&
+                short_window.parts[1] == least_part &&
+                short_window.height ==
+                    600 - (180 - least_plot) - (120 - least_part) - (60 - least_part),
+            "a window too short for the least is as tall as the least");
+}
+
 // PLUG-52, PLUG-76: the note beside Choose Filter saying a changed file reloads.
 void watch_note_tests() {
     require(watch_note((fs::path("filters") / "room.cfg").string(), true) ==
@@ -1165,6 +1204,7 @@ int main() {
         typed_tests();
         taper_tests();
         slot_tests();
+        size_tests();
         watch_note_tests();
         shared_text_tests();
         choose_tests();

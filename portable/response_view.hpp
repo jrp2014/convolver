@@ -55,6 +55,10 @@ struct ResponsePreferences {
     bool bands = false;       // Show Bands (Decay).
     bool decay_times = false; // ▸ Decay times by band, open.
     bool options = false;     // ▸ Plot options, open.
+    // EDGE-2: the window's size when the host last gave it one other than
+    // its own (the user resized it), in points (1/96 inch on Windows); 0
+    // for none. Windows open at it where the host lets them.
+    int window_width = 0, window_height = 0;
     bool operator==(const ResponsePreferences&) const = default;
 };
 // The file beside recent_files_path(): response-view.txt; empty when that is.

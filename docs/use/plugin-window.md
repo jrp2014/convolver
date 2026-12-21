@@ -39,6 +39,15 @@ mode, Mix and Latency, and show the Status parameter, but not the filter's
 description, the problems area or Choose Filter: switch to the plug-in's own
 view to choose a filter.
 
+The window opens 560 points wide (on Windows, 560 units of 1/96 inch,
+larger at higher display scaling), as tall as its content. Where the host
+lets you resize a plug-in's window, drag its edge to make it up to 1,600
+wide and as tall as you like: the plot takes the extra room, and
+everything else stays where it was. It cannot be made narrower than 560 or
+shorter than its content with the plot at its least. The next window opens
+at the size you gave the last one. Everything is in the window at its
+smallest size, so a host that does not let you resize it loses nothing.
+
 ## What the window shows
 
 <img src="images/window-reaper-stereo.jpg" alt="Convolver 1.3.22's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz, in its earlier layout: Active, the filter's facts, Host audio settings 48000 Hz, 2 in to 2 out, matching the filter, and in the Output section a peak of −24.1 dBFS on Out 1 with no samples over full scale" width="560">
@@ -361,7 +370,10 @@ parts in a different order. From the top, the window has:
     1/6 octave unless you choose otherwise), **Show Cursor**, **Show
     Paths** (Frequency, when the filter has several paths to a speaker)
     and **Copy Data**, which copies the curves shown as tab-separated
-    values with their units, for a spreadsheet.
+    values with their units, for a spreadsheet. In a window wide enough
+    for them (about 760 points or more), Show Cursor and Copy Data stand
+    on the Plot shows line instead, and Plot options appears only where
+    the view has Smoothing.
   - With **Show Cursor** on, a line under the plot reads each curve's
     value where the cursor stands, such as `Cursor at 63.0 Hz: Out 1
     −1.8 dB · Out 2 −28.4 dB`. Click or drag on the plot to move it; with

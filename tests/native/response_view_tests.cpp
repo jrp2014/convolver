@@ -449,10 +449,19 @@ void preferences() {
     p.smoothing = Smoothing::third;
     p.impulse = ImpulseScale::whole;
     p.filter_only = p.cursor = p.paths = p.bands = p.decay_times = p.options = true;
+    p.window_width = 760;
+    p.window_height = 680;
     require(write_response_preferences(file, p), "saved");
     require(read_response_preferences(file) == p, "read back");
-    std::ofstream(file, std::ios::app) << "colour=purple\nview=Spectrogram\nnonsense\n";
+    std::ofstream(file, std::ios::app)
+        << "colour=purple\nview=Spectrogram\nnonsense\nwidth=-3\nheight=12.5\nwidth=\n";
     require(read_response_preferences(file) == p, "unknown lines and values change nothing");
+    // EDGE-2: a size is saved only whole: a window never given one saves none.
+    ResponsePreferences unsized = p;
+    unsized.window_height = 0;
+    require(write_response_preferences(file, unsized), "saved without a height");
+    const auto read = read_response_preferences(file);
+    require(read.window_width == 0 && read.window_height == 0, "no size without both");
     std::filesystem::remove_all(folder);
 }
 } // namespace

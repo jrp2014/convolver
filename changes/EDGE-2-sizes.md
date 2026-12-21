@@ -9,3 +9,12 @@
   enough, **Show Cursor** and **Copy Data** sit beside **Plot shows**
   instead of under **Plot options**. The window opens at the size it was
   last given. See [the plug-in window](../docs/use/plugin-window.md).
+
+## For contributors
+
+- Window model (EDGE-2): `fit_height()` shares out the height a window is
+  given between the plot and the parts that scroll, and `window_width()`
+  keeps a width within 560 to 1,600; both windows use them, and
+  `native.window_model` checks them. `vst3.editor` (macOS and Windows) and
+  `au.editor` resize the window and check the plot, the options' places,
+  the least size and the size remembered.

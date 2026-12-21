@@ -306,6 +306,46 @@ double message_height(double text, double most) {
     return std::min(std::max(text, 0.0), most);
 }
 
+double window_width(double given) {
+    if (!(given > 0))
+        return layout::width;
+    return std::clamp(given, layout::width, layout::most_width);
+}
+
+FittedHeight fit_height(double natural, double given, double plot, std::vector<double> parts) {
+    FittedHeight f{natural, plot, std::move(parts), 0};
+    if (!(given > 0))
+        return f;
+    if (given >= natural) {
+        const double room = given - natural;
+        if (plot > 0)
+            f.plot += room;
+        else
+            f.spare = room;
+        f.height = given;
+        return f;
+    }
+    double excess = natural - given;
+    const auto give = [&](double& part, double least) {
+        const double taken = std::min(excess, std::max(0.0, part - least));
+        part -= taken;
+        excess -= taken;
+    };
+    if (plot > 0)
+        give(f.plot, least_plot);
+    while (excess > 0) {
+        double* tallest = nullptr;
+        for (double& part : f.parts)
+            if (part > least_part && (!tallest || part > *tallest))
+                tallest = &part;
+        if (!tallest)
+            break;
+        give(*tallest, least_part);
+    }
+    f.height = given + excess;
+    return f;
+}
+
 const char* const bypass_help = "Lets the audio through without the filter, as the host's own "
                                 "bypass does; the host records the change like any other.";
 

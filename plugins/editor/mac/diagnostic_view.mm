@@ -21,7 +21,6 @@ namespace {
 // to bottom in reading and Tab order; labels of the form right-aligned with
 // a colon, as Apple's forms are. PLUG-73: the sizes the Windows window
 // shares come from the window model (layout in window_model.hpp).
-constexpr CGFloat width = layout::width;
 constexpr CGFloat margin = layout::margin;
 constexpr CGFloat inner = layout::inner;
 constexpr CGFloat form_label = layout::form_label;
@@ -84,7 +83,6 @@ bool coloured(StatusTone tone) {
 NSBox* separator() {
     NSBox* line = [[NSBox alloc] init];
     line.boxType = NSBoxSeparator;
-    fixed_width(line, inner);
     return line;
 }
 
@@ -413,6 +411,18 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // Available height a host gives the window when it keeps it smaller
     // than its content (availableHeight); 0 when it does not.
     CGFloat available_;
+    // EDGE-2: the widths that follow the window's (inner at the smallest);
+    // the height the user gave it, which it keeps as its least (0: none);
+    // whether the user gave this window its size, remembered when it
+    // closes; and the room left above playback when a workspace without a
+    // plot has more height than it needs.
+    Widths widths_;
+    CGFloat chosen_;
+    BOOL sized_;
+    BOOL fitting_; // The view is setting its own frame.
+    NSView* spare_;
+    NSLayoutConstraint* spareHeight_;
+    NSLayoutConstraint* slotHeight_; // Speakers' slot under the rows.
     // While show: changes several parts at once, the fit waits for its end.
     BOOL fitHeld_;
     BOOL fitWanted_;
@@ -441,10 +451,18 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                      settings:(NSArray<CONVOLVER_SETTING*>*)settings
                        bypass:(CONVOLVER_SETTING*)bypass
                        loader:(ConvolverFileLoader)loader {
-    // The view's own size: the frame gives only its position.
-    self = [super initWithFrame:NSMakeRect(NSMinX(frame), NSMinY(frame), width, 400)];
+    // The view's own size: the frame gives only its position. EDGE-2: the
+    // width the user last gave a window, where it is remembered.
+    ResponsePreferences remembered;
+    if (const auto file = response_preferences_path(); !file.empty())
+        remembered = read_response_preferences(file);
+    const CGFloat opening_width = window_width(remembered.window_width);
+    self = [super initWithFrame:NSMakeRect(NSMinX(frame), NSMinY(frame), opening_width, 400)];
     if (!self)
         return nil;
+    widths_.start(inner);
+    if (remembered.window_width > 0 && remembered.window_height > 0)
+        chosen_ = remembered.window_height;
     watch_.enable(false); // Start with the first window attachment.
     _pasteboard = [NSPasteboard generalPasteboard];
     report_ = [report copy];
@@ -463,8 +481,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [NSLayoutConstraint activateConstraints:@[
         [stack_.topAnchor constraintEqualToAnchor:self.topAnchor],
         [stack_.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-        [stack_.widthAnchor constraintEqualToConstant:width]
     ]];
+    widths_.view(stack_, layout::width);
 
     // PLUG-102 (decisions 19 and 20): the top line, which stays the same
     // whatever else shows: Choose Filter, the filter's name, the status as
@@ -551,7 +569,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [top_line addView:badge inGravity:NSStackViewGravityTrailing];
     [top_line addView:_bypassButton inGravity:NSStackViewGravityTrailing];
     [top_line setCustomSpacing:14 afterView:badge];
-    fixed_width(top_line, inner);
+    widths_.view(top_line, inner);
     [self add:top_line after:10];
     [self updateFilterMenu];
 
@@ -582,12 +600,13 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                                        weight:NSFontWeightSemibold],
                                      [NSColor labelColor], words_width);
     _problemHeadlineField.accessibilityLabel = @"Problem";
+    widths_.text(_problemHeadlineField);
     scroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, words_width, 40)];
     scroll_.hasVerticalScroller = YES;
     scroll_.autohidesScrollers = YES;
     scroll_.borderType = NSNoBorder;
     scroll_.drawsBackground = NO;
-    fixed_width(scroll_, words_width);
+    widths_.view(scroll_, words_width);
     scrollHeight_ = [scroll_.heightAnchor constraintEqualToConstant:40];
     scrollHeight_.active = YES;
     _explanationView = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, words_width, 40)];
@@ -613,7 +632,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     scroll_.documentView = _explanationView;
     NSStackView* words_column =
         stack(@[ _problemHeadlineField, scroll_ ], NSUserInterfaceLayoutOrientationVertical, 4);
-    fixed_width(words_column, words_width);
+    widths_.view(words_column, words_width);
     NSStackView* problem_row = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 8);
     [problem_row addView:problemSymbol_ inGravity:NSStackViewGravityLeading];
     [problem_row addView:words_column inGravity:NSStackViewGravityLeading];
@@ -636,7 +655,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [problem_row.trailingAnchor
             constraintEqualToAnchor:_problemsArea.contentView.trailingAnchor]
     ]];
-    fixed_width(_problemsArea, inner);
+    widths_.view(_problemsArea, inner);
     [self add:_problemsArea after:8];
 
     // The filter described, with the watch note (PLUG-76) at the end of the
@@ -656,7 +675,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [descriptionRow_ addView:_descriptionField inGravity:NSStackViewGravityLeading];
     [descriptionRow_ addView:_watchNoteField inGravity:NSStackViewGravityTrailing];
     descriptionRow_.alignment = NSLayoutAttributeFirstBaseline;
-    fixed_width(descriptionRow_, inner);
+    widths_.view(descriptionRow_, inner);
     [self add:descriptionRow_ after:10];
 
     // The workspace bar (decision 22): "Show:" and a native segmented
@@ -689,7 +708,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* bar = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 8);
     [bar addView:show inGravity:NSStackViewGravityCenter];
     [bar addView:_workspaceBar inGravity:NSStackViewGravityCenter];
-    fixed_width(bar, inner);
+    widths_.view(bar, inner);
     [self add:bar after:10];
 
     // EDGE-2 step 7: Response, the filter's plot and what it shows
@@ -726,12 +745,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* summary_row = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 8);
     [summary_row addView:_outputSummaryField inGravity:NSStackViewGravityLeading];
     [summary_row addView:_clearPeaksButton inGravity:NSStackViewGravityTrailing];
-    fixed_width(summary_row, inner);
+    widths_.view(summary_row, inner);
     rowsScroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, inner, 40)];
     rowsScroll_.hasVerticalScroller = YES;
     rowsScroll_.autohidesScrollers = YES;
     rowsScroll_.drawsBackground = NO;
-    fixed_width(rowsScroll_, inner);
+    widths_.view(rowsScroll_, inner);
     rowsHeight_ = [rowsScroll_.heightAnchor constraintEqualToConstant:40];
     rowsHeight_.active = YES;
     const CGFloat rows_width =
@@ -740,38 +759,35 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _outputRowsField = wrapping(small_font(), [NSColor labelColor], rows_width);
     _outputRowsField.allowsEditingTextAttributes = YES; // Keeps the colours when selected.
     _outputRowsField.accessibilityLabel = @"Output levels";
+    widths_.text(_outputRowsField);
     _outputRowsField.translatesAutoresizingMaskIntoConstraints = YES;
     rowsScroll_.documentView = _outputRowsField;
     _outputAdviceField = wrapping(small_font(), secondary_text(), inner);
     _outputAdviceField.accessibilityLabel = @"About the levels";
-    // The slot's height: the longer of its two texts at its width.
-    CGFloat slot = 0;
-    for (const auto& slot_text : {meter_note(), "⚠︎ " + clip_note()}) {
-        _outputAdviceField.stringValue = ns(slot_text);
-        slot = std::max(slot, ceil([_outputAdviceField.cell
-                                       cellSizeForBounds:NSMakeRect(0, 0, inner, CGFLOAT_MAX)]
-                                       .height));
-    }
-    [_outputAdviceField.heightAnchor constraintEqualToConstant:slot].active = YES;
-    _outputAdviceField.stringValue = ns(meter_note());
+    widths_.text(_outputAdviceField);
+    // The slot's height: the longer of its two texts at its width
+    // (measureSlot).
+    slotHeight_ = [_outputAdviceField.heightAnchor constraintEqualToConstant:0];
+    slotHeight_.active = YES;
+    [self measureSlot];
     _outputAdviceField.toolTip = ns(meter_help());
     NSStackView* speakers = stack(@[ summary_row, rowsScroll_, _outputAdviceField ],
                                   NSUserInterfaceLayoutOrientationVertical, 6);
     [speakers setCustomSpacing:8 afterView:rowsScroll_];
-    fixed_width(speakers, inner);
+    widths_.view(speakers, inner);
     _speakersWorkspace = speakers;
     [self add:speakers after:12];
 
     // Details: which instance this is, Host and signal, and the folded
     // Technical details. The problem is in the problems area only.
     NSStackView* details = stack(@[], NSUserInterfaceLayoutOrientationVertical, 8);
-    fixed_width(details, inner);
+    widths_.view(details, inner);
     _titleField = label(small_font(), secondary_text());
     stretches(_titleField);
     [details addArrangedSubview:_titleField];
     [details addArrangedSubview:heading(words::host_and_signal)]; // DIAG-28
     audio_ = stack(@[], NSUserInterfaceLayoutOrientationVertical, 3);
-    fixed_width(audio_, inner);
+    widths_.view(audio_, inner);
     [details addArrangedSubview:audio_];
     [details setCustomSpacing:12 afterView:audio_];
     _audioLabels = @[];
@@ -804,7 +820,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [disclosure addView:_diagnosticsButton inGravity:NSStackViewGravityTrailing];
     [disclosure addView:_logButton inGravity:NSStackViewGravityTrailing];
     [disclosure setCustomSpacing:12 afterView:_diagnosticsButton];
-    fixed_width(disclosure, inner);
+    widths_.view(disclosure, inner);
     [details addArrangedSubview:disclosure];
     [details setCustomSpacing:0 afterView:disclosure];
     detailsScroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, inner, 40)];
@@ -812,7 +828,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     detailsScroll_.autohidesScrollers = YES;
     detailsScroll_.drawsBackground = NO;
     detailsScroll_.hidden = YES;
-    fixed_width(detailsScroll_, inner);
+    widths_.view(detailsScroll_, inner);
     detailsHeight_ = [detailsScroll_.heightAnchor constraintEqualToConstant:40];
     detailsHeight_.active = YES;
     // Reserve room even when the system uses always-visible scrollbars.
@@ -823,16 +839,29 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _referenceField.allowsEditingTextAttributes = YES; // Keeps the tab stops when selected.
     _referenceField.hidden = YES;
     _referenceField.accessibilityLabel = @(words::technical_details); // DIAG-28: as its disclosure.
+    widths_.text(_referenceField);
     _referenceField.translatesAutoresizingMaskIntoConstraints = YES;
     detailsScroll_.documentView = _referenceField;
     [details addArrangedSubview:detailsScroll_];
     _detailsWorkspace = details;
     [self add:details after:12];
 
+    // EDGE-2: room a workspace without a plot leaves when the window is
+    // taller than it needs (fit), so playback keeps the bottom edge.
+    spare_ = [[NSView alloc] initWithFrame:NSZeroRect];
+    spare_.translatesAutoresizingMaskIntoConstraints = NO;
+    spareHeight_ = [spare_.heightAnchor constraintEqualToConstant:0];
+    spareHeight_.active = YES;
+    widths_.view(spare_, inner);
+    [self add:spare_ after:0];
+
     // Playback, always at the bottom: the settings (setting_rows.h), each a
     // row of the form, as before.
-    if (settings.count)
-        [self add:separator() after:12];
+    if (settings.count) {
+        NSBox* line = separator();
+        widths_.view(line, inner);
+        [self add:line after:12];
+    }
     __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;
     settings_ = [[CONVOLVER_SETTING_ROWS alloc] initWithSettings:settings
                                                           chosen:^{
@@ -840,6 +869,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                                           }];
     mix_ = NSNotFound;
     _mixNoteField = wrapping(small_font(), secondary_text(), layout::form_content);
+    widths_.text(_mixNoteField);
     for (NSUInteger i = 0; i < settings_.rows.count; ++i) {
         if ([settings_ joinsRowBefore:i])
             continue; // PLUG-50: Gain mode, already in the Gain row.
@@ -861,6 +891,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _settingSliders = settings_.sliders;
     _settingMenus = settings_.menus;
     _settingValues = settings_.values;
+    for (NSTextField* value in settings_.values)
+        if (value.preferredMaxLayoutWidth > 0)
+            widths_.text(value); // The notes under Gain and beside Latency.
+    [self setContentWidth:opening_width - 2 * margin];
 
     [self selectWorkspace:chosen_workspace()];
     [self refresh];
@@ -884,21 +918,33 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* row =
         stack(@[ title, content ], NSUserInterfaceLayoutOrientationHorizontal, form_gap);
     row.distribution = NSStackViewDistributionFill;
-    fixed_width(row, inner);
+    widths_.view(row, inner);
     return row;
 }
 
 // Fits the height to the content: the problems area's text, Speakers' rows
 // and Technical details each grow to their text up to most_text, then
-// scroll; hosts that follow the view's size resize the window. Where a
-// host keeps the window smaller (availableHeight), those three give up
-// height, down to a few lines each, so everything stays in reach.
+// scroll; hosts that follow the view's size resize the window. EDGE-2: the
+// height the host keeps the window to (availableHeight), or the user gave
+// it, is shared out by fit_height(): the plot takes more room, or it is
+// left above playback; with less, the plot and then those three give up
+// height, so everything stays in reach.
 - (void)fit {
     if (fitHeld_) {
         fitWanted_ = YES;
         return;
     }
     ++_fitCount;
+    const CGFloat height = [self arrange];
+    fitting_ = YES;
+    [self setFrameSize:NSMakeSize(widths_.now() + 2 * margin, height)];
+    fitting_ = NO;
+    [self layoutSubtreeIfNeeded];
+}
+
+// Sets the heights fit gives the plot and the scrolling parts, and returns
+// the height the content then takes; the view's frame is left as it is.
+- (CGFloat)arrange {
     const auto text_height = [](NSTextView* view) {
         NSLayoutManager* layout = view.layoutManager;
         [layout ensureLayoutForTextContainer:view.textContainer];
@@ -916,29 +962,39 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         parts.push_back({rowsHeight_, size_to_text(_outputRowsField)});
     if (!_detailsWorkspace.hidden && !detailsScroll_.hidden)
         parts.push_back({detailsHeight_, size_to_text(_referenceField)});
-    for (auto& part : parts)
+    std::vector<double> heights;
+    for (auto& part : parts) {
         part.height.constant = message_height(part.needs, most_text);
+        heights.push_back(part.height.constant);
+    }
+    const BOOL plot = !_responseWorkspace.hidden;
+    _responseWorkspace.plotHeight = plot_height;
+    spareHeight_.constant = 0;
     [stack_ layoutSubtreeIfNeeded];
     CGFloat height = ceil(stack_.fittingSize.height);
-    if (height <= available_)
+    if (available_ > 0 && height <= available_)
         available_ = 0; // It fits whole: the host's limit no longer applies.
-    if (available_ > 0 && height > available_) {
-        // The most room first from the tallest part, none below least.
-        constexpr CGFloat least = 48;
-        CGFloat excess = height - available_;
-        std::ranges::sort(parts, std::ranges::greater{},
-                          [](const Part& p) { return p.height.constant; });
-        for (auto& part : parts) {
-            const CGFloat give =
-                std::min(excess, std::max(CGFloat{0}, part.height.constant - least));
-            part.height.constant -= give;
-            excess -= give;
-        }
+    const CGFloat target = available_ > 0 ? available_ : (chosen_ > height ? chosen_ : 0);
+    if (target > 0) {
+        const auto fitted = fit_height(height, target, plot ? plot_height : 0, heights);
+        if (plot)
+            _responseWorkspace.plotHeight = floor(fitted.plot);
+        for (std::size_t i = 0; i < parts.size(); ++i)
+            parts[i].height.constant =
+                std::min<CGFloat>(parts[i].height.constant, floor(fitted.parts[i]));
         [stack_ layoutSubtreeIfNeeded];
         height = ceil(stack_.fittingSize.height);
+        // What rounding left, and the room a workspace without a plot leaves.
+        if (target > height) {
+            if (plot)
+                _responseWorkspace.plotHeight = _responseWorkspace.plotHeight + (target - height);
+            else
+                spareHeight_.constant = target - height;
+            [stack_ layoutSubtreeIfNeeded];
+            height = ceil(stack_.fittingSize.height);
+        }
     }
-    [self setFrameSize:NSMakeSize(width, height)];
-    [self layoutSubtreeIfNeeded];
+    return height;
 }
 
 - (CGFloat)availableHeight {
@@ -950,6 +1006,105 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         return;
     available_ = height;
     [self fit];
+}
+
+// EDGE-2: the width of everything inside the margins. Each view that
+// follows it is set (widths_), the Audio rows are made again at it, and
+// Response lays its plot, legend and options out for it.
+- (void)setContentWidth:(CGFloat)wide {
+    if (wide == widths_.now())
+        return;
+    widths_.set(wide);
+    [self measureSlot];
+    [_responseWorkspace setWidth:wide];
+    if (shown_)
+        [self showAudio:shown_->audio];
+}
+
+// Speakers' slot under the rows: the height of the longer of its two texts
+// at its width, so the one shown never moves what is under it.
+- (void)measureSlot {
+    NSAttributedString* shown = _outputAdviceField.attributedStringValue;
+    CGFloat slot = 0;
+    for (const auto& slot_text : {meter_note(), "⚠︎ " + clip_note()}) {
+        _outputAdviceField.stringValue = ns(slot_text);
+        slot = std::max(
+            slot,
+            ceil([_outputAdviceField.cell
+                     cellSizeForBounds:NSMakeRect(0, 0, _outputAdviceField.preferredMaxLayoutWidth,
+                                                  CGFLOAT_MAX)]
+                     .height));
+    }
+    slotHeight_.constant = slot;
+    if (shown.length)
+        _outputAdviceField.attributedStringValue = shown;
+    else
+        _outputAdviceField.stringValue = ns(meter_note());
+}
+
+// EDGE-2: a size the host gave the view, other than the view's own: the
+// user resized the window (`user`), or the host kept it to this size. The
+// view takes its width, within its least and most, and fits its height
+// (fit).
+- (void)takeSize:(NSSize)size user:(BOOL)user {
+    if (!(size.width > 0) || !(size.height > 0))
+        return;
+    [self setContentWidth:window_width(size.width) - 2 * margin];
+    if (user) {
+        sized_ = YES;
+        chosen_ = size.height;
+    }
+    if (size.height < NSHeight(self.frame) - 0.5)
+        available_ = size.height; // Kept shorter than its content.
+    else if (available_ > 0 && size.height > available_)
+        available_ = size.height; // More room: the view takes it.
+    [self fit];
+}
+
+// The Audio Unit's host sets the view's frame when the user resizes its
+// window (the view resizes with it, autoresizingMask); the view's own fit
+// sets it too.
+- (void)setFrameSize:(NSSize)size {
+    if (fitting_ || NSEqualSizes(size, self.frame.size) || !self.window) {
+        [super setFrameSize:size];
+        return;
+    }
+    [self takeSize:size user:YES]; // Its fit sets the frame.
+    if (fitHeld_)
+        [super setFrameSize:size]; // Until the fit the show: in progress holds.
+}
+
+- (NSSize)sizeWithin:(NSSize)size {
+    const CGFloat wide = window_width(size.width);
+    return NSMakeSize(wide, std::max(size.height, [self leastHeight]));
+}
+
+// The height the content takes at the view's width with the plot and the
+// scrolling parts at their least: measured, then fitted back as it was.
+- (CGFloat)leastHeight {
+    const CGFloat available = available_, chosen = chosen_;
+    available_ = 1; // Shorter than anything: every part at its least.
+    chosen_ = 0;
+    const CGFloat least = [self arrange];
+    available_ = available;
+    chosen_ = chosen;
+    [self arrange];
+    [self layoutSubtreeIfNeeded];
+    return least;
+}
+
+// EDGE-2: the size the user gave this window, for the next one.
+- (void)rememberSize {
+    if (!sized_)
+        return;
+    sized_ = NO;
+    const auto file = response_preferences_path();
+    if (file.empty())
+        return;
+    auto p = read_response_preferences(file);
+    p.window_width = static_cast<int>(std::lround(widths_.now() + 2 * margin));
+    p.window_height = static_cast<int>(std::lround(chosen_));
+    write_response_preferences(file, p);
 }
 
 // PLUG-102: shows `workspace` and hides the others. EDGE-2: leaving
@@ -1020,6 +1175,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // window ends ends here too (ROBUST-18: a drag cut short by the host closing
 // the window ends its edit, so the host's automation is not left touched).
 - (void)windowWillClose:(NSNotification*)notification {
+    [self rememberSize];
     watch_.enable(false);
     if (_responseStop)
         _responseStop(); // EDGE-2: nobody will see it.
@@ -1047,8 +1203,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
     [center removeObserver:self name:NSWindowWillCloseNotification object:nil];
     [center removeObserver:self name:NSWindowDidChangeOcclusionStateNotification object:nil];
-    if (!self.window)
+    if (!self.window) {
+        [self rememberSize];
         return;
+    }
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(windowWillClose:)
                                                  name:NSWindowWillCloseNotification
@@ -1137,7 +1295,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         name.selectable = NO;
         name.accessibilityElement = NO; // DIAG-30: the value carries the label.
         fixed_width(name, fact_label);
-        NSTextField* value = wrapping(body_font(), [NSColor labelColor], inner - fact_label - 10);
+        NSTextField* value =
+            wrapping(body_font(), [NSColor labelColor], widths_.now() - fact_label - 10);
         value.allowsEditingTextAttributes = YES; // Keeps the note's colour when selected.
         value.attributedStringValue = fact_text(ns(fact.value), ns(fact.note), fact.problem);
         value.toolTip = help;
@@ -1146,7 +1305,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         NSStackView* row = stack(@[ name, value ], NSUserInterfaceLayoutOrientationHorizontal, 10);
         row.alignment = NSLayoutAttributeFirstBaseline;
         row.distribution = NSStackViewDistributionFill;
-        fixed_width(row, inner);
+        fixed_width(row, widths_.now());
         [audio_ addArrangedSubview:row];
         [labels addObject:name];
         [values addObject:value];

@@ -4,6 +4,8 @@
 // views of the usual macOS panel (diagnostic_view.mm explains the layout).
 #pragma once
 #import <AppKit/AppKit.h>
+#include <utility>
+#include <vector>
 
 namespace convolver::view {
 
@@ -120,5 +122,51 @@ inline void stretches(NSView* view) {
     [view setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
                                    forOrientation:NSLayoutConstraintOrientationHorizontal];
 }
+
+// EDGE-2: the views and wrapping labels whose width is the window's (or a
+// workspace's) width less a fixed amount, so a wider window widens each by
+// as much. Each is given at the width the window was made at; set() gives
+// them another. An Objective-C object's member, so made by start().
+class Widths {
+  public:
+    void start(CGFloat made) {
+        made_ = now_ = made;
+    }
+    // A width constraint for `view`, `wide` points at the width made.
+    void view(NSView* view, CGFloat wide) {
+        view.translatesAutoresizingMaskIntoConstraints = NO;
+        NSLayoutConstraint* c = [view.widthAnchor constraintEqualToConstant:wide + now_ - made_];
+        c.active = YES;
+        constraints_.push_back({c, made_ - wide});
+    }
+    // A constraint the caller made, `wide` points at the width made.
+    void constraint(NSLayoutConstraint* c, CGFloat wide) {
+        c.constant = wide + now_ - made_;
+        constraints_.push_back({c, made_ - wide});
+    }
+    // A wrapping label, as wide as it wraps at now (wrapping()).
+    void text(NSTextField* field) {
+        texts_.push_back({field, now_ - field.preferredMaxLayoutWidth});
+    }
+    void set(CGFloat now) {
+        now_ = now;
+        for (const auto& [c, less] : constraints_)
+            c.constant = now - less;
+        for (const auto& [field, less] : texts_)
+            field.preferredMaxLayoutWidth = now - less;
+    }
+    CGFloat now() const {
+        return now_;
+    }
+    // How much wider than made.
+    CGFloat extra() const {
+        return now_ - made_;
+    }
+
+  private:
+    CGFloat made_ = 0, now_ = 0;
+    std::vector<std::pair<NSLayoutConstraint*, CGFloat>> constraints_;
+    std::vector<std::pair<NSTextField*, CGFloat>> texts_;
+};
 
 } // namespace convolver::view

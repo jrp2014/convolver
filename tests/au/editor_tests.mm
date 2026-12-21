@@ -2018,7 +2018,48 @@ void response_workspace() {
     require(response.hidden, "Response hidden in Details");
     [view showWorkspace:0];
     require(!response.hidden && response.content.view == ResponseView::frequency, "Response again");
+    // EDGE-2: a host that lets the user resize its window sets the view's
+    // frame (it resizes with the window): the view takes the width, the
+    // plot the extra room, and where Plot shows' line has room, Show Cursor
+    // and Copy Data stand on it. The size is remembered for the next window.
+    {
+        require(view.autoresizingMask == (NSViewWidthSizable | NSViewHeightSizable),
+                "the view does not resize with the host's window");
+        const NSRect opened = view.frame;
+        const NSRect plot_opened = response.plot.frame;
+        require(!response.optionsBeside && NSWidth(opened) == 560, "resizing: at 560 points");
+        [view setFrameSize:NSMakeSize(760, NSHeight(opened) + 200)];
+        require(NSWidth(view.frame) == 760 && NSHeight(view.frame) == NSHeight(opened) + 200 &&
+                    std::abs(NSWidth(response.plot.frame) - NSWidth(plot_opened) - 200) < 1 &&
+                    NSHeight(response.plot.frame) >= NSHeight(plot_opened) + 199 &&
+                    response.optionsBeside &&
+                    response.cursorButton.superview == response.plotShowsMenu.superview &&
+                    !response.dataCopyButton.hidden,
+                "resizing: at 760, view " + text(NSStringFromRect(view.frame)) + ", plot " +
+                    text(NSStringFromRect(response.plot.frame)));
+        // Impulse has nothing left for Plot options: its toggle goes.
+        [response chooseView:ResponseView::impulse];
+        require(response.optionsButton.hidden && !response.dataCopyButton.hidden &&
+                    NSHeight(view.frame) == NSHeight(opened) + 200,
+                "resizing: Impulse kept Plot options");
+        [response chooseView:ResponseView::frequency];
+        // Narrower than the least: 560 points, the controls back in Plot options.
+        [view setFrameSize:NSMakeSize(300, NSHeight(opened))];
+        require(NSWidth(view.frame) == 560 && !response.optionsBeside &&
+                    response.cursorButton.superview != response.plotShowsMenu.superview,
+                "resizing: at 300 points, view " + text(NSStringFromRect(view.frame)));
+        [view setFrameSize:NSMakeSize(960, 800)];
+    }
     [host close];
+    {
+        const auto remembered = convolver::view::read_response_preferences(
+            convolver::view::response_preferences_path());
+        require(remembered.window_width == 960 && remembered.window_height == 800,
+                "resizing: remembered " + std::to_string(remembered.window_width) + " x " +
+                    std::to_string(remembered.window_height));
+        std::error_code ignored;
+        std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    }
     unit.uninitialize();
 }
 

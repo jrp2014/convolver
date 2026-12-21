@@ -456,7 +456,7 @@ on the next refresh without a second edit.
 
 On Windows `vst3.editor` (`tests/vst3/editor_win_tests.cpp`, VST3-12) opens
 the Win32 window the same way, attached to a host window on the desktop, and
-works it through its controls as a user would: HWND only, not resizable,
+works it through its controls as a user would: HWND only, resizable,
 twice the width at a content scale of 2, the status and title, the trackbars
 and the Latency list, a Gain the host set, a typed value with a decimal
 comma and a key on the trackbar each one edit, the Gain mode list leading

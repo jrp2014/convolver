@@ -446,7 +446,7 @@ void window(const fs::path& picture) {
     require(view->isPlatformTypeSupported(kPlatformTypeHWND) == kResultTrue &&
                 view->isPlatformTypeSupported(kPlatformTypeNSView) != kResultTrue,
             "platform types");
-    require(view->canResize() != kResultTrue, "the view says it is resizable");
+    require(view->canResize() == kResultTrue, "the view says it cannot be resized");
 
     // A host's content scale sizes the view before it is attached.
     IPlugViewContentScaleSupport* scaling = nullptr;
@@ -1506,6 +1506,155 @@ void mix_note() {
     DestroyWindow(host);
     session.close();
 }
+
+// EDGE-2: the user resizes the window where the host lets them. The host
+// asks checkSizeConstraint() for each size while the edge is dragged, then
+// gives it (onSize): the window takes a width from 560 to 1,600 units and
+// a height no shorter than its content at its least; the plot takes the
+// extra height and width, and gives up height first, down to its least;
+// where the window is wide enough, Show Cursor and Copy Data stand beside
+// Plot shows; the size is remembered for the next window.
+void window_resizing() {
+    std::error_code ignored;
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    SurroundCrossover session;
+    Controller& c = session.c;
+    Frame& frame = session.frame;
+    Resizing resizing(frame);
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue && view->setFrame(&resizing) == kResultTrue,
+            "resizing: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    resizing.host = host;
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "resizing: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "resizing: no window");
+    for (int i = 0; i < 200 && !IsWindowVisible(item(shown, win::response_headline)); ++i) {
+        Sleep(50);
+        tick(shown, win::refresh_timer);
+    }
+    HWND plot = item(shown, win::response_plot);
+    require(IsWindowVisible(plot), "resizing: no plot");
+    const auto width_of = [](const RECT& r) { return r.right - r.left; };
+    const auto height_of = [](const RECT& r) { return r.bottom - r.top; };
+    const RECT opened = own_rect(shown);
+    const double scale = width_of(opened) / 560.0;
+    const auto units = [&](double u) { return static_cast<int>(std::lround(u * scale)); };
+    const RECT plot_opened = own_rect(plot);
+    require(width_of(opened) == units(560) &&
+                std::abs(height_of(plot_opened) - units(convolver::view::plot_height)) <= 1,
+            "resizing: opened " + std::to_string(width_of(opened)) + " wide, plot " +
+                std::to_string(height_of(plot_opened)) + " high");
+    // At the smallest width, Show Cursor and Copy Data are Plot options'.
+    require(!IsWindowVisible(item(shown, win::response_cursor_toggle)) &&
+                !IsWindowVisible(item(shown, win::response_copy)) &&
+                IsWindowVisible(item(shown, win::response_options)),
+            "resizing: the options at 560 units");
+
+    // The host asks; the view gives the nearest size it can take.
+    ViewRect narrow(0, 0, units(300), 100);
+    require(view->checkSizeConstraint(&narrow) == kResultTrue && narrow.getWidth() == units(560) &&
+                narrow.getHeight() > 100 && narrow.getHeight() < height_of(opened),
+            "resizing: too small became " + std::to_string(narrow.getWidth()) + " x " +
+                std::to_string(narrow.getHeight()));
+    const int least = narrow.getHeight();
+    ViewRect huge(0, 0, units(5000), units(900));
+    require(view->checkSizeConstraint(&huge) == kResultTrue && huge.getWidth() == units(1600) &&
+                huge.getHeight() == units(900),
+            "resizing: too wide became " + std::to_string(huge.getWidth()));
+
+    // Wider and taller: the plot takes all of it, and the controls join
+    // Plot shows' line, in the order they stand on screen.
+    ViewRect larger(0, 0, units(760), height_of(opened) + units(200));
+    require(view->checkSizeConstraint(&larger) == kResultTrue && larger.getWidth() == units(760) &&
+                larger.getHeight() == height_of(opened) + units(200),
+            "resizing: 760 refused");
+    require(view->onSize(&larger) == kResultTrue, "resizing: onSize");
+    pump();
+    const RECT wide = own_rect(shown), plot_wide = own_rect(plot);
+    HWND cursor_toggle = item(shown, win::response_cursor_toggle);
+    HWND copy = item(shown, win::response_copy);
+    HWND options = item(shown, win::response_options);
+    require(width_of(wide) == units(760) && height_of(wide) == larger.getHeight() &&
+                std::abs(width_of(plot_wide) - width_of(plot_opened) - units(200)) <= 1 &&
+                height_of(plot_wide) >= height_of(plot_opened) + units(200) - 2,
+            "resizing: at 760, window " + std::to_string(width_of(wide)) + " x " +
+                std::to_string(height_of(wide)) + ", plot " + std::to_string(width_of(plot_wide)) +
+                " x " + std::to_string(height_of(plot_wide)));
+    require(!checked(options) && IsWindowVisible(cursor_toggle) && IsWindowVisible(copy) &&
+                IsWindowVisible(options) &&
+                own_rect(cursor_toggle).top < own_rect(item(shown, win::response_shows)).bottom &&
+                own_rect(cursor_toggle).right <= own_rect(copy).left &&
+                own_rect(copy).right <= own_rect(options).left &&
+                own_rect(options).right <= wide.right,
+            "resizing: Show Cursor and Copy Data beside Plot shows");
+    require(GetNextDlgTabItem(shown, item(shown, win::response_shows), FALSE) == cursor_toggle &&
+                GetNextDlgTabItem(shown, cursor_toggle, FALSE) == copy &&
+                GetNextDlgTabItem(shown, copy, FALSE) == options,
+            "resizing: Tab does not follow Plot shows' line");
+    click(cursor_toggle);
+    require(IsWindowVisible(item(shown, win::response_cursor)) && same_rect(own_rect(shown), wide),
+            "resizing: Show Cursor beside Plot shows");
+    click(cursor_toggle);
+    // Impulse has no options left to show: the toggle goes.
+    HWND views = item(shown, win::response_view);
+    SendMessageW(views, CB_SETCURSEL, 0, 0);
+    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
+                 reinterpret_cast<LPARAM>(views));
+    require(!IsWindowVisible(options) && IsWindowVisible(copy) && same_rect(own_rect(shown), wide),
+            "resizing: Impulse kept the options' toggle");
+    SendMessageW(views, CB_SETCURSEL, 1, 0);
+    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
+                 reinterpret_cast<LPARAM>(views));
+
+    // Shorter than the content: the plot gives up height first, down to
+    // its least, and every control stays inside the window.
+    ViewRect shortest(0, 0, units(760), 10);
+    require(view->checkSizeConstraint(&shortest) == kResultTrue && shortest.getHeight() <= least,
+            "resizing: wider is not shorter at least");
+    require(view->onSize(&shortest) == kResultTrue, "resizing: onSize short");
+    pump();
+    const RECT short_window = own_rect(shown);
+    require(height_of(short_window) == shortest.getHeight() &&
+                std::abs(height_of(own_rect(plot)) - units(convolver::view::least_plot)) <= 1 &&
+                own_rect(setting(shown, 3, win::label)).bottom <= short_window.bottom,
+            "resizing: at the least height, window " + std::to_string(height_of(short_window)) +
+                ", plot " + std::to_string(height_of(own_rect(plot))));
+
+    // A wider window never narrows the plot.
+    int plot_width = 0;
+    for (const int w : {560, 700, 760, 900, 960, 1200, 1600}) {
+        ViewRect at(0, 0, units(w), units(900));
+        require(view->checkSizeConstraint(&at) == kResultTrue && view->onSize(&at) == kResultTrue,
+                "resizing: to " + std::to_string(w));
+        const int now = width_of(own_rect(plot));
+        require(now > plot_width, "resizing: the plot narrowed at " + std::to_string(w));
+        plot_width = now;
+    }
+
+    // The size the user gave is the next window's.
+    ViewRect kept(0, 0, units(960), units(800));
+    require(view->checkSizeConstraint(&kept) == kResultTrue && view->onSize(&kept) == kResultTrue,
+            "resizing: 960");
+    require(view->removed() == kResultOk, "resizing: remove");
+    view->release();
+    DestroyWindow(host);
+    const auto remembered =
+        convolver::view::read_response_preferences(convolver::view::response_preferences_path());
+    require(remembered.window_width == 960 && remembered.window_height == 800,
+            "resizing: remembered " + std::to_string(remembered.window_width) + " x " +
+                std::to_string(remembered.window_height));
+    IPlugView* next = c.createView(ViewType::kEditor);
+    ViewRect next_size;
+    require(next && next->getSize(&next_size) == kResultTrue &&
+                next_size.getWidth() == units(960) && next_size.getHeight() >= units(800) - 1,
+            "resizing: the next window opens at " + std::to_string(next_size.getWidth()) + " x " +
+                std::to_string(next_size.getHeight()));
+    next->release();
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    session.close();
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1515,6 +1664,7 @@ int main(int argc, char** argv) {
         window(argc > 1 ? fs::path(argv[1]) : fs::path());
         mix_note();
         gain_note_in_opening_size();
+        window_resizing();
         std::cout << "VST3 window checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

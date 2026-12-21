@@ -864,8 +864,14 @@ It follows this section except in these details:
   with what Mix and Bypass do said in the caption: per-output trims,
   delays, mute and solo wait for the Outputs panel (EDGE-20), and the
   overlay for banks in the window (EDGE-4).
-- The larger sizes and resizing are not built: the window keeps its
-  560-point width, with the plot 180 points high.
+- The window resizes where the host allows it (the follow-up pull
+  request, #767): from 560 to 1,600 points wide, the plot taking the extra
+  height and width and giving up height first, down to its least, when
+  the window is shorter than its content (`fit_height()` in
+  `portable/window_model.hpp`); Show Cursor and Copy Data move beside Plot
+  shows where that line has room; the size the user gave is remembered
+  with the display preferences. Speakers beside Response (decision 21)
+  and the other speakers' annotations a larger window adds are not built.
 
 ### What it shows
 
