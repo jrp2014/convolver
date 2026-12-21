@@ -671,8 +671,10 @@ void Processor::reset_meters() {
     const Locked lock(*this);
     core_.reset_meters();
 }
-ResponseAnalysis::Answer Processor::response() {
-    const Locked lock(*this);
+std::optional<ResponseAnalysis::Answer> Processor::response() {
+    const HostInstance::TryLocked lock(core_);
+    if (!lock.owns())
+        return std::nullopt; // A load is preparing a filter: the window keeps what it shows.
     return core_.response();
 }
 void Processor::stop_response() {

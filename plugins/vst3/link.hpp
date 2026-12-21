@@ -120,7 +120,9 @@ class ProcessorLink {
     // EDGE-2 step 7: the playing filter's response while the window shows
     // Response (HostInstance::response()), and when it stops showing it.
     // The response is shared, not copied: both halves are in one process.
-    virtual ResponseAnalysis::Answer response() = 0;
+    // Nothing while a load holds the control lock preparing a filter, so
+    // the window never waits for it (as the Audio Unit's window).
+    virtual std::optional<ResponseAnalysis::Answer> response() = 0;
     virtual void stop_response() = 0;
 
   protected:

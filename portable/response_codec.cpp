@@ -153,7 +153,8 @@ class Reader {
     }
     template <class T, class F> bool items(std::vector<T>& v, std::uint64_t most, F&& each) {
         std::size_t n = 0;
-        if (!size(n, most))
+        // Each item takes at least one 8-byte field: no more than are left.
+        if (!size(n, most) || (bytes_.size() - at_) / 8 < n)
             return false;
         v.resize(n);
         for (auto& x : v)

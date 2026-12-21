@@ -156,8 +156,9 @@ class HostInstance {
     // Keep control_ before the log locks (see HostLines).
   private:
     std::mutex control_;
-    // EDGE-2 step 7: destroyed before the filter it may be analysing, and it
-    // waits for its thread, which holds its own reference to the filter.
+    // EDGE-2 step 7: declared after `filter`, so destroyed before the filter
+    // it may be analysing; it waits for its thread, which holds its own
+    // reference to the filter in any case.
     ResponseAnalysis analysis_;
 
   public:
