@@ -6,8 +6,8 @@ loudspeaker crossovers and convolution reverb. Load an impulse response
 in your audio application, or use the same filter on files and live audio
 streams from the command line.
 
-**[Download Convolver 1.4.31 (beta)](https://github.com/jrp2014/convolver/releases/tag/v1.4.31)**
-· [Installation](https://github.com/jrp2014/convolver/blob/v1.4.31/docs/use/install.md)
+**[Download Convolver 1.4.53 (beta)](https://github.com/jrp2014/convolver/releases/tag/v1.4.53)**
+· [Installation](https://github.com/jrp2014/convolver/blob/v1.4.53/docs/use/install.md)
 · [User guide](https://jrp2014.github.io/convolver/)
 · [All releases](https://github.com/jrp2014/convolver/releases)
 
@@ -48,7 +48,7 @@ introduce [delay](docs/use/plugin-settings.md#latency-and-tail).
 
 ## Quick start
 
-1. [Install the plug-in](https://github.com/jrp2014/convolver/blob/v1.4.31/docs/use/install.md) and add Convolver to a stereo
+1. [Install the plug-in](https://github.com/jrp2014/convolver/blob/v1.4.53/docs/use/install.md) and add Convolver to a stereo
    track in your audio application.
 2. On macOS or Windows, select **Choose Filter → Try an Example → Echo**.
    On Linux, [load a preset or use the LV2 file chooser](docs/use/first-sound-in-a-host.md#on-linux).
@@ -68,7 +68,7 @@ list. Match the project sample rate to the filter. Convolver never resamples.
 
 <a id="try-it"></a>
 Extract the ZIP for your system and open a terminal in the extracted folder.
-On Windows, [install the Visual C++ runtime](https://github.com/jrp2014/convolver/blob/v1.4.31/docs/use/install.md#windows) and use
+On Windows, [install the Visual C++ runtime](https://github.com/jrp2014/convolver/blob/v1.4.53/docs/use/install.md#windows) and use
 `.\bin\convolver.exe` in PowerShell. Try the bundled stereo
 example and check the result against the reference recording.
 

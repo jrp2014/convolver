@@ -15,7 +15,7 @@ On Linux, use the host's controls.
    folder away and reopen the project. It still plays, and changing its
    sample rate plays the filter made for the new rate, with the plug-in
    window closed. In the maintainer's
-   [1.4.31 check](../archive/reviews/2026-12-20-release-evidence-1.4.31.md#host-smoke-test)
+   [1.4.53 check](../archive/reviews/2026-12-21-release-evidence-1.4.53.md#host-smoke-test)
    in REAPER on a Mac, a list played its 48 kHz and 96 kHz filters that
    way after its folder was moved, and a list's crossover entry played on a
    six-channel track. Each instance holds up to 64 MiB of filters, and
@@ -237,7 +237,7 @@ playing for hours with the window closed. Convolver is built for that:
 ## Host testing
 
 See [host compatibility](../project/host-compatibility.md) for current results and limitations.
-The [1.4.31 test record](../archive/reviews/2026-12-20-release-evidence-1.4.31.md#host-smoke-test)
+The [1.4.53 test record](../archive/reviews/2026-12-21-release-evidence-1.4.53.md#host-smoke-test)
 describes the REAPER and GarageBand checks on macOS, including project
 recall, filter lists and the Reservoir example.
 
