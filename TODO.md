@@ -653,8 +653,9 @@ and the owner's decision its row names, and keeps its
   reopening as it sounded when saved. Effort M to L. **Remains:** the
   window, host switching (step 4), saved state, automation, blind
   comparison, Clip-safe qualification and a listening check of the
-  wait for a new partner. The private processor runs the comparison
-  pair continuously and warms a replacement while the current slot plays.
+  wait for a new partner. [Preparing matched 30 s pairs](docs/develop/fft-measurements.md#preparing-matched-reverbs)
+  still needs to meet the load limits. The private processor runs the
+  comparison pair continuously and warms a replacement while the current slot plays.
 - [ ] **EDGE-5 — Publish the workloads and the evidence.** **Done when**
   the guides state PERF-3's workloads beside other convolvers and a
   `docs/use/` page shows a `--compare` null test, with jrp's approval of the

@@ -6,6 +6,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <iomanip>
 #include <iostream>
 #include <numeric>
 #include <stdexcept>
@@ -99,8 +100,44 @@ void measure(const Workload& w, const Configuration& a, const Configuration& b, 
                       << '\n';
         }
 }
+void prepare() {
+    std::cout << "workload,round,matching,prepare_ms,offset_a_db,offset_b_db\n"
+              << std::setprecision(12);
+    for (const auto& w : cases) {
+        if (w.taps != 30 * rate)
+            continue;
+        auto a = fixture(w, {42}), b = fixture(w, {101});
+        const std::array<ComparisonFilter, 2> filters{{{a}, {b}}};
+        for (unsigned round = 0; round < 5; ++round)
+            for (unsigned pass = 0; pass < 2; ++pass) {
+                const bool match = (round + pass) % 2 == 0;
+                const auto start = Clock::now();
+                PreparedComparison pair(filters, match);
+                const auto ms = std::chrono::duration<double, std::milli>(Clock::now() - start);
+                std::cout << w.name << ',' << round << ',' << match << ',' << ms.count();
+                for (unsigned i : {0u, 1u}) {
+                    std::cout << ',';
+                    if (match) {
+                        const auto offset = pair.offset_db(i).value();
+                        if (!std::isfinite(offset) || offset > 0)
+                            throw std::runtime_error("invalid matching offset");
+                        std::cout << offset;
+                    }
+                }
+                std::cout << '\n';
+            }
+    }
+}
 } // namespace
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--prepare") {
+        prepare();
+        return 0;
+    }
+    if (argc != 1) {
+        std::cerr << "usage: convolver_comparison_benchmark [--prepare]\n";
+        return 1;
+    }
     std::cout
         << "workload,block,round,mode,accounted_bytes,calls,mean_us,p99_us,max_us,over_period\n";
     for (const auto& w : cases) {
