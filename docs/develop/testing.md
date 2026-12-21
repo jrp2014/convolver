@@ -84,11 +84,12 @@ cases.
 
 To run a failed case again alone, name it after the program's own
 arguments (TEST-4). The large programs take names this way:
-`native.host`, `vst3.adapter`, `au.adapter` and `lv2.adapter` (in the
-build folder, `convolver_host_tests`, `convolver_vst3_tests`,
-`convolver_au_tests` and `convolver_lv2_adapter`), and `native.cli`, whose
-cases are the `*_tests` functions of
-[`cli_tests.py`](../../tests/native/cli_tests.py). `lv2.adapter`'s cases
+`native.host`, `vst3.adapter`, `au.adapter` and `lv2.adapter`
+(`convolver_host_tests` in the build folder, and `convolver_vst3_tests`,
+`convolver_au_tests` and `convolver_lv2_adapter` in its `plugins/vst3`,
+`plugins/au` and `plugins/lv2`), and `native.cli`, whose cases are named
+after the `*_tests` functions of
+[`cli_tests.py`](../../tests/native/cli_tests.py) without `_tests`. `lv2.adapter`'s cases
 for each example filter are named after it, such as `lifecycle/stereo`, and
 the command CTest runs shows its four arguments
 (`ctest -R lv2.adapter -N -V`). `vst3.adapter` takes a preset as

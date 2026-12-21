@@ -1946,7 +1946,6 @@ def non_utf8_cfg_tests(d):
 
 def option_value_like_flag_tests(d):
     """An option value spelled like an inspection flag is still a value."""
-    # An option value spelled like an inspection flag is still a value.
     pcm(d / 'v-ir.wav', [16384])
     pcm(d / 'v-in.wav', [1000, -1000])
     p = subprocess.run(
@@ -2015,7 +2014,9 @@ def passes(name, d):
     """Runs one case; a failure is reported and the next case still runs (CI-37)."""
     try:
         CASES[name](d)
-    except (AssertionError, OSError, ValueError, subprocess.SubprocessError):
+    # Any error, such as struct.error from output of the wrong length: the
+    # case fails and the next one runs.
+    except Exception:  # noqa: BLE001
         print(f'FAILED {name}:', file=sys.stderr)
         traceback.print_exc()
         return False

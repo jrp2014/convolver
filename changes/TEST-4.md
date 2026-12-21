@@ -3,7 +3,7 @@
 
 ## For contributors
 
-- A failed case of `native.host`, `vst3.adapter`, `au.adapter`,
+- Tests (TEST-4): a failed case of `native.host`, `vst3.adapter`, `au.adapter`,
   `lv2.adapter` or `native.cli` can be run again alone: name it after the
   program's own arguments, as the other case-based programs allow
   (`select_cases()`), or run the rest with `--except`
