@@ -369,8 +369,9 @@ void reviews() {
     accept("four taps, uneven", 48000,
            impulses(6000, {{0, 1}, {500, 0.3}, {3000, 0.03}, {5900, 0.002}}), none_cover);
     // Review 5: a tap and one 6 dB down 100 ms later (band EDTs to 77 s).
+    // The response ends at the second tap, where the curve is 7 dB down.
     accept("two taps 100 ms apart", 48000, impulses(9600, {{0, 1}, {4800, 0.5}}),
-           {no(DecayIssue::range), no(DecayIssue::range), no(DecayIssue::range)});
+           {no(DecayIssue::incomplete), no(DecayIssue::incomplete), no(DecayIssue::incomplete)});
     // Review 5: a direct sound 9 dB above a 1.0 s tail that starts 30 ms
     // later (EDT 2.70 s), and a first sample 10 dB above the tail (EDT
     // 0.001 s from two samples). 4 dB and 5 dB of T20's and T30's ranges
@@ -630,8 +631,11 @@ void words() {
         "1.0 dB.");
     has(line(48000, impulses(9600, {{0, 1}, {4800, 0.001}})),
         "no EDT: the curve steps across EDT's whole range from one sample to the next.");
+    has(line(48000, impulses(5, {{0, -0.5}, {4, 1}})),
+        " No decay times: the decay range is 0 dB and EDT needs 20 dB, T20 35 dB and T30 45 dB.");
     has(line(48000, impulses(9600, {{0, 1}, {4800, 0.5}})),
-        " No decay times: the decay range is 6 dB and EDT needs 20 dB, T20 35 dB and T30 45 dB.");
+        " No T20 or T30: the curve ends before it falls to -25 dB; no EDT: the curve ends before "
+        "it falls to -10 dB.");
     {
         auto cut = decaying_noise(48000, 2.0, 1.0, -400, 600);
         cut.resize(24000); // 30 dB down.
