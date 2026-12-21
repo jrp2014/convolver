@@ -1291,7 +1291,8 @@ the filters are Convolver's installed examples.
 10. In GarageBand, create an empty project with a stereo audio track, drag
     the 44.1 kHz file onto it, add Convolver (*Audio Units › Convolver*),
     open its window and choose **Choose Filter › Try an Example › Echo**.
-    Play: the echo, and the badge **Loaded**.
+    Play: the echo, and the badge **Loaded** (the Audio Unit's word for
+    Active, since GarageBand can bypass it without telling it).
     **W9.** With Keyboard navigation on, does Tab move through the window
     as in REAPER (W5)? With VoiceOver on, does it reach the window's
     controls (GarageBand runs the Audio Unit in another process) and read
