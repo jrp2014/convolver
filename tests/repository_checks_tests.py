@@ -405,6 +405,30 @@ class RepositoryChecks(unittest.TestCase):
         result = self.run_check({'scripts/new.py': script + allowed, 'docs/archive/old.py': script + 'open(x)\n'})
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_script_indexes(self):
+        script = '#!/usr/bin/env python3\n# SPDX-License-Identifier: GPL-2.0-or-later\n'
+        index = SPDX_MD + '# Scripts\n| [`listed.py`](listed.py) | Lists |\n'
+        tree = {
+            'scripts/README.md': index,
+            'scripts/listed.py': script,
+            'scripts/benchmarks/compare.py': script,
+            'scripts/maintenance/README.md': SPDX_MD + '# Maintenance\nRun `tidy.sh`.\n',
+            'scripts/maintenance/tidy.sh': '#!/bin/sh\n# SPDX-License-Identifier: GPL-2.0-or-later\n',
+        }
+        # Scripts in a subfolder without its own index are described elsewhere.
+        result = self.run_check(tree)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertBroken(
+            self.run_check(
+                {**tree, 'scripts/forgotten.sh': '#!/bin/sh\n# SPDX-License-Identifier: GPL-2.0-or-later\n'}
+            ),
+            'scripts/forgotten.sh: not listed in scripts/README.md',
+        )
+        self.assertBroken(
+            self.run_check({**tree, 'scripts/maintenance/new.py': script}),
+            'scripts/maintenance/new.py: not listed in scripts/maintenance/README.md',
+        )
+
     def test_top_level_layout_and_adapter_completeness(self):
         self.assertBroken(self.run_check({'notes.txt': 'scratch\n'}), 'notes.txt: not an expected top-level entry')
         # The adapters' shared window code is not an adapter.

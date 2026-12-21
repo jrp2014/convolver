@@ -32,8 +32,11 @@ PATH_SOURCES = ('AGENTS.md', 'CONTRIBUTING.md', 'docs/develop/architecture.md', 
 # the windows (plugins/editor/, VST3-11), tested through each format's tests.
 SHARED_PLUGIN_FOLDERS = {'editor'}
 
+# Folders whose README lists every script directly in them.
+SCRIPT_INDEXES = ('scripts/', 'scripts/maintenance/')
+
 # What may sit at the top of the repository. Add to this list deliberately,
-# and describe the new entry in the README's repository table.
+# and describe a new folder in CONTRIBUTING.md's repository layout table.
 TOP_LEVEL = {
     '.claude',
     '.clang-format',
@@ -606,7 +609,7 @@ def check_layout(root, files, errors):
     for top in sorted({name.split('/', 1)[0] for name in files} - TOP_LEVEL):
         errors.append(
             f'{top}: not an expected top-level entry; put it in an existing folder, '
-            'or add it to TOP_LEVEL in scripts/check_repository.py and the README'
+            'or add it to TOP_LEVEL in scripts/check_repository.py and the repository layout in CONTRIBUTING.md'
         )
     adapters = sorted(
         {name.split('/')[1] for name in files if name.startswith('plugins/') and name.count('/') >= 2}
@@ -621,6 +624,22 @@ def check_layout(root, files, errors):
                 f'plugins/{adapter}/: adapter is not described in {guide}; add it to the '
                 f'formats table there (the page must name {adapter.upper()})'
             )
+
+
+def check_script_indexes(root, files, errors):
+    """Each script directly in a folder whose README lists its scripts has a
+    line there (docs/develop/architecture.md#where-a-script-goes)."""
+    for folder in SCRIPT_INDEXES:
+        index = folder + 'README.md'
+        if index not in files:
+            continue
+        text = read(root, index)
+        for name in sorted(files):
+            script = name[len(folder) :]
+            if not name.startswith(folder) or '/' in script or not script.endswith(('.py', '.sh')):
+                continue
+            if f'`{script}`' not in text and f']({script})' not in text:
+                errors.append(f'{name}: not listed in {index}; give it a line there, with its test')
 
 
 def cmake_options(root, files):
@@ -905,6 +924,7 @@ def check(root):
     check_python_versions(root, files, errors)
     check_text_encodings(root, files, errors)
     check_layout(root, files, errors)
+    check_script_indexes(root, files, errors)
     check_build_options(root, files, errors)
     check_cli_options(root, files, errors)
     check_large_files(root, None, errors)

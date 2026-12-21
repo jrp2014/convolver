@@ -147,7 +147,7 @@ buffers (Convolver 0.22.17).
 <a id="preview-status"></a>
 <a id="status"></a>
 [Documentation](docs/README.md) · [C++20 library](docs/develop/library.md) ·
-[Source layout](docs/develop/architecture.md) · [History](docs/project/history.md) ·
+[Repository layout](CONTRIBUTING.md#repository-layout) · [History](docs/project/history.md) ·
 [Project status](docs/project/status.md) · [Contributing](CONTRIBUTING.md) ·
 [Questions](https://github.com/jrp2014/convolver/discussions/categories/q-a)
 

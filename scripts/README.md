@@ -29,6 +29,8 @@ opening comment, and has a test under [`tests/`](../tests/).
 | [`nightly.py`](nightly.py) | Runs every workflow in full on `main` overnight after code changed, reports a failure as an issue for the owner, closes it on the next full pass, and checks from outside that the night ran ([overnight full CI](../docs/develop/ci.md#overnight-full-ci)) | The overnight and watchdog workflows | `tests/nightly_tests.py` |
 | [`apt_install.sh`](apt_install.sh) | Installs Ubuntu packages, dropping a mirror that does not deliver the index or the packages within four minutes each and trying again ([dependency caches](../docs/develop/ci.md#action-versions-and-dependency-caches)) | Every workflow that installs Ubuntu packages | `tests/apt_install_tests.py` |
 | [`fuzz_campaigns.sh`](fuzz_campaigns.sh) | Runs the fuzz campaigns | The fuzz workflow | `tests/fuzz/scheduler_tests.py` |
+| [`fuzz_keep_corpus.sh`](fuzz_keep_corpus.sh) | Merges what the overnight fuzz campaigns found into a bounded corpus for the next night to start from ([overnight fuzzing](../docs/develop/testing.md#overnight-fuzzing)) | The fuzz workflow's overnight job | `tests/fuzz/scheduler_tests.py` |
+| [`check_false_warnings.py`](check_false_warnings.py) | Builds with every silenced false compiler warning let through and reports any the compiler no longer gives, so its workaround can go ([compilers and CI machines](../docs/develop/build.md#compilers-and-ci-machines)) | The regression workflow, overnight with the newest GCC | `tests/false_warnings_tests.py` |
 | [`version_source.py`](version_source.py) | Commits and tags the next version after a merge to `main` ([versioning](../docs/develop/versioning.md)) | The version workflow | `tests/versioning_tests.py` |
 
 `version_source.py` creates a commit and a tag even without `--push`, so do
@@ -41,6 +43,12 @@ not run it to try it out.
 | [`reaper_check.py`](reaper_check.py) | Runs the REAPER checks on a Mac against an unzipped package ([host testing](../docs/develop/host-testing.md)), with the ReaScripts in [`reaper/`](reaper/), which must stay beside it | `tests/reaper_check_tests.py` |
 | [`mac_smoke.sh`](mac_smoke.sh) | Guides the Mac smoke test of a signed release candidate: installers, REAPER, GarageBand and the Intel package under Rosetta ([smoke test for a release](../docs/develop/host-testing.md#smoke-test-for-a-release)) | `tests/mac_smoke_tests.py` |
 | [`benchmarks/compare_reaverb.py`](benchmarks/compare_reaverb.py) | Compares the published macOS plug-in with bundled ReaVerb in a private REAPER session ([method](../docs/develop/host-testing.md#compare-the-published-plug-in-with-reaverb)) | `tests/compare_reaverb_tests.py` |
+
+## Tools
+
+| Script | What it does | Test |
+| --- | --- | --- |
+| [`stream_player.py`](stream_player.py) | Starts the experimental `convolver-stream` and serves a private page on 127.0.0.1 that changes its filter and controls while audio passes through ([live PCM and local control](../docs/develop/build.md#live-pcm-and-local-control)) | `tests/native/stream_tests.py` (`native.stream`) |
 
 ## Releases
 

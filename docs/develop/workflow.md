@@ -635,6 +635,8 @@ cannot supply the records, Lint fails and you can re-run it.
 - only known folders and files sit at the top level of the repository, and
   every adapter under `plugins/` has tests under `tests/` and is named in
   [how the plug-ins behave](../use/plugins.md);
+- every script directly in `scripts/` or `scripts/maintenance/` has a line
+  in its folder's README ([where a script goes](architecture.md#where-a-script-goes));
 - every `-DCONVOLVER_…` option in the maintained documentation (not the
   changelog or open plans), the workflows and `scripts/` is a CMake option
   of this build, with one of its allowed values where it lists them (in any
