@@ -1860,8 +1860,9 @@ int Editor::arrange(bool place_controls, bool defer) {
             if (cursor)
                 y += small_line + px(6);
             // Plot shows, and the options' toggle at the line's end. EDGE-2:
-            // where the line has room for them, Show Cursor and Copy Data
-            // join it, before the toggle, and leave the options.
+            // in a window options_beside_width wide or more, where the line
+            // has room for them, Show Cursor and Copy Data join it, before
+            // the toggle, and leave the options.
             const int shows_label_wide = extent(small_, wide(words::plot_shows)).cx + px(2);
             const int shows_wide = std::max(extent(small_, wide(effective_response)).cx,
                                             extent(small_, wide(filter_only)).cx) +
@@ -1869,9 +1870,10 @@ int Editor::arrange(bool place_controls, bool defer) {
             const int options_wide = small_check(L"Show plot options");
             const int cursor_wide = small_check(wide(words::show_cursor));
             const int copy_wide = small_button(wide(words::copy_data));
-            const bool beside = shows_label_wide + px(6) + shows_wide + px(24) + cursor_wide +
-                                    px(12) + copy_wide + px(24) + options_wide <=
-                                full;
+            const bool beside = width_ >= layout::options_beside_width &&
+                                shows_label_wide + px(6) + shows_wide + px(24) + cursor_wide +
+                                        px(12) + copy_wide + px(24) + options_wide <=
+                                    full;
             const bool smoothing_applies = rc.view == ResponseView::frequency;
             const bool paths_apply = rc.paths_available && rc.view == ResponseView::frequency;
             const bool has_options = !beside || smoothing_applies || paths_apply;
@@ -2217,7 +2219,9 @@ void Editor::follow_size() {
 // window to it; one taller than a kept height gives the window that room.
 // EDGE-2: the window takes its width, within its least and most; a size the
 // host passed to checkSizeConstraint() first is the user's, which the
-// window keeps as its least height, and remembers when it closes.
+// window keeps as its least height, and remembers when it closes. A drag
+// that changed only the width leaves the height to the content, which the
+// window then asks the host for, as when its content changes.
 tresult PLUGIN_API Editor::onSize(ViewRect* size) try {
     const tresult result = EditorView::onSize(size);
     if (!size || !hwnd_ || size->getWidth() <= 0 || size->getHeight() <= 0)
@@ -2229,10 +2233,10 @@ tresult PLUGIN_API Editor::onSize(ViewRect* size) try {
     const double wide = window_width(size->getWidth() / scale_);
     bool changed = wide != width_;
     width_ = wide;
-    // A drag that changed only the width leaves the height to the content.
+    const bool width_only = user && height == own.bottom - own.top;
     if (user) {
         sized_ = true;
-        if (height != own.bottom - own.top) {
+        if (!width_only) {
             changed = changed || height / scale_ != chosen_;
             chosen_ = height / scale_;
         }
@@ -2245,6 +2249,8 @@ tresult PLUGIN_API Editor::onSize(ViewRect* size) try {
         return result;
     arrange(true);
     InvalidateRect(hwnd_, nullptr, TRUE);
+    if (width_only)
+        follow_size(); // Wrapped text may need more height, or less.
     return result;
 } catch (...) { // ROBUST-21: out of memory laying the window out.
     return kInternalError;

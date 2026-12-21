@@ -907,14 +907,17 @@ NSString* legend_title(const LegendEntry& e) {
 }
 
 // Show Cursor and Copy Data stand on Plot shows' line, before ▸ Plot
-// options, where the line has room for them all; otherwise they are Plot
-// options'. The order they stand in is the order Tab and VoiceOver take.
+// options, in a window options_beside_width wide or more where the line has
+// room for them all; otherwise they are Plot options'. The order they stand in is the order Tab and
+// VoiceOver take.
 - (void)placeOptions {
     const auto wide = [](NSView* v) { return ceil(v.fittingSize.width); };
     const CGFloat needs = wide(showsCaption_) + 6 + wide(_plotShowsMenu) + 24 +
                           wide(_cursorButton) + 12 + wide(_dataCopyButton) + 24 +
                           wide(_optionsButton) + 2 + wide(optionsCaption_);
-    const BOOL beside = needs <= widths_.now();
+    // widths_ holds the width inside the window's margins.
+    const BOOL beside = widths_.now() + 2 * layout::margin >= layout::options_beside_width &&
+                        needs <= widths_.now();
     if (placed_ && beside == beside_)
         return;
     placed_ = YES;

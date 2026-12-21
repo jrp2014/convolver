@@ -439,8 +439,10 @@ short brought within 560 to 1,600 points and the content's least height;
 at 760 points the plot 200 points wider and taller and Show Cursor and Copy
 Data beside Plot shows; at the least height the plot at its least; the plot
 never narrower as the window widens; and the size remembered for the next
-view. The Windows test does the same in its own function, with the Tab
-order along Plot shows' line, Impulse hiding Plot options and Speakers
+view. The Windows test does the same in its own function, with a drag
+that changes only the width (the window and the host's frame the same
+height after it), the size remembered after the host destroys its window
+first, the Tab order along Plot shows' line, Impulse hiding Plot options and Speakers
 keeping the height and playback's place. With a 2→6 crossover on a six-channel bus
 (PLUG-22 and PLUG-23) it checks that Mix is dimmed with the mix note under
 it over three refreshes, while Gain stays enabled, and that Host channels

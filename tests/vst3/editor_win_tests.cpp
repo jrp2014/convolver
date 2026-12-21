@@ -1530,6 +1530,7 @@ void window_resizing() {
     require(view->attached(host, kPlatformTypeHWND) == kResultOk, "resizing: attach");
     HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
     require(shown != nullptr, "resizing: no window");
+    show_workspace(shown, convolver::view::Workspace::response);
     for (int i = 0; i < 200 && !IsWindowVisible(item(shown, win::response_headline)); ++i) {
         Sleep(50);
         tick(shown, win::refresh_timer);
@@ -1563,6 +1564,19 @@ void window_resizing() {
     require(view->checkSizeConstraint(&huge) == kResultTrue && huge.getWidth() == units(1600) &&
                 huge.getHeight() == units(900),
             "resizing: too wide became " + std::to_string(huge.getWidth()));
+
+    // A drag that changes only the width: the window asks the host for
+    // the height its content then takes, so the two never differ.
+    ViewRect wider(0, 0, units(760), height_of(opened));
+    require(view->checkSizeConstraint(&wider) == kResultTrue &&
+                wider.getHeight() == height_of(opened) && view->onSize(&wider) == kResultTrue,
+            "resizing: width alone");
+    pump();
+    ViewRect given;
+    require(view->getSize(&given) == kResultTrue && given.getWidth() == units(760) &&
+                height_of(own_rect(shown)) == given.getHeight(),
+            "resizing: after a width alone, window " + std::to_string(height_of(own_rect(shown))) +
+                " high in a frame " + std::to_string(given.getHeight()) + " high");
 
     // Wider and taller: the plot takes all of it, and the controls join
     // Plot shows' line, in the order they stand on screen.
@@ -1647,9 +1661,10 @@ void window_resizing() {
     ViewRect kept(0, 0, units(960), units(800));
     require(view->checkSizeConstraint(&kept) == kResultTrue && view->onSize(&kept) == kResultTrue,
             "resizing: 960");
+    // Remembered even where the host destroys its window first.
+    DestroyWindow(host);
     require(view->removed() == kResultOk, "resizing: remove");
     view->release();
-    DestroyWindow(host);
     const auto remembered =
         convolver::view::read_response_preferences(convolver::view::response_preferences_path());
     require(remembered.window_width == 960 && remembered.window_height == 800,

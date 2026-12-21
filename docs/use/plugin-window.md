@@ -372,9 +372,9 @@ parts in a different order. From the top, the window has:
     1/6 octave unless you choose otherwise), **Show Cursor**, **Show
     Paths** (Frequency, when the filter has several paths to a speaker)
     and **Copy Data**, which copies the curves shown as tab-separated
-    values with their units, for a spreadsheet. In a window wide enough
-    for them (about 760 points or more), Show Cursor and Copy Data stand
-    on the Plot shows line instead, and Plot options appears only where
+    values with their units, for a spreadsheet. In a window 760 points
+    wide or wider, where the line has room for them, Show Cursor and
+    Copy Data stand on the Plot shows line instead, and Plot options appears only where
     the view has Smoothing.
   - With **Show Cursor** on, a line under the plot reads each curve's
     value where the cursor stands, such as `Cursor at 63.0 Hz: Out 1

@@ -707,21 +707,21 @@ void window() {
     // stand beside Plot shows; the size is remembered for the next window.
     {
         [shown showWorkspace:0];
-        const NSRect opened = shown.frame;
+        const NSRect opened_frame = shown.frame;
         const NSRect plot_opened = response.plot.frame;
         require(!response.optionsBeside &&
                     std::abs(NSHeight(plot_opened) - convolver::view::plot_height) < 1,
                 "resizing: at 560 points, plot " + std::to_string(NSHeight(plot_opened)));
         ViewRect narrow(0, 0, 300, 100);
         require(view->checkSizeConstraint(&narrow) == kResultTrue && narrow.getWidth() == 560 &&
-                    narrow.getHeight() > 100 && narrow.getHeight() < NSHeight(opened),
+                    narrow.getHeight() > 100 && narrow.getHeight() < NSHeight(opened_frame),
                 "resizing: too small became " + std::to_string(narrow.getWidth()) + " x " +
                     std::to_string(narrow.getHeight()));
         ViewRect huge(0, 0, 5000, 900);
         require(view->checkSizeConstraint(&huge) == kResultTrue && huge.getWidth() == 1600 &&
                     huge.getHeight() == 900,
                 "resizing: too wide became " + std::to_string(huge.getWidth()));
-        ViewRect larger(0, 0, 760, static_cast<int32>(NSHeight(opened)) + 200);
+        ViewRect larger(0, 0, 760, static_cast<int32>(NSHeight(opened_frame)) + 200);
         require(view->checkSizeConstraint(&larger) == kResultTrue && larger.getWidth() == 760,
                 "resizing: 760 refused");
         require(view->onSize(&larger) == kResultTrue, "resizing: onSize");

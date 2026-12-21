@@ -1088,8 +1088,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
 - (NSSize)sizeWithin:(NSSize)size {
     // The least height at the width asked for: the widths set to it while
-    // measuring, then put back.
+    // measuring, then put back, with the keyboard focus where it was (a
+    // control moved while measuring leaves the window's responders).
     const CGFloat wide = window_width(size.width), now = widths_.now();
+    NSResponder* focus = self.window.firstResponder;
     [self setContentWidth:wide - 2 * margin];
     const CGFloat available = available_, chosen = chosen_;
     available_ = 1; // Shorter than anything: every part at its least.
@@ -1100,6 +1102,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self setContentWidth:now];
     [self arrange];
     [self layoutSubtreeIfNeeded];
+    if (focus && self.window.firstResponder != focus && [focus isKindOfClass:[NSView class]] &&
+        static_cast<NSView*>(focus).window == self.window)
+        [self.window makeFirstResponder:focus];
     return NSMakeSize(wide, std::max(size.height, least));
 }
 
