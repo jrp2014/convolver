@@ -63,7 +63,10 @@ the end. A noise-free decay that is cut off passes when the cut is about
 
 A time that is not given names the first check it failed, in this order:
 silent band, decay range, curve ends early, coverage, end margin,
-linearity, band filter.
+linearity, band filter. The research scripts named the band filter before
+coverage and linearity, so `results/held-out.txt` shows 80 band refusals
+where the product, in `results/confirm.txt`, names linearity or coverage
+for the same curves; the times given are the same.
 
 ## How it was chosen
 
@@ -238,6 +241,19 @@ on the same 4-vCPU cloud container, the two builds alternating
 
 ## Limits
 
+- **The end margin sees a cut-off or a fade-out only when it is the last
+  thing in the file.** Every copy in this study ends at its cut, and
+  zeros after it are ignored. If quiet noise follows the cut instead
+  (dither, or a recorder's floor after a gate), the last tenth is that
+  noise and the check passes. The independent review of pull request 752
+  measured it on 1.0 s decaying noise at 16 kHz, five seeds: with 0.25 s
+  of noise 96 dB down after the cut, 8 of 122 times given were more than
+  10% from the whole response's (the worst 13%), and 10 of 120 after a
+  fade (15%), against none of 64 and 80 without the noise. A harder gate
+  goes further: a cut 10 dB down with noise 80 dB down gave an EDT 25 to
+  28% short. The checks implement the frozen policy, so this is the
+  policy's limit; closing it needs a measure of the curve beyond the
+  fitted range, chosen and tested as this one was.
 - The held-out set tests the checks, not the fitted times' accuracy
   against another implementation. The acceptance suite checks the
   arithmetic against an independent long-double fit, and exponential

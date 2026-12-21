@@ -549,7 +549,8 @@ if(CONVOLVER_BUILD_NATIVE)
             SOURCES tests/native/response_tests.cpp LIBRARIES convolver_analysis)
         convolver_native_test(native.decay_times convolver_decay_time_tests
             SOURCES tests/native/decay_time_tests.cpp LIBRARIES convolver_analysis)
-        # 151 whole analyses: about 5 s optimised and 80 s with sanitizers.
+        # About 150 whole analyses: 5 s optimised, and with sanitizers 90 s on
+        # a cloud session and 170 s in CI.
         set_tests_properties(native.decay_times PROPERTIES TIMEOUT 300)
         convolver_native_test(native.fft convolver_fft_tests
             SOURCES tests/native/fft_tests.cpp LIBRARIES convolver_core)

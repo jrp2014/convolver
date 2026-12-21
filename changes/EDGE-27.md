@@ -25,7 +25,7 @@
   range gates alone gave 280. The method, data, tables and limits are in
   the
   [research record](../docs/archive/test-results/2026-12-20-edge-27-decay-times/README.md).
-- Tests (EDGE-27): `native.decay_times` is the fixed acceptance suite, 151
+- Tests (EDGE-27): `native.decay_times` is the fixed acceptance suite, 152
   responses with each time required, forbidden or allowed only near the
   true time, checked against an independent long-double fit (worst
   fitted-time error 5.7e-9, relative). `native.inspection_cli` checks the

@@ -36,9 +36,9 @@ using convolver::test::Noise;
 using convolver::test::require;
 
 namespace {
-constexpr std::size_t t30 = 2;   // In decay_intervals.
-double worst_time_error = 0;     // Relative, the analysis against the oracle.
-double worst_evidence_error = 0; // dB or per mille.
+constexpr std::size_t t20 = 1, t30 = 2; // In decay_intervals.
+double worst_time_error = 0;            // Relative, the analysis against the oracle.
+double worst_evidence_error = 0;        // dB or per mille.
 std::size_t responses = 0, given_times = 0, refused_times = 0, either_given = 0, either_refused = 0;
 
 // --- The oracle -----------------------------------------------------------------
@@ -458,7 +458,7 @@ void shapes() {
     accept("staircase of 96", rate, staircase(rate, 0.6, 60, 96),
            {is(0.6, 0.10), is(0.6, 0.05), is(0.6, 0.05)});
     // A first arrival 6 dB above the tail leaves T20 and T30 their ranges;
-    // 8 dB takes 3 dB from each, more than T20's tenth and exactly T30's.
+    // 8.5 dB takes 3.5 dB from each, more than a tenth of either range.
     {
         const auto tail = decaying_noise(rate, 2.0, 1.0, -400, 300);
         accept("direct 6 dB", rate, direct_then(tail, 6),
@@ -477,6 +477,21 @@ void shapes() {
             taps[n] = fast[n] + static_cast<float>(std::pow(10.0, -15.0 / 20)) * slow[n];
         accept("two slopes", rate, taps,
                {near(0.4, 0.25), no(DecayIssue::linearity), near(1.4, 0.15)});
+        // The same cut off where its curve is 30 dB down: T20 and T30 fail
+        // both the end margin and linearity, and the end margin is named,
+        // since a cut-off bends the curve and is the cause to report.
+        double rest = energy(taps), all = rest;
+        std::size_t cut = 0;
+        while (rest > all * 1e-3) {
+            rest -= static_cast<double>(taps[cut]) * taps[cut];
+            ++cut;
+        }
+        taps.resize(cut);
+        const auto p = accept("two slopes, cut 30 dB down", rate, taps,
+                              {near(0.4, 0.25), no(DecayIssue::end), no(DecayIssue::end)});
+        for (const auto m : {t20, t30})
+            require(p.decay[0].times[m].fit->nonlinearity > convolver::decay_most_nonlinearity,
+                    "two slopes, cut: the curve fails linearity too");
     }
     // Nothing to time: steady noise and a steady tone that stop, a reverse
     // decay, and a burst that is flat and then falls fast (a gated reverb).
@@ -535,7 +550,6 @@ void invariance() {
     for (const std::size_t delay : {std::size_t{1}, std::size_t{240}, std::size_t{15984}})
         same(times(tail, delay), 1e-9, "a delay leaves every band's decay times the same");
     same(times(quiet, 0), 1e-4, "60 dB less gain leaves every band's decay times the same");
-    // The same decay at four rates.
     // The same decay at four rates (the longest at the lowest only: the
     // sanitizer build analyses about 60,000 samples a second).
     for (const int r : {8000, 44100, 48000, 96000})
@@ -595,9 +609,36 @@ void bands() {
         }
     }
     std::printf("Octave bands, decaying cosines: worst error of a 1.0 s time %.4f s\n", worst);
-    // Jacobsen's limit: a 50 ms decay is the 125 Hz band filter's own
-    // ringing (88 Hz times 50 ms is 4.4, under 16), while the whole band
-    // gives it.
+    // Jacobsen's limit for the 125 Hz band, 88.4 Hz wide: its times need
+    // 16 / 88.4 = 181 ms. A 125 Hz cosine decaying in 150 ms is a straight
+    // fall that every other check passes, so the band is the reason; one
+    // decaying in 200 ms gets its times.
+    const auto cosine = [](double rt) {
+        const int rate = 16000;
+        std::vector<float> taps(static_cast<std::size_t>(rate) / 2);
+        for (std::size_t n = 0; n < taps.size(); ++n) {
+            const double t = static_cast<double>(n) / rate;
+            taps[n] = static_cast<float>(std::cos(2 * std::numbers::pi * 125 * t) *
+                                         std::pow(10.0, -3 * t / rt));
+        }
+        return convolver::analyse_response(mono(rate, taps)).pairs.at(0).decay[1];
+    };
+    {
+        const auto fast = cosine(0.15), slow = cosine(0.2);
+        for (const auto m : {t20, t30}) {
+            const auto& time = fast.times[m];
+            require(!time.seconds && time.issue == DecayIssue::band && time.fit &&
+                        std::abs(time.fit->seconds - 0.15) < 0.0075,
+                    "band limit: a 150 ms decay in the 125 Hz band is refused for the band");
+            const auto reason = convolver::decay_time_reason(fast, m, 125);
+            require(reason.find(" is too short a decay for the 125 Hz band filter to measure "
+                                "(bandwidth times decay time under 16)") != std::string::npos,
+                    "band limit: the reason: " + reason);
+            require(slow.times[m].seconds && std::abs(*slow.times[m].seconds - 0.2) < 0.01,
+                    "band limit: a 200 ms decay in the 125 Hz band is given");
+        }
+    }
+    // A 50 ms noise decay: the whole band gives T30, the 125 Hz band no time.
     {
         const auto r =
             convolver::analyse_response(mono(16000, decaying_noise(16000, 0.3, 0.05, -400)));
@@ -605,10 +646,6 @@ void bands() {
         require(p.decay[0].times[t30].seconds.has_value(), "short decay: whole-band T30 given");
         for (const auto& time : p.decay[1].times)
             require(!time.seconds, "short decay: no time in the 125 Hz band");
-        const auto reason = convolver::decay_time_reason(p.decay[1], t30, 125);
-        require(p.decay[1].times[t30].issue != DecayIssue::band ||
-                    reason.find("is the 125 Hz band filter's own ringing") != std::string::npos,
-                "short decay: the reason names the band filter: " + reason);
     }
 }
 
@@ -623,38 +660,38 @@ void words() {
     const auto has = [](const std::string& text, const char* part) {
         require(text.find(part) != std::string::npos, std::string("words: ") + text);
     };
-    has(line(48000, exponential(48000, 2.0, 1.0)), " T30 1.00 s; EDT 1.00 s.");
-    has(line(48000, exponential(48000, 0.1, 0.05)), " T30 50.00 ms; EDT 50.00 ms.");
-    has(line(48000, impulses(6000, {{0, 32000}, {1200, 16000}, {2400, 2400}, {3360, 10}})),
+    has(line(16000, exponential(16000, 2.0, 1.0)), " T30 1.00 s; EDT 1.00 s.");
+    has(line(16000, exponential(16000, 0.1, 0.05)), " T30 50.00 ms; EDT 50.00 ms.");
+    has(line(16000, impulses(6000, {{0, 32000}, {1200, 16000}, {2400, 2400}, {3360, 10}})),
         " No T20 or T30: the curve falls 16.6 dB from one sample to the next, and T20 allows "
         "2.0 dB; no EDT: the curve falls 6.9 dB from one sample to the next, and EDT allows "
         "1.0 dB.");
-    has(line(48000, impulses(9600, {{0, 1}, {4800, 0.001}})),
+    has(line(16000, impulses(9600, {{0, 1}, {4800, 0.001}})),
         "no EDT: the curve steps across EDT's whole range from one sample to the next.");
-    has(line(48000, impulses(5, {{0, -0.5}, {4, 1}})),
+    has(line(16000, impulses(5, {{0, -0.5}, {4, 1}})),
         " No decay times: the decay range is 0 dB and EDT needs 20 dB, T20 35 dB and T30 45 dB.");
-    has(line(48000, impulses(9600, {{0, 1}, {4800, 0.5}})),
+    has(line(16000, impulses(9600, {{0, 1}, {4800, 0.5}})),
         " No T20 or T30: the curve ends before it falls to -25 dB; no EDT: the curve ends before "
         "it falls to -10 dB.");
     {
-        auto cut = decaying_noise(48000, 2.0, 1.0, -400, 600);
-        cut.resize(24000); // 30 dB down.
-        has(line(48000, cut),
+        auto cut = decaying_noise(16000, 2.0, 1.0, -400, 600);
+        cut.resize(8000); // 30 dB down.
+        has(line(16000, cut),
             " No T20 or T30: the response's end is too close to T20's range, so noise or a "
             "cut-off there may shape the curve (margin ");
-        has(line(48000, cut), " dB, 10 dB needed); EDT ");
+        has(line(16000, cut), " dB, 10 dB needed); EDT ");
     }
-    has(line(48000, decaying_noise(48000, 3.0, 1.0, -50, 600)),
+    has(line(16000, decaying_noise(16000, 3.0, 1.0, -50, 600)),
         " (no T30: the noise floor is too close to T30's range to keep it from shaping the "
         "curve there (margin ");
     {
-        const auto fast = decaying_noise(48000, 3.0, 0.3, -400, 400);
-        const auto slow = decaying_noise(48000, 3.0, 1.5, -400, 401);
+        const auto fast = decaying_noise(16000, 3.0, 0.3, -400, 400);
+        const auto slow = decaying_noise(16000, 3.0, 1.5, -400, 401);
         std::vector<float> taps(fast.size());
         for (std::size_t n = 0; n < taps.size(); ++n)
             taps[n] = fast[n] + static_cast<float>(std::pow(10.0, -15.0 / 20)) * slow[n];
         // T30 is given here, so the line does not show T20's reason.
-        const auto r = convolver::analyse_response(mono(48000, taps));
+        const auto r = convolver::analyse_response(mono(16000, taps));
         has(convolver::decay_time_reason(r.pairs.at(0).decay[0], 1, 0),
             "the curve is not a straight fall across T20's range (non-linearity ");
     }

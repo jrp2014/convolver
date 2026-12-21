@@ -215,9 +215,10 @@ for each octave band, by fitting a straight line to the curve between
 those levels.
 
 A fitted line always gives a number, so a time is given only when the
-curve supports it. A room correction or a crossover has no such decay,
-and the line says so in one sentence, as in the example above. For a
-reverb it reads:
+curve supports it. A room correction or a crossover has no such decay and
+gets no times: a filter of a few taps gets one sentence, as in the example
+above, and a longer one the reason for each time. For a reverb the line
+reads:
 
 ```text
     Decay: In 1 to Out 1: the energy decays 59 dB to the noise floor, which it meets at 306.38 ms. T30 0.30 s; EDT 0.30 s.
@@ -228,11 +229,13 @@ three for every band. A time is given when the curve passes three checks:
 
 | Check | What it asks | Why a time is not given, as the report words it |
 | --- | --- | --- |
-| Coverage | Is the curve there to measure? It must reach the lower level, and must not fall by more than a tenth of the range (1 dB for EDT, 2 dB for T20, 3 dB for T30) from one sample to the next: a line through a jump measures the jump, not a decay | `the curve ends before it falls to -35 dB`; `the curve falls 16.6 dB from one sample to the next, and T20 allows 2.0 dB` |
-| Linearity | Is it a steady fall? The curve must stay close to the line: a non-linearity of at most 10 per mille, the measure and the limit of ISO 3382-2. Two slopes, a strong first arrival above a quieter tail, or a few separate echoes fail | `the curve is not a straight fall across T20's range (non-linearity 42 per mille, at most 10)` |
-| Reliability | Can the end of the response have shaped it? The decay range must be 20 dB for EDT, 35 dB for T20 and 45 dB for T30, as ISO 3382-1 asks. Where the line ends, the curve must stand 10 dB above what the response's last tenth could add to it, whether that is noise, a cut-off or a fade-out. In an octave band the decay must also be slower than the band filter's own ringing | `the decay range is 28 dB and T20 needs 35 dB`; `the response's end is too close to T20's range, so noise or a cut-off there may shape the curve (margin 2.0 dB, 10 dB needed)`; `a decay as fast as 12.00 ms is the 125 Hz band filter's own ringing` |
+| Coverage | Is the curve there to measure? It must reach the lower level, and must not fall by more than a tenth of the range (1 dB for EDT, 2 dB for T20, 3 dB for T30) from one sample to the next: a line through a jump measures the jump, not a decay. A strong first arrival above a quieter tail, or a few separate echoes, fail here | `the curve ends before it falls to -35 dB`; `the curve falls 16.6 dB from one sample to the next, and T20 allows 2.0 dB` |
+| Linearity | Is it a steady fall? The curve must stay close to the line: a non-linearity of at most 10 per mille, the measure and the limit of ISO 3382-2. A curve with two slopes or a bend fails | `the curve is not a straight fall across T20's range (non-linearity 42 per mille, at most 10)` |
+| Reliability | Can the end of the response have shaped it? The decay range must be 20 dB for EDT, 35 dB for T20 and 45 dB for T30, as ISO 3382-1 asks. Where the line ends, the curve must stand 10 dB above what the response's last tenth could add to it, whether that is noise, a cut-off or a fade-out. In an octave band the decay must also be long enough for the band filter to measure: the band's width times the decay time at least 16, a margin over the filter's own ringing | `the decay range is 28 dB and T20 needs 35 dB`; `the response's end is too close to T20's range, so noise or a cut-off there may shape the curve (margin 2.0 dB, 10 dB needed)`; `150.65 ms is too short a decay for the 125 Hz band filter to measure (bandwidth times decay time under 16)` |
 
-The first check that fails is the one named. A time that is not given
+The checks run in this order, and the first that fails is the one named:
+the decay range, the curve ending early, the step, the end of the
+response, linearity, then the band filter. A time that is not given
 says nothing about the filter's quality: this curve does not support
 that number, and the curve itself is always in the JSON to look at. The
 checks are strict, above all for EDT in small rooms, where the first

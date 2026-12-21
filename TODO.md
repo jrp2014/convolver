@@ -1001,7 +1001,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | Finite tests do not prove all-input correctness or hard real time | None | [Validation limits](docs/develop/testing.md#validation-limits-and-release-work) |
 | Equalizer APO 1.4.2 drops up to three bins near half the rate for blocks not a multiple of four | Upstream | [Equalizer APO tests](docs/develop/testing.md#equalizer-apo-export-tests) |
 | The historical Windows applications are not built or host-tested | None | [Historical coverage](docs/develop/testing.md#historical-coverage) |
-| `--inspect --response` cannot tell a response cut off while it still decays slowly from one that has met a noise floor: it calls the end indeterminate and gives no decay range, often in the low octave bands of a short measurement, and it judges a band up to the response's last sound without allowing for the band filter's delay. The decay times do not rely on that judgement | None | [What a filter does](docs/use/command-line-checks.md#what-a-filter-does) |
+| `--inspect --response` cannot tell a response cut off while it still decays slowly from one that has met a noise floor: it calls the end indeterminate and gives no decay range, often in the low octave bands of a short measurement, and it judges a band up to the response's last sound without allowing for the band filter's delay. The decay times have their own check of the response's end | None | [What a filter does](docs/use/command-line-checks.md#what-a-filter-does) |
 
 ## Done
 

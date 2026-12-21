@@ -465,8 +465,8 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
     // tail whose second half is more than 3 dB louder (a late arrival) has none
     // either. A response cut off before it has decayed for its own RT60 drops
     // less than 3 dB; Lundeby's method then finds no established floor, and
-    // the end is indeterminate. The decay times do not rely on this
-    // classification: their end check below measures the last tenth itself.
+    // the end is indeterminate. The decay times' end check below does not
+    // use this classification: it measures the last tenth itself.
     const auto tail = std::max<std::size_t>((frames - first) / 10, 1);
     const auto middle = frames - tail / 2; // One frame: no second half, so no floor.
     const double first_half = mean_db(energy, frames - tail, middle);
@@ -758,8 +758,9 @@ PairResponse analyse_pair(const Configuration& c, std::size_t input, std::size_t
         r.decay_db[b] = std::move(band.curve);
         if (b > 0) {
             // Jacobsen's limit for a forward-filtered octave band: the
-            // bandwidth times the decay time at least 16, or the time
-            // measured is the band filter's own ringing.
+            // bandwidth times the decay time at least 16, a margin over the
+            // band filter's own ringing, which would otherwise shape the
+            // time measured.
             const double bandwidth = centre * (std::numbers::sqrt2 - 1 / std::numbers::sqrt2);
             for (auto& time : r.decay[b].times)
                 if (time.seconds && bandwidth * *time.seconds < decay_least_bandwidth_time) {
@@ -1040,8 +1041,9 @@ std::string decay_time_reason(const DecayCurve& curve, std::size_t time, double 
                fixed(t.fit->nonlinearity, 0) + " per mille, at most " +
                fixed(decay_most_nonlinearity, 0) + ")";
     case DecayIssue::band:
-        return "a decay as fast as " + seconds(t.fit ? t.fit->seconds : 0) + " is the " +
-               hertz(centre_hz) + " band filter's own ringing";
+        return seconds(t.fit ? t.fit->seconds : 0) + " is too short a decay for the " +
+               hertz(centre_hz) + " band filter to measure (bandwidth times decay time under " +
+               fixed(decay_least_bandwidth_time, 0) + ")";
     }
     return "";
 }

@@ -84,7 +84,8 @@ struct DecayFit {
 struct DecayTime {
     std::optional<double> seconds; // Set only when issue is none.
     DecayIssue issue = DecayIssue::silent;
-    // Whenever at least two samples lie in the interval, trusted or not.
+    // Whenever a line was fitted, trusted or not: the curve reaches the
+    // lower level with at least two samples in the interval.
     std::optional<DecayFit> fit;
 };
 inline constexpr std::size_t decay_times = 3; // EDT, T20, T30.
