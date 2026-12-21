@@ -1088,8 +1088,8 @@ Configuration load_configuration(const std::filesystem::path& path,
                                  const ConfigurationSelection& selection,
                                  std::vector<std::filesystem::path>* source_paths,
                                  std::vector<std::filesystem::path>* raw_filters) {
-    return detail::load_configuration(path, selection, detail::libsndfile_files(), source_paths,
-                                      raw_filters);
+    return detail::load_configuration(path, selection, detail::libsndfile_files(),
+                                      {.source_paths = source_paths, .raw_filters = raw_filters});
 }
 const char* sndfile_version() noexcept {
     return sf_version_string();

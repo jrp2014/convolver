@@ -66,30 +66,42 @@ const SoundFiles& libsndfile_files();
 const SoundFiles& audio_toolbox_files();
 #endif
 
-// load_configuration(), reading filter files with `files`. `plugin`: the
-// selection is a plug-in host's, so a mismatch is explained in its terms
-// (explain_no_match()). `options`: the selection comes from command-line
-// options alone, with no audio (convolver-preset), so the advice is to
-// choose other values. `chosen_paths` receives what the selected filter was
-// read from (Resolver::chosen_sources()): unlike `source_paths`, not the IRs
-// of list entries passed over. `chosen_layout` receives the routing the
-// result was laid out with (EDGE-3, default_layout()): as_is for an exact
-// match. A plug-in or preset keeps a one-channel filter as it is, and
-// chosen_layout still says each_channel. `default_layouts` false takes
-// only an exact match from a list's entries, so a plug-in can try PLUG-33's
-// fewer inputs before the default routings (read_filter_file()); a file
-// that is not a list is still taken by a default routing, in the same read
-// (PERF-63), and its refusal is the same either way. `fewer_inputs` also
-// takes a file that is not a list, at the selection's rate, with its outputs
-// and fewer inputs (PLUG-33), where nothing else fits, so it is read once.
+// What load_configuration() reports and how it explains and chooses, beyond
+// the selection (API-4). Every member is optional: the default reports
+// nothing and chooses as the command line does.
+struct LoadOptions {
+    // Receives every file the filter names, as the public
+    // load_configuration()'s `source_paths`.
+    std::vector<std::filesystem::path>* source_paths = nullptr;
+    // Receives the selected filter's headerless raw IR files.
+    std::vector<std::filesystem::path>* raw_filters = nullptr;
+    // What the selected filter was read from (Resolver::chosen_sources()):
+    // unlike `source_paths`, not the IRs of list entries passed over.
+    std::vector<std::filesystem::path>* chosen_paths = nullptr;
+    // The routing the result was laid out with (EDGE-3, default_layout()):
+    // as_is for an exact match. A plug-in or preset keeps a one-channel
+    // filter as it is, and chosen_layout still says each_channel.
+    FilterLayout* chosen_layout = nullptr;
+    // The selection is a plug-in host's, so a mismatch is explained in its
+    // terms (explain_no_match()).
+    bool plugin = false;
+    // The selection comes from command-line options alone, with no audio
+    // (convolver-preset), so the advice is to choose other values.
+    bool from_options = false;
+    // False takes only an exact match from a list's entries, so a plug-in
+    // can try PLUG-33's fewer inputs before the default routings
+    // (read_filter_file()); a file that is not a list is still taken by a
+    // default routing, in the same read (PERF-63), and its refusal is the
+    // same either way.
+    bool default_layouts = true;
+    // Also takes a file that is not a list, at the selection's rate, with
+    // its outputs and fewer inputs (PLUG-33), where nothing else fits, so it
+    // is read once.
+    bool fewer_inputs = false;
+};
+// load_configuration(), reading filter files with `files`.
 Configuration load_configuration(const std::filesystem::path&, const ConfigurationSelection&,
-                                 const SoundFiles& files,
-                                 std::vector<std::filesystem::path>* source_paths = nullptr,
-                                 std::vector<std::filesystem::path>* raw_filters = nullptr,
-                                 bool plugin = false, bool options = false,
-                                 std::vector<std::filesystem::path>* chosen_paths = nullptr,
-                                 FilterLayout* chosen_layout = nullptr, bool default_layouts = true,
-                                 bool fewer_inputs = false);
+                                 const SoundFiles& files, const LoadOptions& = {});
 
 // EDGE-1: what a plug-in keeps of a configuration list: each entry that a
 // host at some rate the list names, with 1 to `channels` inputs and outputs,

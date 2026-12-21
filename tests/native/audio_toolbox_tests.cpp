@@ -312,10 +312,10 @@ void run(const fs::path& dir) {
                                   "right.pcm\n0\n1\n1\n"
                                   "header.pcm\n0\n0\n1\n");
     std::vector<fs::path> raw_reference, raw_tested;
-    const auto from_reference =
-        detail::load_configuration(dir / "filter.cfg", {}, reference, nullptr, &raw_reference);
+    const auto from_reference = detail::load_configuration(dir / "filter.cfg", {}, reference,
+                                                           {.raw_filters = &raw_reference});
     const auto from_reader =
-        detail::load_configuration(dir / "filter.cfg", {}, reader, nullptr, &raw_tested);
+        detail::load_configuration(dir / "filter.cfg", {}, reader, {.raw_filters = &raw_tested});
     require(compare(from_reference, from_reader, "filter.cfg") == 0,
             "filter.cfg: the readers' samples differ");
     require(raw_reference == raw_tested && raw_tested.size() == 1 &&
