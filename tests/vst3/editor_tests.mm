@@ -379,14 +379,14 @@ void window() {
         const auto mix_before = c.getParamNormalized(mix_id);
         const auto first = response.content.view;
         std::optional<CGFloat> first_height;
-        for (const auto view : {first, convolver::view::ResponseView::impulse, first}) {
-            [response chooseView:view];
+        for (const auto chosen : {first, convolver::view::ResponseView::impulse, first}) {
+            [response chooseView:chosen];
             [shown refresh];
             [shown layoutSubtreeIfNeeded];
             const CGFloat steady = NSHeight(response.captionField.frame);
             if (!first_height)
                 first_height = steady;
-            else if (view == first)
+            else if (chosen == first)
                 require(steady == *first_height,
                         "the caption kept another view's room: " + std::to_string(steady) +
                             " for " + std::to_string(*first_height));
