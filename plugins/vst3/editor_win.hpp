@@ -7,12 +7,14 @@
 namespace convolver::vst3::win {
 // The window the view puts in the host's (a child of the host's HWND).
 inline constexpr wchar_t window_class[] = L"ConvolverVST3Window";
+// EDGE-2 step 7: the Response workspace's plot (editor_win_plot.hpp).
+inline constexpr wchar_t plot_class[] = L"ConvolverVST3ResponsePlot";
 
 // The controls. PLUG-102: in the Option E layout (step 1 of the filter
 // banks plan), top to bottom and in Tab order, as the macOS window: the top
 // line; the problems area; the filter described, with the watch note; the
-// workspace bar and the workspace it shows (Speakers or Details); then the
-// settings.
+// workspace bar and the workspace it shows (Response, Speakers or
+// Details); then the settings.
 enum Control : int {
     choose = 100, // PLUG-50: Choose Filter, a split button with the file actions.
     filter_name,
@@ -37,6 +39,42 @@ enum Control : int {
     // Details: which instance this is; then Host and signal (audio_heading,
     // audio_rows) and Technical details (reference_toggle on).
     title = 150,
+    // EDGE-2 step 7: Response (portable/response_view.hpp): View and Input,
+    // Scale (Impulse) and Show Bands (Decay); the plot, or the Routing
+    // table in its place, and the cursor's line; Plot shows and the plot's
+    // options (Smoothing, Show Cursor, Show Paths, Copy Data); the caption;
+    // the finding (its headline, Try, the advisory, More about this filter);
+    // Decay times by band; the selected speaker with its level. The legend's
+    // radio buttons are response_legend_first + i, in the legend's order.
+    response_view_label = 160,
+    response_view,
+    response_input_label,
+    response_input,
+    response_start,
+    response_whole,
+    response_bands,
+    response_plot,
+    response_routing,
+    response_cursor,
+    response_shows_label,
+    response_shows,
+    response_options,
+    response_smoothing_label,
+    response_smoothing,
+    response_cursor_toggle,
+    response_paths,
+    response_copy,
+    response_caption,
+    response_headline,
+    response_try,
+    response_advisory,
+    response_more_toggle,
+    response_more,
+    response_decay_toggle,
+    response_decay,
+    response_speaker_label,
+    response_speaker,
+    response_level,
     // The settings: Gain, Gain mode, Mix and Latency, each with
     // setting_stride identifiers from settings + setting_stride * i: its
     // label, its trackbar or list, its value (a typed box, the note under
@@ -51,6 +89,7 @@ enum Control : int {
     diagnostics,
     log,
     reference,
+    response_legend_first = 500,
 };
 enum SettingPart : int { label = 0, control, value, unit, low, high };
 inline constexpr int setting_stride = 10;
@@ -72,5 +111,5 @@ enum MenuCommand : int {
 // Timers: the report twice a second while the window is on screen, and the
 // filter's files once a second while it is open (Auto-Reload While Window
 // Is Open); Copy Diagnostics' "Copied" for two seconds.
-enum Timer : unsigned { refresh_timer = 1, files_timer, copied_timer };
+enum Timer : unsigned { refresh_timer = 1, files_timer, copied_timer, data_copied_timer };
 } // namespace convolver::vst3::win

@@ -397,6 +397,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* audio_; // The Audio facts' rows, rebuilt when they change.
     OutputMeterReader meterReader_;
     std::optional<OutputMeterContent> metersShown_;
+    std::optional<convolver::HostMeters> metersRead_; // As read, for Response's level bar.
+    NSArray<CONVOLVER_SETTING*>* settingList_;        // Gain, its mode and Mix, for Response.
     std::vector<convolver::HostReference> timeShown_; // EDGE-23: in Technical details.
     BOOL resetWanted_; // Clear Peaks pressed and not yet taken (meterReset).
     // PLUG-102: the problems area's message and the fix its button does,
@@ -449,6 +451,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     diagnostics_ = [diagnostics copy];
     loader_ = [loader copy];
     bypass_ = bypass;
+    settingList_ = [settings copy];
 
     // The stack is pinned at the top left and has the window's width; its
     // own height is the content's, and fit gives the view that height. No
@@ -657,7 +660,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self add:descriptionRow_ after:10];
 
     // The workspace bar (decision 22): "Show:" and a native segmented
-    // control, centred; Speakers and Details until the plot (decision 24).
+    // control, centred: Response, Speakers and Details (decision 24).
     // Each segment has the same fixed width, with room for the warning
     // symbol Speakers carries while samples have gone over full scale, so
     // the symbol coming and going moves nothing.
@@ -688,6 +691,16 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [bar addView:_workspaceBar inGravity:NSStackViewGravityCenter];
     fixed_width(bar, inner);
     [self add:bar after:10];
+
+    // EDGE-2 step 7: Response, the filter's plot and what it shows
+    // (response_workspace.h), the workspace the window opens on.
+    _responseWorkspace = [[CONVOLVER_RESPONSE_WORKSPACE alloc] initWithWidth:inner];
+    _responseWorkspace.pasteboard = _pasteboard;
+    __weak CONVOLVER_DIAGNOSTIC_VIEW* weakView = self;
+    _responseWorkspace.heightChanged = ^{
+      [weakView fit];
+    };
+    [self add:_responseWorkspace after:12];
 
     // Speakers (PLUG-10, PLUG-102): the summary with Clear Peaks at its
     // end; a row for each output (speaker_rows_text()), scrolling past
@@ -939,14 +952,21 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self fit];
 }
 
-// PLUG-102: shows `workspace` and hides the other.
+// PLUG-102: shows `workspace` and hides the others. EDGE-2: leaving
+// Response stops an analysis it started; showing it reads the analysis.
 - (void)selectWorkspace:(Workspace)workspace {
     const auto at = std::ranges::find(workspaces, workspace);
     if (at == workspaces.end())
         return;
     _workspaceBar.selectedSegment = at - workspaces.begin();
+    const BOOL leaving = !_responseWorkspace.hidden && workspace != Workspace::response;
+    _responseWorkspace.hidden = workspace != Workspace::response;
     _speakersWorkspace.hidden = workspace != Workspace::speakers;
     _detailsWorkspace.hidden = workspace != Workspace::details;
+    if (leaving && _responseStop)
+        _responseStop();
+    if (!_responseWorkspace.hidden)
+        [self showResponse];
 }
 
 // The bar's segment, remembered for the library's session.
@@ -1001,6 +1021,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // the window ends its edit, so the host's automation is not left touched).
 - (void)windowWillClose:(NSNotification*)notification {
     watch_.enable(false);
+    if (_responseStop)
+        _responseStop(); // EDGE-2: nobody will see it.
     [timer_ invalidate];
     timer_ = nil;
     static_cast<void>(notification);
@@ -1171,6 +1193,33 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     }
     // PLUG-10: the meters change while audio plays, so they are read every time.
     [self showMeters];
+    [self showResponse];
+}
+
+// EDGE-2 step 7: Response, while it is shown: the analysis's answer with the
+// report and the settings, and the selected speaker's level. The window
+// fits only when what Response shows has changed.
+- (void)showResponse {
+    if (_responseWorkspace.hidden)
+        return;
+    const auto value = [&](ConvolverSettingKind kind) {
+        for (CONVOLVER_SETTING* s in settingList_) {
+            ConvolverSettingGetter get = s.readValue;
+            if (s.kind == kind && get)
+                return get();
+        }
+        return static_cast<double>(NAN);
+    };
+    const auto answer = _responseSource ? _responseSource() : convolver::ResponseAnalysis::Answer{};
+    const BOOL changed = [_responseWorkspace showAnswer:answer
+                                                 report:read_ ? &*read_ : nullptr
+                                                   gain:value(ConvolverSettingKind::gain)
+                                                   mode:value(ConvolverSettingKind::gainMode)
+                                                    mix:value(ConvolverSettingKind::mix)];
+    [_responseWorkspace showLevels:metersRead_
+                           content:metersShown_ ? *metersShown_ : OutputMeterContent{}];
+    if (changed)
+        [self fit];
 }
 
 // PLUG-10: the meters as they are now, in Speakers. PLUG-102: a meter
@@ -1182,11 +1231,13 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         resetWanted_ = _meterReset && !_meterReset();
     if (_meterSource == nil) {
         metersShown_.reset();
+        metersRead_.reset();
         [self showTime:std::vector<convolver::HostReference>()]; // EDGE-23: none without meters.
         [self showSpeakers];
         return;
     }
-    const auto c = meterReader_.read(_meterSource());
+    metersRead_ = _meterSource();
+    const auto c = meterReader_.read(metersRead_);
     // Both asked at every refresh, even with the readings unchanged, so
     // that figures (EDGE-23) and rows held back while text was selected are
     // shown once it is not, even if playback has stopped. Each changes

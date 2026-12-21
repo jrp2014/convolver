@@ -437,8 +437,9 @@ class FileWatch {
 namespace words {
 inline constexpr const char* output = "Output";
 inline constexpr const char* clear_peaks = "Clear Peaks";
-inline constexpr const char* details = "Details"; // PLUG-102: the bar's other workspace.
-inline constexpr const char* show = "Show:";      // Before the bar.
+inline constexpr const char* details = "Details";   // PLUG-102: the bar's other workspace.
+inline constexpr const char* response = "Response"; // EDGE-2: the bar's first.
+inline constexpr const char* show = "Show:";        // Before the bar.
 } // namespace words
 // An output whose level now is at least this is receiving audio.
 inline constexpr double meter_active_db = -80;
@@ -517,14 +518,16 @@ class OutputMeterReader {
 
 // PLUG-102: today's window in the Option E layout (step 1 of the filter
 // banks plan): the top line; the problems area; the filter described; the
-// bar, "Show: Speakers · Details"; the workspace it shows; playback.
+// bar, "Show: Response · Speakers · Details"; the workspace it shows;
+// playback.
 //
-// The bar's workspaces, in order. Response joins them first, and becomes
-// the one the window opens on, when the plot arrives in step 7 (jrp, 19
-// December 2026, decision 24): one more entry here and one more view in
-// the workspace's place, with no other change to the layout.
-enum class Workspace { speakers, details };
-inline constexpr std::array<Workspace, 2> workspaces{Workspace::speakers, Workspace::details};
+// The bar's workspaces, in order. EDGE-2 step 7 (decision 24): Response,
+// the plot and what it shows (response_view.hpp), joined them first, and
+// the window opens on it: listening is the default activity, and the
+// response is what the filter does to what is heard.
+enum class Workspace { response, speakers, details };
+inline constexpr std::array<Workspace, 3> workspaces{Workspace::response, Workspace::speakers,
+                                                     Workspace::details};
 // The Speakers workspace is named "Outputs" while no output has a
 // speaker's name, from the filter or the host (jrp's review of #675).
 const char* workspace_name(Workspace workspace, bool speakers_named);
