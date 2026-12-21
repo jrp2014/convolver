@@ -11,8 +11,10 @@ text of those [cut back on 12 December 2026](docs/archive/todo/2026-12-12-open-i
 and finished items are listed under [done](#done).
 
 **In short:** jrp published
-[1.4.31](https://github.com/jrp2014/convolver/releases/tag/v1.4.31) on
-20 December 2026, after
+[1.4.53](https://github.com/jrp2014/convolver/releases/tag/v1.4.53) on
+21 December 2026, after
+[1.4.31](https://github.com/jrp2014/convolver/releases/tag/v1.4.31)
+(20 December),
 [1.4.14](https://github.com/jrp2014/convolver/releases/tag/v1.4.14)
 (19 December), the
 [1.3.32](https://github.com/jrp2014/convolver/releases/tag/v1.3.32) preview
@@ -311,8 +313,11 @@ done once for all three formats:
   In the remaining host checks, screenshots and walkthrough, recheck the
   crossover labels, Audio Unit bypass, list rates and automatic Gain (#732)
   and the Clear Peaks label (#733). Check whether users can tell they
-  can scroll to see Technical details. The smoke test rechecks the first
-  four and takes the Light pictures; the
+  can scroll to see Technical details. The 1.4.53 smoke test (21 December
+  2026) found the first four fixed in REAPER and GarageBand, with
+  Technical details still showing no scroll bar at rest
+  ([findings](docs/archive/reviews/2026-12-21-release-evidence-1.4.53.md#host-smoke-test)),
+  and took the Light pictures; the
   [steps for the rest](docs/develop/host-testing.md#the-window-in-a-host)
   cover VoiceOver, Narrator, the keyboard order, Dark and the walkthrough,
   which waits until step 7 has made Response the default view (jrp, 21
