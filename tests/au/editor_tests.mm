@@ -1062,8 +1062,11 @@ void details_scroll() {
                 NSHeight(workspace.documentView.frame) > NSHeight(clip.bounds) &&
                 NSMinY(clip.bounds) < 1 && NSEqualSizes(view.frame.size, opened),
             "long details did not open in the workspace, at its top, in the same frame");
+    // As a reader scrolls: never past the document's end.
     const auto scroll_to = [&](CGFloat y) {
-        [clip scrollToPoint:NSMakePoint(0, y)];
+        NSRect bounds = clip.bounds;
+        bounds.origin = NSMakePoint(0, y);
+        [clip scrollToPoint:[clip constrainBoundsRect:bounds].origin];
         [workspace reflectScrolledClipView:clip];
     };
     const auto where = [&] {
@@ -1071,7 +1074,7 @@ void details_scroll() {
                std::to_string(NSHeight(workspace.documentView.frame)) + " shown " +
                std::to_string(NSHeight(clip.bounds)) + " high";
     };
-    scroll_to(200);
+    scroll_to(100);
     const CGFloat place = NSMinY(clip.bounds);
     const std::string before = where();
     current.filter_name = "another.wav";
