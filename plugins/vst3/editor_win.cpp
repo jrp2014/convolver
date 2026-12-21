@@ -513,6 +513,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     bool apply_response();
     void show_legend();
     void show_routing();
+    int routing_column_wide() const;
+    void size_routing_columns();
     void show_cursor_line();
     void response_chosen(bool remember);
     bool response_command(int id, int code, HWND control);
@@ -2231,8 +2233,11 @@ tresult PLUGIN_API Editor::onSize(ViewRect* size) try {
     const int height = size->getHeight();
     const bool user = size->getWidth() == checked_.getWidth() && height == checked_.getHeight();
     const double wide = window_width(size->getWidth() / scale_);
-    bool changed = wide != width_;
+    const bool widened = wide != width_;
+    bool changed = widened;
     width_ = wide;
+    if (widened)
+        size_routing_columns(); // EDGE-2: the outputs' columns share the width.
     const bool width_only = user && height == own.bottom - own.top;
     if (user) {
         sized_ = true;
@@ -2482,6 +2487,22 @@ void Editor::show_legend() {
 
 // The Routing view's table: a column for the inputs, then one for each
 // output; a cell's whole text is its tooltip when cut short.
+// Each output's column of the Routing table: the width the window has,
+// shared out, so a resized window widens or narrows them.
+int Editor::routing_column_wide() const {
+    const auto columns = std::max(1, static_cast<int>(response_.routing.columns.size()));
+    return std::max(px(90), (full_width() - px(60)) / columns);
+}
+
+void Editor::size_routing_columns() {
+    if (!r_.routing)
+        return;
+    const int column_wide = routing_column_wide();
+    for (std::size_t i = 0; i < response_.routing.columns.size(); ++i)
+        SendMessageW(r_.routing, LVM_SETCOLUMNWIDTH, static_cast<WPARAM>(i + 1),
+                     MAKELPARAM(column_wide - px(8), 0));
+}
+
 void Editor::show_routing() {
     if (!r_.routing)
         return;
@@ -2489,8 +2510,7 @@ void Editor::show_routing() {
     while (SendMessageW(r_.routing, LVM_DELETECOLUMN, 0, 0))
         ;
     const auto& t = response_.routing;
-    const int column_wide =
-        std::max(px(90), (full_width() - px(60)) / std::max(1, static_cast<int>(t.columns.size())));
+    const int column_wide = routing_column_wide();
     const auto add_column = [&](int i, const std::wstring& title, int w) {
         LVCOLUMNW column{};
         column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
