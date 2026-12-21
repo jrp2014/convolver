@@ -89,6 +89,9 @@ void disable_filter_sharing(bool disabled) noexcept;
 // so that a filter at the limit can be tested without one of 1 GiB; 0
 // restores the limit. Not thread-safe: call before constructing engines.
 void force_storage_limit(std::size_t floats) noexcept;
+// Tests only (PERF-84): validation adds to `*count` the taps it reads to
+// check that they are finite; nullptr stops it. Not thread-safe.
+void count_validated_taps(std::size_t* count) noexcept;
 // PERF-76 (jrp, 13 December 2026): the latency for an offline render that
 // asks for none. Latency 16384 rendered 1.2 to 3.1 times faster than 0 in
 // the measured renders and, trimmed, differs from it only by float rounding

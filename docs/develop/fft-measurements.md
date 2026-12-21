@@ -67,6 +67,10 @@
   PFFFT on the [M5 Max](#m5-max-scheduler-results). The Accelerate
   crossover peak rose by 167 ns. See the [Linux comparison](#avoiding-simultaneous-transforms)
   and the [hosted results](#native-windows-arm64-msvc-after-fft-11) for other machines.
+- Mixing when nothing ramps (PERF-85, 21 December 2026): reading the
+  shares as constants took 4–8% less time per frame with short filters,
+  where the mix is much of the work, with the same output bits
+  ([mixing in the steady state](#mixing-in-the-steady-state)).
 - Many instances on one host thread (PERF-55, 7 December 2026): with each
   living instance's schedule started at its own point, the 99th-percentile
   callback of eight to 32 instances fell by 35–53% in 64-frame callbacks,
@@ -171,8 +175,8 @@ files, analysis scratch space and other process memory.
 No pair call exceeded its period in 107,520 timed calls across both
 block sizes. These were unpaced wall times on one Mac. They exclude
 host scheduling, plug-in overhead and preparation. They cannot establish
-how many instances will meet a host deadline. Matching was off. The
-30 s responses exceed the prototype's 1,048,576-tap matching limit.
+how many instances will meet a host deadline. Matching was off because
+the prototype at that time could match only up to 1,048,576 taps.
 
 The [benchmark](../../tests/native/benchmarks/comparison.cpp) uses
 distinct seeded noise for the two filters. Corrections, crossover and
@@ -190,6 +194,64 @@ cmake -S . -B build-pair -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYP
 cmake --build build-pair --target convolver_comparison_benchmark
 build-pair/convolver_comparison_benchmark > pair.csv
 ```
+
+### Preparing matched reverbs
+
+On 20 December 2026 the private processor matched two 30 s reverbs at
+48 kHz in 484 ms for stereo and 872 ms for true stereo on the same M5 Max.
+The two engines alone account for little of that time. The best serial
+experiment took 98 and 179 ms respectively, using the response analysis
+transform from [#735](https://github.com/jrp2014/convolver/pull/735)
+and a cheaper way of computing the same frequency weights.
+
+[Raw times and offsets](../benchmarks/2026-12-20-edge4-matching.csv).
+Each cell gives the median and maximum in milliseconds for five fresh
+constructions from the same in-memory filters as above. The timer includes
+validation, matching when on, and preparing both engines. It excludes file
+I/O, destruction, plug-in work and playback. Matching runs first in round
+zero and the order alternates. To repeat the first two rows with the
+Release build above, run `build-pair/convolver_comparison_benchmark --prepare`.
+
+| Method | Stereo median / max (ms) | True stereo median / max (ms) |
+| --- | ---: | ---: |
+| Matching off (`portable`, matching 0) | 17 / 18 | 35 / 35 |
+| Matching on (`portable`) | 484 / 488 | 872 / 882 |
+| Two workers (`bounded2`) | 258 / 271 | 480 / 482 |
+| Ooura (`rdft`) | 165 / 185 | 244 / 249 |
+| Ooura with real power ratios (`ooura`) | 98 / 111 | 179 / 183 |
+| Same with two workers (`ooura2`) | 46 / 56 | 83 / 86 |
+| Accelerate with real power ratios (`fast`) | 191 / 219 | 289 / 292 |
+| Same with two workers (`fast2`) | 105 / 110 | 155 / 169 |
+
+The processor computes the full zero-padded spectrum in interleaved
+groups. A longer impulse takes more passes, and each pass reads every tap,
+so beyond 1,048,576 taps the matching time grows with the square of the
+length; only the 256 MiB prepared-engine budget bounds it. A
+16,777,216-tap mono filter at 96 kHz is admitted, and took 3.15 s to
+prepare in a Release build on the Linux cloud VM (the
+[independent review of #737](https://github.com/jrp2014/convolver/pull/737#issuecomment-7896919235),
+20 December 2026), so load qualification must cover the longest bank
+admitted. The transform and weights together still take at most 40 MiB
+plus one double, separate from any summed routing kernel and the 256 MiB
+prepared-engine budget.
+
+The last six rows were experiments outside the tree, built with AppleClang
+21 at `-O3 -DNDEBUG`. Each worker analysed one filter while the calling
+thread built both engines. The real transforms used the full 4,194,304
+points in one pass per channel pair, either Ooura's double `rdft` from
+`c3640d84` or Accelerate's `vDSP_fft_zripD` with power divided by four.
+For each K section the faster weights used the squared magnitude of
+`a + b z + c z²` as `(b + (a + c) x)² + (a - c)² (1 - x²)`, where
+`x` is the cosine of the angle. Offsets agreed within 0.000000001 dB
+on these two pairs. Ooura used about 64 MiB per analysis for the
+transform, weights and work tables, or 128 MiB for two at once.
+
+The serial Ooura experiment with real power ratios leaves about 67 ms
+after the slowest true-stereo preparation. Test that first with a fixed
+scratch budget and the grouped calculation for larger grids. A full
+[load-timing test](load-timing.md) must include all work holding the host
+thread, up to 250 ms for 30 s, and check for late callbacks and calls over
+half a period during loading. These measurements cannot qualify a host.
 
 ## Comparison with Zita Convolver
 
@@ -3085,6 +3147,49 @@ percentage change with moves enabled. Check the individual trials in
 those measurements on an idle machine to see whether the increase
 persists. The model run checks that the output bits match.
 
+## Mixing in the steady state
+
+**Result:** reading the wet and dry shares as constants when nothing ramps
+(PERF-85), instead of copying the first frame's shares through each
+1,024-frame chunk, took 4.2–8.4% less time per frame and instance where
+the mix is a large part of the work (short filters), with the output the
+same bit for bit. With a 65,536-tap filter the mix is a small part, and the
+difference was within the machine's noise.
+
+Measured on 21 December 2026 on the 4-core Intel Xeon cloud VM at 2.30 GHz,
+Clang 23 Release builds with Ubuntu's FFTW 3.3.10, `convolver_instances_benchmark
+--flat-out`: eight instances of a stereo or multichannel filter of noise,
+one path per channel, at 48 kHz, played in series as fast as they could
+for 2 s a run. Baseline `main` at `be8165c`; candidate the PERF-85 branch.
+Six rounds alternated the builds (five for Latency 256). The figures are
+medians of the rounds, in ns per frame and instance
+([raw data](../benchmarks/2026-12-21-perf85-steady-mixing.csv), session 2
+and 3).
+
+| Filter | Channels | Callback, frames | Latency, frames | Baseline | PERF-85 | Change |
+| --- | --- | --- | --- | --- | --- | --- |
+| 256 taps | 2 | 64 | 0 | 25.6 | 24.5 | −4.2% |
+| 256 taps | 8 | 1,024 | 0 | 99.1 | 94.8 | −4.3% |
+| 256 taps | 8 | 1,024 | 256 | 71.2 | 67.5 | −5.3% |
+| 64 taps | 16 | 1,024 | 0 | 108.8 | 99.7 | −8.4% |
+| 65,536 taps | 2 | 512 | 0 | 124.6 | 119.0 | −4.5%, noise |
+
+The 65,536-tap runs fell into two groups, about 100 and 130 ns, in both
+builds (from 97 to 142 ns), so that row shows no difference. Two other ways
+were measured and not taken: only dropping the copy of the outgoing
+filter's share, which nothing read in the steady state, changed the short
+filters by −1.8% to −0.2% (session 2); and reading every frame's share
+through a step of 0 or 1 made them 1.1–4.3% slower (session 1).
+
+Bit for bit: `native.host`'s `long_callbacks_chunked` compares, bit for
+bit, the same audio played in callbacks of different lengths through a
+replacement and new settings, so it fails if the steady chunks mix
+differently from the ramping ones. In addition, a scratch program played 400 callbacks of 1 to 4,096 frames
+through a stereo filter with a dry signal, in float at Latency 0 and 256 and
+in double at Latency 0 and 128, while changing Gain, Mix, bypass and mute
+and replacing the filter. All 21 MB of output from the baseline and
+candidate libraries were the same.
+
 ## Supported workloads
 
 PERF-3's one measurement exercise (21 November 2026): callback times,
@@ -4008,6 +4113,38 @@ for round in 1 2 3; do
   done
 done
 ```
+
+### Mixing in the steady state
+
+Build `convolver_instances_benchmark` (Release,
+`-DCONVOLVER_BUILD_BENCHMARKS=ON`) from each revision. Session 2 alternated
+three builds: the baseline, the candidate, and a third (`no_old_fill`) with
+only the line that copied the outgoing filter's share removed from the
+baseline. Session 3 alternated the baseline and candidate at Latency 256:
+
+```sh
+for round in 1 2 3 4 5 6; do
+  for build in build-base build-no-old-fill build-candidate; do
+    for args in "--taps 256 --channels 8 --callback 1024" \
+        "--taps 64 --channels 16 --callback 1024" \
+        "--taps 256 --channels 2 --callback 64" \
+        "--taps 65536 --channels 2 --callback 512"; do
+      $build/convolver_instances_benchmark $args --instances 8 --seconds 2 --flat-out |
+        tail -1 | sed "s|^|$build,|"
+    done
+  done
+done
+for round in 1 2 3 4 5; do
+  for build in build-base build-candidate; do
+    $build/convolver_instances_benchmark --taps 256 --channels 8 --callback 1024 \
+      --latency 256 --instances 8 --seconds 2 --flat-out | tail -1 | sed "s|^|$build,|"
+  done
+done
+```
+
+Session 1 ran the first three workloads five times each, for 3 s, with a
+build that kept the baseline's copies out and read every share at
+`t * step`, `step` being 0 in the steady state and 1 otherwise.
 
 ### Supported workloads
 

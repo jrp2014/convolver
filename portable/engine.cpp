@@ -21,6 +21,9 @@ namespace {
 constexpr std::size_t max_paths = 4096, max_routes = 4096, max_storage = 1U << 28;
 // Tests only (detail::force_storage_limit): a lower limit; 0 means max_storage.
 std::size_t forced_storage_limit = 0;
+// Tests only (detail::count_validated_taps): where validate() adds the taps
+// it reads; null for none.
+std::size_t* validated_taps = nullptr;
 std::size_t checked_add(std::size_t a, std::size_t b) {
     if (b > std::numeric_limits<std::size_t>::max() - a)
         throw std::length_error("sample count overflow");
@@ -147,6 +150,8 @@ DeclaredResources validate(const Configuration& c, std::size_t latency,
     }
     for (std::size_t index = 0; index < c.paths.size(); ++index) {
         const auto& p = c.paths[index];
+        if (nonfinite_path == read_taps && validated_taps)
+            *validated_taps += p.impulse.size();
         if (nonfinite_path == read_taps ? !std::ranges::all_of(p.impulse, detail::finite_sample)
                                         : index == nonfinite_path)
             throw std::invalid_argument("impulse contains nonfinite samples");
@@ -986,6 +991,9 @@ void tune_fft(std::size_t b, FftOptions options) {
 namespace detail {
 void force_storage_limit(std::size_t floats) noexcept {
     forced_storage_limit = floats;
+}
+void count_validated_taps(std::size_t* count) noexcept {
+    validated_taps = count;
 }
 std::size_t offline_latency(const Configuration& c) {
     constexpr std::size_t faster = 16384;

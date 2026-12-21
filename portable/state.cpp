@@ -175,8 +175,9 @@ struct Writer {
     }
 };
 // EDGE-1: what a list must be to be saved, or decoded: `with_other` when the
-// state also holds a filter or a failed load.
-void check_host_list(const HostList& list, bool with_other) {
+// state also holds a filter or a failed load. PERF-84: `validated` when its
+// filters were validated already, so each is validated once.
+void check_host_list(const HostList& list, bool with_other, bool validated) {
     if (with_other || list.size() < 2 || list.size() > max_list_entries)
         throw std::invalid_argument(damaged_list);
     std::uint32_t last = 0;
@@ -185,7 +186,8 @@ void check_host_list(const HostList& list, bool with_other) {
             e.label.size() > max_list_label_bytes || !detail::valid_utf8(e.label))
             throw std::invalid_argument(damaged_list);
         last = e.position;
-        validate_configuration(*e.filter);
+        if (!validated)
+            validate_configuration(*e.filter);
         // An IR file is kept as read; its default routings come from that.
         if (e.sound_file && !detail::read_as_is(*e.filter))
             throw std::invalid_argument(damaged_list);
@@ -336,7 +338,8 @@ HostStateView view_of(const HostState& state) noexcept {
             state.failed,
             state.settings,
             state.preset_name,
-            state.list.get()};
+            state.list.get(),
+            state.list && state.validated_list.lock() == state.list};
 }
 std::size_t encoded_host_state_size(const HostState& state) noexcept {
     return encoded_host_state_size(view_of(state));
@@ -344,9 +347,9 @@ std::size_t encoded_host_state_size(const HostState& state) noexcept {
 std::vector<std::byte> encode_host_state(const HostState& state) {
     return encode_host_state(view_of(state));
 }
-bool storable_host_list(const HostList& list) {
+bool storable_host_list(const HostList& list, bool validated) {
     try {
-        check_host_list(list, false);
+        check_host_list(list, false, validated);
         return true;
     } catch (const std::logic_error&) { // Also the engine's limits (std::length_error).
         return false;
@@ -400,12 +403,13 @@ Advice host_state_size_error(const HostState& whole) {
                 "convolver command-line tool can still render with it."};
 }
 void encode_host_state(const HostStateView& state, const HostStateWrite& write) {
-    if (state.configuration)
+    if (state.configuration && !state.validated)
         validate_configuration(*state.configuration);
     if (state.failed && state.configuration)
         throw std::invalid_argument("a failed load holds no filter");
     if (state.list)
-        check_host_list(*state.list, state.configuration != nullptr || state.failed);
+        check_host_list(*state.list, state.configuration != nullptr || state.failed,
+                        state.validated);
     if (!state.preset_name.empty() && !storable_preset_name(state.preset_name))
         throw std::invalid_argument("the preset name cannot be saved");
     if (state.settings)
@@ -569,13 +573,14 @@ HostState decode(Reader& r) {
             e.filter = std::make_shared<const Configuration>(read_filter(r));
             list.push_back(std::move(e));
         }
-        check_host_list(list, false);
+        check_host_list(list, false, true); // read_filter() validated each.
         state.list = std::make_shared<const HostList>(std::move(list));
     }
     if (header.filter)
         state.configuration = read_filter(r);
     if (r.left)
         throw std::invalid_argument(more_than_needed);
+    state.validated_list = state.list; // read_filter() validated each filter.
     return state;
 }
 Configuration read_filter(Reader& r) {

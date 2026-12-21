@@ -84,7 +84,10 @@ cases.
 - `native.comparison` checks the private wet-only comparison processor
   with matching on and off, a direct pink-noise power integral for a comb
   filter, signed routes, silent slots and allocation-guarded switches at
-  several callback sizes. Both sides of the pair retain their history
+  several callback sizes. A comb at the end of a 30 s response at 48 kHz
+  checks the matching offset. A 96 kHz comb places opposite taps one FFT
+  buffer apart and checks the weighted power against the exact repeating
+  sequence of bin powers. Both sides of the pair retain their history
   through a switch and back. A ten-second impulse checks that a late
   reflection and a second output's delay survive a switch during silence.
   Choosing a candidate starts its history without playing it. A delayed
