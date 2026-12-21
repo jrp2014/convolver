@@ -13,7 +13,7 @@
 ## Done
 
 - [x] **PERF-85 — Steady-state mixing without per-chunk fills.** 21
-  December 2026, PR #PRNUM: when nothing ramps, `HostProcessor` mixes with
+  December 2026, PR #753: when nothing ramps, `HostProcessor` mixes with
   the first frame's wet and dry shares as constants instead of copying
   them, and the outgoing filter's unread share, through the chunk; 4.2–8.4%
   less time per frame with short filters, the output the same bit for bit
