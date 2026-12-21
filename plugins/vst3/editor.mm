@@ -183,6 +183,16 @@ Editor::Editor(Controller& controller) : EditorView(&controller), link_(std::mak
           c->reset_meters();
       return YES; // The processor waits for its lock.
     };
+    // EDGE-2 step 7: Response asks the processor's analysis of its filter
+    // through the controller, in-process, and stops it when not shown.
+    view_.responseSource = ^convolver::ResponseAnalysis::Answer(void) {
+        Controller* c = held->controller;
+        return c ? c->response() : convolver::ResponseAnalysis::Answer{};
+    };
+    view_.responseStop = ^{
+      if (Controller* c = held->controller)
+          c->stop_response();
+    };
     [view_ refresh];
     // The view has fitted itself to its content: the size the host asks for
     // before attaching it.

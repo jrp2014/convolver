@@ -586,6 +586,7 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
             inputs.push_back(p.input);
     for (const auto i : inputs)
         c.inputs.push_back("In " + std::to_string(i + 1));
+    c.input_numbers = inputs;
     c.input =
         std::ranges::find(inputs, choices.input) != inputs.end() ? choices.input : inputs.front();
     std::vector<const PairResponse*> pairs;
@@ -1062,6 +1063,79 @@ double cursor_step(const ResponseContent& c, double x, int steps) {
         i = static_cast<std::ptrdiff_t>(xs.size()) - 1;
     i = std::clamp<std::ptrdiff_t>(i + steps, 0, static_cast<std::ptrdiff_t>(xs.size()) - 1);
     return xs[static_cast<std::size_t>(i)];
+}
+
+double cursor_key(const ResponseContent& c, double x, CursorKey key, bool shift) {
+    const int steps = shift ? 10 : 1;
+    switch (key) {
+    case CursorKey::left:
+        return cursor_step(c, x, -steps);
+    case CursorKey::right:
+        return cursor_step(c, x, steps);
+    case CursorKey::home:
+        return cursor_step(c, x, std::numeric_limits<int>::min() / 2);
+    case CursorKey::end:
+        break;
+    }
+    return cursor_step(c, x, std::numeric_limits<int>::max() / 2);
+}
+
+std::vector<double> spread_labels(const std::vector<double>& wanted, double gap, double low,
+                                  double high) {
+    std::vector<std::size_t> order(wanted.size());
+    for (std::size_t i = 0; i < order.size(); ++i)
+        order[i] = i;
+    std::ranges::stable_sort(order, {}, [&](std::size_t i) { return wanted[i]; });
+    std::vector<double> at(wanted.size());
+    // Down from the top, each at least `gap` below the one before; then up
+    // from the bottom, each at least `gap` above the one after; then the
+    // top again, so a crowd taller than the room starts at the top.
+    double previous = -std::numeric_limits<double>::infinity();
+    for (const auto i : order) {
+        at[i] = std::max({wanted[i], low, previous + gap});
+        previous = at[i];
+    }
+    double next = std::numeric_limits<double>::infinity();
+    for (auto i = order.rbegin(); i != order.rend(); ++i) {
+        at[*i] = std::min({at[*i], high, next - gap});
+        next = at[*i];
+    }
+    for (const auto i : order)
+        at[i] = std::max(at[i], low);
+    return at;
+}
+
+std::optional<std::size_t> curve_at(const PlotPanel& panel, double x, double y_fraction,
+                                    double tolerance) {
+    std::optional<std::size_t> nearest;
+    double distance = tolerance;
+    for (const auto& k : panel.curves) {
+        if (!k.output)
+            continue;
+        const double y = value_at(k, x);
+        if (!std::isfinite(y))
+            continue;
+        const double d = std::abs(panel.y.fraction(y) - y_fraction);
+        if (d <= distance) {
+            distance = d;
+            nearest = k.output;
+        }
+    }
+    return nearest;
+}
+
+double level_fraction(float magnitude) {
+    if (!(magnitude > 0))
+        return 0;
+    const double db = 20 * std::log10(static_cast<double>(magnitude));
+    return std::clamp(1 - db / level_floor_db, 0.0, 1.0);
+}
+
+std::string speaker_level(const OutputMeterContent& meters, std::size_t output) {
+    if (output >= meters.rows.size() ||
+        meters.rows[output].name != "Out " + std::to_string(output + 1))
+        return "";
+    return meters.rows[output].level;
 }
 
 std::string copy_data(const ResponseContent& c) {

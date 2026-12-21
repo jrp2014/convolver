@@ -593,6 +593,22 @@ void window() {
             "stale examples after the folder disappeared");
     std::filesystem::remove_all(folder);
 
+    // EDGE-2 step 7: Response, the workspace the window opens on, shows the
+    // playing filter's analysis, which the controller asks the processor
+    // for: Echo's three repeats, on the view a short filter opens on.
+    CONVOLVER_RESPONSE_WORKSPACE* response = shown.responseWorkspace;
+    for (int i = 0; i < 200 && !response.content.message.empty(); ++i) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        [shown refresh];
+    }
+    require(shown.workspaceBar.selectedSegment == 0 && !response.hidden &&
+                response.content.message.empty() && !response.content.panels.empty() &&
+                [response.plot.accessibilityLabel hasSuffix:@"response, In 1 to Out 1"] &&
+                response.plot.accessibilityChartDescriptor != nil &&
+                response.headlineField.stringValue.length > 0,
+            "Response for Echo: '" + response.content.message + "' " +
+                text(response.plot.accessibilityLabel));
+
     // Copy Diagnostics puts the report and the log lines on the pasteboard.
     shown.pasteboard = [NSPasteboard pasteboardWithUniqueName];
     [shown.diagnosticsButton performClick:nil];
@@ -603,7 +619,7 @@ void window() {
     // Showing the reference lines makes the view taller: it asks the host
     // for the new size, and the host's onSize keeps it in place. PLUG-102:
     // they are in Details, which the bar shows first.
-    [shown showWorkspace:1];
+    [shown showWorkspace:2];
     frame.asked.clear();
     [shown showReference:YES];
     require(!frame.asked.empty() &&
@@ -689,9 +705,9 @@ void mix_note() {
         ignored = ignored ||
                   [value.stringValue rangeOfString:@"inputs 3–6 ignored"].location != NSNotFound;
     require(ignored, "Host channels does not name the ignored inputs");
-    [shown showWorkspace:0];
+    [shown showWorkspace:1];
     const auto rows = text(shown.outputRowsField.stringValue);
-    const auto button = text([shown.workspaceBar labelForSegment:0]);
+    const auto button = text([shown.workspaceBar labelForSegment:1]);
     require(button == "Outputs" && rows == SurroundCrossover::expected_rows("\n", ""),
             "Outputs for a 2 to 6 crossover: " + rows + " | " + button);
     require(view->removed() == kResultOk, "mix note remove");
@@ -773,7 +789,7 @@ void output_section_follows_meters() {
                 text(view.outputRowsField.stringValue));
     // PLUG-102: samples over full scale stay in Speakers, with a sign on
     // its segment of the bar; the problems area is for the report's problem.
-    require([view.workspaceBar imageForSegment:0] != nil &&
+    require([view.workspaceBar imageForSegment:1] != nil &&
                 [[view.workspaceBar toolTipForSegment:0] length] > 0,
             "no sign of clipping on the bar");
     [view.clearPeaksButton performClick:nil];
@@ -785,7 +801,7 @@ void output_section_follows_meters() {
                     isEqualToString:@(convolver::view::meter_note().c_str())] &&
                 [view.outputSummaryField.stringValue
                     isEqualToString:@"No audio in 0.0 s; no samples over full scale"] &&
-                [view.workspaceBar imageForSegment:0] == nil,
+                [view.workspaceBar imageForSegment:1] == nil,
             "after Clear Peaks: " + text(view.outputSummaryField.stringValue));
     [view refresh];
     require(resets == 2, "Clear Peaks asked again once taken");

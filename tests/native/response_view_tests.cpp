@@ -287,6 +287,7 @@ void routing_view() {
     const auto f = response_content(s, ch);
     require(f.inputs.size() == 2 && f.input == 1 && f.legend.size() == 1 && f.legend[0].output == 1,
             "In 2 reaches Out 2 only");
+    require(f.input_numbers == std::vector<std::size_t>{0, 1}, "the menu's inputs");
 }
 
 void cursor_and_data() {
@@ -304,6 +305,44 @@ void cursor_and_data() {
     const auto data = copy_data(c);
     require(data.starts_with(c.caption + "\nFrequency (Hz)\t"), "Copy Data names the mode first");
     require(std::ranges::count(data, '\n') > 300, "a row a cell");
+}
+
+// What both windows lay out alike: the end labels, a click on a curve, the
+// keyboard cursor and the selected speaker's level.
+void window_layout() {
+    // Apart and in order, as near their curves as the room allows.
+    auto at = spread_labels({50, 52, 10, 200}, 14, 0, 100);
+    require(at[2] == 10 && at[0] == 50 && at[1] == 64 && at[3] == 100, "spread");
+    at = spread_labels({95, 96, 97}, 14, 0, 100);
+    require(at[2] == 100 && at[1] == 86 && at[0] == 72, "pushed up from the bottom");
+    at = spread_labels({0, 0, 0}, 60, 0, 100);
+    require(at[0] == 0 && at[1] >= 0 && at[2] >= at[1], "a crowd starts at the top");
+    // A click near a speaker's curve selects it; far from any, nothing.
+    const auto r = analyse_response(crossover());
+    ResponseChoices ch;
+    ch.view = ResponseView::frequency;
+    const auto c = response_content(ready(r), ch);
+    const auto& panel = c.panels[0];
+    const auto& woofer =
+        *std::ranges::find(panel.curves, std::optional<std::size_t>(0), &PlotCurve::output);
+    const double y100 = panel.y.fraction(woofer.y[static_cast<std::size_t>(
+        std::ranges::lower_bound(woofer.x, 100.0) - woofer.x.begin())]);
+    require(curve_at(panel, 100, y100, 0.03) == std::optional<std::size_t>(0), "the woofer");
+    require(!curve_at(panel, 100, y100 - 0.5, 0.03), "nothing there");
+    // Home and End, and Shift for ten.
+    const double x = cursor_step(c, 1000, 0);
+    require(cursor_key(c, x, CursorKey::home, false) == panel.curves.back().x.front() &&
+                cursor_key(c, x, CursorKey::end, false) == panel.curves.back().x.back(),
+            "the ends");
+    require(cursor_key(c, x, CursorKey::right, true) == cursor_step(c, x, 10), "ten steps");
+    // The level bar and its words.
+    require(level_fraction(1) == 1 && level_fraction(0) == 0 && level_fraction(1e-6F) == 0 &&
+                std::abs(level_fraction(static_cast<float>(std::pow(10, -30.0 / 20))) - 0.5) < 1e-6,
+            "the bar from -60 to 0 dBFS");
+    OutputMeterContent meters;
+    meters.rows = {{"Out 1", "-10.0 dBFS now", true}, {"Out 2", "no audio yet", false}};
+    require(speaker_level(meters, 1) == "no audio yet" && speaker_level(meters, 2).empty(),
+            "the selected speaker's level");
 }
 
 void bass_advisory() {
@@ -363,6 +402,7 @@ int main(int argc, char** argv) {
             {"decay_view", decay_view},
             {"routing_view", routing_view},
             {"cursor_and_data", cursor_and_data},
+            {"window_layout", window_layout},
             {"bass_advisory", bass_advisory},
             {"preferences", preferences},
         };

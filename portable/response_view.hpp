@@ -194,7 +194,8 @@ struct ResponseContent {
     // plays. Empty when the plot is drawn.
     std::string message;
     ResponseView view = ResponseView::frequency;
-    std::vector<std::string> inputs; // The input menu, shown with more than one.
+    std::vector<std::string> inputs;        // The input menu, shown with more than one.
+    std::vector<std::size_t> input_numbers; // Each entry's input, 0-based.
     std::size_t input = 0;
     std::size_t output = 0; // The selected speaker, possibly corrected.
     std::vector<LegendEntry> legend;
@@ -226,6 +227,34 @@ double cursor_step(const ResponseContent&, double x, int steps);
 // line naming the mode; for Decay the decay times by band after them.
 std::string copy_data(const ResponseContent&);
 
+// --- What both windows lay out alike ---------------------------------------
+
+// Where each curve's end label goes: its curve ends at `wanted` (in the
+// window's units, growing downwards); labels keep `gap` apart and within
+// `low` to `high`, in the same order, as close to their curves as that
+// allows. Returned in the order given.
+std::vector<double> spread_labels(const std::vector<double>& wanted, double gap, double low,
+                                  double high);
+// The speaker whose curve passes nearest a click: `x` in the panel's units,
+// `y_fraction` from the panel's bottom (0) to its top (1). None when no
+// speaker's curve lies within `tolerance` (a fraction of the height).
+std::optional<std::size_t> curve_at(const PlotPanel&, double x, double y_fraction,
+                                    double tolerance);
+// The selected speaker's live level under the plot: the bar's fill, 0 at
+// level_floor_db or below and 1 at full scale; and the meters' words for
+// it ("−10.1 dBFS now, peak −3.2 dBFS"), empty while there are none.
+inline constexpr double level_floor_db = -60;
+double level_fraction(float magnitude);
+std::string speaker_level(const OutputMeterContent&, std::size_t output);
+// What the plot's keyboard keys do (the plan's Accessibility): Left and
+// Right one cell or point, Shift for ten, Home and End to the ends.
+enum class CursorKey { left, right, home, end };
+double cursor_key(const ResponseContent&, double x, CursorKey, bool shift);
+// The help the plot gives a screen reader and as its tooltip.
+inline constexpr const char* plot_help =
+    "Click a curve to select its speaker. With the plot focused, Left and Right move the "
+    "cursor (Shift for ten steps), Home and End go to the ends.";
+
 // A boost below this frequency of more than this many dB above the filter's
 // level between 200 Hz and 2 kHz (their median) is an advisory.
 inline constexpr double bass_advisory_hz = 100;
@@ -247,5 +276,10 @@ inline constexpr const char* try_label = "Try:";
 inline constexpr const char* scale = "Scale:";
 inline constexpr const char* start = "Start";
 inline constexpr const char* whole = "Whole";
+inline constexpr const char* speaker = "Speaker:";
 } // namespace words
+// The plot's height at the window's smallest size, in points (pixels at
+// 100% on Windows): its curves keep more than the plan's least of 110
+// points beside the axes' labels.
+inline constexpr double plot_height = 180;
 } // namespace convolver::view

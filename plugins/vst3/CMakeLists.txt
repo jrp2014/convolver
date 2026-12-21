@@ -81,8 +81,9 @@ if(APPLE)
     string(REPLACE "." "_" vst3_class_version "${Convolver_VERSION}")
     set(mac_editor "${PROJECT_SOURCE_DIR}/plugins/editor/mac")
     set(vst3_editor_sources "${CMAKE_CURRENT_SOURCE_DIR}/editor.mm"
-        "${mac_editor}/diagnostic_view.mm" "${mac_editor}/setting_rows.mm")
-    set(vst3_view_classes "CONVOLVER_DIAGNOSTIC_VIEW=ConvolverVST3View_${vst3_class_version};CONVOLVER_SETTING_ROWS=ConvolverVST3SettingRows_${vst3_class_version};CONVOLVER_SETTING=ConvolverVST3Setting_${vst3_class_version}")
+        "${mac_editor}/diagnostic_view.mm" "${mac_editor}/setting_rows.mm"
+        "${mac_editor}/response_workspace.mm")
+    set(vst3_view_classes "CONVOLVER_DIAGNOSTIC_VIEW=ConvolverVST3View_${vst3_class_version};CONVOLVER_SETTING_ROWS=ConvolverVST3SettingRows_${vst3_class_version};CONVOLVER_SETTING=ConvolverVST3Setting_${vst3_class_version};CONVOLVER_RESPONSE_PLOT=ConvolverVST3ResponsePlot_${vst3_class_version};CONVOLVER_RESPONSE_WORKSPACE=ConvolverVST3ResponseWorkspace_${vst3_class_version}")
     set_source_files_properties(${vst3_editor_sources} PROPERTIES
         COMPILE_OPTIONS "-fobjc-arc"
         COMPILE_DEFINITIONS "${vst3_view_classes}"
@@ -138,7 +139,8 @@ endif()
 target_include_directories(convolver_vst3 PRIVATE "${Convolver_BINARY_DIR}/generated")
 smtg_target_configure_version_file(convolver_vst3)
 if(APPLE)
-    target_link_libraries(convolver_vst3 PRIVATE "-framework Cocoa")
+    # EDGE-2 step 7: the Response plot's audio graph (AXChartDescriptor).
+    target_link_libraries(convolver_vst3 PRIVATE "-framework Cocoa" "-framework Accessibility")
     set_target_properties(convolver_vst3 PROPERTIES
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in")
 endif()
@@ -192,7 +194,7 @@ if(CONVOLVER_BUILD_TESTS)
         ${vst3_file_libraries} ${vst3_editor_libraries})
     if(APPLE)
         target_link_libraries(convolver_vst3_test_adapter PUBLIC "-framework AppKit"
-            "-framework Cocoa")
+            "-framework Cocoa" "-framework Accessibility")
     endif()
     add_dependencies(convolver_vst3_test_adapter convolver_build_version)
     function(convolver_vst3_test_program target)
