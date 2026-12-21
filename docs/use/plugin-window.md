@@ -39,14 +39,16 @@ mode, Mix and Latency, and show the Status parameter, but not the filter's
 description, the problems area or Choose Filter: switch to the plug-in's own
 view to choose a filter.
 
-The window opens 560 points wide (on Windows, 560 units of 1/96 inch,
-larger at higher display scaling), as tall as its content. Where the host
-lets you resize a plug-in's window, drag its edge to make it up to 1,600
-wide and as tall as you like: the plot takes the extra room, and
-everything else stays where it was. It cannot be made narrower than 560 or
-shorter than its content with the plot at its least. The next window opens
-at the size you gave the last one. Everything is in the window at its
-smallest size, so a host that does not let you resize it loses nothing.
+The first window opens 560 points wide (on Windows, 560 units of 1/96
+inch, larger at higher display scaling) and as tall as its content. Where
+the host lets you resize a plug-in's window, drag its edge to make it up to
+1,600 wide and as tall as you like: the plot takes the extra room, and the
+rows and text widen with the window. A shorter window takes height from the
+plot first, then from the parts that scroll. In a VST3 host the window
+cannot be made narrower than 560 or shorter than that least. The next
+window opens at the width you gave the last one, and at least at the
+height. Everything is in the window at its smallest size, so a host that
+does not let you resize it loses nothing.
 
 ## What the window shows
 

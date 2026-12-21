@@ -575,6 +575,7 @@ NSString* legend_title(const LegendEntry& e) {
     NSTextField* optionsCaption_;
     BOOL beside_;
     BOOL placed_;
+    BOOL relayout_; // The width changed: apply shows the options' places again.
     NSStackView* stack_;
     ResponsePreferences preferences_;
     std::optional<ResponseView> chosenView_; // As chosen this session, or remembered.
@@ -854,9 +855,46 @@ NSString* legend_title(const LegendEntry& e) {
         return;
     widths_.set(wide);
     [self placeOptions];
-    if (shown_) {
-        shown_ = false; // Shown again whole, for the new width.
-        [self apply];
+    if (!shown_)
+        return;
+    [self breakLegend];
+    if (!routingScroll_.hidden)
+        [self showRouting];
+    relayout_ = YES;
+    [self apply];
+}
+
+// Puts the legend's entries in rows as wide as the workspace, moving the
+// entries already made, so a selected or focused one stays as it is.
+- (void)breakLegend {
+    NSMutableArray<NSView*>* entries = [NSMutableArray array];
+    for (NSStackView* row in legend_.arrangedSubviews)
+        [entries addObjectsFromArray:row.arrangedSubviews];
+    std::vector<std::size_t> now, wanted;
+    for (NSStackView* row in legend_.arrangedSubviews)
+        now.push_back(row.arrangedSubviews.count);
+    CGFloat used = 0;
+    for (NSView* entry in entries) {
+        const CGFloat need = ceil(entry.fittingSize.width) + 14;
+        if (wanted.empty() || used + need > widths_.now()) {
+            wanted.push_back(0);
+            used = 0;
+        }
+        ++wanted.back();
+        used += need;
+    }
+    if (wanted == now)
+        return;
+    for (NSStackView* row in [legend_.arrangedSubviews copy]) {
+        [legend_ removeArrangedSubview:row];
+        [row removeFromSuperview];
+    }
+    std::size_t next = 0;
+    for (const std::size_t count : wanted) {
+        NSStackView* row = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 14);
+        for (std::size_t i = 0; i < count; ++i)
+            [row addArrangedSubview:entries[next++]];
+        [legend_ addArrangedSubview:row];
     }
 }
 
@@ -968,9 +1006,11 @@ NSString* legend_title(const LegendEntry& e) {
 // anything changed.
 - (BOOL)apply {
     auto c = response_content(sourced_ ? source_ : ResponseSource{}, [self choices]);
-    // Plot options, Show Cursor and the disclosures change no content.
-    if (shown_ && c == content_ && preferences_ == shownPreferences_)
+    // Plot options, Show Cursor and the disclosures change no content; a new
+    // width (setWidth:) may change where the options stand.
+    if (shown_ && !relayout_ && c == content_ && preferences_ == shownPreferences_)
         return NO;
+    relayout_ = NO;
     shownPreferences_ = preferences_;
     const bool first = !shown_;
     const auto before = content_;
@@ -1017,7 +1057,7 @@ NSString* legend_title(const LegendEntry& e) {
     [_smoothingMenu selectItemAtIndex:std::ranges::find(smoothings, preferences_.smoothing) -
                                       smoothings.begin()];
     _cursorButton.state = preferences_.cursor ? NSControlStateValueOn : NSControlStateValueOff;
-    _cursorButton.hidden = routing;
+    _cursorButton.hidden = routing || !plot;
     _pathsButton.hidden = !c2.paths_available || c2.view != ResponseView::frequency;
     _pathsButton.state = preferences_.paths ? NSControlStateValueOn : NSControlStateValueOff;
     _plot.showsCursor = preferences_.cursor;
@@ -1210,7 +1250,7 @@ NSString* legend_title(const LegendEntry& e) {
 // The user's choices, remembered across sessions and hosts.
 - (void)chose {
     if (const auto file = response_preferences_path(); !file.empty())
-        write_response_preferences(file, preferences_);
+        write_response_preferences(file, with_remembered_size(file, preferences_));
     [self apply];
     if (_heightChanged)
         _heightChanged();

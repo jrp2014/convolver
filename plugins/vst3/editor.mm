@@ -138,8 +138,9 @@ class Editor final : public EditorView {
     void stop_following();
     SharedLink link_;
     CONVOLVER_DIAGNOSTIC_VIEW* view_ = nil;
-    id observer_ = nil; // The view's frame-change observer while attached.
-    ViewRect checked_;  // The size checkSizeConstraint() last gave.
+    id observer_ = nil;   // The view's frame-change observer while attached.
+    ViewRect checked_;    // The size checkSizeConstraint() last gave.
+    bool asking_ = false; // follow_size() is asking the host for a size.
 };
 
 Editor::Editor(Controller& controller) : EditorView(&controller), link_(std::make_shared<Link>()) {
@@ -273,7 +274,8 @@ tresult PLUGIN_API Editor::checkSizeConstraint(ViewRect* size) {
         size->right = size->left + static_cast<int32>(std::lround(within.width));
         size->bottom = size->top + static_cast<int32>(std::ceil(within.height));
     }
-    checked_ = *size;
+    if (!asking_)
+        checked_ = *size;
     return kResultTrue;
 }
 
@@ -291,8 +293,10 @@ void Editor::follow_size() {
                     static_cast<int32>(std::lround(size.height)));
     if (wanted.getWidth() == rect.getWidth() && wanted.getHeight() == rect.getHeight())
         return;
-    if (plugFrame->resizeView(this, &wanted) != kResultTrue &&
-        wanted.getHeight() > rect.getHeight())
+    asking_ = true; // A host may check the size it gives: not the user's.
+    const bool granted = plugFrame->resizeView(this, &wanted) == kResultTrue;
+    asking_ = false;
+    if (!granted && wanted.getHeight() > rect.getHeight())
         view_.availableHeight = rect.getHeight(); // Until the content fits it again.
     if (view_.superview)
         place();

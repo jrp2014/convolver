@@ -1146,7 +1146,7 @@ void window(const fs::path& picture) {
     }
     // PLUG-102: a host that keeps the window shorter than it asks. The
     // window gives way: Technical details scroll in less height, down to
-    // a few lines (least_text in editor_win.cpp, 48 at 96 DPI), and the top
+    // a few lines (least_part in window_model.hpp, 48 at 96 DPI), and the top
     // line stays at the top of the host's window. A host that then gives
     // more room has it taken.
     {
@@ -1607,6 +1607,16 @@ void window_resizing() {
     SendMessageW(views, CB_SETCURSEL, 1, 0);
     SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
                  reinterpret_cast<LPARAM>(views));
+    // A shorter workspace keeps the height the user gave, the room left
+    // above playback, whose last row stays at the bottom.
+    {
+        const RECT latency_at = own_rect(setting(shown, 3, win::label));
+        show_workspace(shown, convolver::view::Workspace::speakers);
+        require(same_rect(own_rect(shown), wide) &&
+                    own_rect(setting(shown, 3, win::label)).top == latency_at.top,
+                "resizing: Speakers moved playback or the window");
+        show_workspace(shown, convolver::view::Workspace::response);
+    }
 
     // Shorter than the content: the plot gives up height first, down to
     // its least, and every control stays inside the window.

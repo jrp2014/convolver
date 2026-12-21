@@ -15,6 +15,7 @@
 - Window model (EDGE-2): `fit_height()` shares out the height a window is
   given between the plot and the parts that scroll, and `window_width()`
   keeps a width within 560 to 1,600; both windows use them, and
-  `native.window_model` checks them. `vst3.editor` (macOS and Windows) and
-  `au.editor` resize the window and check the plot, the options' places,
-  the least size and the size remembered.
+  `native.window_model` checks them. `vst3.editor` (macOS and Windows)
+  resizes the window and checks the plot, the options' places, the least
+  size and the size remembered; `au.editor` checks the view following its
+  host's window.

@@ -487,9 +487,10 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // room (fit_height()); 0 for none. sized_: the user resized this window
     // (the host passed the size to checkSizeConstraint() first), so its
     // size is remembered when it closes.
-    double chosen_ = preferences_.window_width > 0 ? preferences_.window_height : 0;
+    double chosen_ = preferences_.window_height;
     bool sized_ = false;
-    ViewRect checked_; // The size checkSizeConstraint() last gave.
+    ViewRect checked_;    // The size checkSizeConstraint() last gave.
+    bool asking_ = false; // follow_size() is asking the host for a size.
     // Whether Show Cursor and Copy Data stand beside Plot shows, as the
     // controls' order last put them.
     std::optional<bool> options_beside_;
@@ -742,7 +743,7 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) try {
 
 tresult PLUGIN_API Editor::removed() try {
     // EDGE-2: the size the user gave this window, for the next one.
-    if (sized_ && hwnd_) {
+    if (sized_) {
         sized_ = false;
         preferences_.window_width = static_cast<int>(std::lround(width_));
         preferences_.window_height = static_cast<int>(std::lround(chosen_));
@@ -2155,12 +2156,19 @@ int Editor::arrange(bool place_controls, bool defer) {
                        {explanation_h / scale_, rows_h / scale_, details_h / scale_});
         // In whole pixels, rounded down, so the parts never take more room
         // than the window has.
-        const auto down = [&](double units) { return static_cast<int>(units * scale_); };
+        // A part fit_height() left as it was keeps its pixels.
+        const auto down = [&](double units) {
+            return static_cast<int>(std::floor(units * scale_ + 1e-6));
+        };
+        const auto give = [&](int& part, double units) {
+            if (units < part / scale_)
+                part = std::min(part, down(units));
+        };
         if (plot_h > 0)
             plot_h = down(fitted.plot);
-        explanation_h = std::min(explanation_h, down(fitted.parts[0]));
-        rows_h = std::min(rows_h, down(fitted.parts[1]));
-        details_h = std::min(details_h, down(fitted.parts[2]));
+        give(explanation_h, fitted.parts[0]);
+        give(rows_h, fitted.parts[1]);
+        give(details_h, fitted.parts[2]);
         // The plot's rounding, and the spare room, make up the height given.
         spare = std::max(0, px(target) - lay());
         if (plot_h > 0) {
@@ -2195,8 +2203,10 @@ void Editor::follow_size() {
         rect = wanted;
         return;
     }
-    if (plugFrame->resizeView(this, &wanted) != kResultTrue &&
-        wanted.getHeight() > rect.getHeight() && rect.getHeight() > 0) {
+    asking_ = true; // A host may check the size it gives: not the user's.
+    const bool granted = plugFrame->resizeView(this, &wanted) == kResultTrue;
+    asking_ = false;
+    if (!granted && wanted.getHeight() > rect.getHeight() && rect.getHeight() > 0) {
         available_ = rect.getHeight() / scale_;
         arrange(true);
         InvalidateRect(hwnd_, nullptr, TRUE);
@@ -2219,10 +2229,13 @@ tresult PLUGIN_API Editor::onSize(ViewRect* size) try {
     const double wide = window_width(size->getWidth() / scale_);
     bool changed = wide != width_;
     width_ = wide;
+    // A drag that changed only the width leaves the height to the content.
     if (user) {
         sized_ = true;
-        changed = changed || height / scale_ != chosen_;
-        chosen_ = height / scale_;
+        if (height != own.bottom - own.top) {
+            changed = changed || height / scale_ != chosen_;
+            chosen_ = height / scale_;
+        }
     }
     if (height < own.bottom - own.top)
         available_ = height / scale_; // Kept shorter than asked.
@@ -2246,7 +2259,8 @@ tresult PLUGIN_API Editor::checkSizeConstraint(ViewRect* size) try {
     const double wide = window_width(size->getWidth() / scale_);
     size->right = size->left + px(wide);
     size->bottom = size->top + std::max(size->getHeight(), least_height(wide));
-    checked_ = *size;
+    if (!asking_)
+        checked_ = *size;
     return kResultTrue;
 } catch (...) { // ROBUST-21: out of memory measuring the window.
     return kInternalError;
@@ -2258,10 +2272,12 @@ int Editor::least_height(double wide) {
     struct Kept {
         Editor& e;
         std::vector<int> separators = e.separators_;
+        std::vector<std::pair<RECT, LegendEntry>> swatches = e.swatches_;
         RECT dot = e.dot_, box = e.box_, icon = e.icon_rect_;
         double width = e.width_, available = e.available_, chosen = e.chosen_;
         ~Kept() {
             e.separators_ = std::move(separators);
+            e.swatches_ = std::move(swatches);
             e.dot_ = dot;
             e.box_ = box;
             e.icon_rect_ = icon;
@@ -2527,7 +2543,7 @@ void Editor::show_cursor_line() {
 void Editor::response_chosen(bool remember) {
     if (remember)
         if (const auto file = response_preferences_path(); !file.empty())
-            write_response_preferences(file, preferences_);
+            write_response_preferences(file, with_remembered_size(file, preferences_));
     apply_response();
     arrange(true);
     InvalidateRect(hwnd_, nullptr, TRUE);

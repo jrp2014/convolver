@@ -456,12 +456,19 @@ void preferences() {
     std::ofstream(file, std::ios::app)
         << "colour=purple\nview=Spectrogram\nnonsense\nwidth=-3\nheight=12.5\nwidth=\n";
     require(read_response_preferences(file) == p, "unknown lines and values change nothing");
-    // EDGE-2: a size is saved only whole: a window never given one saves none.
+    // EDGE-2: a width without a height (a drag that changed only the width).
     ResponsePreferences unsized = p;
     unsized.window_height = 0;
     require(write_response_preferences(file, unsized), "saved without a height");
     const auto read = read_response_preferences(file);
-    require(read.window_width == 0 && read.window_height == 0, "no size without both");
+    require(read.window_width == 760 && read.window_height == 0, "a width alone");
+    // Another window's choices keep the size saved since it opened.
+    ResponsePreferences other;
+    other.smoothing = Smoothing::none;
+    const auto kept = with_remembered_size(file, other);
+    require(kept.window_width == 760 && kept.window_height == 0 &&
+                kept.smoothing == Smoothing::none,
+            "the size kept with another window's choices");
     std::filesystem::remove_all(folder);
 }
 } // namespace

@@ -16,8 +16,10 @@ using namespace convolver::view;
 
 namespace {
 // The usual macOS panel layout (jrp's GarageBand run: the first version
-// filled whatever size the host offered and left most of it blank): a fixed
-// width and a height that fits the content. One column of stack views, top
+// filled whatever size the host offered and left most of it blank): 560
+// points wide and a height that fits the content, until the user resizes
+// the window (EDGE-2: up to 1,600 wide, the plot taking the room; widths_
+// and fit). One column of stack views, top
 // to bottom in reading and Tab order; labels of the form right-aligned with
 // a colon, as Apple's forms are. PLUG-73: the sizes the Windows window
 // shares come from the window model (layout in window_model.hpp).
@@ -419,7 +421,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     Widths widths_;
     CGFloat chosen_;
     BOOL sized_;
-    BOOL fitting_; // The view is setting its own frame.
+    BOOL fitting_;  // The view is setting its own frame,
+    NSSize fitted_; // to this size.
     NSView* spare_;
     NSLayoutConstraint* spareHeight_;
     NSLayoutConstraint* slotHeight_; // Speakers' slot under the rows.
@@ -461,8 +464,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (!self)
         return nil;
     widths_.start(inner);
-    if (remembered.window_width > 0 && remembered.window_height > 0)
-        chosen_ = remembered.window_height;
+    chosen_ = remembered.window_height;
     watch_.enable(false); // Start with the first window attachment.
     _pasteboard = [NSPasteboard generalPasteboard];
     report_ = [report copy];
@@ -936,8 +938,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     }
     ++_fitCount;
     const CGFloat height = [self arrange];
+    fitted_ = NSMakeSize(widths_.now() + 2 * margin, height);
     fitting_ = YES;
-    [self setFrameSize:NSMakeSize(widths_.now() + 2 * margin, height)];
+    [self setFrameSize:fitted_];
     fitting_ = NO;
     [self layoutSubtreeIfNeeded];
 }
@@ -945,6 +948,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // Sets the heights fit gives the plot and the scrolling parts, and returns
 // the height the content then takes; the view's frame is left as it is.
 - (CGFloat)arrange {
+    [stack_ layoutSubtreeIfNeeded]; // The texts at the width they now have.
     const auto text_height = [](NSTextView* view) {
         NSLayoutManager* layout = view.layoutManager;
         [layout ensureLayoutForTextContainer:view.textContainer];
@@ -1050,9 +1054,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (!(size.width > 0) || !(size.height > 0))
         return;
     [self setContentWidth:window_width(size.width) - 2 * margin];
+    // A drag that changed only the width leaves the height to the content.
     if (user) {
         sized_ = YES;
-        chosen_ = size.height;
+        if (std::abs(size.height - NSHeight(self.frame)) >= 0.5)
+            chosen_ = size.height;
     }
     if (size.height < NSHeight(self.frame) - 0.5)
         available_ = size.height; // Kept shorter than its content.
@@ -1061,36 +1067,40 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self fit];
 }
 
-// The Audio Unit's host sets the view's frame when the user resizes its
-// window (the view resizes with it, autoresizingMask); the view's own fit
-// sets it too.
+// The Audio Unit's host sets the view's frame when its window changes
+// size (the view resizes with it, autoresizingMask): the user's size while
+// they drag the window's edge (a live resize), otherwise the host's. The
+// view's own fit sets it too, and keeps the size it fitted while a host
+// that follows the view's frame resizes it in turn.
 - (void)setFrameSize:(NSSize)size {
-    if (fitting_ || NSEqualSizes(size, self.frame.size) || !self.window) {
+    if (fitting_) {
+        [super setFrameSize:fitted_];
+        return;
+    }
+    if (NSEqualSizes(size, self.frame.size) || !self.window) {
         [super setFrameSize:size];
         return;
     }
-    [self takeSize:size user:YES]; // Its fit sets the frame.
+    [self takeSize:size user:self.inLiveResize]; // Its fit sets the frame.
     if (fitHeld_)
         [super setFrameSize:size]; // Until the fit the show: in progress holds.
 }
 
 - (NSSize)sizeWithin:(NSSize)size {
-    const CGFloat wide = window_width(size.width);
-    return NSMakeSize(wide, std::max(size.height, [self leastHeight]));
-}
-
-// The height the content takes at the view's width with the plot and the
-// scrolling parts at their least: measured, then fitted back as it was.
-- (CGFloat)leastHeight {
+    // The least height at the width asked for: the widths set to it while
+    // measuring, then put back.
+    const CGFloat wide = window_width(size.width), now = widths_.now();
+    [self setContentWidth:wide - 2 * margin];
     const CGFloat available = available_, chosen = chosen_;
     available_ = 1; // Shorter than anything: every part at its least.
     chosen_ = 0;
     const CGFloat least = [self arrange];
     available_ = available;
     chosen_ = chosen;
+    [self setContentWidth:now];
     [self arrange];
     [self layoutSubtreeIfNeeded];
-    return least;
+    return NSMakeSize(wide, std::max(size.height, least));
 }
 
 // EDGE-2: the size the user gave this window, for the next one.

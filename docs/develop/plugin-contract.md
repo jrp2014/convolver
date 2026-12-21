@@ -1266,7 +1266,9 @@ How each adapter meets the contract where its format differs:
   the view keeps as its least height and remembers for the next window
   (`ResponsePreferences` in `portable/response_view.hpp`). The Windows
   view does the same in units of 1/96 inch, and the Audio Unit's view
-  resizes with its host's window (`autoresizingMask`). Everything goes through the edit controller on
+  resizes with its host's window (`autoresizingMask`), taking a size set
+  during the window's live resize as the user's and any other as the
+  host's. Everything goes through the edit controller on
   the host's main thread: settings as `beginEdit`, `performEdit` and
   `endEdit` (a drag is one edit; a click, a typed value, a menu choice or a
   reset is one each), with `setParamNormalized` for the controller's own
