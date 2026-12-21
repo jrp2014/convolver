@@ -106,7 +106,7 @@ goes first whenever one is found.
 | --- | --- | --- | --- |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
-| 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PERF-84, then PERF-85; API-4, PLUG-104 (after PLUG-102) and TEST-4; PLUG-105 after the Option E windows have run in hosts. The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
+| 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: API-4, PLUG-104 (after PLUG-102) and TEST-4; PLUG-105 after the Option E windows have run in hosts. The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
 
 ### Depends on
 
@@ -832,12 +832,6 @@ before-and-after measurement, before any fix. He rejected detaching stalled
 variable for LV2's `cleanup()` wait (a discarded request never signals it),
 and weaker atomics without a measurement and a correctness argument.
 
-- [ ] **PERF-84 — Validate a filter once when loading.** A configuration
-  list restored cold is validated up to five times per entry (decode,
-  `check_host_list`, `storable_host_list`, the tail, the estimate), and
-  `detail::estimate_attenuation` validates again for callers that already
-  have. **Done when** each filter is validated once, the restore benchmark
-  shows the gain before and after, and messages stay the same.
 - [ ] **API-4 — Named options for loading a configuration.**
   `detail::load_configuration` takes ten positional arguments, two pairs of
   them adjacent flags, at 122 call sites. **Done when** a named options

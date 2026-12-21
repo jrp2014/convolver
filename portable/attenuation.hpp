@@ -31,8 +31,9 @@ std::size_t configuration_tail_frames(const Configuration& c, std::size_t nonfin
 // too, so such a filter's figures are those of a silent one.
 bool plays_silence(const Configuration&) noexcept;
 // estimate_attenuation() with worst_case_peak(c) already found, as
-// HostFilter has it, so the bound is not computed again. Validates `c` as
-// estimate_attenuation() does; `worst_case_peak` must be worst_case_peak(c).
+// HostFilter has it, so the bound is not computed again. PERF-84: `c` must
+// be validated already (every caller has), and `worst_case_peak` must be
+// worst_case_peak(c).
 AttenuationEstimate estimate_attenuation(const Configuration& c, double worst_case_peak);
 // One uniform tap's contribution to s K'(s) - K(s), for t = s |h|
 // at least 0.01 and e = exp(-2t). The series handles smaller t.

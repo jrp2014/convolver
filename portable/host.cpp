@@ -693,6 +693,11 @@ HostSnapshot HostFilter::snapshot() const {
         saved.list = list_;
     else
         saved.configuration = current_.filter;
+    // PERF-84: what HostFilter holds was validated when it was accepted.
+    if (list_)
+        saved.validated = list_;
+    else
+        saved.validated = current_.filter;
     return saved;
 }
 
@@ -888,7 +893,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         // ROBUST-18: a list a saved state could not hold (an adapter's own
         // mistake, as decoding and importing check the same) is refused
         // before any entry is read.
-        if (list && !storable_host_list(*list))
+        if (list && !storable_host_list(*list, state.validated_list.lock() == state.list))
             refuse(HostFailureKind::state_unreadable,
                    {.problem =
                         "the list of filters is damaged: it has too few or too many entries, an "
