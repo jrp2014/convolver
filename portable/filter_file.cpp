@@ -55,14 +55,9 @@ bool configuration_list(const std::string& path) noexcept {
 
 HostState filter_file_state(const std::filesystem::path& path,
                             const ConfigurationSelection& selection,
-                            const detail::SoundFiles& reader,
-                            std::vector<std::filesystem::path>* raw_filters, bool plugin,
-                            bool options, std::vector<std::filesystem::path>* sources,
-                            bool default_layouts, bool fewer_inputs) {
+                            const detail::SoundFiles& reader, const detail::LoadOptions& load) {
     HostState state;
-    state.configuration =
-        detail::load_configuration(path, selection, reader, nullptr, raw_filters, plugin, options,
-                                   sources, nullptr, default_layouts, fewer_inputs);
+    state.configuration = detail::load_configuration(path, selection, reader, load);
     return state;
 }
 
@@ -198,8 +193,8 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
             if (known)
                 try {
                     fitted = filter_file_state(detail::utf8_path(path),
-                                               {0, known->inputs, known->outputs}, reader, nullptr,
-                                               true, false, &sources);
+                                               {0, known->inputs, known->outputs}, reader,
+                                               {.chosen_paths = &sources, .plugin = true});
                 } catch (const detail::NoMatch& e) {
                     // A B-format file on two channels is refused with its
                     // reason, not kept as four channels to wait for a start
@@ -214,8 +209,8 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
                     sources.clear();
                 }
             auto state = fitted ? std::move(*fitted)
-                                : filter_file_state(detail::utf8_path(path), {}, reader, nullptr,
-                                                    true, false, &sources);
+                                : filter_file_state(detail::utf8_path(path), {}, reader,
+                                                    {.chosen_paths = &sources, .plugin = true});
             report_sources(files, sources);
             return state;
         } catch (const std::exception& e) {
@@ -232,9 +227,12 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
         // mono or four-channel IR file on a stereo track, or a mono one on a
         // 2-in, 1-out bus, is opened once.
         std::vector<std::filesystem::path> sources;
-        auto state = filter_file_state(
-            detail::utf8_path(path), {host.sample_rate, host.inputs, host.outputs}, reader, nullptr,
-            true, false, &sources, false, host.fractional_rate == 0);
+        auto state = filter_file_state(detail::utf8_path(path),
+                                       {host.sample_rate, host.inputs, host.outputs}, reader,
+                                       {.chosen_paths = &sources,
+                                        .plugin = true,
+                                        .default_layouts = false,
+                                        .fewer_inputs = host.fractional_rate == 0});
         // VST3-9: the selection used the whole part of a fractional rate;
         // a filter made for that whole part does not suit it either.
         if (host.fractional_rate != 0 && state.configuration) {

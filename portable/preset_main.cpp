@@ -198,7 +198,8 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
             std::vector<fs::path> raw_filters;
             // The step the plug-ins use for a file chosen in their window (PLUG-9).
             state = convolver::filter_file_state(
-                input, selection, convolver::detail::libsndfile_files(), &raw_filters, false, true);
+                input, selection, convolver::detail::libsndfile_files(),
+                {.raw_filters = &raw_filters, .from_options = true});
             filter_file_name = utf8_string(input.filename());
             // Presets embed the decoded taps, so say what a raw filter was taken to be.
             for (const auto& raw_filter : raw_filters)

@@ -1996,15 +1996,15 @@ void run(const fs::path& dir) {
         // The layout used, for the command line's note.
         auto layout = detail::FilterLayout::as_is;
         detail::load_configuration(dir / "hall.wav", {48000, 2, 0}, detail::libsndfile_files(),
-                                   nullptr, nullptr, false, false, nullptr, &layout);
+                                   {.chosen_layout = &layout});
         require(layout == detail::FilterLayout::true_stereo, "the true-stereo layout is reported");
         detail::load_configuration(dir / "mono.wav", {48000, 2, 0}, detail::libsndfile_files(),
-                                   nullptr, nullptr, false, false, nullptr, &layout);
+                                   {.chosen_layout = &layout});
         require(layout == detail::FilterLayout::each_channel,
                 "the each-channel layout is reported");
         // A plug-in keeps a mono filter as it is, to lay out when it starts.
         require(detail::load_configuration(dir / "mono.wav", {48000, 2, 2},
-                                           detail::libsndfile_files(), nullptr, nullptr, true)
+                                           detail::libsndfile_files(), {.plugin = true})
                         .input_channels == 1,
                 "a plug-in keeps a mono filter as it is");
         const auto rate = failure(dir / "good.cfg", {44100, 2, 0});
