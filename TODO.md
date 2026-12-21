@@ -86,6 +86,8 @@ Check the open pull requests for an ID before starting anything.
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published releases | No code |
 | **PLUG-99** | Make the two diagnostic buttons less prominent than Choose Filter on macOS | Check REAPER and GarageBand |
+| **VST3-47** | Keep Space, Return and Escape with the focused control in REAPER | [Mac W5 and Windows N3](docs/archive/reviews/2026-12-21-window-check-1.4.53.md) |
+| **VST3-48** | Check why Narrator misses a new refusal in REAPER | [Windows N7](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows) |
 
 ### Order after 1.0
 
@@ -315,8 +317,8 @@ done once for all three formats:
   the window's bottom with no scroll cue, the rate under the warning read
   as the host's, a faint Auto (Estimated) Gain figure, and a Reset Peaks
   button whose name does not say what it clears (Processing time too).
-  In the remaining host checks, screenshots and walkthrough, recheck the
-  crossover labels, Audio Unit bypass, list rates and automatic Gain (#732)
+  The host checks cover the crossover labels, Audio Unit bypass,
+  list rates and automatic Gain (#732)
   and the Clear Peaks label (#733). Check whether users can tell they
   can scroll to see Technical details. The 1.4.53 smoke test (21 December
   2026) found the first four fixed in REAPER and GarageBand, with
@@ -324,9 +326,13 @@ done once for all three formats:
   ([findings](docs/archive/reviews/2026-12-21-release-evidence-1.4.53.md#host-smoke-test)),
   and took the Light pictures; the
   [steps for the rest](docs/develop/host-testing.md#the-window-in-a-host)
-  cover VoiceOver, Narrator, the keyboard order, Dark and the walkthrough,
-  which waits until step 7 has made Response the default view (jrp, 21
-  December 2026), so the tester meets the window most users will get. **Done when** both
+  include the [1.4.53 Mac and Windows checks](docs/archive/reviews/2026-12-21-window-check-1.4.53.md).
+  Clear Peaks restarted the measurement. In Dark, Technical details
+  still lacked a scroll cue on macOS (#768). Recheck that fix, the
+  keyboard and screen reader findings (VST3-11, VST3-12, VST3-33,
+  VST3-47, VST3-48) and the later Response controls. The newcomer's
+  walkthrough waits for Response as the default in step 7 (jrp, 21
+  December 2026). **Done when** both
   windows follow the agreed layout at its sizes, with their tests,
   accessible names, the keyboard order, Light and Dark screenshots checked against
   [the agreed design](docs/archive/test-results/2026-12-19-option-e-design/README.md),
@@ -392,7 +398,10 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   listening to the Latency gap. On 1.2.19, 13 December 2026
   ([record](docs/archive/reviews/2026-12-13-mac-todo-session.md)): typed boxes and both appearances worked, a simulated Mix
   drag did not move Mix, and VoiceOver's speech followed another window, so
-  that check was not done. **Done when** VoiceOver passes or jrp
+  that check was not done. On 1.4.53, [W9](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#mac)
+  reached the Audio Unit with Tab and VoiceOver, including both labelled
+  boxes and the slider values. The manual drag and listening remain.
+  **Done when** VoiceOver passes or jrp
   narrows it, and the rest are recorded.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
   there is something to say.** Built in PR #421
@@ -502,18 +511,42 @@ relevant to a convolver unless the product changes.
   Audacity, keyboard isolation and VoiceOver (checks 1 and 4). Recorded on
   1.2.19, 13 December 2026 ([record](docs/archive/reviews/2026-12-13-mac-todo-session.md)): both hosts' window steps, with
   a Space typed in the Gain box going into the box while REAPER played on.
-  **Remains:** REAPER's *Edit › Undo* after a Gain drag, and VoiceOver.
-  **Done when** they pass or jrp narrows them.
-- [ ] **VST3-12 — Editor window on Windows.** **Done when** a tester has
-  used it in REAPER ([steps](docs/develop/host-testing.md#the-windows-window-in-a-host)),
-  another Windows host and a screen reader, and the
-  release notes drop the limitation.
-- [ ] **VST3-33 — The Windows window level with macOS.** Its remaining
-  differences, most useful first (parity check of 28 November 2026): focus,
-  tooltips and the trackbar click not yet checked by a person in a real
-  host, nor what Narrator and NVDA announce for the Gain and Mix trackbars
-  (step 9 of the [steps](docs/develop/host-testing.md#the-windows-window-in-a-host);
-  CI's window messages are not evidence for them, jrp, 28 November 2026);
+  [W3 and W5–W7 on 1.4.53](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#mac)
+  recorded one REAPER undo after a Gain drag via ReaScript, the restored
+  peak and VoiceOver's control names. **Remains:** listen after *Edit ›
+  Undo*, recheck Space (VST3-47) and verify that VoiceOver announces
+  refusal once without moving focus and confirms a copy. **Done when**
+  they pass or jrp narrows them.
+- [ ] **VST3-12 — Editor window on Windows.** The scripted
+  [1.4.53 checks](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows)
+  reached REAPER and Audacity, including Tab, tooltips, trackbar clicks
+  and Narrator in REAPER. **Done when** a tester has used it in REAPER
+  ([steps](docs/develop/host-testing.md#the-windows-window-in-a-host)),
+  another Windows host and a screen reader, and the release notes drop
+  the limitation.
+- [ ] **VST3-47 — Keep keys with the focused control in REAPER.** On 1.4.53 in REAPER 7.86, Space started playback on Technical
+  details and Copy Diagnostics on macOS. On Windows Return left Gain
+  pending and Escape closed the window and applied the edit. Switching
+  keyboard routing on and back off [isolated the Windows dependency](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#reaper-keyboard-routing-on-windows).
+  Check which keys reach the plug-in. **Done when** W5 and N3 cover
+  activation, commit and cancel without taking shortcuts elsewhere,
+  with a regression test for keys the plug-in handles and a verified
+  workaround for any keys the host keeps.
+- [ ] **VST3-48 — Announce a new refusal once with Narrator.** In
+  [N7 on 1.4.53](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows),
+  neither fresh refusal appeared automatically in Speech Recap. Moving
+  to the message exposed the details. Check the notification and spoken
+  result in REAPER. **Done when** a new refusal is announced once without
+  taking focus, an unchanged message stays quiet and clearing with Echo
+  allows the next refusal to be announced.
+- [ ] **VST3-33 — The Windows window level with macOS.** In
+  [N7 on 1.4.53](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows)
+  Narrator gave 48% for −12 dB and omitted “wet” for Mix. Make the
+  sliders announce the actual dB and % wet on focus and on changes.
+  Check whether repeated entries in Speech Recap are spoken twice.
+  Still to check with a person are focus, tooltips, trackbar clicks
+  and both Narrator and NVDA ([N7](docs/develop/host-testing.md#the-windows-window-in-a-host)).
+  Other differences from the 28 November 2026 parity check include
   no tooltips on Reload, Reload When the File Changes or the recent files
   (Win32 menus take none); Cause and Fix as plain lines (needs a rich edit
   control); a dot or ring, not a symbol, for each status; no document
