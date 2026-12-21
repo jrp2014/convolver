@@ -16,7 +16,7 @@
 ## Done
 
 - [x] **API-4 — Named options for loading a configuration.** 21 December
-  2026, PR #PRNUM: `detail::LoadOptions` replaces the positional pointers
+  2026, PR #757: `detail::LoadOptions` replaces the positional pointers
   and flags of `detail::load_configuration()` and `filter_file_state()` at
   the 14 calls that passed them; the other calls the item
   counted use the public overloads, which take a selection and at most two
