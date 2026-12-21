@@ -310,7 +310,10 @@ done once for all three formats:
   In the remaining host checks, screenshots and walkthrough, recheck the
   crossover labels, Audio Unit bypass, list rates and automatic Gain (#732)
   and the Clear Peaks label (#733). Check whether users can tell they
-  can scroll to see Technical details. **Done when** both
+  can scroll to see Technical details. The smoke test rechecks the first
+  four and takes the Light pictures; the
+  [steps for the rest](docs/develop/host-testing.md#the-window-in-a-host)
+  cover VoiceOver, Narrator, the keyboard order, Dark and the walkthrough. **Done when** both
   windows follow the agreed layout at its sizes, with their tests,
   accessible names, the keyboard order, Light and Dark screenshots checked against
   [the agreed design](docs/archive/test-results/2026-12-19-option-e-design/README.md),
