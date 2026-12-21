@@ -139,6 +139,26 @@ void destroyed_mid_analysis() {
     require(took < 20s, "closing waits only for the transform in progress");
 }
 
+// A host's object built before any instance and destroyed after static
+// destruction has closed the library (an exit handler that releases its
+// plug-ins late): its instance, still analysing at exit, is destroyed then.
+struct LateHolder {
+    std::unique_ptr<ResponseAnalysis> instance;
+    LateHolder() = default;
+    LateHolder(const LateHolder&) = delete;
+    LateHolder& operator=(const LateHolder&) = delete;
+    ~LateHolder() {
+        instance.reset(); // After the closer: finds the registry whole.
+    }
+};
+LateHolder late_holder; // NOLINT(cert-err58-cpp): built before main, on purpose.
+
+void destroyed_after_exit() {
+    late_holder.instance = std::make_unique<ResponseAnalysis>();
+    require(late_holder.instance->request(shared(long_reverb()), 3).state == State::analysing,
+            "analysing at exit");
+}
+
 void closed_while_leaked() {
     // The library closes while an instance it never destroyed (a host that
     // leaks it) analyses: close_all() stops the analysis and waits for its
@@ -253,6 +273,7 @@ int main(int argc, char** argv) {
             {"newest_request_first", newest_request_first},
             {"destroyed_mid_analysis", destroyed_mid_analysis},
             {"closed_while_leaked", closed_while_leaked},
+            {"destroyed_after_exit", destroyed_after_exit},
             {"failure_is_said", failure_is_said},
             {"codec_round_trip", codec_round_trip},
             {"codec_refuses", codec_refuses},

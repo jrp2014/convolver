@@ -491,10 +491,19 @@ LRESULT ResponsePlot::handle(UINT message, WPARAM w, LPARAM l) {
         font.reset();
         ReleaseDC(hwnd_, dc);
         const POINT at{static_cast<short>(LOWORD(l)), static_cast<short>(HIWORD(l))};
+        // While dragging, the panel nearest the pointer, wherever it is.
+        std::size_t nearest = 0;
+        const auto off = [&](const RECT& r) {
+            return std::max({r.top - at.y, at.y - r.bottom, 0L}) +
+                   std::max({r.left - at.x, at.x - r.right, 0L});
+        };
+        for (std::size_t n = 1; n < rects.size(); ++n)
+            if (off(rects[n]) < off(rects[nearest]))
+                nearest = n;
         for (std::size_t n = 0; n < rects.size(); ++n) {
             RECT r = rects[n];
             InflateRect(&r, 4, 4);
-            if (!PtInRect(&r, at) && !(dragging && at.y >= r.top && at.y <= r.bottom))
+            if (!PtInRect(&r, at) && !(dragging && n == nearest))
                 continue;
             const auto& p = content_.panels[n];
             const double width = std::max<double>(rects[n].right - rects[n].left, 1);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // EDGE-2 step 7: see response_worker.hpp.
 #include "response_worker.hpp"
+#include "immortal.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -64,35 +65,51 @@ struct ResponseAnalysis::Shared {
     }
 };
 
-// Every live instance's analysis, for close_all().
-namespace {
-struct Registry {
+// Every live instance, for close_all(): a list through the instances
+// themselves, so the registry owns no memory. Built in storage that is
+// never destroyed (ROBUST-21), so an instance destroyed after static
+// destruction has begun (by a later exit handler) still finds it; the
+// closer's destructor, where a static registry's would run, closes.
+struct ResponseAnalysis::Registry {
     std::mutex mutex;
-    std::vector<ResponseAnalysis*> live;
-    Registry() = default;
-    Registry(const Registry&) = delete;
-    Registry& operator=(const Registry&) = delete;
-    ~Registry() {
-        ResponseAnalysis::close_all();
+    ResponseAnalysis* head = nullptr;
+};
+namespace {
+struct Closer {
+    ResponseAnalysis::Registry& registry;
+    explicit Closer(ResponseAnalysis::Registry& r) noexcept : registry(r) {}
+    Closer(const Closer&) = delete;
+    Closer& operator=(const Closer&) = delete;
+    ~Closer() {
+        ResponseAnalysis::close(registry);
     }
 };
-Registry& registry() {
-    static Registry r;
-    return r;
-}
 } // namespace
+ResponseAnalysis::Registry& ResponseAnalysis::registry() noexcept {
+    static detail::Immortal<Registry> r;
+    static const Closer closer(r.get());
+    return r.get();
+}
 
 ResponseAnalysis::ResponseAnalysis() : shared_(std::make_unique<Shared>()) {
     auto& r = registry();
     const std::lock_guard lock(r.mutex);
-    r.live.push_back(this);
+    next_ = r.head;
+    if (next_)
+        next_->previous_ = this;
+    r.head = this;
 }
 
 void ResponseAnalysis::close_all() noexcept {
-    auto& r = registry();
+    close(registry());
+}
+
+void ResponseAnalysis::close(Registry& r) noexcept {
 #ifdef _WIN32
     // At process exit Windows has already ended every other thread, one
-    // perhaps while it held a lock, which then never frees.
+    // perhaps while it held a lock, which then never frees. (A MinGW build,
+    // which no package uses, waits for the threads under the loader lock,
+    // as the reclaimer does in host_processor.cpp.)
     std::unique_lock lock(r.mutex, std::try_to_lock);
     if (!lock.owns_lock())
         return;
@@ -101,7 +118,7 @@ void ResponseAnalysis::close_all() noexcept {
     // meanwhile waits too before it frees what its thread uses.
     std::unique_lock lock(r.mutex);
 #endif
-    for (auto* a : r.live) {
+    for (auto* a = r.head; a; a = a->next_) {
         auto& s = *a->shared_;
         std::unique_lock own(s.mutex, std::defer_lock);
 #ifdef _WIN32
@@ -126,7 +143,9 @@ ResponseAnalysis::~ResponseAnalysis() {
     {
         auto& r = registry();
         const std::lock_guard lock(r.mutex);
-        std::erase(r.live, this);
+        (previous_ ? previous_->next_ : r.head) = next_;
+        if (next_)
+            next_->previous_ = previous_;
     }
     {
         const std::lock_guard lock(shared_->mutex);

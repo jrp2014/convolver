@@ -70,11 +70,18 @@ class ResponseAnalysis {
     bool running() const;
     std::uint64_t finished() const;
 
+    // Internal, for the closer at exit or unload (response_worker.cpp).
+    struct Registry;
+    static void close(Registry&) noexcept;
+
   private:
     struct Shared;
+    static Registry& registry() noexcept;
     void run();
     std::unique_ptr<Shared> shared_;
     std::thread thread_;
+    ResponseAnalysis* previous_ = nullptr; // In the registry's list.
+    ResponseAnalysis* next_ = nullptr;
 };
 
 } // namespace convolver

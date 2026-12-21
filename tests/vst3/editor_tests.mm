@@ -27,6 +27,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -371,19 +372,32 @@ void window() {
                 "VST3 ordinary stereo bypass moved the window or showed a message");
         c.setParamNormalized(bypass_id, 0.0);
         [shown refresh];
-        // Mix adds its sentence to Response's caption, in the view the
-        // window opens on and in Impulse, whose note is under it too.
+        // Mix and Bypass add a sentence to Response's caption, in the view
+        // the window opens on and in Impulse, whose note is under it too;
+        // back on the first view, the caption is as tall as before.
         CONVOLVER_RESPONSE_WORKSPACE* response = shown.responseWorkspace;
         const auto mix_before = c.getParamNormalized(mix_id);
-        for (const auto view : {response.content.view, convolver::view::ResponseView::impulse}) {
+        const auto first = response.content.view;
+        std::optional<CGFloat> first_height;
+        for (const auto view : {first, convolver::view::ResponseView::impulse, first}) {
             [response chooseView:view];
             [shown refresh];
-            const CGFloat steady = NSHeight(shown.frame);
-            for (const double mix : {0.5, 0.01, mix_before}) {
+            [shown layoutSubtreeIfNeeded];
+            const CGFloat steady = NSHeight(response.captionField.frame);
+            if (!first_height)
+                first_height = steady;
+            else if (view == first)
+                require(steady == *first_height,
+                        "the caption kept another view's room: " + std::to_string(steady) +
+                            " for " + std::to_string(*first_height));
+            for (const auto& [mix, bypassed] : {std::pair{0.5, 0.0}, std::pair{0.5, 1.0},
+                                                std::pair{0.01, 0.0}, std::pair{mix_before, 0.0}}) {
                 c.setParamNormalized(mix_id, mix);
+                c.setParamNormalized(bypass_id, bypassed);
                 [shown refresh];
-                require(NSHeight(shown.frame) == steady,
-                        "Mix " + std::to_string(mix) +
+                [shown layoutSubtreeIfNeeded];
+                require(NSHeight(response.captionField.frame) == steady,
+                        "Mix " + std::to_string(mix) + ", Bypass " + std::to_string(bypassed) +
                             " moved Response: " + text(response.captionField.stringValue));
             }
         }

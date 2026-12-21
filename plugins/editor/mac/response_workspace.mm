@@ -941,6 +941,7 @@ NSString* legend_title(const LegendEntry& e) {
     _plot.showsCursor = preferences_.cursor;
 
     const std::string caption = caption_text(c2);
+    captionRoom_.constant = 0; // Measured afresh: a shorter view's room is less.
     _captionField.stringValue = ns(c2.caption_room);
     captionRoom_.constant = _captionField.fittingSize.height;
     _captionField.stringValue = ns(caption);
