@@ -1322,13 +1322,9 @@ void add_every_source(const std::filesystem::path& path, const SoundFiles& files
 
 Configuration load_configuration(const std::filesystem::path& path,
                                  const ConfigurationSelection& selection, const SoundFiles& files,
-                                 std::vector<std::filesystem::path>* source_paths,
-                                 std::vector<std::filesystem::path>* raw_filters, bool plugin,
-                                 bool options, std::vector<std::filesystem::path>* chosen_paths,
-                                 FilterLayout* chosen_layout, bool default_layouts,
-                                 bool fewer_inputs) {
-    if (raw_filters)
-        raw_filters->clear(); // Also empty for a sound file or on failure.
+                                 const LoadOptions& load) {
+    if (load.raw_filters)
+        load.raw_filters->clear(); // Also empty for a sound file or on failure.
     if (selection.sample_rate < 0 || selection.sample_rate > max_sample_rate ||
         selection.input_channels > max_channel_count ||
         selection.output_channels > max_channel_count)
@@ -1348,11 +1344,11 @@ Configuration load_configuration(const std::filesystem::path& path,
     // one-channel filter as it is: HostFilter plays it on each of the host's
     // channels, so its state plays on mono and stereo tracks alike.
     bool defaults = false;
-    const bool keep_one_channel = plugin || options;
-    const bool second_pass = selection.input_channels && default_layouts;
+    const bool keep_one_channel = load.plugin || load.from_options;
+    const bool second_pass = selection.input_channels && load.default_layouts;
     const auto lay_out = [&](Configuration c, FilterLayout layout) {
-        if (chosen_layout)
-            *chosen_layout = layout;
+        if (load.chosen_layout)
+            *load.chosen_layout = layout;
         if (layout == FilterLayout::each_channel && keep_one_channel)
             return c;
         return detail::laid_out(std::move(c), layout, selection.input_channels);
@@ -1362,7 +1358,7 @@ Configuration load_configuration(const std::filesystem::path& path,
         if (!defaults)
             candidates.push_back(candidate);
         const auto layout =
-            selection_layout(candidate, selection, defaults, leaf.chain.empty(), fewer_inputs);
+            selection_layout(candidate, selection, defaults, leaf.chain.empty(), load.fewer_inputs);
         if (!layout)
             return false; // An unselected configuration's IRs need not be installed.
         if (leaf.audio) {
@@ -1376,19 +1372,20 @@ Configuration load_configuration(const std::filesystem::path& path,
         auto cfg = detail::configuration_graph(parsed);
         const auto decoded = detail::decode_impulses(*leaf.document, cfg, budget, files,
                                                      selection.raw_filter_encoding,
-                                                     plugin    ? Chooser::host
-                                                     : options ? Chooser::options
-                                                               : Chooser::audio);
-        if (raw_filters) {
+                                                     load.plugin         ? Chooser::host
+                                                     : load.from_options ? Chooser::options
+                                                                         : Chooser::audio);
+        if (load.raw_filters) {
             for (const auto& ir : decoded)
-                if (ir.raw && std::ranges::find(*raw_filters, ir.resolved) == raw_filters->end())
-                    raw_filters->push_back(ir.resolved);
+                if (ir.raw &&
+                    std::ranges::find(*load.raw_filters, ir.resolved) == load.raw_filters->end())
+                    load.raw_filters->push_back(ir.resolved);
         }
         selected = lay_out(std::move(cfg), *layout);
         return true;
     };
-    if (chosen_layout)
-        *chosen_layout = FilterLayout::as_is;
+    if (load.chosen_layout)
+        *load.chosen_layout = FilterLayout::as_is;
     if (select_entries(candidates, selection, second_pass, [&](bool second) {
             defaults = second;
             detail::Resolver resolver(
@@ -1396,19 +1393,21 @@ Configuration load_configuration(const std::filesystem::path& path,
                 [&](const detail::ParsedDocument&, const detail::IncludeChain&) { list = true; },
                 detail::Resolver::from(files));
             if (resolver.run(path) && selected) {
-                if (source_paths) {
-                    *source_paths = resolver.sources();
+                if (load.source_paths) {
+                    *load.source_paths = resolver.sources();
                     if (list)
-                        add_every_source(path, files, *source_paths);
+                        add_every_source(path, files, *load.source_paths);
                 }
-                if (chosen_paths)
-                    *chosen_paths = resolver.chosen_sources();
+                if (load.chosen_paths)
+                    *load.chosen_paths = resolver.chosen_sources();
                 return true;
             }
             return false;
         }))
         return std::move(*selected);
-    const auto who = plugin ? Chooser::host : options ? Chooser::options : Chooser::audio;
+    const auto who = load.plugin         ? Chooser::host
+                     : load.from_options ? Chooser::options
+                                         : Chooser::audio;
     auto explanation = explain_no_match(path, list, candidates, selection,
                                         who == Chooser::host      ? "this host"
                                         : who == Chooser::options ? "the requested selection"

@@ -1024,8 +1024,10 @@ int run(int argc, char** argv) {
                     piped.path(),
                     convolver::ConfigurationSelection{info.sample_rate, info.channels,
                                                       output_channels, raw_filter_encoding},
-                    convolver::detail::libsndfile_files(), &dependencies, &raw_filters, false,
-                    false, nullptr, &layout);
+                    convolver::detail::libsndfile_files(),
+                    {.source_paths = &dependencies,
+                     .raw_filters = &raw_filters,
+                     .chosen_layout = &layout});
             } catch (const std::exception& error) {
                 piped.rethrow(error);
             }

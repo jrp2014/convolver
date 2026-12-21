@@ -209,8 +209,8 @@ void run(const fs::path& dir) {
                 std::string refusal;
                 try {
                     loaded = convolver::detail::load_configuration(
-                        dir / name, w, convolver::detail::libsndfile_files(), nullptr, nullptr,
-                        false, false, &chosen, &layout);
+                        dir / name, w, convolver::detail::libsndfile_files(),
+                        {.chosen_paths = &chosen, .chosen_layout = &layout});
                 } catch (const convolver::detail::NoMatch& e) {
                     refusal = e.what();
                 } catch (const std::exception&) {
