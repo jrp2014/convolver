@@ -56,12 +56,6 @@
 }
 @end
 
-@implementation LiveResizeWindow
-- (BOOL)inLiveResize {
-    return self.live;
-}
-@end
-
 using namespace convolver;
 using au_test::check;
 using au_test::Unit;
