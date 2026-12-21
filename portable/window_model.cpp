@@ -3,6 +3,7 @@
 #include "convolver/host.hpp"
 #include "decimal_text.hpp"
 #include "file_stamp.hpp"
+#include "host_log.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <array>
@@ -312,38 +313,78 @@ double window_width(double given) {
     return std::clamp(given, layout::width, layout::most_width);
 }
 
-FittedHeight fit_height(double natural, double given, double plot, std::vector<double> parts) {
-    FittedHeight f{natural, plot, std::move(parts), 0};
-    if (!(given > 0))
-        return f;
-    if (given >= natural) {
-        const double room = given - natural;
-        if (plot > 0)
-            f.plot += room;
-        else
-            f.spare = room;
-        f.height = given;
-        return f;
-    }
-    double excess = natural - given;
-    const auto give = [&](double& part, double least) {
-        const double taken = std::min(excess, std::max(0.0, part - least));
-        part -= taken;
-        excess -= taken;
+FrameLayout frame_layout(const FrameNeeds& n) {
+    FrameLayout f;
+    const double keep = std::clamp(n.keep, 0.0, std::max(0.0, n.explanation));
+    const double wanted = std::max(message_height(n.explanation, layout::most_text), keep);
+    const double room = n.height - n.top_line - n.top - n.playback;
+    // The plot's height for a visible workspace `shown` high, and the
+    // workspace's whole height with it.
+    const auto fill = [&](double shown) {
+        if (n.plot > 0)
+            f.plot = std::max(least_plot, n.plot + shown - n.workspace);
+        f.content = n.workspace - n.plot + f.plot;
     };
-    if (plot > 0)
-        give(f.plot, least_plot);
-    while (excess > 0) {
-        double* tallest = nullptr;
-        for (double& part : f.parts)
-            if (part > least_part && (!tallest || part > *tallest))
-                tallest = &part;
-        if (!tallest)
-            break;
-        give(*tallest, least_part);
+    if (!(n.height > 0) || room - keep >= shortest_workspace) {
+        // The explanation gives up height, down to what it keeps, until the
+        // workspace has its least; the workspace has what is left.
+        f.explanation = n.height > 0 ? std::clamp(room - least_workspace, keep, wanted) : wanted;
+        f.workspace = n.height > 0 ? room - f.explanation : n.workspace;
+        fill(f.workspace);
+        f.body =
+            n.height > 0 ? n.height - n.top_line : n.top + f.explanation + f.workspace + n.playback;
+        return f;
     }
-    f.height = given + excess;
+    // Below the least: everything under the top line scrolls as one, with
+    // the plot at its least and the workspace whole.
+    f.forced = true;
+    f.explanation = wanted;
+    fill(0);
+    f.workspace = f.content;
+    f.body = n.top + f.explanation + f.content + n.playback;
     return f;
+}
+
+std::vector<std::string> gain_note_texts() {
+    std::vector<std::string> texts;
+    const auto add = [&](GainMode mode, const FilterGains& gains, bool has_filter) {
+        HostSettings s;
+        s.gain_mode = mode;
+        if (auto note = gain_note(s, gains, has_filter); !note.empty())
+            texts.push_back(std::move(note));
+    };
+    add(GainMode::estimate, {}, false);
+    add(GainMode::estimate, {.estimate_db = std::nullopt, .estimate_failed = true}, true);
+    // The longest figure a filter's gain shows.
+    add(GainMode::no_clipping,
+        {.estimate_db = -199.9, .no_clipping_db = -199.9, .bound_far_above_music = true}, true);
+    add(GainMode::no_clipping,
+        {.estimate_db = std::nullopt, .no_clipping_db = -199.9, .bound_far_above_music = true},
+        true);
+    return texts;
+}
+
+std::vector<std::string> mix_note_texts() {
+    std::vector<std::string> texts;
+    for (const auto dry :
+         {HostDrySignal::filter_counts, HostDrySignal::failed_load, HostDrySignal::host_counts})
+        texts.push_back(mix_note(dry));
+    return texts;
+}
+
+double least_height(double top_line, double top, double keep, double playback) {
+    return top_line + top + keep + least_workspace + playback;
+}
+
+FrameSize opening_size(FrameSize remembered, FrameSize screen, double least) {
+    FrameSize s{window_width(remembered.width),
+                remembered.height > 0 ? remembered.height : opening_height};
+    if (screen.width > 0)
+        s.width = std::max(layout::width, std::min(s.width, screen.width));
+    if (screen.height > 0)
+        s.height = std::min(s.height, screen.height);
+    s.height = std::max(s.height, least);
+    return s;
 }
 
 const char* const bypass_help = "Lets the audio through without the filter, as the host's own "

@@ -10,6 +10,7 @@
 #include "require.hpp"
 #include "temp_path.hpp"
 #include "window_model.hpp"
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -352,34 +353,110 @@ void size_tests() {
     require(window_width(300) == layout::width && window_width(760) == 760 &&
                 window_width(5000) == layout::most_width,
             "a given width within the least and most");
+}
 
-    // No height given: everything at its own height.
-    const FittedHeight own = fit_height(600, 0, 180, {120, 60});
-    require(own == FittedHeight{600, 180, {120, 60}, 0}, "no height given: the content's");
-    // More room: all of it to the plot, or under the workspace without one.
-    require(fit_height(600, 680, 180, {120}) == FittedHeight{680, 260, {120}, 0},
-            "the plot takes the extra height");
-    require(fit_height(600, 680, 0, {120}) == FittedHeight{680, 0, {120}, 80},
-            "no plot: the extra height is left under the workspace");
-    // Less: the plot first, down to its least, then the tallest part.
-    require(fit_height(600, 560, 180, {120, 60}) == FittedHeight{560, 140, {120, 60}, 0},
-            "the plot gives up height first");
-    const FittedHeight shorter = fit_height(600, 470, 180, {120, 60});
-    // 130 to find: 70 from the plot, then 60 from the 120 part.
-    require(shorter.height == 470 && shorter.plot == least_plot && shorter.parts[0] == 60 &&
-                shorter.parts[1] == 60,
-            "the tallest part gives next");
-    const FittedHeight tallest_first = fit_height(500, 440, 0, {90, 100});
-    // 60 to find: the taller part gives what it can, 52, then the other 8.
-    require(tallest_first == FittedHeight{440, 0, {82, least_part}, 0},
-            "the tallest part gives first");
-    // Not enough room even at the least: taller than given.
-    const FittedHeight short_window = fit_height(600, 300, 180, {120, 60});
-    require(short_window.plot == least_plot && short_window.parts[0] == least_part &&
-                short_window.parts[1] == least_part &&
-                short_window.height ==
-                    600 - (180 - least_plot) - (120 - least_part) - (60 - least_part),
-            "a window too short for the least is as tall as the least");
+// PLUG-110: the stable frame. The window's height is given; the top line
+// and playback keep their edges, the explanation gives up height down to
+// what it keeps, the plot down to its least, then the workspace scrolls.
+void frame_tests() {
+    // A 640 window: 40 for the top line, 60 for the rest of the top, 150
+    // for playback, so 390 between them.
+    FrameNeeds n{.height = 640, .top_line = 40, .top = 60, .playback = 150};
+    n.workspace = 300;
+    n.plot = 180;
+    FrameLayout f = frame_layout(n);
+    require(!f.forced && f.explanation == 0 && f.workspace == 390 && f.plot == 270 &&
+                f.content == 390 && !f.workspace_scrolls() && f.body == 600,
+            "the plot takes the room the workspace leaves");
+    // A problem: its explanation takes what the workspace can spare, the
+    // plot giving up height first; the window and playback stay.
+    n.explanation = 150;
+    n.keep = 70;
+    f = frame_layout(n);
+    require(f.explanation == 150 && f.workspace == 240 && f.plot == 120 && f.content == 240 &&
+                f.body == 600,
+            "a problem takes height from the plot, not the window");
+    // A longer one in a shorter window: capped at most_text, then
+    // shortened to leave the workspace its least; the plot at its least,
+    // so the workspace scrolls.
+    n.height = 560; // 310 between the top and playback.
+    n.explanation = 400;
+    f = frame_layout(n);
+    require(f.explanation == 310 - least_workspace && f.workspace == least_workspace &&
+                f.plot == least_plot && f.content == 300 - 180 + least_plot &&
+                f.workspace_scrolls(),
+            "a long explanation leaves the workspace its least");
+    // What it keeps (the refusal, what plays and the fix) beats the
+    // workspace's least, down to the shortest workspace.
+    n.keep = 250;
+    f = frame_layout(n);
+    require(!f.forced && f.explanation == 250 && f.workspace == 60 && f.workspace_scrolls(),
+            "the explanation keeps what plays and the fix");
+    n.height = 640;
+    // Without a plot the workspace keeps its own height, at the top.
+    n.explanation = n.keep = 0;
+    n.plot = 0;
+    n.workspace = 200;
+    f = frame_layout(n);
+    require(f.plot == 0 && f.workspace == 390 && f.content == 200 && !f.workspace_scrolls(),
+            "a workspace without a plot keeps its height");
+    n.workspace = 900; // Speakers' rows or Technical details, whole.
+    f = frame_layout(n);
+    require(f.content == 900 && f.workspace == 390 && f.workspace_scrolls(),
+            "a long workspace scrolls as one");
+    // Below the least: everything under the top line scrolls as one, the
+    // workspace whole, playback after it.
+    n.height = 280;
+    n.workspace = 300;
+    n.plot = 180;
+    n.explanation = 150;
+    n.keep = 70;
+    f = frame_layout(n);
+    require(f.forced && f.explanation == 150 && f.plot == least_plot && f.workspace == f.content &&
+                f.content == 230 && f.body == 60 + 150 + 230 + 150,
+            "a forced window scrolls under the top line");
+    // The least height leaves the workspace its least with a problem
+    // kept, and is never forced.
+    const double least = least_height(40, 60, 70, 150);
+    require(least == 40 + 60 + 70 + least_workspace + 150, "the least height");
+    n.height = least;
+    f = frame_layout(n);
+    require(!f.forced && f.explanation == 70 && f.workspace == least_workspace,
+            "the least height is not forced");
+    // No height yet: everything at its own.
+    n.height = 0;
+    f = frame_layout(n);
+    require(f.explanation == 150 && f.workspace == 300 && f.plot == 180 && !f.forced,
+            "no height given: the content's");
+
+    // The notes' slots hold every text they can show.
+    const auto gains = gain_note_texts();
+    require(gains.size() == 4 && std::ranges::any_of(gains,
+                                                     [](const std::string& t) {
+                                                         return t.find("Plays far quieter") == 0 &&
+                                                                t.find("199.9 dB.") !=
+                                                                    std::string::npos;
+                                                     }),
+            "the Gain note's texts");
+    const auto mixes = mix_note_texts();
+    require(mixes.size() == 3 &&
+                std::ranges::all_of(mixes,
+                                    [](const std::string& t) {
+                                        return t.find("so there is no dry signal") !=
+                                               std::string::npos;
+                                    }),
+            "the Mix note's texts");
+
+    // The opening size: the user's last, or 560 by 640, within the screen.
+    require(opening_size({}, {}, 500) == FrameSize{layout::width, opening_height},
+            "the first window");
+    require(opening_size({900, 800}, {}, 500) == FrameSize{900, 800}, "the user's size");
+    require(opening_size({2400, 1300}, {1440, 860}, 500) == FrameSize{1440, 860},
+            "within the screen");
+    require(opening_size({400, 300}, {1440, 860}, 500) == FrameSize{layout::width, 500},
+            "no smaller than the least");
+    require(opening_size({}, {1000, 400}, 500).height == 500,
+            "the least beats a screen too short for it");
 }
 
 // PLUG-52, PLUG-76: the note beside Choose Filter saying a changed file reloads.
@@ -1205,6 +1282,7 @@ int main() {
         taper_tests();
         slot_tests();
         size_tests();
+        frame_tests();
         watch_note_tests();
         shared_text_tests();
         choose_tests();

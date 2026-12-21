@@ -27,7 +27,7 @@ namespace convolver::view {
 // top to bottom, the form's labels right-aligned with a colon. `width` is
 // the smallest width and the one the window opens at until it is given
 // another (EDGE-2: up to most_width where the host lets the user resize
-// it); the height fits the content (fit_height()). `inner` and the widths
+// it); the height is the one it is given (frame_layout()). `inner` and the widths
 // made from it are at the smallest width: a wider window adds its extra
 // width to each.
 namespace layout {
@@ -138,27 +138,75 @@ double message_height(double text, double most);
 // none given), within layout::width and layout::most_width.
 double window_width(double given);
 
-// EDGE-2: how the window fits the height it has. The plot is the Response
-// workspace's plot (0 while it is not shown); `parts` are the parts that
-// scroll (the problem's text, Speakers' rows, Technical details), each at
-// the height its text takes up to layout::most_text. `natural` is the
-// content's height with those, and `given` the height the host gave the
-// window (0 or less: none, so it follows the content). With more room than
-// the content takes, the plot takes all of it, or with no plot shown it is
-// left under the workspace, so playback keeps the window's bottom edge.
-// With less, the plot gives up height first, down to least_plot, then the
-// tallest of the parts, down to least_part each; `height` is then still
-// taller than `given` when even that is not enough.
-struct FittedHeight {
-    double height = 0;         // The window's height.
-    double plot = 0;           // The plot's height.
-    std::vector<double> parts; // Each part's height, in the order given.
-    double spare = 0;          // Room left under the workspace.
-    bool operator==(const FittedHeight&) const = default;
+// PLUG-110: the stable frame (the plan's layout policy, jrp's decisions of
+// 21 December 2026). The window's size is given by the user or the host and
+// never follows what it shows: the top line (with Bypass) keeps the top
+// edge, playback the bottom edge, and the workspace takes the height
+// between them and scrolls as one. Each system measures its own controls,
+// in these units (each window scales them to its screen), and lays them out
+// as frame_layout() says.
+inline constexpr double opening_height =
+    640;                                  // The first window's, with opening width layout::width.
+inline constexpr double least_plot = 110; // The plot gives up height down to this.
+// The workspace's visible height that the least window height leaves, and
+// the least below which everything under the top line scrolls instead.
+inline constexpr double least_workspace = 120;
+inline constexpr double shortest_workspace = 48;
+
+struct FrameNeeds {
+    double height = 0;   // The window's height, as the user or the host gave it.
+    double top_line = 0; // From the top edge to under the line with Bypass.
+    // The rest of the top, the explanation left out (the problems area's
+    // headline and box, the description, the workspace bar), with the
+    // gaps after each.
+    double top = 0;
+    // The problems area's explanation: its whole text's height (0: none),
+    // and what of it stays in view however short the window (through the
+    // fix, and at least three lines; no more than the whole).
+    double explanation = 0;
+    double keep = 0;
+    double workspace = 0; // The shown workspace's whole height, its plot at `plot`.
+    double plot = 0;      // The plot's own height in it (0: no plot).
+    double playback = 0;  // Playback's fixed height, its gaps and the bottom margin included.
 };
-inline constexpr double least_plot = 110;
-inline constexpr double least_part = 48;
-FittedHeight fit_height(double natural, double given, double plot, std::vector<double> parts);
+struct FrameLayout {
+    double explanation = 0; // Shorter than its text: the explanation scrolls.
+    double plot = 0;
+    double workspace = 0; // The workspace's visible height.
+    double content = 0;   // Its whole height: taller than `workspace`, it scrolls.
+    // Everything under the top line: taller than the window leaves it (a
+    // host forced the window below its least), all of it scrolls as one,
+    // the workspace whole inside it.
+    double body = 0;
+    bool forced = false;
+    bool workspace_scrolls() const {
+        return content > workspace + 0.5;
+    }
+    bool operator==(const FrameLayout&) const = default;
+};
+FrameLayout frame_layout(const FrameNeeds& needs);
+
+// The least height a window gives its host, from the parts' measured
+// heights with a problem at its least: `top` with a two-line headline in
+// its box, `keep` three lines of explanation. Never from what shows.
+double least_height(double top_line, double top, double keep, double playback);
+
+// The size a window opens at: the size the user last gave one (0 or less:
+// none) or layout::width by opening_height, within the screen's visible
+// area (0 or less: not known) and no smaller than `least`.
+struct FrameSize {
+    double width = 0;
+    double height = 0;
+    bool operator==(const FrameSize&) const = default;
+};
+FrameSize opening_size(FrameSize remembered, FrameSize screen, double least);
+
+// PLUG-110: every text the note under Gain (gain_note()) or under Mix
+// (mix_note()) can show, with the longest figures, so each window gives
+// each note a slot of fixed height, the tallest of these at its width, and
+// a change of Gain mode or of the dry signal moves no control.
+std::vector<std::string> gain_note_texts();
+std::vector<std::string> mix_note_texts();
 
 // PLUG-52: tooltips both windows give. slider_help() is for the Gain or Mix
 // slider (`name`), with the click that puts its default back
