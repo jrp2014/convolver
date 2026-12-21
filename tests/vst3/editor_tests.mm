@@ -774,10 +774,16 @@ void window() {
         require(remembered.window_width == 960 && remembered.window_height == 800,
                 "resizing: remembered " + std::to_string(remembered.window_width) + " x " +
                     std::to_string(remembered.window_height));
+        // Within the screen, which a CI runner's may be shorter than 800
+        // (PLUG-110); the least height can only make it taller.
+        const NSRect screen = NSScreen.mainScreen.visibleFrame;
+        const auto expected =
+            convolver::view::opening_size({960, 800}, {NSWidth(screen), NSHeight(screen)}, 0);
         IPlugView* next = c.createView(ViewType::kEditor);
         ViewRect next_size;
-        require(next && next->getSize(&next_size) == kResultTrue && next_size.getWidth() == 960 &&
-                    next_size.getHeight() >= 799,
+        require(next && next->getSize(&next_size) == kResultTrue &&
+                    std::abs(next_size.getWidth() - expected.width) <= 1 &&
+                    next_size.getHeight() >= expected.height - 1,
                 "resizing: the next window opens at " + std::to_string(next_size.getWidth()) +
                     " x " + std::to_string(next_size.getHeight()));
         next->release();

@@ -461,7 +461,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     BOOL fitHeld_;
     BOOL fitWanted_;
     NSStackView* mixRow_;     // Mix's row, whose label dims when Mix has no effect.
-    NSStackView* mixNoteRow_; // The mix note's row, hidden while Mix applies.
+    NSStackView* mixNoteRow_; // The mix note's row, its slot kept while Mix applies.
     NSUInteger mix_;          // Mix's index among the settings (NSNotFound: none).
     NSTimer* timer_;
     std::optional<WindowContent> shown_; // What was last shown, so a refresh keeps a selection.

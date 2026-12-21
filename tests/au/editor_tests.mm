@@ -604,8 +604,9 @@ void window() {
     require(gain.minValue == 0 && gain.maxValue == 1 && gain.doubleValue == at(0) &&
                 mix.minValue == 0 && mix.maxValue == 100 && mix.doubleValue == 100,
             "slider ranges or values");
-    // PLUG-23: equal counts have a dry signal, so Mix applies and no note.
-    require(mix.enabled && view.settingValues[2].enabled && view.mixNoteField.superview.hidden &&
+    // PLUG-23: equal counts have a dry signal, so Mix applies and no note;
+    // its slot stays (PLUG-110).
+    require(mix.enabled && view.settingValues[2].enabled && !view.mixNoteField.superview.hidden &&
                 view.mixNoteField.stringValue.length == 0,
             "a mix note with a dry signal");
     require([view.settingValues[0].stringValue isEqualToString:@"0"] &&

@@ -1236,16 +1236,18 @@ void window(const fs::path& picture) {
                 "Processing time resized the window or was not shown: " +
                     utf8(text(item(shown, win::reference))));
     }
-    // PLUG-110: a host that forces the window shorter than its least
-    // height. Everything stays reachable: the body scrolls under the top
-    // line, Bypass in sight; given its size back, the body no longer
-    // scrolls.
+    // PLUG-110: a host that forces the window far below its least height
+    // (half of it: the least height allows for a two-line problem this
+    // window does not show, so a little under it still fits with the
+    // workspace scrolling). Everything stays reachable: the body scrolls
+    // under the top line, Bypass in sight; given its size back, the body
+    // no longer scrolls.
     {
         const auto height = [](const RECT& r) { return r.bottom - r.top; };
         const RECT given = own_rect(shown);
         ViewRect least(0, 0, given.right - given.left, 10);
         require(view->checkSizeConstraint(&least) == kResultTrue, "the least height");
-        ViewRect squeezed(0, 0, given.right - given.left, least.getHeight() - 150);
+        ViewRect squeezed(0, 0, given.right - given.left, least.getHeight() / 2);
         require(view->onSize(&squeezed) == kResultTrue, "onSize short");
         pump();
         RECT area{};
@@ -1254,7 +1256,14 @@ void window(const fs::path& picture) {
         require(height(own_rect(shown)) == squeezed.getHeight() && scrolls(body) &&
                     !scrolls(workspace) && in_view(item(shown, win::bypass), shown) &&
                     own_rect(item(shown, win::bypass)).bottom <= area.bottom,
-                "a host that forces the window short: " + std::to_string(height(own_rect(shown))));
+                "a host that forces the window short: " + std::to_string(height(own_rect(shown))) +
+                    " of least " + std::to_string(least.getHeight()) +
+                    (scrolls(body) ? ", the body scrolls" : ", the body does not scroll") +
+                    (scrolls(workspace) ? ", the workspace scrolls" : "") +
+                    (in_view(item(shown, win::bypass), shown) ? "" : ", Bypass out of view") +
+                    (own_rect(item(shown, win::bypass)).bottom <= area.bottom
+                         ? ""
+                         : ", Bypass below the host"));
         SendMessageW(body, WM_VSCROLL, SB_BOTTOM, 0);
         pump();
         require(in_view(setting(shown, 3, win::control), body) &&
