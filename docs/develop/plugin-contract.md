@@ -316,14 +316,17 @@ separates three responsibilities.
 - **The block limit** bounds each callback. It can change between blocks.
   The processor works in chunks that fit its existing buffers. A new limit
   changes the callback budget and the guard against oversized blocks,
-  leaving the filter, its history and its ramps alone.
+  leaving the filter, its history and its ramps alone. A limit the
+  processor playing cannot hold (more than `HostProcessor::max_block_samples`
+  across its channels) is refused and logged with the reason, and the old
+  limit stays in force.
 - **Transport** determines continuity. Setup for the same stream keeps the
   tail whether the host repeats either start call or neither. A stop ends
   continuity. A new start requests a reset on the audio thread, as does a
   standalone `setProcessing(true)`.
 
 The adapter tests `active_track_rate`, `growing_blocks`,
-`activation_callbacks` and `status_copy_told` (VST3-42) check these rules
+`refused_resize_logged`, `activation_callbacks` and `status_copy_told` (VST3-42) check these rules
 and the [controller notifications](plugin-diagnostics.md);
 `rate_changed_while_active` and `larger_blocks_while_active` replay
 foobar2000's and JUCE's orders, and `vst3.pedalboard` plays the bundle in

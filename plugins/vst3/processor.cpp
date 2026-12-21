@@ -342,6 +342,11 @@ HostSettings Processor::settings() const noexcept {
 tresult PLUGIN_API Processor::canProcessSampleSize(int32 size) {
     return size == kSample32 || size == kSample64 ? kResultOk : kResultFalse;
 }
+bool Processor::max_frames_refused(int32 frames) noexcept {
+    if (const auto refuse = refusing_max_frames_for_tests; refuse && refuse())
+        return true;
+    return !host()->set_max_frames(static_cast<std::size_t>(frames));
+}
 tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) try {
     tresult result = kInvalidArgument;
     bool configured = false;
@@ -367,6 +372,14 @@ tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) try {
             why = "the largest block must be 1 to " + std::to_string(max_block_frames) + " frames.";
         else if (canProcessSampleSize(setup.symbolicSampleSize) != kResultOk)
             why = "samples must be 32-bit or 64-bit floating point.";
+        else if (active && !rate_changed && resized && max_frames_refused(setup.maxSamplesPerBlock))
+            // VST3-43: within a stream only the processor's callback limit
+            // changes; one it cannot hold leaves the old limit in force.
+            why = "while the plug-in is active, its largest block can change only to one the "
+                  "processor playing can hold, at most " +
+                  std::to_string(HostProcessor::max_block_samples) +
+                  " samples a block across its channels. Blocks of up to " +
+                  std::to_string(host()->max_frames()) + " samples stay in force.";
         if (!why.empty()) {
             core_.lines.add([&] {
                 // Every digit the rate needs (VST3-9): 768000.4 Hz is not 768000 Hz.
@@ -380,9 +393,6 @@ tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) try {
                        " The host may report the plug-in as unusable, or offer other settings.";
             });
         } else {
-            const auto maximum = static_cast<std::size_t>(setup.maxSamplesPerBlock);
-            if (active && !rate_changed && resized && !host()->set_max_frames(maximum))
-                return kInvalidArgument;
             result = AudioEffect::setupProcessing(setup);
             if (result == kResultOk) {
                 configured = true;

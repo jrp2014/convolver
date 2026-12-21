@@ -86,7 +86,6 @@ Check the open pull requests for an ID before starting anything.
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published releases | No code |
 | **PLUG-99** | Make the two diagnostic buttons less prominent than Choose Filter on macOS | Check REAPER and GarageBand |
-| **VST3-43** | Log the VST3 plug-in's refusal of a new largest block size while active | From jrp's outside review of the 1.4.31 release |
 
 ### Order after 1.0
 
@@ -890,15 +889,9 @@ and weaker atomics without a measurement and a correctness argument.
   import, so tests cannot import them. **Done when** each has one home, and
   both scripts a `main()`, with focused tests.
 
-Two smaller notes from jrp's outside review of the 1.4.31 release
+A smaller note from jrp's outside review of the 1.4.31 release
 (20 December 2026), which found nothing to hold it back:
 
-- [ ] **VST3-43 — Log a refused block size while active.** When a host
-  changes only the largest block size of an active VST3 instance and
-  `set_max_frames` refuses it, `setupProcessing` returns
-  `kInvalidArgument` without a log line, unlike every other refusal there.
-  **Done when** that refusal adds a plain line naming the size and why,
-  and an adapter test reads it.
 - [ ] **VST3-44 — Status after a lifecycle message off the UI thread.**
   The controller reloads Status at once for a lifecycle message only on
   the UI thread (VST3-42); one that a proxy or bridge delivers on another

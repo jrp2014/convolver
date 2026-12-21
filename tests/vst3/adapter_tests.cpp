@@ -4488,6 +4488,40 @@ void growing_blocks() {
     stop_and_terminate(p);
 }
 
+// VST3-43: a new largest block the processor playing cannot hold is refused
+// with a line naming it and why, as every other refused setup is, and the
+// old limit stays in force. Through VST3 that limit is out of reach (16
+// channels of 2^20 frames is exactly it), so a hook stands in for it.
+void refused_resize_logged() {
+    const convolver::test_log::LogSince log(process_log);
+    HostApplication context;
+    Processor p;
+    prepare(p, context, SpeakerArr::kStereo, "refused resize");
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    start_processing(p, setup, "refused resize start");
+    struct Unhook { // A failed check below must not leave the hook set.
+        ~Unhook() {
+            refusing_max_frames_for_tests = nullptr;
+        }
+    } unhook;
+    refusing_max_frames_for_tests = [] { return true; };
+    ProcessSetup larger{kRealtime, kSample32, 1024, 48000};
+    require(p.setupProcessing(larger) == kInvalidArgument, "refused resize accepted");
+    require(log.text().find("Refused the host's processing settings (48000 Hz, blocks of up to "
+                            "1024 samples): while the plug-in is active, its largest block can "
+                            "change only to one the processor playing can hold, at most 16777216 "
+                            "samples a block across its channels. Blocks of up to 512 samples "
+                            "stay in force.") != std::string::npos,
+            "refused resize not logged: " + log.text());
+    std::array<float, 1024> in{}, left{}, right{};
+    FloatBlock<2> block({in.data(), in.data()}, {left.data(), right.data()}, 1024);
+    require(p.process(block.data) == kInvalidArgument, "refused resize: the new limit applied");
+    refusing_max_frames_for_tests = nullptr;
+    require(p.setupProcessing(larger) == kResultOk && p.process(block.data) == kResultOk,
+            "a resize after a refused one was not taken");
+    stop_and_terminate(p);
+}
+
 // EDGE-1 (jrp, 6 December 2026), in Audacity 4.0.2's order: a list chosen
 // in the window before the host has played is kept whole, as a single
 // filter is, and saved as the list (state version 6). Audacity's flush at
@@ -7437,6 +7471,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"activation_callbacks", activation_callbacks},
         {"status_copy_told", status_copy_told},
         {"growing_blocks", growing_blocks},
+        {"refused_resize_logged", refused_resize_logged},
         {"list_follows_host", list_follows_host},
         {"rate_changed_while_active", rate_changed_while_active},
         {"larger_blocks_while_active", larger_blocks_while_active},
