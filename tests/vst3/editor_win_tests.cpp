@@ -1618,6 +1618,26 @@ void window_resizing() {
                  reinterpret_cast<LPARAM>(views));
     require(!IsWindowVisible(options) && IsWindowVisible(copy) && same_rect(own_rect(shown), wide),
             "resizing: Impulse kept the options' toggle");
+    // Routing's output columns share the width the window has.
+    SendMessageW(views, CB_SETCURSEL, 4, 0);
+    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
+                 reinterpret_cast<LPARAM>(views));
+    {
+        HWND table = item(shown, win::response_routing);
+        const auto column = [&] {
+            return static_cast<int>(SendMessageW(table, LVM_GETCOLUMNWIDTH, 1, 0));
+        };
+        const int at_760 = column();
+        ViewRect wider_still(0, 0, units(960), height_of(wide));
+        require(IsWindowVisible(table) && at_760 > 0 &&
+                    view->checkSizeConstraint(&wider_still) == kResultTrue &&
+                    view->onSize(&wider_still) == kResultTrue && column() > at_760,
+                "resizing: Routing's columns stayed " + std::to_string(at_760) + " wide");
+        ViewRect back(0, 0, units(760), height_of(wide));
+        require(view->checkSizeConstraint(&back) == kResultTrue &&
+                    view->onSize(&back) == kResultTrue && column() == at_760,
+                "resizing: Routing's columns at 760 again " + std::to_string(column()));
+    }
     SendMessageW(views, CB_SETCURSEL, 1, 0);
     SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
                  reinterpret_cast<LPARAM>(views));
