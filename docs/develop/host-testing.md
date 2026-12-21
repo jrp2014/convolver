@@ -1274,8 +1274,10 @@ the filters are Convolver's installed examples.
    **W7.** Did VoiceOver announce the refusal once, as it appeared,
    without moving the focus? Did it say "Diagnostics copied"? Turn
    VoiceOver off (Command-F5).
-9. Turn on *System Settings › Appearance › Dark*, and take four or five pictures,
-   pasting each command with the window as it says:
+9. Turn on *System Settings › Appearance › Dark*, and REAPER's own *Allow
+   10.14+ dark mode* preference, then restart REAPER, as the 1.4.53
+   check did. Take four or five pictures, pasting each
+   command with the window as it says:
    - the refusal from step 8 still showing:
      `screencapture -i -W -o ~/convolver-window-check/dark-refused.png`
    - Details, with Technical details open:

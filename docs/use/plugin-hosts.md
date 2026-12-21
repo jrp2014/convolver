@@ -99,6 +99,15 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
   channels, and offers every instance 64 channels each way first; the log
   lists that offer as declined, not as a problem
   ([status and the Convolver log](plugin-status.md)).
+- In [REAPER 7.86 with Convolver 1.4.53](../project/host-compatibility.md#windows-hosts)
+  on Windows, Return can leave a typed Gain value pending. Escape can
+  close the window and **apply** the value you meant to cancel.
+  Right-click the floating FX window's title bar and turn on **Send all
+  keyboard input to plug-in**. Return then applies the edit and Escape
+  cancels it without closing the window.
+- On [macOS with the same versions](../project/host-compatibility.md#mac-hosts),
+  click **Technical details** or **Copy Diagnostics**. Pressing Space
+  with either control in focus can start playback.
 
 ## Ardour
 
