@@ -200,8 +200,8 @@ Media Foundation items are parked by owner decision instead.
   then Windows hosts. **Done when** each check
   passes or jrp narrows it, recorded as
   [every report](docs/develop/host-testing.md#every-report) asks.
-- [ ] **HOST-2 — Additional formats.** CLAP, only on request: every CLAP
-  host found also loads VST3. jrp asked on 21 December 2026 what it would
+- [ ] **HOST-2 — Additional formats.** CLAP, only on request. The October
+  comparison found no extra target DAW. On 21 December 2026 jrp asked what it would
   need; the [CLAP plan](docs/project/plans/2026-12-21-clap-adapter.md) gives
   the reuse, six steps, the risks and his decisions. **Worth doing when** jrp
   takes those decisions. **Done when** a CLAP plug-in passes the PLUG-2

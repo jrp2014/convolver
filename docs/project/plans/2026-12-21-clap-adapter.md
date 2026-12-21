@@ -12,16 +12,13 @@ as VST3, the Audio Unit and LV2. It reuses the engine, `HostInstance`,
 `HostFilter`, `PlayingProcessor`, the saved state, the report and the
 macOS window. It needs about 2,000 lines of adapter code, a small CLAP test
 host, a seam that lets the Windows window serve two formats, and a
-`.clap` in every package. Most of its rules are simpler than VST3's: one
-object instead of a processor and a controller, a main thread and an audio
-thread with every call labelled, and the rate and channels fixed at each
-activation. The one rule that differs from what Convolver does today is
-latency: CLAP lets a plug-in change its latency only while the host
-restarts it, so a new Latency waits for that restart. The licences are no
-obstacle (the headers and the validator are MIT). The case for it is
-users who prefer CLAP and Bitwig's extras, not reach: no host was found
-that loads CLAP but not VST3. Estimate: about the size of the LV2 work,
-in six pull requests, with two or three host sessions for jrp.
+`.clap` in every package. One instance handles processing and editing.
+CLAP fixes the sample rate, ports and latency for each activation. A new
+Latency waits for reactivation, even when it comes from saved state.
+The headers and validator are MIT licensed. The main case is user
+preference and host integration. The CLAP DAWs in the October comparison
+also support VST3, but that comparison does not cover every CLAP host.
+Estimate: six pull requests and two or three host sessions for jrp.
 
 Contents: [where things stand](#where-things-stand) ·
 [what it would buy](#what-it-would-buy) · [what is reused](#what-is-reused) ·
@@ -42,41 +39,34 @@ Contents: [where things stand](#where-things-stand) ·
   HOST-2 records that. jrp asked on 21 December 2026 what CLAP support would
   need; this plan answers that and does not start the work.
 - **The standard.** CLAP 1.2.11 (5 December 2026): C headers only, MIT
-  licence, nothing to link. The extensions this plan uses are all in the
-  stable set (`include/clap/ext/`), not drafts.
-- **The validator.** clap-validator 0.4.1 (released July 2026; master was
-  last changed 5 December 2026): a headless command-line host in Rust, MIT,
-  built for Linux, Windows and macOS by its own CI. It runs each test in a
-  separate process and has about 45 tests (descriptor and features,
+  licence, nothing to link. The proposed first release uses stable
+  interfaces. The optional state converter is a draft.
+- **The validator.** clap-validator 0.4.1 (July 2026) is a headless Rust
+  command-line host, MIT licensed, for Linux, Windows and macOS. By default
+  it isolates tests in separate processes. Its suite covers descriptor and features,
   in-place and out-of-place audio at 32 and 64 bits, denormals, varying
-  rates and block sizes, reset and reactivation, the three layout
-  extensions, parameter fuzzing and conversions, state reproducibility,
-  transport), plus an experimental `fuzz` command.
-- **Hosts** (checked 21 December 2026; see [sources](#sources)): Bitwig
-  Studio, REAPER (since 6.71), FL Studio (since 2024), Studio One 7 and
-  later, and Qtractor (since 0.9.27, 2022; 1.7.1 is current) load CLAP.
-  All of them also load VST3. Carla's CLAP host is only on its main branch:
-  2.5.10 (July 2025), the latest release and the one Ubuntu ships, has
-  none. Ardour has none. Logic, GarageBand, Pro Tools, Ableton Live and
-  Audacity do not load CLAP. Reports differ for Cubase; Steinberg's
-  release notes for Cubase 15 were not checked.
+  rates and block sizes, reset and reactivation, port activation, fixed
+  and configurable layouts, parameter fuzzing and conversions, state reproducibility,
+  and transport. A separate `fuzz` command is experimental.
+- **Hosts.** The [formats plan](../../archive/plans/2026-10-21-plugin-formats.md#who-loads-which-format)
+  records Bitwig Studio, REAPER (6.71+), FL Studio (2024+) and Studio One
+  (7+) among the DAWs that load both formats. Qtractor added CLAP in 0.9.27
+  and can build each format separately. Wikipedia also names MultitrackStudio.
+  A directory listing alone does not establish support in a particular
+  release. For example, Carla has CLAP code at 97a9e07 but lacks that
+  adapter at v2.5.10. Confirm the host build and enabled formats in each test.
 
 ## What it would buy
 
-- **Users who prefer CLAP.** Bitwig is built around it, and some REAPER, FL
-  Studio and Studio One users choose CLAP versions where they exist.
-- **Host features VST3 lacks:** Bitwig's remote-control pages (Gain, Mix,
-  Bypass on its device panel), the host's preset browser reading files
-  through preset discovery, and state carried over when a host swaps a
-  VST3 instance for the CLAP one (a draft factory; [optional](#the-adapter)).
-- **Clearer rules.** Every CLAP call says which thread may make it, the
-  rate and ports cannot change while active, and latency changes have one
-  protocol. Several VST3 problems Convolver has worked around (restarts
-  while a host sets up, VST3-16's latency read inside a restart, hosts
-  that restore on other threads) cannot happen in a host that follows the
-  rules.
-- **Not reach.** No host was found that loads CLAP and not VST3, as in
-  October. Every user CLAP would serve can use the VST3 plug-in today.
+- **Choice.** Users could choose CLAP in hosts offering both formats.
+- **Host integration.** Try a Gain, Mix, Gain mode and Bypass page in
+  Bitwig. Native preset discovery and VST3 state conversion are separate,
+  optional projects. Both need host support.
+- **Clearer rules.** State calls run on the main thread. The sample rate,
+  port configuration and latency stay fixed while active. Hosts still
+  control restart timing and can call back into the plug-in.
+- **Reach.** The October comparison established no additional target DAW.
+  It did not establish that every CLAP user can run Convolver's VST3.
 
 What it costs: a fourth format to keep in step with every later change to
 the contract, the window and the release (each such pull request touches
@@ -90,8 +80,8 @@ and notarize, and host checks in hosts jrp may not have (Bitwig).
 | --- | --- |
 | `Engine`, `HostProcessor`, FFT backends | As they are: `process()` hands planar 32- or 64-bit buffers to `HostProcessor`, as VST3 does |
 | `HostInstance` (control lock, `HostFilter`, `PlayingProcessor`, `HostSettling`, log lines) | As VST3 and the Audio Unit use it; `activate()` is a start, `deactivate()` a stop |
-| `HostFilter`, `HostLoadCheck`, `HostFailure`, `Advice` | Unchanged: the [adapter contract](../../develop/plugin-contract.md) applies as written |
-| Saved state (`encode_host_state`, CNVS) | The CLAP state is the same bytes, plus the filter's name ([parameters and state](#parameters-and-state)) |
+| `HostFilter`, `HostLoadCheck`, `HostFailure`, `Advice` | Reuse the [adapter contract](../../develop/plugin-contract.md) and add CLAP notes for restarts, resets and restore |
+| Saved state (`encode_host_state`, CNVS) | Reuse the payload and frame it for [one CLAP stream](#parameters-and-state) |
 | `read_filter_file`, `read_chosen_file` | Unchanged; libsndfile on Windows and Linux, AudioToolbox on macOS, as VST3 |
 | Report, Status, diagnostics, meters (`host_report`, `host_log`) | Unchanged; Status becomes a read-only parameter |
 | `window_model.hpp` and the macOS window (`plugins/editor/mac/`) | The macOS window as it is, compiled with class names of its own |
@@ -100,8 +90,9 @@ and notarize, and host checks in hosts jrp may not have (Bitwig).
 | PLUG-2 harness, PLUG-7 lifecycle runner, fixtures | A CLAP `Adapter` and lifecycle driver, as each format has |
 | Release scripts, installers, signing | Each learns one more bundle ([build and packages](#build-and-packages)) |
 
-Nothing in `portable/` needs to change for CLAP itself. The one shared
-change is the Windows window's seam, which is its own pull request.
+No engine change is expected. Keep CLAP framing in the adapter. Test
+whether the shared reporting code needs an additional pending-latency
+message. The Windows window refactor has its own pull request.
 
 ## The adapter
 
@@ -112,40 +103,55 @@ clap-helpers or clap-wrapper (the
 [formats plan](../../archive/plans/2026-10-21-plugin-formats.md#development-frameworks)'s
 rule).
 
+“Required” below means required by this proposal. CLAP extensions are
+negotiated. Check each host interface before use and return null for
+unsupported extensions.
+
 | Extension | Need | What Convolver does with it |
 | --- | --- | --- |
-| `audio-ports` | Required | One main input and one main output, in place allowed; 32-bit required, 64-bit supported (`CLAP_AUDIO_PORT_SUPPORTS_64BITS`), as VST3 takes both |
-| `audio-ports-config` | Required | The registry's fixed layouts as a menu (mono, stereo, 1→2, 2→4, 2→6, 2→8, 5.1, 7.1, Ambisonics first to third order) |
-| `configurable-audio-ports` | Required | Any 1 to 16 channels each way, counts may differ, with a surround channel map or Ambisonics; refused while active, as the header says |
-| `surround`, `ambisonic` | Required | The channel map for the [speaker check](../../use/plugins.md#channels); Ambisonics in ACN order with any normalisation, which is the filter's business, as in LV2 |
+| `audio-ports` | Required | One main input and output at index 0, stable port IDs, 32- and 64-bit audio with a common sample size |
+| `audio-ports-config` | Required | Offer the registry's 15 fixed layouts, defaulting to stereo |
+| `configurable-audio-ports` | Required | Negotiate 1–16 channels each way, including unequal counts, while deactivated |
+| `surround`, `ambisonic` | Required | Check ordered speaker maps and report supported Ambisonic configurations ([channel layouts](#channel-layouts)) |
 | `params` | Required | Gain, Mix, Bypass, Latency, Gain mode and Status ([below](#parameters-and-state)) |
 | `state` | Required | Save and restore on the main thread |
 | `latency` | Required | The latency that plays; changes only on activation ([below](#latency-and-restarts)) |
-| `tail` | Required | The filter's tail plus the latency, as VST3's `getTailSamples()`; `changed()` from `process()` when a new filter's processor first plays |
+| `tail` | Required | Filter tail plus playing latency, using the shared published timing. Allow main- and audio-thread reads. Notify `host_tail.changed()` on the audio thread when the value changes. Values ≥ `INT32_MAX` mean infinite, so cap finite totals below that threshold |
 | `gui` | Required on macOS and Windows | The existing windows ([below](#the-window)) |
 | `log` (host) | Used if offered | The Convolver log's lines also go to the host's log |
-| `thread-check` (host) | Tests only | The test host checks that each call came on its labelled thread |
-| `render` | Recommended | Offline rendering tells `HostProcessor` that calls are offline, as the processing-time line already distinguishes |
+| `thread-check` (host) | Tests only | The test host exposes thread queries and independently checks callback context |
+| `render` | Conditional | Implement only if mode changes processing, e.g. skipping real-time timing via `offline_call()` during offline renders. No hard real-time requirement. Keep real-time safety by default |
 | `remote-controls` | Recommended, small | One page (Gain, Mix, Gain mode, Bypass) for Bitwig's device panel |
 | `preset-load` and the preset-discovery factory | Optional, later | A host's browser could list `.cfg` and IR files and hand Convolver a path. This would give Linux CLAP hosts, which get no window, a way to choose a filter. Which hosts support it was not checked |
-| `plugin-state-converter` factory (draft) | Optional, later | Lets a host replace the VST3 instance with the CLAP one and keep its filter. Draft, so it may change |
+| `plugin-state-converter` factory (draft) | Optional, later | Offer a host explicit state and plain and normalized automation conversions between identified plug-ins. Matching parameter IDs alone cannot migrate a project |
 | `note-ports`, `voice-info`, `track-info`, `context-menu` | Not used | Convolver has no notes; the others add nothing Convolver uses |
 
-Threads: `init`, `activate`, `deactivate`, state, parameter information,
-the window and `on_main_thread` run on the main thread and take the control
-lock; `start_processing`, `stop_processing`, `reset` and `process` run on
-the audio thread and take no lock (atomics and `process()`'s mark in
-`PlayingProcessor`, as in every adapter); `params.flush` runs on the audio
-thread while active and on the main thread otherwise. Lines queued from the
-audio thread are written from `on_main_thread` after `request_callback()`,
-which is thread-safe. Loading a file or a state reads and prepares the
-filter on the main thread, as VST3 and the Audio Unit do on the host's
-thread. CLAP's thread-pool extension is not needed.
+### Lifecycle and threads
+
+- Support repeated matched entry `init` and `deinit` calls. Keep the
+  factory thread-safe, check host compatibility and the requested ID,
+  and use no host callbacks in `create_plugin`. Discover host extensions
+  in instance `init`. Keep `get_extension` thread-safe.
+- Run instance initialization, activation, deactivation, state, parameter
+  queries, GUI work, `on_main_thread` and destruction on the main thread.
+  Protect shared control data, then release the lock before calling out.
+  A main-thread `request_callback()` may re-enter immediately. Queue audio
+  diagnostics for the main thread. Move expensive file reads off the UI
+  thread where possible and complete synchronous state calls before returning.
+- Prepare for the advertised block range on activation. Audio calls are
+  serialized per instance but can move between OS threads. Keep
+  `start_processing`, `stop_processing`, `reset`, `process` and active
+  `params.flush` free of allocation, blocking, file I/O and control locks.
+  Pair sleep and wake without losing the filter history. Explicit `reset`
+  clears processing history and retains parameters. Deactivation cannot
+  race audio calls and may arrive without a prior `stop_processing`.
+- Initially return `CLAP_PROCESS_CONTINUE` for successful processing.
+  Fill all output frames including constant channels, clear the output
+  constant mask unless known and avoid sleeping through delayed output.
 
 ## Latency and restarts
 
-This is the part most like the past trouble with VST3-16, and the one rule
-the adapter cannot copy from VST3.
+VST3-16 explains why the two adapters need different latency handling.
 
 - **What CLAP says** (`ext/latency.h`): the host reads the latency on the
   main thread while the plug-in is being activated or is active; "the
@@ -154,24 +160,26 @@ the adapter cannot copy from VST3.
   thread-safe and "may be delayed by the host": the host deactivates and
   activates the plug-in when it chooses.
 - **What VST3 does now** (`Processor::choose_latency`): while active, a new
-  Latency plays at once, before the controller asks the host to restart,
-  because REAPER 7.85 reads the latency inside that request and does not
-  restart.
-- **What CLAP should do:** keep playing the current processor, remember
-  the chosen Latency, and call `request_restart()`. `activate()` builds the
-  processor with the chosen Latency (it may allocate there) and calls the
-  host's `latency.changed()`, which is allowed while being activated. The
-  latency the host reads is then always the one that plays, and no
-  processor is built twice. A Latency chosen while inactive plays at the
-  next activation, as in every format.
+  Latency is published before the controller asks for a restart. The
+  next block takes the replacement processor. REAPER 7.85 reads the
+  latency inside that request without restarting.
+- **What CLAP should do.** Keep chosen and playing latency separate.
+  While active, retain the current processor and coalesce changes into
+  one outstanding `request_restart()`. Save the latest choice. Keep any
+  newly prepared audio at the playing latency until reactivation, or
+  defer an inseparable restore until then. Never take VST3's live
+  `change_latency()` path. An inactive choice needs no restart.
+  During `activate()`, build for the latest choice and publish the actual
+  latency before notifying `clap_host_latency.changed()` if available and
+  changed. A re-entrant `get()` must see that value. If activation fails,
+  return false without advertising an unbuilt processor.
 - **What changes for the user:** between the choice and the host's
   restart, the old Latency plays. Hosts that restart promptly will show no
-  difference. A host that delays the restart (some wait for the transport
-  to stop) leaves the old Latency playing meanwhile. The Status and window
-  must then say so ("Latency 1024 frames chosen; plays when the host
-  restarts the plug-in"), which is new wording and a new state to test.
-  Whether any host delays is the first thing to check in each host.
-- **Not recommended:** switching at once as VST3 does and reporting the new
+  difference. If a host delays, show the pending choice in the window
+  and detailed status line, for example “Latency 1024 frames chosen.
+  Takes effect when the host restarts the plug-in.” Preserve the existing
+  Status enum and fault priority. Check the delay in each host.
+- **Not recommended:** switching on the next block as VST3 does and reporting the new
   latency only after the restart. The host would compensate for the wrong
   latency until then, which misaligns the track: worse than a short delay.
 
@@ -180,46 +188,88 @@ can delay it, so the runner checks both prompt and delayed restarts.
 
 ## Parameters and state
 
-**Parameters** keep VST3's and the Audio Unit's IDs, so the registry says
-each once:
+**Parameters.** Propose VST3's IDs. The AU shares five of them and uses
+its system bypass property. The registry stores IDs by format. Check
+agreement in tests. CLAP values below are plain values.
 
 | ID | Name | CLAP flags | Notes |
 | --- | --- | --- | --- |
-| 0 | Gain | automatable | dB, the same range and taper text as VST3 |
-| 1003 | Mix | automatable | percent |
-| 1000 | Bypass | `IS_BYPASS`, stepped, automatable | the host's bypass button drives it; ramps as in every format |
-| 1004 | Latency | stepped, enum, not automatable | `host_latencies`; a change requests a restart |
-| 1002 | Gain mode | stepped, enum, not automatable | plays at once, as in every format |
-| 1001 | Status | read-only, stepped, enum | values sent to the host in `process()`'s output events |
+| 0 | Gain | automatable | −100 to +24 dB, default 0 |
+| 1003 | Mix | automatable | 0–100%, default 100, convert to 0–1 for the engine |
+| 1000 | Bypass | `CLAP_PARAM_IS_BYPASS`, stepped, automatable | 0 off by default, 1 on, shared ramp |
+| 1004 | Latency | stepped, enum, not automatable | indices 0–7 into `host_latencies`, default 0, display frames |
+| 1002 | Gain mode | stepped, enum, not automatable | 0 Manual (default), 1 Auto (Estimated), 2 Clip-safe (Static) |
+| 1001 | Status | read-only, stepped, enum | `HostStatus` 0–7, default 1 (No filter), publish changes without gestures |
 
-clap-validator now fails an enum parameter that is not also stepped, so
-every enum above is both. Edits from the window are not direct calls, as
-VST3's `performEdit` is: the window queues a gesture begin, values and a
-gesture end; the audio thread sends them as output events in `process()`
-(or `params.flush` while inactive, after `request_flush()`), and applies
-them itself. The queue is a fixed-size lock-free ring, filled on the main
-thread, so the window never waits for audio.
+The SDK requires stepped enums with nonblank text for every integer in
+range. Round-trip the labels and test the rule locally. Validator 0.4.1
+predates the new error for an enum without the stepped flag.
 
-**State:** one stream. The proposal is the CNVS host state exactly as
-VST3's component state writes it, followed by the filter's name and
-identity as VST3's controller state (CVCS) writes them, so
-`convolver-preset` and the state tests read it with code they already have.
-CLAP has no preset file of its own: hosts save the state in their own
-presets, so the preset tool needs nothing new. The format, with its
-version, is [jrp's decision](#decisions-for-jrp).
+**Events.** Accept live host edits to writable parameters even when
+automation is disabled. Use the same value handling in `process` and
+`params.flush`. In `process`, honor sample offsets for Gain, Mix and
+Bypass by processing spans between events. Check IDs even with null
+cookies. Keep the latest values visible to main-thread queries. Apply Gain
+mode from the prepared figures and defer its log work to the main thread.
+
+Queue window gestures and values in a bounded ring. From the GUI call
+`host_params.request_flush()` if offered, otherwise `request_process()`.
+Never request a flush from the audio thread. Drain in either `process`
+or `flush`, including when active but stopped. Flush runs on the audio
+thread while active and the main thread otherwise, never alongside
+`process`. Send sample-ordered output, bracket user gestures and avoid
+echoing host edits. Coalesce intermediate values under pressure, reserve
+space for gesture ends and retry refused output without blocking.
+
+**State.** Subject to [jrp's decision](#decisions-for-jrp), reuse the
+[VST3 component framing](../../develop/plugin-state-format.md#preset-files)
+in a single stream. Write a little-endian 32-bit CNVS byte count, then
+exactly that many CNVS bytes, including settings and bypass. Append CVCS
+v1 with the filter file's base name and identity. Only display a matching
+name. Validate sizes before allocation and pass only the CNVS slice to
+`decode_host_state`. Loop on short transfers. Fail on I/O errors, premature
+EOF within required data or a write making no progress. Test absent and
+invalid optional name data separately from damaged filter state.
+
+Reuse the codecs. A raw stream lacks the VST3 preset container that
+`convolver-preset` reads. The first release proposes host-managed state
+only. Direct import or export needs a separate reader or writer.
+After restore, rescan changed parameter values on the main thread via
+`CLAP_PARAM_RESCAN_VALUES` when supported. A filter chosen in the window
+can change state without a parameter edit, so call `host_state.mark_dirty()`
+if offered. Keep the saved choice of Latency separate from the active
+value throughout a deferred restart.
 
 ## Channel layouts
 
-CLAP's surround channel numbers (`CLAP_SURROUND_FL` = 0 through
-`CLAP_SURROUND_TBR` = 17) are the WAV channel-mask bits Convolver already
-uses, in the same order, so the speaker check needs a column in the
-registry and no translation table. A host that supports
-`configurable-audio-ports` can ask for any layout Convolver accepts; one
-that supports only `audio-ports-config` offers the fixed layouts as a menu;
-one that supports neither gets stereo. Whether REAPER, Bitwig and Qtractor
-support the configurable ports was not checked, so a 2→6 crossover in a
-host with only the menu needs that menu entry: the fixed layouts already
-include it.
+Set `CLAP_AUDIO_PORT_IS_MAIN`, `CLAP_AUDIO_PORT_SUPPORTS_64BITS` and
+`CLAP_AUDIO_PORT_REQUIRES_COMMON_SAMPLE_SIZE` on both ports. Advertise
+reciprocal `in_place_pair` IDs only for tested compatible layouts.
+Use `CLAP_INVALID_ID` for unequal counts and other unpaired ports.
+
+- **Menu.** [The registry](../../../plugins/identities.json) has discrete
+  equal counts 1, 2, 4, 6, 8, 9, 12 and 16, unequal 1→2, 2→4, 2→6 and
+  2→8, and separate Ambisonic 4, 9 and 16. Six or eight discrete channels
+  do not imply 5.1 or 7.1. Publish named surround only with a defined map.
+  Give configurations stable IDs. Select only while deactivated, then let
+  the host rescan ports. Hosts using neither layout extension get stereo.
+- **Requests.** On the main thread while deactivated, validate the entire
+  batch in both `can_apply_configuration` and `apply_configuration`.
+  Apply all changes together or leave the layout untouched. Copy details
+  needed later. Unspecified audio has no speaker assignments.
+- **Speakers.** CLAP identifiers 0–17 match WAV bit positions. CLAP also
+  defines TSL (18) and TSR (19), absent from the registry. Reject unsupported
+  positions and duplicates. Check the ordered byte map as well as the
+  64-bit mask. If order differs, remap buffers or refuse the configuration
+  before the [speaker check](../../use/plugins.md#channels).
+- **Ambisonics.** Propose ACN ordering for first to third order with SN3D
+  or N3D. Report the actual ordering and normalization per port. Require a
+  matching filter and reject unsupported combinations, including FuMa.
+  Confirm this scope with jrp. Test each advertised configuration.
+
+Qtractor v1.7.1 queries `audio-ports` but its CLAP adapter does not query
+the two layout selection extensions. Use the test host for the menu and
+custom maps. Check REAPER and Bitwig separately.
 
 ## The window
 
@@ -228,26 +278,25 @@ include it.
   (`plugins/editor/mac/`) is added as VST3's `editor.mm` adds it (about 280
   lines), with the CLAP class names (`ConvolverCLAPView_<version>`),
   `request_resize()` for VST3's `resizeView` and the window's blocks
-  reaching the plug-in object. No floating window.
+  reaching the plug-in object. No Cocoa `set_scale` call or floating window.
+  Test create, parent, show, hide, refused resize and destroy on both systems.
 - **Windows:** `CLAP_WINDOW_API_WIN32` embeds an `HWND`, in physical
-  pixels. The Windows window is a 2,566-line VST3 `EditorView` that calls
-  the VST3 controller in eleven places (`report()`, `meters()`,
-  `diagnostics()`, `edit_from_window()`, `load_file()`, `log()`,
-  `reset_meters()`) and the SDK's `IPlugFrame` to resize. A first, separate
-  pull request moves it behind a small interface, as the macOS view
+  pixels. The main VST3 `EditorView` in `editor_win.cpp` also depends
+  on SDK parameter objects, normalized values, gesture callbacks and
+  `IPlugFrame` resizing. Isolate those along with reports, meters,
+  diagnostics, file loading, logging and edits. A separate pull request
+  moves the window behind a small interface, as the macOS view
   already is, so VST3 and CLAP each supply only the glue. That pull request
   changes no behaviour and runs the VST3 window's tests unchanged.
-- **Linux:** none, as for VST3 (VST3-13). Hosts show their own controls,
-  and a filter reaches the plug-in only in saved state, as in Linux VST3
-  hosts, until preset loading (above) or a Linux window exists.
+- **Linux:** no GUI in this scope. Generic controls cannot select a file.
+  A new user needs compatible saved state or a separate loading route to
+  hear a filter. Decide whether to provide one before shipping on Linux.
 
 ## Build and packages
 
-- **Headers:** a release-policy entry for `free-audio/clap` at its newest
-  tag, fetched and checked by `sources.py` like the VST3 SDK, marked for
-  the `clap` format. Header only and MIT: its notice goes in the packages'
-  NOTICE files. In cloud sessions, where codeload is blocked, a
-  `git clone --depth 1 --branch 1.2.11` works.
+- **Headers:** pin `free-audio/clap` 1.2.11 and its digest in release
+  policy. Fetch and verify it through `sources.py` for the `clap` format.
+  Include the MIT notice in the packages. Review later SDK updates separately.
 - **CMake:** `CONVOLVER_BUILD_CLAP` and `CONVOLVER_CLAP_SDK`, like the VST3
   options; a `.clap` bundle on macOS (`Contents/MacOS/Convolver`,
   `Info.plist` with its own bundle identifier), a DLL named
@@ -257,6 +306,8 @@ include it.
 - **Install folders** (from `entry.h`): `/Library/Audio/Plug-Ins/CLAP` or
   `~/Library/Audio/Plug-Ins/CLAP`; `%COMMONPROGRAMFILES%\CLAP` or
   `%LOCALAPPDATA%\Programs\Common\CLAP`; `~/.clap` or `/usr/lib/clap`.
+  Hosts must also search `CLAP_PATH`. Use a private search directory for
+  tests where supported.
 - **Packages:** the macOS installer gains a CLAP component package (with
   its own package identifier), signed and notarized with the others; the
   Windows installer gains a CLAP section (and the old-copy tidy step for
@@ -275,8 +326,7 @@ include it.
 ## Tests and CI
 
 - **A CLAP test host,** `tests/clap/host.hpp`, loading the built `.clap`
-  as `tests/lv2/host.cpp` does with lilv (no CLAP library plays that part,
-  so it is written: about 700 lines). It checks every call's thread label,
+  through the entry and factory (about 700 lines). It checks thread rules,
   can delay `request_restart()`, and records output events.
 - **PLUG-2 comparisons** (`clap.harness`): a CLAP `Adapter` over that host;
   every fixture against the double-precision oracle.
@@ -285,15 +335,24 @@ include it.
 - **Adapter tests** (`clap.adapter`): ports and configurations, parameter
   text and round trips, state round trips and refused states, latency and
   tail reporting, output events for Status, window edits through the
-  queue, and allocation checks in `process()` as `engine_tests.cpp` does.
-- **clap-validator** (`clap.validator`): `clap-validator validate` on the
-  built bundle, every test, with `--only-failed`, from a release download
-  or `cargo install` at a pinned tag; pedantic tests that are wrong for an
-  effect go in a `clap-validator.toml` with the reason. A nightly run of
-  `clap-validator fuzz` for a few minutes, beside the existing fuzz jobs.
+  queue, and allocation checks across all real-time calls. Exercise
+  repeated entry initialization, active flush without processing, failed
+  event pushes, callback re-entry, explicit reset versus sleep, short
+  streams, active restore with a pending restart, absent optional host
+  extensions, common sample size flags, permuted maps and rejected batches.
+- **clap-validator** (`clap.validator`): pin 0.4.1 and run
+  `clap-validator validate /path/to/Convolver.clap --only-failed`.
+  Keep unfiltered results for coverage, including skips such as optional
+  port activation. Investigate failures before allowing any documented
+  exception in `clap-validator.toml`. Run experimental
+  `clap-validator fuzz -d5m /path/to/Convolver.clap` nightly and retain seeds.
 - **Qtractor, headless** (`clap.qtractor`): Qtractor 1.7.1 built with
   CLAP, run under Xvfb and the JACK dummy driver as in the existing recipe;
-  it loads the plug-in, plays and saves.
+  load a stereo session seeded with a known CLAP state from the test
+  host (`qCompress` then Base64 for the session’s `state` key), check
+  filtered output, save and reopen. The existing VST3 recipe
+  supplies the environment only. Test restart and compensation separately.
+  Qtractor queues restarts but its latency-changed handler is empty.
 - **CI:** a `clap.yml` workflow on Linux, Windows and both Macs, a `clap`
   scope in `scripts/ci_scope.py` for `plugins/clap/` and `tests/clap/`,
   and the clap-validator download in `.claude/hooks/session-start.sh`.
@@ -307,15 +366,15 @@ first, with clearly audible filters:
   change Latency while playing and watch the delay compensation, save and
   reopen, render.
 - **Bitwig Studio (if jrp has it, or a tester):** the same, plus the
-  remote-control page, the host's bypass and Bitwig's sandbox mode.
-- **REAPER on Windows:** the Windows window, load, save and reopen.
+  remote-control page if implemented, host bypass and sandbox mode.
+- **REAPER on Windows:** repeat the macOS journey in the Windows window.
 - **FL Studio and Studio One:** only if a user asks.
 
 ## Risks
 
 - **Latency restarts:** a host that never restarts after
-  `request_restart()` would leave a new Latency unplayed until the project
-  reopens. The Status wording above covers it; each host check tries it.
+  `request_restart()` leaves the previous latency until the next activation.
+  Test repeated changes, cancellation and a save during the wait.
 - **The Windows window's seam** touches the window jrp has qualified for
   VST3. It is a refactor with the VST3 window's tests as its guard, but
   any slip shows in a qualified window.
@@ -339,14 +398,15 @@ and so on). Steps 2 and 3 can run in parallel.
    their notice. Small; its own pull request, as the registry is shared.
 2. **The adapter without a window,** with the test host, harness,
    lifecycle and adapter tests, clap-validator, Qtractor, and the `clap.yml`
-   workflow. Builds on all three systems. About 2,000 lines of adapter and
-   3,000 of tests; the largest step.
+   workflow. Build the loadable CMake targets on all three systems here.
+   Estimate 2,000 lines of adapter code and 3,000 lines of tests.
 3. **The Windows window's seam** (VST3 only, no behaviour change).
 4. **The windows in CLAP** on macOS and Windows, with the editor tests.
-5. **Packages:** CMake bundles, installers, signing, candidates, release
-   scripts, Mac smoke, user and developer docs, README claims.
-6. **Host checks** (REAPER on macOS and Windows, Bitwig), their records, and
-   any fixes; HOST-2 is done when these pass.
+5. **Packages:** installers, signing, candidates, release scripts, Mac
+   smoke, user and developer docs, README claims.
+6. **Host checks** and fixes. HOST-2 requires the harness, lifecycle,
+   validator, packages and REAPER checks on macOS and Windows. Record
+   Bitwig separately when available.
 
 In all, about 6,000 to 7,500 new lines (about a third adapter and window
 glue, the rest tests, CI and release machinery), comparable to the 7,700
@@ -354,9 +414,8 @@ lines in `plugins/lv2/` and `tests/lv2/`.
 
 ## Decisions for jrp
 
-1. **Whether to build it now,** given that it adds no reach
-   ([what it would buy](#what-it-would-buy)), or to keep HOST-2 waiting for
-   a user's request.
+1. **Whether to build it now** for the [benefits above](#what-it-would-buy)
+   or keep HOST-2 waiting for a user's request.
 2. **Identities** (permanent once released): the plug-in ID (proposed
    `io.github.jrp2014.convolver`), its name "Convolver" and vendor, the
    features (proposed `audio-effect`, `reverb`, `stereo`, `surround`,
@@ -364,40 +423,38 @@ lines in `plugins/lv2/` and `tests/lv2/`.
    (`io.github.jrp2014.convolver.clap`) and installer package identifier
    (`io.github.jrp2014.convolver.pkg.clap`), and the parameter IDs (VST3's,
    above).
-3. **The state format:** CNVS followed by the controller's CVCS data, as
-   proposed, or another layout.
+3. **The state format:** length-prefixed CNVS plus CVCS v1 as
+   [proposed](#parameters-and-state), or another layout.
 4. **The shipped dependency:** the CLAP headers (MIT) compiled into the
    packages; clap-validator is a test tool only.
 5. **Latency:** the restart route and its Status wording
    ([latency and restarts](#latency-and-restarts)).
 6. **Windows architectures:** x64 and arm64 only, or x86 too, as VST3.
-7. **Scope:** whether the recommended remote-control page and render mode
-   come in step 2, and whether preset loading for Linux hosts is wanted
-   later.
+7. **Scope:** remote controls, render timing, supported Ambisonic
+   normalizations and whether Linux needs filter loading at launch.
 
 ## Sources
 
 Checked on 21 December 2026:
 
-- free-audio/clap at e065777 (tag 1.2.11, 5 December 2026): `LICENSE`
-  (MIT), `include/clap/entry.h` (install folders), `host.h`
-  (`request_restart`), `ext/latency.h`, `ext/tail.h`, `ext/audio-ports.h`,
-  `ext/audio-ports-config.h`, `ext/configurable-audio-ports.h`,
-  `ext/surround.h`, `ext/ambisonic.h`, `ext/params.h`, `ext/state.h`,
-  `ext/gui.h`, `ext/preset-load.h`, `plugin-features.h`,
-  `factory/draft/plugin-state-converter.h`.
-- free-audio/clap-validator at 1ca4c22 (5 December 2026): `LICENSE` (MIT),
-  `Cargo.toml` (0.4.1, Rust 1.95), `CHANGELOG.md` (0.4.1 of 19 July 2026;
-  the unreleased enum rule), `README.md`, `.github/workflows/build.yml`
-  (Linux, Windows, macOS builds), `src/tests/plugin_instance.rs` (the
-  tests).
-- rncbc/qtractor at ab872fe (21 December 2026): `ChangeLog` (CLAP host
-  since 0.9.27, July 2022), `CMakeLists.txt` (`CONFIG_CLAP`); tag v1.7.1.
-- falkTX/Carla at 97a9e07 (main, 19 March 2026) has
-  `source/backend/plugin/CarlaPluginCLAP.cpp`; tag v2.5.10 (31 July 2025)
-  does not.
-- Ardour/ardour at 1d4d45a: no CLAP host in `libs/ardour`.
-- Which commercial hosts load CLAP: vendor pages as summarised in the
-  [formats plan](../../archive/plans/2026-10-21-plugin-formats.md#who-loads-which-format)
-  (REAPER 6.71, FL Studio 2024, Studio One 7), and KVR Audio's forum
-  thread "Tracking CLAP hosts and plugins" (read 21 December 2026).
+- [CLAP 1.2.11 headers](https://github.com/free-audio/clap/tree/e0657772aac32bb40ab383d9bc2e342ee77aab6a/include/clap).
+  See `entry.h`, `factory/plugin-factory.h`, `plugin.h`, `host.h`,
+  `process.h`, `events.h`, `stream.h`, `plugin-features.h`, the extension
+  headers named in the table and `factory/draft/plugin-state-converter.h`.
+- [Validator 0.4.1](https://github.com/free-audio/clap-validator/tree/0.4.1)
+  for CI commands and test cases. The [later changelog](https://github.com/free-audio/clap-validator/blob/1ca4c22/CHANGELOG.md)
+  distinguishes unreleased checks.
+- [Qtractor v1.7.1](https://github.com/rncbc/qtractor/blob/v1.7.1/src/qtractorClapPlugin.cpp)
+  for extension lookups, restart and latency callbacks. See also its
+  `CMakeLists.txt` and `ChangeLog`.
+- [Carla CLAP adapter](https://github.com/falkTX/Carla/blob/97a9e07/source/backend/plugin/CarlaPluginCLAP.cpp)
+  and [v2.5.10 plug-ins](https://github.com/falkTX/Carla/tree/v2.5.10/source/backend/plugin).
+- [CLAP on Wikipedia](https://en.wikipedia.org/w/index.php?title=CLever_Audio_Plug-in&oldid=1392340586)
+  and [CLAP DB](https://clapdb.tech/category/hostsdaws) for host examples.
+  The [October comparison](../../archive/plans/2026-10-21-plugin-formats.md#who-loads-which-format)
+  records the earlier host survey.
+- Convolver [settings and status](../../../include/convolver/host.hpp),
+  [VST3 processor](../../../plugins/vst3/processor.cpp),
+  [controller state](../../../portable/vst3_controller_state.hpp),
+  [preset tool](../../../portable/presets.cpp) and
+  [Windows editor](../../../plugins/vst3/editor_win.cpp).
