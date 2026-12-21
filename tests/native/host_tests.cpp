@@ -4006,7 +4006,7 @@ void filters_validated_once() {
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--exit-with-a-filter-to-free")
         return exit_with_a_filter_to_free();
-    const auto failed = convolver::test::run_cases(
+    const auto failed = convolver::test::run_selected(
         {
             {"processor_serials_are_new", processor_serials_are_new},
             {"numeric<float>", numeric<float>},
@@ -4049,7 +4049,7 @@ int main(int argc, char** argv) {
             {"processing_time", processing_time},
             {"processing_time_while_playing", processing_time_while_playing},
         },
-        [] {
+        argc, argv, [] {
             audio_thread = false;
             allocations_left = -1;
         });

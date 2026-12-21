@@ -844,10 +844,6 @@ and weaker atomics without a measurement and a correctness argument.
   check is written twice; the `interleave` and `deinterleave` kernels have
   no caller outside tests; two hand-written copies of `Immortal` remain.
   **Done when** each has one home or is gone, with output unchanged.
-- [ ] **TEST-4 — Run one named case of the big test programs.**
-  `vst3.adapter`, `au.adapter`, `lv2.adapter`, `native.host` and
-  `native.cli` run only whole. **Done when** each takes a case name (as
-  `tests/native/cases.hpp` allows), so a failure can be rerun alone.
 - [ ] **PLUG-104 — Report assembly, codec and text apart.**
   `host_report.cpp` holds the report's assembly, the Audio Unit's byte codec
   and the text formatting. **Done when**, after PLUG-102, they are separate

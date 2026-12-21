@@ -9,6 +9,7 @@
 // - LV2-2: filter files through the worker (every way a host runs it, failures,
 //   rapid loads, the preparation window with paused work, teardown), and state
 //   with a path (state:mapPath, PipeWire's bare value, lilv's state files).
+#include "../native/cases.hpp"
 #include "../native/oracle.hpp"
 #include "convolver/host.hpp"
 #include "convolver/io.hpp"
@@ -2946,9 +2947,10 @@ void fault_reports_once_each(host::World& world, const fs::path& work) {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 5) {
+    if (argc < 5) {
         std::cerr << "usage: " << argv[0]
-                  << " BUNDLE_DIRECTORY EXAMPLES/first-use CONVOLVER_PRESET WORK_DIRECTORY\n";
+                  << " BUNDLE_DIRECTORY EXAMPLES/first-use CONVOLVER_PRESET WORK_DIRECTORY "
+                     "[CASE...]\n";
         return 2;
     }
     try {
@@ -2962,42 +2964,57 @@ int main(int argc, char** argv) {
               {"crossover", examples / "crossover" / "filter.cfg"}})
             fixtures.push_back({name, source, load_configuration(source),
                                 read_audio(source.parent_path() / "input.wav")});
-        bundle(world);
-        instantiation(world);
-        worker_loads(world, work);
-        rechosen_files(world, work);
-        settings_ports(world, work);
-        estimate_offline(world, work);
-        pending_settings_stay_active(world, work);
-        activation_names_estimate(world);
-        skipped_runs_logged(world);
-        fault_reports_once_each(world, work);
-        oversized_files(world, work);
-        damaged_messages(world, work);
-        path_state(world, work);
-        refused_first_loads(world, work);
-        preset_name_state(world, work);
-        restored_list(world, work);
-        empty_state_resets(world, work);
+        // TEST-4: the arguments after the four above name the cases to run
+        // (select_cases()), all of them when none is given. A case that
+        // throws fails alone; check() counts the others' failed checks.
+        std::vector<convolver::test::Case> cases{
+            {"bundle", [&] { bundle(world); }},
+            {"instantiation", [&] { instantiation(world); }},
+            {"worker_loads", [&] { worker_loads(world, work); }},
+            {"rechosen_files", [&] { rechosen_files(world, work); }},
+            {"settings_ports", [&] { settings_ports(world, work); }},
+            {"estimate_offline", [&] { estimate_offline(world, work); }},
+            {"pending_settings_stay_active", [&] { pending_settings_stay_active(world, work); }},
+            {"activation_names_estimate", [&] { activation_names_estimate(world); }},
+            {"skipped_runs_logged", [&] { skipped_runs_logged(world); }},
+            {"fault_reports_once_each", [&] { fault_reports_once_each(world, work); }},
+            {"oversized_files", [&] { oversized_files(world, work); }},
+            {"damaged_messages", [&] { damaged_messages(world, work); }},
+            {"path_state", [&] { path_state(world, work); }},
+            {"refused_first_loads", [&] { refused_first_loads(world, work); }},
+            {"preset_name_state", [&] { preset_name_state(world, work); }},
+            {"restored_list", [&] { restored_list(world, work); }},
+            {"empty_state_resets", [&] { empty_state_resets(world, work); }},
+        };
         for (const auto& f : fixtures)
             if (f.name == "crossover")
-                wider_inputs(world, f);
+                cases.push_back({"wider_inputs", [&] { wider_inputs(world, f); }});
         for (const auto& f : fixtures)
             if (f.name == "stereo")
-                foreign_settings(world, f);
+                cases.push_back({"foreign_settings", [&] { foreign_settings(world, f); }});
         for (const auto& f : fixtures) {
-            status_and_log(world, f);
-            presets(world, f, tool, work);
-            callback_sizes(world, f);
-            // Scripted first: a failed first load saved, reopened and reset;
-            // then a failed replacement across reopen, reset and bypass.
-            lifecycle(world, f, 0, {2, 6, 5, 3, 0, 3, 2, 5, 6, 4, 5, 3, 1, 2, 6, 4, 5, 7, 2, 6});
-            // Files: a missing first file reopened, a file saved and reopened
-            // (the embedded copy wins), a state load clearing the path.
-            lifecycle(world, f, 0, {9, 6, 5, 8, 3, 6, 5, 2, 6, 1, 8, 9, 6, 5, 7, 0, 6, 8, 4, 5});
-            for (unsigned seed = 1; seed <= 4; ++seed)
-                lifecycle(world, f, seed);
+            cases.push_back({"status_and_log/" + f.name, [&] { status_and_log(world, f); }});
+            cases.push_back({"presets/" + f.name, [&] { presets(world, f, tool, work); }});
+            cases.push_back({"callback_sizes/" + f.name, [&] { callback_sizes(world, f); }});
+            cases.push_back({"lifecycle/" + f.name, [&] {
+                                 // Scripted first: a failed first load saved,
+                                 // reopened and reset; then a failed replacement
+                                 // across reopen, reset and bypass.
+                                 lifecycle(world, f, 0, {2, 6, 5, 3, 0, 3, 2, 5, 6, 4,
+                                                         5, 3, 1, 2, 6, 4, 5, 7, 2, 6});
+                                 // Files: a missing first file reopened, a file
+                                 // saved and reopened (the embedded copy wins), a
+                                 // state load clearing the path.
+                                 lifecycle(world, f, 0, {9, 6, 5, 8, 3, 6, 5, 2, 6, 1,
+                                                         8, 9, 6, 5, 7, 0, 6, 8, 4, 5});
+                                 for (unsigned seed = 1; seed <= 4; ++seed)
+                                     lifecycle(world, f, seed);
+                             }});
         }
+        std::vector<const char*> names{argv[0]};
+        names.insert(names.end(), argv + 5, argv + argc);
+        failures += static_cast<int>(
+            convolver::test::run_selected(cases, static_cast<int>(names.size()), names.data()));
     } catch (const std::exception& e) {
         std::cout << "FAIL  " << e.what() << '\n';
         return 1;
