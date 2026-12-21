@@ -30,9 +30,9 @@ inline constexpr std::size_t envelope_columns = 1000;
 // response meets an established noise floor (Lundeby's method) or otherwise to
 // its end.
 enum class NoiseFloor {
-    none,          // The response ends in silence or is still decaying at its end.
+    none,          // Still decaying by more than 3 dB at its last sound.
     found,         // Lundeby's method found where the decay meets the noise.
-    indeterminate, // The tail is neither silent, clearly decaying nor an established floor.
+    indeterminate, // The tail is neither clearly decaying nor an established floor.
 };
 // EDGE-27: a decay time is measured first, then given only when the curve
 // supports it. The measurement is the least-squares line through every

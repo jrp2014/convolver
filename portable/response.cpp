@@ -460,8 +460,8 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
     const auto frames = std::max(std::min(content, x.size()), first + 1);
     const auto block = intervals(energy, first, frames, frames_of(0.01, rate));
     const double loudest = *std::ranges::max_element(block.level);
-    // No noise floor when the last tenth is silent or still decaying: its
-    // second half more than 3 dB below its first. A noise floor is steady, so a
+    // No noise floor when the last tenth (up to the last sound) is still
+    // decaying: its second half more than 3 dB below its first. A noise floor is steady, so a
     // tail whose second half is more than 3 dB louder (a late arrival) has none
     // either. A response cut off before it has decayed for its own RT60 drops
     // less than 3 dB; Lundeby's method then finds no established floor, and
@@ -493,7 +493,7 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
         result.summary.range_db = loudest - floor->noise_db;
         limit = std::min(floor->limit, last);
     } else {
-        // Neither silent, clearly decaying nor an established floor: no range
+        // Neither clearly decaying nor an established floor: no range
         // is claimed, and the curve runs to the end.
         result.summary.noise_floor = NoiseFloor::indeterminate;
     }
@@ -742,9 +742,9 @@ PairResponse analyse_pair(const Configuration& c, std::size_t input, std::size_t
         const bool audible = db_power(whole.power[k]) >= loudest - 40;
         r.group_delay_ms[k] = audible ? phase_cells.delay[k] * 1000 / rate : nan;
     }
-    // Decay, broadband and by octave. Silence at the end of the response shows
-    // it has no noise floor; a band filter rings on through it, so a band's
-    // floor and range are judged only up to the response's last sound.
+    // Decay, broadband and by octave. Each band's floor and range are judged
+    // only up to the response's last sound: zeros padding a measured response
+    // are not evidence about its floor, and a band filter rings on through them.
     auto sounding = h.size();
     while (sounding > 0 && h[sounding - 1] == 0)
         --sounding;
@@ -753,8 +753,7 @@ PairResponse analyse_pair(const Configuration& c, std::size_t input, std::size_t
         const double centre = decay_band_centres_hz[b];
         if (b > 0 && centre * std::numbers::sqrt2 >= rate / 2.0)
             continue; // The band reaches the Nyquist frequency.
-        auto band = b == 0 ? decay(h, h.size(), rate)
-                           : decay(band_filtered(h, centre, rate), sounding, rate);
+        auto band = decay(b == 0 ? h : band_filtered(h, centre, rate), sounding, rate);
         r.decay[b] = band.summary;
         r.decay_db[b] = std::move(band.curve);
         if (b > 0) {
@@ -968,7 +967,8 @@ std::string decay_words(const PairResponse& p, int rate) {
         text += "the energy decays " + decibels(range) + " before the response ends at " +
                 at(broadband.limit_frames);
     else
-        text += "the response ends " + at(p.frames - p.peak_frame) + " after its peak";
+        text +=
+            "the response ends " + at(broadband.limit_frames - p.peak_frame) + " after its peak";
     return text + ". " + decay_times_words(broadband);
 }
 std::string gain_words(double g) {

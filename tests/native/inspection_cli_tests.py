@@ -301,11 +301,23 @@ def decay_ends():
         assert broadband['noise_floor'] == 'indeterminate' and broadband['range_db'] is None, broadband
         assert abs(broadband['span_s'] - 4801 / rate) < 1e-12, broadband
         assert 'indeterminate, so no decay range is given' in pair['summary']['decay'], pair['summary']
-        # The same taps then 100 ms of silence: it ends in silence, 6.02 dB below its loudest 10 ms.
+        # The same taps then 100 ms of zeros: padding says nothing about the floor, so the same answer.
         pair, broadband = analyse(d, 'two_then_silence.wav', two + [0.0] * 4800)
+        assert broadband['noise_floor'] == 'indeterminate' and broadband['range_db'] is None, broadband
+        # A noise-free exponential (RT60 0.25 s) that ends 0.5 s in, the halves of its last tenth 6 dB
+        # apart, then zeros: no floor, and the range from its first 10 ms to its last 10 ms with sound.
+        falling = [10 ** (-3 * n / rate / 0.25) * (1 if n % 2 == 0 else -1) for n in range(rate // 2)]
+        pair, broadband = analyse(d, 'falling.wav', falling + [0.0] * 4800)
+
+        def level(part):
+            return 10 * math.log10(sum(v * v for v in part) / len(part))
+
+        expected = level(falling[:480]) - level(falling[-480:])
         assert broadband['noise_floor'] == 'none' and broadband['noise_floor_s'] is None, broadband
-        assert abs(broadband['range_db'] - 20 * math.log10(2)) < 1e-6, broadband
-        assert 'decays 6 dB before the response ends at 100.02 ms' in pair['summary']['decay'], pair['summary']
+        assert abs(broadband['range_db'] - expected) < 1e-3, (broadband['range_db'], expected)
+        assert f'decays {expected:.0f} dB before the response ends at 500.00 ms' in pair['summary']['decay'], pair[
+            'summary'
+        ]
         # A noise-free exponential, 30 dB down after 1 s and cut off there: no noise to measure, so no floor.
         cut = [10 ** (-1.5 * n / rate) * (1 if n % 2 == 0 else -1) for n in range(rate)]
         pair, broadband = analyse(d, 'cut.wav', cut)
@@ -322,19 +334,29 @@ def decay_ends():
             'In 1 to Out 1: the response ends 0.021 ms after its peak. '
             'No decay times: the decay range is 0 dB and EDT needs 20 dB, T20 35 dB and T30 45 dB.'
         ), pair['summary']
-        # Noise decaying 60 dB in 0.3 s over a floor 60 dB down: the floor is found, and the curve stops there.
-        noise = random.Random(7)
-        floored = [
-            noise.gauss(0, 1) * 10 ** (-3 * n / rate / 0.3) + noise.gauss(0, 1) * 1e-3 for n in range(rate * 3 // 2)
-        ]
-        pair, broadband = analyse(d, 'floored.wav', floored)
-        assert broadband['noise_floor'] == 'found' and 55 < broadband['range_db'] < 65, broadband
-        assert broadband['noise_floor_s'] == broadband['span_s'] and 0.25 < broadband['span_s'] < 0.4, broadband
-        assert 'to the noise floor, which it meets at' in pair['summary']['decay'], pair['summary']
-        decay_times(d, rate, pair, broadband)
+        # Noise decaying 60 dB in 0.5 s over a floor 60 dB down, padded with 0.5 s of zeros, which say
+        # nothing about the floor. At 1 s the floor is found and the curve stops where the decay meets
+        # it. At 0.6 s the decay meets it at about 0.51 s, and the noise is not measured 10 dB below it
+        # within the last tenth, as Lundeby's method needs: the end is indeterminate.
+        for seconds, found in ((1.0, True), (0.6, False)):
+            noise = random.Random(7)
+            floored = [
+                noise.gauss(0, 1) * 10 ** (-3 * n / rate / 0.5) + noise.gauss(0, 1) * 1e-3
+                for n in range(int(seconds * rate))
+            ]
+            pair, broadband = analyse(d, f'floored_{seconds}.wav', floored + [0.0] * (rate // 2))
+            if found:
+                assert broadband['noise_floor'] == 'found' and 55 < broadband['range_db'] < 65, broadband
+                assert broadband['noise_floor_s'] == broadband['span_s'] and 0.45 < broadband['span_s'] < 0.6, broadband
+                assert 'to the noise floor, which it meets at' in pair['summary']['decay'], pair['summary']
+                # The octave bands from 500 Hz are judged up to the last sound too, not through the zeros.
+                assert all(band['noise_floor'] == 'found' for band in pair['decay'][3:]), pair['decay']
+            else:
+                assert broadband['noise_floor'] == 'indeterminate' and broadband['range_db'] is None, broadband
+        decay_times(d, rate)
 
 
-def decay_times(d, rate, floored, broadband):
+def decay_times(d, rate):
     """EDGE-27: a decay time is given only when the curve supports it, and a
     refused one names the check it failed and says why. The acceptance suite is
     tests/native/decay_time_tests.cpp; this checks what the command prints."""
@@ -360,17 +382,19 @@ def decay_times(d, rate, floored, broadband):
                     assert set(time['fit']) == fit_keys and time['seconds'] == time['fit']['seconds'], (name, time)
                     assert time['fit']['nonlinearity_per_mille'] <= 10, (name, time)
 
-    # The noise above decays 60 dB in 0.3 s over a floor 60 dB down: all three times, each within 10%.
-    consistent(floored)
-    for name in ('edt', 't20', 't30'):
-        assert abs(broadband[name]['seconds'] - 0.3) < 0.03 and broadband[name]['not_given'] is None, broadband[name]
-    assert '. T30 0.3' in floored['summary']['decay'] and '; EDT 0.' in floored['summary']['decay'], floored['summary']
-
     def analyse(name, taps):
         wav(d / name, taps, rate)
         pair = report(['--inspect', str(d / name), '--response'])['configurations'][0]['response']['pairs'][0]
         consistent(pair)
         return pair, pair['decay'][0]
+
+    # Noise decaying 60 dB in 0.3 s over a floor 60 dB down: all three times, each within 10%.
+    noise = random.Random(7)
+    floored = [noise.gauss(0, 1) * 10 ** (-3 * n / rate / 0.3) + noise.gauss(0, 1) * 1e-3 for n in range(rate * 3 // 2)]
+    pair, broadband = analyse('floored.wav', floored)
+    for name in ('edt', 't20', 't30'):
+        assert abs(broadband[name]['seconds'] - 0.3) < 0.03 and broadband[name]['not_given'] is None, broadband[name]
+    assert '. T30 0.3' in pair['summary']['decay'] and '; EDT 0.' in pair['summary']['decay'], pair['summary']
 
     # Four arrivals with a fall of 16.6 dB between two of them (after jrp's study of isolated steps):
     # no line through that is a decay time.
