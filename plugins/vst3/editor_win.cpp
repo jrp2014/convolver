@@ -470,7 +470,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     ResponseAnalysis::Answer answer_; // Holds the response response_source_ points into.
     ResponseSource response_source_;
     ResponseContent response_;
-    std::optional<ResponseContent> response_shown_; // What the controls show.
+    std::optional<ResponseContent> response_shown_; // What the controls show,
+    ResponsePreferences preferences_shown_;         // with these preferences.
     ResponsePreferences preferences_ = remembered_preferences();
     std::optional<ResponseView> chosen_view_ = preferences_.view;
     std::size_t response_input_ = 0, response_output_ = 0;
@@ -2239,8 +2240,10 @@ ResponseChoices Editor::response_choices() const {
 // Sets Response's controls from the content; returns whether it changed.
 bool Editor::apply_response() {
     response_ = response_content(response_source_, response_choices());
-    if (response_shown_ && *response_shown_ == response_)
+    // Plot options, Show Cursor and the disclosures change no content.
+    if (response_shown_ && *response_shown_ == response_ && preferences_shown_ == preferences_)
         return false;
+    preferences_shown_ = preferences_;
     const auto before = response_shown_;
     response_shown_ = response_;
     const auto& c = response_;

@@ -579,7 +579,8 @@ NSString* legend_title(const LegendEntry& e) {
     NSStackView* legend_;
     NSScrollView* routingScroll_;
     NSStackView* optionsRow_;
-    NSLayoutConstraint* captionRoom_; // The caption's least height.
+    NSLayoutConstraint* captionRoom_;      // The caption's least height.
+    ResponsePreferences shownPreferences_; // Those the controls show.
     NSStackView* smoothingRow_;
     NSStackView* moreRow_;
     NSStackView* decayRow_;
@@ -893,8 +894,10 @@ NSString* legend_title(const LegendEntry& e) {
 // anything changed.
 - (BOOL)apply {
     auto c = response_content(sourced_ ? source_ : ResponseSource{}, [self choices]);
-    if (shown_ && c == content_)
+    // Plot options, Show Cursor and the disclosures change no content.
+    if (shown_ && c == content_ && preferences_ == shownPreferences_)
         return NO;
+    shownPreferences_ = preferences_;
     const bool first = !shown_;
     const auto before = content_;
     content_ = std::move(c);

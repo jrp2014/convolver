@@ -832,6 +832,21 @@ void window(const fs::path& picture) {
         SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
                      reinterpret_cast<LPARAM>(views));
         require(IsWindowVisible(item(shown, win::response_plot)), "Frequency again");
+        // Plot options and Show Cursor change no content, but each shows its
+        // controls at once.
+        require(!checked(item(shown, win::response_options)) &&
+                    !IsWindowVisible(item(shown, win::response_copy)),
+                "options start closed");
+        click(item(shown, win::response_options));
+        require(IsWindowVisible(item(shown, win::response_copy)) &&
+                    IsWindowVisible(item(shown, win::response_smoothing)),
+                "Plot options did not open");
+        click(item(shown, win::response_cursor_toggle));
+        require(IsWindowVisible(item(shown, win::response_cursor)), "Show Cursor");
+        click(item(shown, win::response_cursor_toggle));
+        require(!IsWindowVisible(item(shown, win::response_cursor)), "Show Cursor off");
+        click(item(shown, win::response_options));
+        require(!IsWindowVisible(item(shown, win::response_copy)), "Plot options did not close");
         // PLUG-76: Mix and Bypass add a sentence to the caption and move
         // nothing, in a view with a note under it (Impulse) and without.
         const auto mix_before = c.getParamNormalized(mix_id);

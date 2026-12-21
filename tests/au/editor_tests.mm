@@ -1990,6 +1990,19 @@ void response_workspace() {
                     !response.plot.hidden,
                 std::string("the ") + response_view_name(v) + " view");
     }
+    // Plot options, Show Cursor and Decay times by band change no content,
+    // but each shows its controls at once.
+    require(response.optionsButton.state == NSControlStateValueOff, "options start closed");
+    [response.optionsButton performClick:nil];
+    require(!response.smoothingMenu.hidden && !response.smoothingMenu.superview.hidden &&
+                !response.dataCopyButton.superview.hidden,
+            "Plot options did not open");
+    [response.cursorButton performClick:nil];
+    require(response.plot.showsCursor && !response.cursorField.hidden, "Show Cursor");
+    [response.cursorButton performClick:nil];
+    require(!response.plot.showsCursor, "Show Cursor off");
+    [response.optionsButton performClick:nil];
+    require(response.dataCopyButton.superview.hidden, "Plot options did not close");
     // Copy Data names the mode first, then the curves with their units.
     NSPasteboard* board = [NSPasteboard pasteboardWithUniqueName];
     response.pasteboard = board;
