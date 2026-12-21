@@ -20,8 +20,8 @@ for the versions tested, failures and successful retests.
   a crossover reads the first inputs and ignores the rest.
 - In Ardour, the channels Convolver gets depend on the track's Pin Mode. On
   Linux, use the LV2 plug-in for a crossover.
-- Carla runs the VST3 plug-in with 2 inputs and 2 outputs, so use the LV2
-  plug-in there for a crossover, and Carla tells JACK no latency.
+- In [Carla 2.5.10](#carla), keep the VST3 rack slot on while editing and
+  saving. Use LV2 for a crossover. Carla tells JACK no latency.
 - In [32-bit VSTHost 1.57](#vsthost), Convolver's own **Bypass** and **Mix**
   don't change the sound: use the host's **PlugIn › Bypass**, or switch
   to 1.58.
@@ -147,8 +147,14 @@ names the channels Ardour gave it
 
 ## Carla
 
-Tried with Carla 2.5.10 on Linux, through its engine on JACK without its
-window, in CI.
+**In Carla 2.5.10 on Linux, keep the VST3 rack slot switched on while
+editing and saving.** If you change **Latency** or **Gain mode** while
+the slot is off, Carla can show the new settings but save the old ones.
+Waiting with the slot off does not help.
+
+If you have already made changes, switch the slot back on and let Carla
+process audio before saving again. To hear the unfiltered sound while you
+edit, leave the slot on and use **Bypass** in **Parameters** if available.
 
 - **VST3 plug-in.** Carla shows 16 inputs and 16 outputs for Convolver's
   VST3 plug-in but runs it with 2 of each, so a stereo filter plays, a
@@ -163,8 +169,9 @@ window, in CI.
   connected after it are not delayed to match: keep Latency at 0 when
   Carla's outputs meet other JACK programs.
 - **VST3 controls.** On Linux, Convolver has no VST3 window. Look for
-  **Gain** and **Mix** in Carla's plug-in parameters. Carla 2.5.10's
-  native VST3 host leaves **Bypass** out of that list. We have not tested
+  **Gain** and **Mix** in Carla's plug-in parameters. Carla 2.5.10 shows
+  **Bypass** when it hosts VST3 through JUCE. Its native VST3 host leaves
+  **Bypass** out of that list. We have not tested
   Convolver's window in Carla on Windows or macOS.
 
 ## VSTHost
