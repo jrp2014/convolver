@@ -14,7 +14,7 @@ whether a render matches the file it should.
   `--json` gives a machine-readable report.
 - `--inspect FILTER --response` adds what the filter does from each input
   to each output: its impulse, frequency response, phase, group delay,
-  energy decay curves and routing.
+  energy decay curves, decay times and routing.
 - `--compare OUTPUT EXPECTED` checks a render, such as a plug-in host's,
   sample for sample against the file it should match, and says why when it
   does not.
@@ -152,7 +152,7 @@ paths with their file, channel, gain and delay) and four lines a pair. For
     Impulse: In 1 to Out 3: first arrival at 1.792 ms, negative; peak at 1.833 ms, positive; falls 60 dB below the peak by 1.938 ms.
     Frequency: In 1 to Out 3: from -109.1 dB at 20.1 Hz to -6.0 dB at 20 kHz between 20 Hz and 20 kHz; 6 dB below its highest at 6.2 kHz (1/6-octave smoothing).
     Phase: In 1 to Out 3: group delay 1.833 ms at 1.0 kHz, not shown (too quiet) at 100 Hz, including the first arrival at 1.792 ms.
-    Decay: In 1 to Out 3: the response ends 0.104 ms after its peak.
+    Decay: In 1 to Out 3: the response ends 0.104 ms after its peak. No decay times: the decay range is 0 dB and EDT needs 20 dB, T20 35 dB and T30 45 dB.
 ```
 
 Inputs and outputs are numbered from 1 in these lines, as a listener counts
@@ -202,10 +202,49 @@ What each figure means:
   measured response say nothing about its floor, and a band filter rings on
   through them. The floor and the
   range are measured from the first sound, so a delay changes neither. The
-  line says what the whole band's end is and how far its energy decays.
-  Decay times (EDT, T20, T30) are not given yet: deciding when a curve
-  supports one, and telling a cut-off decay from a floor, are still being
-  researched.
+  line says what the whole band's end is and how far its energy decays,
+  then its [decay times](#decay-times).
+
+### Decay times
+
+A reverb's or a room's decay is summed up by how long its energy would
+take to fall 60 dB at the rate it falls over part of the curve: the
+**early decay time** (EDT) from 0 to −10 dB, **T20** from −5 to −25 dB
+and **T30** from −5 to −35 dB. Each is measured for the whole band and
+for each octave band, by fitting a straight line to the curve between
+those levels.
+
+A fitted line always gives a number, so a time is given only when the
+curve supports it. A room correction or a crossover usually gets no
+times. With under 20 dB of decay range, the line says so in one sentence,
+as in the example above; otherwise it gives the reason for each time. A
+gentle low-pass, such as a second-order subwoofer leg, does get one: its
+impulse is a short, steady decay of 10 to 20 ms. For a reverb the line
+reads:
+
+```text
+    Decay: In 1 to Out 1: the energy decays 59 dB to the noise floor, which it meets at 306.38 ms. T30 0.30 s; EDT 0.30 s.
+```
+
+The line gives T30, or T20 when T30 is not given, and EDT; the JSON has all
+three for every band. A time is given when the curve passes three checks:
+
+| Check | What it asks | Why a time is not given, as the report words it |
+| --- | --- | --- |
+| Coverage | Is the curve there to measure? It must reach the lower level, and must not fall by more than a tenth of the range (1 dB for EDT, 2 dB for T20, 3 dB for T30) from one sample to the next: a line through a jump measures the jump, not a decay. A strong first arrival above a quieter tail, or a few separate echoes, fail here | `the curve ends before it falls to -35 dB`; `the curve falls 16.6 dB from one sample to the next, and T20 allows 2.0 dB` |
+| Linearity | Is it a steady fall? The curve must stay close to the line: a non-linearity of at most 10 per mille, the measure and the limit of ISO 3382-2. A curve with two slopes or a bend fails | `the curve is not a straight fall across T20's range (non-linearity 42 per mille, at most 10)` |
+| Reliability | Can the end of the response have shaped it? The decay range must be 20 dB for EDT, 35 dB for T20 and 45 dB for T30, as ISO 3382-1 asks. Where the line ends, the curve must stand 10 dB above what the response's last tenth could add to it, whether that is noise, a cut-off or a fade-out. In an octave band the decay must also be long enough for the band filter to measure: the band's width times the decay time at least 16, a margin over the filter's own ringing | `the decay range is 28 dB and T20 needs 35 dB`; `the response's end is too close to T20's range, so noise or a cut-off there may shape the curve (margin 2.0 dB, 10 dB needed)`; `150.65 ms is too short a decay for the 125 Hz band filter to measure (bandwidth times decay time under 16)` |
+
+The checks run in this order, and the first that fails is the one named:
+the decay range, the curve ending early, the step, the end of the
+response, linearity, then the band filter. A time that is not given
+says nothing about the filter's quality: this curve does not support
+that number, and the curve itself is always in the JSON to look at. The
+checks are strict, above all for EDT in small rooms, where the first
+10 dB is a few strong reflections and not a steady fall, and in the low
+octave bands of a short decay, whose curve is uneven. How they were
+chosen, and what they gave on measured rooms, is in the
+[research record](../archive/test-results/2026-12-20-edge-27-decay-times/README.md).
 
 With `--json`, each configuration inspected in detail gains a `response`
 object. It is null when the configuration's coefficients were not verified,
@@ -224,7 +263,8 @@ filter to analyse, and the text report says which.
 | `pairs[].paths[]` | Each path in the pair: `path` (its index in the configuration's `paths`), `gain` (input route gain times output route gain, sign included) and, when the pair has more than one path, its own `magnitude_db`, also when the paths cancel and the pair is silent |
 | `pairs[].impulse` | `first_arrival_s`, `first_arrival_frame`, `first_arrival_polarity`, `peak_s`, `peak`, `peak_polarity`, `end_60_db_s`; `start` (the samples from `start_frame`, 5 ms before the first arrival to 50 ms after it) and `envelope_db` (at most 1,000 columns of `envelope_frames_per_column` frames each, the largest sample in dB below the peak) |
 | `pairs[].magnitude_db`, `phase_deg`, `group_delay_ms` | One value per cell; `phase_window` is `whole` or `start` |
-| `pairs[].decay[]` | One entry for each band analysed, the whole band first: `centre_hz` (null for the whole band), `span_s` (where the curve was integrated to), `decay_db` (400 points from 0 to `span_s`, in dB of the band's energy from its first arrival, so above 0 dB before it), `noise_floor` (`found`, `none` or `indeterminate`, as above), `noise_floor_s` (where the decay meets the floor; null unless it was found) and `range_db` (from the loudest 10 ms to the floor or to the last 10 ms with sound; null when the end is indeterminate) |
+| `pairs[].decay[]` | One entry for each band analysed, the whole band first: `centre_hz` (null for the whole band), `span_s` (where the curve was integrated to), `decay_db` (400 points from 0 to `span_s`, in dB of the band's energy from its first arrival, so above 0 dB before it), `noise_floor` (`found`, `none` or `indeterminate`, as above), `noise_floor_s` (where the decay meets the floor; null unless it was found) `range_db` (from the loudest 10 ms to the floor or to the last 10 ms with sound; null when the end is indeterminate), and `edt`, `t20` and `t30`, the [decay times](#decay-times) |
+| `pairs[].decay[].edt`, `t20`, `t30` | `seconds` (the time, or null when it is not given); `not_given` (null, or `check`, one of `silent`, `range`, `incomplete`, `coverage`, `end`, `linearity` and `band`, with `reason`, the words above); and `fit`, the line that was fitted whether or not its time is given (null when there was nothing to fit): `seconds`, `samples`, `first_db` and `last_db` (the curve at the first and last fitted sample), `largest_step_db`, `nonlinearity_per_mille` and `end_margin_db` |
 
 A value that does not exist, such as the level of silence, is `null`. The
 analysis reads every sample and transforms each pair, so it takes longer

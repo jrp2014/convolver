@@ -1,0 +1,67 @@
+(1) Times reported, of the responses x bands analysed
+  dechorate: 1056 band curves
+    frozen policy            EDT    38 T20   316 T30   473
+    range gates only         EDT    38 T20   316 T30   473
+    A: span 90%, r .99       EDT   141 T20   612 T30   776
+    B: worst error 10%       EDT   114 T20   563 T30   708
+    step 10%, 20 per mille   EDT   143 T20   614 T30   780
+    no fit checks            EDT  1029 T20  1055 T30  1032
+  arni: 2800 band curves
+    frozen policy            EDT  1425 T20  2098 T30  2309
+    range gates only         EDT  1425 T20  2098 T30  2324
+    A: span 90%, r .99       EDT  1813 T20  2400 T30  2589
+    B: worst error 10%       EDT  1313 T20  2452 T30  2610
+    step 10%, 20 per mille   EDT  1820 T20  2404 T30  2590
+    no fit checks            EDT  2753 T20  2796 T30  2780
+  upv: 928 band curves
+    frozen policy            EDT    11 T20    35 T30     0
+    range gates only         EDT    12 T20    73 T30    37
+    A: span 90%, r .99       EDT    68 T20    69 T30     0
+    B: worst error 10%       EDT    63 T20    72 T30     0
+    step 10%, 20 per mille   EDT    69 T20    69 T30     0
+    no fit checks            EDT   764 T20    99 T30     0
+  aachen: 368 band curves
+    frozen policy            EDT   251 T20   359 T30   327
+    range gates only         EDT   251 T20   361 T30   357
+    A: span 90%, r .99       EDT   320 T20   364 T30   327
+    B: worst error 10%       EDT   258 T20   361 T30   327
+    step 10%, 20 per mille   EDT   320 T20   364 T30   327
+    no fit checks            EDT   368 T20   364 T30   327
+(1b) Why the frozen policy gives no time
+  dechorate  edt: linearity 975, given 38, band 27, coverage 16
+  dechorate  t20: linearity 739, given 316, band 1
+  dechorate  t30: linearity 559, given 473, end 24
+  arni       edt: given 1425, linearity 1328, band 47
+  arni       t20: given 2098, linearity 698, band 4
+  arni       t30: given 2309, linearity 471, end 20
+  upv        edt: linearity 603, coverage 150, end 145, range 18, given 11, band 1
+  upv        t20: end 776, linearity 64, range 53, given 35
+  upv        t30: end 798, range 128, incomplete 2
+  aachen     edt: given 251, linearity 117
+  aachen     t20: given 359, linearity 5, end 4
+  aachen     t30: given 327, end 40, range 1
+(2) Within a room configuration, band and metric (5 or more times): share further than 10% and 20% from the median
+  frozen policy            | dechorate:   641 times,  15.8% >10%,  3.3% >20% | arni:  4196 times,   2.7% >10%,  0.2% >20% | upv:    30 times,   6.7% >10%,  0.0% >20% | aachen:   686 times,   0.1% >10%,  0.0% >20%
+  range gates only         | dechorate:   641 times,  15.8% >10%,  3.3% >20% | arni:  4208 times,   2.7% >10%,  0.2% >20% | upv:    82 times,   6.1% >10%,  0.0% >20% | aachen:   718 times,   0.1% >10%,  0.0% >20%
+  A: span 90%, r .99       | dechorate:  1287 times,  21.4% >10%,  4.9% >20% | arni:  4848 times,   5.3% >10%,  0.8% >20% | upv:    66 times,  16.7% >10%,  0.0% >20% | aachen:   691 times,   0.1% >10%,  0.0% >20%
+  B: worst error 10%       | dechorate:  1180 times,  21.6% >10%,  4.4% >20% | arni:  4965 times,   6.0% >10%,  1.2% >20% | upv:    69 times,  14.5% >10%,  0.0% >20% | aachen:   688 times,   0.1% >10%,  0.0% >20%
+  step 10%, 20 per mille   | dechorate:  1296 times,  21.6% >10%,  5.2% >20% | arni:  4853 times,   5.3% >10%,  0.9% >20% | upv:    66 times,  16.7% >10%,  0.0% >20% | aachen:   691 times,   0.1% >10%,  0.0% >20%
+  no fit checks            | dechorate:  2087 times,  29.5% >10%,  8.9% >20% | arni:  5576 times,  10.0% >10%,  2.9% >20% | upv:    95 times,  21.1% >10%,  6.3% >20% | aachen:   691 times,   0.1% >10%,  0.0% >20%
+(3) Arni: two sweeps of the same configuration and microphone
+  frozen policy            both given  2828, one only   10; difference: median 0.04%, 95th 0.19%, over 5%: 0, over 10%: 0
+  range gates only         both given  2837, one only    7; difference: median 0.04%, 95th 0.20%, over 5%: 0, over 10%: 0
+  A: span 90%, r .99       both given  3298, one only   14; difference: median 0.04%, 95th 0.23%, over 5%: 0, over 10%: 0
+  B: worst error 10%       both given  3094, one only   10; difference: median 0.04%, 95th 0.23%, over 5%: 0, over 10%: 0
+  step 10%, 20 per mille   both given  3305, one only   12; difference: median 0.04%, 95th 0.23%, over 5%: 0, over 10%: 0
+  no fit checks            both given  4041, one only    8; difference: median 0.04%, 95th 0.28%, over 5%: 0, over 10%: 0
+(5) UPV: the whole band against the dataset's own T20 and T30 for the same file (median over the file's responses)
+  frozen policy            | t20: 0 of 9 files, ours/theirs - 1:  | t30: 0 of 9 files, ours/theirs - 1: 
+  range gates only         | t20: 0 of 9 files, ours/theirs - 1:  | t30: 0 of 9 files, ours/theirs - 1: 
+  A: span 90%, r .99       | t20: 0 of 9 files, ours/theirs - 1:  | t30: 0 of 9 files, ours/theirs - 1: 
+  B: worst error 10%       | t20: 0 of 9 files, ours/theirs - 1:  | t30: 0 of 9 files, ours/theirs - 1: 
+  step 10%, 20 per mille   | t20: 0 of 9 files, ours/theirs - 1:  | t30: 0 of 9 files, ours/theirs - 1: 
+  no fit checks            | t20: 0 of 9 files, ours/theirs - 1:  | t30: 0 of 9 files, ours/theirs - 1: 
+(5b) Aachen: median over positions, by band, against the article's mid-frequency reverberation time of about 4.6 s
+  edt: 125 Hz 4.50 s (12) 250 Hz 4.57 s (32) 500 Hz 4.44 s (39) 1000 Hz 3.97 s (39) 2000 Hz 3.06 s (39) 4000 Hz 1.85 s (38)
+  t20: 125 Hz 4.53 s (43) 250 Hz 4.74 s (45) 500 Hz 4.76 s (43) 1000 Hz 4.35 s (46) 2000 Hz 3.52 s (46) 4000 Hz 2.30 s (46)
+  t30: 125 Hz 4.56 s (36) 250 Hz 4.75 s (33) 500 Hz 4.77 s (37) 1000 Hz 4.40 s (42) 2000 Hz 3.60 s (45) 4000 Hz 2.43 s (44)

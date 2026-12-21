@@ -45,8 +45,8 @@ FILTER is an IR file, a .cfg or a configuration list.
   --json                   Print one JSON report (schema 1) on stdout
   --response               With --inspect: also analyse what the filter does from
                            each input to each output (impulse, magnitude, phase,
-                           group delay, energy decay curves and routing); reads
-                           every sample and takes longer
+                           group delay, energy decay curves, decay times and
+                           routing); reads every sample and takes longer
 Exit status: 0 valid, 1 invalid, unreadable or report write failed, 2 invalid usage.
 
        convolver --pipewire-config FILTER [--name TEXT] [--target NODE] [options]
@@ -406,6 +406,46 @@ void response(Json& j, const InspectedResponse& inspected) {
                                                                                 : "none");
             j.key("noise_floor_s");
             t.floor_frames ? j.number(static_cast<double>(*t.floor_frames) / rate) : j.null();
+            // EDGE-27: each decay time, or why it is not given, and the
+            // line that was fitted with the evidence the checks used.
+            for (std::size_t m = 0; m < decay_times; ++m) {
+                const auto& time = t.times[m];
+                j.key(m == 0 ? "edt" : m == 1 ? "t20" : "t30");
+                j.open('{');
+                j.key("seconds");
+                time.seconds ? j.number(*time.seconds) : j.null();
+                j.key("not_given");
+                if (time.issue == DecayIssue::none) {
+                    j.null();
+                } else {
+                    j.open('{');
+                    j.field("check", decay_issue_name(time.issue));
+                    j.field("reason", decay_time_reason(t, m, decay_band_centres_hz[b]));
+                    j.close('}');
+                }
+                j.key("fit");
+                if (time.fit) {
+                    const auto& f = *time.fit;
+                    j.open('{');
+                    j.key("seconds");
+                    j.number(f.seconds);
+                    j.field("samples", f.samples);
+                    j.key("first_db");
+                    j.number(f.first_db);
+                    j.key("last_db");
+                    j.number(f.last_db);
+                    j.key("largest_step_db");
+                    j.number(f.step_db);
+                    j.key("nonlinearity_per_mille");
+                    j.number(f.nonlinearity);
+                    j.key("end_margin_db");
+                    j.number(f.end_margin_db);
+                    j.close('}');
+                } else {
+                    j.null();
+                }
+                j.close('}');
+            }
             j.close('}');
         }
         j.close(']');
