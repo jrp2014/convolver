@@ -174,6 +174,9 @@ guides and TODO.
   behaviour in shared code), the routes compared, and the chosen order
   (Windows first, Linux later). The Windows window shipped
   in 0.13.12; its host checks and the Linux window remain.
+- [Choosing a filter on Linux](project/plans/2026-12-21-linux-filter-selection.md):
+  how far host controls go, what other plug-ins offer and the smallest
+  useful VST3 and LV2 windows.
 - [Check that each host and plug-in state is needed](project/plans/2026-12-06-plug-83-host-state-review.md):
   every state between the hosts and the adapters, why it exists, a first
   verdict, a comparison with open-source convolvers, and the follow-up

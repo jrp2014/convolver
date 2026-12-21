@@ -360,9 +360,12 @@ LV2 (Linux first; also PipeWire system audio):
   **Remains:** a person using the Jalv and Carla windows on a Linux
   desktop, REAPER on Linux and PipeWire on a desktop with a real sound
   card. **Done when** those results are recorded in the matrix.
-- [ ] **LV2-6 — Editor report and UI (optional).** The report on the notify
-  port, then an LV2 UI reusing the macOS and Windows views; only if Linux
-  users need it.
+- [ ] **LV2-6 — Editor report and UI (optional).** **Remains:** check the
+  [Linux chooser options](docs/project/plans/2026-12-21-linux-filter-selection.md)
+  against the hosts people use. **Worth doing when** the host's Filter
+  chooser falls short. **Done when** the chosen UI shows which filter
+  plays after a load, refusal and reopen, and hosts without it still work.
+  A fuller window needs the report on the notify port and shared view code.
 
 AU (AUv2, macOS: Logic, GarageBand, SoundSource):
 
@@ -497,9 +500,13 @@ relevant to a convolver unless the product changes.
   control); a dot or ring, not a symbol, for each status; no document
   symbol before the name. **Done when** each is fixed or jrp accepts it;
   host testing stays with VST3-12.
-- [ ] **VST3-13 — Editor window on Linux.** A VSTGUI window driven by the
-  host's `IRunLoop`, when Linux VST3 users ask
-  ([windows plan](docs/project/plans/2026-11-10-windows-linux-plugin-windows.md)).
+- [ ] **VST3-13 — Editor window on Linux.** **Remains:** choose the scope
+  and packaging of the [Linux filter chooser](docs/project/plans/2026-12-21-linux-filter-selection.md).
+  **Worth doing when** users need to open filter files directly in VST3.
+  **Done when** the agreed window works in a Linux host, including refusal
+  and project recall, and headless use still passes. The
+  [windows plan](docs/project/plans/2026-11-10-windows-linux-plugin-windows.md)
+  starts with VSTGUI on the host's `IRunLoop`.
 
 ## FFT libraries and performance
 
