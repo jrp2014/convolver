@@ -184,4 +184,14 @@ routing_summary(const FilterResponse&, std::span<const std::string> path_names =
 [[nodiscard]] std::string decay_time_reason(const DecayCurve&, std::size_t time, double centre_hz);
 // A pair's name in the summaries: "In 1 to Out 2" (channels numbered from 1).
 [[nodiscard]] std::string pair_name(const PairResponse&);
+// EDGE-2 step 7: the summaries' figures, for the windows' axes, readouts
+// and findings, so a figure reads the same in the plot and in the text:
+// "63.0 Hz", "1.6 kHz"; "2.08 ms", "1.84 s"; "+4.2 dB", "0.0 dB". In the C
+// locale's digits whatever locale a host runs with.
+[[nodiscard]] std::string hertz_text(double hz);
+[[nodiscard]] std::string seconds_text(double s);
+[[nodiscard]] std::string level_text(double db);
+// The centre of each cell between `edges` (FilterResponse::cell_edges_hz),
+// the geometric mean of its two edges.
+[[nodiscard]] std::vector<double> cell_centres(const std::vector<double>& edges);
 } // namespace convolver

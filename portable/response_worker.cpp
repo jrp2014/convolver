@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// EDGE-2 step 7: see response_worker.hpp.
+#include "response_worker.hpp"
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <condition_variable>
+#include <exception>
+#include <mutex>
+#include <new>
+#include <optional>
+#include <stdexcept>
+#include <utility>
+#if defined(__APPLE__)
+#include <pthread/qos.h>
+#elif defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+namespace convolver {
+namespace {
+// The analysis gives way to the host's own threads: macOS's utility quality
+// of service, Windows' below-normal priority. Elsewhere (no window) the
+// thread keeps the default.
+void lower_priority() noexcept {
+#if defined(__APPLE__)
+    pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+#elif defined(_WIN32)
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#endif
+}
+} // namespace
+
+struct ResponseAnalysis::Shared {
+    struct Kept {
+        std::uint64_t identity = 0;
+        std::shared_ptr<const FilterResponse> response; // Null: failed.
+        std::string failure;
+    };
+    mutable std::mutex mutex;
+    std::shared_ptr<const Configuration> pending;
+    std::uint64_t pending_identity = 0;
+    std::uint64_t working = 0; // The identity being analysed, 0 for none.
+    std::atomic<bool> cancel{false};
+    bool running = false, stopping = false;
+    std::array<Kept, kept> results; // Newest first.
+    std::uint64_t finished = 0;
+
+    const Kept* find(std::uint64_t identity) const {
+        const auto at = std::ranges::find(results, identity, &Kept::identity);
+        return at == results.end() ? nullptr : &*at;
+    }
+    void keep(Kept k) {
+        std::shift_right(results.begin(), results.end(), 1);
+        results.front() = std::move(k);
+    }
+};
+
+ResponseAnalysis::ResponseAnalysis() : shared_(std::make_unique<Shared>()) {}
+
+ResponseAnalysis::~ResponseAnalysis() {
+    {
+        const std::lock_guard lock(shared_->mutex);
+        shared_->stopping = true;
+        shared_->pending.reset();
+        shared_->cancel = true;
+    }
+    if (thread_.joinable())
+        thread_.join();
+}
+
+ResponseAnalysis::Answer
+ResponseAnalysis::request(const std::shared_ptr<const Configuration>& filter,
+                          std::uint64_t identity) {
+    Answer answer;
+    answer.identity = identity;
+    if (!filter)
+        return answer;
+    std::unique_lock lock(shared_->mutex);
+    if (const auto* k = shared_->find(identity)) {
+        answer.state = k->response ? State::ready : State::failed;
+        answer.response = k->response;
+        answer.failure = k->failure;
+        return answer;
+    }
+    answer.state = State::analysing;
+    if (shared_->working == identity && !shared_->cancel)
+        return answer;
+    shared_->pending = filter;
+    shared_->pending_identity = identity;
+    if (shared_->working != 0) // Another filter's analysis: the newest request wins.
+        shared_->cancel = true;
+    if (shared_->running || shared_->stopping)
+        return answer;
+    // A thread that ran out of work has returned, or is returning without
+    // the lock, so joining it here takes no time.
+    if (thread_.joinable())
+        thread_.join();
+    try {
+        shared_->running = true;
+        thread_ = std::thread([this] { run(); });
+    } catch (const std::exception&) { // No thread: say so rather than wait for ever.
+        shared_->running = false;
+        shared_->pending.reset();
+        answer.state = State::failed;
+        answer.failure = "Convolver could not start the analysis: the system has no thread for it.";
+    }
+    return answer;
+}
+
+void ResponseAnalysis::cancel() {
+    const std::lock_guard lock(shared_->mutex);
+    shared_->pending.reset();
+    if (shared_->working != 0)
+        shared_->cancel = true;
+}
+
+bool ResponseAnalysis::running() const {
+    const std::lock_guard lock(shared_->mutex);
+    return shared_->running;
+}
+
+std::uint64_t ResponseAnalysis::finished() const {
+    const std::lock_guard lock(shared_->mutex);
+    return shared_->finished;
+}
+
+void ResponseAnalysis::run() {
+    lower_priority();
+    auto& s = *shared_;
+    std::unique_lock lock(s.mutex);
+    while (s.pending && !s.stopping) {
+        const auto filter = std::exchange(s.pending, nullptr);
+        const auto identity = s.pending_identity;
+        s.working = identity;
+        s.cancel = false;
+        lock.unlock();
+        Shared::Kept result;
+        result.identity = identity;
+        bool cancelled = false;
+        try {
+            result.response = std::make_shared<const FilterResponse>(
+                analyse_response(*filter, ResponseOptions{}, &s.cancel));
+        } catch (const ResponseCancelled&) {
+            cancelled = true;
+        } catch (const std::bad_alloc&) {
+            result.failure = "Convolver ran out of memory analysing this filter. It still plays.";
+        } catch (const std::exception& e) {
+            result.failure = std::string("Convolver could not analyse this filter: ") + e.what() +
+                             ". It still plays.";
+        }
+        lock.lock();
+        s.working = 0;
+        ++s.finished;
+        if (!cancelled)
+            s.keep(std::move(result));
+    }
+    s.running = false;
+}
+
+} // namespace convolver

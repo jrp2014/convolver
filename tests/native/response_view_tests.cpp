@@ -1,0 +1,350 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// EDGE-2 step 7: what the windows' Response workspace shows
+// (portable/response_view.hpp), from analyses of small synthetic filters:
+// the messages before a plot, each view's panels, axes and curves, the
+// legend and the selected speaker, the effective response and its caption,
+// the finding, the decay times, routing, the cursor, Copy Data and the
+// remembered preferences.
+#include "cases.hpp"
+#include "require.hpp"
+#include "response_fixtures.hpp"
+#include "response_view.hpp"
+#include "temp_path.hpp"
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <numbers>
+#include <string>
+#include <vector>
+
+using namespace convolver;
+using namespace convolver::view;
+using convolver::test::Case;
+using convolver::test::decaying_noise;
+using convolver::test::mono;
+using convolver::test::require;
+using State = ResponseAnalysis::State;
+
+namespace {
+constexpr int rate = 48000;
+
+// A two-way crossover on one input: a windowed-sinc low-pass at 1 kHz to
+// Out 1 and its complement (a delayed impulse less the low-pass) to Out 2.
+Configuration crossover() {
+    constexpr std::size_t taps = 255, middle = taps / 2;
+    std::vector<float> low(taps), high(taps);
+    const double fc = 1000.0 / rate;
+    for (std::size_t n = 0; n < taps; ++n) {
+        const double m = static_cast<double>(n) - middle;
+        const double sinc =
+            m == 0 ? 2 * fc : std::sin(2 * std::numbers::pi * fc * m) / (std::numbers::pi * m);
+        const double window =
+            0.54 - 0.46 * std::cos(2 * std::numbers::pi * static_cast<double>(n) / (taps - 1));
+        low[n] = static_cast<float>(sinc * window);
+        high[n] = static_cast<float>((n == middle ? 1.0 : 0.0) - sinc * window);
+    }
+    Configuration c;
+    c.sample_rate = rate;
+    c.input_channels = 1;
+    c.output_channels = 2;
+    c.paths.push_back({low, {{0, 1}}, {{0, 1}}});
+    c.paths.push_back({high, {{0, 1}}, {{1, 1}}});
+    return c;
+}
+
+ResponseSource ready(const FilterResponse& r) {
+    ResponseSource s;
+    s.state = State::ready;
+    s.response = &r;
+    s.filter_name = "crossover.cfg";
+    s.outputs = {{"Out 1", "Woofer", ""}, {"Out 2", "", ""}};
+    return s;
+}
+
+void messages() {
+    ResponseSource s;
+    ResponseChoices ch;
+    require(response_content(s, ch).message ==
+                "The filter's response appears here once a filter plays.",
+            "no filter");
+    s.state = State::analysing;
+    s.filter_name = "room.cfg";
+    require(response_content(s, ch).message == "Analysing room.cfg\u2026", "analysing");
+    s.state = State::failed;
+    s.failure = "Convolver ran out of memory analysing this filter. It still plays.";
+    require(response_content(s, ch).message == s.failure, "the failure, whole");
+    FilterResponse empty;
+    empty.sample_rate = rate;
+    s = ready(empty);
+    require(response_content(s, ch).message.starts_with("No input reaches any output"),
+            "routes that connect nothing");
+}
+
+void frequency_view() {
+    const auto r = analyse_response(crossover());
+    auto s = ready(r);
+    ResponseChoices ch;
+    ch.view = ResponseView::frequency;
+    ch.output = 1;
+    const auto c = response_content(s, ch);
+    require(c.message.empty(), "a plot");
+    require(c.inputs == std::vector<std::string>{"In 1"}, "one input");
+    require(c.legend.size() == 2 && c.legend[0].label == "Woofer" && c.legend[1].label == "Out 2",
+            "the legend names speakers, else outputs");
+    require(c.legend[1].selected && !c.legend[0].selected && c.output == 1, "the selection");
+    require(c.legend[0].dash != c.legend[1].dash && c.legend[0].colour != c.legend[1].colour,
+            "curves differ by more than colour");
+    require(c.panels.size() == 1, "one panel");
+    const auto& p = c.panels[0];
+    require(p.x.logarithmic && p.x.from == 20 && p.x.to == 20000, "20 Hz to 20 kHz");
+    require(p.x.ticks.front().label == "20 Hz" && p.x.ticks.back().label == "20 kHz",
+            "frequency labels");
+    require(p.curves.size() == 2 && p.curves.back().output == 1u,
+            "the selected curve is drawn last");
+    require(p.curves.back().width > p.curves.front().width && p.curves.front().faint,
+            "the selected curve heavier, the other fainter");
+    require(p.y.title == "Level (dB, relative to the input)", "the level axis is titled");
+    const auto zero = std::ranges::find(p.y.ticks, 0.0, &PlotTick::value);
+    require(zero != p.y.ticks.end() && zero->heavy, "0 dB is the heavy line");
+    require(p.y.to - p.y.from <= 60 + 10, "at most 60 dB shown: " + std::to_string(p.y.from));
+    bool crossover_mark = false;
+    for (const auto& m : p.marks)
+        if (m.text.starts_with("Crossover ") && !m.y) {
+            crossover_mark = true;
+            require(m.x > 800 && m.x < 1250, "the crossover near 1 kHz: " + m.text);
+        }
+    require(crossover_mark, "the crossover is labelled");
+    require(p.marks.size() <= 4, "at most four labels");
+    require(c.finding.headline.starts_with("Out 2: "),
+            "the finding is about the selected speaker: " + c.finding.headline);
+    require(c.finding.more.size() == 1 && c.finding.more[0].starts_with("Woofer: "),
+            "the others behind More");
+    require(c.summary.find("Woofer: ") != std::string::npos &&
+                c.summary.find("Out 2: ") != std::string::npos,
+            "every drawn pair's line in the summary");
+    require(c.summary.find('-') == std::string::npos || c.summary.find(" -") == std::string::npos,
+            "minus signs, not hyphens: " + c.summary);
+    require(c.accessible_name == "Frequency response, In 1 to Out 1 and Out 2", c.accessible_name);
+    require(!c.paths_available, "one path a pair: no Show Paths");
+    // Selecting the woofer changes the finding, nothing else moves.
+    ch.output = 0;
+    const auto w = response_content(s, ch);
+    require(w.finding.headline.starts_with("Woofer: ") && w.panels[0].y == p.y,
+            "another speaker: another finding, the same axis");
+    // A selection this input does not reach falls back to its first output.
+    ch.output = 7;
+    require(response_content(s, ch).output == 0, "an unreached selection");
+}
+
+void effective_and_caption() {
+    const auto r = analyse_response(mono(rate, {1}));
+    auto s = ready(r);
+    s.gain_db = -6;
+    ResponseChoices ch;
+    ch.view = ResponseView::frequency;
+    auto c = response_content(s, ch);
+    const auto& k = c.panels[0].curves[0];
+    require(std::abs(k.y[k.y.size() / 2] + 6) < 1e-4, "the effective response includes the gain");
+    require(c.caption == "As each speaker receives it, at the gain it plays at (\u22126.0 dB).",
+            c.caption);
+    require(c.finding.headline.find("\u22126.0 dB") != std::string::npos,
+            "the words follow the mode: " + c.finding.headline);
+    ch.preferences.filter_only = true;
+    c = response_content(s, ch);
+    require(std::abs(c.panels[0].curves[0].y[10]) < 1e-4, "Filter only leaves the gain out");
+    require(c.caption.starts_with("The filter as designed"), c.caption);
+    ch.preferences.filter_only = false;
+    s.gain_known = false;
+    require(response_content(s, ch).caption.find("waiting for the gain") != std::string::npos,
+            "a pending Gain mode shows the filter as designed");
+    s.gain_known = true;
+    s.mix = 0.7;
+    c = response_content(s, ch);
+    require(c.caption.ends_with(" At Mix 70%, you hear this at \u22123.1 dB plus the dry signal at "
+                                "\u221210.5 dB."),
+            c.caption);
+    s.mix_applies = false;
+    require(response_content(s, ch).caption.find("Mix") == std::string::npos,
+            "no dry signal, no Mix words");
+    s.bypass = true;
+    require(response_content(s, ch).caption.ends_with(
+                " Bypass is on: this is what plays when Bypass is off."),
+            "bypass");
+}
+
+void impulse_view() {
+    Configuration c = mono(rate, std::vector<float>(200, 0));
+    c.paths[0].impulse[100] = -0.5f;
+    const auto r = analyse_response(c);
+    auto s = ready(r);
+    ResponseChoices ch;
+    ch.view = ResponseView::impulse;
+    auto v = response_content(s, ch);
+    const auto& p = v.panels.at(0);
+    require(p.y.from == -p.y.to && p.y.to >= 0.5, "a symmetric amplitude axis");
+    require(p.x.ticks.front().label.ends_with(" ms"), "time in ms");
+    require(!p.marks.empty() && p.marks[0].text == "First arrival 2.083 ms", p.marks[0].text);
+    require(v.finding.headline.find("negative") != std::string::npos, "the polarity in words");
+    ch.preferences.impulse = ImpulseScale::whole;
+    v = response_content(s, ch);
+    require(v.panels.at(0).y.title == "Level (dB below the peak)", "the envelope in dB");
+}
+
+void phase_view() {
+    const auto r = analyse_response(crossover());
+    ResponseChoices ch;
+    ch.view = ResponseView::phase;
+    const auto c = response_content(ready(r), ch);
+    require(c.panels.size() == 2 && c.panels[0].y.title == "Phase (degrees)" &&
+                c.panels[1].y.title == "Group delay (ms)",
+            "phase over group delay");
+    require(c.panels[0].y.ticks.front().label == "\u2212180\u00b0", "degrees with minus signs");
+    require(!c.note.empty(), "says what phase is relative to");
+}
+
+void decay_view() {
+    const auto r = analyse_response(mono(16000, decaying_noise(16000, 3.0, 1.2, -400)));
+    require(default_view(r) == ResponseView::decay, "a long decay opens on Decay");
+    require(default_view(analyse_response(mono(rate, {1}))) == ResponseView::frequency,
+            "a short filter opens on Frequency");
+    auto s = ready(r);
+    ResponseChoices ch;
+    ch.view = ResponseView::decay;
+    auto c = response_content(s, ch);
+    require(c.panels.at(0).curves.size() == 1, "the broadband curve alone by default");
+    require(c.panels[0].x.ticks.back().label.ends_with(" s"), "seconds for a long decay");
+    require(c.decay_times.size() == decay_bands &&
+                c.decay_times[0].starts_with("All frequencies: T30 "),
+            "decay times by band: " + c.decay_times[0]);
+    require(c.decay_times.back().starts_with("8.0 kHz: above the Nyquist frequency"),
+            "a band above Nyquist says so: " + c.decay_times.back());
+    ch.preferences.bands = true;
+    c = response_content(s, ch);
+    require(c.panels[0].curves.size() >= 6, "Show Bands adds the octave bands");
+    require(c.panels[0].curves.front().colour == CurveColour::band &&
+                c.panels[0].curves.front().label.starts_with("125 Hz"),
+            "bands in shades of one colour, labelled");
+    require(!c.finding.try_line.empty() && !c.finding.might_mean.empty(), "a Try and a Might mean");
+    const auto data = copy_data(c);
+    require(data.find("Decay times by band\n") != std::string::npos,
+            "Copy Data adds the decay times");
+}
+
+void routing_view() {
+    Configuration c;
+    c.sample_rate = rate;
+    c.input_channels = 2;
+    c.output_channels = 2;
+    c.output_delays = {0, 48};
+    c.paths.push_back({{1}, {{0, 1}}, {{0, 1}, {1, -0.5f}}});
+    c.paths.push_back({{1}, {{1, 1}}, {{1, 1}}});
+    const auto r = analyse_response(c);
+    auto s = ready(r);
+    ResponseChoices ch;
+    ch.view = ResponseView::routing;
+    const auto v = response_content(s, ch);
+    require(v.routing.rows == std::vector<std::string>{"In 1", "In 2"} &&
+                v.routing.columns == std::vector<std::string>{"Woofer", "Out 2"},
+            "inputs by outputs");
+    require(v.routing.cells[0][0] == "Path 1", "a plain route: " + v.routing.cells[0][0]);
+    require(v.routing.cells[0][1] ==
+                "Path 1, \u22126.0 dB, inverted; delayed 1.000 ms (48 samples)",
+            "gain, sign and delay: " + v.routing.cells[0][1]);
+    require(v.routing.cells[1][0].empty(), "an empty cell where nothing routes");
+    require(v.panels.empty() && v.summary.starts_with("3 pairs from 3 routes:"), "the summary");
+    require(copy_data(v).find("\tWoofer\tOut 2\n") != std::string::npos, "Copy Data's header");
+    // Two inputs: the input menu, and each input its own outputs.
+    ch.view = ResponseView::frequency;
+    ch.input = 1;
+    const auto f = response_content(s, ch);
+    require(f.inputs.size() == 2 && f.input == 1 && f.legend.size() == 1 && f.legend[0].output == 1,
+            "In 2 reaches Out 2 only");
+}
+
+void cursor_and_data() {
+    const auto r = analyse_response(crossover());
+    ResponseChoices ch;
+    ch.view = ResponseView::frequency;
+    const auto c = response_content(ready(r), ch);
+    const double x = cursor_step(c, 1000, 0);
+    const auto text = cursor_text(c, x);
+    require(text.starts_with("Cursor at ") && text.find("Woofer ") != std::string::npos &&
+                text.find("Out 2 ") != std::string::npos,
+            text);
+    require(cursor_step(c, x, 1) > x && cursor_step(c, x, -1) < x, "one cell each way");
+    require(cursor_step(c, 0, -5) == c.panels[0].curves.back().x.front(), "held to the ends");
+    const auto data = copy_data(c);
+    require(data.starts_with(c.caption + "\nFrequency (Hz)\t"), "Copy Data names the mode first");
+    require(std::ranges::count(data, '\n') > 300, "a row a cell");
+}
+
+void bass_advisory() {
+    // A peak of about +10 dB at 30 Hz: a resonator with a 30 Hz pole pair.
+    std::vector<float> taps(48000);
+    const double w = 2 * std::numbers::pi * 30 / rate, radius = 0.9995;
+    double y1 = 0, y2 = 0;
+    for (std::size_t n = 0; n < taps.size(); ++n) {
+        const double x = n == 0 ? 1 : 0;
+        const double y = x + 2 * radius * std::cos(w) * y1 - radius * radius * y2;
+        y2 = y1;
+        y1 = y;
+        taps[n] = static_cast<float>(y * 0.002);
+    }
+    const auto r = analyse_response(mono(rate, taps));
+    auto s = ready(r);
+    s.gain_db = -20; // Played well down: the advisory is about the filter's own boost.
+    ResponseChoices ch;
+    ch.view = ResponseView::frequency;
+    const auto c = response_content(s, ch);
+    require(c.finding.advisory.starts_with("Woofer boosts ") &&
+                c.finding.advisory.ends_with(" above its level between 200 Hz and 2 kHz, which "
+                                             "asks much more of the woofers and amplifier there."),
+            "the advisory: " + c.finding.advisory);
+    require(response_content(ready(analyse_response(mono(rate, {1}))), ch).finding.advisory.empty(),
+            "none for a flat filter");
+    require(response_content(ready(analyse_response(mono(rate, {4}))), ch).finding.advisory.empty(),
+            "none for a filter 12 dB louder everywhere");
+}
+
+void preferences() {
+    const auto folder = convolver::test::create_temp_folder("response-prefs");
+    const auto file = folder / "response-view.txt";
+    require(read_response_preferences(file) == ResponsePreferences{}, "defaults without a file");
+    ResponsePreferences p;
+    p.view = ResponseView::phase;
+    p.smoothing = Smoothing::third;
+    p.impulse = ImpulseScale::whole;
+    p.filter_only = p.cursor = p.paths = p.bands = p.decay_times = p.options = true;
+    require(write_response_preferences(file, p), "saved");
+    require(read_response_preferences(file) == p, "read back");
+    std::ofstream(file, std::ios::app) << "colour=purple\nview=Spectrogram\nnonsense\n";
+    require(read_response_preferences(file) == p, "unknown lines and values change nothing");
+    std::filesystem::remove_all(folder);
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        const std::vector<Case> cases{
+            {"messages", messages},
+            {"frequency_view", frequency_view},
+            {"effective_and_caption", effective_and_caption},
+            {"impulse_view", impulse_view},
+            {"phase_view", phase_view},
+            {"decay_view", decay_view},
+            {"routing_view", routing_view},
+            {"cursor_and_data", cursor_and_data},
+            {"bass_advisory", bass_advisory},
+            {"preferences", preferences},
+        };
+        const auto failed =
+            convolver::test::run_cases(convolver::test::select_cases(cases, argc, argv));
+        if (failed == 0)
+            std::puts("response view tests passed");
+        return failed == 0 ? 0 : 1;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "response view tests: %s\n", e.what());
+        return 2;
+    }
+}

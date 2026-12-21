@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// EDGE-2 step 7: the plug-in windows' response analysis, off the host's
+// threads. The design ("Data flow" in
+// docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md): the
+// window asks only while its Response workspace is shown, by the identity of
+// the configuration that plays; the control side hands the shared, immutable
+// configuration to a low-priority thread, which computes analyse_response()
+// and nothing that a load, a switch or matching waits for. Results are kept
+// by identity, so switching back to a filter shown before redraws at once and
+// a window never shows another filter's response.
+#pragma once
+#include "convolver/engine.hpp"
+#include "response.hpp"
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <thread>
+
+namespace convolver {
+
+// One instance's analyses. Every member is for the control side (any thread,
+// never the audio thread); calls may come from several threads at once.
+// The thread is started on demand and returns once it has nothing to do, so
+// an instance whose window is never shown costs nothing. The destructor
+// cancels any analysis and waits for the thread, which takes at most one
+// transform (a few tens of milliseconds for a 30 s filter), so a plug-in
+// that closes mid-analysis leaves nothing running in its library.
+class ResponseAnalysis {
+  public:
+    enum class State {
+        none,      // No filter to analyse.
+        analysing, // Asked for and not ready yet: the window says "Analysing…".
+        ready,     // `response` holds the analysis.
+        failed,    // `failure` says why, in plain words.
+    };
+    struct Answer {
+        State state = State::none;
+        std::shared_ptr<const FilterResponse> response;
+        std::string failure;
+        std::uint64_t identity = 0; // The filter's, as asked.
+    };
+    // How many analyses are kept: the playing filter's and the one before it,
+    // so a switch between two list entries or two versions redraws at once.
+    static constexpr std::size_t kept = 2;
+
+    ResponseAnalysis();
+    ~ResponseAnalysis();
+    ResponseAnalysis(const ResponseAnalysis&) = delete;
+    ResponseAnalysis& operator=(const ResponseAnalysis&) = delete;
+
+    // The response of `filter`, whose configuration_identity() is
+    // `identity`: ready when it is kept, otherwise analysing, and the
+    // thread starts on it, in place of any other filter's analysis (newest
+    // request first). A null filter is none.
+    Answer request(const std::shared_ptr<const Configuration>& filter, std::uint64_t identity);
+    // The window closed or stopped showing Response: the analysis in
+    // progress stops and nothing waits. What is kept stays kept.
+    void cancel();
+    // For tests: whether the thread is running, and how many analyses it
+    // has finished or cancelled since construction.
+    bool running() const;
+    std::uint64_t finished() const;
+
+  private:
+    struct Shared;
+    void run();
+    std::unique_ptr<Shared> shared_;
+    std::thread thread_;
+};
+
+} // namespace convolver

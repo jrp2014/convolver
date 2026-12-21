@@ -1056,6 +1056,19 @@ std::string decay_time_reason(const DecayCurve& curve, std::size_t time, double 
     return "";
 }
 
+std::string hertz_text(double hz) {
+    return hertz(hz);
+}
+std::string seconds_text(double s) {
+    return seconds(s);
+}
+std::string level_text(double db) {
+    return level(db);
+}
+std::vector<double> cell_centres(const std::vector<double>& edges) {
+    return centres(edges);
+}
+
 std::string pair_name(const PairResponse& p) {
     return "In " + std::to_string(p.input + 1) + " to Out " + std::to_string(p.output + 1);
 }
