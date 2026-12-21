@@ -56,10 +56,6 @@
 }
 @end
 
-// EDGE-2: a host window the user is resizing by its edge while `live`.
-@interface LiveResizeWindow : NSWindow
-@property(nonatomic) BOOL live;
-@end
 @implementation LiveResizeWindow
 - (BOOL)inLiveResize {
     return self.live;
@@ -2071,11 +2067,12 @@ void response_workspace() {
         require(remembered.window_width == 0 && remembered.window_height == 0,
                 "resizing: the host's size was remembered as the user's");
     }
-    // The user drags the edge of the next window the host opens (a live
-    // resize): the view takes that size, the plot the extra height, and the
-    // size is remembered for the next window.
+    // The user drags the edge of the next window the host opens: AppKit
+    // tells each view in the window when the live resize starts and ends,
+    // and the view takes the sizes between as the user's: its width, the
+    // plot the extra height, and the size remembered for the next window.
     {
-        LiveResizeWindow* resized = [[LiveResizeWindow alloc]
+        NSWindow* resized = [[NSWindow alloc]
             initWithContentRect:view.frame
                       styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable
                         backing:NSBackingStoreBuffered
@@ -2083,14 +2080,17 @@ void response_workspace() {
         resized.releasedWhenClosed = NO;
         [resized.contentView addSubview:view];
         const NSRect before = view.frame;
-        require(!view.inLiveResize, "resizing: a live resize before the drag");
-        resized.live = YES;
-        require(view.inLiveResize, "resizing: the view does not see its window's live resize");
+        [view viewWillStartLiveResize];
         [view setFrameSize:NSMakeSize(760, NSHeight(before) + 200)];
-        resized.live = NO;
+        [view viewDidEndLiveResize];
         require(NSWidth(view.frame) == 760 &&
                     NSHeight(view.frame) >= NSHeight(before) + 200 - 0.5 && response.optionsBeside,
                 "resizing: the user's drag to 760 gave " + text(NSStringFromRect(view.frame)));
+        // After the drag, a frame is the host's again: kept as the view's own.
+        const NSSize dragged = view.frame.size;
+        [view setFrameSize:NSMakeSize(900, NSHeight(before))];
+        require(NSEqualSizes(view.frame.size, dragged),
+                "resizing: a frame after the drag became " + text(NSStringFromRect(view.frame)));
         [resized close];
         auto remembered = convolver::view::read_response_preferences(
             convolver::view::response_preferences_path());

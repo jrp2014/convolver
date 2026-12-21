@@ -423,6 +423,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     BOOL sized_;
     BOOL fitting_;  // The view is setting its own frame,
     NSSize fitted_; // to this size.
+    BOOL dragged_;  // Between the window's live resize starting and ending.
     NSView* spare_;
     NSLayoutConstraint* spareHeight_;
     NSLayoutConstraint* slotHeight_; // Speakers' slot under the rows.
@@ -1068,11 +1069,22 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 }
 
 // The Audio Unit's view resizes with its host's window (autoresizingMask)
-// while the user drags the window's edge (a live resize): that size is the
+// while the user drags the window's edge (a live resize, from
+// viewWillStartLiveResize to viewDidEndLiveResize): that size is the
 // user's. At any other time the view keeps its own size, which its fit
 // sets, and the host follows it: a host whose window follows the view's
 // frame, while the mask makes the view follow the window's, would
 // otherwise feed each change back to the view.
+- (void)viewWillStartLiveResize {
+    [super viewWillStartLiveResize];
+    dragged_ = YES;
+}
+
+- (void)viewDidEndLiveResize {
+    [super viewDidEndLiveResize];
+    dragged_ = NO;
+}
+
 - (void)setFrameSize:(NSSize)size {
     if (fitting_) {
         [super setFrameSize:fitted_];
@@ -1082,7 +1094,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [super setFrameSize:size];
         return;
     }
-    if (!self.inLiveResize)
+    if (!dragged_)
         return;
     [self takeSize:size user:YES]; // Its fit sets the frame.
     if (fitHeld_)
