@@ -328,9 +328,10 @@ parts in a different order. From the top, the window has:
   speaker under it. Convolver analyses the filter in the background while
   Response is shown, at low priority and never on the audio thread, so
   the plot reads "Analysing …" for a moment after a filter loads; the
-  sound is not affected, and leaving Response stops the analysis. The
-  plot draws the same numbers as
-  [`--inspect --response`](command-line-checks.md#what-a-filter-does).
+  sound is not affected, and leaving Response stops the analysis. With
+  **Plot shows: Filter only** (below), the plot draws the same numbers as
+  [`--inspect --response`](command-line-checks.md#what-a-filter-does);
+  the default, Effective response, adds the gain the filter plays at.
   - **View:** chooses what the plot shows. **Impulse** is the response to
     a single click: when each speaker first sounds, its polarity and what
     follows; **Start** shows its first milliseconds and **Whole** all of
@@ -339,7 +340,8 @@ parts in a different order. From the top, the window has:
     with group delay. **Decay** is the energy left after each moment, in
     dB; **Show Bands** adds the octave bands. **Routing** replaces the plot
     with a table of which inputs feed which outputs, with each route's
-    gain and delay. Hold the pointer over the menu for what each view is
+    gain and delay as the filter sets them (the window's Gain is not a
+    route's). Hold the pointer over the menu for what each view is
     for. Until you choose a view, the window opens on Decay for a filter
     that sounds for more than half a second after its first arrival, such
     as a reverb, and on Frequency otherwise.
@@ -374,8 +376,10 @@ parts in a different order. From the top, the window has:
   - **Speaker:** at the bottom chooses the selected speaker too, with its
     level now as a bar and in words.
 
-  The view, the smoothing, the options and the disclosures you open are
-  remembered for the next window, in a file beside the recent files. For
+  The view, Plot shows, the smoothing and the other plot options, and
+  whether Plot options and Decay times by band are open, are remembered
+  for the next window, in a file beside the recent files. More about this
+  filter opens closed in each new window. For
   a screen reader the plot is a chart (an audio graph on macOS) named
   with its view and speakers, whose value is the summary of every curve
   and the cursor line.

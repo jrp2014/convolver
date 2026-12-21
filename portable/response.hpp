@@ -194,4 +194,9 @@ routing_summary(const FilterResponse&, std::span<const std::string> path_names =
 // The centre of each cell between `edges` (FilterResponse::cell_edges_hz),
 // the geometric mean of its two edges.
 [[nodiscard]] std::vector<double> cell_centres(const std::vector<double>& edges);
+// Smoothing in dB by power average over `half` cells each side of each
+// cell (1/48 octave each; 4 is the summaries' 1/6 octave), so the windows
+// smooth as the summaries do; none when `half` is 0.
+[[nodiscard]] std::vector<double> power_smoothed(const std::vector<float>& magnitude_db,
+                                                 std::ptrdiff_t half);
 } // namespace convolver

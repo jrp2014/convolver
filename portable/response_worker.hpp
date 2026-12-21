@@ -56,6 +56,15 @@ class ResponseAnalysis {
     // The window closed or stopped showing Response: the analysis in
     // progress stops and nothing waits. What is kept stays kept.
     void cancel();
+    // The library is closing (unloaded, or the process ends): every
+    // instance's analysis stops, leaked instances' included, and their
+    // threads are waited for, so none runs code the host is about to unload
+    // (ROBUST-20's case, for this thread). No analysis starts afterwards in
+    // an instance that already exists. A static object's destructor calls
+    // it; tests may too. On Windows with Microsoft's C runtime, which holds
+    // the library while a thread it started runs, nothing is waited for,
+    // as for the reclaimer (host_processor.cpp).
+    static void close_all() noexcept;
     // For tests: whether the thread is running, and how many analyses it
     // has finished or cancelled since construction.
     bool running() const;

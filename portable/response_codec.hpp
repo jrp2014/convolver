@@ -13,11 +13,14 @@
 namespace convolver {
 // Every field of the response, the decay times' evidence included, so the
 // window's text matches the command line's.
-std::string encode_response(const FilterResponse&);
-// The response encode_response() wrote; nothing for any other bytes: a
-// truncated or longer text, another encoding, or counts or values a
-// response cannot hold.
-std::optional<FilterResponse> decode_response(std::string_view bytes);
+// With it, the identity of the filter it is for, so a window that reads
+// the state and then the response can tell when the filter changed between.
+std::string encode_response(const FilterResponse&, std::uint64_t identity = 0);
+// The response encode_response() wrote, and its filter's identity in
+// `identity` when given; nothing for any other bytes: a truncated or longer
+// text, another encoding, or counts or values a response cannot hold.
+std::optional<FilterResponse> decode_response(std::string_view bytes,
+                                              std::uint64_t* identity = nullptr);
 // An answer's state, the identity of its filter and why it failed, without
 // the response, which a window reads apart only when the identity is new.
 std::string encode_response_state(const ResponseAnalysis::Answer&);

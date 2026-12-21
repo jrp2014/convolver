@@ -806,22 +806,9 @@ std::string beside(double value, double limit, int decimals) {
     return fixed(value, decimals);
 }
 // The 1/6-octave smoothing the display opens with: power averages over the
-// cells within 1/12 octave of each cell's centre.
+// cells within 1/12 octave (4 cells) of each cell's centre.
 std::vector<double> smoothed(const std::vector<float>& magnitude_db) {
-    constexpr std::ptrdiff_t half = 4;
-    const auto n = static_cast<std::ptrdiff_t>(magnitude_db.size());
-    std::vector<double> out(magnitude_db.size());
-    for (std::ptrdiff_t i = 0; i < n; ++i) {
-        double sum = 0;
-        std::ptrdiff_t count = 0;
-        for (auto j = std::max<std::ptrdiff_t>(0, i - half); j <= std::min(n - 1, i + half); ++j) {
-            const double v = magnitude_db[static_cast<std::size_t>(j)];
-            sum += std::isfinite(v) ? std::pow(10.0, v / 10) : 0;
-            ++count;
-        }
-        out[static_cast<std::size_t>(i)] = db_power(sum / static_cast<double>(count));
-    }
-    return out;
+    return power_smoothed(magnitude_db, 4);
 }
 std::vector<double> centres(const std::vector<double>& edges) {
     std::vector<double> c;
@@ -1067,6 +1054,25 @@ std::string level_text(double db) {
 }
 std::vector<double> cell_centres(const std::vector<double>& edges) {
     return centres(edges);
+}
+std::vector<double> power_smoothed(const std::vector<float>& magnitude_db, std::ptrdiff_t half) {
+    const auto n = static_cast<std::ptrdiff_t>(magnitude_db.size());
+    std::vector<double> out(magnitude_db.size());
+    for (std::ptrdiff_t i = 0; i < n; ++i) {
+        if (half <= 0) {
+            out[static_cast<std::size_t>(i)] = magnitude_db[static_cast<std::size_t>(i)];
+            continue;
+        }
+        double sum = 0;
+        std::ptrdiff_t count = 0;
+        for (auto j = std::max<std::ptrdiff_t>(0, i - half); j <= std::min(n - 1, i + half); ++j) {
+            const double v = magnitude_db[static_cast<std::size_t>(j)];
+            sum += std::isfinite(v) ? std::pow(10.0, v / 10) : 0;
+            ++count;
+        }
+        out[static_cast<std::size_t>(i)] = db_power(sum / static_cast<double>(count));
+    }
+    return out;
 }
 
 std::string pair_name(const PairResponse& p) {

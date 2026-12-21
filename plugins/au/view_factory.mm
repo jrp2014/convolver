@@ -232,8 +232,11 @@ CONVOLVER_SETTING* choice(AudioUnit unit, AudioUnitParameterID parameter_id,
                 if (![bytes isKindOfClass:[NSData class]])
                     return kept;
                 NSData* body = bytes;
+                std::uint64_t identity = 0;
                 auto read = convolver::decode_response(
-                    std::string_view(static_cast<const char*>(body.bytes), body.length));
+                    std::string_view(static_cast<const char*>(body.bytes), body.length), &identity);
+                if (read && identity != state->identity)
+                    return kept; // Another filter's: the filter changed between the reads.
                 if (!read) {
                     state->state = convolver::ResponseAnalysis::State::failed;
                     state->failure = "Convolver could not read this filter's analysis from the "

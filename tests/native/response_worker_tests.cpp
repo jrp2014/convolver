@@ -139,6 +139,27 @@ void destroyed_mid_analysis() {
     require(took < 20s, "closing waits only for the transform in progress");
 }
 
+void closed_while_leaked() {
+    // The library closes while an instance it never destroyed (a host that
+    // leaks it) analyses: close_all() stops the analysis and waits for its
+    // thread, so nothing runs code about to be unloaded. vst3.unload cannot
+    // start an analysis (no VST3 interface reaches it), so this stands in.
+    const auto slow = shared(long_reverb());
+    auto leaked = std::make_unique<ResponseAnalysis>();
+    require(leaked->request(slow, 1).state == State::analysing, "started");
+    std::this_thread::sleep_for(20ms);
+    const auto started = std::chrono::steady_clock::now();
+    ResponseAnalysis::close_all(); // Waits, except with Microsoft's C runtime.
+    wait_idle(*leaked);
+    require(std::chrono::steady_clock::now() - started < 20s,
+            "closing stops the analysis promptly");
+    require(leaked->request(slow, 1).state == State::analysing && !leaked->running(),
+            "nothing starts once closed");
+    leaked.reset();         // Destroyed afterwards too, as at process exit.
+    ResponseAnalysis fresh; // A later instance analyses as before.
+    require(wait_for(fresh, shared(mono(16000, {1})), 2).state == State::ready, "a new instance");
+}
+
 void failure_is_said() {
     // A configuration whose route names a channel it does not have.
     Configuration c = mono(48000, {1});
@@ -146,8 +167,9 @@ void failure_is_said() {
     ResponseAnalysis a;
     const auto answer = wait_for(a, shared(c), 9);
     require(answer.state == State::failed && !answer.response, "a refused analysis fails");
-    require(answer.failure.starts_with("Convolver could not analyse this filter: ") &&
-                answer.failure.ends_with(". It still plays."),
+    require(answer.failure ==
+                "Convolver could not analyse this filter: a route names a missing output. "
+                "It still plays.",
             "and says why in words: " + answer.failure);
 }
 
@@ -168,9 +190,11 @@ void codec_round_trip() {
     c.paths.push_back({{0, 0.25f}, {{0, 1}}, {{0, 1}}});
     c.paths.push_back({{1}, {{1, 1}}, {{1, 1}}});
     const auto r = convolver::analyse_response(c);
-    const auto bytes = convolver::encode_response(r);
-    const auto back = convolver::decode_response(bytes);
+    const auto bytes = convolver::encode_response(r, 0x1234567890abcdefULL);
+    std::uint64_t identity = 0;
+    const auto back = convolver::decode_response(bytes, &identity);
     require(back.has_value(), "the encoded response decodes");
+    require(identity == 0x1234567890abcdefULL, "with its filter's identity");
     require(same_bits(r, *back), "every field survives, bit for bit");
     require(back->pairs.at(0).paths.size() == 2 && !back->pairs.at(0).paths[0].magnitude_db.empty(),
             "the paths come with their magnitudes");
@@ -194,7 +218,7 @@ void codec_refuses() {
     require(!convolver::decode_response(bytes.substr(0, bytes.size() - 1)), "one byte short");
     require(!convolver::decode_response(bytes + "x"), "one byte more");
     auto other = bytes;
-    other[8] = 2; // The encoding.
+    other[8] = 7; // The encoding.
     require(!convolver::decode_response(other), "another encoding");
     auto rate = bytes;
     std::memset(rate.data() + 16, 0, 8); // A sample rate of 0.
@@ -228,6 +252,7 @@ int main(int argc, char** argv) {
             {"keeps_two", keeps_two},
             {"newest_request_first", newest_request_first},
             {"destroyed_mid_analysis", destroyed_mid_analysis},
+            {"closed_while_leaked", closed_while_leaked},
             {"failure_is_said", failure_is_said},
             {"codec_round_trip", codec_round_trip},
             {"codec_refuses", codec_refuses},

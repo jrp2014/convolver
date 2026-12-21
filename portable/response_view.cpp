@@ -56,9 +56,6 @@ std::string window_text(std::string text) {
 std::string level_text_plain(double db) {
     return detail::fixed_text(std::abs(db), 1) + " dB";
 }
-double db_power(double p) {
-    return p > 0 ? 10 * std::log10(p) : -std::numeric_limits<double>::infinity();
-}
 
 // --- Effective response ------------------------------------------------------
 
@@ -169,29 +166,13 @@ PlotAxis time_axis(double from, double to) {
 
 // --- Curves --------------------------------------------------------------------
 
-// The cells' power average over `half` cells each side (1/48 octave each).
+// The cells' power average over `half` cells each side (1/48 octave
+// each), as the summaries smooth.
 std::vector<double> smoothed(const std::vector<float>& db, Smoothing s) {
-    const std::ptrdiff_t half = s == Smoothing::none            ? 0
-                                : s == Smoothing::twenty_fourth ? 1
-                                : s == Smoothing::sixth         ? 4
-                                                                : 8;
-    const auto n = static_cast<std::ptrdiff_t>(db.size());
-    std::vector<double> out(db.size());
-    for (std::ptrdiff_t i = 0; i < n; ++i) {
-        if (half == 0) {
-            out[static_cast<std::size_t>(i)] = db[static_cast<std::size_t>(i)];
-            continue;
-        }
-        double sum = 0;
-        std::ptrdiff_t count = 0;
-        for (auto j = std::max<std::ptrdiff_t>(0, i - half); j <= std::min(n - 1, i + half); ++j) {
-            const double v = db[static_cast<std::size_t>(j)];
-            sum += std::isfinite(v) ? std::pow(10.0, v / 10) : 0;
-            ++count;
-        }
-        out[static_cast<std::size_t>(i)] = db_power(sum / static_cast<double>(count));
-    }
-    return out;
+    return power_smoothed(db, s == Smoothing::none            ? 0
+                              : s == Smoothing::twenty_fourth ? 1
+                              : s == Smoothing::sixth         ? 4
+                                                              : 8);
 }
 
 struct Shown {
@@ -563,6 +544,10 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
     else
         c.caption =
             "As each speaker receives it, at the gain it plays at (" + level(source.gain_db) + ").";
+    // The room the caption keeps: its words with the longest sentence Mix
+    // or Bypass can add, with figures wider than any it shows, so neither
+    // moves what is under it.
+    const std::string caption_without_mix = c.caption;
     if (source.bypass)
         c.caption += " Bypass is on: this is what plays when Bypass is off.";
     else if (source.mix_applies && source.mix < 1) {
@@ -637,10 +622,7 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
     const auto label = [&](std::size_t output) { return entry(output).label; };
     std::string names;
     for (std::size_t k = 0; k < drawn.size(); ++k)
-        names += (k == 0                  ? ""
-                  : k + 1 == drawn.size() ? " and "
-                                          : ", ") +
-                 ("Out " + std::to_string(drawn[k]->output + 1));
+        names += (k == 0 ? "" : k + 1 == drawn.size() ? " and " : ", ") + label(drawn[k]->output);
     c.accessible_name = std::string(response_view_name(c.view)) + " response, In " +
                         std::to_string(c.input + 1) + " to " + names;
     c.paths_available =
@@ -922,10 +904,12 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         break;
     }
     case ResponseView::routing: {
-        const auto lines = routing_summary(shown);
+        // The routes as the .cfg sets them: the Gain is no route's gain.
+        const FilterResponse& designed = *source.response;
+        const auto lines = routing_summary(designed);
         std::vector<std::size_t> outs;
         std::vector<std::size_t> ins = inputs;
-        for (const auto& p : shown.pairs)
+        for (const auto& p : designed.pairs)
             if (std::ranges::find(outs, p.output) == outs.end())
                 outs.push_back(p.output);
         std::ranges::sort(outs);
@@ -934,8 +918,8 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         for (const auto o : outs)
             c.routing.columns.push_back(output_label(source.outputs, o));
         c.routing.cells.assign(ins.size(), std::vector<std::string>(outs.size()));
-        for (std::size_t n = 0; n < shown.pairs.size(); ++n) {
-            const auto& p = shown.pairs[n];
+        for (std::size_t n = 0; n < designed.pairs.size(); ++n) {
+            const auto& p = designed.pairs[n];
             const auto row =
                 static_cast<std::size_t>(std::ranges::find(ins, p.input) - ins.begin());
             const auto col =
@@ -1004,6 +988,13 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
             }
         }
     }
+    {
+        auto room = c;
+        room.caption = caption_without_mix +
+                       " At Mix 100%, you hear this at \u221240.0 dB plus the dry signal at "
+                       "\u221240.0 dB.";
+        c.caption_room = caption_text(room);
+    }
     return c;
 }
 
@@ -1011,8 +1002,10 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
 
 namespace {
 // The value of `k` at `x`: its nearest point at or before it.
+// A curve's value at `x`: its point at or before it; none outside the
+// curve's own span (a later arrival, a shorter decay).
 double value_at(const PlotCurve& k, double x) {
-    if (k.x.empty())
+    if (k.x.empty() || x < k.x.front() || x > k.x.back())
         return nan;
     const auto at = std::ranges::upper_bound(k.x, x);
     const auto i = at == k.x.begin() ? 0 : static_cast<std::size_t>(at - k.x.begin()) - 1;
@@ -1035,6 +1028,14 @@ std::string y_text(const PlotAxis& a, double y) {
     return level(y);
 }
 } // namespace
+
+std::string caption_text(const ResponseContent& c) {
+    std::string text = c.caption;
+    for (const auto* part : {&c.note, &c.left_out})
+        if (!part->empty())
+            text += (text.empty() ? "" : "\n") + *part;
+    return text;
+}
 
 std::string cursor_text(const ResponseContent& c, double x) {
     if (c.panels.empty())
@@ -1167,7 +1168,8 @@ std::string copy_data(const ResponseContent& c) {
                      : std::string("value")) +
                 ")";
         out += "\n";
-        // Rows at the first curve's points; others by their nearest point.
+        // Rows at the selected speaker's points (its curve is drawn last);
+        // others by their point at or before each, blank outside their span.
         const auto& base = panel.curves.back();
         for (const double x : base.x) {
             out += detail::general_text(x, 6);

@@ -700,7 +700,7 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
             if (answer && id == response_state_property)
                 bytes = encode_response_state(*answer);
             else if (answer && answer->response)
-                bytes = encode_response(*answer->response);
+                bytes = encode_response(*answer->response, answer->identity);
             if (!bytes.empty())
                 value = CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(bytes.data()),
                                      static_cast<CFIndex>(bytes.size()));
@@ -880,7 +880,7 @@ OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
             return kAudioUnitErr_InvalidPropertyValue;
         try {
             stop_response();
-        } catch (...) { // The lock failed: the analysis finishes and is kept.
+        } catch (...) { // The analysis's own mutex failed: it finishes and is kept.
         }
         return noErr;
     }

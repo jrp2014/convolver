@@ -26,6 +26,7 @@
 #include "public.sdk/source/common/memorystream.h"
 #include "public.sdk/source/vst/hosting/hostclasses.h"
 #include "recent_files.hpp"
+#include "response_view.hpp"
 #include "view_host.hpp"
 #include "window_model.hpp"
 #include <windows.h>
@@ -420,6 +421,12 @@ void window(const fs::path& picture) {
 
     // The recent files beside this test's log (CMake sets CONVOLVER_LOG).
     convolver::forget_recent_files();
+    // EDGE-2: the Response view's remembered choices start afresh, whatever
+    // an earlier run left.
+    {
+        std::error_code ignored;
+        std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    }
     // PLUG-45: the Try an Example filters where a window looks for them,
     // Resources/Examples beside the folder that holds its module: the
     // plug-in's DLL in a bundle, this program here.
@@ -825,6 +832,34 @@ void window(const fs::path& picture) {
         SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
                      reinterpret_cast<LPARAM>(views));
         require(IsWindowVisible(item(shown, win::response_plot)), "Frequency again");
+        // PLUG-76: Mix and Bypass add a sentence to the caption and move
+        // nothing, in a view with a note under it (Impulse) and without.
+        const auto mix_before = c.getParamNormalized(mix_id);
+        for (const int view_index : {1, 0}) {
+            SendMessageW(views, CB_SETCURSEL, static_cast<WPARAM>(view_index), 0);
+            SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
+                         reinterpret_cast<LPARAM>(views));
+            tick(shown, win::refresh_timer);
+            const RECT steady = own_rect(shown);
+            const RECT headline_at = own_rect(item(shown, win::response_headline));
+            const auto caption = text(item(shown, win::response_caption));
+            for (const auto& [mix, bypassed] : {std::pair{0.5, 0.0}, std::pair{0.5, 1.0},
+                                                std::pair{0.01, 0.0}, std::pair{mix_before, 0.0}}) {
+                c.setParamNormalized(mix_id, mix);
+                c.setParamNormalized(bypass_id, bypassed);
+                tick(shown, win::refresh_timer);
+                const RECT now = own_rect(shown);
+                const RECT headline_now = own_rect(item(shown, win::response_headline));
+                require(now.bottom - now.top == steady.bottom - steady.top &&
+                            headline_now.top == headline_at.top,
+                        "Mix " + std::to_string(mix) + ", Bypass " + std::to_string(bypassed) +
+                            " moved Response: " + utf8(text(item(shown, win::response_caption))) +
+                            " (was " + utf8(caption) + ")");
+            }
+        }
+        SendMessageW(views, CB_SETCURSEL, 1, 0);
+        SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
+                     reinterpret_cast<LPARAM>(views));
     }
     show_workspace(shown, convolver::view::Workspace::speakers);
     const auto manual = text(gain_box);

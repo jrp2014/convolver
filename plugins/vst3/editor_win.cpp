@@ -273,11 +273,7 @@ std::wstring trimmed(const std::wstring& text) {
 // EDGE-2 step 7: the Response workspace's words as its controls show them
 // and the layout measures them.
 std::wstring response_caption(const ResponseContent& c) {
-    std::string caption = c.caption;
-    for (const auto* part : {&c.note, &c.left_out})
-        if (!part->empty())
-            caption += (caption.empty() ? "" : "\n") + *part;
-    return crlf(wide(caption));
+    return crlf(wide(convolver::view::caption_text(c)));
 }
 std::wstring response_more(const ResponseContent& c) {
     std::string more = c.finding.might_mean;
@@ -1168,10 +1164,13 @@ void Editor::create_controls() {
     r_.input_label = make(L"STATIC", wide(words::input), label, win::response_input_label);
     r_.input = make(WC_COMBOBOXW, L"", list, win::response_input);
     screen_readers_.name(r_.input, L"Input");
+    // Start and Whole are the impulse's scale, as one group on the Mac.
     r_.start = make(L"BUTTON", wide(words::start), WS_TABSTOP | BS_AUTORADIOBUTTON | BS_PUSHLIKE,
                     win::response_start);
     r_.whole = make(L"BUTTON", wide(words::whole), WS_TABSTOP | BS_AUTORADIOBUTTON | BS_PUSHLIKE,
                     win::response_whole);
+    screen_readers_.name(r_.start, wide(std::string(words::scale) + " " + words::start));
+    screen_readers_.name(r_.whole, wide(std::string(words::scale) + " " + words::whole));
     r_.bands =
         make(L"BUTTON", wide(words::show_bands), WS_TABSTOP | BS_AUTOCHECKBOX, win::response_bands);
     r_.plot = make(win::plot_class, L"", WS_TABSTOP, win::response_plot);
@@ -1868,13 +1867,15 @@ int Editor::arrange(bool place_controls, bool defer) {
                 if (on && h > 0)
                     y += h + after;
             };
-            // The caption keeps two lines at least, so Mix and Bypass, which add
-            // a sentence to it, never move what is under it.
+            // The caption keeps the room its longest Mix or Bypass sentence
+            // needs, so a change of either moves nothing under it.
             {
                 const std::wstring caption = response_caption(rc);
-                const int h = caption.empty()
-                                  ? 0
-                                  : std::max(wrapped_height(small_, caption, full), 2 * small_line);
+                const int h =
+                    caption.empty()
+                        ? 0
+                        : std::max(wrapped_height(small_, caption, full),
+                                   wrapped_height(small_, crlf(wide(rc.caption_room)), full));
                 put(r_.caption, left, y, full, h, on && h > 0);
                 if (on && h > 0)
                     y += h + px(10);
@@ -2249,6 +2250,9 @@ bool Editor::apply_response() {
             SendMessageW(combo, CB_SETCURSEL, static_cast<WPARAM>(i), 0);
     };
     choose_item(r_.view, std::ranges::find(response_views, c.view) - response_views.begin());
+    // What the chosen view is for, as the Mac menu's items say it.
+    set_tip(r_.view, wide(response_view_help(c.view)));
+    screen_readers_.describe(r_.view, wide(response_view_help(c.view)));
     if (!before || before->inputs != c.inputs) {
         SendMessageW(r_.input, CB_RESETCONTENT, 0, 0);
         for (const auto& i : c.inputs)

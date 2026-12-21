@@ -14,7 +14,7 @@
 namespace convolver {
 namespace {
 constexpr std::uint64_t magic = 0x5352564e43ULL; // "CNVRS", then the encoding.
-constexpr std::uint64_t encoding = 1;
+constexpr std::uint64_t encoding = 2;            // 2: the filter's identity at the end.
 // Generous bounds that no analysis reaches, so a corrupt count never
 // allocates much: cells to 768 kHz, the Start window at 768 kHz, pairs of
 // 256 channels each way, paths of a full matrix.
@@ -255,21 +255,24 @@ std::optional<ResponseAnalysis::Answer> decode_response_state(std::string_view b
     return a;
 }
 
-std::string encode_response(const FilterResponse& r) {
+std::string encode_response(const FilterResponse& r, std::uint64_t identity) {
     Writer w;
     w.u64(magic);
     w.u64(encoding);
     fields(w, r);
+    w.u64(identity);
     return std::move(w.bytes);
 }
 
-std::optional<FilterResponse> decode_response(std::string_view bytes) {
+std::optional<FilterResponse> decode_response(std::string_view bytes, std::uint64_t* identity) {
     Reader reader(bytes);
-    std::uint64_t m = 0, e = 0;
+    std::uint64_t m = 0, e = 0, id = 0;
     FilterResponse r;
     if (!reader.u64(m) || m != magic || !reader.u64(e) || e != encoding || !fields(reader, r) ||
-        !reader.done())
+        !reader.u64(id) || !reader.done())
         return std::nullopt;
+    if (identity)
+        *identity = id;
     for (const auto& p : r.pairs) // Every per-cell series has a value for each cell.
         if (!r.cell_edges_hz.empty() &&
             ((!p.magnitude_db.empty() && p.magnitude_db.size() + 1 != r.cell_edges_hz.size()) ||

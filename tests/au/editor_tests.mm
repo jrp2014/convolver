@@ -2077,6 +2077,12 @@ int main() {
             [NSApplication sharedApplication];
             // CI-27: the log CTest names, set once, kept as evidence.
             const au_test::LogSince log(au_test::use_test_log("convolver-editor-tests.log"));
+            // EDGE-2: the Response view's remembered choices start afresh, whatever
+            // an earlier run left.
+            {
+                std::error_code ignored;
+                std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+            }
             properties(log);
             window();
             delayed_gain_report(false);

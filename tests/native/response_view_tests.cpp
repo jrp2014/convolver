@@ -126,7 +126,8 @@ void frequency_view() {
             "every drawn pair's line in the summary");
     require(c.summary.find('-') == std::string::npos || c.summary.find(" -") == std::string::npos,
             "minus signs, not hyphens: " + c.summary);
-    require(c.accessible_name == "Frequency response, In 1 to Out 1 and Out 2", c.accessible_name);
+    // Named as the legend names them, so a screen reader hears the speakers.
+    require(c.accessible_name == "Frequency response, In 1 to Woofer and Out 2", c.accessible_name);
     require(!c.paths_available, "one path a pair: no Show Paths");
     // Selecting the woofer changes the finding, nothing else moves.
     ch.output = 0;
@@ -172,6 +173,22 @@ void effective_and_caption() {
     require(response_content(s, ch).caption.ends_with(
                 " Bypass is on: this is what plays when Bypass is off."),
             "bypass");
+    // The room the caption keeps is the same whatever Mix and Bypass say,
+    // and longer than anything they add (PLUG-76: they move nothing).
+    const auto room = response_content(s, ch).caption_room;
+    for (const double mix : {1.0, 0.5, 0.01, 0.0})
+        for (const bool bypass : {false, true}) {
+            s.mix = mix;
+            s.bypass = bypass;
+            s.mix_applies = true;
+            const auto v = response_content(s, ch);
+            require(v.caption_room == room && caption_text(v).size() <= room.size(),
+                    "the caption's room at Mix " + std::to_string(mix) + ": " + caption_text(v));
+        }
+    ch.view = ResponseView::impulse;
+    const auto impulse = response_content(s, ch);
+    require(!impulse.note.empty() && impulse.caption_room.ends_with("\n" + impulse.note),
+            "the room includes the view's note: " + impulse.caption_room);
 }
 
 void source_from_report() {
@@ -279,6 +296,12 @@ void routing_view() {
                 "Path 1, \u22126.0 dB, inverted; delayed 1.000 ms (48 samples)",
             "gain, sign and delay: " + v.routing.cells[0][1]);
     require(v.routing.cells[1][0].empty(), "an empty cell where nothing routes");
+    // The Gain is no route's gain: the table shows the routes as set.
+    s.gain_db = -6;
+    const auto gained = response_content(s, ch);
+    require(gained.routing.cells == v.routing.cells && gained.summary == v.summary,
+            "the Gain in the routing: " + gained.routing.cells[0][0]);
+    s.gain_db = 0;
     require(v.panels.empty() && v.summary.starts_with("3 pairs from 3 routes:"), "the summary");
     require(copy_data(v).find("\tWoofer\tOut 2\n") != std::string::npos, "Copy Data's header");
     // Two inputs: the input menu, and each input its own outputs.
@@ -305,6 +328,50 @@ void cursor_and_data() {
     const auto data = copy_data(c);
     require(data.starts_with(c.caption + "\nFrequency (Hz)\t"), "Copy Data names the mode first");
     require(std::ranges::count(data, '\n') > 300, "a row a cell");
+
+    // A curve has no value outside its own span: Out 2 arrives 20 ms
+    // after Out 1, so at 0 ms its readout and its Copy Data cell are blank.
+    Configuration late;
+    late.sample_rate = rate;
+    late.input_channels = 1;
+    late.output_channels = 2;
+    late.paths.push_back({{1}, {{0, 1}}, {{0, 1}}});
+    std::vector<float> delayed(rate / 50 + 1);
+    delayed.back() = 1;
+    late.paths.push_back({delayed, {{0, 1}}, {{1, 1}}});
+    const auto lr = analyse_response(late);
+    ch.view = ResponseView::impulse;
+    const auto li = response_content(ready(lr), ch);
+    const auto& first = li.panels[0].curves;
+    const auto out2 =
+        std::ranges::find_if(first, [](const PlotCurve& k) { return k.output == 1u; });
+    require(out2 != first.end() && out2->x.front() > 0.01, "Out 2's curve starts late");
+    const auto at_start = cursor_text(li, first.back().x.front());
+    require(out2->x.front() <= first.back().x.front() ||
+                at_start.find("Out 2 none") != std::string::npos,
+            "before its curve: " + at_start);
+}
+
+// The windows smooth as the summaries do: 1/6 octave is the summaries' own
+// smoothing (power_smoothed with 4 cells each side).
+void shared_smoothing() {
+    const auto r = analyse_response(crossover());
+    ResponseChoices ch;
+    ch.view = ResponseView::frequency;
+    ch.preferences.smoothing = Smoothing::sixth;
+    const auto c = response_content(ready(r), ch);
+    const auto& pair = r.pairs.front();
+    const auto expected = power_smoothed(pair.magnitude_db, 4);
+    const auto centres = cell_centres(r.cell_edges_hz);
+    const auto& k = *std::ranges::find_if(
+        c.panels[0].curves, [&](const PlotCurve& p) { return p.output == pair.output; });
+    for (std::size_t i = 0; i < k.x.size(); i += 37) {
+        const auto cell = static_cast<std::size_t>(
+            std::ranges::min_element(centres, {}, [&](double f) { return std::abs(f - k.x[i]); }) -
+            centres.begin());
+        require(std::abs(k.y[i] - expected[cell]) < 1e-9,
+                "the window's 1/6 octave at " + std::to_string(k.x[i]) + " Hz");
+    }
 }
 
 // What both windows lay out alike: the end labels, a click on a curve, the
@@ -403,6 +470,7 @@ int main(int argc, char** argv) {
             {"routing_view", routing_view},
             {"cursor_and_data", cursor_and_data},
             {"window_layout", window_layout},
+            {"shared_smoothing", shared_smoothing},
             {"bass_advisory", bass_advisory},
             {"preferences", preferences},
         };

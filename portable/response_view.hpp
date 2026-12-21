@@ -205,8 +205,11 @@ struct ResponseContent {
     std::string summary;           // Every drawn pair's Measured line, one a line.
     std::string note;              // What the view leaves out ("Start window only…").
     std::string caption;           // What the plot shows, with Mix and Bypass.
-    bool paths_available = false;  // Show Paths applies.
-    bool bands_available = false;  // Show Bands applies.
+    // The words the caption keeps room for (caption_text() with the longest
+    // Mix or Bypass sentence), so a change of Mix or Bypass moves nothing.
+    std::string caption_room;
+    bool paths_available = false; // Show Paths applies.
+    bool bands_available = false; // Show Bands applies.
     Finding finding;
     std::vector<std::string> decay_times; // ▸ Decay times by band, for the selected speaker.
     std::string left_out;                 // Pairs beyond the analysis's limit.
@@ -216,6 +219,8 @@ struct ResponseContent {
 inline constexpr const char* effective_response = "Effective response";
 inline constexpr const char* filter_only = "Filter only";
 ResponseContent response_content(const ResponseSource&, const ResponseChoices&);
+// Under the plot: the caption, then what the view leaves out (note, left_out).
+std::string caption_text(const ResponseContent&);
 
 // The cursor readout at `x` in `panel` units: "Cursor at 63.0 Hz: Out 1
 // −1.8 dB · Out 2 −28.4 dB", in the mode shown; and the value of x where

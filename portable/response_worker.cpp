@@ -10,7 +10,9 @@
 #include <new>
 #include <optional>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
+#include <vector>
 #if defined(__APPLE__)
 #include <pthread/qos.h>
 #elif defined(_WIN32)
@@ -62,9 +64,70 @@ struct ResponseAnalysis::Shared {
     }
 };
 
-ResponseAnalysis::ResponseAnalysis() : shared_(std::make_unique<Shared>()) {}
+// Every live instance's analysis, for close_all().
+namespace {
+struct Registry {
+    std::mutex mutex;
+    std::vector<ResponseAnalysis*> live;
+    Registry() = default;
+    Registry(const Registry&) = delete;
+    Registry& operator=(const Registry&) = delete;
+    ~Registry() {
+        ResponseAnalysis::close_all();
+    }
+};
+Registry& registry() {
+    static Registry r;
+    return r;
+}
+} // namespace
+
+ResponseAnalysis::ResponseAnalysis() : shared_(std::make_unique<Shared>()) {
+    auto& r = registry();
+    const std::lock_guard lock(r.mutex);
+    r.live.push_back(this);
+}
+
+void ResponseAnalysis::close_all() noexcept {
+    auto& r = registry();
+#ifdef _WIN32
+    // At process exit Windows has already ended every other thread, one
+    // perhaps while it held a lock, which then never frees.
+    std::unique_lock lock(r.mutex, std::try_to_lock);
+    if (!lock.owns_lock())
+        return;
+#else
+    // Held while the threads are waited for, so that an instance destroyed
+    // meanwhile waits too before it frees what its thread uses.
+    std::unique_lock lock(r.mutex);
+#endif
+    for (auto* a : r.live) {
+        auto& s = *a->shared_;
+        std::unique_lock own(s.mutex, std::defer_lock);
+#ifdef _WIN32
+        if (!own.try_lock())
+            continue;
+#else
+        own.lock();
+#endif
+        s.stopping = true;
+        s.pending.reset();
+        s.cancel = true;
+#if !(defined(_WIN32) && defined(_MSC_VER)) // There the C runtime holds the library.
+        auto thread = std::move(a->thread_);
+        own.unlock();
+        if (thread.joinable())
+            thread.join(); // One transform at most.
+#endif
+    }
+}
 
 ResponseAnalysis::~ResponseAnalysis() {
+    {
+        auto& r = registry();
+        const std::lock_guard lock(r.mutex);
+        std::erase(r.live, this);
+    }
     {
         const std::lock_guard lock(shared_->mutex);
         shared_->stopping = true;
@@ -152,7 +215,11 @@ void ResponseAnalysis::run() {
         } catch (const std::bad_alloc&) {
             result.failure = "Convolver ran out of memory analysing this filter. It still plays.";
         } catch (const std::exception& e) {
-            result.failure = std::string("Convolver could not analyse this filter: ") + e.what() +
+            // The command line's words, without their "response analysis: ".
+            std::string_view why = e.what();
+            if (const auto colon = why.find("response analysis: "); colon == 0)
+                why.remove_prefix(std::string_view("response analysis: ").size());
+            result.failure = "Convolver could not analyse this filter: " + std::string(why) +
                              ". It still plays.";
         }
         lock.lock();

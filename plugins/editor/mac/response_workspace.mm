@@ -579,6 +579,7 @@ NSString* legend_title(const LegendEntry& e) {
     NSStackView* legend_;
     NSScrollView* routingScroll_;
     NSStackView* optionsRow_;
+    NSLayoutConstraint* captionRoom_; // The caption's least height.
     NSStackView* smoothingRow_;
     NSStackView* moreRow_;
     NSStackView* decayRow_;
@@ -758,12 +759,10 @@ NSString* legend_title(const LegendEntry& e) {
     // What the plot shows, with Mix and Bypass, and what the view leaves out.
     _captionField = wrapping(small_font(), secondary_text(), wide);
     _captionField.accessibilityLabel = @"About the plot";
-    // Two lines at least, so Mix and Bypass, which add a sentence to it,
-    // never move what is under it.
-    NSLayoutManager* lines = [[NSLayoutManager alloc] init];
-    [_captionField.heightAnchor
-        constraintGreaterThanOrEqualToConstant:2 * [lines defaultLineHeightForFont:small_font()]]
-        .active = YES;
+    // The room its longest Mix or Bypass sentence needs (apply sets it), so
+    // a change of either moves nothing under it.
+    captionRoom_ = [_captionField.heightAnchor constraintGreaterThanOrEqualToConstant:0];
+    captionRoom_.active = YES;
     [self add:_captionField after:10];
 
     // The finding about the selected speaker.
@@ -941,10 +940,9 @@ NSString* legend_title(const LegendEntry& e) {
     _pathsButton.state = preferences_.paths ? NSControlStateValueOn : NSControlStateValueOff;
     _plot.showsCursor = preferences_.cursor;
 
-    std::string caption = c2.caption;
-    for (const auto* part : {&c2.note, &c2.left_out})
-        if (!part->empty())
-            caption += (caption.empty() ? "" : "\n") + *part;
+    const std::string caption = caption_text(c2);
+    _captionField.stringValue = ns(c2.caption_room);
+    captionRoom_.constant = _captionField.fittingSize.height;
     _captionField.stringValue = ns(caption);
     _captionField.hidden = caption.empty();
 

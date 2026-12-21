@@ -146,6 +146,12 @@ void window() {
 
     // The recent files beside this test's log (CMake sets CONVOLVER_LOG).
     convolver::forget_recent_files();
+    // EDGE-2: the Response view's remembered choices start afresh, whatever
+    // an earlier run left.
+    {
+        std::error_code ignored;
+        std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    }
     require(c.createView("other") == nullptr, "a view for another name");
     IPlugView* view = c.createView(ViewType::kEditor);
     require(view != nullptr, "no editor view");
@@ -365,6 +371,22 @@ void window() {
                 "VST3 ordinary stereo bypass moved the window or showed a message");
         c.setParamNormalized(bypass_id, 0.0);
         [shown refresh];
+        // Mix adds its sentence to Response's caption, in the view the
+        // window opens on and in Impulse, whose note is under it too.
+        CONVOLVER_RESPONSE_WORKSPACE* response = shown.responseWorkspace;
+        const auto mix_before = c.getParamNormalized(mix_id);
+        for (const auto view : {response.content.view, convolver::view::ResponseView::impulse}) {
+            [response chooseView:view];
+            [shown refresh];
+            const CGFloat steady = NSHeight(shown.frame);
+            for (const double mix : {0.5, 0.01, mix_before}) {
+                c.setParamNormalized(mix_id, mix);
+                [shown refresh];
+                require(NSHeight(shown.frame) == steady,
+                        "Mix " + std::to_string(mix) +
+                            " moved Response: " + text(response.captionField.stringValue));
+            }
+        }
     }
     // PERF-33: a refresh with the report unchanged sets no control the
     // report fills (text put in the title and Status stays), and one with

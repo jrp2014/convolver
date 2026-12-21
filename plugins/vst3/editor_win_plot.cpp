@@ -476,8 +476,11 @@ LRESULT ResponsePlot::handle(UINT message, WPARAM w, LPARAM l) {
     case WM_MOUSEMOVE: {
         if (message == WM_MOUSEMOVE && !(w & MK_LBUTTON))
             break;
-        if (message == WM_LBUTTONDOWN && !content_.panels.empty())
+        if (message == WM_LBUTTONDOWN && !content_.panels.empty()) {
             SetFocus(hwnd_);
+            SetCapture(hwnd_); // The drag follows the pointer past the plot's edge.
+        }
+        const bool dragging = message == WM_MOUSEMOVE && GetCapture() == hwnd_;
         HDC dc = GetDC(hwnd_);
         std::optional<Selected> font;
         if (font_)
@@ -491,7 +494,7 @@ LRESULT ResponsePlot::handle(UINT message, WPARAM w, LPARAM l) {
         for (std::size_t n = 0; n < rects.size(); ++n) {
             RECT r = rects[n];
             InflateRect(&r, 4, 4);
-            if (!PtInRect(&r, at))
+            if (!PtInRect(&r, at) && !(dragging && at.y >= r.top && at.y <= r.bottom))
                 continue;
             const auto& p = content_.panels[n];
             const double width = std::max<double>(rects[n].right - rects[n].left, 1);
@@ -508,6 +511,10 @@ LRESULT ResponsePlot::handle(UINT message, WPARAM w, LPARAM l) {
         }
         return 0;
     }
+    case WM_LBUTTONUP:
+        if (GetCapture() == hwnd_)
+            ReleaseCapture();
+        return 0;
     case WM_KEYDOWN: {
         std::optional<CursorKey> key;
         switch (w) {

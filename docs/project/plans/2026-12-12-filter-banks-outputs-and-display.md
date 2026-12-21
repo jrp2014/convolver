@@ -855,7 +855,11 @@ It follows this section except in these details:
   (`portable/response_worker.hpp`), started when Response first asks for a
   filter and stopped when the window leaves Response, not on one worker
   for the library; it keeps the last two results, so switching back to a
-  filter shown a moment ago needs no new analysis.
+  filter shown a moment ago needs no new analysis. When the library
+  closes, every instance's analysis stops and its thread is waited for,
+  leaked instances' included (`ResponseAnalysis::close_all()`). No VST3
+  interface reaches the analysis, so `vst3.unload` cannot start one;
+  `native.response_worker`'s `closed_while_leaked` checks this instead.
 - The effective response is the routing and the gain the filter plays at,
   with what Mix and Bypass do said in the caption: per-output trims,
   delays, mute and solo wait for the Outputs panel (EDGE-20), and the
