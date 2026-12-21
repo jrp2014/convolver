@@ -1650,7 +1650,7 @@ margins (577b44f, jrp's decision 20), the comparison needs 640
 and 659 on macOS and at most 634 and 656 on Windows, so it fits all three
 sizes; Before and Now, several problems, a sample rate that does not
 suit the filter, a problem too long for its area, long names, Details and
-every disclosure open grow the window or scroll, as the policy allows.
+every disclosure open scroll the workspace, as the policy says.
 
 - **State survives resizing**: the selected speaker, the comparison pair,
   the view, the input and the cursor position. Thresholds follow the
@@ -1684,36 +1684,53 @@ rules tuned to fit a set of examples.
   points of curves), the difference strip, the finding's headline and Try,
   and the speaker row; Speakers with three table rows and the Adjust
   box; Details with three lines of its text.
-- **Overflow, in order of priority.** (1) The plot gives up height down
-  to its least, the Speakers table down to three rows, Details' text down
-  to three lines. (2) Where the host lets a plug-in resize its window,
-  the window grows to fit, up to the screen's available height. (3) The
-  workspace scrolls, the top and playback staying in view, with a cue
-  that does not depend on the scroll bar, which macOS hides with a
-  trackpad: while more lies below, the workspace's last visible lines
-  fade into the window's background above playback, so a line cut at the
-  edge reads as continuing; the fade goes at the end, and the scroll bar
-  flashes when a new state opens with more below (the second walkthrough
-  of 19 December 2026 read a cut workspace as complete). With Speakers
-  beside Response the window keeps the height it was given as well, and
-  Response's workspace scrolls the same way. (4) Where even
-  the bounded top, the workspace's least and playback exceed the height
-  (a host that refuses to resize a short window), the whole window
-  scrolls as one, opening at the top so the problems area is the first
-  thing seen; the line with **Bypass** never scrolls out of view, so
-  the listener can always stop what they hear. Words are never cut off: a
-  name is cut short with an ellipsis and read whole by its tooltip and
+- **A stable frame** (PLUG-110, jrp's decisions of 21 December 2026).
+  Nothing moves under the user's pointer unless the user moves or
+  resizes it. Once opened, the window changes size only when the user or
+  the host resizes it; what it shows never changes its outside
+  dimensions. It opens at the size the user last gave a window, or
+  560 × 640 the first time, within the screen's visible area; a host's
+  or a screen's limit never replaces the size the user chose. It never
+  asks the host for another size after opening. The window's size is an
+  input to the layout, not something the layout negotiates with the
+  host: the top keeps the top edge, playback the bottom edge, and the
+  workspace takes the height between them.
+- **The least size** the window gives the host (VST3
+  `checkSizeConstraint`) is measured from the system's own controls, at
+  the display's scaling and text size, and never from what is showing:
+  the top with a problem at its least (a two-line headline and three
+  lines of explanation), a workspace of a few lines and playback.
+- **Overflow, in order of priority.** (1) The problems area's
+  explanation gives up height, down to its least, and scrolls; its least
+  keeps what was refused (the headline), what still plays and the fix in
+  view, and is never less than three lines. (2) In the workspace, the
+  plot gives up height down to its least. (3) The workspace scrolls as
+  one inside its height, under the workspace bar, which stays where it
+  is, and above playback, with a scroll bar that stays visible while
+  there is more to read (as PLUG-109 does for Technical details). Parts
+  inside it, such as Speakers' rows and Technical details, take their
+  whole height rather than scrolling inside a scrolling workspace. Each
+  workspace keeps its scroll position and the keyboard focus when the
+  user switches away and back. Space a problem or a disclosure gives back
+  goes to the workspace. (4) A host that forces the window below its
+  least height: everything under the line with **Bypass** scrolls as one,
+  the workspace at its whole height inside it, so everything stays
+  reachable and Bypass stays in view. Words are never cut off: a name is
+  cut short with an ellipsis and read whole by its tooltip and
   accessible name, and nothing lies past the window's edge.
+- **Playback has a fixed height.** The notes under Gain and Mix have
+  slots of fixed height, the longest of their texts at the window's
+  width, so a change of Gain mode or of the dry signal moves no control;
+  a little space is better than a control that moves.
 - **The host decides the size.** A host may refuse a resize, grant part
-  of it, or grant it later. So the window measures its content with the
-  system's own controls, works out the height it would like, asks the
-  host once, and lays itself out for the size the host actually gives,
-  scrolling as above when that is short; it never assumes the request
-  succeeded. The window grows only for something the user did (opening
-  the window, a workspace, a disclosure, a filter); a problem arriving or
-  clearing, or a changing level, never resizes it while audio plays, and
-  it never shrinks by itself: the space a problem needs comes from the
-  workspace, which scrolls.
+  of it, or grant it later; the window lays itself out for the size it
+  is given, whatever that is, and remembers only a size the user gave
+  it. Problems arriving or clearing, a workspace, a disclosure, a filter
+  and a changing level never resize it.
+- **Readability is a test.** Making the window wider never makes it
+  harder to read or operate: plots and tables take the extra width,
+  prose keeps a comfortable line length, and related controls stay
+  together.
 - **Responsive width.** Thresholds follow the content's measured needs,
   not fixed sizes: the cursor readout appears where the plot is wide
   enough for it; Speakers can go beside Response where both columns'

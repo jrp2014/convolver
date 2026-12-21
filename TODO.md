@@ -127,6 +127,7 @@ goes first whenever one is found.
 | **PERF-68** | Recheck the PFFFT short filter and eight-channel timings | A quiet Intel Mac |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
 | **PERF-29** | A quicker start for long filters in Audacity: Audacity's start timed again on the current release (the restore benchmark on jrp's Mac, 13 December 2026, put Convolver's part of a 120 s restore at 53 ms), then, if preparation still dominates, shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
+| **PLUG-110** | The stable window frame, built on the resizing of #767 and #768 | #767 and #768 merged; then jrp's checks in REAPER, GarageBand and a Windows host |
 | **PLUG-76** | The new window layout, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **CI-85** | What the portable scope saves (CI-84, CI-115) | A few weeks of pull requests under it, from 6 December 2026 |
@@ -324,6 +325,25 @@ done once for all three formats:
   out, both buttons remain easy to read and click, and keyboard focus and
   VoiceOver still work in REAPER (VST3) and GarageBand (Audio Unit). Check
   both appearances and the Copied confirmation.
+- [ ] **PLUG-110 — Keep the plug-in window's frame stable.** Once
+  opened, the window changes size only when the user or the host resizes
+  it; what it shows never changes its outside dimensions (jrp, 21 December
+  2026). The top (Choose Filter, the status, Bypass, the problems area,
+  the description and the workspace bar) stays at the top, playback (Gain,
+  Gain mode, Mix and Latency) at the bottom at a fixed height, and the
+  workspace takes the height between them and scrolls inside it. A problem
+  keeps its headline and what still plays in view; its explanation gives
+  up height to the workspace, down to a few lines, and scrolls. Replaces
+  the automatic growth in the
+  [layout policy](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-policy),
+  with the content-driven host resize requests, the screen-room limit for
+  Technical details and the height a refused request left. Shared C++
+  decides the arrangement; each system measures and draws its controls.
+  **Done when** a test on macOS (VST3 and Audio Unit) and on Windows loads
+  filters, refuses files, changes workspaces, opens the disclosures and
+  changes Gain mode, and the window's frame and every playback control
+  stay where they were; and jrp has used it in REAPER, GarageBand and a
+  Windows host at a laptop, a desktop and an ultrawide size.
 - [ ] **PLUG-108 — Open the Windows window at the height it then shows
   (low priority).** The size the Windows window asks for before the host
   attaches it is measured partly from controls that are still empty, so the
