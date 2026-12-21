@@ -416,15 +416,17 @@ void ends() {
                     for (std::size_t k = 0; k < tenth; ++k)
                         taps[taps.size() - tenth + k] *= static_cast<float>(
                             1 - static_cast<double>(k + 1) / static_cast<double>(tenth));
-                // The end margin needs a cut about 16 dB below a range's
-                // lower level: no time from a cut within 10 dB of it, and
-                // every time from one 20 dB or more below. A fade-out
+                // The end margin needs a cut 18 to 20 dB below a range's
+                // lower level (margins of 10.3 to 12.4 dB at 20 dB, so the
+                // noise decides there): no time from a cut within 10 dB of
+                // it, and every time from one 25 dB or more below, where
+                // the margin is 14 dB or more. A fade-out
                 // lowers the last tenth, so a faded tail passes a little
                 // sooner; a time it gets must still be the decay's.
                 const auto want = [&](double lower_db, double tolerance) {
                     if (cut_db <= lower_db + 10)
                         return fade ? near(rt, 0.10) : none();
-                    return cut_db >= lower_db + 20 ? is(rt, tolerance) : near(rt, 0.10);
+                    return cut_db >= lower_db + 25 ? is(rt, tolerance) : near(rt, 0.10);
                 };
                 const auto name = std::string(fade ? "faded" : "cut") + " " +
                                   std::to_string(cut_db) + " dB down, seed " + std::to_string(seed);

@@ -58,8 +58,8 @@ the last fitted sample, over the energy that the response's last tenth, at
 its mean level, would add from that sample to the integration limit. It
 asks the same question whatever the end is (a noise floor, a cut-off, a
 fade-out or silence), so it does not depend on EDGE-2's classification of
-the end. A noise-free decay that is cut off passes when the cut is about
-16 dB below the lower level.
+the end. A noise decay that is cut off passes when the cut is 18 to
+20 dB below the lower level.
 
 A time that is not given names the first check it failed, in this order:
 silent band, decay range, curve ends early, coverage, end margin,

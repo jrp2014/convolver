@@ -46,8 +46,11 @@ inline std::vector<float> decaying_noise(int rate, double seconds, double rt60, 
     const double floor = std::pow(10.0, floor_db / 20);
     for (std::size_t n = 0; n < taps.size(); ++n) {
         const double t = static_cast<double>(n) / rate;
-        taps[n] = static_cast<float>(noise.gaussian() * (std::pow(10.0, -3 * t / rt60)) +
-                                     (floor > 0 ? floor * noise.gaussian() : 0));
+        // One draw a statement: within one expression the compiler chooses
+        // their order, and MSVC's gave Windows a different response.
+        const double decaying = noise.gaussian();
+        const double under = floor > 0 ? floor * noise.gaussian() : 0;
+        taps[n] = static_cast<float>(decaying * std::pow(10.0, -3 * t / rt60) + under);
     }
     return taps;
 }
