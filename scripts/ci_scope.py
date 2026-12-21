@@ -195,6 +195,10 @@ PLATFORM_FILES = (
     'plugins/vst3/editor.mm',  # macOS window.
     'plugins/vst3/editor_win.cpp',  # Windows window.
     'plugins/vst3/editor_win.hpp',
+    'plugins/vst3/editor_win_access.cpp',
+    'plugins/vst3/editor_win_access.hpp',
+    'plugins/vst3/editor_win_shell.cpp',
+    'plugins/vst3/editor_win_shell.hpp',
     'plugins/vst3/editor_win_resources.hpp',
     'tests/vst3/editor_win_tests.cpp',
     'tests/native/audio_toolbox_tests.cpp',  # macOS: tests audio_toolbox.cpp.

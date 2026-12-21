@@ -1052,6 +1052,101 @@ void top_tests() {
             "the notes under Speakers: " + meter_note() + " | " + clip_note());
 }
 
+// PLUG-105: what both windows decide as a report or the meters change.
+void refresh_tests() {
+    const SpeakersContent quiet{
+        no_levels_yet,
+        false,
+        {{"Out 1", "Front left", "In 1", "", false}, {"Out 2", "Front right", "In 2", "", false}}};
+    auto playing = quiet;
+    playing.summary = "Peak −6.0 dBFS on Out 1";
+    playing.rows[0].level = "−10.0 dBFS now";
+    playing.rows[0].active = true;
+    auto over = playing;
+    over.over = true;
+    over.summary = "Peak +6.0 dBFS on Out 1; 3 samples over full scale";
+
+    require(!speakers_update(quiet, quiet, false), "unchanged Speakers change nothing");
+    const auto opened = speakers_update(std::nullopt, over, true);
+    require(opened && opened->lay_out && opened->rows && opened->over_changed &&
+                !opened->announce && opened->shown == over,
+            "a window opening on Speakers lays them out, and does not announce what it opens with");
+    const auto levels = speakers_update(quiet, playing, false);
+    require(levels && !levels->lay_out && levels->rows && !levels->over_changed &&
+                !levels->announce && levels->shown == playing,
+            "a meter refresh sets the levels without laying the rows out again");
+    // While the reader has rows selected, levels alone wait, and are
+    // remembered as not shown.
+    const auto held = speakers_update(quiet, playing, true);
+    require(held && !held->rows && !held->lay_out && held->shown.summary == playing.summary &&
+                held->shown.rows == quiet.rows,
+            "levels are held back while the rows are selected");
+    const auto after = speakers_update(held->shown, playing, false);
+    require(after && after->rows && after->shown == playing,
+            "held-back levels are shown at the first refresh after the selection");
+    auto other = playing;
+    other.rows.pop_back();
+    const auto outputs = speakers_update(playing, other, true);
+    require(outputs && outputs->lay_out && outputs->rows && outputs->shown == other,
+            "new outputs are laid out even while the rows are selected");
+    const auto clipped = speakers_update(playing, over, false);
+    require(clipped && clipped->over_changed && clipped->announce && !clipped->lay_out,
+            "samples newly over full scale are announced once");
+    const auto still = speakers_update(
+        over,
+        [&] {
+            auto more = over;
+            more.summary = "Peak +6.0 dBFS on Out 1; 4 samples over full scale";
+            return more;
+        }(),
+        false);
+    require(still && !still->over_changed && !still->announce, "still over: not said again");
+    const auto cleared = speakers_update(over, playing, false);
+    require(cleared && cleared->over_changed && !cleared->announce, "Clear Peaks: not said");
+    require(speakers_tab_help(playing).empty() &&
+                speakers_tab_help(over) ==
+                    "Samples went over full scale: Speakers says what to do.",
+            "the bar's tooltip: " + speakers_tab_help(over));
+    auto unnamed = over;
+    for (auto& r : unnamed.rows)
+        r.speaker.clear();
+    require(speakers_tab_help(unnamed) == "Samples went over full scale: Outputs says what to do.",
+            "the bar's tooltip names Outputs: " + speakers_tab_help(unnamed));
+
+    TopMessage refused;
+    refused.kind = TopKind::failure;
+    refused.headline = "Could not load “a.wav”.";
+    refused.action = WindowAction::choose_filter;
+    TopMessage notice;
+    notice.headline = "Choose a filter.";
+    auto warning = refused;
+    warning.kind = TopKind::warning;
+    auto again = refused;
+    again.cause = "Another cause.";
+    auto other_file = refused;
+    other_file.headline = "Could not load “b.wav”.";
+    require(!message_announced(std::nullopt, refused, true), "a window opening: not said");
+    require(message_announced(std::nullopt, refused, false) &&
+                message_announced(notice, refused, false) &&
+                message_announced(refused, warning, false) &&
+                message_announced(refused, other_file, false),
+            "a new problem, or a new kind or headline, is said");
+    require(!message_announced(refused, again, false) && !message_announced(refused, notice, false),
+            "the same problem again, or a notice, is not said");
+    require(std::string(kind_word(TopKind::failure)) == "Problem" &&
+                std::string(kind_word(TopKind::warning)) == "Warning" &&
+                std::string(kind_word(TopKind::notice)) == "Notice",
+            "the problems area's kind in words");
+    require(std::string(fix_title(WindowAction::choose_filter)) == words::choose_file &&
+                std::string(fix_title(WindowAction::copy_diagnostics)) == words::copy_diagnostics &&
+                std::string(fix_title(WindowAction::none)).empty(),
+            "the fix's button, in the menu's words");
+    require(chosen_workspace() == workspaces.front(), "windows open on the bar's first workspace");
+    chosen_workspace() = Workspace::details;
+    require(chosen_workspace() == Workspace::details, "the next window opens on the last chosen");
+    chosen_workspace() = workspaces.front();
+}
+
 int main() {
     fs::path dir;
     int status = 0;
@@ -1076,6 +1171,7 @@ int main() {
         recent_tests(dir);
         watch_tests(dir);
         top_tests();
+        refresh_tests();
         std::cout << "window model checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

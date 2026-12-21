@@ -680,7 +680,15 @@ cases.
   at 0 frames. PLUG-73: Choose Filter's and Show Log's tooltips for each
   system, Reload's title, the Gain mode rule and a file check that reloads only
   while the report, read again, still names the file. PLUG-51: a crossover's report gives the window a line for every
-  output, in order, the unfed one included, in a comma locale too. PLUG-55: the gain played copied
+  output, in order, the unfed one included, in a comma locale too. PLUG-105:
+  what both windows decide as Speakers or the problems area changes (no
+  change for the same content; a window opening lays Speakers out and
+  announces nothing; levels alone never lay the rows out again and wait
+  while the rows are selected, then show; new outputs lay out even then;
+  samples newly over full scale said once, not again nor when cleared; a new
+  problem said, the same one or a notice not), the bar's tooltip naming
+  Speakers or Outputs, the kind words, the fix's button and the workspace a
+  window opens on. PLUG-55: the gain played copied
   as text and as a number, and
   the content and Latency checks again in a locale that writes a decimal
   comma. These three tests use the first German or French locale the
