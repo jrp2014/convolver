@@ -814,9 +814,10 @@ struct HostProcessor::Impl {
             // depends only on the frame. The shares come first, a frame at a
             // time, as the ramps advance; then each channel is mixed with them.
             // PERF-7: in the steady state (over 99.9% of callbacks) nothing
-            // ramps, so every frame's shares are the first frame's. The
-            // outgoing filter's gain may still be ramping, but nothing reads
-            // it until a replacement sets it afresh.
+            // ramps, so every frame's shares are the first frame's, and the
+            // mix reads the wet and dry ones as constants. The outgoing
+            // filter's gain may still be ramping, but nothing reads it until
+            // a replacement sets it afresh.
             const bool steady = !previous && !gain_ramp && !mix_ramp &&
                                 dry_frames == (bypass ? setting_ramp : 0) &&
                                 (!muted || !level_frames);
@@ -878,11 +879,6 @@ struct HostProcessor::Impl {
                                          before * (1.0 - mix_before) * previous_level) +
                                bypassed * passed;
             }
-            if (steady) {
-                std::fill_n(wet_share.begin() + 1, n - 1, wet_share[0]);
-                std::fill_n(old_share.begin() + 1, n - 1, old_share[0]);
-                std::fill_n(dry_share.begin() + 1, n - 1, dry_share[0]);
-            }
             // Bypass passes input c to output c when the filter's counts are
             // equal. With unequal counts it plays silence on every output
             // (owner's decision, 22 October 2026): no channel has an unfiltered
@@ -895,53 +891,65 @@ struct HostProcessor::Impl {
             // may be infinite, and 0 times that is not 0.
             const bool fading = previous != nullptr;
             const auto fall = static_cast<float>(std::exp(-meter_fall * static_cast<double>(n)));
-            for (std::size_t c = 0; c < outputs; ++c) {
-                T* const to = c < out.size() ? out[c] : nullptr;
-                const float* const new_wet = wet_at[c];
-                const float* const old = old_at[c];
-                // Only with a dry signal, which needs this output's input.
-                const float* const host_input = any_dry ? input.data() + c * chunk : nullptr;
-                float* const line = dry.data() + c * block;
-                std::size_t position = dry_position;
-                bool zero = true;
-                float peak = 0; // PLUG-10: what this channel played in this chunk.
-                std::uint64_t overs = 0;
-                for (std::size_t t = 0; t < n; ++t) {
-                    const float dry_input = any_dry ? host_input[t] : 0.f;
-                    float dry_value = dry_input; // At zero latency the dry signal is not delayed.
-                    if (block) {
-                        dry_value = line[position];
-                        line[position] = dry_input;
-                        if (++position == block)
-                            position = 0;
+            // One output loop, built twice: with the shares as constants it
+            // reads no share array. The sums are the same, so the output is
+            // the same bit for bit (native.host's long_callbacks_chunked).
+            const auto mix_outputs = [&](auto wet_at_frame, auto dry_at_frame) {
+                for (std::size_t c = 0; c < outputs; ++c) {
+                    T* const to = c < out.size() ? out[c] : nullptr;
+                    const float* const new_wet = wet_at[c];
+                    const float* const old = old_at[c];
+                    // Only with a dry signal, which needs this output's input.
+                    const float* const host_input = any_dry ? input.data() + c * chunk : nullptr;
+                    float* const line = dry.data() + c * block;
+                    std::size_t position = dry_position;
+                    bool zero = true;
+                    float peak = 0; // PLUG-10: what this channel played in this chunk.
+                    std::uint64_t overs = 0;
+                    for (std::size_t t = 0; t < n; ++t) {
+                        const float dry_input = any_dry ? host_input[t] : 0.f;
+                        float dry_value =
+                            dry_input; // At zero latency the dry signal is not delayed.
+                        if (block) {
+                            dry_value = line[position];
+                            line[position] = dry_input;
+                            if (++position == block)
+                                position = 0;
+                        }
+                        // With the defaults (gain 1, mix 1, no transition) the wet
+                        // share is exactly 1 and the others 0, so every value is the
+                        // filter's output, as before the settings existed.
+                        double value = wet_at_frame(t) * new_wet[t] + dry_at_frame(t) * dry_value;
+                        if (fading)
+                            value += old_share[t] * old[t];
+                        if (!std::isfinite(value) ||
+                            std::abs(value) > std::numeric_limits<float>::max()) {
+                            value = 0;
+                            invalid_output = true;
+                        }
+                        const auto sample = static_cast<T>(value);
+                        zero = zero && sample == 0;
+                        // PLUG-10: what the host receives, in its own type.
+                        const T magnitude = std::abs(sample);
+                        peak = std::max(peak, static_cast<float>(magnitude));
+                        overs += magnitude > T(1) ? 1 : 0;
+                        if (to)
+                            to[offset + t] = sample;
                     }
-                    // With the defaults (gain 1, mix 1, no transition) the wet
-                    // share is exactly 1 and the others 0, so every value is the
-                    // filter's output, as before the settings existed.
-                    double value = wet_share[t] * new_wet[t] + dry_share[t] * dry_value;
-                    if (fading)
-                        value += old_share[t] * old[t];
-                    if (!std::isfinite(value) ||
-                        std::abs(value) > std::numeric_limits<float>::max()) {
-                        value = 0;
-                        invalid_output = true;
-                    }
-                    const auto sample = static_cast<T>(value);
-                    zero = zero && sample == 0;
-                    // PLUG-10: what the host receives, in its own type.
-                    const T magnitude = std::abs(sample);
-                    peak = std::max(peak, static_cast<float>(magnitude));
-                    overs += magnitude > T(1) ? 1 : 0;
-                    if (to)
-                        to[offset + t] = sample;
+                    if (!zero && c < 64)
+                        silent &= ~(std::uint64_t{1} << c);
+                    // A channel the host gave no buffer for reaches nobody, so
+                    // it reads as silence.
+                    chunk_peak[c] = to ? peak : 0;
+                    chunk_overs[c] = to ? overs : 0;
                 }
-                if (!zero && c < 64)
-                    silent &= ~(std::uint64_t{1} << c);
-                // A channel the host gave no buffer for reaches nobody, so
-                // it reads as silence.
-                chunk_peak[c] = to ? peak : 0;
-                chunk_overs[c] = to ? overs : 0;
-            }
+            };
+            if (steady)
+                mix_outputs([w = wet_share[0]](std::size_t) { return w; },
+                            [d = dry_share[0]](std::size_t) { return d; });
+            else
+                mix_outputs([&](std::size_t t) { return wet_share[t]; },
+                            [&](std::size_t t) { return dry_share[t]; });
             if (block)
                 dry_position = (dry_position + n) % block;
             publish_meters(n, fall);
