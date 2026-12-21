@@ -313,31 +313,47 @@ struct Instance {
         }
         return true;
     }
+    // A call that does not match the host's own setup (a longer block than
+    // activate() allowed, other channel counts, missing buffers) is a fault,
+    // as VST3's refuse_block() counts it: Status shows Fault and the log says
+    // why, from on_main_thread().
+    clap_process_status refuse(HostProcessor& processor, bool counted = false) noexcept {
+        if (!counted)
+            processor.refuse_call();
+        if (processor.fault_to_signal()) {
+            processor.fault_signalled();
+            schedule();
+        }
+        return CLAP_PROCESS_ERROR;
+    }
     clap_process_status process(const clap_process_t& data) noexcept {
         const bool timed = !offline;
         const auto began =
             timed ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         auto held = core.playing.hold<0>();
         auto* processor = held.get();
-        if (!processor || data.frames_count > processor->max_frames() ||
-            data.audio_inputs_count != 1 || data.audio_outputs_count != 1 || !data.audio_inputs ||
-            !data.audio_outputs)
+        if (!processor) // CLAP calls process() only while active, which built one.
             return CLAP_PROCESS_ERROR;
+        if (data.frames_count > processor->max_frames() || data.audio_inputs_count != 1 ||
+            data.audio_outputs_count != 1 || !data.audio_inputs || !data.audio_outputs)
+            return refuse(*processor);
         auto& in = data.audio_inputs[0];
         auto& out = data.audio_outputs[0];
         if (in.channel_count != layout.inputs || out.channel_count != layout.outputs)
-            return CLAP_PROCESS_ERROR;
+            return refuse(*processor);
         out.constant_mask = 0;
         core.settling.played();
+        bool counted = true; // HostProcessor counts the calls it refuses itself.
         auto segment = [&](uint32_t offset, uint32_t n) {
             if (in.data32 && out.data32)
                 return render(*processor, in.data32, out.data32, offset, n);
             if (in.data64 && out.data64)
                 return render(*processor, in.data64, out.data64, offset, n);
+            counted = false; // Buffers of neither size, or of two sizes.
             return false;
         };
         if (!events(data.in_events, data.out_events, data.frames_count, segment))
-            return CLAP_PROCESS_ERROR;
+            return refuse(*processor, counted);
         if (timed)
             processor->count_time(std::chrono::steady_clock::now() - began, data.frames_count);
         else

@@ -206,6 +206,10 @@ class Host final : public test::Adapter {
         test::audio_guard::Scope audio;
         p->reset(p);
     }
+    // Whether the plug-in asked for on_main_thread() since the last pump().
+    bool callback_requested() const noexcept {
+        return callback;
+    }
     void pump() {
         if (callback) {
             callback = false;

@@ -134,6 +134,35 @@ void file(Host& h, const char* path) {
     h.create_unconfigured();
     check(h.restore(data, 5) && h.save() == data, "filter and filename round trip");
 }
+// A block longer than activate() allowed is a fault the Status shows, as in
+// VST3, not a silent error.
+void refused_block(Host& h, const char* path) {
+    h.create({48000, 2, 2, 512});
+    const auto& preset = h.ext<clap_plugin_preset_load_t>(CLAP_EXT_PRESET_LOAD);
+    check(preset.from_location(h.p, CLAP_PRESET_DISCOVERY_LOCATION_FILE, path, nullptr),
+          "filter for the refused block");
+    check(h.activate(), "activate for the refused block");
+    std::array<float, 513> left{}, right{};
+    float* channels[] = {left.data(), right.data()};
+    clap_audio_buffer_t buffer{channels, nullptr, 2, 0, 0};
+    clap_process_t block{};
+    block.frames_count = 513;
+    block.audio_inputs = &buffer;
+    block.audio_outputs = &buffer;
+    block.audio_inputs_count = block.audio_outputs_count = 1;
+    {
+        test::audio_guard::Scope audio;
+        check(h.p->process(h.p, &block) == CLAP_PROCESS_ERROR, "refuse an oversized block");
+    }
+    check(h.callback_requested(), "a refused block asks for the main thread");
+    h.pump();
+    double value{};
+    check(h.ext<clap_plugin_params_t>(CLAP_EXT_PARAMS)
+                  .get_value(h.p, identity::vst3_status_parameter_id, &value) &&
+              value == static_cast<double>(HostStatus::fault),
+          "a refused block shows Fault");
+    h.deactivate();
+}
 } // namespace convolver::clap_test
 int main(int argc, char** argv) try {
     using namespace convolver::clap_test;
@@ -147,6 +176,7 @@ int main(int argc, char** argv) try {
     status_events(h);
     ports(h);
     file(h, argv[2]);
+    refused_block(h, argv[2]);
     auto counts = test::audio_guard::take();
     check(!counts.allocations && !counts.locks, "audio allocation or lock");
     return 0;

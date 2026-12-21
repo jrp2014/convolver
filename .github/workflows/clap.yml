@@ -60,7 +60,7 @@ jobs:
         include: ${{ fromJSON(needs.scope.outputs.hosts) }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
       - name: CLAP headers
