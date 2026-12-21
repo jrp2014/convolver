@@ -203,9 +203,11 @@ Media Foundation items are parked by owner decision instead.
 - [ ] **HOST-2 — Additional formats.** CLAP, only on request. The October
   comparison found no extra target DAW. On 21 December 2026 jrp asked what it would
   need; the [CLAP plan](docs/project/plans/2026-12-21-clap-adapter.md) gives
-  the reuse, six steps, the risks and his decisions. **Worth doing when** jrp
-  takes those decisions. **Done when** a CLAP plug-in passes the PLUG-2
-  harness, the lifecycle tests and clap-validator, ships in the packages, and
+  the reuse, six steps, the risks and [his decisions](docs/project/plans/2026-12-21-clap-adapter.md#jrps-decisions)
+  (draft adapter: #766). **Worth doing when** EDGE-2 and EDGE-4 are done
+  and it is to be carried through the windows, packages and REAPER checks.
+  **Done when** a CLAP plug-in passes the PLUG-2 harness, the lifecycle
+  tests and clap-validator, ships in the macOS and Windows packages, and
   passes REAPER checks on macOS and Windows.
 - [ ] **HOST-3 — Windows Media Foundation transform (parked).** Name the
   target users first; for system-wide correction the Equalizer APO export

@@ -20,6 +20,12 @@ preference and host integration. The CLAP DAWs in the October comparison
 also support VST3, but that comparison does not cover every CLAP host.
 Estimate: six pull requests and two or three host sessions for jrp.
 
+jrp decided on 21 December 2026 ([his decisions](#jrps-decisions)): the
+design below stands, but CLAP is built and merged only after EDGE-2 and
+EDGE-4, and only to be carried through the windows, the packages and the
+REAPER checks; no Linux package until Linux users have a verified way to
+load a filter.
+
 Contents: [where things stand](#where-things-stand) ·
 [what it would buy](#what-it-would-buy) · [what is reused](#what-is-reused) ·
 [the adapter](#the-adapter) · [latency and restarts](#latency-and-restarts) ·
@@ -27,7 +33,7 @@ Contents: [where things stand](#where-things-stand) ·
 [channel layouts](#channel-layouts) · [the window](#the-window) ·
 [build and packages](#build-and-packages) · [tests and CI](#tests-and-ci) ·
 [host checks](#host-checks) · [risks](#risks) · [steps](#steps) ·
-[decisions for jrp](#decisions-for-jrp) · [sources](#sources)
+[jrp's decisions](#jrps-decisions) · [sources](#sources)
 
 ## Where things stand
 
@@ -86,7 +92,7 @@ and notarize, and host checks in hosts jrp may not have (Bitwig).
 | Report, Status, diagnostics, meters (`host_report`, `host_log`) | Unchanged; Status becomes a read-only parameter |
 | `window_model.hpp` and the macOS window (`plugins/editor/mac/`) | The macOS window as it is, compiled with class names of its own |
 | The Windows window (`plugins/vst3/editor_win*.cpp`) | Needs a seam first: it is a VST3 `EditorView` calling the VST3 controller ([the window](#the-window)) |
-| `identities.json`, `ConvolverIdentities.cmake` | A new `clap` section ([decisions](#decisions-for-jrp)) |
+| `identities.json`, `ConvolverIdentities.cmake` | A new `clap` section ([decisions](#jrps-decisions)) |
 | PLUG-2 harness, PLUG-7 lifecycle runner, fixtures | A CLAP `Adapter` and lifecycle driver, as each format has |
 | Release scripts, installers, signing | Each learns one more bundle ([build and packages](#build-and-packages)) |
 
@@ -221,7 +227,7 @@ thread while active and the main thread otherwise, never alongside
 echoing host edits. Coalesce intermediate values under pressure, reserve
 space for gesture ends and retry refused output without blocking.
 
-**State.** Subject to [jrp's decision](#decisions-for-jrp), reuse the
+**State.** As [jrp decided](#jrps-decisions), reuse the
 [VST3 component framing](../../develop/plugin-state-format.md#preset-files)
 in a single stream. Write a little-endian 32-bit CNVS byte count, then
 exactly that many CNVS bytes, including settings and bypass. Append CVCS
@@ -290,7 +296,9 @@ custom maps. Check REAPER and Bitwig separately.
   changes no behaviour and runs the VST3 window's tests unchanged.
 - **Linux:** no GUI in this scope. Generic controls cannot select a file.
   A new user needs compatible saved state or a separate loading route to
-  hear a filter. Decide whether to provide one before shipping on Linux.
+  hear a filter. The Linux `.clap` is built and tested in CI but not
+  packaged until Linux users have a verified way to load a filter in real
+  CLAP hosts ([jrp's decisions](#jrps-decisions)).
 
 ## Build and packages
 
@@ -300,9 +308,8 @@ custom maps. Check REAPER and Bitwig separately.
 - **CMake:** `CONVOLVER_BUILD_CLAP` and `CONVOLVER_CLAP_SDK`, like the VST3
   options; a `.clap` bundle on macOS (`Contents/MacOS/Convolver`,
   `Info.plist` with its own bundle identifier), a DLL named
-  `Convolver.clap` on Windows (x64 and arm64, and x86 if jrp wants it to
-  match VST3), and a `.so` named `Convolver.clap` on Linux, exporting only
-  `clap_entry`.
+  `Convolver.clap` on Windows (x64 and arm64; no x86), and a `.so` named
+  `Convolver.clap` on Linux, exporting only `clap_entry`.
 - **Install folders** (from `entry.h`): `/Library/Audio/Plug-Ins/CLAP` or
   `~/Library/Audio/Plug-Ins/CLAP`; `%COMMONPROGRAMFILES%\CLAP` or
   `%LOCALAPPDATA%\Programs\Common\CLAP`; `~/.clap` or `/usr/lib/clap`.
@@ -311,7 +318,8 @@ custom maps. Check REAPER and Bitwig separately.
 - **Packages:** the macOS installer gains a CLAP component package (with
   its own package identifier), signed and notarized with the others; the
   Windows installer gains a CLAP section (and the old-copy tidy step for
-  `Convolver.clap`); the Linux archive gains the `.clap`.
+  `Convolver.clap`). The Linux archive gains the `.clap` only once Linux
+  users can load a filter (above).
 - **Release machinery** naming each format today, which each gain CLAP:
   `candidate.py`, `installers.py`, `macos_signing.py`,
   `verify_artifact.py`, `symbols.py`, `evidence.py`, `promotion_gate.py`,
@@ -365,8 +373,8 @@ first, with clearly audible filters:
 - **REAPER on macOS (jrp):** load, choose a filter in the window, play,
   change Latency while playing and watch the delay compensation, save and
   reopen, render.
-- **Bitwig Studio (if jrp has it, or a tester):** the same, plus the
-  remote-control page if implemented, host bypass and sandbox mode.
+- **Bitwig Studio (a tester; jrp does not gate on it):** the same, plus the
+  remote-control page, host bypass and sandbox mode.
 - **REAPER on Windows:** repeat the macOS journey in the Windows window.
 - **FL Studio and Studio One:** only if a user asks.
 
@@ -412,26 +420,40 @@ In all, about 6,000 to 7,500 new lines (about a third adapter and window
 glue, the rest tests, CI and release machinery), comparable to the 7,700
 lines in `plugins/lv2/` and `tests/lv2/`.
 
-## Decisions for jrp
+## jrp's decisions
 
-1. **Whether to build it now** for the [benefits above](#what-it-would-buy)
-   or keep HOST-2 waiting for a user's request.
-2. **Identities** (permanent once released): the plug-in ID (proposed
-   `io.github.jrp2014.convolver`), its name "Convolver" and vendor, the
-   features (proposed `audio-effect`, `reverb`, `stereo`, `surround`,
-   `ambisonic`, matching VST3's `Fx|Reverb`), the macOS bundle identifier
-   (`io.github.jrp2014.convolver.clap`) and installer package identifier
-   (`io.github.jrp2014.convolver.pkg.clap`), and the parameter IDs (VST3's,
-   above).
-3. **The state format:** length-prefixed CNVS plus CVCS v1 as
-   [proposed](#parameters-and-state), or another layout.
-4. **The shipped dependency:** the CLAP headers (MIT) compiled into the
-   packages; clap-validator is a test tool only.
-5. **Latency:** the restart route and its Status wording
+Taken on 21 December 2026 and recorded in the
+[decisions log](../decisions.md) through this plan's change fragment:
+
+1. **When.** Not now. CLAP is built and merged only after EDGE-2 and EDGE-4,
+   so a fourth format does not multiply the window and saved-state work in
+   between, and only when it is to be carried through the windows, the
+   packages and the REAPER checks: no unshipped fourth adapter on `main`.
+   It then stays out of the packages until REAPER passes on macOS and
+   Windows.
+2. **Identities** (permanent once released): plug-in ID
+   `io.github.jrp2014.convolver` (the prefix of the AU and VST3 bundle
+   identifiers), name "Convolver" and the registry's vendor, features
+   `audio-effect`, `reverb`, `stereo`, `surround` and `ambisonic`, macOS
+   bundle identifier `io.github.jrp2014.convolver.clap`, installer package
+   identifier `io.github.jrp2014.convolver.pkg.clap`, and VST3's parameter
+   IDs.
+3. **State:** length-prefixed CNVS, then CVCS v1, as
+   [proposed](#parameters-and-state).
+4. **Dependency:** the MIT-licensed CLAP 1.2.11 headers, compiled in, with
+   their licence in the packages; clap-validator is a test tool only.
+5. **Latency:** the restart route, with the old Latency playing until the
+   host restarts the plug-in and Status saying so
    ([latency and restarts](#latency-and-restarts)).
-6. **Windows architectures:** x64 and arm64 only, or x86 too, as VST3.
-7. **Scope:** remote controls, render timing, supported Ambisonic
-   normalizations and whether Linux needs filter loading at launch.
+6. **Windows:** x64 and arm64 only; no x86.
+7. **Linux:** built and tested in CI (sanitizers and clap-validator), but no
+   Linux `.clap` in the packages until Linux users have a verified way to
+   load a filter in real CLAP hosts.
+8. **Ambisonics:** ACN order with SN3D or N3D; FuMa refused.
+9. **Hosts:** REAPER on macOS and Windows qualify it; Bitwig waits for a
+   tester and does not gate it; other hosts only on a user's request.
+10. **Extras:** keep Bitwig's remote-control page (Gain, Mix, Gain mode,
+    Bypass) and offline renders skipping the real-time timing.
 
 ## Sources
 
