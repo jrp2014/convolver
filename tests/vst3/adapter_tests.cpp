@@ -2820,6 +2820,18 @@ void gain_reduction_meter() {
         require(reads(bypass > 0 ? 0 : *loud_figures.no_clipping_db),
                 bypass > 0 ? "gain reduction while bypassed" : "gain reduction after bypass");
     }
+    // PLUG-84: a filter kept because it does not suit the host plays
+    // silence, so it cuts nothing, whatever its Clip-safe figure.
+    {
+        auto unsuited = loud;
+        unsuited.configuration->sample_rate = 44100;
+        unsuited.settings = convolver::HostSettings{0, 1, 0, GainMode::no_clipping};
+        MemoryStream wrong;
+        write_rewound_state(wrong, unsuited, "gain reduction unsuited state");
+        require(p.setState(&wrong) == kResultOk && p.process(d) == kResultOk &&
+                    p.settings().gain_mode == GainMode::no_clipping && reads(0),
+                "gain reduction for a filter kept unsuited");
+    }
     // A boost is not a reduction: Estimated boosts this filter.
     require(p.setState(&flat_state) == kResultOk && p.process(d) == kResultOk &&
                 choose(GainMode::estimate) && reads(0),

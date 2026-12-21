@@ -4,10 +4,15 @@
 // Studio Pro) queries from a plug-in's edit controller and shows in its
 // gain reduction meter; a host that does not know it never asks. Declared here
 // as PreSonus's public-domain header ipslgainreduction.h (PreSonus Plug-In
-// Extensions, 2015) declares it, so the build needs nothing beyond the VST3
-// SDK; the interface ID is the one that header gives, and must not change.
-// That header also sets the SDK's structure packing around it, which an
-// interface holding only its virtual table pointer does not need.
+// Extensions, created 03/2015; the copy JUCE carries in
+// modules/juce_audio_processors_headless/format_types/pslextensions/ on its
+// master branch, Git blob 098080e254e52c1317ade40d16458a5792e348aa, read on
+// 21 December 2026) declares it, so the build needs nothing
+// beyond the VST3 SDK; the interface ID is the one that header gives, and
+// must not change. Two differences, neither of which changes the layout or
+// the virtual table: that header sets the SDK's structure packing around
+// it, which an interface holding only its virtual table pointer does not
+// need, and this one adds a protected non-virtual destructor.
 #include "pluginterfaces/base/funknown.h"
 
 namespace Presonus {

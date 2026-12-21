@@ -1015,10 +1015,12 @@ the plan's Gain modes (12 November 2026); its meters follow later
   the cut Estimated or Clip-safe makes to the filtered signal
   (`gain_reduction_db()`), as a negative number of decibels. It is 0 for a
   boost, in Manual mode (the Gain is the user's own setting, as a
-  compressor's meter leaves out its output gain), while the host has the
-  plug-in stopped or bypassed, without an accepted filter that suits the
+  compressor's meter leaves out its output gain), while the plug-in is
+  inactive (`setActive(false)`; a transport stop still reports it) or bypassed, without an accepted filter that suits the
   host, when the mode has no figure for the filter, and while unpaired.
   Mix does not change it: the cut applies to the filtered share.
+  `vst3.adapter`'s `gain_reduction_meter` checks each of these but Mix and
+  a failed first load; Studio One has not shown it yet (VST3-46).
 
 ## Channel layouts
 
