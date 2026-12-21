@@ -1234,7 +1234,7 @@ the filters are Convolver's installed examples.
 2. In REAPER at 48000 Hz, put the 48 kHz file on a stereo track, insert
    Convolver (VST3) and choose **Choose Filter › Try an Example › Echo**.
    Turn on repeat (**R**) and play: each click comes back three times,
-   0.3 s apart and fading, and Speakers' lines move.
+   0.3 s apart and fading. Choose **Show: Speakers**: its lines move.
    **W1.** What does each output's line say (its name, speaker and level)?
 3. Type `-12` in the Gain box and press Return: the echo is clearly
    quieter. Before pressing it, say what you expect **Clear Peaks** (at the
@@ -1263,7 +1263,10 @@ the filters are Convolver's installed examples.
    Clear Peaks, Gain mode, the Gain slider (it should say "-12 dB" or the
    value you set), the Gain box, the Mix slider ("100% wet"), the Mix box
    and Latency? Record anything read with no name of its own, such as
-   just "text" or "edit text".
+   just "text" or "edit text". Where the bar offers **Response**, choose
+   it and record too what VoiceOver says for the View menu, the legend,
+   the plot, Plot shows, the finding under the plot and Speaker, and
+   whether the plot is reached at all (EDGE-2).
 8. Still with VoiceOver on, choose **Choose Filter › Choose File…** and
    open `examples/echo-44100-stereo/filter.cfg` from the smoke test's
    work folder (a 44.1 kHz filter at 48 kHz). Then press **Copy
@@ -1271,12 +1274,15 @@ the filters are Convolver's installed examples.
    **W7.** Did VoiceOver announce the refusal once, as it appeared,
    without moving the focus? Did it say "Diagnostics copied"? Turn
    VoiceOver off (Command-F5).
-9. Turn on *System Settings › Appearance › Dark*, and take four pictures,
+9. Turn on *System Settings › Appearance › Dark*, and take four or five pictures,
    pasting each command with the window as it says:
    - the refusal from step 8 still showing:
      `screencapture -i -W -o ~/convolver-window-check/dark-refused.png`
    - Details, with Technical details open:
      `screencapture -i -W -o ~/convolver-window-check/dark-details.png`
+   - where the bar offers Response, Echo's Frequency view after
+     **Choose Filter › Try an Example › Echo**:
+     `screencapture -i -W -o ~/convolver-window-check/dark-response.png`
    - after **Choose Filter › Try an Example › Echo**, on Speakers, with the
      echo playing:
      `screencapture -i -W -o ~/convolver-window-check/dark-speakers.png`
@@ -1322,8 +1328,8 @@ numbered question (N1, N2, …) in a line, with the details in
    says where the filters to try are?
 2. Click the arrow on **Choose Filter** and choose **Try an Example ›
    Echo**. Play: each click comes back three times, 0.3 s apart and
-   fading. The status reads **Active** beside a filled green dot, and
-   Speakers' lines move.
+   fading. The status reads **Active** beside a filled green dot. Choose
+   **Show: Speakers**: its lines move.
 3. Hold the pointer still for a second over each of these: the filter's
    name, the line describing the filter, the status word, **Bypass**,
    **Choose Filter**, the peak line, **Clear Peaks**, the Gain and Mix
@@ -1369,7 +1375,9 @@ numbered question (N1, N2, …) in a line, with the details in
     and after each key; did it announce the refusal once; and what did it
     say for Copy Diagnostics? Record the exact words, and anything said
     instead of the setting, such as a bare number or a percentage of the
-    trackbar's travel. With NVDA installed, repeat this step with NVDA.
+    trackbar's travel. Where the bar offers **Response**, record too what
+    Narrator says as Tab reaches its controls and the plot (EDGE-2). With
+    NVDA installed, repeat this step with NVDA.
 12. In a second host that shows plug-in windows, such as foobar2000 with
     its VST adapter, add Convolver, open its window, choose **Try an
     Example › Echo** and play.
@@ -1397,18 +1405,21 @@ a task after three minutes without progress and note where they were.
 
 1. Make this track sound as if it were played in a large hall.
 2. Is the effect working? How can you tell?
-3. Keep some of the original sound, so the hall is about half as strong.
-4. Is any of the sound too loud for the output? If so, make it safe.
-5. Load this file (give them `examples/echo-44100-stereo/filter.cfg`,
+3. What does this filter do to the sound, and for how long does the hall
+   ring on?
+4. Keep some of the original sound, so the hall is about half as strong.
+5. Is any of the sound too loud for the output? If so, make it safe.
+6. Load this file (give them `examples/echo-44100-stereo/filter.cfg`,
    with the project at 48000 Hz). What happened, and what do you hear now?
-6. Which file is playing, and where is it on the computer?
-7. You want to report a problem to the developer. Collect what they would
+7. Which file is playing, and where is it on the computer?
+8. You want to report a problem to the developer. Collect what they would
    need.
 
 For each task, record whether they finished it unaided, about how long it
 took, where they looked first, where they hesitated, any word they misread
-and anything they said that shows what they expected. Task 6 shows whether
-they can tell they can scroll to Technical details. Afterwards, ask what
+and anything they said that shows what they expected. Task 3 shows whether
+the Response view they meet first answers it, and task 7 whether they can
+tell they can scroll to Technical details. Afterwards, ask what
 was confusing and what they expected to find that was missing. Record the
 tester's experience in a line (no name), with the host and version.
 
