@@ -43,6 +43,9 @@ class ScreenReaders {
     // PLUG-102: `control`'s text read at once, as VoiceOver does an
     // announcement: a UI Automation live region, assertive.
     void announce(HWND control);
+    // EDGE-2 step 7: a control's role, where its window class gives none
+    // (the Response plot is a chart).
+    void role(HWND control, long role);
 
   private:
     IAccPropServices* service();

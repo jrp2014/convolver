@@ -739,11 +739,11 @@ NSString* legend_title(const LegendEntry& e) {
                                         target:self
                                         action:@selector(pathsToggled:)];
     _pathsButton.toolTip = @"Draws each path that makes up a speaker's curve, thinly under it.";
-    _copyDataButton = [NSButton buttonWithTitle:@(words::copy_data)
+    _dataCopyButton = [NSButton buttonWithTitle:@(words::copy_data)
                                          target:self
                                          action:@selector(copyData:)];
-    _copyDataButton.toolTip = @"Copies the curves shown as tab-separated values with units.";
-    for (NSButton* b in @[ _cursorButton, _pathsButton, _copyDataButton ]) {
+    _dataCopyButton.toolTip = @"Copies the curves shown as tab-separated values with units.";
+    for (NSButton* b in @[ _cursorButton, _pathsButton, _dataCopyButton ]) {
         b.controlSize = NSControlSizeSmall;
         b.font = small_font();
     }
@@ -751,7 +751,7 @@ NSString* legend_title(const LegendEntry& e) {
     [optionsRow_ addView:smoothingRow_ inGravity:NSStackViewGravityLeading];
     [optionsRow_ addView:_cursorButton inGravity:NSStackViewGravityLeading];
     [optionsRow_ addView:_pathsButton inGravity:NSStackViewGravityLeading];
-    [optionsRow_ addView:_copyDataButton inGravity:NSStackViewGravityTrailing];
+    [optionsRow_ addView:_dataCopyButton inGravity:NSStackViewGravityTrailing];
     fixed_width(optionsRow_, wide);
     [self add:optionsRow_ after:4];
 
@@ -1232,9 +1232,9 @@ NSString* legend_title(const LegendEntry& e) {
     }
     if (!copied)
         NSBeep();
-    _copyDataButton.title = @(copied ? words::copied : words::copy_failed);
+    _dataCopyButton.title = @(copied ? words::copied : words::copy_failed);
     NSAccessibilityPostNotificationWithUserInfo(
-        _copyDataButton, NSAccessibilityAnnouncementRequestedNotification, @{
+        _dataCopyButton, NSAccessibilityAnnouncementRequestedNotification, @{
             NSAccessibilityAnnouncementKey : copied ? @"Data copied"
                                                     : @"Could not copy the data. Try again.",
             NSAccessibilityPriorityKey : @(NSAccessibilityPriorityHigh)
@@ -1246,7 +1246,7 @@ NSString* legend_title(const LegendEntry& e) {
                    dispatch_get_main_queue(), ^{
                      CONVOLVER_RESPONSE_WORKSPACE* view = weakSelf;
                      if (view && view->copies_ == press)
-                         view->_copyDataButton.title = @(words::copy_data);
+                         view->_dataCopyButton.title = @(words::copy_data);
                    });
 }
 @end

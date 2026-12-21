@@ -1997,7 +1997,7 @@ void response_workspace() {
     NSString* copied = [board stringForType:NSPasteboardTypeString];
     require([copied hasPrefix:@(response.content.caption.c_str())] &&
                 contains(copied, "Frequency (Hz)\t") &&
-                [response.copyDataButton.title isEqualToString:@"Copied"],
+                [response.dataCopyButton.title isEqualToString:@"Copied"],
             "Copy Data: " + text(copied.length > 80 ? [copied substringToIndex:80] : copied));
     [board releaseGlobally];
     // Another workspace stops reading; Response comes back as it was.

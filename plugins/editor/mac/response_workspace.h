@@ -92,7 +92,7 @@ typedef void (^ConvolverResponseStop)(void);
 @property(readonly, nonatomic) NSPopUpButton* smoothingMenu;
 @property(readonly, nonatomic) NSButton* cursorButton;
 @property(readonly, nonatomic) NSButton* pathsButton;
-@property(readonly, nonatomic) NSButton* copyDataButton;
+@property(readonly, nonatomic) NSButton* dataCopyButton;
 @property(readonly, nonatomic) NSTextField* captionField;
 @property(readonly, nonatomic) NSTextField* headlineField;
 @property(readonly, nonatomic) NSTextField* tryField;

@@ -1173,7 +1173,9 @@ std::string copy_data(const ResponseContent& c) {
             out += detail::general_text(x, 6);
             for (const auto& k : panel.curves) {
                 const double y = value_at(k, x);
-                out += "\t" + (std::isfinite(y) ? detail::general_text(y, 6) : std::string());
+                out += '\t';
+                if (std::isfinite(y))
+                    out += detail::general_text(y, 6);
             }
             out += "\n";
         }
