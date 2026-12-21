@@ -773,13 +773,10 @@ the plan's Gain modes (12 November 2026); its meters follow later
   apply. The bound holds for input within full scale; Clip-safe is not a
   limiter, so floating-point input above full scale can still clip. Gain keeps its value meanwhile and plays again in Manual mode. The
   figures are applied as they are, never clamped to Gain's range, and each
-  filter carries its own (`FilterGains` in `HostPlayback`), so in a
-  replacement the new filter starts at its own figure and the crossfade
-  covers the change. In every mode the new filter starts at its own gain
-  without a ramp (ROBUST-24): a soak found a filter adopted while Manual's
-  gain still ramped down from the outgoing filter's Clip-safe figure
-  fading in with that figure's boost, up to about +16 dB beyond what the
-  new filter can make, for up to 1.3 ms. Through the crossfade each filter has its own gain,
+  filter carries its own (`FilterGains` in `HostPlayback`). In a
+  replacement the new filter starts at its own gain in every mode, without
+  a ramp, and the crossfade covers the change (ROBUST-24): a ramp still
+  running belongs to the outgoing filter. Through the crossfade each filter has its own gain,
   which ramps to that filter's target when the mode or Gain changes: a host
   restoring a project may set the mode just after the filter, and neither
   filter jumps. `HostFilter::load` finds both figures for every accepted

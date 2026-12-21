@@ -878,7 +878,8 @@ void gain_modes() {
     // Clip-safe figure starts at Manual's gain, not at that figure. Clip-safe
     // plays a tap of 0.01 at +40 dB; Manual at 0 dB ramps that down over 64
     // frames (128 at 96 kHz), and a tap of 3 adopted a frame later used to
-    // fade in on the ramp, up to 9.4 where it can make at most 3. At no
+    // fade in on the ramp, peaking at 18.8 (48 kHz) and 4.9 (96 kHz) where
+    // it can make at most 3. At no
     // latency the new filter is heard at once; at 96 kHz the ramp outlasts
     // a 64-frame Latency block.
     for (const auto& [rate, latency] :

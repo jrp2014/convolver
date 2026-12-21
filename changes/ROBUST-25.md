@@ -15,5 +15,6 @@
 
 - [x] **ROBUST-25 — Stop the stream player cleanly on an early Ctrl-C.**
   21 December 2026, PR #755: the address is printed after the control
-  server starts, so an interrupt always shuts it down first
+  server starts, so an interrupt once it appears always shuts the server
+  down first
   ([stream player](../scripts/stream_player.py)).

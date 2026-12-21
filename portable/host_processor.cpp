@@ -727,9 +727,10 @@ struct HostProcessor::Impl {
                     // mode, without a ramp: it is silent until its warm-up
                     // ends and then fades in from nothing, so the crossfade
                     // covers the change. ROBUST-24: in Manual mode too, as a
-                    // ramp still running belongs to the outgoing filter; from
-                    // Clip-safe or Estimated it starts at that filter's
-                    // figure, which could be far above what suits this one.
+                    // ramp still running belongs to the outgoing filter; a
+                    // ramp from Clip-safe or Estimated starts at that
+                    // filter's figure, which could be far above what suits
+                    // this one.
                     gain = gain_target = target_gain(*next);
                     gain_ramp = 0;
                 } else {

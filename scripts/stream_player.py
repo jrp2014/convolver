@@ -204,7 +204,10 @@ def main():
                         # shutdown() is sure to stop it. Printed earlier, a
                         # Ctrl-C as soon as it appeared could land while the
                         # thread started, and closing the server under it
-                        # printed a traceback.
+                        # printed a traceback. One before the address can
+                        # still do so; start() inside this block instead
+                        # could leave shutdown() waiting for a thread that
+                        # never ran.
                         print(url, file=sys.stderr, flush=True)
                         code = player.wait()
                         # Killed by a signal: the shell's 128 + signal number.
