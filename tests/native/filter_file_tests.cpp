@@ -1267,7 +1267,7 @@ void linked_sources(const fs::path& dir) {
         }
         std::vector<fs::path> sources;
         filter_file_state(named, ConfigurationSelection{48000, 1, 1}, detail::libsndfile_files(),
-                          nullptr, true, false, &sources);
+                          {.chosen_paths = &sources, .plugin = true});
         auto chosen =
             read_chosen_request(detail::utf8_string(named), {}, detail::libsndfile_files());
         require(chosen.state && chosen.request.stamps.size() == sources.size(),
@@ -1316,7 +1316,8 @@ void plugin_raw_filter(const fs::path& dir) {
             std::string text;
             try {
                 filter_file_state(dir / cfg, ConfigurationSelection{48000, 1, 1},
-                                  detail::libsndfile_files(), nullptr, tool.plugin, tool.options);
+                                  detail::libsndfile_files(),
+                                  {.plugin = tool.plugin, .from_options = tool.options});
             } catch (const std::exception& e) {
                 text = detail::advice_text(detail::advice_of(e));
             }

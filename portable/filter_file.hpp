@@ -17,21 +17,15 @@
 namespace convolver {
 // The filter `path` holds, chosen from a list by `selection` as the CLI
 // chooses, with its coefficients embedded, its sound files read by `reader`
-// (detail::libsndfile_files() or, in the Audio Unit, audio_toolbox_files()).
-// `raw_filters` receives the raw filters (.pcm, .raw) it read. `plugin`: a
-// refusal is explained in a plug-in host's terms; `options`: in terms of
-// command-line options alone (convolver-preset). `sources` receives what
-// the chosen filter was read from: the file, each list and configuration
-// visited, and the chosen configuration's IRs, not those of list entries
-// passed over (detail::Resolver::chosen_sources()). `default_layouts` and
-// `fewer_inputs` as for load_configuration(). Throws as load_configuration() does.
+// (detail::libsndfile_files() or, in the Audio Unit, audio_toolbox_files()),
+// reporting, explaining and choosing as `load` says (detail::LoadOptions).
+// Its `chosen_paths` receives what the chosen filter was read from: the
+// file, each list and configuration visited, and the chosen configuration's
+// IRs, not those of list entries passed over. Throws as
+// load_configuration() does.
 HostState filter_file_state(const std::filesystem::path& path,
                             const ConfigurationSelection& selection,
-                            const detail::SoundFiles& reader,
-                            std::vector<std::filesystem::path>* raw_filters = nullptr,
-                            bool plugin = false, bool options = false,
-                            std::vector<std::filesystem::path>* sources = nullptr,
-                            bool default_layouts = true, bool fewer_inputs = false);
+                            const detail::SoundFiles& reader, const detail::LoadOptions& load = {});
 
 // Why a chosen filter file could not be used, for HostFilter::reject().
 struct FilterFileFailure {
@@ -61,7 +55,7 @@ struct FilterFileFailure {
 // filter needs the host's outputs exactly and at least its inputs (PLUG-33). A readable file made
 // for another rate or other channels is classified as such; the message names the file and
 // explains. `files`, when given, receives every file the accepted filter was read from (the file,
-// then for a .cfg or list as filter_file_state()'s `sources`), for HostRequest::files; it is
+// then for a .cfg or list as filter_file_state()'s `chosen_paths`), for HostRequest::files; it is
 // emptied when the file is refused.
 // PLUG-42: `keep_unsuited` (settled, but no filter that suits the host plays, so
 // HostFilter::load() keeps one that does not suit rather than refusing it) reads a
