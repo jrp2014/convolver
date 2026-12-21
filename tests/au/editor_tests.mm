@@ -2018,18 +2018,24 @@ void response_workspace() {
     require(response.hidden, "Response hidden in Details");
     [view showWorkspace:0];
     require(!response.hidden && response.content.view == ResponseView::frequency, "Response again");
-    // EDGE-2: a host that resizes its window sets the view's frame (it
-    // resizes with the window): the view takes the width, and where Plot
-    // shows' line has room, Show Cursor and Copy Data stand on it. A size
-    // set outside a live resize is the host's, not the user's: the height
-    // follows the content, and nothing is remembered.
+    // EDGE-2: the view resizes with its host's window while the user drags
+    // its edge, and otherwise keeps its own size, which the host follows
+    // (pluginval's host follows the view's frame: taking its frames fed
+    // each change back). A size taken gives the view its width, and where
+    // Plot shows' line has room, Show Cursor and Copy Data stand on it. A
+    // size that is not the user's leaves the height to the content, and
+    // nothing is remembered.
     {
         require(view.autoresizingMask == (NSViewWidthSizable | NSViewHeightSizable),
                 "the view does not resize with the host's window");
         const NSRect opened = view.frame;
         const NSRect plot_opened = response.plot.frame;
         require(!response.optionsBeside && NSWidth(opened) == 560, "resizing: at 560 points");
-        [view setFrameSize:NSMakeSize(760, NSHeight(opened) + 200)];
+        [view setFrameSize:NSMakeSize(900, NSHeight(opened) + 300)];
+        require(NSEqualSizes(view.frame.size, opened.size),
+                "resizing: a frame set outside a live resize became " +
+                    text(NSStringFromRect(view.frame)));
+        [view takeSize:NSMakeSize(760, NSHeight(opened) + 200) user:NO];
         require(NSWidth(view.frame) == 760 && NSHeight(view.frame) <= NSHeight(opened) &&
                     std::abs(NSWidth(response.plot.frame) - NSWidth(plot_opened) - 200) < 1 &&
                     response.optionsBeside &&
@@ -2043,7 +2049,7 @@ void response_workspace() {
                 "resizing: Impulse kept Plot options");
         [response chooseView:ResponseView::frequency];
         // Narrower than the least: 560 points, the controls back in Plot options.
-        [view setFrameSize:NSMakeSize(300, NSHeight(view.frame))];
+        [view takeSize:NSMakeSize(300, NSHeight(view.frame)) user:NO];
         require(NSWidth(view.frame) == 560 && !response.optionsBeside &&
                     response.cursorButton.superview != response.plotShowsMenu.superview,
                 "resizing: at 300 points, view " + text(NSStringFromRect(view.frame)));

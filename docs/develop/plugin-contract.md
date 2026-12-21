@@ -1271,9 +1271,10 @@ How each adapter meets the contract where its format differs:
   Copy Data stand beside Plot shows from 760 points
   (`layout::options_beside_width`) where the line has room. The Windows
   view does the same in units of 1/96 inch, and the Audio Unit's view
-  resizes with its host's window (`autoresizingMask`), taking a size set
-  during the window's live resize as the user's and any other as the
-  host's. Everything goes through the edit controller on
+  resizes with its host's window (`autoresizingMask`) while the user
+  drags the window's edge (a live resize), and at any other time keeps
+  its own size, which the host's window follows: a host whose window
+  follows the view would otherwise feed each change back to it. Everything goes through the edit controller on
   the host's main thread: settings as `beginEdit`, `performEdit` and
   `endEdit` (a drag is one edit; a click, a typed value, a menu choice or a
   reset is one each), with `setParamNormalized` for the controller's own

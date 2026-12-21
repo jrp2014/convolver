@@ -804,10 +804,10 @@ Five CTest tests run when the adapter is built (label `au`):
   in the field, and a restored preset updating that field after Return
   while it still has focus), the window following the
   host window's light and dark appearance, EDGE-2's view resizing with its
-  host's window (a host's frame taken for its width, Show Cursor and Copy
-  Data beside Plot shows at 760 points and back under Plot options at the
-  least width, and nothing remembered for a size set outside a live
-  resize), the Gain mode menu leading the
+  host's window (a frame set outside a live resize kept as the view's own,
+  a size taken for its width, Show Cursor and Copy Data beside Plot shows
+  at 760 points and back under Plot options at the least width, and
+  nothing remembered for a size that is not the user's), the Gain mode menu leading the
   Gain row (a choice setting the parameter, the Gain slider dimmed while
   its box or the note under the row says what plays, and a host change
   back to Manual re-enabling the Gain slider). A separate check (PLUG-102)

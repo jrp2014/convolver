@@ -1067,11 +1067,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self fit];
 }
 
-// The Audio Unit's host sets the view's frame when its window changes
-// size (the view resizes with it, autoresizingMask): the user's size while
-// they drag the window's edge (a live resize), otherwise the host's. The
-// view's own fit sets it too, and keeps the size it fitted while a host
-// that follows the view's frame resizes it in turn.
+// The Audio Unit's view resizes with its host's window (autoresizingMask)
+// while the user drags the window's edge (a live resize): that size is the
+// user's. At any other time the view keeps its own size, which its fit
+// sets, and the host follows it: a host whose window follows the view's
+// frame, while the mask makes the view follow the window's, would
+// otherwise feed each change back to the view.
 - (void)setFrameSize:(NSSize)size {
     if (fitting_) {
         [super setFrameSize:fitted_];
@@ -1081,7 +1082,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [super setFrameSize:size];
         return;
     }
-    [self takeSize:size user:self.inLiveResize]; // Its fit sets the frame.
+    if (!self.inLiveResize)
+        return;
+    [self takeSize:size user:YES]; // Its fit sets the frame.
     if (fitHeld_)
         [super setFrameSize:size]; // Until the fit the show: in progress holds.
 }
