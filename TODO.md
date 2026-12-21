@@ -401,7 +401,8 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
 - [ ] **VST3-46 — The gain reduction meter in Studio One.** VST3-45 offers
   PreSonus's `IGainReductionInfo`, checked only by `vst3.adapter`'s
   `gain_reduction_meter`. **Done when** Studio One shows Clip-safe's cut
-  on its gain reduction meter, and none in Manual or bypassed, or the
+  and a Manual cut on its gain reduction meter, and none for a boost or
+  bypassed, or the
   [contract](docs/develop/plugin-contract.md#settings) says what it
   shows instead.
 

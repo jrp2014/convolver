@@ -113,11 +113,11 @@ Steinberg::Vst::ParamValue normalized_latency(std::size_t frames) noexcept;
 GainMode gain_mode(Steinberg::Vst::ParamValue) noexcept;
 Steinberg::Vst::ParamValue normalized_gain_mode(GainMode) noexcept;
 // VST3-45: the gain reduction a host's meter shows (presonus.hpp), in
-// decibels: the cut Estimated or Clip-safe makes to the filtered signal
-// while `running` (the host has activated the instance), not `bypassed`,
-// with an accepted filter that suits the host (HostFilter::plays_suiting()).
-// 0 otherwise, and for a boost: in Manual mode the Gain is the user's own
-// setting, as a compressor's meter leaves out its output gain. Mix does not
+// decibels: the cut the gain that plays (applied_gain_db(): Manual's Gain,
+// or Estimated's or Clip-safe's figure; jrp, 21 December 2026) makes to the
+// filtered signal while `running` (the host has activated the instance),
+// not `bypassed`, with an accepted filter that suits the host
+// (HostFilter::plays_suiting()). 0 otherwise, and for a boost. Mix does not
 // change it: the cut applies to the filtered share.
 double gain_reduction_db(const HostFilter&, bool running, const HostSettings&,
                          bool bypassed) noexcept;

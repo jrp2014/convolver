@@ -2746,8 +2746,9 @@ void gain_modes() {
     disconnect_and_terminate(p, c);
 }
 // VST3-45: the controller offers PreSonus's IGainReductionInfo, which reads
-// the cut Estimated or Clip-safe makes while the filter plays, and 0 for a
-// boost, in Manual mode, while bypassed, stopped or unpaired.
+// the cut the gain that plays makes (Manual's Gain or the mode's figure)
+// while the filter plays, and 0 for a boost, while bypassed, inactive or
+// unpaired.
 void gain_reduction_meter() {
     using convolver::GainMode;
     HostApplication context;
@@ -2802,13 +2803,15 @@ void gain_reduction_meter() {
     require(reads(*loud_figures.no_clipping_db), "Clip-safe's cut not reported");
     require(choose(GainMode::estimate) && reads(*loud_figures.estimate_db),
             "Estimated's cut not reported");
-    // Manual's Gain is the user's own setting, even a cut.
-    ParameterChanges cut;
-    add_edit(cut, gain_id, normalized_gain(-12));
-    d.inputParameterChanges = &cut;
-    require(choose(GainMode::set) && p.process(d) == kResultOk && reads(0),
-            "Manual's Gain reported as gain reduction");
-    d.inputParameterChanges = nullptr;
+    // Manual: the Gain's cut (jrp, 21 December 2026), and none for a boost.
+    for (const double gain : {-12.0, 6.0}) {
+        ParameterChanges edit;
+        add_edit(edit, gain_id, normalized_gain(gain));
+        d.inputParameterChanges = &edit;
+        require(choose(GainMode::set) && p.process(d) == kResultOk && reads(std::min(gain, 0.0)),
+                gain < 0 ? "Manual's cut not reported" : "Manual's boost reported");
+        d.inputParameterChanges = nullptr;
+    }
     // Bypassed: none, and the cut again once bypass ends.
     require(choose(GainMode::no_clipping), "gain reduction Clip-safe again");
     for (const ParamValue bypass : {1.0, 0.0}) {

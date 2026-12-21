@@ -166,7 +166,7 @@ ParamValue normalized_gain_mode(GainMode mode) noexcept {
 }
 double gain_reduction_db(const HostFilter& filter, bool running, const HostSettings& settings,
                          bool bypassed) noexcept {
-    if (!running || bypassed || settings.gain_mode == GainMode::set || !filter.plays_suiting())
+    if (!running || bypassed || !filter.plays_suiting())
         return 0;
     // Absent: the mode has no figure for this filter, which plays silence.
     const auto played = applied_gain_db(settings, filter.gains());
