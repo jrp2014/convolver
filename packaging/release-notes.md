@@ -66,8 +66,12 @@ pre-commit runs it whenever the file changes.
 - **What a filter does**, on the command line: `convolver --inspect FILTER
   --response` reports, for each input and output pair, the impulse's
   first arrival and peak, the frequency response, phase and group delay,
-  the energy decay in octave bands and the routing; `--json` gives the
-  same as data ([what a filter does]({docs}/command-line-checks.md#what-a-filter-does)).
+  the energy decay in octave bands with its decay times (EDT, T20 and
+  T30), and the routing; `--json` gives the same as data. A decay time is
+  given only when its curve supports one; otherwise the report says which
+  check it failed and why
+  ([what a filter does]({docs}/command-line-checks.md#what-a-filter-does),
+  [decay times]({docs}/command-line-checks.md#decay-times)).
   Every package now carries `licenses/Ooura.txt` for the transform it uses.
 - The [PipeWire guide]({docs}/pipewire.md#choose-which-programs-to-filter)
   shows how to send the whole desktop or one program through Convolver
@@ -165,7 +169,8 @@ pre-commit runs it whenever the file changes.
   and its stream formats while a filter loads; a list restored with each
   filter checked once; mixing that matches the earlier output bit for bit;
   and `--inspect --response` against a direct calculation in double
-  precision.
+  precision, its decay times against a fixed set of 152 responses whose
+  times are known.
 - Opening a project in an earlier version: a project
   or preset that holds a configuration list of two or more entries, saved
   with this version, is refused by 1.0.0 and earlier as saved by a newer
