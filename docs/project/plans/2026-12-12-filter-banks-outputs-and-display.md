@@ -845,6 +845,28 @@ curve on the plot.
 
 ## The filter display
 
+**Built in steps 7 and 8** (EDGE-2, pull request #762) as one model,
+[`portable/response_view.hpp`](../../../portable/response_view.hpp), that
+both windows draw: AppKit with an Audio Graph on macOS, GDI with a chart
+role on Windows ([the window](../../use/plugin-window.md#what-the-window-shows)).
+It follows this section except in these details:
+
+- The analysis runs on a low-priority thread of each instance's own
+  (`portable/response_worker.hpp`), started when Response first asks for a
+  filter and stopped when the window leaves Response, not on one worker
+  for the library; it keeps the last two results, so switching back to a
+  filter shown a moment ago needs no new analysis. When the library
+  closes, every instance's analysis stops and its thread is waited for,
+  leaked instances' included (`ResponseAnalysis::close_all()`). No VST3
+  interface reaches the analysis, so `vst3.unload` cannot start one;
+  `native.response_worker`'s `closed_while_leaked` checks this instead.
+- The effective response is the routing and the gain the filter plays at,
+  with what Mix and Bypass do said in the caption: per-output trims,
+  delays, mute and solo wait for the Outputs panel (EDGE-20), and the
+  overlay for banks in the window (EDGE-4).
+- The larger sizes and resizing are not built: the window keeps its
+  560-point width, with the plot 180 points high.
+
 ### What it shows
 
 Each view shows **pairs**: the response from one input to one output, the
@@ -2264,7 +2286,7 @@ figures only, with no gauge or traffic-light colours; and the mock-up's
 visual language applies throughout Convolver's window.
 
 **Still open**, for the step that needs it: the usability walkthrough
-with a listener new to Convolver (step 1, on the real window); version 7's byte-level
+with a listener new to Convolver (step 1, on the real window, run once step 7 has made Response the default view: jrp, 21 December 2026); version 7's byte-level
 specification and compatibility tests (step 2); the most a host-switched
 reset may zero (step 4); and the constants of the size rule, which step 4
 fixes by measurement and reports to jrp. TODO's EDGE-2,

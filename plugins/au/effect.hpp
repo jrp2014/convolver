@@ -237,6 +237,10 @@ class Effect final : public ausdk::AUBase {
     // read last); and its Clear Peaks, false when busy.
     std::optional<HostMeters> meters(bool& busy);
     bool reset_meters();
+    // EDGE-2 step 7, for the window (response_state_property): the playing
+    // filter's response, nullopt while the control lock is held.
+    std::optional<ResponseAnalysis::Answer> response();
+    void stop_response();
 
   private:
     // AU-23: AUBase's stream formats as a layout. AUBase stores them

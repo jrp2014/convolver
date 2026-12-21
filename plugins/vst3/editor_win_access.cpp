@@ -39,8 +39,9 @@ void ScreenReaders::start() {
 
 void ScreenReaders::stop() {
     if (service_) {
-        const std::array<MSAAPROPID, 4> props{PROPID_ACC_NAME, PROPID_ACC_VALUE,
-                                              PROPID_ACC_DESCRIPTION, LiveSetting_Property_GUID};
+        const std::array<MSAAPROPID, 5> props{PROPID_ACC_NAME, PROPID_ACC_VALUE,
+                                              PROPID_ACC_DESCRIPTION, PROPID_ACC_ROLE,
+                                              LiveSetting_Property_GUID};
         for (HWND control : named_)
             service_->ClearHwndProps(control, client_object, self_child, props.data(),
                                      static_cast<int>(props.size()));
@@ -114,5 +115,17 @@ void ScreenReaders::announce(HWND control) {
             remember(control);
     }
     NotifyWinEvent(EVENT_OBJECT_LIVEREGIONCHANGED, control, OBJID_CLIENT, CHILDID_SELF);
+}
+void ScreenReaders::role(HWND control, long role) {
+    if (!control)
+        return;
+    if (auto* s = service()) {
+        VARIANT value;
+        VariantInit(&value);
+        value.vt = VT_I4;
+        value.lVal = role;
+        if (SUCCEEDED(s->SetHwndProp(control, client_object, self_child, PROPID_ACC_ROLE, value)))
+            remember(control);
+    }
 }
 } // namespace convolver::vst3::win

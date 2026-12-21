@@ -1036,9 +1036,10 @@ void top_tests() {
     require(many.rows.size() == meter_rows + 1 && many.rows.back().name == "Out 17 to Out 20" &&
                 many.rows.back().level == "4 more outputs, listed by Copy Diagnostics",
             "many outputs: " + many.rows.back().name);
-    require(workspaces.front() == Workspace::speakers &&
+    require(workspaces.front() == Workspace::response && workspaces[1] == Workspace::speakers &&
+                std::string(workspace_name(Workspace::response, true)) == "Response" &&
                 std::string(workspace_name(Workspace::details, true)) == "Details",
-            "the bar: Speakers, then Details (decision 24)");
+            "the bar: Response, Speakers, then Details (decision 24)");
     // Outputs while no output names a speaker (jrp's review of #675).
     require(!speakers_named(many.rows) &&
                 std::string(workspace_name(Workspace::speakers, false)) == "Outputs" &&

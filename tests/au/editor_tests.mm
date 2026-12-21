@@ -62,6 +62,8 @@ using au_test::Unit;
 
 namespace {
 using ::convolver::test::require;
+using ::convolver::view::response_view_name;
+using ::convolver::view::ResponseView;
 std::string text(NSString* s) {
     return s ? std::string(s.UTF8String) : std::string();
 }
@@ -443,22 +445,27 @@ void window() {
             "Filter row: " + text(view.filterNameField.stringValue));
     require(contains(view.titleField.stringValue, "Audio Unit #"),
             "window title " + text(view.titleField.stringValue));
-    // PLUG-102: the window opens on Speakers (decision 24), a row for each
-    // of the filter's outputs before anything plays; Details hold the Audio
-    // facts and Technical details. The problem is in the problems area
-    // only, not repeated in Details. The bar says Outputs while no output
-    // has a speaker's name (jrp's review of #675).
+    // PLUG-102, EDGE-2: the window opens on Response (decision 24);
+    // Speakers has a row for each of the filter's outputs before anything
+    // plays; Details hold the Audio facts and Technical details. The
+    // problem is in the problems area only, not repeated in Details. The
+    // bar says Outputs while no output has a speaker's name (jrp's review
+    // of #675).
     const bool named = std::ranges::any_of(
         report(unit).outputs, [](const convolver::HostOutput& o) { return !o.speaker.empty(); });
-    require(view.workspaceBar.segmentCount == 2 &&
-                [[view.workspaceBar labelForSegment:0]
+    require(view.workspaceBar.segmentCount == 3 &&
+                [[view.workspaceBar labelForSegment:0] isEqualToString:@"Response"] &&
+                [[view.workspaceBar labelForSegment:1]
                     isEqualToString:named ? @"Speakers" : @"Outputs"] &&
-                [[view.workspaceBar labelForSegment:1] isEqualToString:@"Details"] &&
+                [[view.workspaceBar labelForSegment:2] isEqualToString:@"Details"] &&
                 [view.workspaceBar widthForSegment:0] == [view.workspaceBar widthForSegment:1] &&
-                [view.workspaceBar widthForSegment:0] > 0,
+                [view.workspaceBar widthForSegment:1] == [view.workspaceBar widthForSegment:2] &&
+                [view.workspaceBar widthForSegment:0] > 0 &&
+                view.workspaceBar.selectedSegment == 0 && !view.responseWorkspace.hidden &&
+                view.speakersWorkspace.hidden && view.detailsWorkspace.hidden,
             "the workspace bar");
-    [view showWorkspace:0];
-    require(view.workspaceBar.selectedSegment == 0 && !view.speakersWorkspace.hidden &&
+    [view showWorkspace:1];
+    require(view.workspaceBar.selectedSegment == 1 && !view.speakersWorkspace.hidden &&
                 view.detailsWorkspace.hidden &&
                 contains(view.outputRowsField.stringValue, "Out 1") &&
                 contains(view.outputRowsField.stringValue, "Out 2") &&
@@ -478,9 +485,10 @@ void window() {
     };
     bottom_inside("Speakers");
     const auto on_speakers = NSHeight(view.frame);
-    [view showWorkspace:1];
+    [view showWorkspace:2];
     require(view.detailsWorkspace.superview && !view.detailsWorkspace.hidden &&
-                view.speakersWorkspace.hidden && NSHeight(view.frame) != on_speakers,
+                view.speakersWorkspace.hidden && view.responseWorkspace.hidden &&
+                NSHeight(view.frame) != on_speakers,
             "Details replace Speakers and the window fits them");
     bottom_inside("Details");
     // Everything sits inside the view, top to bottom: the top line, the
@@ -1012,7 +1020,7 @@ void details_scroll() {
         settings:@[]
         bypass:nil
         loader:nil];
-    [view showWorkspace:1]; // PLUG-102: Technical details are in Details.
+    [view showWorkspace:2]; // PLUG-102: Technical details are in Details.
     [view showReference:YES];
     NSTextField* field = view.referenceField;
     const auto at_top = [&] {
@@ -1085,7 +1093,7 @@ void meters_never_move_the_window() {
                                                      defer:NO];
     host.releasedWhenClosed = NO;
     [host.contentView addSubview:view];
-    [view showWorkspace:0];
+    [view showWorkspace:1];
     [view refresh];
     const auto in_view = [&](NSView* v) { return [view convertRect:v.bounds fromView:v]; };
     const auto all_inside = [&](const char* where) {
@@ -1148,8 +1156,8 @@ void meters_never_move_the_window() {
     require(view.fitCount == fits && NSEqualRects(view.frame, frame) &&
                 [view.outputSummaryField.stringValue hasPrefix:@"⚠︎"] &&
                 contains(view.outputAdviceField.stringValue, "Clip-safe") &&
-                [view.workspaceBar imageForSegment:0] != nil &&
-                [view.workspaceBar imageForSegment:1] == nil,
+                [view.workspaceBar imageForSegment:1] != nil &&
+                [view.workspaceBar imageForSegment:2] == nil,
             "clipping moved the window to " + text(NSStringFromRect(view.frame)) +
                 " or was not shown: " + text(view.outputSummaryField.stringValue));
     // Long words on a row are cut, not wrapped: still no move.
@@ -1158,7 +1166,7 @@ void meters_never_move_the_window() {
             "a long level wrapped: " + text(NSStringFromRect(view.frame)));
     // A selection in Technical details stays too (EDGE-23 holds its
     // Processing time lines back meanwhile), and nothing is fitted.
-    [view showWorkspace:1];
+    [view showWorkspace:2];
     [view showReference:YES];
     // On screen, as in a host: AppKit gave a selectable (not editable)
     // field the focus but no field editor in a window that was never shown.
@@ -1222,18 +1230,18 @@ void meters_never_move_the_window() {
                 text(view.diagnosticsButton.title));
     [host makeFirstResponder:nil];
     [view showReference:NO];
-    [view showWorkspace:0];
     [view showWorkspace:1];
+    [view showWorkspace:2];
     const NSRect on_details = view.frame;
     [view clearPeaks:nil];
     tick(.25f, 0);
     tick(2.f, 2);
-    require(NSEqualRects(view.frame, on_details) && [view.workspaceBar imageForSegment:0] != nil,
+    require(NSEqualRects(view.frame, on_details) && [view.workspaceBar imageForSegment:1] != nil,
             "clipping seen from Details moved the window");
-    [view showWorkspace:0];
+    [view showWorkspace:1];
     [view clearPeaks:nil];
     tick(.25f, 0);
-    require(NSEqualRects(view.frame, frame) && [view.workspaceBar imageForSegment:0] == nil &&
+    require(NSEqualRects(view.frame, frame) && [view.workspaceBar imageForSegment:1] == nil &&
                 [view.outputAdviceField.stringValue isEqualToString:help],
             "after Clear Peaks: " + text(view.outputAdviceField.stringValue));
     // A selection in Speakers' rows holds their words back; once it goes,
@@ -1701,7 +1709,7 @@ void files() {
                 "crossover bypass message: " + text(wide_view.problemHeadlineField.stringValue));
         // PLUG-102: Speakers lists all six outputs, each with its route,
         // the unfed one too, inside the view.
-        [wide_view showWorkspace:0];
+        [wide_view showWorkspace:1];
         NSString* rows = wide_view.outputRowsField.stringValue;
         const NSRect rows_frame =
             [wide_view convertRect:wide_view.outputRowsField.enclosingScrollView.bounds
@@ -1917,6 +1925,103 @@ void responsive() {
     unit.uninitialize();
 }
 
+// EDGE-2 step 7: Response, the workspace the window opens on, reads the
+// unit's analysis through its properties (64006 to 64008) and shows the
+// plot, the legend, the finding and the Routing table from the shared
+// model; the plot gives VoiceOver its audio graph; Copy Data copies what is
+// shown.
+void response_workspace() {
+    Unit unit;
+    check(unit.load(state_of(identity(44100, 2))), "stereo preset");
+    check(unit.configure(44100, 2, 2, 512), "stereo formats");
+    check(unit.initialize(), "stereo initialization");
+    Class factory_class = NSClassFromString(@CONVOLVER_TEXT(CONVOLVER_AU_VIEW_FACTORY));
+    id<AUCocoaUIBase> factory = [[factory_class alloc] init];
+    auto* view =
+        static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>([factory uiViewForAudioUnit:unit.get()
+                                                                   withSize:NSMakeSize(0, 0)]);
+    NSWindow* host = [[NSWindow alloc] initWithContentRect:view.frame
+                                                 styleMask:NSWindowStyleMaskTitled
+                                                   backing:NSBackingStoreBuffered
+                                                     defer:NO];
+    host.releasedWhenClosed = NO;
+    [host.contentView addSubview:view];
+    [view showWorkspace:0];
+    CONVOLVER_RESPONSE_WORKSPACE* response = view.responseWorkspace;
+    // The analysis runs on its own thread: up to 10 s for it.
+    for (int i = 0; i < 200 && !response.content.message.empty(); ++i) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        [view refresh];
+    }
+    const auto c = response.content;
+    require(c.message.empty() && !c.panels.empty() && c.view == ResponseView::frequency &&
+                c.legend.size() == 1 && c.inputs.size() == 2,
+            "Response after the analysis: '" + c.message + "', " + std::to_string(c.panels.size()) +
+                " panels");
+    require(!response.plot.hidden && response.routingTable.enclosingScrollView.hidden &&
+                [response.plot.accessibilityLabel hasPrefix:@"Frequency response, In 1 to"] &&
+                [response.headlineField.stringValue hasPrefix:@"Out 1: "] &&
+                response.captionField.stringValue.length > 0 &&
+                !response.speakerMenu.superview.hidden,
+            "the plot and its words: " + text(response.plot.accessibilityLabel) + " / " +
+                text(response.headlineField.stringValue));
+    // VoiceOver's audio graph: one series a drawn curve.
+    AXChartDescriptor* chart = response.plot.accessibilityChartDescriptor;
+    require(chart != nil && chart.series.count == c.panels.front().curves.size() &&
+                chart.series.firstObject.dataPoints.count > 100,
+            "the audio graph");
+    // In 2 reaches Out 2 only: the input menu chooses it, and the speaker follows.
+    [response.inputMenu selectItemAtIndex:1];
+    [response.inputMenu sendAction:response.inputMenu.action to:response.inputMenu.target];
+    require(response.content.input == 1 && response.content.output == 1 &&
+                [response.headlineField.stringValue hasPrefix:@"Out 2: "],
+            "Input 2: " + text(response.headlineField.stringValue));
+    // Routing is a table of inputs by outputs, in the plot's place.
+    [response chooseView:ResponseView::routing];
+    require(response.plot.hidden && !response.routingTable.enclosingScrollView.hidden &&
+                response.routingTable.numberOfRows == 2 &&
+                response.routingTable.numberOfColumns == 3,
+            "the Routing table");
+    // Every view draws, or says why not.
+    for (const auto v : {ResponseView::impulse, ResponseView::phase, ResponseView::decay,
+                         ResponseView::frequency}) {
+        [response chooseView:v];
+        require(response.content.view == v && !response.content.panels.empty() &&
+                    !response.plot.hidden,
+                std::string("the ") + response_view_name(v) + " view");
+    }
+    // Plot options, Show Cursor and Decay times by band change no content,
+    // but each shows its controls at once.
+    require(response.optionsButton.state == NSControlStateValueOff, "options start closed");
+    [response.optionsButton performClick:nil];
+    require(!response.smoothingMenu.hidden && !response.smoothingMenu.superview.hidden &&
+                !response.dataCopyButton.superview.hidden,
+            "Plot options did not open");
+    [response.cursorButton performClick:nil];
+    require(response.plot.showsCursor && !response.cursorField.hidden, "Show Cursor");
+    [response.cursorButton performClick:nil];
+    require(!response.plot.showsCursor, "Show Cursor off");
+    [response.optionsButton performClick:nil];
+    require(response.dataCopyButton.superview.hidden, "Plot options did not close");
+    // Copy Data names the mode first, then the curves with their units.
+    NSPasteboard* board = [NSPasteboard pasteboardWithUniqueName];
+    response.pasteboard = board;
+    [response copyData:nil];
+    NSString* copied = [board stringForType:NSPasteboardTypeString];
+    require([copied hasPrefix:@(response.content.caption.c_str())] &&
+                contains(copied, "Frequency (Hz)\t") &&
+                [response.dataCopyButton.title isEqualToString:@"Copied"],
+            "Copy Data: " + text(copied.length > 80 ? [copied substringToIndex:80] : copied));
+    [board releaseGlobally];
+    // Another workspace stops reading; Response comes back as it was.
+    [view showWorkspace:2];
+    require(response.hidden, "Response hidden in Details");
+    [view showWorkspace:0];
+    require(!response.hidden && response.content.view == ResponseView::frequency, "Response again");
+    [host close];
+    unit.uninitialize();
+}
+
 AudioUnitParameterValue status_value(Unit& unit) {
     AudioUnitParameterValue value = -1;
     check(
@@ -1985,6 +2090,12 @@ int main() {
             [NSApplication sharedApplication];
             // CI-27: the log CTest names, set once, kept as evidence.
             const au_test::LogSince log(au_test::use_test_log("convolver-editor-tests.log"));
+            // EDGE-2: the Response view's remembered choices start afresh, whatever
+            // an earlier run left.
+            {
+                std::error_code ignored;
+                std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+            }
             properties(log);
             window();
             delayed_gain_report(false);
@@ -1995,6 +2106,7 @@ int main() {
             chosen_before_rendering();
             list_follows_host();
             responsive();
+            response_workspace();
             faults(log);
         } catch (const std::exception& e) {
             std::cerr << e.what() << '\n';

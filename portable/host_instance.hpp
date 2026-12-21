@@ -4,6 +4,7 @@
 #include "host_log.hpp"
 #include "host_settling.hpp"
 #include "playing_processor.hpp"
+#include "response_worker.hpp"
 #include <chrono>
 #include <cstddef>
 #include <exception>
@@ -155,6 +156,10 @@ class HostInstance {
     // Keep control_ before the log locks (see HostLines).
   private:
     std::mutex control_;
+    // EDGE-2 step 7: declared after `filter`, so destroyed before the filter
+    // it may be analysing; it waits for its thread, which holds its own
+    // reference to the filter in any case.
+    ResponseAnalysis analysis_;
 
   public:
     HostLines lines;
@@ -181,6 +186,21 @@ class HostInstance {
     void reset_meters() noexcept {
         if (auto* p = host())
             p->reset_meters();
+    }
+
+    // EDGE-2 step 7, under the control lock: the response of the filter that
+    // plays (HostFilter::filter(), a configuration list's entry for the
+    // host), for the window while it shows Response. The first call for a
+    // filter starts its analysis on the instance's own low-priority thread
+    // and says it is analysing; later calls return it once it is ready.
+    // Nothing a load, a switch or the audio thread waits for.
+    ResponseAnalysis::Answer response() {
+        return analysis_.request(filter.filter(), filter.filter_identity());
+    }
+    // The window closed or stopped showing Response: the analysis in
+    // progress stops. Any thread; needs no lock.
+    void stop_response() {
+        analysis_.cancel();
     }
 
     // The host starts the instance for `now`: EDGE-1's list entry for it,

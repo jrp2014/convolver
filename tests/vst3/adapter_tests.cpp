@@ -2834,6 +2834,24 @@ void gain_reduction_meter() {
         require(reads(mix > 0 ? *loud_figures.no_clipping_db : 0),
                 mix > 0 ? "gain reduction lost at Mix above 0" : "gain reduction at Mix 0");
     }
+    // A poll while another call holds the control lock (here a new
+    // Latency being prepared) does not wait: it returns the cut last read.
+    // From another thread, as the host polls; waiting would never end.
+    {
+        static Controller* polled = nullptr;
+        static double during = 1;
+        polled = &c;
+        latency_preparation_for_tests = [] {
+            std::thread poll([] { during = polled->getGainReductionValueInDb(); });
+            poll.join();
+        };
+        const auto chosen = c.setParamNormalized(latency_id, normalized_latency(512));
+        latency_preparation_for_tests = nullptr;
+        require(chosen == kResultOk && p.getLatencySamples() == 512 &&
+                    std::abs(during - *loud_figures.no_clipping_db) < 1e-9 &&
+                    reads(*loud_figures.no_clipping_db),
+                "gain reduction poll while the control lock is held");
+    }
     // PLUG-84: a filter kept because it does not suit the host plays
     // silence, so it cuts nothing, whatever its Clip-safe figure.
     {

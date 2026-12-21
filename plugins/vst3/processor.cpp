@@ -682,10 +682,25 @@ void Processor::reset_meters() {
     const Locked lock(*this);
     core_.reset_meters();
 }
+std::optional<ResponseAnalysis::Answer> Processor::response() {
+    const HostInstance::TryLocked lock(core_);
+    if (!lock.owns())
+        return std::nullopt; // A load is preparing a filter: the window keeps what it shows.
+    return core_.response();
+}
+void Processor::stop_response() {
+    core_.stop_response();
+}
 double Processor::gain_reduction_db() {
-    const Locked lock(*this);
-    return vst3::gain_reduction_db(core_.filter, host() != nullptr, known_layout(),
-                                   shown_settings(), shown_bypass_.load());
+    // The host polls this from its own thread: a load preparing a filter
+    // never holds it up, and the meter keeps the last value meanwhile.
+    const HostInstance::TryLocked lock(core_);
+    if (!lock.owns())
+        return gain_reduction_.load();
+    const auto db = vst3::gain_reduction_db(core_.filter, host() != nullptr, known_layout(),
+                                            shown_settings(), shown_bypass_.load());
+    gain_reduction_.store(db);
+    return db;
 }
 AudioTrace Processor::audio_trace() const noexcept {
     // Braced initialisation reads in order: the count first (Trace).

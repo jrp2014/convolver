@@ -938,6 +938,17 @@ std::optional<HostMeters> Controller::meters() {
 void Controller::reset_meters() {
     with_processor([](ProcessorLink& p) { p.reset_meters(); });
 }
+ResponseAnalysis::Answer Controller::response() {
+    std::optional<ResponseAnalysis::Answer> a;
+    if (!with_processor([&](ProcessorLink& p) { a = p.response(); }))
+        response_read_ = {}; // Unpaired: nothing to show.
+    else if (a)
+        response_read_ = std::move(*a);
+    return response_read_;
+}
+void Controller::stop_response() {
+    with_processor([](ProcessorLink& p) { p.stop_response(); });
+}
 bool Controller::load_file(const std::string& path) {
     if (path.empty())
         return false;

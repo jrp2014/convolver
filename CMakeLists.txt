@@ -321,7 +321,8 @@ if(CONVOLVER_BUILD_NATIVE)
     endif()
     add_library(convolver_host STATIC portable/host.cpp portable/figure_cache.cpp
     portable/host_processor.cpp portable/host_log.cpp portable/host_report.cpp portable/host_instance.cpp
-        portable/recent_files.cpp portable/state.cpp portable/window_model.cpp portable/file_stamp.cpp)
+        portable/recent_files.cpp portable/state.cpp portable/window_model.cpp portable/file_stamp.cpp
+        portable/response_view.cpp)
     add_library(Convolver::host ALIAS convolver_host)
     set_target_properties(convolver_host PROPERTIES EXPORT_NAME host POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(convolver_host PUBLIC Convolver::core)
@@ -334,7 +335,7 @@ if(CONVOLVER_BUILD_NATIVE)
     # Ooura's transform, compiled whatever the engine's FFT backend.
     set(ooura_double_source portable/third_party/ooura/fftsg_double.cpp)
     add_library(convolver_analysis STATIC portable/comparison.cpp portable/response.cpp
-        ${ooura_double_source})
+        portable/response_codec.cpp portable/response_worker.cpp ${ooura_double_source})
     # Third-party code is compiled as published, without the project's warnings;
     # strict floating point on MSVC ARM64 as for the single-precision copy (FFT-11).
     set_source_files_properties(${ooura_double_source} PROPERTIES
@@ -342,7 +343,10 @@ if(CONVOLVER_BUILD_NATIVE)
     if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64")
         set_property(SOURCE ${ooura_double_source} APPEND PROPERTY COMPILE_OPTIONS /fp:strict)
     endif()
-    target_link_libraries(convolver_analysis PUBLIC Convolver::core)
+    # EDGE-2 step 7: the plug-in windows' analysis thread.
+    target_link_libraries(convolver_analysis PUBLIC Convolver::core PRIVATE Threads::Threads)
+    # EDGE-2 step 7: the windows' Response workspace (response_view.cpp).
+    target_link_libraries(convolver_host PUBLIC convolver_analysis)
     set_target_properties(convolver_analysis PROPERTIES POSITION_INDEPENDENT_CODE ON)
     list(APPEND native_targets convolver_analysis)
     # PLUG-3: preset files for every plug-in format, without any plug-in SDK.
@@ -549,6 +553,10 @@ if(CONVOLVER_BUILD_NATIVE)
             SOURCES tests/native/response_tests.cpp LIBRARIES convolver_analysis)
         convolver_native_test(native.decay_times convolver_decay_time_tests
             SOURCES tests/native/decay_time_tests.cpp LIBRARIES convolver_analysis)
+        convolver_native_test(native.response_worker convolver_response_worker_tests
+            SOURCES tests/native/response_worker_tests.cpp LIBRARIES convolver_analysis)
+        convolver_native_test(native.response_view convolver_response_view_tests
+            SOURCES tests/native/response_view_tests.cpp LIBRARIES Convolver::host)
         # About 150 whole analyses: 5 s optimised, and with sanitizers 90 s on
         # a cloud session and up to 200 s in CI.
         set_tests_properties(native.decay_times PROPERTIES TIMEOUT 600)
