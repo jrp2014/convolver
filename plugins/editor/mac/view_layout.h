@@ -3,8 +3,8 @@
 // rows (setting_rows.h) both lay out with: the fonts, labels and stack
 // views of the usual macOS panel (diagnostic_view.mm explains the layout).
 #pragma once
+#include "window_model.hpp"
 #import <AppKit/AppKit.h>
-#include <utility>
 #include <vector>
 
 namespace convolver::view {
@@ -125,35 +125,49 @@ inline void stretches(NSView* view) {
 
 // EDGE-2: the views and wrapping labels whose width is the window's (or a
 // workspace's) width less a fixed amount, so a wider window widens each by
-// as much. Each is given at the width the window was made at; set() gives
-// them another. An Objective-C object's member, so made by start().
+// as much. Prose (messages, notes, Technical details) and the settings'
+// rows keep to a readable width instead (reading_width(), jrp's rule of 21
+// December 2026). Each is given at the width the window was made at, its
+// least; set() gives them another. An Objective-C object's member, so made
+// by start().
 class Widths {
   public:
     void start(CGFloat made) {
         made_ = now_ = made;
+        // A line's average character: the lowercase letters of the body text.
+        character_ =
+            [@"abcdefghijklmnopqrstuvwxyz" sizeWithAttributes:@{NSFontAttributeName : body_font()}]
+                .width /
+            26;
     }
     // A width constraint for `view`, `wide` points at the width made.
     void view(NSView* view, CGFloat wide) {
-        view.translatesAutoresizingMaskIntoConstraints = NO;
-        NSLayoutConstraint* c = [view.widthAnchor constraintEqualToConstant:wide + now_ - made_];
-        c.active = YES;
-        constraints_.push_back({c, made_ - wide});
+        add(view, wide, false);
+    }
+    // The same for a view of prose, or a settings row.
+    void prose(NSView* view, CGFloat wide) {
+        add(view, wide, true);
     }
     // A constraint the caller made, `wide` points at the width made.
     void constraint(NSLayoutConstraint* c, CGFloat wide) {
-        c.constant = wide + now_ - made_;
-        constraints_.push_back({c, made_ - wide});
+        constraints_.push_back({c, made_ - wide, false});
+        c.constant = width(constraints_.back());
     }
     // A wrapping label, as wide as it wraps at now (wrapping()).
     void text(NSTextField* field) {
-        texts_.push_back({field, now_ - field.preferredMaxLayoutWidth});
+        texts_.push_back({field, now_ - field.preferredMaxLayoutWidth, false});
+    }
+    // The same for a label of prose.
+    void prose_text(NSTextField* field) {
+        texts_.push_back({field, now_ - field.preferredMaxLayoutWidth, true});
+        field.preferredMaxLayoutWidth = width(texts_.back());
     }
     void set(CGFloat now) {
         now_ = now;
-        for (const auto& [c, less] : constraints_)
-            c.constant = now - less;
-        for (const auto& [field, less] : texts_)
-            field.preferredMaxLayoutWidth = now - less;
+        for (const auto& entry : constraints_)
+            entry.item.constant = width(entry);
+        for (const auto& entry : texts_)
+            entry.item.preferredMaxLayoutWidth = width(entry);
     }
     CGFloat now() const {
         return now_;
@@ -164,9 +178,25 @@ class Widths {
     }
 
   private:
-    CGFloat made_ = 0, now_ = 0;
-    std::vector<std::pair<NSLayoutConstraint*, CGFloat>> constraints_;
-    std::vector<std::pair<NSTextField*, CGFloat>> texts_;
+    template <class Item> struct Entry {
+        Item item;
+        CGFloat less; // Than the width now.
+        bool prose;
+    };
+    template <class Item> CGFloat width(const Entry<Item>& e) const {
+        const CGFloat wide = now_ - e.less;
+        return e.prose ? reading_width(wide, extra(), character_) : wide;
+    }
+    void add(NSView* view, CGFloat wide, bool prose) {
+        view.translatesAutoresizingMaskIntoConstraints = NO;
+        NSLayoutConstraint* c = [view.widthAnchor constraintEqualToConstant:wide];
+        constraints_.push_back({c, made_ - wide, prose});
+        c.constant = width(constraints_.back());
+        c.active = YES;
+    }
+    CGFloat made_ = 0, now_ = 0, character_ = 0;
+    std::vector<Entry<NSLayoutConstraint*>> constraints_;
+    std::vector<Entry<NSTextField*>> texts_;
 };
 
 } // namespace convolver::view

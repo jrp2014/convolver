@@ -264,7 +264,7 @@ tresult PLUGIN_API Editor::onSize(ViewRect* size) {
 }
 
 // EDGE-2: while the user drags the window's edge, the host asks what size
-// it may take: a width from 560 to 1,600 points, and at least the height
+// it may take: a width of 560 points or more, and at least the height
 // the content takes with its plot and scrolling parts at their least.
 tresult PLUGIN_API Editor::checkSizeConstraint(ViewRect* size) {
     if (!size)

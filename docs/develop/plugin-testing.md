@@ -434,12 +434,15 @@ Choose Filter menu's items with the file under Recent, its Reload (named
 for the file), a change to the file reloaded on the second check (not with
 Auto-Reload While Window Is Open unticked, and not when the file is gone), Copy Diagnostics, a resize request when the folded
 lines open, and `removed()`. EDGE-2: it resizes the window as a host does
-(`checkSizeConstraint`, then `onSize`): sizes too narrow, too wide and too
-short brought within 560 to 1,600 points and the content's least height;
-at 760 points the plot 200 points wider and taller and Show Cursor and Copy
-Data beside Plot shows; at the least height the plot at its least; the plot
-never narrower as the window widens; and the size remembered for the next
-view. The Windows test does the same in its own function, with a drag
+(`checkSizeConstraint`, then `onSize`): sizes too narrow and too short
+brought to 560 points and the content's least height, and 5,000 points
+taken; at 760 points the plot 200 points wider and taller and Show Cursor
+and Copy Data beside Plot shows; at the least height the plot at its
+least; at 560, 760, 1,280, 1,920 and 3,440 points (laptop, desktop and
+ultrawide) the plot as wide as the window allows, Gain's slider and the
+Response headline's lines at a readable width, the slider and its value
+together, the buttons at their own size and nothing outside the window;
+and the size remembered for the next view. The Windows test does the same in its own function, with a drag
 that changes only the width (the window and the host's frame the same
 height after it), the size remembered after the host destroys its window
 first, the Tab order along Plot shows' line, Impulse hiding Plot options and Speakers

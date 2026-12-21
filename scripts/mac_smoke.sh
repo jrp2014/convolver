@@ -495,7 +495,7 @@ ask "F6. Reservoir (Try an Example): after each click a long, dark wash that kee
 pause "Set System Settings > Appearance > Show scroll bars to When scrolling. In Convolver's window open Technical details, without scrolling it yet."
 ask "F7. Before you scroll, does Technical details show a scroll bar? Scrolling inside it, do you reach the Log line, with About these figures ending in a full sentence?"
 pause "Close Technical details. Drag the corner of REAPER's window holding Convolver to make it wider and taller, then close Convolver's window and open it again."
-ask "F8. Did Convolver's window follow the drag, with the plot taking the extra room and nothing cut off? Did it reopen at the size you gave it? (It goes no wider than about 1,600 points.)"
+ask "F8. Did Convolver's window follow the drag, with the plot taking the extra room and nothing cut off? Did it reopen at the size you gave it?"
 pause "Set Show scroll bars back as you had it, and quit REAPER (don't save)."
 
 say ""

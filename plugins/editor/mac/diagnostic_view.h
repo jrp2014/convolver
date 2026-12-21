@@ -174,12 +174,12 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // EDGE-2: a size the host gave the view other than its own: the user
 // resized the window (`user`: kept as the window's least height and
 // remembered for the next window), or the host kept it to this size. The
-// view takes the width, from 560 to 1,600 points, and fits its height to
+// view takes the width, 560 points or more, and fits its height to
 // the content and the height given (fit_height() in window_model.hpp). An
 // Audio Unit's host gives it by setting the view's frame.
 - (void)takeSize:(NSSize)size user:(BOOL)user;
-// The nearest size to `size` the view can take: its width within 560 to
-// 1,600 points, and at least the height its content takes at the view's
+// The nearest size to `size` the view can take: its width 560 points or
+// more, and at least the height its content takes at the view's
 // width with the plot and the scrolling parts at their least.
 - (NSSize)sizeWithin:(NSSize)size;
 // How many times the view has laid itself out and fitted its height, for

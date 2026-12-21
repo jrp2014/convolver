@@ -1261,8 +1261,10 @@ How each adapter meets the contract where its format differs:
   folded lines) it asks the host with `IPlugFrame::resizeView`, and the
   host's `onSize` keeps it in place. EDGE-2: the user can resize it where
   the host allows (`canResize` is true): `checkSizeConstraint` keeps a
-  size to 560 to 1,600 points wide and at least the content's least
-  height, and a size `onSize` gives after that check is the user's, which
+  size to 560 points wide or more (no widest, jrp's rule of 21 December
+  2026; the plot, tables and file names take the width while prose and
+  the settings' rows keep to `reading_width()`) and at least the
+  content's least height, and a size `onSize` gives after that check is the user's, which
   the view keeps as its least height and remembers for the next window
   (`ResponsePreferences` in `portable/response_view.hpp`). A size checked
   while the view's own `resizeView` is under way is the host's, not the

@@ -18,8 +18,9 @@ namespace {
 // The usual macOS panel layout (jrp's GarageBand run: the first version
 // filled whatever size the host offered and left most of it blank): 560
 // points wide and a height that fits the content, until the user resizes
-// the window (EDGE-2: up to 1,600 wide, the plot taking the room; widths_
-// and fit). One column of stack views, top
+// the window (EDGE-2: as wide as the user makes it, the plot, tables and
+// file names taking the room while prose and the settings keep a readable
+// width; widths_ and fit). One column of stack views, top
 // to bottom in reading and Tab order; labels of the form right-aligned with
 // a colon, as Apple's forms are. PLUG-73: the sizes the Windows window
 // shares come from the window model (layout in window_model.hpp).
@@ -603,13 +604,13 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                                        weight:NSFontWeightSemibold],
                                      [NSColor labelColor], words_width);
     _problemHeadlineField.accessibilityLabel = @"Problem";
-    widths_.text(_problemHeadlineField);
+    widths_.prose_text(_problemHeadlineField);
     scroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, words_width, 40)];
     scroll_.hasVerticalScroller = YES;
     scroll_.autohidesScrollers = YES;
     scroll_.borderType = NSNoBorder;
     scroll_.drawsBackground = NO;
-    widths_.view(scroll_, words_width);
+    widths_.prose(scroll_, words_width);
     scrollHeight_ = [scroll_.heightAnchor constraintEqualToConstant:40];
     scrollHeight_.active = YES;
     _explanationView = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, words_width, 40)];
@@ -635,7 +636,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     scroll_.documentView = _explanationView;
     NSStackView* words_column =
         stack(@[ _problemHeadlineField, scroll_ ], NSUserInterfaceLayoutOrientationVertical, 4);
-    widths_.view(words_column, words_width);
+    widths_.prose(words_column, words_width);
     NSStackView* problem_row = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 8);
     [problem_row addView:problemSymbol_ inGravity:NSStackViewGravityLeading];
     [problem_row addView:words_column inGravity:NSStackViewGravityLeading];
@@ -767,7 +768,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     rowsScroll_.documentView = _outputRowsField;
     _outputAdviceField = wrapping(small_font(), secondary_text(), inner);
     _outputAdviceField.accessibilityLabel = @"About the levels";
-    widths_.text(_outputAdviceField);
+    widths_.prose_text(_outputAdviceField);
     // The slot's height: the longer of its two texts at its width
     // (measureSlot).
     slotHeight_ = [_outputAdviceField.heightAnchor constraintEqualToConstant:0];
@@ -831,7 +832,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     detailsScroll_.autohidesScrollers = YES;
     detailsScroll_.drawsBackground = NO;
     detailsScroll_.hidden = YES;
-    widths_.view(detailsScroll_, inner);
+    widths_.prose(detailsScroll_, inner);
     detailsHeight_ = [detailsScroll_.heightAnchor constraintEqualToConstant:40];
     detailsHeight_.active = YES;
     // Reserve room even when the system uses always-visible scrollbars.
@@ -842,7 +843,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _referenceField.allowsEditingTextAttributes = YES; // Keeps the tab stops when selected.
     _referenceField.hidden = YES;
     _referenceField.accessibilityLabel = @(words::technical_details); // DIAG-28: as its disclosure.
-    widths_.text(_referenceField);
+    widths_.prose_text(_referenceField);
     _referenceField.translatesAutoresizingMaskIntoConstraints = YES;
     detailsScroll_.documentView = _referenceField;
     [details addArrangedSubview:detailsScroll_];
@@ -872,7 +873,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                                           }];
     mix_ = NSNotFound;
     _mixNoteField = wrapping(small_font(), secondary_text(), layout::form_content);
-    widths_.text(_mixNoteField);
+    widths_.prose_text(_mixNoteField);
     for (NSUInteger i = 0; i < settings_.rows.count; ++i) {
         if ([settings_ joinsRowBefore:i])
             continue; // PLUG-50: Gain mode, already in the Gain row.
@@ -896,7 +897,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _settingValues = settings_.values;
     for (NSTextField* value in settings_.values)
         if (value.preferredMaxLayoutWidth > 0)
-            widths_.text(value); // The notes under Gain and beside Latency.
+            widths_.prose_text(value); // The notes under Gain and beside Latency.
     [self setContentWidth:opening_width - 2 * margin];
 
     [self selectWorkspace:chosen_workspace()];
@@ -921,7 +922,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* row =
         stack(@[ title, content ], NSUserInterfaceLayoutOrientationHorizontal, form_gap);
     row.distribution = NSStackViewDistributionFill;
-    widths_.view(row, inner);
+    widths_.prose(row, inner); // EDGE-2: label, control and value stay together.
     return row;
 }
 

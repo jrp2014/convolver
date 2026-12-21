@@ -180,6 +180,28 @@ RECT own_rect(HWND control) {
     GetWindowRect(control, &r);
     return r;
 }
+// EDGE-2: the first shown control that is not within `view` from side to
+// side, or none.
+HWND outside(HWND view) {
+    struct Search {
+        RECT bounds;
+        HWND found = nullptr;
+    } search{own_rect(view)};
+    EnumChildWindows(
+        view,
+        [](HWND control, LPARAM to) -> BOOL {
+            auto& s = *reinterpret_cast<Search*>(to);
+            if (!IsWindowVisible(control))
+                return TRUE;
+            const RECT r = own_rect(control);
+            if (r.left >= s.bounds.left && r.right <= s.bounds.right)
+                return TRUE;
+            s.found = control;
+            return FALSE;
+        },
+        reinterpret_cast<LPARAM>(&search));
+    return search.found;
+}
 bool same_rect(const RECT& a, const RECT& b) {
     return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
 }
@@ -1560,10 +1582,11 @@ void window_resizing() {
             "resizing: too small became " + std::to_string(narrow.getWidth()) + " x " +
                 std::to_string(narrow.getHeight()));
     const int least = narrow.getHeight();
+    // No widest (jrp, 21 December 2026).
     ViewRect huge(0, 0, units(5000), units(900));
-    require(view->checkSizeConstraint(&huge) == kResultTrue && huge.getWidth() == units(1600) &&
+    require(view->checkSizeConstraint(&huge) == kResultTrue && huge.getWidth() == units(5000) &&
                 huge.getHeight() == units(900),
-            "resizing: too wide became " + std::to_string(huge.getWidth()));
+            "resizing: 5,000 units became " + std::to_string(huge.getWidth()));
 
     // A drag that changes only the width: the window asks the host for
     // the height its content then takes, so the two never differ.
@@ -1666,14 +1689,42 @@ void window_resizing() {
             "resizing: at the least height, window " + std::to_string(height_of(short_window)) +
                 ", plot " + std::to_string(height_of(own_rect(plot))));
 
-    // A wider window never narrows the plot.
-    int plot_width = 0;
-    for (const int w : {560, 700, 760, 900, 960, 1200, 1600}) {
+    // Wider, as on a laptop, a desktop and an ultrawide screen: never
+    // harder to read or operate (jrp, 21 December 2026). The plot takes the
+    // width; prose and the Gain row keep a readable width, the row's
+    // trackbar and value together; buttons keep their own size; nothing
+    // leaves the window.
+    int plot_width = 0, least_track = 0, least_headline = 0, least_choose = 0, least_bypass = 0;
+    for (const int w : {560, 760, 1280, 1920, 3440}) {
         ViewRect at(0, 0, units(w), units(900));
         require(view->checkSizeConstraint(&at) == kResultTrue && view->onSize(&at) == kResultTrue,
                 "resizing: to " + std::to_string(w));
+        pump();
+        const RECT track = own_rect(setting(shown, 0, win::control));
+        const RECT value = own_rect(setting(shown, 0, win::value));
         const int now = width_of(own_rect(plot));
-        require(now > plot_width, "resizing: the plot narrowed at " + std::to_string(w));
+        const int headline = width_of(own_rect(item(shown, win::response_headline)));
+        const int choose = width_of(own_rect(item(shown, win::choose)));
+        const int bypass = width_of(own_rect(item(shown, win::bypass)));
+        if (w == 560) {
+            least_track = width_of(track);
+            least_headline = headline;
+            least_choose = choose;
+            least_bypass = bypass;
+        }
+        const std::string at_w = " at " + std::to_string(w);
+        require(std::abs(now - width_of(plot_opened) - units(w - 560)) <= 2 && now > plot_width,
+                "resizing: the plot " + std::to_string(now) + " wide" + at_w);
+        require(width_of(track) <= least_track + units(100) &&
+                    value.left - track.right <= units(16) &&
+                    headline <= std::max(least_headline, units(640)),
+                "resizing: Gain's trackbar " + std::to_string(width_of(track)) + ", the headline " +
+                    std::to_string(headline) + " wide" + at_w);
+        require(choose == least_choose && bypass == least_bypass,
+                "resizing: buttons resized" + at_w);
+        HWND out = outside(shown);
+        require(out == nullptr, "resizing: control " + std::to_string(GetDlgCtrlID(out)) +
+                                    " outside the window" + at_w);
         plot_width = now;
     }
 

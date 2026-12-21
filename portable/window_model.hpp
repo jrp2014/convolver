@@ -26,13 +26,20 @@ namespace convolver::view {
 // units of 1/96 inch (each window scales them to its screen): one column
 // top to bottom, the form's labels right-aligned with a colon. `width` is
 // the smallest width and the one the window opens at until it is given
-// another (EDGE-2: up to most_width where the host lets the user resize
-// it); the height fits the content (fit_height()). `inner` and the widths
-// made from it are at the smallest width: a wider window adds its extra
-// width to each.
+// another (EDGE-2: as wide as the user makes it where the host lets them
+// resize it); the height fits the content (fit_height()). `inner` and the
+// widths made from it are at the smallest width: a wider window adds its
+// extra width to the plot, the tables and the file names, while prose and
+// the settings keep to a readable width (reading_width()).
 namespace layout {
 inline constexpr double width = 560;
-inline constexpr double most_width = 1600;
+// No limit of design (jrp, 21 December 2026, removing the 1,600 of the
+// plan's test range): only far beyond any screen, so that a size in pixels
+// still fits the systems' integer sizes.
+inline constexpr double most_width = 30000;
+// EDGE-2 (jrp, 21 December 2026): "readability the constraint on the
+// contents": a line of prose holds about this many characters at most.
+inline constexpr double line_characters = 75;
 // EDGE-2: from this width, where Plot shows' line has room for them, Show
 // Cursor and Copy Data stand on it (the plan's 760-point size); narrower,
 // they stay under Plot options however they would fit, so the smallest
@@ -135,8 +142,16 @@ double gain_at_position(double position);
 double message_height(double text, double most);
 
 // EDGE-2: the width the window takes when it is given `given` (0 or less:
-// none given), within layout::width and layout::most_width.
+// none given), no less than layout::width (and within layout::most_width).
 double window_width(double given);
+
+// EDGE-2: the width of a part holding prose (a message, a note, Technical
+// details) or the settings' rows, which keep their controls together: what
+// it would take across the window (`wide`), at most a line of
+// layout::line_characters characters of `character` average width, but
+// never narrower than at the least width (`wide` less the window's `extra`
+// width over it).
+double reading_width(double wide, double extra, double character);
 
 // EDGE-2: how the window fits the height it has. The plot is the Response
 // workspace's plot (0 while it is not shown); `parts` are the parts that
