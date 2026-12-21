@@ -139,14 +139,14 @@ struct HostState {
     // Absent means an empty instance: identity at the host's rate and layout for
     // equal counts, otherwise (or when failed is set) silence.
     std::optional<Configuration> configuration;
-    // Saved and applied by the VST3 adapter only. The LV2 and AU adapters leave
+    // Saved and applied by VST3 and CLAP. The LV2 and AU adapters leave
     // bypass to the host, as those formats do, and ignore this flag.
     bool bypass = false;
     // A load failed and nothing was accepted, so the instance plays silence;
     // saved so that reopening a project stays silent. Never with a configuration.
     // Encoded as version 2; all other states stay version 1.
     bool failed = false;
-    // Saved and applied by the VST3 adapter only (VST3-4): the settings its
+    // Saved and applied by VST3 and CLAP (VST3-4): the settings its
     // parameters held. Encoded as version 3 whenever present, defaults
     // included (PLUG-35), so a preset saved at the defaults restores them,
     // or as version 4 when the gain mode is not Set (PLUG-10); every state

@@ -88,13 +88,14 @@ const char* name(Op);
 // is checked against them at once rather than at activation (the contract's
 // "state that arrives before the host is configured").
 enum class Known {
-    always,     // LV2: fixed at instantiation.
-    activation, // The host layer's reference driver: once activated with
-                // them, while they stay the same.
-    rendering,  // VST3 and the AU (PLUG-84): while started, and afterwards
-                // while they match the last start that processed audio
-                // (portable/host_settling.hpp). Restored state is always
-                // kept, silent with the reason while it does not suit.
+    active_only, // CLAP supplies the sample rate only for the active period.
+    always,      // LV2: fixed at instantiation.
+    activation,  // The host layer's reference driver: once activated with
+                 // them, while they stay the same.
+    rendering,   // VST3 and the AU (PLUG-84): while started, and afterwards
+                 // while they match the last start that processed audio
+                 // (portable/host_settling.hpp). Restored state is always
+                 // kept, silent with the reason while it does not suit.
 };
 
 struct Format {

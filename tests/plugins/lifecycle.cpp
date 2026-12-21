@@ -156,6 +156,8 @@ bool known(const Context& x, const Model& m) {
     if (!m.configured)
         return false;
     switch (x.format.known) {
+    case Known::active_only:
+        return m.active;
     case Known::always:
         return true;
     case Known::activation:

@@ -339,6 +339,8 @@ x64:
 | `CONVOLVER_BUILD_AU` | OFF | Audio Unit adapter (macOS); see [Audio Unit](#audio-unit) |
 | `CONVOLVER_AU_SDK` | empty | AudioUnitSDK source folder |
 | `CONVOLVER_AU_FILE_READER` | AUDIOTOOLBOX | How the Audio Unit reads the filter files chosen in its window: `AUDIOTOOLBOX` (macOS's own) or `LIBSNDFILE` (as the tools and the other platforms read them; needs I/O, and the component then needs libsndfile wherever it runs); see [Audio Unit](#audio-unit) |
+| `CONVOLVER_BUILD_CLAP` | OFF | [Experimental CLAP adapter](#experimental-clap-adapter) |
+| `CONVOLVER_CLAP_SDK` | empty | Root of the CLAP 1.2.11 source tree |
 | `CONVOLVER_BUILD_LV2` | OFF | LV2 adapter; see [LV2](#lv2) |
 | `CONVOLVER_LV2_SDK` | empty | lv2 source folder whose `include/` holds the headers, in place of the `lv2` package that `pkg-config` finds; release candidates use the one in the corresponding source |
 | `CONVOLVER_PACKAGE_PLUGINS` | OFF | Stage the VST3 bundle, tools and examples for distribution, with the Audio Unit and LV2 bundle when they are built |
@@ -1049,3 +1051,21 @@ everything below is untested. To build for an older macOS:
 | An option seems to be ignored | It is cached from an earlier configure; set it explicitly or use a fresh build folder |
 | A plug-in loads in the tests but not in a host | Sanitizers are on, a runtime library is missing, or macOS rejected the signature; see [VST3](#vst3) |
 | Enabling the CLI fails with I/O off | The CLI needs `CONVOLVER_BUILD_IO=ON` |
+
+## Experimental CLAP adapter
+
+Use the normal native prerequisites and the CLAP 1.2.11 headers.
+For a Linux build from the repository root, run
+
+```sh
+python3 scripts/release/sources.py --latest --fetch --version clap=1.2.11 --cache build-clap/cache --destination build-clap/sdk clap
+cmake -S . -B build-clap -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_CLAP=ON -DCONVOLVER_CLAP_SDK="$PWD/build-clap/sdk/clap"
+cmake --build build-clap --target convolver_clap_adapter convolver_clap_harness convolver_clap_lifecycle
+ctest --test-dir build-clap -R '^clap\.' --output-on-failure
+```
+
+The module is `build-clap/clap/Convolver.clap`. Use that folder in
+`CLAP_PATH` for a local host. If clap-validator 0.4.1 is on PATH at
+configure time, CTest adds validation to non-sanitized builds. The SDK
+root must contain `include/clap/clap.h`. Keep its MIT licence with the
+module. The normal build and installers omit this adapter.

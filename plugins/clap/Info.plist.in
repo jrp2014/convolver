@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key><string>Convolver</string>
+    <key>CFBundleIdentifier</key><string>${CONVOLVER_ID_CLAP_BUNDLE}</string>
+    <key>CFBundlePackageType</key><string>BNDL</string>
+    <key>CFBundleName</key><string>Convolver</string>
+    <key>CFBundleVersion</key><string>${PROJECT_VERSION}</string>
+    <key>CFBundleShortVersionString</key><string>${PROJECT_VERSION}</string>
+</dict>
+</plist>

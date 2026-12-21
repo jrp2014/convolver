@@ -153,6 +153,20 @@ same damaged states as encoding and decoding in memory, and measures what
 each allocates; `vst3.adapter` `streamed_state` checks the stream's
 length word and its refusals.
 
+## CLAP project state
+
+The experimental adapter writes a single stream. The first four bytes
+give the unsigned little-endian length of the CNVS payload alone. It
+includes bypass and settings, including the Latency chosen while a host
+restart is pending. CVCS version 1 follows, as in the controller chunk
+[below](#preset-files). A missing or invalid name does not invalidate
+the filter. Only a matching identity can supply a display name.
+
+A restore during playback prepares the filter at the current latency
+and requests a restart if the saved setting differs. The host sees the
+new latency only during activation. When stopped and deactivated, CLAP
+has no current rate, so the next activation checks the filter again.
+
 ## Preset files
 
 `convolver-preset` ([user guide](../use/presets.md)) writes the same **encoded
