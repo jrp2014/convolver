@@ -62,6 +62,18 @@
         "vst3"
       ]
     },
+    "clap": {
+      "upstream": "https://github.com/free-audio/clap",
+      "tag_prefix": "",
+      "url": "https://codeload.github.com/free-audio/clap/tar.gz/{revision}",
+      "archive": "clap.tar.gz",
+      "directory": "clap",
+      "license": "MIT",
+      "notice": "LICENSE",
+      "formats": [
+        "clap"
+      ]
+    },
     "lv2": {
       "upstream": "https://github.com/lv2/lv2",
       "tag_prefix": "v",

@@ -90,7 +90,8 @@ REQUIRED_DEPENDENCIES = {
     'pffft',
     'libsndfile',
 }
-PLUGIN_FORMATS = {'vst3', 'lv2', 'au'}
+SHIPPED_FORMATS = {'vst3', 'lv2', 'au'}
+PLUGIN_FORMATS = SHIPPED_FORMATS | {'clap'}
 
 
 def used_dependencies(policy, formats=('vst3',), backend='AUTO'):
@@ -132,7 +133,8 @@ def validate_policy(policy, source=None):
         raise ValueError('base_commit must be an immutable revision')
     # prepare_release also reads older tags, where PFFFT was vendored.
     required = REQUIRED_DEPENDENCIES if policy['schema'] == 3 else REQUIRED_DEPENDENCIES - {'pffft'}
-    if set(policy.get('dependencies', {})) != required:
+    # Older tags predate the opt-in CLAP SDK. No distribution ships it yet.
+    if set(policy.get('dependencies', {})) not in (required, required | {'clap'}):
         raise ValueError('missing or unexpected dependencies')
     for name, rule in policy['dependencies'].items():
         _validate_rule(name, rule, policy['dependencies'])
@@ -183,7 +185,7 @@ def validate_policy(policy, source=None):
         # What each platform's package ships (PLUG-5): VST3 everywhere, the
         # Audio Unit only on macOS, LV2 on Linux (LV2-5).
         formats = platform.get('formats')
-        if not isinstance(formats, list) or 'vst3' not in formats or not set(formats) <= PLUGIN_FORMATS:
+        if not isinstance(formats, list) or 'vst3' not in formats or not set(formats) <= SHIPPED_FORMATS:
             raise ValueError(f'{name}: formats must list the plug-in formats shipped, VST3 included')
         if 'au' in formats and platform.get('os') != 'Darwin':
             raise ValueError(f'{name}: only macOS packages can hold the Audio Unit')

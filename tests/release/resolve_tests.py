@@ -42,6 +42,7 @@ def digest(url):
 
 # Upstream tags as each repository might have them, newest last.
 TAGS = {
+    'https://github.com/free-audio/clap': {'1.2.11': 'a' * 40},
     'https://github.com/steinbergmedia/vst3sdk': {
         'v3.8.0_build_66': '1' * 40,
         'v3.8.1_build_84': '2' * 40,
@@ -193,7 +194,7 @@ class ResolveTests(unittest.TestCase):
 
     def test_every_dependency_resolves_to_its_newest_release(self):
         records = self.resolve()
-        self.assertEqual(set(records), contract.REQUIRED_DEPENDENCIES)
+        self.assertEqual(set(records), contract.REQUIRED_DEPENDENCIES | {'clap'})
         self.assertEqual((records['lv2']['version'], records['lv2']['revision']), ('1.18.10', '5' * 40))
         self.assertIn('pffft', records)
         self.assertEqual(records['pffft']['version'], '1.3.2')
@@ -284,7 +285,7 @@ class ResolveTests(unittest.TestCase):
 
     def test_unknown_names(self):
         with self.assertRaisesRegex(resolve.ResolveError, 'unknown dependencies'):
-            self.resolve({'clap'})
+            self.resolve({'unknown'})
         with self.assertRaisesRegex(resolve.ResolveError, 'not being resolved'):
             self.resolve({'lv2'}, {'fftw': '3.3.10'})
 
