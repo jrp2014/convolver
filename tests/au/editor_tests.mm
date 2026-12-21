@@ -326,13 +326,10 @@ void window() {
     NSView* made = [factory uiViewForAudioUnit:unit.get() withSize:NSMakeSize(0, 0)];
     require([made isKindOfClass:[CONVOLVER_DIAGNOSTIC_VIEW class]], "no Convolver view");
     CONVOLVER_DIAGNOSTIC_VIEW* view = static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>(made);
-    // Fitted to its content, whatever size the host offers (jrp's GarageBand
-    // run: the first version filled a large window and left it mostly blank).
-    // The bounds allow the form (Filter, Gain, Mix, Latency) and the Audio
-    // facts of an empty unit, and keep the window within a 13-inch screen
-    // with the host's own title bar and controls.
-    require(NSWidth(view.frame) == 560 && NSHeight(view.frame) >= 300 &&
-                NSHeight(view.frame) <= 680,
+    // PLUG-110: the opening size, 560 by 640 with no size remembered,
+    // whatever size the host offers (jrp's GarageBand run: the first version
+    // filled a large window and left it mostly blank).
+    require(NSWidth(view.frame) == 560 && NSHeight(view.frame) == convolver::view::opening_height,
             "empty window size " + std::to_string(NSWidth(view.frame)) + " x " +
                 std::to_string(NSHeight(view.frame)));
     NSView* offered = [factory uiViewForAudioUnit:unit.get() withSize:NSMakeSize(1270, 1120)];
@@ -484,12 +481,18 @@ void window() {
                     " in a view " + text(NSStringFromRect(view.frame)));
     };
     bottom_inside("Speakers");
-    const auto on_speakers = NSHeight(view.frame);
+    // PLUG-110: the frame, the bar and playback stay where they are as the
+    // workspace changes.
+    const NSRect on_speakers = view.frame;
+    const NSRect bar_then = in_view(view.workspaceBar);
+    const NSRect gain_then = in_view(view.settingSliders[0]);
     [view showWorkspace:2];
     require(view.detailsWorkspace.superview && !view.detailsWorkspace.hidden &&
                 view.speakersWorkspace.hidden && view.responseWorkspace.hidden &&
-                NSHeight(view.frame) != on_speakers,
-            "Details replace Speakers and the window fits them");
+                NSEqualRects(view.frame, on_speakers) &&
+                NSEqualRects(in_view(view.workspaceBar), bar_then) &&
+                NSEqualRects(in_view(view.settingSliders[0]), gain_then),
+            "Details replace Speakers in the same frame: " + text(NSStringFromRect(view.frame)));
     bottom_inside("Details");
     // Everything sits inside the view, top to bottom: the top line, the
     // problems area with its text, then in Details the Audio facts and
@@ -517,22 +520,31 @@ void window() {
                 NSMinY(gain_row) > NSMaxY(copy) && NSMaxY(gain_row) <= NSHeight(view.frame) &&
                 std::abs(NSMidY(copy) - NSMidY(disclosure)) < 8,
             "layout: " + frames());
-    // The file, software and log lines are folded away, and opening them
-    // makes the window taller by their height, closing returns it.
-    const auto folded = NSHeight(view.frame);
+    // The file, software and log lines are folded away. PLUG-110: opening
+    // them makes the workspace longer, which scrolls, and moves neither the
+    // frame, the disclosure nor playback; closing gives the room back.
+    NSScrollView* workspace = view.detailsWorkspace.enclosingScrollView;
+    const NSRect folded = view.frame, disclosure_then = in_view(view.referenceButton);
+    const CGFloat folded_content = NSHeight(workspace.documentView.frame);
     require(view.referenceField.hidden && view.referenceButton.state == NSControlStateValueOff,
             "the reference lines are not folded away");
     [view showReference:YES];
-    require(view.referenceField.enclosingScrollView.hasVerticalScroller,
-            "Technical details need a scrollbar");
-    require(!view.referenceField.hidden && NSHeight(view.frame) > folded + 20 &&
+    require(workspace.hasVerticalScroller && workspace.scrollerStyle == NSScrollerStyleLegacy &&
+                view.referenceField.enclosingScrollView == workspace,
+            "Technical details scroll with the workspace, with a visible scroll bar");
+    require(!view.referenceField.hidden && NSEqualRects(view.frame, folded) &&
+                NSHeight(workspace.documentView.frame) > folded_content + 20 &&
+                NSEqualRects(in_view(view.referenceButton), disclosure_then) &&
+                NSEqualRects(in_view(view.settingSliders[0]), gain_then) &&
                 contains(view.referenceField.stringValue, "Software\tConvolver ") &&
                 contains(view.referenceField.stringValue, "Log\t"),
-            "opened reference: " + std::to_string(NSHeight(view.frame)) + ": " +
+            "opened reference: " + text(NSStringFromRect(view.frame)) + ": " +
                 text(view.referenceField.stringValue));
     [view showReference:NO];
-    require(NSHeight(view.frame) == folded, "closing the reference lines left the window " +
-                                                std::to_string(NSHeight(view.frame)) + " high");
+    require(NSEqualRects(view.frame, folded) &&
+                NSHeight(workspace.documentView.frame) == folded_content,
+            "closing the reference lines left the workspace " +
+                std::to_string(NSHeight(workspace.documentView.frame)) + " high");
 
     // Accessibility: named controls (VoiceOver reads the label or title).
     // AppKit supplies the buttons' role itself, and on a CI runner with no
@@ -969,6 +981,17 @@ void delayed_gain_report(bool loaded) {
                         : !held->gain_note.empty() && text(note.stringValue) == held->gain_note &&
                               !note.hidden),
             "missing initial AU Gain number or note");
+    // PLUG-110: the note has a slot of its own, so a change of Gain mode
+    // moves no control and leaves the frame as it was.
+    const auto in_view = [&](NSView* v) { return [view convertRect:v.bounds fromView:v]; };
+    const NSRect frame_then = view.frame, slider_then = in_view(slider),
+                 latency_then = in_view(view.settingMenus.lastObject),
+                 mix_then = in_view(view.settingSliders.lastObject);
+    const auto unmoved = [&] {
+        return NSEqualRects(view.frame, frame_then) && NSEqualRects(in_view(slider), slider_then) &&
+               NSEqualRects(in_view(view.settingMenus.lastObject), latency_then) &&
+               NSEqualRects(in_view(view.settingSliders.lastObject), mix_then);
+    };
     // Keep the factory's real parameter callbacks. Only the synchronous
     // read in the menu action sees the previous report.
     ConvolverReportSource delayed = ^{
@@ -980,8 +1003,9 @@ void delayed_gain_report(bool loaded) {
     [view setValue:source forKey:@"report_"];
     require(mode.indexOfSelectedItem == static_cast<NSInteger>(next) &&
                 [box.stringValue isEqualToString:@"…"] && box.enabled && !box.editable &&
-                !slider.enabled && note.hidden && note.stringValue.length == 0 &&
-                text(slider.accessibilityValueDescription) == convolver::view::pending_gain_help,
+                !slider.enabled && !note.hidden && note.stringValue.length == 0 &&
+                text(slider.accessibilityValueDescription) == convolver::view::pending_gain_help &&
+                unmoved(),
             "pending AU Gain: " + text(box.stringValue) + " | " + text(note.stringValue));
 
     const auto current = report(unit);
@@ -995,9 +1019,8 @@ void delayed_gain_report(bool loaded) {
         [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
     const auto spoken = loaded ? current.gain_played + " dB" : current.gain_note;
     require(text(box.stringValue) == current.gain_played &&
-                text(note.stringValue) == current.gain_note &&
-                note.hidden == current.gain_note.empty() && !timer.valid &&
-                text(slider.accessibilityValueDescription) == spoken,
+                text(note.stringValue) == current.gain_note && !note.hidden && unmoved() &&
+                !timer.valid && text(slider.accessibilityValueDescription) == spoken,
             "AU Gain after the menu's follow-up: " + text(box.stringValue) + " | " +
                 text(note.stringValue) + " | " + text(slider.accessibilityValueDescription));
     [host close];
@@ -1005,8 +1028,11 @@ void delayed_gain_report(bool loaded) {
     unit.uninitialize();
 }
 
-// A live report replacement should reveal its first row, but an unrelated
-// update must leave the reader's scroll position alone.
+// PLUG-110: long Technical details scroll with the workspace, which keeps
+// the reader's place whatever a refresh brings, and each workspace keeps
+// its own place. Opening them near the bottom of the screen, as PLUG-109
+// found in GarageBand, changes neither the view's frame nor the host's
+// window: the room comes from the workspace, which scrolls.
 void details_scroll() {
     __block HostReport current;
     current.reference.assign(40, {"File", "room.wav"});
@@ -1020,28 +1046,38 @@ void details_scroll() {
         settings:@[]
         bypass:nil
         loader:nil];
+    const NSSize opened = view.frame.size;
     [view showWorkspace:2]; // PLUG-102: Technical details are in Details.
     [view showReference:YES];
     NSTextField* field = view.referenceField;
-    const auto at_top = [&] {
-        const NSRect visible = field.enclosingScrollView.documentVisibleRect;
-        return field.isFlipped ? NSMinY(visible) < 1
-                               : NSMaxY(visible) >= NSHeight(field.bounds) - 1;
+    NSScrollView* workspace = field.enclosingScrollView;
+    NSClipView* clip = workspace.contentView;
+    require(workspace == view.detailsWorkspace.enclosingScrollView &&
+                NSHeight(workspace.documentView.frame) > NSHeight(clip.bounds) &&
+                NSMinY(clip.bounds) < 1 && NSEqualSizes(view.frame.size, opened),
+            "long details did not open in the workspace, at its top, in the same frame");
+    const auto scroll_to = [&](CGFloat y) {
+        [clip scrollToPoint:NSMakePoint(0, y)];
+        [workspace reflectScrolledClipView:clip];
     };
-    require(NSHeight(field.bounds) > NSHeight(field.enclosingScrollView.documentVisibleRect) &&
-                at_top(),
-            "long details did not open at the top");
-    [field scrollPoint:NSMakePoint(0, field.isFlipped ? NSHeight(field.bounds) : 0)];
+    scroll_to(200);
+    const CGFloat place = NSMinY(clip.bounds);
     current.filter_name = "another.wav";
     [view refresh];
-    require(!at_top(), "an unrelated update moved the reader");
+    require(NSMinY(clip.bounds) == place && place > 0, "an unrelated update moved the reader");
     current.reference.insert(current.reference.begin(), {"Refused file", "other.wav"});
     [view refresh];
-    require(at_top() && [field.stringValue hasPrefix:@"Refused file"],
-            "new details did not start at the top");
+    require(NSMinY(clip.bounds) == place && [field.stringValue hasPrefix:@"Refused file"],
+            "new details moved the reader");
+    // Each workspace has its own place: Speakers opens at its top and
+    // Details comes back where the reader left it.
+    [view showWorkspace:1];
+    require(NSMinY(clip.bounds) < 1, "Speakers opened at Details' place");
+    [view showWorkspace:2];
+    require(NSMinY(clip.bounds) == place, "Details lost the reader's place");
 
-    // PLUG-109: leave 150 points below the refusal, 50 short of the
-    // usual expansion. Include space for the host's own footer.
+    // PLUG-109's case: a refusal, then the details opened in a window near
+    // the bottom of the screen.
     [view showReference:NO];
     current.status.status = HostStatus::load_failed;
     current.filter_refused = "Could not load “Downloads/filter.cfg”.";
@@ -1063,20 +1099,13 @@ void details_scroll() {
     [host orderFrontRegardless];
     const NSRect frame = host.frame;
     [view showReference:YES];
-    const CGFloat growth = NSHeight(view.frame) - closed.height;
-    require(growth > 100 && growth <= NSMinY(frame) - NSMinY(screen) &&
-                NSEqualRects(frame, host.frame) && view.availableHeight == 0,
-            "expanded details ran off screen or changed the host window: growth " +
-                std::to_string(growth));
-    NSScrollView* scroll = field.enclosingScrollView;
-    require(scroll.scrollerStyle == NSScrollerStyleLegacy && scroll.verticalScroller &&
-                !scroll.verticalScroller.hidden,
-            "long details have no visible scroll cue at rest");
-    [view showReference:NO];
-    [host setFrameOrigin:NSMakePoint(NSMinX(frame), NSMinY(screen) + 220)];
-    [view showReference:YES];
-    require(NSHeight(view.frame) > closed.height + growth,
-            "the temporary screen limit survived a move to more space");
+    require(NSEqualSizes(view.frame.size, closed) && NSEqualRects(frame, host.frame) &&
+                NSHeight(workspace.documentView.frame) > NSHeight(clip.bounds) &&
+                workspace.scrollerStyle == NSScrollerStyleLegacy && workspace.verticalScroller &&
+                !workspace.verticalScroller.hidden,
+            "expanded details changed the frame or the host window, or have no visible scroll "
+            "cue: view " +
+                text(NSStringFromRect(view.frame)));
     [view removeFromSuperview];
     [host close];
 }
@@ -1085,9 +1114,10 @@ void details_scroll() {
 // only Speakers' words. A refresh as audio plays never fits the window,
 // never sets the problems area's text (a selection in it stays, and the fix
 // button's "Copied" stays its copied_ms), and samples going over full
-// scale move nothing. Many outputs and long messages scroll, the last
-// setting ends inside the view, and a host that keeps the window short
-// (availableHeight) still has everything in reach.
+// scale move nothing. PLUG-110: many outputs scroll with the workspace and
+// a long message in its own area, inside the view, and a host that gives
+// the window less than its least height still has everything in reach,
+// the top line with Bypass in view.
 void meters_never_move_the_window() {
     __block HostReport current;
     current.status.status = HostStatus::load_failed;
@@ -1140,11 +1170,10 @@ void meters_never_move_the_window() {
         for (NSView* v in @[ view.bypassButton, view.problemsArea, view.workspaceBar ])
             require(NSMinY(in_view(v)) >= 0 && NSMaxY(in_view(v)) <= NSHeight(view.frame),
                     std::string(where) + ": a control outside the view");
-        NSView* last =
-            view.speakersWorkspace.hidden ? view.detailsWorkspace : view.speakersWorkspace;
-        require(NSMaxY(in_view(last)) <= NSHeight(view.frame) - 12 + 1,
+        NSView* workspace = view.speakersWorkspace.enclosingScrollView;
+        require(NSMaxY(in_view(workspace)) <= NSHeight(view.frame) - 12 + 1,
                 std::string(where) + ": the workspace ends at " +
-                    std::to_string(NSMaxY(in_view(last))) + " in a view " +
+                    std::to_string(NSMaxY(in_view(workspace))) + " in a view " +
                     std::to_string(NSHeight(view.frame)) + " high");
     };
     all_inside("a refusal");
@@ -1233,8 +1262,8 @@ void meters_never_move_the_window() {
                 view.referenceField.currentEditor.selectedRange.length == 4,
             "a meter refresh dropped the selection in Technical details or fitted the window");
     [host makeFirstResponder:nil];
-    // Shown once nothing is selected, and still not fitted: the details
-    // scroll in the height they have (decision 25).
+    // Shown once nothing is selected, and still not laid out again: the
+    // details scroll with the workspace (decision 25, PLUG-110).
     const NSRect details_frame = view.frame;
     tick(.5f, 0);
     const CGFloat details_needs =
@@ -1244,8 +1273,8 @@ void meters_never_move_the_window() {
                  .height);
     require(view.fitCount == details_fits && NSEqualRects(view.frame, details_frame) &&
                 contains(view.referenceField.stringValue, "Average block") &&
-                NSHeight(view.referenceField.frame) >= details_needs + 4,
-            "Processing time after the selection moved the window or lost its bottom margin: " +
+                NSHeight(view.referenceField.frame) >= details_needs,
+            "Processing time after the selection moved the window or lost a line: " +
                 text(view.referenceField.stringValue));
     // Its last line can be scrolled to (jrp's and Codex's review of
     // 10e6c7d7: the frame stayed 294 points while the text needed 342).
@@ -1317,25 +1346,32 @@ void meters_never_move_the_window() {
     const auto scrolls = [](NSView* document) {
         return NSHeight(document.frame) > NSHeight(document.enclosingScrollView.frame) + 1;
     };
-    require(scrolls(view.explanationView) && scrolls(view.outputRowsField) &&
-                NSHeight(view.explanationView.enclosingScrollView.frame) <=
-                    convolver::view::layout::most_text + 1 &&
-                NSHeight(view.outputRowsField.enclosingScrollView.frame) <=
-                    convolver::view::layout::most_text + 1,
-            "the long problem and 24 outputs do not scroll");
+    NSScrollView* workspace = view.speakersWorkspace.enclosingScrollView;
+    require(scrolls(view.explanationView) && scrolls(workspace.documentView) &&
+                view.outputRowsField.enclosingScrollView == workspace &&
+                NSEqualRects(view.frame, frame),
+            "the long problem and 24 outputs do not scroll, or the frame changed: " +
+                text(NSStringFromRect(view.frame)));
     all_inside("24 outputs and a long problem");
-    const CGFloat natural = NSHeight(view.frame);
 
-    // A host that keeps the window shorter: the long parts give way, the
-    // top line, the problems area, the bar and Speakers stay inside it.
-    view.availableHeight = natural - 150;
-    require(NSHeight(view.frame) <= natural - 150 + 1 && scrolls(view.explanationView) &&
-                scrolls(view.outputRowsField),
-            "a short host window: " + std::to_string(NSHeight(view.frame)) + " of " +
-                std::to_string(natural - 150));
-    all_inside("a short host window");
-    view.availableHeight = 0;
-    require(NSHeight(view.frame) == natural, "the window did not return to its content's height");
+    // A host that forces the window below its least height: everything
+    // under the top line scrolls as one, the workspace whole inside it, the
+    // top line with Bypass at the top; a size the host gives is not the
+    // user's, so it is not remembered.
+    NSScrollView* body = view.workspaceBar.enclosingScrollView;
+    const NSSize least = [view sizeWithin:NSMakeSize(560, 100)];
+    require(least.height > 300 && least.height < 640,
+            "the least height: " + std::to_string(least.height));
+    [view takeSize:NSMakeSize(560, least.height - 150) user:NO];
+    require(NSHeight(view.frame) == least.height - 150 && scrolls(body.documentView) &&
+                NSHeight(workspace.frame) >= NSHeight(workspace.documentView.frame) - 1 &&
+                NSMinY(in_view(view.bypassButton)) >= 0,
+            "a forced short window: " + std::to_string(NSHeight(view.frame)));
+    [view takeSize:frame.size user:NO];
+    require(NSEqualRects(view.frame, frame) && !scrolls(body.documentView) &&
+                NSHeight(body.documentView.frame) <= NSHeight(body.contentView.bounds) + 1,
+            "the window did not return to the size given");
+    all_inside("the size given back");
     [host close];
 }
 
@@ -1475,6 +1511,23 @@ void files() {
     write_impulse_wav(long_named, 44100, 2, 8);
     require([view loadFile:@(long_named.c_str())], "long-named stereo file refused");
     const CGFloat active_height = NSHeight(view.frame);
+    // PLUG-110: the frame and every playback control, which nothing the
+    // window shows may move (stays_put below).
+    const NSRect frame_then = view.frame;
+    NSArray<NSView*>* playback =
+        [[view.settingSliders arrayByAddingObjectsFromArray:view.settingMenus]
+            arrayByAddingObjectsFromArray:view.settingValues];
+    std::vector<NSRect> playback_then;
+    for (NSView* v in playback)
+        playback_then.push_back(in_view(v));
+    const auto stays_put = [&](const char* when) {
+        bool same = NSEqualRects(view.frame, frame_then);
+        for (NSUInteger i = 0; i < playback.count; ++i)
+            same = same && NSEqualRects(in_view(playback[i]), playback_then[i]);
+        require(same, std::string(when) + ": the frame or playback moved: view " +
+                          text(NSStringFromRect(view.frame)) + ", Gain " +
+                          text(NSStringFromRect(in_view(view.settingSliders[0]))));
+    };
     const NSRect name_then = in_view(view.filterNameField);
     const NSRect chooser_then = in_view(view.chooseButton);
     const NSRect status_then = in_view(view.statusField);
@@ -1499,14 +1552,19 @@ void files() {
         "active layout with long-named watch note: chooser " +
             text(NSStringFromRect(chooser_then)) + ", name " + text(NSStringFromRect(name_then)) +
             ", watch " + text(view.watchNoteField.stringValue));
-    // PLUG-77: while Mix's note is hidden, the gap between Mix and Latency
-    // matches the 12 pt gap between Gain and Mix (not 4 pt).
+    // PLUG-77, PLUG-110: the Mix note's slot is 4 points under Mix and as
+    // tall as its longest note, whether or not one shows, so Latency is
+    // that slot and 12 points under Mix.
     {
         const NSRect mix_row = in_view(view.settingSliders[1].superview.superview);
         const NSRect latency_row = in_view(view.settingMenus[1].superview);
+        const NSRect slot = in_view(view.mixNoteField);
         const CGFloat gap = NSMinY(latency_row) - NSMaxY(mix_row);
-        require(gap >= 10 && gap <= 14,
-                "Mix to Latency gap with hidden note: " + std::to_string(gap));
+        require(view.mixNoteField.stringValue.length == 0 && !view.mixNoteField.hidden &&
+                    NSHeight(slot) >= 12 && std::abs(NSMinY(slot) - NSMaxY(mix_row) - 4) <= 1 &&
+                    std::abs(gap - (4 + NSHeight(slot) + 12)) <= 2,
+                "Mix to Latency with the note's slot: gap " + std::to_string(gap) + ", slot " +
+                    text(NSStringFromRect(slot)));
     }
     // Refuse a replacement while watching: the top line stays put, the watch
     // note still names the watched file, and the problems area says what was
@@ -1528,7 +1586,7 @@ void files() {
                 contains(view.explanationView.string,
                          "Choose a mono, stereo or true-stereo filter for this stereo track.") &&
                 [view.problemFixButton.title isEqualToString:@"Choose File…"] &&
-                refused_height > active_height + 20 &&
+                refused_height == active_height &&
                 std::abs(NSMinX(name_now) - NSMinX(name_then)) <= 1 &&
                 std::abs(NSMinY(name_now) - NSMinY(name_then)) <= 1 &&
                 NSEqualRects(in_view(view.chooseButton), chooser_then) &&
@@ -1542,6 +1600,7 @@ void files() {
                 text(NSStringFromRect(area_frame)) + ": " +
                 text(view.problemHeadlineField.stringValue) + " / " +
                 text(view.explanationView.string));
+    stays_put("a refusal");
     {
         // The review of #709: the refusal reads in the ordinary text colour,
         // in semibold, which keeps its contrast in Light mode; the symbol
@@ -1594,6 +1653,27 @@ void files() {
                 std::to_string(active_height));
     unit.set_bypass(false);
     [view refresh];
+    stays_put("recovery, watching and bypass");
+    // PLUG-110 (jrp, 21 December 2026): changing workspaces, opening the
+    // disclosures and changing Gain mode move neither the frame nor any
+    // playback control.
+    for (NSInteger segment : {1, 2, 0, 2}) {
+        [view showWorkspace:segment];
+        stays_put("a workspace");
+    }
+    [view showReference:YES];
+    stays_put("Technical details opened");
+    [view showReference:NO];
+    for (const auto mode : {GainMode::estimate, GainMode::no_clipping, GainMode::set}) {
+        check(AudioUnitSetParameter(unit.get(), au::gain_mode_parameter, kAudioUnitScope_Global, 0,
+                                    static_cast<AudioUnitParameterValue>(mode), 0),
+              "Gain mode from the host");
+        for (int i = 0; i < 20 && report(unit).reported_gain_mode != mode; ++i)
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, false);
+        [view refresh];
+        stays_put("a Gain mode");
+    }
+    [view showWorkspace:0];
     // Reload stereo.wav for the subsequent choose-request test.
     require([view loadFile:@(stereo.c_str())], "the stereo file was refused after recovery");
 
@@ -2058,26 +2138,26 @@ void response_workspace() {
     require(response.hidden, "Response hidden in Details");
     [view showWorkspace:0];
     require(!response.hidden && response.content.view == ResponseView::frequency, "Response again");
-    // EDGE-2: the view resizes with its host's window while the user drags
-    // its edge, and otherwise keeps its own size, which the host follows
-    // (pluginval's host follows the view's frame: taking its frames fed
-    // each change back). A size taken gives the view its width, and where
-    // Plot shows' line has room, Show Cursor and Copy Data stand on it. A
-    // size that is not the user's leaves the height to the content, and
-    // nothing is remembered.
+    // EDGE-2, PLUG-110: the view resizes with its host's window and lays
+    // itself out for whatever size it is given, never setting its own frame
+    // (pluginval's host follows the view's frame: a view that answered a
+    // frame with another fed each change back). A size gives the view its
+    // width, and where Plot shows' line has room, Show Cursor and Copy Data
+    // stand on it; the plot takes the height. Only a size the user drags to
+    // is remembered.
     {
         require(view.autoresizingMask == (NSViewWidthSizable | NSViewHeightSizable),
                 "the view does not resize with the host's window");
         const NSRect opened = view.frame;
         const NSRect plot_opened = response.plot.frame;
         require(!response.optionsBeside && NSWidth(opened) == 560, "resizing: at 560 points");
-        [view setFrameSize:NSMakeSize(900, NSHeight(opened) + 300)];
-        require(NSEqualSizes(view.frame.size, opened.size),
-                "resizing: a frame set outside a live resize became " +
-                    text(NSStringFromRect(view.frame)));
+        const NSUInteger fits = view.fitCount;
+        [view setFrameSize:opened.size];
+        require(view.fitCount == fits, "resizing: the same size laid the view out again");
         [view takeSize:NSMakeSize(760, NSHeight(opened) + 200) user:NO];
-        require(NSWidth(view.frame) == 760 && NSHeight(view.frame) <= NSHeight(opened) &&
+        require(NSWidth(view.frame) == 760 && NSHeight(view.frame) == NSHeight(opened) + 200 &&
                     std::abs(NSWidth(response.plot.frame) - NSWidth(plot_opened) - 200) < 1 &&
+                    NSHeight(response.plot.frame) > NSHeight(plot_opened) + 150 &&
                     response.optionsBeside &&
                     response.cursorButton.superview == response.plotShowsMenu.superview &&
                     !response.cursorButton.hidden && !response.dataCopyButton.hidden,
@@ -2088,11 +2168,13 @@ void response_workspace() {
         require(response.optionsButton.hidden && !response.dataCopyButton.hidden,
                 "resizing: Impulse kept Plot options");
         [response chooseView:ResponseView::frequency];
-        // Narrower than the least: 560 points, the controls back in Plot options.
+        // Narrower than the least: laid out at 560 points, the controls back
+        // in Plot options; the frame stays the host's.
         [view takeSize:NSMakeSize(300, NSHeight(view.frame)) user:NO];
-        require(NSWidth(view.frame) == 560 && !response.optionsBeside &&
+        require(NSWidth(view.frame) == 300 && !response.optionsBeside &&
                     response.cursorButton.superview != response.plotShowsMenu.superview,
                 "resizing: at 300 points, view " + text(NSStringFromRect(view.frame)));
+        [view takeSize:opened.size user:NO];
     }
     [host close];
     {
@@ -2120,20 +2202,31 @@ void response_workspace() {
         require(NSWidth(view.frame) == 760 &&
                     NSHeight(view.frame) >= NSHeight(before) + 200 - 0.5 && response.optionsBeside,
                 "resizing: the user's drag to 760 gave " + text(NSStringFromRect(view.frame)));
-        // After the drag, a frame is the host's again: kept as the view's own.
+        // After the drag, a frame is the host's: taken, not remembered.
         const NSSize dragged = view.frame.size;
         [view setFrameSize:NSMakeSize(900, NSHeight(before))];
-        require(NSEqualSizes(view.frame.size, dragged),
+        require(NSWidth(view.frame) == 900,
                 "resizing: a frame after the drag became " + text(NSStringFromRect(view.frame)));
         [resized close];
         auto remembered = convolver::view::read_response_preferences(
             convolver::view::response_preferences_path());
         require(remembered.window_width == 760 &&
-                    std::abs(remembered.window_height - (NSHeight(before) + 200)) <= 1,
+                    std::abs(remembered.window_height - dragged.height) <= 1,
                 "resizing: the user's size remembered as " +
                     std::to_string(remembered.window_width) + " x " +
                     std::to_string(remembered.window_height));
-        // The next tests open the window at its least size.
+        // The next window opens at it.
+        auto* next =
+            static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>([factory uiViewForAudioUnit:unit.get()
+                                                                       withSize:NSZeroSize]);
+        const NSRect screen = NSScreen.mainScreen.visibleFrame;
+        const auto expected = convolver::view::opening_size(
+            {760, dragged.height}, {NSWidth(screen), NSHeight(screen)},
+            [next sizeWithin:NSMakeSize(560, 0)].height);
+        require(std::abs(NSWidth(next.frame) - expected.width) <= 1 &&
+                    std::abs(NSHeight(next.frame) - expected.height) <= 1,
+                "resizing: the next window opened at " + text(NSStringFromRect(next.frame)));
+        // The next tests open the window at the first size.
         remembered.window_width = remembered.window_height = 0;
         require(convolver::view::write_response_preferences(
                     convolver::view::response_preferences_path(), remembered),

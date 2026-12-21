@@ -77,7 +77,7 @@ typedef void (^ConvolverResponseStop)(void);
 @property(copy, nonatomic, nullable) void (^heightChanged)(void);
 // EDGE-2: the workspace's width, as the window's changes (the width made at
 // is the smallest), and the plot's height (or the Routing table's), as the
-// window shares out its height (fit_height()).
+// window shares out its height (frame_layout()).
 - (void)setWidth:(CGFloat)wide;
 @property(nonatomic) CGFloat plotHeight;
 // Whether Show Cursor and Copy Data stand beside Plot shows, as they do

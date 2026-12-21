@@ -5,6 +5,7 @@
 #import "view_layout.h"
 #include "window_model.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <functional>
@@ -15,11 +16,10 @@
 using namespace convolver::view;
 
 namespace {
-// The usual macOS panel layout (jrp's GarageBand run: the first version
-// filled whatever size the host offered and left most of it blank): 560
-// points wide and a height that fits the content, until the user resizes
-// the window (EDGE-2: up to 1,600 wide, the plot taking the room; widths_
-// and fit). One column of stack views, top
+// The usual macOS panel layout: one column, 560 points wide at least.
+// PLUG-110 (the stable frame): the window opens at the size the user last
+// gave one, or 560 by 640, and keeps the size it is given; the plot and the
+// workspace take the room (widths_ and fit). One column of stack views, top
 // to bottom in reading and Tab order; labels of the form right-aligned with
 // a colon, as Apple's forms are. PLUG-73: the sizes the Windows window
 // shares come from the window model (layout in window_model.hpp).
@@ -31,8 +31,6 @@ constexpr CGFloat fact_label = layout::fact_label;
 constexpr CGFloat symbol_size = 16; // A status or problem symbol.
 constexpr CGFloat padding = layout::padding;
 constexpr CGFloat text_width = inner - 2 * padding;
-constexpr CGFloat details_bottom = 6;            // Space below the last line at full scroll.
-constexpr CGFloat most_text = layout::most_text; // A list .cfg explains each entry.
 constexpr NSTimeInterval refresh_interval = refresh_ms / 1000.0;
 constexpr unsigned ticks_per_check = files_ms / refresh_ms; // Files are checked once a second.
 
@@ -191,14 +189,19 @@ NSAttributedString* speaker_rows_text(const std::vector<SpeakerRow>& rows) {
     return text;
 }
 
-// Sizes a scrolling part's text field, whose frame is set by hand, to the
-// height its text needs at its width; returns that height.
-CGFloat size_to_text(NSTextField* field, CGFloat bottom = 0) {
-    const CGFloat wide = field.preferredMaxLayoutWidth;
-    const auto size = [field.cell cellSizeForBounds:NSMakeRect(0, 0, wide, CGFLOAT_MAX)];
-    const CGFloat height = std::max(CGFloat{17}, ceil(size.height)) + bottom;
-    [field setFrameSize:NSMakeSize(wide, height)];
-    return height;
+// The height of the longest of `texts` in `field` at its width.
+CGFloat tallest(NSTextField* field, const std::vector<std::string>& texts) {
+    NSString* shown = field.stringValue;
+    CGFloat most = 0;
+    for (const auto& text : texts) {
+        field.stringValue = ns(text);
+        most = std::max(
+            most, ceil([field.cell cellSizeForBounds:NSMakeRect(0, 0, field.preferredMaxLayoutWidth,
+                                                                CGFLOAT_MAX)]
+                           .height));
+    }
+    field.stringValue = shown;
+    return most;
 }
 
 // The file, software and log lines: each "Label: value" as a row, the label
@@ -380,6 +383,21 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 } // namespace
 
 // The Choose Filter menu asks the view to fill in its recent files as it opens.
+#ifndef CONVOLVER_FLIPPED_VIEW
+#error                                                                                             \
+    "CONVOLVER_FLIPPED_VIEW names the window's container class; each format's CMakeLists.txt defines it."
+#endif
+// PLUG-110: a container laid out from the top, the document of the window's
+// scroll views, so what they hold starts at their top.
+@interface CONVOLVER_FLIPPED_VIEW : NSView
+@end
+
+@implementation CONVOLVER_FLIPPED_VIEW
+- (BOOL)isFlipped {
+    return YES;
+}
+@end
+
 @interface CONVOLVER_DIAGNOSTIC_VIEW () <NSMenuDelegate>
 // PLUG-45: examplesFolder as a path, empty without one.
 - (std::filesystem::path)examplesFolderPath;
@@ -390,10 +408,28 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     ConvolverDiagnosticsSource diagnostics_;
     ConvolverFileLoader loader_;
     CONVOLVER_SETTING* bypass_; // The format's bypass (diagnostic_view.h), or nil.
-    NSStackView* stack_;        // Everything, top to bottom.
-    NSScrollView* scroll_;      // The problems area's text, scrolling past most_text.
-    NSScrollView* detailsScroll_;
-    NSLayoutConstraint* detailsHeight_;
+    // PLUG-110 (the stable frame): the top line, pinned to the top edge;
+    // under it the body, which scrolls only when a host forces the window
+    // below its least height: the rest of the top (stack_), the workspace,
+    // which scrolls as one inside the height left (workspaceScroll_), and
+    // playback, which keeps the bottom edge.
+    NSStackView* topLine_;
+    NSScrollView* body_;
+    CONVOLVER_FLIPPED_VIEW* bodyDocument_;
+    NSStackView* stack_; // The problems area, the description and the workspace bar.
+    NSStackView* bar_;
+    NSScrollView* workspaceScroll_;
+    CONVOLVER_FLIPPED_VIEW* workspaceDocument_;
+    NSStackView* workspaces_; // Response, Speakers and Details, one shown.
+    NSStackView* playback_;
+    NSLayoutConstraint* workspaceHeight_; // Only below the least height: the workspace whole.
+    NSLayoutConstraint* playbackBottom_;  // Otherwise: playback keeps the bottom edge.
+    NSLayoutConstraint* gainSlot_;        // The notes' slots under Gain and Mix,
+    NSLayoutConstraint* mixSlot_;         // of fixed height (gain_note_texts()).
+    NSTextField* gainNoteField_;
+    std::array<CGFloat, workspaces.size()> scrolled_; // Each workspace's scroll position,
+    std::array<NSView*, workspaces.size()> focused_;  // and the control it had focused.
+    NSScrollView* scroll_; // The problems area's explanation, scrolling past its height.
     NSLayoutConstraint* scrollHeight_;
     NSStackView* audio_; // The Audio facts' rows, rebuilt when they change.
     OutputMeterReader meterReader_;
@@ -408,25 +444,16 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     std::optional<TopMessage> messageShown_;
     WindowAction fix_;
     NSStackView* descriptionRow_;
-    NSScrollView* rowsScroll_; // Speakers' rows, scrolling past most_text.
-    NSLayoutConstraint* rowsHeight_;
     std::optional<SpeakersContent> speakersShown_;
-    // Available height a host gives the window when it keeps it smaller
-    // than its content (availableHeight); 0 when it does not.
-    CGFloat available_;
-    // EDGE-2: the widths that follow the window's (inner at the smallest);
-    // the height the user gave it, which it keeps as its least (0: none);
-    // whether the user gave this window its size, remembered when it
-    // closes; and the room left above playback when a workspace without a
-    // plot has more height than it needs.
+    // EDGE-2: the widths that follow the window's (inner at the smallest).
+    // PLUG-110: the size the user last gave this window, remembered when it
+    // closes (sized_), never one a host or a screen limited it to; and
+    // whether the view is still being made, when its frame is its own.
     Widths widths_;
-    CGFloat chosen_;
+    NSSize userSize_;
     BOOL sized_;
-    BOOL fitting_;  // The view is setting its own frame,
-    NSSize fitted_; // to this size.
-    BOOL dragged_;  // Between the window's live resize starting and ending.
-    NSView* spare_;
-    NSLayoutConstraint* spareHeight_;
+    BOOL dragged_; // Between the window's live resize starting and ending.
+    BOOL building_;
     NSLayoutConstraint* slotHeight_; // Speakers' slot under the rows.
     // While show: changes several parts at once, the fit waits for its end.
     BOOL fitHeld_;
@@ -456,17 +483,21 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                      settings:(NSArray<CONVOLVER_SETTING*>*)settings
                        bypass:(CONVOLVER_SETTING*)bypass
                        loader:(ConvolverFileLoader)loader {
-    // The view's own size: the frame gives only its position. EDGE-2: the
-    // width the user last gave a window, where it is remembered.
+    // The view's own size: the frame gives only its position. PLUG-110: it
+    // opens at the size the user last gave a window, where it is
+    // remembered, or 560 by 640, within the screen (opening_size()).
     ResponsePreferences remembered;
     if (const auto file = response_preferences_path(); !file.empty())
         remembered = read_response_preferences(file);
     const CGFloat opening_width = window_width(remembered.window_width);
-    self = [super initWithFrame:NSMakeRect(NSMinX(frame), NSMinY(frame), opening_width, 400)];
+    self = [super
+        initWithFrame:NSMakeRect(NSMinX(frame), NSMinY(frame), opening_width, opening_height)];
     if (!self)
         return nil;
+    building_ = YES;
     widths_.start(inner);
-    chosen_ = remembered.window_height;
+    scrolled_.fill(0);
+    focused_.fill(nil);
     watch_.enable(false); // Start with the first window attachment.
     _pasteboard = [NSPasteboard generalPasteboard];
     report_ = [report copy];
@@ -475,17 +506,25 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     bypass_ = bypass;
     settingList_ = [settings copy];
 
-    // The stack is pinned at the top left and has the window's width; its
-    // own height is the content's, and fit gives the view that height. No
-    // bottom constraint, so the frame a host sets never conflicts with it.
-    // PLUG-102 (decision 20): 12 points above and below.
+    // PLUG-110: the frame is the one the view is given, and the layout
+    // follows it (arrange). The top line is pinned 12 points under the top
+    // edge (PLUG-102, decision 20); the body fills the rest. Its document
+    // holds the rest of the top, the workspace and playback, which keeps the
+    // bottom edge 12 points up; only a host that forces the window below its
+    // least height makes the body taller than the window, and then it
+    // scrolls, the top line with Bypass staying in view.
+    body_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, opening_width, 400)];
+    body_.translatesAutoresizingMaskIntoConstraints = NO;
+    body_.hasVerticalScroller = YES;
+    body_.autohidesScrollers = YES;
+    body_.scrollerStyle = NSScrollerStyleLegacy; // PLUG-109: visible while there is more.
+    body_.borderType = NSNoBorder;
+    body_.drawsBackground = NO;
+    bodyDocument_ = [[CONVOLVER_FLIPPED_VIEW alloc] initWithFrame:body_.bounds];
+    body_.documentView = bodyDocument_;
     stack_ = stack(@[], NSUserInterfaceLayoutOrientationVertical, 8);
-    stack_.edgeInsets = NSEdgeInsetsMake(12, margin, 12, margin);
-    [self addSubview:stack_];
-    [NSLayoutConstraint activateConstraints:@[
-        [stack_.topAnchor constraintEqualToAnchor:self.topAnchor],
-        [stack_.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-    ]];
+    stack_.edgeInsets = NSEdgeInsetsMake(0, margin, 0, margin);
+    [bodyDocument_ addSubview:stack_];
     widths_.view(stack_, layout::width);
 
     // PLUG-102 (decisions 19 and 20): the top line, which stays the same
@@ -574,13 +613,26 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [top_line addView:_bypassButton inGravity:NSStackViewGravityTrailing];
     [top_line setCustomSpacing:14 afterView:badge];
     widths_.view(top_line, inner);
-    [self add:top_line after:10];
+    topLine_ = top_line;
+    [self addSubview:top_line];
+    [self addSubview:body_];
+    [NSLayoutConstraint activateConstraints:@[
+        [top_line.topAnchor constraintEqualToAnchor:self.topAnchor constant:12],
+        [top_line.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:margin],
+        [body_.topAnchor constraintEqualToAnchor:top_line.bottomAnchor constant:10],
+        [body_.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+        [body_.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+        [body_.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+        [stack_.topAnchor constraintEqualToAnchor:bodyDocument_.topAnchor],
+        [stack_.leadingAnchor constraintEqualToAnchor:bodyDocument_.leadingAnchor],
+    ]];
     [self updateFilterMenu];
 
     // PLUG-102: the problems area (DIAG-2's message box, under the top
     // line): the report's one problem, or a notice in its place, whole: the
     // headline, then what plays and why, Fix and Cause as labelled rows and
-    // the note, scrolling past most_text; and the button for its fix. It
+    // the note, scrolling past the height the window can give it
+    // (frame_layout()); and the button for its fix. It
     // changes only with the report, never with the meters.
     problemSymbol_ = [[NSImageView alloc] init];
     problemSymbol_.translatesAutoresizingMaskIntoConstraints = NO;
@@ -713,7 +765,41 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [bar addView:show inGravity:NSStackViewGravityCenter];
     [bar addView:_workspaceBar inGravity:NSStackViewGravityCenter];
     widths_.view(bar, inner);
-    [self add:bar after:10];
+    bar_ = bar;
+    [self add:bar after:0];
+
+    // PLUG-110: the workspace, 12 points under the bar: one of the three,
+    // whole, in a scroll view that has the height between the bar and
+    // playback, so the bar stays where it is and the workspace scrolls as
+    // one. Its scroll bar stands in the right margin and stays visible
+    // while there is more to read (PLUG-109).
+    const CGFloat scroller = [NSScroller scrollerWidthForControlSize:NSControlSizeRegular
+                                                       scrollerStyle:NSScrollerStyleLegacy];
+    workspaceScroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, inner + scroller, 200)];
+    workspaceScroll_.translatesAutoresizingMaskIntoConstraints = NO;
+    workspaceScroll_.hasVerticalScroller = YES;
+    workspaceScroll_.autohidesScrollers = YES;
+    workspaceScroll_.scrollerStyle = NSScrollerStyleLegacy;
+    workspaceScroll_.borderType = NSNoBorder;
+    workspaceScroll_.drawsBackground = NO;
+    widths_.view(workspaceScroll_, inner + scroller);
+    workspaceDocument_ =
+        [[CONVOLVER_FLIPPED_VIEW alloc] initWithFrame:NSMakeRect(0, 0, inner, 200)];
+    workspaceScroll_.documentView = workspaceDocument_;
+    workspaces_ = stack(@[], NSUserInterfaceLayoutOrientationVertical, 0);
+    [workspaceDocument_ addSubview:workspaces_];
+    widths_.view(workspaces_, inner);
+    [NSLayoutConstraint activateConstraints:@[
+        [workspaces_.topAnchor constraintEqualToAnchor:workspaceDocument_.topAnchor],
+        [workspaces_.leadingAnchor constraintEqualToAnchor:workspaceDocument_.leadingAnchor],
+    ]];
+    [bodyDocument_ addSubview:workspaceScroll_];
+    workspaceHeight_ = [workspaceScroll_.heightAnchor constraintEqualToConstant:200];
+    [NSLayoutConstraint activateConstraints:@[
+        [workspaceScroll_.topAnchor constraintEqualToAnchor:stack_.bottomAnchor constant:12],
+        [workspaceScroll_.leadingAnchor constraintEqualToAnchor:bodyDocument_.leadingAnchor
+                                                       constant:margin],
+    ]];
 
     // EDGE-2 step 7: Response, the filter's plot and what it shows
     // (response_workspace.h), the workspace the window opens on.
@@ -723,11 +809,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _responseWorkspace.heightChanged = ^{
       [weakView fit];
     };
-    [self add:_responseWorkspace after:12];
+    [workspaces_ addArrangedSubview:_responseWorkspace];
 
     // Speakers (PLUG-10, PLUG-102): the summary with Clear Peaks at its
-    // end; a row for each output (speaker_rows_text()), scrolling past
-    // most_text; then a slot of fixed height that says what the levels
+    // end; a row for each output (speaker_rows_text()), all of them, the
+    // workspace scrolling (PLUG-110); then a slot of fixed height that says what the levels
     // measure, or while samples have gone over full scale what to do.
     // A meter refresh sets only their text, so nothing moves.
     _outputSummaryField = label(body_font(), [NSColor labelColor]);
@@ -750,22 +836,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [summary_row addView:_outputSummaryField inGravity:NSStackViewGravityLeading];
     [summary_row addView:_clearPeaksButton inGravity:NSStackViewGravityTrailing];
     widths_.view(summary_row, inner);
-    rowsScroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, inner, 40)];
-    rowsScroll_.hasVerticalScroller = YES;
-    rowsScroll_.autohidesScrollers = YES;
-    rowsScroll_.drawsBackground = NO;
-    widths_.view(rowsScroll_, inner);
-    rowsHeight_ = [rowsScroll_.heightAnchor constraintEqualToConstant:40];
-    rowsHeight_.active = YES;
-    const CGFloat rows_width =
-        inner - [NSScroller scrollerWidthForControlSize:NSControlSizeRegular
-                                          scrollerStyle:NSScrollerStyleLegacy];
-    _outputRowsField = wrapping(small_font(), [NSColor labelColor], rows_width);
+    _outputRowsField = wrapping(small_font(), [NSColor labelColor], inner);
     _outputRowsField.allowsEditingTextAttributes = YES; // Keeps the colours when selected.
     _outputRowsField.accessibilityLabel = @"Output levels";
     widths_.text(_outputRowsField);
-    _outputRowsField.translatesAutoresizingMaskIntoConstraints = YES;
-    rowsScroll_.documentView = _outputRowsField;
     _outputAdviceField = wrapping(small_font(), secondary_text(), inner);
     _outputAdviceField.accessibilityLabel = @"About the levels";
     widths_.text(_outputAdviceField);
@@ -775,12 +849,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     slotHeight_.active = YES;
     [self measureSlot];
     _outputAdviceField.toolTip = ns(meter_help());
-    NSStackView* speakers = stack(@[ summary_row, rowsScroll_, _outputAdviceField ],
+    NSStackView* speakers = stack(@[ summary_row, _outputRowsField, _outputAdviceField ],
                                   NSUserInterfaceLayoutOrientationVertical, 6);
-    [speakers setCustomSpacing:8 afterView:rowsScroll_];
+    [speakers setCustomSpacing:8 afterView:_outputRowsField];
     widths_.view(speakers, inner);
     _speakersWorkspace = speakers;
-    [self add:speakers after:12];
+    [workspaces_ addArrangedSubview:speakers];
 
     // Details: which instance this is, Host and signal, and the folded
     // Technical details. The problem is in the problems area only.
@@ -827,48 +901,35 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     widths_.view(disclosure, inner);
     [details addArrangedSubview:disclosure];
     [details setCustomSpacing:0 afterView:disclosure];
-    detailsScroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, inner, 40)];
-    // PLUG-109: an overlay scroller disappears at rest, leaving a sentence
-    // cut in two with no indication that there is more below. The field
-    // already reserves the width of the standard non-overlay scrollbar.
-    detailsScroll_.scrollerStyle = NSScrollerStyleLegacy;
-    detailsScroll_.hasVerticalScroller = YES;
-    detailsScroll_.autohidesScrollers = YES;
-    detailsScroll_.drawsBackground = NO;
-    detailsScroll_.hidden = YES;
-    widths_.view(detailsScroll_, inner);
-    detailsHeight_ = [detailsScroll_.heightAnchor constraintEqualToConstant:40];
-    detailsHeight_.active = YES;
-    // Reserve room even when the system uses always-visible scrollbars.
-    const CGFloat detailsWidth =
-        inner - [NSScroller scrollerWidthForControlSize:NSControlSizeRegular
-                                          scrollerStyle:NSScrollerStyleLegacy];
-    _referenceField = wrapping(small_font(), secondary_text(), detailsWidth);
+    // PLUG-110: Technical details whole, in the workspace that scrolls,
+    // rather than a scroll view of its own inside it.
+    _referenceField = wrapping(small_font(), secondary_text(), inner);
     _referenceField.allowsEditingTextAttributes = YES; // Keeps the tab stops when selected.
     _referenceField.hidden = YES;
     _referenceField.accessibilityLabel = @(words::technical_details); // DIAG-28: as its disclosure.
     widths_.text(_referenceField);
-    _referenceField.translatesAutoresizingMaskIntoConstraints = YES;
-    detailsScroll_.documentView = _referenceField;
-    [details addArrangedSubview:detailsScroll_];
+    [details addArrangedSubview:_referenceField];
     _detailsWorkspace = details;
-    [self add:details after:12];
+    [workspaces_ addArrangedSubview:details];
 
-    // EDGE-2: room a workspace without a plot leaves when the window is
-    // taller than it needs (fit), so playback keeps the bottom edge.
-    spare_ = [[NSView alloc] initWithFrame:NSZeroRect];
-    spare_.translatesAutoresizingMaskIntoConstraints = NO;
-    spareHeight_ = [spare_.heightAnchor constraintEqualToConstant:0];
-    spareHeight_.active = YES;
-    widths_.view(spare_, inner);
-    [self add:spare_ after:0];
-
-    // Playback, always at the bottom: the settings (setting_rows.h), each a
-    // row of the form, as before.
+    // Playback (PLUG-110): the settings (setting_rows.h), each a row of the
+    // form, under a separator, 12 points under the workspace and over the
+    // bottom edge, at a height that never changes.
+    playback_ = stack(@[], NSUserInterfaceLayoutOrientationVertical, 12);
+    playback_.edgeInsets = NSEdgeInsetsMake(0, margin, 0, margin);
+    [bodyDocument_ addSubview:playback_];
+    widths_.view(playback_, layout::width);
+    playbackBottom_ = [playback_.bottomAnchor constraintEqualToAnchor:bodyDocument_.bottomAnchor
+                                                             constant:-12];
+    [NSLayoutConstraint activateConstraints:@[
+        [playback_.topAnchor constraintEqualToAnchor:workspaceScroll_.bottomAnchor constant:12],
+        [playback_.leadingAnchor constraintEqualToAnchor:bodyDocument_.leadingAnchor],
+        playbackBottom_,
+    ]];
     if (settings.count) {
         NSBox* line = separator();
         widths_.view(line, inner);
-        [self add:line after:12];
+        [playback_ addArrangedSubview:line];
     }
     __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;
     settings_ = [[CONVOLVER_SETTING_ROWS alloc] initWithSettings:settings
@@ -882,20 +943,28 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         if ([settings_ joinsRowBefore:i])
             continue; // PLUG-50: Gain mode, already in the Gain row.
         NSStackView* row = [self formRow:settings[i].name content:settings_.rows[i]];
-        [self add:row after:12];
+        [playback_ addArrangedSubview:row];
         if (settings[i].kind == ConvolverSettingKind::mix) {
             // PLUG-23: with no dry signal, a note under Mix says why it has
-            // no effect.
+            // no effect. PLUG-110: its slot is always there, 4 points under
+            // Mix (PLUG-77), at the height of the longest note, so the note
+            // coming or going moves nothing.
             mix_ = i;
             mixRow_ = row;
             mixNoteRow_ = [self formRow:@"" content:_mixNoteField];
-            mixNoteRow_.hidden = YES;
-            // PLUG-77: 12 pt after Mix while the note is hidden; showMixNote:
-            // tightens it to 4 pt only when the note is shown.
-            [stack_ setCustomSpacing:12 afterView:row];
-            [self add:mixNoteRow_ after:12];
+            mixSlot_ = [_mixNoteField.heightAnchor constraintEqualToConstant:0];
+            mixSlot_.active = YES;
+            [playback_ setCustomSpacing:4 afterView:row];
+            [playback_ addArrangedSubview:mixNoteRow_];
         }
     }
+    // PLUG-110: the note under the Gain row the same, in its own slot.
+    gainNoteField_ = settings_.gainNoteField;
+    if (gainNoteField_) {
+        gainSlot_ = [gainNoteField_.heightAnchor constraintEqualToConstant:0];
+        gainSlot_.active = YES;
+    }
+    [self measureSlot];
     _settingSliders = settings_.sliders;
     _settingMenus = settings_.menus;
     _settingValues = settings_.values;
@@ -906,10 +975,19 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
     [self selectWorkspace:chosen_workspace()];
     [self refresh];
+    // PLUG-110: the opening size, now that the least height can be measured.
+    // A size the screen or the least height limits is not the user's, so
+    // it is not remembered (userSize_ stays as read).
+    NSRect screen = NSScreen.mainScreen.visibleFrame;
+    const auto opening = opening_size({static_cast<double>(remembered.window_width),
+                                       static_cast<double>(remembered.window_height)},
+                                      {NSWidth(screen), NSHeight(screen)}, [self leastHeight]);
+    building_ = NO;
+    [self setFrameSize:NSMakeSize(opening.width, opening.height)];
     return self;
 }
 
-// Adds `view` under the others, with `space` points before the next.
+// Adds `view` to the top under the others, with `space` points before the next.
 - (void)add:(NSView*)view after:(CGFloat)space {
     [stack_ addArrangedSubview:view];
     [stack_ setCustomSpacing:space afterView:view];
@@ -930,115 +1008,160 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     return row;
 }
 
-// Fits the height to the content: the problems area's text, Speakers' rows
-// and Technical details each grow to their text up to most_text, then
-// scroll; hosts that follow the view's size resize the window. EDGE-2: the
-// height the host keeps the window to (availableHeight), or the user gave
-// it, is shared out by fit_height(): the plot takes more room, or it is
-// left above playback; with less, the plot and then those three give up
-// height, so everything stays in reach.
+// PLUG-110 (the stable frame): lays the window out for the size it has,
+// which only the user or the host changes; nothing it shows changes the
+// view's frame. frame_layout() shares the height out: the top line keeps
+// the top edge and playback the bottom edge; the problems area's
+// explanation gives up height down to what it keeps, the plot down to its
+// least, then the workspace scrolls as one; below the least height the
+// whole body scrolls under the top line.
 - (void)fit {
-    [self fitWithGrantedHeight:0];
-}
-
-- (void)fitWithGrantedHeight:(CGFloat)granted {
+    if (building_)
+        return; // The opening size lays it out.
     if (fitHeld_) {
         fitWanted_ = YES;
         return;
     }
     ++_fitCount;
-    const CGFloat height = [self arrangeWithGrantedHeight:granted];
-    fitted_ = NSMakeSize(widths_.now() + 2 * margin, height);
-    fitting_ = YES;
-    [self setFrameSize:fitted_];
-    fitting_ = NO;
+    const NSSize size = self.frame.size;
+    [topLine_ layoutSubtreeIfNeeded];
+    const CGFloat top_line = 12 + ceil(topLine_.fittingSize.height) + 10;
+    // The rest of the top, with the explanation at none.
+    const BOOL explained = !_problemsArea.hidden && !scroll_.hidden;
+    scrollHeight_.constant = 0;
+    [stack_ layoutSubtreeIfNeeded]; // The texts at the width they now have.
+    const CGFloat top = ceil(stack_.fittingSize.height) + 12;
+    const CGFloat whole = explained ? [self explanationHeight] : 0;
+    const CGFloat keep = explained ? [self explanationKeep] : 0;
+    // The workspace whole, its plot at its own height.
+    const BOOL plot = !_responseWorkspace.hidden;
+    _responseWorkspace.plotHeight = plot_height;
+    [workspaces_ layoutSubtreeIfNeeded];
+    const CGFloat workspace = ceil(workspaces_.fittingSize.height);
+    const CGFloat playback = [self playbackHeight];
+    const auto f = frame_layout({.height = size.height,
+                                 .top_line = top_line,
+                                 .top = top,
+                                 .explanation = whole,
+                                 .keep = keep,
+                                 .workspace = workspace,
+                                 .plot = plot ? plot_height : 0,
+                                 .playback = playback});
+    scrollHeight_.constant = explained ? floor(f.explanation) : 0;
+    if (plot)
+        _responseWorkspace.plotHeight = floor(f.plot);
+    // Playback keeps the bottom edge, or below the least the workspace is
+    // whole and the body scrolls.
+    if (f.forced) {
+        playbackBottom_.active = NO;
+        workspaceHeight_.constant = ceil(f.content);
+        workspaceHeight_.active = YES;
+    } else {
+        workspaceHeight_.active = NO;
+        playbackBottom_.active = YES;
+    }
+    const CGFloat below = std::max<CGFloat>(0, size.height - top_line);
+    [bodyDocument_ setFrameSize:NSMakeSize(size.width, f.forced ? ceil(f.body) : below)];
+    [self layoutSubtreeIfNeeded];
+    // What rounding left between the workspace's height and its content
+    // goes to the plot, while the workspace does not scroll.
+    if (plot && !f.forced && !f.workspace_scrolls()) {
+        [workspaces_ layoutSubtreeIfNeeded];
+        const CGFloat left =
+            NSHeight(workspaceScroll_.contentView.bounds) - ceil(workspaces_.fittingSize.height);
+        if (_responseWorkspace.plotHeight + left >= least_plot)
+            _responseWorkspace.plotHeight = _responseWorkspace.plotHeight + left;
+    }
+    [self sizeWorkspaceDocument];
+    if (f.forced) {
+        // The body as tall as what it holds, so all of it can be reached.
+        [self layoutSubtreeIfNeeded];
+        [bodyDocument_ setFrameSize:NSMakeSize(size.width, NSMaxY(playback_.frame) + 12)];
+    }
+    [self keepPlace:body_];
     [self layoutSubtreeIfNeeded];
 }
 
-// Sets the heights fit gives the plot and the scrolling parts, and returns
-// the height the content then takes; the view's frame is left as it is.
-- (CGFloat)arrangeWithGrantedHeight:(CGFloat)granted {
-    [stack_ layoutSubtreeIfNeeded]; // The texts at the width they now have.
-    const auto text_height = [](NSTextView* view) {
-        NSLayoutManager* layout = view.layoutManager;
-        [layout ensureLayoutForTextContainer:view.textContainer];
-        return ceil(NSHeight([layout usedRectForTextContainer:view.textContainer]));
-    };
-    // Each scrolling part: its constraint, and what its text needs.
-    struct Part {
-        NSLayoutConstraint* height;
-        CGFloat needs;
-    };
-    std::vector<Part> parts;
-    if (!_problemsArea.hidden && !scroll_.hidden)
-        parts.push_back({scrollHeight_, std::max(text_height(_explanationView), CGFloat{17})});
-    if (!_speakersWorkspace.hidden && !rowsScroll_.hidden)
-        parts.push_back({rowsHeight_, size_to_text(_outputRowsField)});
-    if (!_detailsWorkspace.hidden && !detailsScroll_.hidden)
-        parts.push_back({detailsHeight_, size_to_text(_referenceField, details_bottom)});
-    std::vector<double> heights;
-    for (auto& part : parts) {
-        part.height.constant = message_height(part.needs, most_text);
-        heights.push_back(part.height.constant);
-    }
-    const BOOL plot = !_responseWorkspace.hidden;
-    _responseWorkspace.plotHeight = plot_height;
-    spareHeight_.constant = 0;
-    [stack_ layoutSubtreeIfNeeded];
-    CGFloat height = ceil(stack_.fittingSize.height);
-    if (available_ > 0 && height <= available_)
-        available_ = 0; // It fits whole: the host's limit no longer applies.
-    CGFloat target = available_ > 0 ? available_ : (chosen_ > height ? chosen_ : 0);
-    // PLUG-109: hosts such as GarageBand keep the top fixed when the
-    // editor grows. Count the room below the whole window, including its
-    // footer. This limit belongs to this fit only, never to the user's
-    // remembered size or the height the host has granted.
-    NSWindow* window = self.window;
-    if (!_detailsWorkspace.hidden && !detailsScroll_.hidden && !dragged_ && window.visible &&
-        window.screen) {
-        const CGFloat room = NSMinY(window.frame) - NSMinY(window.screen.visibleFrame);
-        // A host may enlarge its frame before calling onSize. The new
-        // space then lies inside the frame, not below it.
-        const CGFloat limit = std::max({CGFloat{1}, granted, floor(NSHeight(self.frame) + room)});
-        if ((target > 0 ? target : height) > limit)
-            target = limit;
-    }
-    if (target > 0) {
-        const auto fitted = fit_height(height, target, plot ? plot_height : 0, heights);
-        if (plot)
-            _responseWorkspace.plotHeight = floor(fitted.plot);
-        for (std::size_t i = 0; i < parts.size(); ++i)
-            parts[i].height.constant =
-                std::min<CGFloat>(parts[i].height.constant, floor(fitted.parts[i]));
-        [stack_ layoutSubtreeIfNeeded];
-        height = ceil(stack_.fittingSize.height);
-        // What rounding left, and the room a workspace without a plot leaves.
-        if (target > height) {
-            if (plot)
-                _responseWorkspace.plotHeight = _responseWorkspace.plotHeight + (target - height);
-            else
-                spareHeight_.constant = target - height;
-            [stack_ layoutSubtreeIfNeeded];
-            height = ceil(stack_.fittingSize.height);
-        }
-    }
-    return height;
+// The workspace's document as tall as the workspace shown, at the place
+// the reader had (keepPlace:): a refresh never scrolls it.
+- (void)sizeWorkspaceDocument {
+    [workspaces_ layoutSubtreeIfNeeded];
+    [workspaceDocument_
+        setFrameSize:NSMakeSize(widths_.now(), ceil(workspaces_.fittingSize.height))];
+    [self keepPlace:workspaceScroll_];
 }
 
-- (CGFloat)availableHeight {
-    return available_;
+// Keeps `scroll` at the same distance from its document's top, within what
+// the document now has (it is flipped).
+- (void)keepPlace:(NSScrollView*)scroll {
+    NSClipView* clip = scroll.contentView;
+    [clip scrollToPoint:[clip constrainBoundsRect:clip.bounds].origin];
+    [scroll reflectScrolledClipView:clip];
 }
 
-- (void)setAvailableHeight:(CGFloat)height {
-    if (height == available_)
-        return;
-    available_ = height;
-    [self fit];
+// The explanation's whole height at its width.
+- (CGFloat)explanationHeight {
+    NSLayoutManager* layout = _explanationView.layoutManager;
+    [layout ensureLayoutForTextContainer:_explanationView.textContainer];
+    return std::max<CGFloat>(
+        17, ceil(NSHeight([layout usedRectForTextContainer:_explanationView.textContainer])));
+}
+
+// What of the explanation stays in view however short the window: what
+// still plays, why the file was refused and the fix (all before Cause and
+// the note, message_text()), and at least three lines.
+- (CGFloat)explanationKeep {
+    if (!messageShown_)
+        return 0;
+    TopMessage kept = *messageShown_;
+    kept.cause.clear();
+    kept.note.clear();
+    NSTextStorage* storage = [[NSTextStorage alloc] initWithAttributedString:message_text(kept)];
+    NSLayoutManager* layout = [[NSLayoutManager alloc] init];
+    NSTextContainer* container = [[NSTextContainer alloc]
+        initWithSize:NSMakeSize(_explanationView.textContainer.size.width, CGFLOAT_MAX)];
+    container.lineFragmentPadding = 0;
+    [layout addTextContainer:container];
+    [storage addLayoutManager:layout];
+    [layout ensureLayoutForTextContainer:container];
+    const CGFloat through_fix = ceil(NSHeight([layout usedRectForTextContainer:container]));
+    return std::max(through_fix, [self lines:3 of:body_font()]);
+}
+
+// `count` lines of `font`, as a text view sets them.
+- (CGFloat)lines:(CGFloat)count of:(NSFont*)font {
+    return ceil(count * [[[NSLayoutManager alloc] init] defaultLineHeightForFont:font]);
+}
+
+// Playback's height, the gaps above and below it included: fixed, since
+// its notes have slots of their own.
+- (CGFloat)playbackHeight {
+    [playback_ layoutSubtreeIfNeeded];
+    return ceil(playback_.fittingSize.height) + 24;
+}
+
+// PLUG-110: the least height the window gives its host, from the
+// controls' measured sizes at the system's text size, never from what
+// shows: the top line; a problem whose headline takes two lines, with
+// three lines of explanation; the description; the bar; a workspace of
+// least_workspace; and playback (least_height()).
+- (CGFloat)leastHeight {
+    [topLine_ layoutSubtreeIfNeeded];
+    [bar_ layoutSubtreeIfNeeded];
+    const CGFloat headline = [self lines:2
+                                      of:[NSFont systemFontOfSize:[NSFont systemFontSize]
+                                                           weight:NSFontWeightSemibold]];
+    const CGFloat box = 2 + 2 * padding + headline + 4;
+    const CGFloat description = [self lines:1 of:body_font()];
+    const CGFloat top = box + 8 + description + 10 + ceil(bar_.fittingSize.height) + 12;
+    return least_height(12 + ceil(topLine_.fittingSize.height) + 10, top,
+                        [self lines:3 of:body_font()], [self playbackHeight]);
 }
 
 // EDGE-2: the width of everything inside the margins. Each view that
 // follows it is set (widths_), the Audio rows are made again at it, and
-// Response lays its plot, legend and options out for it.
+// Response lays its plot, legend and options out for it; the notes' slots
+// are measured again (measureSlot).
 - (void)setContentWidth:(CGFloat)wide {
     if (wide == widths_.now())
         return;
@@ -1049,55 +1172,43 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [self showAudio:shown_->audio];
 }
 
-// Speakers' slot under the rows: the height of the longer of its two texts
-// at its width, so the one shown never moves what is under it.
+// The slots of fixed height: Speakers' under the rows, the height of the
+// longer of its two texts at its width, so the one shown never moves what
+// is under it; PLUG-110: the notes under Gain and Mix, the height of their
+// longest notes, so playback never changes height.
 - (void)measureSlot {
     NSAttributedString* shown = _outputAdviceField.attributedStringValue;
-    CGFloat slot = 0;
-    for (const auto& slot_text : {meter_note(), "⚠︎ " + clip_note()}) {
-        _outputAdviceField.stringValue = ns(slot_text);
-        slot = std::max(
-            slot,
-            ceil([_outputAdviceField.cell
-                     cellSizeForBounds:NSMakeRect(0, 0, _outputAdviceField.preferredMaxLayoutWidth,
-                                                  CGFLOAT_MAX)]
-                     .height));
-    }
-    slotHeight_.constant = slot;
+    slotHeight_.constant = tallest(_outputAdviceField, {meter_note(), "⚠︎ " + clip_note()});
     if (shown.length)
         _outputAdviceField.attributedStringValue = shown;
     else
         _outputAdviceField.stringValue = ns(meter_note());
+    if (gainSlot_)
+        gainSlot_.constant = tallest(gainNoteField_, gain_note_texts());
+    if (mixSlot_)
+        mixSlot_.constant = tallest(_mixNoteField, mix_note_texts());
 }
 
-// EDGE-2: a size the host gave the view, other than the view's own: the
-// user resized the window (`user`), or the host kept it to this size. The
-// view takes its width, within its least and most, and fits its height
-// (fit).
+// EDGE-2: a size the host gave the view other than its own: the user
+// resized the window (`user`), or the host gave it this size. PLUG-110:
+// the view takes it, whatever it is, and lays itself out for it (fit); only
+// the user's is remembered.
 - (void)takeSize:(NSSize)size user:(BOOL)user {
     if (!(size.width > 0) || !(size.height > 0))
         return;
-    [self setContentWidth:window_width(size.width) - 2 * margin];
-    // A drag that changed only the width leaves the height to the content.
     if (user) {
+        userSize_ = size;
         sized_ = YES;
-        if (std::abs(size.height - NSHeight(self.frame)) >= 0.5)
-            chosen_ = size.height;
     }
-    if (size.height < NSHeight(self.frame) - 0.5)
-        available_ = size.height; // Kept shorter than its content.
-    else if (available_ > 0 && size.height > available_)
-        available_ = size.height; // More room: the view takes it.
-    [self fitWithGrantedHeight:size.height];
+    [self setFrameSize:size];
 }
 
-// The Audio Unit's view resizes with its host's window (autoresizingMask)
-// while the user drags the window's edge (a live resize, from
-// viewWillStartLiveResize to viewDidEndLiveResize): that size is the
-// user's. At any other time the view keeps its own size, which its fit
-// sets, and the host follows it: a host whose window follows the view's
-// frame, while the mask makes the view follow the window's, would
-// otherwise feed each change back to the view.
+// The Audio Unit's view resizes with its host's window (autoresizingMask).
+// While the user drags the window's edge (a live resize, from
+// viewWillStartLiveResize to viewDidEndLiveResize) that size is the user's,
+// and remembered. PLUG-110: the view never sets its own frame after
+// opening, so a host whose window follows the view's frame gets nothing
+// back from it.
 - (void)viewWillStartLiveResize {
     [super viewWillStartLiveResize];
     dragged_ = YES;
@@ -1109,51 +1220,26 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 }
 
 - (void)setFrameSize:(NSSize)size {
-    if (fitting_) {
-        [super setFrameSize:fitted_];
+    const BOOL same = NSEqualSizes(size, self.frame.size);
+    [super setFrameSize:size];
+    if (building_)
         return;
+    if (dragged_ && self.window) {
+        userSize_ = size;
+        sized_ = YES;
     }
-    if (NSEqualSizes(size, self.frame.size) || !self.window) {
-        [super setFrameSize:size];
+    if (same && _fitCount > 0)
         return;
-    }
-    if (!dragged_)
-        return;
-    [self takeSize:size user:YES]; // Its fit sets the frame.
-    if (fitHeld_)
-        [super setFrameSize:size]; // Until the fit the show: in progress holds.
+    [self setContentWidth:window_width(size.width) - 2 * margin];
+    [self fit];
 }
 
 - (NSSize)sizeWithin:(NSSize)size {
-    // The least height at the width asked for: the widths set to it while
-    // measuring, then put back, with the keyboard focus where it was (a
-    // control moved while measuring leaves the window's responders).
-    const CGFloat wide = window_width(size.width), now = widths_.now();
-    NSResponder* focus = self.window.firstResponder;
-    [self setContentWidth:wide - 2 * margin];
-    const CGFloat available = available_, chosen = chosen_;
-    available_ = 1; // Shorter than anything: every part at its least.
-    chosen_ = 0;
-    const CGFloat least = [self arrangeWithGrantedHeight:0];
-    available_ = available;
-    chosen_ = chosen;
-    [self setContentWidth:now];
-    [self arrangeWithGrantedHeight:NSHeight(self.frame)];
-    [self layoutSubtreeIfNeeded];
-    // A text field being typed in has the window's field editor as its
-    // responder: the field itself takes the focus back.
-    if ([focus isKindOfClass:[NSText class]]) {
-        id typing = static_cast<NSText*>(focus).delegate;
-        if ([typing isKindOfClass:[NSControl class]])
-            focus = typing;
-    }
-    if (focus && self.window.firstResponder != focus && [focus isKindOfClass:[NSView class]] &&
-        static_cast<NSView*>(focus).window == self.window)
-        [self.window makeFirstResponder:focus];
-    return NSMakeSize(wide, std::max(size.height, least));
+    return NSMakeSize(window_width(size.width), std::max(size.height, [self leastHeight]));
 }
 
-// EDGE-2: the size the user gave this window, for the next one.
+// EDGE-2: the size the user gave this window, for the next one; PLUG-110:
+// never a size a host or the screen limited it to.
 - (void)rememberSize {
     if (!sized_)
         return;
@@ -1162,18 +1248,43 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (file.empty())
         return;
     auto p = read_response_preferences(file);
-    p.window_width = static_cast<int>(std::lround(widths_.now() + 2 * margin));
-    p.window_height = static_cast<int>(std::lround(chosen_));
+    p.window_width = static_cast<int>(std::lround(window_width(userSize_.width)));
+    p.window_height = static_cast<int>(std::lround(userSize_.height));
     write_response_preferences(file, p);
 }
 
 // PLUG-102: shows `workspace` and hides the others. EDGE-2: leaving
 // Response stops an analysis it started; showing it reads the analysis.
+// PLUG-110: each workspace keeps its scroll position and the control it had
+// focused; a control left focused in a workspace being hidden gives the
+// focus to the bar.
 - (void)selectWorkspace:(Workspace)workspace {
     const auto at = std::ranges::find(workspaces, workspace);
     if (at == workspaces.end())
         return;
-    _workspaceBar.selectedSegment = at - workspaces.begin();
+    // The one shown until now (the bar has already moved on a click).
+    std::size_t before = workspaces.size();
+    for (std::size_t i = 0; i < workspaces.size(); ++i)
+        if (![self workspaceView:workspaces[i]].hidden)
+            before = i;
+    const std::size_t after = static_cast<std::size_t>(at - workspaces.begin());
+    if (before < workspaces.size() && before != after) {
+        NSView* leaving = [self workspaceView:workspaces[before]];
+        scrolled_[before] = NSMinY(workspaceScroll_.contentView.bounds);
+        focused_[before] = nil;
+        NSResponder* focus = self.window.firstResponder;
+        if ([focus isKindOfClass:[NSText class]]) { // A field being typed in.
+            id typing = static_cast<NSText*>(focus).delegate;
+            if ([typing isKindOfClass:[NSView class]])
+                focus = typing;
+        }
+        if ([focus isKindOfClass:[NSView class]] &&
+            [static_cast<NSView*>(focus) isDescendantOf:leaving]) {
+            focused_[before] = static_cast<NSView*>(focus);
+            [self.window makeFirstResponder:_workspaceBar];
+        }
+    }
+    _workspaceBar.selectedSegment = static_cast<NSInteger>(after);
     const BOOL leaving = !_responseWorkspace.hidden && workspace != Workspace::response;
     _responseWorkspace.hidden = workspace != Workspace::response;
     _speakersWorkspace.hidden = workspace != Workspace::speakers;
@@ -1188,9 +1299,38 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 - (void)showWorkspace:(NSInteger)segment {
     if (segment < 0 || static_cast<std::size_t>(segment) >= workspaces.size())
         return;
-    chosen_workspace() = workspaces[static_cast<std::size_t>(segment)];
+    const auto index = static_cast<std::size_t>(segment);
+    const BOOL changed =
+        _workspaceBar.selectedSegment != segment || [self workspaceView:workspaces[index]].hidden;
+    chosen_workspace() = workspaces[index];
     [self selectWorkspace:chosen_workspace()];
     [self fit];
+    if (!changed)
+        return;
+    // Back where the reader left it, and with a click (not the keyboard,
+    // which is still choosing in the bar) the control they had focused.
+    NSClipView* clip = workspaceScroll_.contentView;
+    [clip scrollToPoint:[clip constrainBoundsRect:NSMakeRect(0, scrolled_[index],
+                                                             NSWidth(clip.bounds),
+                                                             NSHeight(clip.bounds))]
+                            .origin];
+    [workspaceScroll_ reflectScrolledClipView:clip];
+    NSView* focus = focused_[index];
+    if (focus && focus.window == self.window && !focus.hiddenOrHasHiddenAncestor &&
+        NSApp.currentEvent.type != NSEventTypeKeyDown)
+        [self.window makeFirstResponder:focus];
+}
+
+- (NSView*)workspaceView:(Workspace)workspace {
+    switch (workspace) {
+    case Workspace::response:
+        return _responseWorkspace;
+    case Workspace::speakers:
+        return _speakersWorkspace;
+    case Workspace::details:
+        break;
+    }
+    return _detailsWorkspace;
 }
 
 - (void)workspaceChosen:(NSSegmentedControl*)bar {
@@ -1481,7 +1621,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (u->rows) {
         _outputRowsField.attributedStringValue = speaker_rows_text(s.rows);
         _outputRowsField.hidden = s.rows.empty();
-        rowsScroll_.hidden = s.rows.empty();
     }
     // Samples over full scale: a warning sign before the summary, which
     // says how many in words too; the slot says what to do; and the bar's
@@ -1531,38 +1670,18 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // reader changes at most every processing_time_ms. Remembered as shown
 // (timeShown_), not as read: while the reader has text selected there they
 // wait, as a new text would drop the selection, and are tried again at the
-// next refresh. Otherwise the details keep the place the reader scrolled to
-// (only a new report or opening them shows the first line, showFirstDetail).
-// PLUG-102: never fitted from here, so a refresh never resizes the window
-// (decision 25): the text's own frame grows or shrinks with its lines, so
-// all of it can be scrolled to in the height the details have, and the
-// details take the room at the next fit (a report, or opening them).
+// next refresh. PLUG-102: never fitted from here, so a refresh never lays
+// the window out (decision 25); PLUG-110: only the workspace's document
+// takes the details' new height, at the place the reader scrolled to.
 - (void)showTime:(const std::vector<convolver::HostReference>&)lines {
     if (lines == timeShown_)
         return;
     if (NSText* editor = _referenceField.currentEditor; editor && editor.selectedRange.length > 0)
         return;
     timeShown_ = lines;
-    [self keepingDetailsPlace:^{
-      [self showDetails];
-      size_to_text(self->_referenceField, details_bottom);
-    }];
-}
-
-// EDGE-23: makes `change` to Technical details, then scrolls them back to
-// the same distance from their top.
-- (void)keepingDetailsPlace:(void (^)(void))change {
-    NSClipView* clip = detailsScroll_.contentView;
-    const BOOL flipped = clip.isFlipped; // As the field, its document view.
-    const CGFloat fromTop =
-        flipped ? NSMinY(clip.bounds) : NSHeight(_referenceField.frame) - NSMaxY(clip.bounds);
-    change();
-    const CGFloat y =
-        flipped ? fromTop : NSHeight(_referenceField.frame) - NSHeight(clip.bounds) - fromTop;
-    const NSRect wanted =
-        NSMakeRect(NSMinX(clip.bounds), y, NSWidth(clip.bounds), NSHeight(clip.bounds));
-    [clip scrollToPoint:[clip constrainBoundsRect:wanted].origin];
-    [detailsScroll_ reflectScrolledClipView:clip];
+    [self showDetails];
+    if (!_detailsWorkspace.hidden && !_referenceField.hidden && !building_)
+        [self sizeWorkspaceDocument];
 }
 
 // Technical details: the report's reference lines and the Processing time
@@ -1653,8 +1772,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self showSpeakers]; // The outputs, from the report.
     fitHeld_ = NO;
     [self fit];
-    if (newDetails && !detailsScroll_.hidden)
-        [self showFirstDetail];
 }
 
 // PLUG-102: the problems area, from the report alone (top_message()),
@@ -1730,10 +1847,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (mix_ == NSNotFound)
         return;
     const BOOL applies = mixNote.length == 0;
-    if (![_mixNoteField.stringValue isEqualToString:mixNote] || mixNoteRow_.hidden != applies) {
+    // PLUG-110: in its slot, which stays whether or not there is a note.
+    if (![_mixNoteField.stringValue isEqualToString:mixNote]) {
         _mixNoteField.stringValue = mixNote;
-        mixNoteRow_.hidden = applies;
-        [stack_ setCustomSpacing:applies ? 12 : 4 afterView:mixRow_]; // PLUG-77.
+        _mixNoteField.accessibilityElement = !applies;
     }
     for (NSSlider* slider in settings_.sliders)
         if ([slider isDescendantOf:settings_.rows[mix_]])
@@ -1897,17 +2014,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 - (void)showReference:(BOOL)shown {
     _referenceButton.state = shown ? NSControlStateValueOn : NSControlStateValueOff;
     _referenceField.hidden = !shown;
-    detailsScroll_.hidden = !shown;
-    [self fit];
-    if (shown)
-        [self showFirstDetail];
-}
-
-// Only a new report or opening the disclosure should change where the
-// reader is. Use the field's own coordinate system after layout.
-- (void)showFirstDetail {
-    const CGFloat top = _referenceField.isFlipped ? 0 : NSHeight(_referenceField.bounds);
-    [_referenceField scrollPoint:NSMakePoint(0, top)];
+    [self fit]; // PLUG-110: the workspace grows under the disclosure, which stays put.
 }
 
 - (BOOL)loadFile:(NSString*)path {

@@ -83,7 +83,7 @@ if(APPLE)
     set(vst3_editor_sources "${CMAKE_CURRENT_SOURCE_DIR}/editor.mm"
         "${mac_editor}/diagnostic_view.mm" "${mac_editor}/setting_rows.mm"
         "${mac_editor}/response_workspace.mm")
-    set(vst3_view_classes "CONVOLVER_DIAGNOSTIC_VIEW=ConvolverVST3View_${vst3_class_version};CONVOLVER_SETTING_ROWS=ConvolverVST3SettingRows_${vst3_class_version};CONVOLVER_SETTING=ConvolverVST3Setting_${vst3_class_version};CONVOLVER_RESPONSE_PLOT=ConvolverVST3ResponsePlot_${vst3_class_version};CONVOLVER_RESPONSE_WORKSPACE=ConvolverVST3ResponseWorkspace_${vst3_class_version}")
+    set(vst3_view_classes "CONVOLVER_DIAGNOSTIC_VIEW=ConvolverVST3View_${vst3_class_version};CONVOLVER_SETTING_ROWS=ConvolverVST3SettingRows_${vst3_class_version};CONVOLVER_SETTING=ConvolverVST3Setting_${vst3_class_version};CONVOLVER_RESPONSE_PLOT=ConvolverVST3ResponsePlot_${vst3_class_version};CONVOLVER_RESPONSE_WORKSPACE=ConvolverVST3ResponseWorkspace_${vst3_class_version};CONVOLVER_FLIPPED_VIEW=ConvolverVST3FlippedView_${vst3_class_version}")
     set_source_files_properties(${vst3_editor_sources} PROPERTIES
         COMPILE_OPTIONS "-fobjc-arc"
         COMPILE_DEFINITIONS "${vst3_view_classes}"

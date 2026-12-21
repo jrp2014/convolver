@@ -111,13 +111,14 @@ constexpr CGFloat unit_field = layout::unit_width;
                 // PLUG-50: the Gain mode menu leads the Gain row, so one row
                 // says which gain plays and no "Gain mode:" label is cut
                 // short (jrp's run of 0.18.10). What the box cannot say
-                // goes under the row, hidden while empty.
+                // goes under the row, in a slot the window keeps whether
+                // or not there is a note (PLUG-110).
                 joined_ = i;
                 [before insertArrangedSubview:menu atIndex:0];
                 [before setCustomSpacing:8 afterView:menu];
                 // The form's content width, as for the note under Mix.
                 value = wrapping(small_font(), secondary_text(), layout::form_content);
-                value.hidden = YES;
+                _gainNoteField = value;
                 NSStackView* column =
                     stack(@[ before, value ], NSUserInterfaceLayoutOrientationVertical, 4);
                 column.alignment = NSLayoutAttributeLeading;
@@ -273,7 +274,7 @@ constexpr CGFloat unit_field = layout::unit_width;
         // PLUG-50: under the Gain row, what its box cannot say.
         if (i == joined_) {
             _values[i].stringValue = gainNote_ ? gainNote_ : @"";
-            _values[i].hidden = _values[i].stringValue.length == 0;
+            _values[i].accessibilityElement = _values[i].stringValue.length > 0;
         } else {
             _values[i].stringValue = [self latencyNote:menu];
         }

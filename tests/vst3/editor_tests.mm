@@ -8,7 +8,8 @@
 // processor and asks the host to restart, that a chosen file loads, marks
 // the project changed, joins the Recent menu and is reloaded by hand and
 // when it or the chosen list entry's filter changes (not when the filter was
-// replaced meanwhile), and that a taller view asks the host to resize.
+// replaced meanwhile), and (PLUG-110) that nothing it shows changes its size
+// or asks the host for another: only the user or the host resizes it.
 #import "diagnostic_view.h"
 #include "example_paths.hpp"
 #include "processor.hpp"
@@ -161,8 +162,9 @@ void window() {
             "platform types");
     require(view->canResize() == kResultTrue, "the view says it cannot be resized");
     ViewRect size;
+    // PLUG-110: it opens at 560 by 640 points with no size remembered.
     require(view->getSize(&size) == kResultTrue && size.getWidth() == 560 &&
-                size.getHeight() > 100 && size.getHeight() < 1000,
+                size.getHeight() == convolver::view::opening_height,
             "view size " + std::to_string(size.getWidth()) + " x " +
                 std::to_string(size.getHeight()));
     require(view->setFrame(&frame) == kResultTrue, "set frame");
@@ -199,11 +201,13 @@ void window() {
                     isEqualToString:@(convolver::view::choice_help("Latency").c_str())],
             "menu tooltips");
     // PLUG-50: the Gain mode menu leads the Gain row, with a note under the
-    // row only when the Gain box cannot say what plays.
+    // row only when the Gain box cannot say what plays. PLUG-110: the note
+    // has its own slot, empty when there is nothing to say, so the rows
+    // below never move.
     NSPopUpButton* mode = shown.settingMenus[0];
     require(mode.numberOfItems == 3 && [mode.titleOfSelectedItem isEqualToString:@"Manual"] &&
                 [mode isDescendantOf:shown.settingSliders[0].superview.superview] &&
-                shown.settingValues[1].stringValue.length == 0 && shown.settingValues[1].hidden &&
+                shown.settingValues[1].stringValue.length == 0 && !shown.settingValues[1].hidden &&
                 shown.settingSliders[0].enabled,
             "Gain mode in the Gain row " + text(shown.settingValues[1].stringValue));
     handler.edits.clear();
@@ -225,7 +229,7 @@ void window() {
             require(mode.indexOfSelectedItem == static_cast<NSInteger>(next) &&
                         [shown.settingValues[0].stringValue isEqualToString:@"…"] &&
                         !shown.settingValues[0].editable && !shown.settingSliders[0].enabled &&
-                        shown.settingValues[1].hidden &&
+                        !shown.settingValues[1].hidden &&
                         shown.settingValues[1].stringValue.length == 0 &&
                         text(shown.settingSliders[0].accessibilityValueDescription) ==
                             convolver::view::pending_gain_help,
@@ -234,7 +238,7 @@ void window() {
         });
         require(text(shown.settingValues[0].stringValue) == current.gain_played &&
                     text(shown.settingValues[1].stringValue) == current.gain_note &&
-                    shown.settingValues[1].hidden == current.gain_note.empty(),
+                    !shown.settingValues[1].hidden,
                 "Gain did not follow the matching report: " +
                     text(shown.settingValues[0].stringValue));
     };
@@ -657,64 +661,42 @@ void window() {
     require([copied rangeOfString:@"Recent Convolver log lines for VST3 #"].location != NSNotFound,
             "diagnostics: " + text(copied));
 
-    // Showing the reference lines makes the view taller: it asks the host
-    // for the new size, and the host's onSize keeps it in place. PLUG-102:
-    // they are in Details, which the bar shows first.
+    // PLUG-110: showing the reference lines (in Details) never changes the
+    // view's size or asks the host for another; the workspace scrolls, with
+    // a scroll bar in sight (PLUG-109), and nothing outside it moves.
     [shown showWorkspace:2];
     frame.asked.clear();
-    [shown showReference:YES];
-    require(!frame.asked.empty() &&
-                frame.asked.back().getHeight() ==
-                    static_cast<int32>(std::lround(NSHeight(shown.frame))) &&
-                frame.asked.back().getWidth() == 560,
-            "no resize request for a taller view");
-    ViewRect now;
-    require(view->getSize(&now) == kResultTrue && now.getHeight() == frame.asked.back().getHeight(),
-            "the host's size was not kept");
-    // PLUG-102: a host that keeps the window's size. The view keeps to the
-    // height it has as far as its long parts can give way (Technical
-    // details here, down to a few lines, scrolling), with its top at the
-    // top of the host's view, so the top line and Bypass stay in sight.
-    [shown showReference:NO];
-    [host setContentSize:NSMakeSize(560, NSHeight(shown.frame))];
-    view->getSize(&now);
-    frame.refuse = true;
-    [shown showReference:YES];
-    const NSRect bypass_in_host = [host.contentView convertRect:shown.bypassButton.bounds
-                                                       fromView:shown.bypassButton];
-    require(shown.availableHeight == now.getHeight() &&
-                NSHeight(shown.referenceField.enclosingScrollView.frame) <= 49 &&
-                NSMaxY(shown.frame) == NSHeight(host.contentView.bounds) &&
-                NSContainsRect(host.contentView.bounds, bypass_in_host),
-            "a host that keeps the size: view " + text(NSStringFromRect(shown.frame)) + " in " +
-                text(NSStringFromRect(host.contentView.bounds)) + ", Bypass at " +
-                text(NSStringFromRect(bypass_in_host)));
+    const NSRect before_reference = shown.frame;
+    const NSRect gain_before = [shown convertRect:shown.settingSliders[0].bounds
+                                         fromView:shown.settingSliders[0]];
     NSScrollView* details = shown.referenceField.enclosingScrollView;
+    const CGFloat document_before = NSHeight(details.documentView.frame);
+    [shown showReference:YES];
+    require(frame.asked.empty() && NSEqualRects(shown.frame, before_reference) &&
+                NSEqualRects([shown convertRect:shown.settingSliders[0].bounds
+                                       fromView:shown.settingSliders[0]],
+                             gain_before) &&
+                NSHeight(details.documentView.frame) > document_before + 20,
+            "the reference lines moved the window: view " + text(NSStringFromRect(shown.frame)) +
+                ", " + std::to_string(frame.asked.size()) + " resize requests");
     require(details.scrollerStyle == NSScrollerStyleLegacy && details.verticalScroller &&
                 !details.verticalScroller.hidden,
-            "a short VST3 window has no visible Technical details scrollbar");
-    // The host gives more room later. It has already enlarged its window
-    // down to the screen edge when onSize arrives, so there is no more
-    // space below it. The editor must still take the space just granted.
-    const CGFloat kept = NSHeight(shown.frame);
-    ViewRect roomier(0, 0, 560, now.getHeight() + 220);
-    [host setContentSize:NSMakeSize(560, roomier.getHeight())];
-    [host setFrameOrigin:NSScreen.mainScreen.visibleFrame.origin];
-    [host orderFrontRegardless];
-    view->onSize(&roomier);
-    [host orderOut:nil];
-    require(shown.availableHeight == 0 && NSHeight(shown.frame) > kept,
-            "more room from the host was not taken: " + std::to_string(shown.availableHeight));
-    frame.refuse = false;
+            "the VST3 Details workspace has no visible scrollbar");
+    ViewRect now;
+    require(view->getSize(&now) == kResultTrue && now.getHeight() == NSHeight(before_reference),
+            "the view's size changed: " + std::to_string(now.getHeight()));
     [shown showReference:NO];
-    require(shown.availableHeight == 0, "the view still keeps to the host's old height");
+    require(frame.asked.empty() && NSEqualRects(shown.frame, before_reference) &&
+                std::abs(NSHeight(details.documentView.frame) - document_before) < 1,
+            "hiding the reference lines: " + text(NSStringFromRect(shown.frame)));
 
     // EDGE-2: the user resizes the window. The host asks
     // checkSizeConstraint() for each size while the edge is dragged, then
     // gives it (onSize): a width from 560 to 1,600 points and a height no
-    // shorter than the content at its least; the plot takes the extra
-    // height and width; where the line has room, Show Cursor and Copy Data
-    // stand beside Plot shows; the size is remembered for the next window.
+    // shorter than the least the controls need (PLUG-110: never the
+    // content's); the plot takes the extra height and width; where the line
+    // has room, Show Cursor and Copy Data stand beside Plot shows; the
+    // user's size is remembered for the next window, a host's is not.
     {
         [shown showWorkspace:0];
         const NSRect opened_frame = shown.frame;
@@ -746,7 +728,8 @@ void window() {
                     response.dataCopyButton.superview == response.plotShowsMenu.superview &&
                     !response.cursorButton.hidden && !response.dataCopyButton.hidden,
                 "resizing: Show Cursor and Copy Data beside Plot shows");
-        // Shorter than the content: the plot gives up height first.
+        // At the least height the plot gives up height first, then the
+        // workspace scrolls; it is the same whatever the workspace shows.
         ViewRect shortest(0, 0, 760, 10);
         require(view->checkSizeConstraint(&shortest) == kResultTrue &&
                     view->onSize(&shortest) == kResultTrue,
@@ -770,6 +753,13 @@ void window() {
         require(view->checkSizeConstraint(&kept_size) == kResultTrue &&
                     view->onSize(&kept_size) == kResultTrue,
                 "resizing: 960");
+        // A size the host gives without asking first (a host or screen
+        // limit) is taken, never remembered.
+        ViewRect hosts(0, 0, 1000, 700);
+        require(view->onSize(&hosts) == kResultTrue && NSWidth(shown.frame) == 1000 &&
+                    NSHeight(shown.frame) == 700,
+                "resizing: the host's size became " + text(NSStringFromRect(shown.frame)));
+        require(frame.asked.empty(), "resizing asked the host for a size");
     }
 
     require(view->removed() == kResultOk && find_view(host.contentView) == nil, "remove");
@@ -890,7 +880,7 @@ void output_section_follows_meters() {
     // PLUG-102: Speakers says what to expect before anything is measured.
     require(
         [view.outputSummaryField.stringValue isEqualToString:@(convolver::view::no_levels_yet)] &&
-            view.outputRowsField.enclosingScrollView.hidden && !view.clearPeaksButton.enabled,
+            view.outputRowsField.hidden && !view.clearPeaksButton.enabled,
         "Speakers without meters: " + text(view.outputSummaryField.stringValue));
     auto meters = std::make_shared<convolver::HostMeters>();
     meters->sample_rate = 48000;
