@@ -79,11 +79,14 @@ switch_mirror() {
 # this script before the newest-compiler action adds apt.llvm.org, so no
 # source it turns off is one a caller installs from.
 drop_failing_sources() {
-  local host file dropped=1
+  local host pattern file dropped=1
   while read -r host; do
     [[ -n $host && ! $host =~ (^|\.)ubuntu\.com$ ]] || continue
+    # The host whole, whether a path, a port, a space or the line's end
+    # follows it: a source may name a repository without a trailing slash.
+    pattern="://$(printf '%s' "$host" | sed 's/\./\\./g')([:/[:space:]]|\$)"
     for file in "$sources_dir"/*.list "$sources_dir"/*.sources; do
-      if [[ -f $file ]] && grep -q -F "://$host/" "$file"; then
+      if [[ -f $file ]] && grep -q -i -E "$pattern" "$file"; then
         echo "::warning::apt could not fetch from $host, a source outside Ubuntu that these packages do not need; turning off ${file##*/} for this job (CI-123)."
         sudo mv "$file" "$file.disabled"
         dropped=0

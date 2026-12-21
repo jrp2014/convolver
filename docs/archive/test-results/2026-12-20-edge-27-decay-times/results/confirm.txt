@@ -1,0 +1,26 @@
+(1) Times given, of the band curves analysed, and why not
+  dechorate: 1056 band curves; given EDT 38 T20 316 T30 473
+    edt: linearity 1002, given 38, coverage 16
+    t20: linearity 740, given 316
+    t30: linearity 559, given 473, end 24
+  arni: 2800 band curves; given EDT 1425 T20 2098 T30 2309
+    edt: given 1425, linearity 1375
+    t20: given 2098, linearity 702
+    t30: given 2309, linearity 471, end 20
+  upv: 928 band curves; given EDT 11 T20 35 T30 0
+    edt: linearity 604, coverage 160, end 135, range 18, given 11
+    t20: end 776, linearity 64, range 53, given 35
+    t30: end 798, range 130
+  aachen: 368 band curves; given EDT 251 T20 359 T30 327
+    edt: given 251, linearity 117
+    t20: given 359, linearity 5, end 4
+    t30: given 327, end 40, range 1
+(2) T20 and T30 within a room arrangement and band (5 or more): share further than 10% and 20% from the median
+  dechorate: 641 times, 15.8% and 3.3%
+  arni: 4196 times, 2.7% and 0.2%
+  upv: 30 times, 6.7% and 0.0%
+  aachen: 686 times, 0.1% and 0.0%
+(3) Arni: two sweeps of the same arrangement and microphone
+  both given 2828, one only 10; difference: median 0.04%, 95th 0.19%, over 5%: 0
+(4) Cut, faded and noisy copies of held-out responses against the response itself
+  1254 files, 466 reference times; within 5%: 7215, 5 to 10%: 8, more than 10% off: 0 {}, not given: 6291

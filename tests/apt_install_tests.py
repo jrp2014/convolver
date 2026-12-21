@@ -21,7 +21,8 @@ SCRIPT = ROOT / 'scripts' / 'apt_install.sh'
 APT_GET = """#!/usr/bin/env bash
 echo "$*" >> "$LOG"
 if [[ " $* " == *" update "* && -n ${BLOCKED:-} ]] &&
-  cat "$APT_SOURCES_DIR"/*.list "$APT_SOURCES_DIR"/*.sources 2>/dev/null | grep -q -F "$BLOCKED"; then
+  cat "$APT_SOURCES_DIR"/*.list "$APT_SOURCES_DIR"/*.sources 2>/dev/null |
+  grep -q -i -E "://${BLOCKED//./[.]}([:/[:space:]]|$)"; then
   echo "Err:6 https://$BLOCKED/ubuntu/26.04/prod resolute InRelease"
   echo "E: Failed to fetch https://$BLOCKED/ubuntu/26.04/prod/dists/resolute/InRelease  403  Forbidden" >&2
   exit 100
@@ -156,6 +157,29 @@ class AptInstall(unittest.TestCase):
         )
         self.assertEqual(sum(call.endswith(' update') for call in calls), 2)
         self.assertTrue(calls[-1].endswith('install -y libfftw3-dev clang'))
+
+    def test_a_source_without_a_trailing_slash_is_found(self):
+        # The outside review of 21 December 2026: a source naming the
+        # repository without a path (or in a deb822 file) was not found, so
+        # the script dropped two good mirrors and failed. A host that only
+        # begins with the failing one is left alone.
+        self.environment['BLOCKED'] = 'packages.microsoft.com'
+        (self.sources / 'microsoft-prod.list').write_text(
+            'deb [arch=amd64] https://packages.microsoft.com resolute main\n', encoding='utf-8'
+        )
+        (self.sources / 'microsoft-edge.sources').write_text(
+            'Types: deb\nURIs: https://Packages.Microsoft.com\nSuites: stable\n', encoding='utf-8'
+        )
+        (self.sources / 'other.list').write_text(
+            'deb https://packages.microsoft.community/x y main\n', encoding='utf-8'
+        )
+        result, _ = self.install(['ok'], 'serdi')
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertNotIn('Dropping the Ubuntu mirror', result.stdout)
+        self.assertEqual(
+            sorted(p.name for p in self.sources.iterdir()),
+            ['microsoft-edge.sources.disabled', 'microsoft-prod.list.disabled', 'other.list', 'ubuntu.sources'],
+        )
 
     def test_a_warning_from_an_update_that_worked_turns_nothing_off(self):
         # apt can warn of a failed source and still update; a later failed

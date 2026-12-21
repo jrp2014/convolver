@@ -11,6 +11,7 @@
 // the decay curve to within 0.01 dB of a direct backward sum.
 #include "require.hpp"
 #include "response.hpp"
+#include "response_fixtures.hpp"
 #include <algorithm>
 #include <atomic>
 #include <clocale>
@@ -30,6 +31,9 @@ using convolver::FilterPath;
 using convolver::FilterResponse;
 using convolver::PairResponse;
 using convolver::Route;
+using convolver::test::decaying_noise;
+using convolver::test::mono;
+using convolver::test::Noise;
 using convolver::test::require;
 
 namespace {
@@ -37,32 +41,6 @@ using cplx = std::complex<double>;
 double worst_magnitude_error = 0; // dB, over every compared cell.
 double worst_delay_error = 0;     // Seconds.
 double worst_band_error = 0;      // dB, of a slow band's curve at 0.5 s.
-
-// Noise that is the same on every platform: std::mt19937's output is fixed
-// by the standard, but its distributions are not, so libstdc++, libc++ and
-// MSVC's library would each draw different noise.
-class Noise {
-  public:
-    explicit Noise(unsigned seed) : engine_(seed) {}
-    double uniform() { // In (0, 1).
-        return (static_cast<double>(engine_()) + 0.5) / 4294967296.0;
-    }
-    double gaussian() { // Box and Muller.
-        const double r = std::sqrt(-2 * std::log(uniform()));
-        return r * std::cos(2 * std::numbers::pi * uniform());
-    }
-
-  private:
-    std::mt19937 engine_;
-};
-
-Configuration mono(int rate, std::vector<float> taps) {
-    Configuration c;
-    c.sample_rate = rate;
-    c.input_channels = c.output_channels = 1;
-    c.paths.push_back({std::move(taps), {{0, 1}}, {{0, 1}}});
-    return c;
-}
 
 // --- The oracle ---------------------------------------------------------------
 
@@ -389,19 +367,6 @@ void routed_stereo() {
             "routing summary");
 }
 
-// Exponentially decaying noise with RT60 2.0 s, ending in exact zeros
-// (no noise floor) or in steady noise 80 dB below its start (Lundeby).
-std::vector<float> decaying_noise(int rate, double seconds, double rt60, double floor_db) {
-    Noise noise(11);
-    std::vector<float> taps(static_cast<std::size_t>(seconds * rate));
-    const double floor = std::pow(10.0, floor_db / 20);
-    for (std::size_t n = 0; n < taps.size(); ++n) {
-        const double t = static_cast<double>(n) / rate;
-        taps[n] = static_cast<float>(noise.gaussian() * (std::pow(10.0, -3 * t / rt60)) +
-                                     (floor > 0 ? floor * noise.gaussian() : 0));
-    }
-    return taps;
-}
 void decay_curves() {
     const int rate = 8000;
     {
@@ -710,14 +675,15 @@ void summaries() {
     band.limit_frames = 96000;
     band.floor_frames = 96000;
     band.noise_floor = convolver::NoiseFloor::found;
-    require(convolver::response_summaries(decayed).at(0).decay ==
+    // The decay times' sentence follows (decay_time_tests.cpp checks it).
+    require(convolver::response_summaries(decayed).at(0).decay.starts_with(
                 "In 1 to Out 1: the energy decays 94 dB to the noise floor, which it meets at "
-                "2.00 s.",
+                "2.00 s. "),
             "decay summary over a floor: " + convolver::response_summaries(decayed).at(0).decay);
     band.floor_frames.reset();
     band.noise_floor = convolver::NoiseFloor::none;
-    require(convolver::response_summaries(decayed).at(0).decay ==
-                "In 1 to Out 1: the energy decays 94 dB before the response ends at 2.00 s.",
+    require(convolver::response_summaries(decayed).at(0).decay.starts_with(
+                "In 1 to Out 1: the energy decays 94 dB before the response ends at 2.00 s. "),
             "decay summary to the end: " + convolver::response_summaries(decayed).at(0).decay);
     // Under a locale with decimal commas, as some hosts run, the summaries
     // keep their points. Machines without such a locale skip this.

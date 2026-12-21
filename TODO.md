@@ -106,7 +106,7 @@ goes first whenever one is found.
 | --- | --- | --- | --- |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
-| 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PLUG-104 (after PLUG-102); PLUG-105 after the Option E windows have run in hosts. The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
+| 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PLUG-104 (after PLUG-102). The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
 
 ### Depends on
 
@@ -132,7 +132,6 @@ goes first whenever one is found.
 | **CI-85** | What the portable scope saves (CI-84, CI-115) | A few weeks of pull requests under it, from 6 December 2026 |
 | **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
 | **CI-112** | Speed budgets and Mac loading responsiveness in the overnight full CI | Measurements repeatable enough on shared runners that a slow night is not mistaken for a regression (jrp, 15 December 2026) |
-| **EDGE-27** | Decay times (EDT, T20, T30) for `--inspect --response`, which EDGE-2 left out, and telling a cut-off decay from a noise floor | Four measured-response datasets to test jrp's two candidate policies on, then his choice of one |
 
 ### Needs a decision
 
@@ -634,7 +633,7 @@ and the owner's decision its row names, and keeps its
   **Remains:** the displays, steps 7 (macOS) and 8 (Windows), with their
   accessibility; the command-line analysis (step 6,
   [`--inspect --response`](docs/use/command-line-checks.md#what-a-filter-does))
-  is built. Decay times moved to EDGE-27 (jrp, 20 December 2026).
+  is built, with the decay times that EDGE-27 added.
 - [ ] **EDGE-4 — Selectable filter banks, level-matched.** Rank 1 since
   12 December 2026, with VST3-2
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#9-compare-two-filters-level-matched)):
@@ -789,35 +788,6 @@ and the owner's decision its row names, and keeps its
   to hosts. **Done when** the neutral setting preserves existing renders, mono and hard-panned inputs verify the
   channel mapping, a four-path true-stereo test verifies the wet mix, and
   changing width during playback causes no clicks. Effort M.
-- [ ] **EDGE-27 — Decide when a decay curve supports a decay time.**
-  Research first. EDGE-2's command-line analysis shows each band's energy
-  decay curve but no EDT, T20 or T30: across five review rounds of #735,
-  every acceptance rule for a least-squares fit was beaten by a new curve
-  (a delay, a strong first arrival, sparse taps, a plateau, an isolated
-  energy step). jrp's study of 20 December 2026 compared two candidate
-  policies on 66 synthetic responses: one checks the measured span and the
-  correlation, the other the worst error over the requested interval. Both
-  rejected all 19 isolated steps that #735's 2d6476e rule accepted at 17
-  positions, and kept all 22 clean exponential controls. They differ on
-  strong direct arrivals and repeated echoes. The study and its files
-  are in the shared folder's `2026-12-20-decay-research/`. #735's commit
-  862cc58 keeps the last attempt and its acceptance suite of every
-  counterexample; its rule refuses the study's isolated-step sweep but has
-  not been tested on the study's other families or on measured responses.
-  Also open: a response cut off while it still decays slowly, before its
-  own RT60, drops less than 3 dB across its last tenth, so EDGE-2 reports
-  its end as indeterminate rather than telling it from a noise floor; a
-  2 s measured response with a 1 s low-frequency decay will often show its
-  low octave bands as indeterminate. Nor does EDGE-2 allow for a band
-  filter's own delay when it judges a band up to the response's last
-  sound.
-  Validate against four independent measured-response datasets, then agree
-  on the algorithm, its thresholds and how a missing time is explained with
-  jrp.
-  **Done when** each EDT, T20 and T30 that the command line reports passes
-  the agreed policy on the measured datasets and on the acceptance suite.
-  Every refusal names its reason, and the curves stay as they are.
-  Effort M.
 
 ## Outside engineering review of 19 December 2026
 
@@ -846,11 +816,6 @@ and weaker atomics without a measurement and a correctness argument.
   with audio, state and messages unchanged (jrp narrowed the 11 December
   2026 decision against splitting for this, 19 December 2026). Split
   `host.hpp` only around a dependency boundary shown the same way.
-- [ ] **PLUG-105 — Shared editor behaviour after Option E.** Once both new
-  windows have run in real hosts, extract behaviour shown to be the same in
-  both, a piece at a time and without one large coordinating class, and
-  split `editor_win.cpp` after the Windows port. **Done when** the behaviour
-  both windows share has one home, tested without a window.
 - [ ] **PLUG-106 — Reuse a healthy file-check worker.** `FileWatch` starts
   a thread for every new selection. **Done when** an idle worker is reused,
   with the join at unload kept until a proper lifetime solution exists.
@@ -1014,6 +979,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | Finite tests do not prove all-input correctness or hard real time | None | [Validation limits](docs/develop/testing.md#validation-limits-and-release-work) |
 | Equalizer APO 1.4.2 drops up to three bins near half the rate for blocks not a multiple of four | Upstream | [Equalizer APO tests](docs/develop/testing.md#equalizer-apo-export-tests) |
 | The historical Windows applications are not built or host-tested | None | [Historical coverage](docs/develop/testing.md#historical-coverage) |
+| `--inspect --response` cannot tell a response cut off while it still decays slowly from one that has met a noise floor: it calls the end indeterminate and gives no decay range, often in the low octave bands of a short measurement, and it judges a band up to the response's last sound without allowing for the band filter's delay. The decay times have their own check of the response's end | None | [What a filter does](docs/use/command-line-checks.md#what-a-filter-does) |
 
 ## Done
 

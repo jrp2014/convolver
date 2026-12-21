@@ -1,0 +1,8 @@
+policy false wrong missed   either: reported/refused
+none     103     6      0         76/21
+A          2     0      0         36/67
+B5         1     0      9         28/75
+B10        1     0      0         42/61
+B15        2     1      0         53/49
+G10        0     0      0         34/69
+ISO        2     0      1         32/71
