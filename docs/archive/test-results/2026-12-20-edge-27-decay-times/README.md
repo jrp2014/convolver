@@ -153,6 +153,16 @@ The five measures were fixed with the policy. Everything is in
 [`results/held-out.txt`](results/held-out.txt) and
 [`results/variants.txt`](results/variants.txt).
 
+**The product gives the same figures.** The research build is not the
+code that ships, and EDGE-2 changed once more before it was merged (every
+band is now judged up to the response's last sound). So measures 1 to 4
+were run again on 21 December 2026 from the product's own JSON, with the
+build of this pull request after `main` was merged in
+([`scripts/confirm.py`](scripts/confirm.py),
+[`results/confirm.txt`](results/confirm.txt)). Every count of times
+given, every share and the copies' result are identical to the frozen
+policy's rows below.
+
 **1. Times given**, of the band curves analysed (EDT / T20 / T30):
 
 | Policy | dEchorate (1,056) | Arni (2,800) | UPV (928) | Aachen (368) |
@@ -165,7 +175,8 @@ The five measures were fixed with the policy. Everything is in
 
 A, B and "20 per mille" use the frozen reliability checks, so the rows
 differ only in coverage and linearity. Most refusals are for linearity
-(dEchorate: 975 EDT, 739 T20, 559 T30), then the end margin. UPV's
+(dEchorate: 1,002 EDT, 740 T20, 559 T30, as the product names them), then
+the end margin. UPV's
 responses are 0.37 s long in rooms of 0.7 to 0.8 s, so the curve is still
 falling steeply at the cut: 776 of 928 T20 values and 798 T30 values fail
 the end margin.
@@ -251,7 +262,8 @@ on the same 4-vCPU cloud container, the two builds alternating
   held-out subsets, `variants.py` makes the copies, and `score_synth.py`,
   `rel_score.py`, `pol_score.py`, `hold_score.py` and `var_hold_score.py`
   print the tables in `results/` (`dev_stats.py` and `var_score.py` were
-  used to explore). The chapel's 46 files were downloaded whole.
+  used to explore). `confirm.py` repeats the held-out measures with the
+  product. The chapel's 46 files were downloaded whole.
 - `results/`: the scripts' output. `synthetic-first-pass.txt` is the
   first comparison, before the end margin existed; `cost.csv` is the
   timing above.
