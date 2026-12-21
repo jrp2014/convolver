@@ -1833,9 +1833,9 @@ class CarryForward(unittest.TestCase):
             'portable/kernels_avx2.cpp',
             'portable/routed_kernels.hpp',
             'portable/host_processor.cpp',
-            'tests/native/fft_tests.cpp',
-            'tests/native/engine_tests.cpp',
-            'tests/native/pffft_allocation/pffft.c',
+            'tests/plugins/harness.cpp',
+            'tests/plugins/harness.hpp',
+            'tests/native/oracle.hpp',
         ):
             with self.subTest(path=path):
                 result = scope([path, 'docs/develop/ci.md'])
@@ -1867,6 +1867,11 @@ class CarryForward(unittest.TestCase):
             ['portable/window_model.cpp'],
             ['portable/host_report.cpp'],
             ['portable/config_parse.cpp'],
+            # CI-122: native tests the AU suite does not build.
+            ['tests/native/fft_tests.cpp'],
+            ['tests/native/engine_tests.cpp'],
+            ['tests/native/pffft_allocation/pffft.c'],
+            ['tests/native/transition_stress.cpp'],
             ['TODO.md'],
             ['docs/develop/fft-backends.md'],
             ['plugins/vst3/processor.cpp'],
@@ -1996,6 +2001,34 @@ class CarryForward(unittest.TestCase):
             self.assertEqual(self.answer(event, None, ['portable/host.cpp'], 'release')['package'], 'true')
         self.assertTrue(ci_scope.main_carries(['portable/host.cpp'], [self.BASE], workflow='release'))
         self.assertFalse(ci_scope.main_carries(['portable/host.cpp'], [self.BASE]))
+
+    def test_ready_portable_log_says_how_to_run_the_other_platforms(self):
+        """CI-122: a ready portable pull request's scope log says where the
+        platforms it skips run, and how to run them sooner, in every
+        workflow, also when it adds the Audio Unit PFFFT suite."""
+
+        def log(workflow, path):
+            printed = io.StringIO()
+            with tempfile.TemporaryDirectory() as temporary:
+                payload = Path(temporary) / 'event.json'
+                payload.write_text(json.dumps(self.pull_request()), encoding='utf-8')
+                environment = {'GITHUB_EVENT_PATH': str(payload), 'GITHUB_STEP_SUMMARY': ''}
+                with mock.patch.dict(os.environ, environment), mock.patch('sys.stdout', printed):
+                    ci_scope.main(['--event', 'pull_request', '--workflow', workflow, path])
+            return printed.getvalue()
+
+        hint = 'The other platforms run on main after the merge; to run them sooner, start the workflows by hand'
+        for workflow, path in (
+            ('vst3', 'portable/engine.cpp'),
+            ('au', 'portable/engine.cpp'),
+            ('vst3', 'portable/config_parse.cpp'),
+        ):
+            with self.subTest(workflow=workflow, path=path):
+                text = log(workflow, path)
+                self.assertIn('this ready pull request runs the Linux jobs', text)
+                self.assertIn(hint, text)
+        self.assertIn('also select the Audio Unit Release PFFFT suite', log('vst3', 'portable/engine.cpp'))
+        self.assertIn('Audio Unit (CI-115): Release PFFFT only.', log('au', 'portable/engine.cpp'))
 
     def test_main_says_why_the_candidates_wait_for_the_night(self):
         """The scope log of a skipped post-merge candidate run says that code

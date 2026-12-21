@@ -387,6 +387,8 @@ CANDIDATES = (
 # CI-115: the AU's alternative Mac build. Match file families so another
 # backend or a split kernel implementation is covered without listing every
 # extension. The build and source resolver can change which FFT is used.
+# Only tests that suite builds count (CI-122): the PLUG-2 harness and the
+# oracle it compares with, not the native tests, which the native jobs run.
 AU_PFFFT = (
     'CMakeLists.txt',
     'CMakePresets.json',
@@ -411,8 +413,9 @@ AU_PFFFT = (
     'plugins/au/effect.hpp',
     'tests/au/bundle_tests.py',
     'tests/au/harness_tests.cpp',
+    'tests/plugins/harness.cpp',
+    'tests/plugins/harness.hpp',
     'tests/native/oracle.hpp',
-    'tests/native/transition_stress.cpp',
 )
 AU_PFFFT_PREFIXES = (
     'portable/fft',
@@ -422,13 +425,6 @@ AU_PFFFT_PREFIXES = (
     'portable/routed_kernels',
     'portable/attenuation',
     'portable/figure_cache',
-    'tests/native/backend_',
-    'tests/native/engine',
-    'tests/native/fft',
-    'tests/native/kernel',
-    'tests/native/partition',
-    'tests/native/playing_processor',
-    'tests/native/pffft',
 )
 
 # What the fuzz targets are built from (CI-34): for a pull request, the fuzz
@@ -1218,6 +1214,10 @@ def main(argv=None):
         )
         if pffft and args.workflow != 'au':
             lines.append('These files also select the Audio Unit Release PFFFT suite (CI-115).')
+        lines.append(
+            'The other platforms run on main after the merge; to run them sooner, start the workflows by hand '
+            'on the branch.'
+        )
     elif not full:
         lines.append(
             'A draft pull request runs Lint and the Linux jobs only (CI-54). Marking it ready runs the selected '
