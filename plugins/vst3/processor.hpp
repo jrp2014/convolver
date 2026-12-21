@@ -117,10 +117,12 @@ Steinberg::Vst::ParamValue normalized_gain_mode(GainMode) noexcept;
 // or Estimated's or Clip-safe's figure; jrp, 21 December 2026) makes to the
 // filtered signal while `running` (the host has activated the instance),
 // not `bypassed`, with an accepted filter that suits the host
-// (HostFilter::plays_suiting()). 0 otherwise, and for a boost. Mix does not
-// change it: the cut applies to the filtered share.
-double gain_reduction_db(const HostFilter&, bool running, const HostSettings&,
-                         bool bypassed) noexcept;
+// (HostFilter::plays_suiting()). 0 otherwise, for a boost, and at Mix 0
+// where there is a dry signal under `host` (dry_signal_rule()), since only
+// that plays, as under bypass (jrp, 21 December 2026). Any other Mix keeps
+// the cut: it applies to the filtered share.
+double gain_reduction_db(const HostFilter&, bool running, const std::optional<HostLayout>& host,
+                         const HostSettings&, bool bypassed) noexcept;
 // One input and one output bus, each with 1 to 16 channels (counts may differ).
 inline constexpr int min_bus_channels = identity::min_channels;
 inline constexpr int max_bus_channels = identity::max_channels;

@@ -1018,9 +1018,12 @@ the plan's Gain modes (12 November 2026); its meters follow later
   the plug-in is inactive (`setActive(false)`; a transport stop still
   reports it) or bypassed, without an accepted filter that suits the host,
   when the mode has no figure for the filter, and while unpaired.
-  Mix does not change it: the cut applies to the filtered share.
-  `vst3.adapter`'s `gain_reduction_meter` checks each of these but Mix and
-  a failed first load; Studio One has not shown it yet (VST3-46).
+  It is 0 too at Mix 0 where there is a dry signal (`dry_signal_rule()`),
+  since only that plays, as under bypass; any other Mix keeps the cut,
+  which applies to the filtered share. Mix is read as the Status reads it
+  (`show_mix()`).
+  `vst3.adapter`'s `gain_reduction_meter` checks each of these but a failed
+  first load and Mix 0 without a dry signal; Studio One has not shown it yet (VST3-46).
 
 ## Channel layouts
 

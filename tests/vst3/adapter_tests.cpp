@@ -2747,8 +2747,8 @@ void gain_modes() {
 }
 // VST3-45: the controller offers PreSonus's IGainReductionInfo, which reads
 // the cut the gain that plays makes (Manual's Gain or the mode's figure)
-// while the filter plays, and 0 for a boost, while bypassed, inactive or
-// unpaired.
+// while the filter plays, and 0 for a boost, at Mix 0, while bypassed,
+// inactive or unpaired.
 void gain_reduction_meter() {
     using convolver::GainMode;
     HostApplication context;
@@ -2822,6 +2822,17 @@ void gain_reduction_meter() {
         d.inputParameterChanges = nullptr;
         require(reads(bypass > 0 ? 0 : *loud_figures.no_clipping_db),
                 bypass > 0 ? "gain reduction while bypassed" : "gain reduction after bypass");
+    }
+    // Mix 0 plays only the dry signal, as bypass does: none (jrp, 21
+    // December 2026). Any other Mix keeps the filtered share's cut.
+    for (const ParamValue mix : {0.0, 0.5, 1.0}) {
+        ParameterChanges edit;
+        add_edit(edit, mix_id, mix);
+        d.inputParameterChanges = &edit;
+        require(p.process(d) == kResultOk, "gain reduction Mix");
+        d.inputParameterChanges = nullptr;
+        require(reads(mix > 0 ? *loud_figures.no_clipping_db : 0),
+                mix > 0 ? "gain reduction lost at Mix above 0" : "gain reduction at Mix 0");
     }
     // PLUG-84: a filter kept because it does not suit the host plays
     // silence, so it cuts nothing, whatever its Clip-safe figure.
