@@ -1209,8 +1209,9 @@ void window(const fs::path& picture) {
                 FindWindowExW(host, nullptr, win::window_class, nullptr) == nullptr,
             "remove");
     // PLUG-67: closing the view takes its tooltips with it; they belong to
-    // the host's window, which stays.
-    require(tip_windows().size() + 1 == tips_open,
+    // the host's window, which stays. Two: the window's, and the one the
+    // Routing table makes for its cut-short cells (EDGE-2).
+    require(tip_windows().size() + 2 == tips_open,
             "closing the window left its tooltips: " + std::to_string(tip_windows().size()) +
                 " tooltip windows, " + std::to_string(tips_open) + " while open");
     // Attached again, the same view makes everything afresh: the Audio rows,

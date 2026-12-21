@@ -758,6 +758,12 @@ NSString* legend_title(const LegendEntry& e) {
     // What the plot shows, with Mix and Bypass, and what the view leaves out.
     _captionField = wrapping(small_font(), secondary_text(), wide);
     _captionField.accessibilityLabel = @"About the plot";
+    // Two lines at least, so Mix and Bypass, which add a sentence to it,
+    // never move what is under it.
+    NSLayoutManager* lines = [[NSLayoutManager alloc] init];
+    [_captionField.heightAnchor
+        constraintGreaterThanOrEqualToConstant:2 * [lines defaultLineHeightForFont:small_font()]]
+        .active = YES;
     [self add:_captionField after:10];
 
     // The finding about the selected speaker.

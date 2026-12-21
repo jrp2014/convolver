@@ -1868,7 +1868,17 @@ int Editor::arrange(bool place_controls, bool defer) {
                 if (on && h > 0)
                     y += h + after;
             };
-            measured(r_.caption, small_, response_caption(rc), true, px(10));
+            // The caption keeps two lines at least, so Mix and Bypass, which add
+            // a sentence to it, never move what is under it.
+            {
+                const std::wstring caption = response_caption(rc);
+                const int h = caption.empty()
+                                  ? 0
+                                  : std::max(wrapped_height(small_, caption, full), 2 * small_line);
+                put(r_.caption, left, y, full, h, on && h > 0);
+                if (on && h > 0)
+                    y += h + px(10);
+            }
             measured(r_.headline, strong_, crlf(wide(routing ? rc.summary : rc.finding.headline)),
                      true, px(3));
             measured(r_.try_line, body_,

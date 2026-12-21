@@ -350,8 +350,13 @@ void window() {
     require(shown.settingValues[0].editable && shown.settingSliders[0].enabled &&
                 [shown.settingValues[0].stringValue isEqualToString:@"0"],
             "the menu did not restore the editable Manual gain immediately");
-    // PLUG-76: ordinary stereo bypass keeps the message collapsed and height steady.
+    // PLUG-76: ordinary stereo bypass keeps the message collapsed and height
+    // steady, Response's caption included, once the analysis has drawn it.
     {
+        for (int i = 0; i < 200 && !shown.responseWorkspace.content.message.empty(); ++i) {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+            [shown refresh];
+        }
         const CGFloat active_h = NSHeight(shown.frame);
         c.setParamNormalized(bypass_id, 1.0);
         [shown refresh];
