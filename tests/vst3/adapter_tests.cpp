@@ -2745,6 +2745,93 @@ void gain_modes() {
     deactivate(p);
     disconnect_and_terminate(p, c);
 }
+// VST3-45: the controller offers PreSonus's IGainReductionInfo, which reads
+// the cut Estimated or Clip-safe makes while the filter plays, and 0 for a
+// boost, in Manual mode, while bypassed, stopped or unpaired.
+void gain_reduction_meter() {
+    using convolver::GainMode;
+    HostApplication context;
+    Handler handler;
+    Processor p;
+    Controller c;
+    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
+                c.setComponentHandler(&handler) == kResultOk,
+            "gain reduction initialize");
+    Presonus::IGainReductionInfo* meter = nullptr;
+    require(c.queryInterface(Presonus::IGainReductionInfo::iid, reinterpret_cast<void**>(&meter)) ==
+                    kResultOk &&
+                meter,
+            "IGainReductionInfo not offered");
+    require(meter->getGainReductionValueInDb() == 0, "gain reduction while unpaired");
+    require(p.connect(&c) == kResultOk && c.connect(&p) == kResultOk, "gain reduction connect");
+    SpeakerArrangement mono = SpeakerArr::kMono;
+    require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "gain reduction buses");
+    activate_audio_buses(p);
+    // 4096 taps of 1/8: Clip-safe cuts 54.2 dB. 64 taps of 1/64: Clip-safe
+    // plays 0 dB and Estimated boosts.
+    convolver::HostState loud, flat;
+    loud.configuration = convolver::Configuration{
+        48000, 1, 1, 0, {}, {}, {{std::vector<float>(4096, 1.f / 8), {{0, 1}}, {{0, 1}}}}};
+    flat.configuration = convolver::Configuration{
+        48000, 1, 1, 0, {}, {}, {{std::vector<float>(64, 1.f / 64), {{0, 1}}, {{0, 1}}}}};
+    const auto loud_figures = convolver::filter_gains(*loud.configuration);
+    const auto flat_figures = convolver::filter_gains(*flat.configuration);
+    require(loud_figures.no_clipping_db && loud_figures.estimate_db &&
+                *loud_figures.no_clipping_db < -54 && *loud_figures.estimate_db < 0 &&
+                flat_figures.estimate_db && *flat_figures.estimate_db > 3,
+            "gain reduction figures");
+    MemoryStream loud_state, flat_state;
+    write_rewound_state(loud_state, loud, "gain reduction loud state");
+    write_rewound_state(flat_state, flat, "gain reduction flat state");
+    require(p.setState(&loud_state) == kResultOk, "gain reduction restore");
+    const auto choose = [&](GainMode mode) {
+        return c.setParamNormalized(gain_mode_id, normalized_gain_mode(mode)) == kResultOk &&
+               p.settings().gain_mode == mode;
+    };
+    const auto reads = [&](double db) {
+        return std::abs(meter->getGainReductionValueInDb() - db) < 1e-9;
+    };
+    // Stopped: nothing plays.
+    require(choose(GainMode::no_clipping) && reads(0), "gain reduction while stopped");
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    start_processing(p, setup, "gain reduction activate");
+    std::array<float, 512> in{}, out{};
+    FloatBlock<1> buffers({in.data()}, {out.data()}, 512);
+    auto& d = buffers.data;
+    require(p.process(d) == kResultOk, "gain reduction process");
+    require(reads(*loud_figures.no_clipping_db), "Clip-safe's cut not reported");
+    require(choose(GainMode::estimate) && reads(*loud_figures.estimate_db),
+            "Estimated's cut not reported");
+    // Manual's Gain is the user's own setting, even a cut.
+    ParameterChanges cut;
+    add_edit(cut, gain_id, normalized_gain(-12));
+    d.inputParameterChanges = &cut;
+    require(choose(GainMode::set) && p.process(d) == kResultOk && reads(0),
+            "Manual's Gain reported as gain reduction");
+    d.inputParameterChanges = nullptr;
+    // Bypassed: none, and the cut again once bypass ends.
+    require(choose(GainMode::no_clipping), "gain reduction Clip-safe again");
+    for (const ParamValue bypass : {1.0, 0.0}) {
+        ParameterChanges edit;
+        add_edit(edit, bypass_id, bypass);
+        d.inputParameterChanges = &edit;
+        require(p.process(d) == kResultOk, "gain reduction bypass");
+        d.inputParameterChanges = nullptr;
+        require(reads(bypass > 0 ? 0 : *loud_figures.no_clipping_db),
+                bypass > 0 ? "gain reduction while bypassed" : "gain reduction after bypass");
+    }
+    // A boost is not a reduction: Estimated boosts this filter.
+    require(p.setState(&flat_state) == kResultOk && p.process(d) == kResultOk &&
+                choose(GainMode::estimate) && reads(0),
+            "Estimated's boost reported as gain reduction");
+    deactivate(p);
+    require(p.setState(rewound(loud_state)) == kResultOk && choose(GainMode::no_clipping) &&
+                reads(0),
+            "gain reduction after the host stopped the plug-in");
+    meter->release();
+    disconnect_and_terminate(p, c);
+    require(c.getGainReductionValueInDb() == 0, "gain reduction after disconnecting");
+}
 // PLUG-74, PLUG-87: an activation, and a restore while active in offline
 // processing (an export), play Estimated's estimate from the first blocks,
 // as it is found with the filter's other figures as the filter loads. The
@@ -7278,6 +7365,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"string128_text", string128_text},
         {"settings_parameters", settings_parameters},
         {"gain_modes", gain_modes},
+        {"gain_reduction_meter", gain_reduction_meter},
         {"silent_follows_mix", silent_follows_mix},
         {"silent_mix_set_before_pairing", silent_mix_set_before_pairing},
         {"estimate_waits", estimate_waits},

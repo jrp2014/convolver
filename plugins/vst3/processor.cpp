@@ -164,6 +164,14 @@ ParamValue normalized_gain_mode(GainMode mode) noexcept {
     const auto i = std::min(static_cast<std::size_t>(mode), gain_mode_count - 1);
     return static_cast<ParamValue>(i) / static_cast<ParamValue>(gain_mode_count - 1);
 }
+double gain_reduction_db(const HostFilter& filter, bool running, const HostSettings& settings,
+                         bool bypassed) noexcept {
+    if (!running || bypassed || settings.gain_mode == GainMode::set || !filter.plays_suiting())
+        return 0;
+    // Absent: the mode has no figure for this filter, which plays silence.
+    const auto played = applied_gain_db(settings, filter.gains());
+    return played && *played < 0 ? *played : 0;
+}
 namespace {
 std::string next_tag() {
     static std::atomic<unsigned> instances{0};
@@ -670,6 +678,11 @@ std::optional<HostMeters> Processor::meters() {
 void Processor::reset_meters() {
     const Locked lock(*this);
     core_.reset_meters();
+}
+double Processor::gain_reduction_db() {
+    const Locked lock(*this);
+    return vst3::gain_reduction_db(core_.filter, host() != nullptr, settings(),
+                                   shown_bypass_.load());
 }
 AudioTrace Processor::audio_trace() const noexcept {
     // Braced initialisation reads in order: the count first (Trace).

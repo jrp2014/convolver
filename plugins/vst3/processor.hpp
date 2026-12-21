@@ -7,6 +7,7 @@
 #include "host_skipped.hpp"
 #include "link.hpp"
 #include "pluginterfaces/vst/ivstparameterfunctionname.h"
+#include "presonus.hpp"
 #include "public.sdk/source/vst/vstaudioeffect.h"
 #include "public.sdk/source/vst/vsteditcontroller.h"
 #include "sound_files.hpp"
@@ -111,6 +112,15 @@ std::size_t latency_frames(Steinberg::Vst::ParamValue) noexcept;
 Steinberg::Vst::ParamValue normalized_latency(std::size_t frames) noexcept;
 GainMode gain_mode(Steinberg::Vst::ParamValue) noexcept;
 Steinberg::Vst::ParamValue normalized_gain_mode(GainMode) noexcept;
+// VST3-45: the gain reduction a host's meter shows (presonus.hpp), in
+// decibels: the cut Estimated or Clip-safe makes to the filtered signal
+// while `running` (the host has activated the instance), not `bypassed`,
+// with an accepted filter that suits the host (HostFilter::plays_suiting()).
+// 0 otherwise, and for a boost: in Manual mode the Gain is the user's own
+// setting, as a compressor's meter leaves out its output gain. Mix does not
+// change it: the cut applies to the filtered share.
+double gain_reduction_db(const HostFilter&, bool running, const HostSettings&,
+                         bool bypassed) noexcept;
 // One input and one output bus, each with 1 to 16 channels (counts may differ).
 inline constexpr int min_bus_channels = identity::min_channels;
 inline constexpr int max_bus_channels = identity::max_channels;
@@ -206,6 +216,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     void explain_faults(bool only_if_due) override;
     std::optional<HostMeters> meters() override;
     void reset_meters() override;
+    double gain_reduction_db() override;
     // After a host call that may have changed what the controller shows,
     // outside the control lock: the Bridge is marked and the controller told
     // (changed_message or lifecycle_message), with nothing in the message to go stale.
@@ -435,7 +446,8 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
 // undoes the host's newer value. Every host callback comes from a call on the
 // UI thread (the thread that initialized the controller).
 class Controller final : public Steinberg::Vst::EditController,
-                         public Steinberg::Vst::IParameterFunctionName {
+                         public Steinberg::Vst::IParameterFunctionName,
+                         public Presonus::IGainReductionInfo {
   public:
     static Steinberg::FUnknown* create(void*) noexcept {
         try {
@@ -538,10 +550,13 @@ class Controller final : public Steinberg::Vst::EditController,
     Steinberg::tresult PLUGIN_API getParameterIDFromFunctionName(Steinberg::Vst::UnitID,
                                                                  Steinberg::FIDString,
                                                                  Steinberg::Vst::ParamID&) override;
+    // VST3-45: the processor's gain_reduction_db(); 0 while unpaired.
+    double PLUGIN_API getGainReductionValueInDb() override;
 
     OBJ_METHODS(Controller, EditController)
     DEFINE_INTERFACES
     DEF_INTERFACE(IParameterFunctionName)
+    DEF_INTERFACE(Presonus::IGainReductionInfo)
     END_DEFINE_INTERFACES(EditController)
     REFCOUNT_METHODS(EditController)
 

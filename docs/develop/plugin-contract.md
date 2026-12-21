@@ -1007,6 +1007,18 @@ the plan's Gain modes (12 November 2026); its meters follow later
   (`edits_survive_late_answer`, `edits_before_controller_first_restore`,
   `accepted_restore_beats_queued_edit`,
   `accepted_restore_follows_its_own_request`).
+- **VST3 gain reduction (VST3-45).** The controller also implements
+  PreSonus's `IGainReductionInfo` ([`presonus.hpp`](../../plugins/vst3/presonus.hpp),
+  declared from PreSonus's public-domain header), which Studio One reads for
+  its gain reduction meter; a host that does not know it never asks. Each call
+  asks the processor, under its control lock as the window's meters do, for
+  the cut Estimated or Clip-safe makes to the filtered signal
+  (`gain_reduction_db()`), as a negative number of decibels. It is 0 for a
+  boost, in Manual mode (the Gain is the user's own setting, as a
+  compressor's meter leaves out its output gain), while the host has the
+  plug-in stopped or bypassed, without an accepted filter that suits the
+  host, when the mode has no figure for the filter, and while unpaired.
+  Mix does not change it: the cut applies to the filtered share.
 
 ## Channel layouts
 

@@ -116,6 +116,8 @@ class ProcessorLink {
     // has the plug-in stopped), and the window's Clear Peaks.
     virtual std::optional<HostMeters> meters() = 0;
     virtual void reset_meters() = 0;
+    // VST3-45: gain_reduction_db() (processor.hpp) for what plays now.
+    virtual double gain_reduction_db() = 0;
 
   protected:
     ~ProcessorLink() = default;

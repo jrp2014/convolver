@@ -17,6 +17,10 @@
 #include <utility>
 #include <vector>
 
+namespace Presonus {
+DEF_CLASS_IID(IGainReductionInfo) // presonus.hpp, VST3-45.
+} // namespace Presonus
+
 namespace convolver::vst3 {
 using namespace Steinberg;
 using namespace Steinberg::Vst;
@@ -994,6 +998,13 @@ void Controller::accepted_file(const LoadAnswer& answer) {
         performEdit(latency_id, latency);
         endEdit(latency_id);
     }
+}
+double PLUGIN_API Controller::getGainReductionValueInDb() try {
+    double db = 0;
+    with_processor([&](ProcessorLink& p) { db = p.gain_reduction_db(); });
+    return db;
+} catch (...) {
+    return 0;
 }
 tresult PLUGIN_API Controller::getParameterIDFromFunctionName(UnitID unit, FIDString name,
                                                               ParamID& id) {
