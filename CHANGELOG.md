@@ -24,6 +24,293 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Added
+
+- Command line (EDGE-27): `convolver --inspect FILTER --response` now
+  gives the decay times of each energy decay curve, for the whole band
+  and each octave band: the early decay time (EDT), T20 and T30. A time
+  is given only when the curve supports it: the curve covers the time's
+  range without a jump, falls steadily across it (ISO 3382-2's
+  non-linearity at most 10 per mille), and the response's end, whether
+  noise, a cut-off or a fade-out, is far enough below. A time that is
+  not given names the check it failed and says why, in the Decay line
+  and under `edt`, `t20` and `t30` in the JSON, which also hold the line
+  that was fitted. The curves are unchanged. See
+  [decay times](docs/use/command-line-checks.md#decay-times).
+- Command line (EDGE-2): `convolver --inspect FILTER --response` reports
+  what a filter does from each input to each output it reaches: the
+  impulse (first arrival and peak, each with its sign, and how soon it
+  falls 60 dB), the
+  frequency response in 1/48-octave cells, phase and group delay, the
+  energy decay curves for the whole band and octave bands from 125 Hz to
+  8 kHz, each saying whether a noise floor was found, there is none, or it
+  is indeterminate (no decay times yet: EDGE-27), and the routing, with each
+  pair's paths and their files, gains and delays. The text report adds
+  four plain lines a pair; `--json` adds a `response` object within report
+  schema 1. Plain `--inspect` is unchanged and as fast as before. See
+  [what a filter does](docs/use/command-line-checks.md#what-a-filter-does).
+- Packages (EDGE-2): every package now carries `licenses/Ooura.txt`, since
+  the command line's response analysis compiles in a double-precision copy
+  of Ooura's FFT on every platform.
+- [Host compatibility](docs/project/host-compatibility.md) (DOC-102)
+  lists the host and Convolver versions tested together, what failed,
+  workarounds and successful retests. It separates checks in virtual
+  machines and headless hosts from tests of the published installers.
+
+### Changed
+
+- Plug-ins and the experimental PCM stream (PERF-85): mixing the output
+  takes less time while no setting or filter change is ramping. With short
+  filters, where the mix is much of the work, a Linux cloud machine spent
+  4–8% less time per frame; with long filters the difference was within
+  its noise. The output is the same bit for bit
+  ([measurements](docs/develop/fft-measurements.md#mixing-in-the-steady-state)).
+- Plug-ins (PERF-84): restoring and saving a configuration list is
+  quicker. Each filter is now checked once, when the saved state is read,
+  instead of up to five times (preparing the filter that plays still
+  reads it); on a Linux cloud machine a list of six 10 s
+  stereo filters restored and saved in a median of 103 ms rather than
+  133 ms
+  ([load timing](docs/develop/load-timing.md#a-hosts-playback-start-perf-22)).
+  Messages are unchanged.
+- The [PipeWire guide](docs/use/pipewire.md#start-the-device) now shows
+  how to send the whole desktop or a single program through Convolver,
+  check the filter by ear and verify crossover routing (DOC-101).
+- Plug-ins (PLUG-107): the window's **Reset Peaks** button is now **Clear
+  Peaks**, in both windows, their notes and Copy Diagnostics. Its tooltip
+  says what it clears (the peaks, the count of samples over full scale and
+  the Processing time figures), that measuring starts again at once, and
+  that the sound and settings stay as they are. See
+  [Convolver's window](docs/use/plugin-window.md#what-the-window-shows).
+
+### Fixed
+
+- Plug-in windows (PLUG-105): on macOS, the Speakers button's tooltip
+  while samples are over full scale names the workspace as it is now
+  (Speakers or Outputs), also when the outputs gain or lose speaker names
+  meanwhile, as on Windows. See [Convolver's window](docs/use/plugin-window.md).
+- Plug-ins (ROBUST-24): a filter that took over while Manual's gain was
+  still ramping down from the previous filter's Clip-safe or Estimated
+  figure, within 1.3 ms of choosing Manual, could fade in carrying that
+  figure's boost. That gave a brief burst louder than the new filter can
+  make: in a reproduction, a peak of 9.4 where 1.5 is the most possible,
+  about +16 dB, for under 1.3 ms; the excess grew with the outgoing
+  filter's figure. This happened whenever the Latency was shorter than
+  1.3 ms at the sample rate: at the default zero Latency, with 64 frames
+  at 88.2 kHz and above, 128 at 176.4 kHz and above, and so on. The new filter now starts
+  at its own gain in every mode, and the crossfade covers the change, as
+  it already did in Clip-safe and Estimated
+  ([gain mode](docs/develop/plugin-contract.md)).
+- VST3 (DIAG-47): the log names the figures of the call Convolver
+  refused, not an earlier one's. A host that shrank its largest block
+  while a longer block was being played had that block explained with an
+  earlier refusal's frames and block size, or with none. The figures are now recorded
+  for every refused call, as the call's whole length even where automation
+  split it, and read whole, never mixed from two calls.
+- Audio Unit (AU-23): switching bypass, and the window's report while a
+  filter loads, no longer wait for that load to finish. Each used to try
+  the unit's control lock so as not to wait, then waited for it while
+  telling the host and the window. The Latency work no longer reads the
+  stream formats while the host changes them on another thread. See
+  [threads of each adapter](docs/develop/architecture.md#threads-of-each-adapter).
+- [Plug-in window](docs/use/plugin-window.md) (PLUG-102): distinguish
+  the host's speaker positions from the filter's outputs, clarify what the
+  Audio Unit knows about bypass, show the rates a list supports up front
+  and make the gain easier to read when changing modes.
+
+### For contributors
+
+- Tests (TEST-4): a failed case of `native.host`, `vst3.adapter`, `au.adapter`,
+  `lv2.adapter` or `native.cli` can be run again alone: name it after the
+  program's own arguments, as the other case-based programs allow
+  (`select_cases()`), or run the rest with `--except`
+  ([running one case](docs/develop/testing.md#native-production-tests)).
+  `run_selected()` in `tests/native/cases.hpp` selects and runs in one call.
+  `lv2.adapter`'s checks are now named cases (one for each example filter
+  where they repeat, such as `lifecycle/stereo`), so a case that throws
+  fails alone and the rest still run. `native.cli`'s checks are named
+  cases too, each writing the files it reads, and it also reports every
+  failed case instead of stopping at the first. `vst3.adapter` now takes
+  its preset as `--preset PRESET FILTER_NAME`.
+- Plug-in windows (PLUG-105): what the macOS and Windows windows both decide
+  as a report or the meters change has one home in the window model,
+  tested without a window: when Speakers lays out its rows, holds back
+  levels while its rows are selected and announces samples over full
+  scale (never what a window opens with, as both windows already did), the
+  bar's tooltip then, when a problem is announced, the problem's kind in
+  words, the fix's button and the workspace the next window opens on. How
+  each window orders and styles the text of Speakers' rows and of a
+  problem stays with the window. The Windows window's screen-reader
+  annotations (`editor_win_access.cpp`) and its calls to the Windows shell
+  (`editor_win_shell.cpp`) moved out of `editor_win.cpp`, so only those
+  files include oleacc and UI Automation, or the shell's COM interfaces.
+  Audio, saved state and diagnostic text are unchanged. See the
+  [architecture](docs/develop/architecture.md#the-shared-macos-window).
+- Analysis (EDGE-27): the rule was chosen on 188 labelled synthetic
+  responses (jrp's 66 and every review counterexample among them) and 472
+  measured ones, frozen, and then run once on 644 held-out responses from
+  four published datasets. On cut, faded and noisy copies of held-out
+  responses no time it gave was more than 10% from the original's, where
+  range gates alone gave 280. The method, data, tables and limits are in
+  the
+  [research record](docs/archive/test-results/2026-12-20-edge-27-decay-times/README.md).
+- Tests (EDGE-27): `native.decay_times` is the fixed acceptance suite, 152
+  responses with each time required, forbidden or allowed only near the
+  true time, checked against an independent long-double fit (worst
+  fitted-time error 5.7e-9, relative). `native.inspection_cli` checks the
+  JSON and the Decay line. The analysis takes 5 to 30% longer than before
+  on PERF-3's workloads, with the same memory.
+- CI (CI-123): the workflows' package installs now find a failing source
+  outside Ubuntu also where its file names the repository without a
+  trailing slash (`deb https://packages.microsoft.com resolute main`), or
+  in another case or with a port, instead of dropping good Ubuntu mirrors.
+  See [CI](docs/develop/ci.md#action-versions-and-dependency-caches).
+- `detail::load_configuration()` (the reader-taking overload in
+  `portable/sound_files.hpp`) and `filter_file_state()` take their
+  optional outputs and choices as a named `detail::LoadOptions` struct
+  (`source_paths`, `raw_filters`, `chosen_paths`, `chosen_layout`,
+  `plugin`, `from_options`, `default_layouts`, `fewer_inputs`) instead of
+  up to eight positional arguments, so each caller names what it asks for,
+  as in `{.chosen_paths = &sources, .plugin = true}`. The public
+  `load_configuration()` overloads in `convolver/io.hpp` are unchanged.
+  `.cfg` behaviour and messages are unchanged.
+- Stream (ROBUST-25): `scripts/stream_player.py` prints the browser
+  address only once the control server's thread has started, inside the
+  block that shuts the server down. Before, a Ctrl-C as soon as the address
+  appeared could land while the thread started; the server closed under it
+  and the thread printed a `ValueError` traceback. `native.stream`
+  `test_stop_controller` failed that way on the Intel Mac candidate of the
+  21 December 2026 overnight run (incident #754).
+- `native.host_settings` `gain_modes` adopts a tap of 3 one frame after
+  Clip-safe on a tap of 0.01 (+40 dB) gives way to Manual, at 48 kHz with
+  no latency and at 96 kHz with a 64-frame Latency, and requires no sample
+  above 3. Before the fix it failed, peaking at 18.8 and 4.9. The overnight soak
+  `convolver_transition_stress` found it on 21 December 2026 (seed
+  3476600183, block 64, incident #754).
+- CI (CI-122): the Audio Unit PFFFT suite on ready pull requests now
+  follows the tests it builds. A change to the PLUG-2 harness selects it,
+  and a change only to native tests no longer spends a Mac on it. A ready
+  portable pull request's scope log again says that the other platforms
+  run on `main` after the merge and how to run them sooner
+  ([scope](docs/develop/ci.md#portable-code-on-a-ready-pull-request)).
+- CI (CI-123): when a source outside Ubuntu fails the package index, such
+  as the runner image's `packages.microsoft.com` answering 403, the
+  workflows' package installs turn that source off for the job and try
+  again, instead of dropping good Ubuntu mirrors and failing. See
+  [CI](docs/develop/ci.md#action-versions-and-dependency-caches).
+- Comparison (EDGE-4): the private comparison processor can level-match
+  30-second reverbs. It analyses all taps in groups of frequency bins
+  within the previous FFT and weight storage bound. The preparation
+  benchmark measures stereo and true-stereo pairs with and without
+  matching. Host load qualification remains open. See
+  [preparing matched reverbs](docs/develop/fft-measurements.md#preparing-matched-reverbs).
+- Tests (TEST-5): `vst3.adapter` prepares, starts, stops and connects its
+  processors, builds its blocks and states and rewinds its streams through
+  shared helpers instead of repeating each step: 371 fewer lines of code
+  (6,756 to 6,385, by `cloc`), with the same cases and checks. Six faults
+  put into the VST3 processor failed the same cases before and after. A
+  measurement of the codebase found no thousand-line cut in the product's
+  code ([codebase size](docs/archive/reviews/2026-12-20-codebase-size.md)).
+- `HostState::validated_list` (set by `decode_host_state()`) and
+  `HostSnapshot::validated` (set by `HostFilter::snapshot()`) name the
+  list or filter already validated, through a weak pointer, so
+  `HostFilter::load()`, `storable_host_list()` and `encode_host_state()`
+  check only the rest while it is still the one held; one put in its
+  place is validated in full; `detail::estimate_attenuation()`
+  no longer validates, as every caller has. `native.host`
+  `filters_validated_once` counts the taps read to validate
+  (`detail::count_validated_taps()`), `native.filter_file` refuses as
+  damaged a list that was not decoded and has an invalid entry, and
+  `convolver_vst3_restore_benchmark` restores a list whole.
+- Analysis (EDGE-2): `portable/response.hpp` (`analyse_response()`,
+  `response_summaries()`, `routing_summary()`) in the private
+  `convolver_analysis` library, with its own double-precision Ooura
+  transform, for the plug-in windows' display to use next.
+  `native.response` checks it against a direct-DFT oracle (worst magnitude
+  error 1.9e-6 dB; a pure delay's group delay within 1.4e-17 s; the decay
+  curve within 3.3e-6 dB of a direct sum), and `native.inspection_cli`
+  checks the JSON against an independent calculation. Its cost on PERF-3's
+  workloads is in the
+  [measurement record](docs/archive/test-results/2026-12-20-edge-2-response-cost/README.md).
+- Lint (CI-121) now checks [new TODO IDs](docs/develop/workflow.md#recording-progress-in-todo)
+  against earlier open pull requests, including drafts. If two claim
+  the same ID, the later one fails with a link to the earlier one.
+- CI (CI-115): ready pull requests that change the convolution engine,
+  FFT backends or their build settings run the Release Audio Unit tests
+  with PFFFT. A portable change adds only that build to the usual
+  [portable checks](docs/develop/ci.md#portable-code-on-a-ready-pull-request).
+- Tests (DIAG-47): `vst3.adapter`'s `refusal_figures_are_the_calls` holds
+  a block after `process()`'s check (`holding_for_tests`) while
+  `setupProcessing()` shrinks the largest block, so `HostProcessor` refuses
+  it itself after bypass automation split off its first 100 frames, and
+  requires the log to name that block's 400 frames and the new 256, not
+  the earlier refusal's 600 and 512 or the refused part's 300.
+- Tests (CI-120): the Audio Unit editor tests cast the view factory's
+  `NSView*` to Convolver's view class with `static_cast`, so they no
+  longer silence `-Wold-style-cast` for the rest of the file.
+- Release scripts (CI-119): the dependency resolver downloads only
+  `https://` and `http://` URLs (plain HTTP still only for a mirror with a
+  checksum from HTTPS), so `urlopen` never copies a local `file:` URL into
+  the cache. The clean-machine check reads ctypes' module handle directly
+  rather than through `getattr`, and the resolver tests lose pylint comments
+  that no tool here reads.
+- CLI (CI-118): the name `--output-format` messages give a file type
+  (`wav-pcm24`) is built by appending its pieces, so GCC 12.3 has no
+  temporary string to warn `-Wrestrict` about wrongly and
+  `portable/main.cpp` needs no pragma. With this and CI-116, `include/`
+  and `portable/` carry no diagnostic pragma.
+- Tests (CI-117): the decimal text test's `printf` reference passes each of
+  its four formats to `snprintf` as a literal, so it no longer silences
+  `-Wformat-nonliteral`.
+- CLI (CI-116): `--compare` writes its differences, decibels and
+  milliseconds with `decimal_text.hpp`'s helpers instead of a
+  `snprintf` wrapper that silenced `-Wformat-nonliteral`. The text is
+  byte for byte what it was: the command line never sets a locale, and the
+  helpers write what `printf` writes in the C locale.
+- LV2 (DIAG-46): `run()` now records the fault total a report covers
+  before scheduling it, and puts the old total back if the queue refuses,
+  so the total `work()` records after logging always lands last. Before,
+  a worker thread pre-empted at the wrong moment could leave the replaced
+  processor's total in place, holding back the next processor's reports
+  until its count passed it. `HostFilter::observe()` already returned each
+  fault once, so nothing was logged twice. `lv2.adapter`'s
+  `fault_reports_once_each` checks that the invalid samples reported add up
+  to those sent, on one processor and on the one a new Latency builds, with
+  synchronous, immediate and threaded workers, and after the queue refuses
+  a report. A fault the replaced processor counts after the control side
+  last observed it is still never logged (DIAG-48).
+- Tests (AU-23): `au.adapter` switches bypass while a held Latency run
+  takes the control lock just before the notification
+  (`au::status_notifying_for_tests`) and the log becomes read-only, so the
+  notification must leave the Status to the Latency work; and it sets the stream formats while
+  the Latency work holds the lock, checking that only the threads that set
+  them read AUBase's formats (`au::stream_formats_read_for_tests`).
+- Releases (REL-3): 1.4.31 was published on 20 December 2026, after the
+  v1.4.30 tag was left unpublished when its VST3 tag run failed in Carla
+  (fixed by VST3-42). The changelog has its heading, and the README, the
+  status page, TODO and the signing guide name it; the status page keeps
+  1.4.31's results and its feature table names the rearranged window
+  (PLUG-102), and 1.4.14's results and candidate runs moved to the
+  [earlier host results](docs/archive/releases/2026-12-08-earlier-host-results.md)
+  and [candidate runs](docs/archive/releases/2026-11-30-candidate-runs.md).
+  PLUG-102 lists what the smoke test's first look at the window found, and
+  VST3-43 and VST3-44 hold two notes from jrp's outside review of the
+  release.
+- Tests (COMPAT-1): the upgrade tests keep the files of the published
+  1.4.31, its LV2 and Audio Unit state included, which match 1.4.14's byte
+  for byte, their records apart, and the REAPER project jrp saved with the
+  published 1.4.14 in the 1.4.31 smoke test
+  ([files from released builds](tests/upgrade/README.md)).
+- Releases (REL-3): 1.4.31's release evidence, drafted by `evidence.py`
+  (REL-47) from the tag's candidate run 50648399774, its full CI and jrp's
+  run of the guided Mac smoke test, is in `packaging/evidence/1.4.31.json`
+  and its [record](docs/archive/reviews/2026-12-20-release-evidence-1.4.31.md):
+  40 of 40 automatic checks and 19 of 19 guided answers, the published
+  1.4.14 upgraded and its project reopened, and the first notes on the
+  rearranged window in a host. It is the first evidence written by the
+  script rather than by hand, and the candidate run's own clean machines
+  (REL-50) supplied the installation, download and uninstall entries.
+
 ## [1.4.31] - 2026-12-20
 
 ### Changed

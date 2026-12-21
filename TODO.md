@@ -995,6 +995,88 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **TEST-4 — Run one named case of the big test programs.** 21
+  December 2026, PR #759: `native.host`, `vst3.adapter`, `au.adapter`,
+  `lv2.adapter` and `native.cli` take case names; every case of the four
+  that build on Linux passed when run alone
+  ([test cases](tests/native/cases.hpp)).
+- [x] **PLUG-105 — Shared editor behaviour after Option E.** 21 December
+  2026, PR #758, before the Windows window's first check in a host, at
+  jrp's request ([architecture](docs/develop/architecture.md#the-shared-macos-window)).
+- [x] **EDGE-27 — Decide when a decay curve supports a decay time.** 21
+  December 2026, PR #752 ([decay times](docs/use/command-line-checks.md#decay-times)).
+- [x] **API-4 — Named options for loading a configuration.** 21 December
+  2026, PR #757: `detail::LoadOptions` replaces the positional pointers
+  and flags of `detail::load_configuration()` and `filter_file_state()` at
+  the 14 calls that passed them; the other calls the item
+  counted use the public overloads, which take a selection and at most two
+  outputs, and are left as they are
+  ([sound files](portable/sound_files.hpp)).
+- [x] **ROBUST-25 — Stop the stream player cleanly on an early Ctrl-C.**
+  21 December 2026, PR #755: the address is printed after the control
+  server starts, so an interrupt once it appears always shuts the server
+  down first
+  ([stream player](scripts/stream_player.py)).
+- [x] **ROBUST-24 — Start a new filter at its own gain in Manual mode.**
+  21 December 2026, PR #755: a filter adopted during Manual's gain ramp
+  no longer fades in with the outgoing filter's Clip-safe figure; found by
+  the overnight soak ([host processor](portable/host_processor.cpp)).
+- [x] **CI-122 — Match the Audio Unit PFFFT selection to the tests it
+  builds.** 20 December 2026, PR #749
+  ([scope](docs/develop/ci.md#portable-code-on-a-ready-pull-request)).
+- [x] **PERF-85 — Steady-state mixing without per-chunk fills.** 21
+  December 2026, PR #753: when nothing ramps, `HostProcessor` mixes with
+  the first frame's wet and dry shares as constants instead of copying
+  them, and the outgoing filter's unread share, through the chunk; 4.2–8.4%
+  less time per frame with short filters, the output the same bit for bit
+  ([host processor](portable/host_processor.cpp)).
+- [x] **CI-123 — Turn off a failing source outside Ubuntu instead of
+  dropping Ubuntu mirrors.** 20 December 2026, PR #751
+  ([CI](docs/develop/ci.md#action-versions-and-dependency-caches)).
+- [x] **TEST-5 — Shorter VST3 adapter tests.** From jrp's question of 20
+  December 2026 on shrinking the codebase. 20 December 2026, PR #748
+  ([codebase size](docs/archive/reviews/2026-12-20-codebase-size.md)).
+- [x] **PERF-84 — Validate a filter once when loading.** 20 December
+  2026, PR #750: each filter of a restored list is validated once, when
+  decoded (preparing the entry that plays still reads its taps); the
+  restore benchmark shows 133 ms before and 103 ms after
+  ([state codec](portable/state.cpp)).
+- [x] **CI-121 — Check open pull requests for duplicate TODO IDs.**
+  20 December 2026, PR #747
+  ([checks](docs/develop/workflow.md#automated-checks)).
+- [x] **CI-115 — Run the Audio Unit PFFFT tests on relevant pull requests.**
+  20 December 2026, PR #744
+  ([scope](docs/develop/ci.md#portable-code-on-a-ready-pull-request)).
+- [x] **DIAG-47 — VST3 refusal details.** 20 December 2026, PR #746: a
+  test showed a refused call explained with an older refusal's figures;
+  every refused call is now recorded under a sequence count
+  ([VST3 processor](plugins/vst3/processor.cpp)).
+- [x] **CI-120 — Cast the AU editor tests' views without silencing
+  -Wold-style-cast.** 20 December 2026, PR #745
+  ([compilers](docs/develop/build.md#compilers-and-ci-machines)).
+- [x] **CI-119 — Tidy the Python warning suppressions.** 20 December 2026,
+  PR #745 ([supporting libraries](docs/develop/build.md#supporting-libraries)).
+- [x] **CI-118 — Build the CLI's file type names without GCC 12.3's
+  -Wrestrict pragma.** 20 December 2026, PR #745
+  ([compilers](docs/develop/build.md#compilers-and-ci-machines)).
+- [x] **CI-117 — Give the decimal text test's printf reference literal
+  formats.** 20 December 2026, PR #745
+  ([compilers](docs/develop/build.md#compilers-and-ci-machines)).
+- [x] **CI-116 — Write --compare's numbers without a non-literal
+  format.** 20 December 2026, PR #745
+  ([compilers](docs/develop/build.md#compilers-and-ci-machines)).
+- [x] **DOC-101 — Explain how to use the PipeWire output after creating
+  it.** 20 December 2026 ([PipeWire](docs/use/pipewire.md#start-the-device)).
+- [x] **DOC-102 — Collect host compatibility results and harness limits.**
+  20 December 2026, PR #739 ([host compatibility](docs/project/host-compatibility.md)).
+- [x] **DIAG-46 — LV2 fault-report ordering.** 20 December 2026, PR #741:
+  the total is recorded before the report is scheduled, and a test checks
+  each fault is reported once on the same and a replacement processor
+  ([LV2 adapter](plugins/lv2/plugin.cpp)).
+- [x] **AU-23 — Audio Unit control-lock and format races.** 20 December
+  2026, PR #736 ([threads of each adapter](docs/develop/architecture.md#threads-of-each-adapter)).
+- [x] **PLUG-107 — Name the button that clears the meters plainly.** 20
+  December 2026, PR #733 ([Convolver's window](docs/use/plugin-window.md#what-the-window-shows)).
 - [x] **VST3-42 — Status reaches hosts that keep their own copy.** 20
   December 2026, PR #729 ([plug-in diagnostics](docs/develop/plugin-diagnostics.md)).
 - [x] **REL-53 — Name the encoding of every text file the Python reads or

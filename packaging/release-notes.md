@@ -30,46 +30,55 @@ pre-commit runs it whenever the file changes.
 
 ## Previous preview
 
-1.4.14
+1.4.31
 
 ## What changed
 
-- **A rearranged window** in the VST3 plug-in on macOS and Windows and
-  the Audio Unit: the top line holds Choose Filter, the filter's name, the
-  status and, in VST3, Bypass; a problem shows whole below it, with its Fix
-  before its Cause and a button for the fix where there is one; the filter
-  is described in one line; and **Show: Speakers · Details** switches
-  between each output's speaker, what feeds it and its level, and the
-  host's settings with Technical details. Speakers lists the outputs before
-  anything plays, is named Outputs while no output has a speaker's name,
-  and shows samples over full scale, also on its button. The levels
-  updating never moves the window, a selection or "Copied". Warnings
-  (Mismatch, Silent, Audio fault) are orange and failures red, in Light and
-  Dark mode, with words and symbols that say the same without the colour.
-  A host that keeps the window short gets the long parts scrolling
+- **Fixed: a burst up to about 16 dB too loud.** In every plug-in format,
+  a filter that took over within 1.3 ms of choosing Manual Gain mode,
+  while the gain was still fading from the previous filter's Clip-safe or
+  Auto figure, could start with that figure's boost: in a test, a peak
+  about 16 dB above the most the new filter can play, and more after a
+  larger boost. The burst lasted under 1.3 ms and needed a Latency shorter
+  than 1.3 ms, which the default of 0 is. Releases 1.0.0 to 1.4.31
+  have it, so update if you switch Gain mode while changing filters. The
+  new filter now starts at its own gain in every mode. Convolver's
+  overnight tests found it; it has not been reported in a host
+  ([Gain mode]({docs}/plugin-settings.md#gain-mode)).
+- The window, after the first host look at 1.4.31's: in the Audio Unit a
+  ready filter shows **Loaded**, as a host can bypass an Audio Unit
+  without telling it (check the host's power button), and **Bypassed** when
+  Convolver is told; a crossover without speaker names shows **Outputs**
+  and Out 1 to Out 6 even on a 5.1 track; when the sample rate rules out
+  every entry of a list, the message suggests up to three rates that fit;
+  with Auto or Clip-safe, the Gain box shows the gain that plays at full
+  contrast; and **Reset Peaks** is now **Clear Peaks**, with a tooltip
+  saying what it clears
   ([what the window shows]({docs}/plugin-window.md#what-the-window-shows)).
-- After a refused replacement, the window says **Could not load** with the
-  file you chose and **Still playing** with the filter that plays, showing
-  enough of their folders to tell files of the same name apart, and, for a
-  list, which entry plays and from which list. On macOS both read clearly
-  in Light mode, and the red box gives both sample rates in hertz.
-  Messages for a silent filter, mismatched channels and bypass are shorter,
-  and [troubleshooting]({docs}/troubleshooting.md#a-plug-in-plays-silence)
-  starts with three checks for missing audio.
-- VST3 fixes from host tests of 1.4.14: in foobar2000 2.26.4, whose
-  adapter switches a running plug-in to each track's rate, Convolver now
-  follows the new rate, so a configuration list plays its filter for that
-  rate rather than the 44.1 kHz one, whose delays came too early; in
-  Pedalboard 0.9.26, and other hosts that send a longer call than the
-  first, the whole call is filtered and the tail kept, where 1.4.14 played
-  the rest dry; and inserting the plug-in no longer crashes Qtractor
-  1.5.11. The host notes gain sections for the three
-  ([foobar2000]({docs}/plugin-hosts.md#foobar2000),
-  [Qtractor]({docs}/plugin-hosts.md#qtractor),
-  [Pedalboard]({docs}/plugin-hosts.md#pedalboard)).
-- On macOS, the VST3 plug-in and the Audio Unit no longer ask the system's
-  audio reader to open a `.cfg` or `.txt` file as audio before reading it
-  as text, which could delay a first load by hundreds of milliseconds.
+- In the Audio Unit, switching bypass, and the window's report while a
+  filter loads, no longer wait for that load to finish.
+- Restoring and saving a project with a configuration list is quicker
+  (each filter is checked once rather than up to five times: 103 ms
+  rather than 133 ms for six 10-second stereo filters on a Linux test
+  machine), and mixing takes 4–8% less time with short filters while no
+  setting or filter is changing, with the same output bit for bit.
+- In VST3, the log now gives the frames and block size of the call
+  Convolver refused, not an earlier call's.
+- **What a filter does**, on the command line: `convolver --inspect FILTER
+  --response` reports, for each input and output pair, the impulse's
+  first arrival and peak, the frequency response, phase and group delay,
+  the energy decay in octave bands with its decay times (EDT, T20 and
+  T30), and the routing; `--json` gives the same as data. A decay time is
+  given only when its curve supports one; otherwise the report says which
+  check it failed and why
+  ([what a filter does]({docs}/command-line-checks.md#what-a-filter-does),
+  [decay times]({docs}/command-line-checks.md#decay-times)).
+  Every package now carries `licenses/Ooura.txt` for the transform it uses.
+- The [PipeWire guide]({docs}/pipewire.md#choose-which-programs-to-filter)
+  shows how to send the whole desktop or one program through Convolver
+  and check the filter and the crossover outputs, and a
+  [host compatibility]({base}/blob/{tag}/docs/project/host-compatibility.md)
+  page lists the hosts and versions tested, what failed and the workarounds.
 
 ## Known limitations
 
@@ -151,19 +160,18 @@ pre-commit runs it whenever the file changes.
 
 ## Checks and earlier versions
 
-- Checks of the changes since 1.4.14 include automated tests, on GitHub's
-  test machines for macOS, Windows and Linux: the window's layout, its
-  problems area, Speakers and Details, and levels that update without
-  moving the window or a selection, on macOS and Windows; the Could not
-  load and Still playing lines for files of the same name and for lists;
-  a VST3 host that changes the rate or the largest block while the
-  plug-in is active, in foobar2000's and JUCE's orders, and Pedalboard
-  0.9.26 playing a preset in growing blocks and at a changed rate, on
-  Linux, against an exact reference; and a `.cfg` or `.txt` that reaches
-  the Mac's audio reader only when it is not text. Before this release's
-  packages were built, test builds of the VST3 fixes played in foobar2000
-  2.26.4 on Windows 11 on Arm, Qtractor 1.5.11 on Ubuntu 26.04 and
-  Pedalboard 0.9.26, matching an exact reference.
+- Checks of the changes since 1.4.31 include automated tests, on GitHub's
+  test machines for macOS, Windows and Linux: a new filter taking over
+  during Manual's gain fade, at 48 kHz with Latency 0 and at 96 kHz with a
+  64-frame Latency, and nightly soak tests of filter changes while
+  playing; the window's Loaded and Bypassed states in the Audio Unit,
+  unnamed crossover outputs in both VST3 windows, the rates suggested for
+  a list and the Gain box in each mode; switching the Audio Unit's bypass
+  and its stream formats while a filter loads; a list restored with each
+  filter checked once; mixing that matches the earlier output bit for bit;
+  and `--inspect --response` against a direct calculation in double
+  precision, its decay times against a fixed set of 152 responses whose
+  times are known.
 - Opening a project in an earlier version: a project
   or preset that holds a configuration list of two or more entries, saved
   with this version, is refused by 1.0.0 and earlier as saved by a newer
@@ -180,7 +188,8 @@ pre-commit runs it whenever the file changes.
   versions]({docs}/plugins.md#projects-from-earlier-versions)).
 - Coming from an earlier version: what was checked
   on which version, and what changes for projects saved with earlier
-  versions, is in [1.4.14's notes]({base}/releases/tag/v1.4.14),
+  versions, is in [1.4.31's notes]({base}/releases/tag/v1.4.31),
+  [1.4.14's notes]({base}/releases/tag/v1.4.14),
   [1.3.32's notes]({base}/releases/tag/v1.3.32),
   [1.3.22's notes]({base}/releases/tag/v1.3.22),
   [1.2.19's notes]({base}/releases/tag/v1.2.19), [1.2.7's
