@@ -19,7 +19,7 @@
 ## Done
 
 - [x] **TEST-4 — Run one named case of the big test programs.** 21
-  December 2026, PR #PRNUM: `native.host`, `vst3.adapter`, `au.adapter`,
+  December 2026, PR #759: `native.host`, `vst3.adapter`, `au.adapter`,
   `lv2.adapter` and `native.cli` take case names; every case of the four
   that build on Linux passed when run alone
   ([test cases](../tests/native/cases.hpp)).
