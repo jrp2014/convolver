@@ -830,7 +830,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;
     settings_ = [[CONVOLVER_SETTING_ROWS alloc] initWithSettings:settings
                                                           chosen:^{
-                                                            [weakSelf refresh];
+                                                            [weakSelf choiceChanged];
                                                           }];
     mix_ = NSNotFound;
     _mixNoteField = wrapping(small_font(), secondary_text(), layout::form_content);
@@ -1140,6 +1140,19 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _audioValues = values;
 }
 
+- (void)choiceChanged {
+    [self refresh];
+    // The AU worker can still be applying the choice. Give it a turn
+    // without waiting half a second or starting a second polling loop.
+    if (settings_.gainPending) {
+        __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_MSEC),
+                       dispatch_get_main_queue(), ^{
+                         [weakSelf refreshIfShown];
+                       });
+    }
+}
+
 - (void)refresh {
     // What to show comes from the shared model (portable/window_model.hpp),
     // so every system's window shows the same for the same report. PERF-33:
@@ -1322,12 +1335,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // The Latency row shows the time a choice adds at the host's rate, and
     // whether the chosen Latency is in use yet; the Gain row, the gain
     // Estimated or Clip-safe plays (PLUG-50).
-    [settings_ readWithSampleRate:c.sample_rate
-                     latencyWaits:c.latency_waits
-                 latencyNextStart:c.latency_next_start
-                         gainNote:ns(c.gain_note)
-                       gainPlayed:ns(c.gain_played)
-                     gainPlayedDb:c.gain_played_db.value_or(NAN)];
+    [settings_ readSettings:c];
     [self readBypass];
     // Reading the settings enables every control again.
     [self showMixNote:ns(c.mix_note)];
@@ -1337,11 +1345,20 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // else differs from what is shown, the problems, the facts and the rest.
 - (void)show:(const WindowContent&)c {
     _titleField.stringValue = ns(c.title);
-    _statusField.stringValue = ns(c.status_name);
+    // A window with no Bypass checkbox (the Audio Unit's: its host has its
+    // own button, and can route around the unit without setting its bypass
+    // property) cannot say Active: the host may be bypassing the plug-in.
+    // A bypass the plug-in does receive still reads Bypassed.
+    const bool loaded = !bypass_ && c.status == static_cast<int>(convolver::HostStatus::active);
+    _statusField.stringValue = loaded ? @"Loaded" : ns(c.status_name);
     // PLUG-52 (jrp's look at the window, 26 November 2026): the word in
     // the label colour, which reads at any tone; the symbol carries the colour.
     _statusField.textColor = [NSColor labelColor];
-    _statusField.toolTip = c.status_help.empty() ? nil : ns(c.status_help); // PLUG-52.
+    _statusField.toolTip = loaded
+                               ? @"Loaded: the filter is ready. Check the host's power button "
+                                 @"for bypass. The host can bypass this plug-in without telling it."
+                               : (c.status_help.empty() ? nil : ns(c.status_help));
+    _statusField.accessibilityHelp = _statusField.toolTip;
     _bypassButton.toolTip = ns(c.bypass_help);               // DIAG-17: what bypass plays now.
     _bypassButton.accessibilityHelp = _bypassButton.toolTip; // DIAG-30: and for VoiceOver.
     NSString* symbol = status_symbol(c.symbol);

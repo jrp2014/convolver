@@ -71,7 +71,11 @@ class CachedArchiveChangedError(RuntimeError):
 
 def download(url, target, attempts=3):
     """Downloads url to target, retrying a flaky host twice (after 5 s, then 10 s)."""
-    # contract.py accepts only https:// download URLs in the release policy.
+    # Web URLs only, so urlopen never reads a file: or other URL (S310). The
+    # policy's archive URLs are https:// (contract.py); a plain-HTTP mirror is
+    # fetched only with a checksum from HTTPS to check it against.
+    if urllib.parse.urlsplit(url).scheme not in {'https', 'http'}:
+        raise RuntimeError(f'cannot download {url}: only https:// and http:// URLs are downloaded')
     request = urllib.request.Request(url, headers={'User-Agent': 'convolver-release-scripts'})  # noqa: S310
     for attempt in range(attempts):
         try:

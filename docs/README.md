@@ -28,6 +28,7 @@ Convolver applies that response continuously to every input sample.
 | Find the implementation or change it safely | [Implementation map](develop/architecture.md), then [contributing](../CONTRIBUTING.md) |
 | Understand what the tests establish | [Testing](develop/testing.md), [plug-in tests](develop/plugin-testing.md) |
 | Find out why CI ran a job, or why it failed | [CI](develop/ci.md) |
+| Find which versions of a host work, what failed and how to work around it | [Host compatibility](project/host-compatibility.md) |
 | See what is ready to use, what is still unproven and what blocks the next release | [Status](project/status.md) |
 | Check what jrp has already decided | [Decisions](project/decisions.md) |
 | Find open work or suggest an improvement | [TODO](../TODO.md) |
@@ -77,7 +78,7 @@ These pages are in `docs/use/` and are shipped in the release packages.
 | [Plug-in settings, latency and bypass](use/plugin-settings.md) | Reference | Gain, Gain mode, Mix and Latency, the tail, what bypass plays |
 | [Plug-in status and the Convolver log](use/plugin-status.md) | Reference | Each Status and what it means, the log's lines and where the file is |
 | [Convolver's window](use/plugin-window.md) | Reference | The Audio Unit's and the macOS and Windows VST3 plug-in's window, part by part, and how Windows differs |
-| [Notes for particular hosts](use/plugin-hosts.md) | Reference | What sets Audacity, GarageBand, REAPER and Ardour apart |
+| [Notes for particular hosts](use/plugin-hosts.md) | Reference | Host controls, channels, files and workarounds |
 | [The LV2 plug-in](use/plugin-lv2.md) | Reference | Channel layouts, ports, the Filter parameter, saved sessions |
 | [Limits](use/limits.md) | Reference | What Convolver does not do, and what to do instead |
 | [Index](use/index-of-terms.md) | Reference | Options, settings, `.cfg` fields, message codes and terms, A to Z, each linked to its page |
@@ -113,6 +114,7 @@ These pages are in `docs/project/`.
 | Page | Kind | What it covers |
 | --- | --- | --- |
 | [Status](project/status.md) | Reference | What users can run now at each evidence level, the next milestone, the checks left, what is measured, compatibility guarantees, what the tests do not establish, direction |
+| [Host compatibility](project/host-compatibility.md) | Reference | DAWs, hosts, test harnesses and validators by version, format and platform, with failures, retests and evidence |
 | [Decisions](project/decisions.md) | Reference | jrp's decisions, dated, with the page that explains each |
 | [History](project/history.md) | Background | Provenance, historical builds, downstream use |
 | [convolverPipe](project/convolverPipe.md) | Reference | The recovered historical streaming tool (Windows only) |

@@ -147,7 +147,7 @@ def factory_classes(binary, system):
         entry, leave = library.ModuleEntry, library.ModuleExit
         entry.argtypes, entry.restype = [ctypes.c_void_p], ctypes.c_bool
         # The module's own handle, as a host passes the one dlopen gave it.
-        handle = ctypes.c_void_p(getattr(library, '_handle'))  # noqa: B009
+        handle = ctypes.c_void_p(library._handle)  # noqa: SLF001 (ctypes has no public name for it)
         assert entry(handle), f'{binary.name}: ModuleEntry failed'
     else:
         entry, leave = library.InitDll, library.ExitDll

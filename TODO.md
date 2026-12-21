@@ -11,8 +11,10 @@ text of those [cut back on 12 December 2026](docs/archive/todo/2026-12-12-open-i
 and finished items are listed under [done](#done).
 
 **In short:** jrp published
-[1.4.14](https://github.com/jrp2014/convolver/releases/tag/v1.4.14) on
-19 December 2026, after the
+[1.4.31](https://github.com/jrp2014/convolver/releases/tag/v1.4.31) on
+20 December 2026, after
+[1.4.14](https://github.com/jrp2014/convolver/releases/tag/v1.4.14)
+(19 December), the
 [1.3.32](https://github.com/jrp2014/convolver/releases/tag/v1.3.32) preview
 (17 December),
 [1.3.22](https://github.com/jrp2014/convolver/releases/tag/v1.3.22)
@@ -82,6 +84,7 @@ Check the open pull requests for an ID before starting anything.
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published releases | No code |
 | **PLUG-99** | Make the two diagnostic buttons less prominent than Choose Filter on macOS | Check REAPER and GarageBand |
+| **VST3-43** | Log the VST3 plug-in's refusal of a new largest block size while active | From jrp's outside review of the 1.4.31 release |
 
 ### Order after 1.0
 
@@ -103,7 +106,7 @@ goes first whenever one is found.
 | --- | --- | --- | --- |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
-| 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: AU-23; DIAG-46 and DIAG-47; PERF-84, then PERF-85; API-4, PLUG-104 (after PLUG-102) and TEST-4; PLUG-105 after the Option E windows have run in hosts. The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
+| 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PERF-84, then PERF-85; API-4, PLUG-104 (after PLUG-102) and TEST-4; PLUG-105 after the Option E windows have run in hosts. The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
 
 ### Depends on
 
@@ -113,19 +116,20 @@ goes first whenever one is found.
 | **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9 | jrp's Mac session; after 1.0, apart from what each preview's short smoke test covers (jrp, 5 December 2026) |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
-| **LV2-4** | The Jalv and Carla windows, REAPER and Qtractor on a Linux desktop; PipeWire on a real sound card | A Linux tester |
+| **LV2-4** | The Jalv and Carla windows, REAPER on Linux and PipeWire on a real sound card | A Linux tester |
 | **HOST-20**, **HOST-21**, **HOST-22** | Convolver without a plug-in host: a JACK client, a PipeWire device, then ALSA alone | A user whom Jalv and PipeWire's `filter-chain` do not serve; for HOST-22, a user with a dedicated ALSA installation |
 | **CFG-1**, then **CFG-2** | Other `.cfg` readers, then importing and exporting their formats | Access to Roon, JRiver or Audiolense workflows |
 | **VST3-5** | Progress for slow filter preparation | A workload that needs it; PERF-3's [measurements](docs/develop/fft-measurements.md#supported-workloads) showed none, though 60 s and large 96 kHz multichannel filters may |
 | **VST3-13**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
+| **VST3-44** | Status at once after a lifecycle message delivered off the UI thread | A host shown to deliver it that way |
 | **HOST-17** | A host's exported tail (the deadlines at 64 and 128 frames passed on jrp's Mac, 13 December 2026) | jrp's Mac session after the checks left |
 | **PERF-68** | Recheck the PFFFT short filter and eight-channel timings | A quiet Intel Mac |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
 | **PERF-29** | A quicker start for long filters in Audacity: Audacity's start timed again on the current release (the restore benchmark on jrp's Mac, 13 December 2026, put Convolver's part of a 120 s restore at 53 ms), then, if preparation still dominates, shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76** | The new window layout, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
-| **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
+| **CI-85** | What the portable scope saves (CI-84, CI-115) | A few weeks of pull requests under it, from 6 December 2026 |
 | **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
 | **CI-112** | Speed budgets and Mac loading responsiveness in the overnight full CI | Measurements repeatable enough on shared runners that a slow night is not mistaken for a regression (jrp, 15 December 2026) |
 
@@ -159,6 +163,7 @@ Media Foundation items are parked by owner decision instead.
 | **PERF-75** | Compare [caller CPU time and stages](docs/develop/load-timing.md#later-loads) if a warm 10 s hold recurs |
 | **PERF-80** | Compare partition choices at different routing densities |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
+| **PLUG-108** | The Windows window's opening height, short until its first report; low priority (jrp, 20 December 2026), with other Windows window work |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
 ## User experience and distribution
@@ -294,8 +299,18 @@ done once for all three formats:
   in the agreed form, the filter described, each output's speaker, route
   and level, playback with today's controls, Technical details), nothing
   removed and no bank or display feature yet; kept lean (the plan's
-  decision 25). Both windows and their tests are rebuilt (#675); the
-  screenshots, host checks and walkthrough remain. **Done when** both
+  decision 25). Both windows and their tests are rebuilt (#675). The 1.4.31 smoke test
+  gave the macOS window its first look in REAPER and GarageBand
+  ([findings](docs/archive/reviews/2026-12-20-release-evidence-1.4.31.md#host-smoke-test)):
+  the crossover's outputs named as surround speakers, host bypass leaving
+  the badge at Active, the Mismatch box's rates and Technical details below
+  the window's bottom with no scroll cue, the rate under the warning read
+  as the host's, a faint Auto (Estimated) Gain figure, and a Reset Peaks
+  button whose name does not say what it clears (Processing time too).
+  In the remaining host checks, screenshots and walkthrough, recheck the
+  crossover labels, Audio Unit bypass, list rates and automatic Gain (#732)
+  and the Clear Peaks label (#733). Check whether users can tell they
+  can scroll to see Technical details. **Done when** both
   windows follow the agreed layout at its sizes, with their tests,
   accessible names, the keyboard order, Light and Dark screenshots checked against
   [the agreed design](docs/archive/test-results/2026-12-19-option-e-design/README.md),
@@ -309,6 +324,20 @@ done once for all three formats:
   out, both buttons remain easy to read and click, and keyboard focus and
   VoiceOver still work in REAPER (VST3) and GarageBand (Audio Unit). Check
   both appearances and the Copied confirmation.
+- [ ] **PLUG-108 — Open the Windows window at the height it then shows
+  (low priority).** The size the Windows window asks for before the host
+  attaches it is measured partly from controls that are still empty, so the
+  window asks to grow once its first report fills them. In the Windows
+  editor test on 32d5841, a window opening on Speakers asked for 329 pixels
+  before it was attached, then 342 and 369 once the Mix labels and meter
+  rows appeared. On Details, the Audio facts and their notes come later
+  still. The chosen workspace carries over to the next window in the same
+  session, so a window left on Details makes the next one open short and
+  then jump. A host that refuses resizes after attaching can cut off the
+  bottom. **Done when** the size asked for before attaching comes from the
+  report, as the Gain note's does since #732, so a window on either
+  workspace asks for no other height once it shows its first report. A
+  Windows editor test covers both workspaces.
 
 LV2 (Linux first; also PipeWire system audio):
 
@@ -324,13 +353,13 @@ LV2 (Linux first; also PipeWire system audio):
 - [ ] **LV2-3 — Named layouts.** **Done when** each PLUG-4 named layout has
   an LV2 URI checked by `lv2lint` and pluginval; only when a host or user
   needs named speakers.
-- [ ] **LV2-4 — User guide and host matrix.** Jalv 1.6.8, 1.8.2 and 1.10.0,
-  Carla 2.5.8 without its window, and PipeWire 1.6.11 were tried in a cloud
-  session on 12 December 2026 ([Jalv and Carla](docs/develop/host-testing.md#jalv-and-carla)).
+- [ ] **LV2-4 — User guide and host matrix.** The
+  [Linux results](docs/project/host-compatibility.md#linux-hosts) include
+  Qtractor 1.5.11 in an Ubuntu virtual machine, where the LV2 filter played
+  before and after reopening without the files.
   **Remains:** a person using the Jalv and Carla windows on a Linux
-  desktop, REAPER and Qtractor, and PipeWire on a desktop with a real sound
-  card. **Done when** those are recorded in the
-  [host matrix](docs/develop/host-testing.md#lv2-hosts).
+  desktop, REAPER on Linux and PipeWire on a desktop with a real sound
+  card. **Done when** those results are recorded in the matrix.
 - [ ] **LV2-6 — Editor report and UI (optional).** The report on the notify
   port, then an LV2 UI reusing the macOS and Windows views; only if Linux
   users need it.
@@ -773,23 +802,6 @@ before-and-after measurement, before any fix. He rejected detaching stalled
 variable for LV2's `cleanup()` wait (a discarded request never signals it),
 and weaker atomics without a measurement and a correctness argument.
 
-- [ ] **AU-23 — Audio Unit control-lock and format races.**
-  `notify_status()` takes the control lock again right after `poll()` and
-  the bypass property only tried it, so it can wait for a load; and the
-  Latency queue reads AUBase's stream formats, which `ChangeStreamFormat()`
-  changes outside the lock. **Done when** extended concurrency tests fail
-  on both first and pass after the fix, without blocking the host's
-  threads.
-- [ ] **DIAG-46 — LV2 fault-report ordering.** `run()` stores the fault
-  total after `schedule_work()` returns, and `work()` stores its own, so a
-  synchronous worker can leave the older total. **Done when** a test shows
-  a fault report lost or given twice, and the fix passes it; or, if none
-  can, the comment states the real invariant.
-- [ ] **DIAG-47 — VST3 refusal details.** The last refused call's figures
-  are separate atomics with no count, unlike the Audio Unit's, so an invalid
-  call `HostProcessor` counts itself can be explained with an older
-  refusal's figures. **Done when** a test shows stale or mixed figures and
-  the fix passes it, or shows none can occur.
 - [ ] **PERF-84 — Validate a filter once when loading.** A configuration
   list restored cold is validated up to five times per entry (decode,
   `check_host_list`, `storable_host_list`, the tail, the estimate), and
@@ -849,6 +861,21 @@ and weaker atomics without a measurement and a correctness argument.
   control-plane code by design ([implementation map](docs/develop/architecture.md#components-and-source-of-truth)).
   **Done when** a study says whether `HostInstance` can serve it while
   keeping its worker and lifecycle, and jrp decides.
+- [ ] **AU-24 — Audio Unit refusal figures read whole.** Found with
+  DIAG-47: `observe_faults()` reads the refusal count, then the figures,
+  without checking the count again, so a render refused meanwhile can mix
+  two refusals' figures in one line. **Done when** the figures are read
+  whole, as VST3's are, or a test shows they cannot mix.
+- [ ] **DIAG-48 — Faults just before a new processor takes over.** Found
+  with DIAG-46: a fault the playing processor counts after the control side
+  last observed it and before the audio thread adopts its replacement (a new
+  Latency; in the Audio Unit and VST3 also restored state with another
+  Latency) is never logged, and Fault shows only for that block. Audio is
+  unaffected. jrp's view: low priority. A fix could have
+  `PlayingProcessor::reclaim()` let the control side observe each replaced
+  processor before freeing it. **Done when** a test in each format shows
+  such a fault reported once, without the audio thread allocating or
+  locking.
 - [ ] **CI-114 — One place for GitHub API calls and release policy.**
   `ci_scope.py` and `nightly.py` repeat the same API calls; the macOS
   deployment target is written in four files; the image patterns of
@@ -857,6 +884,23 @@ and weaker atomics without a measurement and a correctness argument.
   misread some text; `collect_candidate.py` and `fetch_nsis.py` run at
   import, so tests cannot import them. **Done when** each has one home, and
   both scripts a `main()`, with focused tests.
+
+Two smaller notes from jrp's outside review of the 1.4.31 release
+(20 December 2026), which found nothing to hold it back:
+
+- [ ] **VST3-43 — Log a refused block size while active.** When a host
+  changes only the largest block size of an active VST3 instance and
+  `set_max_frames` refuses it, `setupProcessing` returns
+  `kInvalidArgument` without a log line, unlike every other refusal there.
+  **Done when** that refusal adds a plain line naming the size and why,
+  and an adapter test reads it.
+- [ ] **VST3-44 — Status after a lifecycle message off the UI thread.**
+  The controller reloads Status at once for a lifecycle message only on
+  the UI thread (VST3-42); one that a proxy or bridge delivers on another
+  thread waits for the next refresh, so a host that keeps its own copy of
+  Status, as Carla does, could show the old one until then. **Worth doing
+  when** a host is shown to deliver it that way. **Done when** that host's
+  Status follows, with a test of its order.
 
 ## Developer tooling
 
@@ -876,7 +920,8 @@ and weaker atomics without a measurement and a correctness argument.
 
 - [ ] **CI-85 — Check what the portable pull request scope saves.** Since
   CI-84 (6 December 2026) a ready pull request that changes only portable
-  code runs the Linux jobs and the Apple silicon VST3 job
+  code runs the Linux jobs and the Apple silicon VST3 job, with AU PFFFT
+  added for FFT and convolution changes (CI-115)
   ([portable code](docs/develop/ci.md#portable-code-on-a-ready-pull-request));
   its saving of about two thirds of the macOS runner-minutes is an
   estimate. **Done when**, after a few weeks, those pull requests' macOS
@@ -956,6 +1001,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | Finite tests do not prove all-input correctness or hard real time | None | [Validation limits](docs/develop/testing.md#validation-limits-and-release-work) |
 | Equalizer APO 1.4.2 drops up to three bins near half the rate for blocks not a multiple of four | Upstream | [Equalizer APO tests](docs/develop/testing.md#equalizer-apo-export-tests) |
 | The historical Windows applications are not built or host-tested | None | [Historical coverage](docs/develop/testing.md#historical-coverage) |
+| `--inspect --response` cannot tell a response cut off while it still decays slowly from one that has met a noise floor: it calls the end indeterminate and gives no decay range, often in the low octave bands of a short measurement, and it judges a band up to the response's last sound without allowing for the band filter's delay. The decay times do not rely on that judgement | None | [What a filter does](docs/use/command-line-checks.md#what-a-filter-does) |
 
 ## Done
 
@@ -971,6 +1017,8 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **VST3-42 — Status reaches hosts that keep their own copy.** 20
+  December 2026, PR #729 ([plug-in diagnostics](docs/develop/plugin-diagnostics.md)).
 - [x] **REL-53 — Name the encoding of every text file the Python reads or
   writes.** 19 December 2026, PR #723
   ([automated checks](docs/develop/workflow.md#automated-checks)).

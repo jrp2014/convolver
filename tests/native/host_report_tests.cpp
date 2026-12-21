@@ -1683,23 +1683,17 @@ std::string stream_text(double value, int precision, bool fixed, bool plus) {
     out << value;
     return out.str();
 }
-// The format is one of four literals, which GCC and Clang cannot follow
-// through the variable (-Wformat-nonliteral, part of -Wformat=2; CI-107).
-#if defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wformat-nonliteral"
-#endif
 std::string printf_reference(double value, int precision, bool fixed, bool plus) {
-    const char* format = fixed ? (plus ? "%+.*f" : "%.*f") : (plus ? "%+.*g" : "%.*g");
     // On the stack: a std::vector here cost about 13 microseconds a call
     // under libc++ with sanitizers, the library macOS uses (CI-75).
     std::array<char, 512> text{};
-    const int length = std::snprintf(text.data(), text.size(), format, precision, value);
+    const int length =
+        fixed ? (plus ? std::snprintf(text.data(), text.size(), "%+.*f", precision, value)
+                      : std::snprintf(text.data(), text.size(), "%.*f", precision, value))
+              : (plus ? std::snprintf(text.data(), text.size(), "%+.*g", precision, value)
+                      : std::snprintf(text.data(), text.size(), "%.*g", precision, value));
     return {text.data(), static_cast<std::size_t>(length)};
 }
-#if defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
 void decimal_text(bool c_locale) {
     std::vector<double> values{0.0,
                                -0.0,
@@ -2069,27 +2063,33 @@ void kept_list() {
                 contains(r.fix, "Set the host's project or audio device to 48000 Hz to play "
                                 "stereo48.cfg."),
             "explanation: " + r.explanation);
-    // DIAG-34: a list with entries at two rates, neither the host's, names
-    // both wherever it says what it waits for, not only the suggested one.
+    // DIAG-34: report all list rates in the details. The early hint gives
+    // only the rates that suit this track, then says the list is kept.
     {
-        const auto both = std::make_shared<const HostList>(HostList{
+        const auto choices = std::make_shared<const HostList>(HostList{
             {1, false, false, "slow.cfg", std::make_shared<const Configuration>(filter(44100, 2))},
-            {2, false, false, "fast.cfg",
-             std::make_shared<const Configuration>(filter(96000, 2))}});
+            {2, false, false, "fast.cfg", std::make_shared<const Configuration>(filter(96000, 2))},
+            {3, false, false, "surround.cfg",
+             std::make_shared<const Configuration>(filter(88200, 6))}});
         HostFilter g(8);
-        HostState two;
-        two.list = both;
+        HostState listed;
+        listed.list = choices;
         g.load(
-            two, stereo, [](const HostPlayback&) {}, request, nullptr,
+            listed, stereo, [](const HostPlayback&) {}, request, nullptr,
             HostLoadCheck::keep_until_suited);
         g.confirm();
         const auto line = host_status(g, stereo, true, {});
         const auto gr = host_report(g, facts(stereo));
-        require(
-            g.kept_unsuited() &&
-                contains(line.text, "waiting for 44100 or 96000 Hz: the host runs at 48000 Hz") &&
-                fact(gr, "Host sample rate").note == "the filter is for 44100 or 96000 Hz",
-            "a list's rates: " + line.text + " | " + fact(gr, "Host sample rate").note);
+        require(g.kept_unsuited() &&
+                    contains(line.text,
+                             "waiting for 44100, 88200 or 96000 Hz: the host runs at 48000 Hz") &&
+                    contains(gr.plays, "This track can use 44100 or 96000 Hz. The filter is kept "
+                                       "and waits until the host next starts the plug-in with "
+                                       "matching settings.") &&
+                    fact(gr, "Host sample rate").note ==
+                        "the filter is for 44100, 88200 or 96000 Hz",
+                "a list's rates: " + line.text + " | " + gr.plays + " | " +
+                    fact(gr, "Host sample rate").note);
     }
     // Channels only: the suggestion keeps the host's rate.
     const auto quad = f.activation(HostLayout{48000, 4, 4});
@@ -2202,6 +2202,7 @@ void encoding() {
     r.reference = {{"Software", "Convolver"}, {"", "a line without a label"}};
     r.sample_rate = 96000;
     r.latency_waits = true;
+    r.reported_gain_mode = GainMode::estimate;
     r.gain_played = "-7.3";
     r.gain_played_db = -7.25;
     r.log_written = false;
@@ -2306,13 +2307,28 @@ void output_routes() {
                 std::ranges::all_of(r.outputs, [](const auto& o) { return o.speaker.empty(); }),
             "crossover output rows");
     {
-        // A 5.1 bus names each output's speaker when the filter does not.
+        // Both editors derive the workspace button from the displayed rows.
+        const auto workspace = [](const HostReport& report) {
+            const auto rows =
+                view::speakers_content(view::window_content(&report, true, true), {}).rows;
+            return std::string(
+                view::workspace_name(view::Workspace::speakers, view::speakers_named(rows)));
+        };
         HostLayout surround{48000, 6, 6};
         surround.output_speakers = 0x3f; // FL FR FC LFE BL BR
+        HostFilter split(8);
+        split.load(HostState{crossover}, surround, [](const HostPlayback&) {});
+        const auto routed = host_report(split, facts(surround));
+        require(workspace(routed) == "Outputs" && routed.outputs.size() == 6 &&
+                    routed.outputs[2].feed == expected[2].second &&
+                    std::ranges::all_of(routed.outputs,
+                                        [](const auto& o) { return o.speaker.empty(); }),
+                "the host's 5.1 bus labelled an unlabelled 2 to 6 crossover");
         HostFilter g(8);
         g.load(HostState{filter(48000, 6)}, surround, [](const HostPlayback&) {});
         const auto named = host_report(g, facts(surround));
-        require(named.outputs.size() == 6 && named.outputs[0].speaker == "Front left" &&
+        require(workspace(named) == "Speakers" && named.outputs.size() == 6 &&
+                    named.outputs[0].speaker == "Front left" &&
                     named.outputs[3].speaker == "Subwoofer" &&
                     named.outputs[5].speaker == "Back right" &&
                     decode_report(encode_report(named)) == named,

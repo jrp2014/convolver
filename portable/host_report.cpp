@@ -302,6 +302,26 @@ bool dry_only(const HostFilter& filter, const HostReportFacts& facts) {
            (mix == 0 || silent_filter(filter, facts.settings));
 }
 
+// Put the choices that work on this track before the scrolling list of
+// filenames. A rate that needs different channels is not a remedy here.
+std::string list_rate_hint(const HostFilter& filter, const HostFailure& failure,
+                           const std::optional<HostLayout>& host) {
+    if (!host || !filter.list() || failure.kind != HostFailureKind::sample_rate)
+        return {};
+    auto layout = *host;
+    layout.fractional_rate = 0;
+    std::vector<std::string> rates;
+    for (const int rate : list_choices(filter, failure, host).rates) {
+        layout.sample_rate = rate;
+        if (suits_host(*filter.list(), layout)) {
+            if (rates.size() == 3)
+                return " Try " + either(rates) + " Hz.";
+            rates.push_back(std::to_string(rate));
+        }
+    }
+    return rates.empty() ? "" : " This track can use " + either(rates) + " Hz.";
+}
+
 // The retained filter has its own sentence after the refusal. Keep its name
 // verbatim, including the capitalization chosen by the user.
 std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
@@ -402,9 +422,11 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
                                           layout && dry_signal(filter, *layout), facts.bypassed);
             // PLUG-42 (jrp, 21 November 2026): a filter kept although it
             // does not suit the host plays at the next start that suits it.
-            if (filter.kept_unsuited())
+            if (filter.kept_unsuited()) {
+                m.plays += list_rate_hint(filter, *explained, facts.host);
                 m.plays += " The filter is kept and waits until the host next starts "
                            "the plug-in with matching settings.";
+            }
         }
         // DIAG-28 (jrp, 4 December 2026): a restored failure says first what
         // the user hears, in jrp's words; the log keeps the full message.
@@ -1114,6 +1136,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     // EDGE-1: no gain figure before a list's entry is chosen.
     const auto* gains = filter.filter() && !unchosen ? &filter.gains() : nullptr;
     r.settings = settings_words(facts.settings, dry, gains);
+    r.reported_gain_mode = facts.settings.gain_mode;
     r.gain_note = gain_note(facts.settings, filter.gains(), gains != nullptr);
     r.gain_played = gain_played(facts.settings, filter.gains(), gains != nullptr);
     if (!r.gain_played.empty())
@@ -1149,11 +1172,11 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         const bool each = host && !idle && plays_on_each_channel(*c, *host);
         add_output_routes(r.outputs, *c, each ? host->outputs : 0, idle,
                           dry == HostDrySignal::present);
-        // PLUG-102: the speaker each output is labelled for, where the
-        // filter names every one, otherwise where the host's bus does; the
-        // window's Speakers shows them. Unnamed outputs keep "Out N" alone.
+        // A host's 5.1 bus says nothing about a 2 → 6 crossover's
+        // drivers. Only borrow the bus layout for equal-channel filters.
+        // Explicit filter labels still take precedence for any layout.
         auto speakers = speaker_name_list(c->channel_mask, c->output_channels);
-        if (speakers.size() != r.outputs.size() && host)
+        if (speakers.size() != r.outputs.size() && host && c->input_channels == c->output_channels)
             speakers = speaker_name_list(host->output_speakers, host->outputs);
         if (speakers.size() == r.outputs.size())
             for (std::size_t i = 0; i < speakers.size(); ++i)
@@ -1215,7 +1238,7 @@ namespace {
 // same order by the two classes below, so the encoding cannot drift from
 // the decoding. Numbers are 8 bytes, least significant first; a text is its
 // length then its bytes; a list is its count then its items.
-constexpr std::uint64_t report_encoding = 8; // The first number; bump on any change.
+constexpr std::uint64_t report_encoding = 9; // The first number; bump on any change.
 
 class ReportWriter {
   public:
@@ -1235,6 +1258,9 @@ class ReportWriter {
     bool decibels(const std::optional<double>& db) {
         flag(db.has_value());
         return number(std::bit_cast<std::uint64_t>(db.value_or(0)));
+    }
+    bool mode(GainMode m) {
+        return number(static_cast<std::uint64_t>(m));
     }
     bool status(HostStatus s) {
         return number(static_cast<std::uint64_t>(s));
@@ -1329,6 +1355,13 @@ class ReportReader {
         db = present ? std::optional(value) : std::nullopt;
         return true;
     }
+    bool mode(GainMode& m) {
+        std::uint64_t n = 0;
+        if (!number(n) || n >= gain_mode_count)
+            return false;
+        m = static_cast<GainMode>(n);
+        return true;
+    }
     bool status(HostStatus& s) {
         std::uint64_t n = 0;
         if (!number(n) || n >= host_status_names.size())
@@ -1414,10 +1447,10 @@ template <class Io, class Report> bool report_io(Io& io, Report& r) {
            (r.filter_stamps.empty() || r.filter_stamps.size() == r.filter_files.size()) &&
            io.facts(r.audio) && io.text(r.settings) && io.rate(r.sample_rate) &&
            io.flag(r.latency_waits) && io.flag(r.latency_next_start) && io.text(r.mix_note) &&
-           io.text(r.bypass_silence) && io.text(r.gain_note) && io.text(r.gain_played) &&
-           io.decibels(r.gain_played_db) && io.pairs(r.reference) && io.outputs(r.outputs) &&
-           io.text(r.log_path) && io.flag(r.log_written) && io.status(r.playback_status) &&
-           io.text(r.refusal_advice);
+           io.text(r.bypass_silence) && io.mode(r.reported_gain_mode) && io.text(r.gain_note) &&
+           io.text(r.gain_played) && io.decibels(r.gain_played_db) && io.pairs(r.reference) &&
+           io.outputs(r.outputs) && io.text(r.log_path) && io.flag(r.log_written) &&
+           io.status(r.playback_status) && io.text(r.refusal_advice);
 }
 } // namespace
 

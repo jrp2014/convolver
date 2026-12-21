@@ -4,7 +4,8 @@
 [Documentation index](../README.md) · [Tests](testing.md) · [Plug-in adapter contract](plugin-contract.md)
 
 For contributors changing a plug-in adapter: what the plug-in tests
-establish and their limits. The native tests, the historical tests,
+establish and their limits. [Host compatibility](../project/host-compatibility.md)
+lists tested versions, failures and retests. The native tests, the historical tests,
 fuzzing and the release checks are in [tests and their boundaries](testing.md);
 when CI runs which of them is in [CI](ci.md).
 
@@ -428,19 +429,30 @@ showing the time it adds), and one whose processor cannot be built (the row
 saying it is not in use yet until the next activation), the Bypass checkbox (one
 edit per click, and following the host), a chosen WAV loaded and the
 project marked changed, the Gain mode menu leading the Gain row (the Gain
-slider and box disabled outside Manual, with the note under the row), the
+slider disabled and its value read-only outside Manual, with the note under the row), the
 Choose Filter menu's items with the file under Recent, its Reload (named
 for the file), a change to the file reloaded on the second check (not with
 Auto-Reload While Window Is Open unticked, and not when the file is gone), Copy Diagnostics, a resize request when the folded
 lines open, and `removed()`. With a 2→6 crossover on a six-channel bus
 (PLUG-22 and PLUG-23) it checks that Mix is dimmed with the mix note under
 it over three refreshes, while Gain stays enabled, and that Host channels
-names the ignored inputs. Both windows' tests take that case's host side,
+names the ignored inputs. Both windows' tests check that the button says
+**Outputs** and the six rows show their routes without the 5.1 bus's
+speaker names. They take that case's host side,
 the six-channel track with the saved crossover restored and activated, from
 `SurroundCrossover` in `tests/vst3/view_host.hpp` (CI-67); each attaches its
 own view and checks its own controls and note. PLUG-67: the secondary text
 follows the appearance it is drawn in rather than the one it was made in,
 and the filter facts' headings have tooltips only while a filter is loaded.
+
+Both VST3 editor tests use `delayed_gain_report` (PLUG-102) to hold back a
+Gain mode report. The host disconnects the controller from the processor,
+then changes mode while the controller still has the previous report.
+Without a filter, the old note must disappear. With a filter, the old
+number must disappear. Both windows show a read-only ellipsis and tell
+screen readers that the gain is pending. On Windows the Mix row moves up
+when the note goes. Reconnecting must show the matching note or number
+on the next refresh without a second edit.
 
 On Windows `vst3.editor` (`tests/vst3/editor_win_tests.cpp`, VST3-12) opens
 the Win32 window the same way, attached to a host window on the desktop, and
@@ -448,7 +460,7 @@ works it through its controls as a user would: HWND only, not resizable,
 twice the width at a content scale of 2, the status and title, the trackbars
 and the Latency list, a Gain the host set, a typed value with a decimal
 comma and a key on the trackbar each one edit, the Gain mode list leading
-the Gain row (Gain's trackbar and box disabled outside Manual, with the note
+the Gain row (Gain's trackbar disabled and its value read-only outside Manual, with the note
 under the row), a Latency choice, Bypass, a dropped WAV loaded and the
 project marked changed, the Choose Filter menu's commands (sent as
 `WM_COMMAND`, so the menu need not open): Reload, a change reloaded on the
@@ -462,7 +474,10 @@ bridge), Tab from control to control, a resize request
 when the folded lines open, a refused file shown in its box with Choose
 Filter drawn as the fix, the tooltips of the filter's name, its length (the
 taps) and an Audio fact (PLUG-73), and `removed()`; then the same mix-note
-check as on macOS.
+check as on macOS. The opening-size test compares two unattached views
+in Manual and Clip-safe, then checks that the note fits after attachment.
+This keeps the host's initial size request separate from later updates to
+the Gain row.
 PLUG-52: the Gain trackbar follows the taper, a key moves it one step of
 it, Ctrl-click puts the default back as one edit, the window keeps its
 height and Choose Filter its place after a shorter message, and the reload
@@ -780,8 +795,15 @@ Five CTest tests run when the adapter is built (label `au`):
   while it still has focus), the window following the
   host window's light and dark appearance, the Gain mode menu leading the
   Gain row (a choice setting the parameter, the Gain slider dimmed while
-  its box or the note under the row says what plays, Manual and a host change
-  bringing Gain back), the Latency menu
+  its box or the note under the row says what plays, and a host change
+  back to Manual re-enabling the Gain slider). A separate check (PLUG-102)
+  holds the previous AU report at the window during a menu change.
+  With no filter, the old note must disappear. With a filter, the old
+  number must disappear. The box shows a read-only ellipsis and the
+  slider tells screen readers that Gain is pending. With the regular
+  timer disabled, the menu's one-shot refresh must update the display
+  and accessibility value from the new report without another edit.
+  The test also checks the Latency menu
   (its choices, the time it adds, a choice setting the parameter and the
   Latency row showing the new latency in use, a host change moving
   the menu), its status and
@@ -843,10 +865,11 @@ Latency work's lock while bypass changes. Every report is printed and any
 report fails the test; a step first checks that the test program links the
 ThreadSanitizer runtime, so an uninstrumented build cannot pass. Last, a
 Release build with `-DCONVOLVER_FFT_BACKEND=PFFFT`, the Mac's alternative to
-Accelerate (FFT-7), runs every AU test except load timing (not on pull
-requests, since the Mac ships Accelerate: CI-86), among them
+Accelerate (FFT-7), runs every AU test except load timing. This includes
 `au.bundle`, which checks that PFFFT's and Ooura's notices are inside the
-component. Named host results (Logic, GarageBand, SoundSource, Live, REAPER, FL Studio) are
+component. The Mac ships Accelerate, so on pull requests only
+[relevant ready changes](ci.md#portable-code-on-a-ready-pull-request)
+run the PFFFT suite (CI-86, CI-115). Named host results (Logic, GarageBand, SoundSource, Live, REAPER, FL Studio) are
 AU-4.
 
 ### AVAudioEngine render

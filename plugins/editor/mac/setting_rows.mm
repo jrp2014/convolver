@@ -408,6 +408,8 @@ constexpr CGFloat unit_field = layout::unit_width;
 // -6.46 dB) or older than a change the host made meanwhile (automation).
 // Either way the box then shows the value as the window writes it.
 - (void)valueTyped:(NSTextField*)value {
+    if (!value.editable)
+        return;
     const auto i = static_cast<NSUInteger>(value.tag);
     if (i >= settings_.count || ![controls_[i] isKindOfClass:[NSSlider class]])
         return;
@@ -429,28 +431,18 @@ constexpr CGFloat unit_field = layout::unit_width;
 
 // A drag ends when no mouse button is down (jrp's review: a button held
 // anywhere else must not freeze the sliders).
-- (void)readWithSampleRate:(int)sampleRate
-              latencyWaits:(BOOL)latencyWaits
-          latencyNextStart:(BOOL)latencyNextStart
-                  gainNote:(NSString*)gainNote
-                gainPlayed:(NSString*)gainPlayed
-              gainPlayedDb:(double)gainPlayedDb {
-    sampleRate_ = sampleRate;
-    latencyWaits_ = latencyWaits;
-    latencyNextStart_ = latencyNextStart;
-    gainNote_ = [gainNote copy];
-    gainPlayed_ = [gainPlayed copy];
-    // The Gain mode chosen now: anything but Manual (0) plays its own gain.
-    BOOL moded = NO;
-    if (joined_ != NSNotFound) {
-        ConvolverSettingGetter mode = settings_[joined_].readValue;
-        // Only once the report says what the mode plays: until the plug-in
-        // has applied a new mode, Gain stays as it was (gain_moded() in
-        // window_model.hpp, PLUG-73).
-        const char* played = gainPlayed_.UTF8String;
-        const char* note = gainNote_.UTF8String;
-        moded = gain_moded(mode ? mode() : NAN, played ? played : "", note ? note : "");
-    }
+- (void)readSettings:(const convolver::HostWindowFacts&)report {
+    sampleRate_ = report.sample_rate;
+    latencyWaits_ = report.latency_waits;
+    latencyNextStart_ = report.latency_next_start;
+    ConvolverSettingGetter mode = nil;
+    if (joined_ != NSNotFound)
+        mode = settings_[joined_].readValue;
+    const double choice = mode ? mode() : NAN;
+    const auto display = gain_display(choice, report.reported_gain_mode);
+    _gainPending = display == GainDisplay::pending;
+    gainNote_ = display == GainDisplay::automatic ? @(report.gain_note.c_str()) : @"";
+    gainPlayed_ = _gainPending ? @"…" : @(report.gain_played.c_str());
     if (dragging_ >= 0 && [NSEvent pressedMouseButtons] == 0) {
         dragging_ = -1; // The drag ended without a final action.
         [self endGesture];
@@ -460,7 +452,7 @@ constexpr CGFloat unit_field = layout::unit_width;
     for (NSUInteger i = 0; i < settings_.count; ++i) {
         const BOOL dragging = dragging_ == static_cast<NSInteger>(i);
         ConvolverSettingGetter get = settings_[i].readValue;
-        const double value = get ? get() : NAN;
+        const double value = i == joined_ ? choice : (get ? get() : NAN);
         if (std::isnan(value)) {
             edits_->drop_typing(i); // Disabling the box ends its editing unread.
             controls_[i].enabled = NO;
@@ -468,28 +460,34 @@ constexpr CGFloat unit_field = layout::unit_width;
             _values[i].stringValue = @"";
             continue;
         }
-        if (moded && joined_ == i + 1) {
-            // PLUG-50: Estimated and Clip-safe play their own gain: the
-            // Gain slider dims and its box shows that gain, greyed. The
-            // Gain setting itself is kept for Manual.
+        if (joined_ == i + 1 && display != GainDisplay::manual) {
+            // Disable the slider, but keep the number at normal contrast.
             if (dragging)
                 dragging_ = -1;
             edits_->hold(i);
             [self dropTyping:i]; // Its field editor too.
             controls_[i].enabled = NO;
-            _values[i].enabled = NO;
-            _values[i].stringValue = gainPlayed_ ? gainPlayed_ : @"";
-            // The number, not the box's text: NSString's doubleValue reads
-            // only a decimal point (PLUG-55).
-            if (!std::isnan(gainPlayedDb))
-                controls_[i].doubleValue = [self position:gainPlayedDb at:i];
+            NSTextField* field = _values[i];
+            field.editable = NO;
+            field.selectable = NO;
+            field.enabled = gainPlayed_.length > 0;
+            field.textColor = NSColor.textColor;
+            field.toolTip = _gainPending ? @(pending_gain_help) : @(automatic_gain_help);
+            field.stringValue = gainPlayed_;
+            if (!_gainPending && report.gain_played_db)
+                controls_[i].doubleValue = [self position:*report.gain_played_db at:i];
             controls_[i].accessibilityValueDescription =
-                gainPlayed_.length ? [gainPlayed_ stringByAppendingString:settings_[i].unit]
-                                   : gainNote_;
+                _gainPending         ? @(pending_gain_help)
+                : gainPlayed_.length ? [gainPlayed_ stringByAppendingString:settings_[i].unit]
+                                     : gainNote_;
             continue;
         }
         controls_[i].enabled = YES;
         _values[i].enabled = YES;
+        if (joined_ == i + 1 && !_values[i].editable) {
+            _values[i].editable = YES;
+            _values[i].toolTip = @(value_box_help);
+        }
         if ([controls_[i] isKindOfClass:[NSPopUpButton class]]) {
             [self show:value at:i];
             continue;

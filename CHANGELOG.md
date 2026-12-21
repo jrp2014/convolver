@@ -24,6 +24,8 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [1.4.31] - 2026-12-20
+
 ### Changed
 
 - Host notes (HOST-24): foobar2000 2.26.4, Qtractor 1.5.11 and Pedalboard
@@ -80,6 +82,13 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- VST3 (VST3-42): when the host starts the plug-in or changes its rate or
+  buses, the controller asks a host that has read Status to read it again,
+  so hosts that keep their own copy of each value, such as Carla 2.5.10,
+  show the new Status. A host that never reads Status, such as Qtractor
+  1.5.11, is still not asked during setup (HOST-24). The known limitation
+  that Status could show late in a host's parameter list is gone. See
+  [plug-in diagnostics](docs/develop/plugin-diagnostics.md).
 - [Stream PCM and control it locally](docs/develop/build.md#live-pcm-and-local-control)
   from Python or a browser with the experimental Unix source build
   (EDGE-21). Its tests cover ten seconds of streaming under repeated
@@ -9585,7 +9594,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.4.14...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.4.31...HEAD
+[1.4.31]: https://github.com/jrp2014/convolver/compare/v1.4.14...v1.4.31
 [1.4.14]: https://github.com/jrp2014/convolver/compare/v1.3.32...v1.4.14
 [1.3.32]: https://github.com/jrp2014/convolver/compare/v1.3.22...v1.3.32
 [1.3.22]: https://github.com/jrp2014/convolver/compare/v1.2.19...v1.3.22

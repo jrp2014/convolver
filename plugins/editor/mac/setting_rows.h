@@ -18,6 +18,10 @@
     "CONVOLVER_SETTING_ROWS names the setting rows' class; each format's CMakeLists.txt defines it."
 #endif
 
+namespace convolver {
+struct HostWindowFacts;
+}
+
 NS_ASSUME_NONNULL_BEGIN
 
 // A setting's current value (NAN when the plug-in cannot give it), and a
@@ -48,20 +52,10 @@ enum class ConvolverSettingKind { gain, gainMode, mix, latency, bypass };
                           chosen:(void (^)(void))chosen NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 // Shows the settings as the host has them now (automation, its own
-// controls), except the slider the user is dragging. `sampleRate` (0 before
-// the host starts) gives the time a Latency choice adds; `latencyWaits`
-// says the chosen Latency is not in use yet, and `latencyNextStart` that
-// it is selected for the next start (the host has the plug-in stopped);
-// `gainPlayed` is the gain Estimated or Clip-safe plays, for the Gain box,
-// and `gainNote` what that box cannot say (the report's gain_played and
-// gain_note, both empty in Manual mode); `gainPlayedDb` is that gain as a
-// number, for the dimmed slider, NAN when there is none (PLUG-55).
-- (void)readWithSampleRate:(int)sampleRate
-              latencyWaits:(BOOL)latencyWaits
-          latencyNextStart:(BOOL)latencyNextStart
-                  gainNote:(NSString*)gainNote
-                gainPlayed:(NSString*)gainPlayed
-              gainPlayedDb:(double)gainPlayedDb;
+// controls), except the slider the user is dragging. The report supplies
+// the latency note and identifies which mode calculated the displayed gain.
+- (void)readSettings:(const convolver::HostWindowFacts&)report;
+@property(nonatomic, readonly) BOOL gainPending;
 // PLUG-50: whether setting `i` (Gain mode) sits in the row before it, which
 // `rows` then holds at both indexes; the window shows that row once.
 - (BOOL)joinsRowBefore:(NSUInteger)i;

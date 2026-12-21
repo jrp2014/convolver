@@ -60,7 +60,7 @@ NSTextField* label_reading(NSView* view, NSString* words) {
 // way round. The expression it replaced, [[NSColor labelColor]
 // colorWithAlphaComponent:0.7], stayed in the appearance it was made in
 // (checked on the macOS CI runner, 27 November 2026).
-void colours_follow_appearance() {
+void colours_follow_appearance(NSTextField* automaticGain) {
     const auto made_in = [](NSAppearanceName name, NSColor* (^make)(void)) {
         __block NSColor* made = nil;
         [[NSAppearance appearanceNamed:name] performAsCurrentDrawingAppearance:^{
@@ -101,6 +101,10 @@ void colours_follow_appearance() {
         return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
     };
     for (NSAppearanceName name : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        const double ratio = contrast(drawn_in(name, automaticGain.textColor),
+                                      drawn_in(name, automaticGain.backgroundColor));
+        std::cout << "Automatic Gain contrast in " << text(name) << ": " << ratio << ":1\n";
+        require(ratio >= 4.5, "automatic gain is too faint in " + text(name));
         NSColor* background = drawn_in(name, [NSColor windowBackgroundColor]);
         NSColor* failure = drawn_in(name, convolver::view::failure_colour());
         NSColor* warning = drawn_in(name, convolver::view::warning_colour());
@@ -207,6 +211,27 @@ void window() {
                 !shown.settingValues[0].enabled && shown.settingValues[0].stringValue.length == 0,
             "Gain mode choice: " + handler.kinds(gain_mode_id) + ", " +
                 text(shown.settingValues[1].stringValue));
+    const auto check_delay = [&](convolver::GainMode next) {
+        const auto refresh = [&] { [shown refresh]; };
+        const auto current = delayed_gain_report(p, c, next, refresh, [&] {
+            refresh();
+            require(mode.indexOfSelectedItem == static_cast<NSInteger>(next) &&
+                        [shown.settingValues[0].stringValue isEqualToString:@"…"] &&
+                        !shown.settingValues[0].editable && !shown.settingSliders[0].enabled &&
+                        shown.settingValues[1].hidden &&
+                        shown.settingValues[1].stringValue.length == 0 &&
+                        text(shown.settingSliders[0].accessibilityValueDescription) ==
+                            convolver::view::pending_gain_help,
+                    "pending Gain: " + text(shown.settingValues[0].stringValue) + " | " +
+                        text(shown.settingValues[1].stringValue));
+        });
+        require(text(shown.settingValues[0].stringValue) == current.gain_played &&
+                    text(shown.settingValues[1].stringValue) == current.gain_note &&
+                    shown.settingValues[1].hidden == current.gain_note.empty(),
+                "Gain did not follow the matching report: " +
+                    text(shown.settingValues[0].stringValue));
+    };
+    check_delay(convolver::GainMode::estimate); // Hide the old note until the report arrives.
     [mode selectItemAtIndex:0];
     [mode sendAction:mode.action to:mode.target];
     [shown refresh];
@@ -309,6 +334,22 @@ void window() {
         "after loading: " + text(shown.statusField.stringValue) + ", " +
             text(shown.filterNameField.stringValue) + ", " +
             text(shown.watchNoteField.stringValue));
+    // A menu action must update the box before the next polling tick.
+    [mode selectItemAtIndex:1];
+    [mode sendAction:mode.action to:mode.target];
+    const auto calculated = c.report();
+    require(calculated && !calculated->gain_played.empty() &&
+                text(shown.settingValues[0].stringValue) == calculated->gain_played &&
+                shown.settingValues[0].enabled && !shown.settingValues[0].editable &&
+                !shown.settingSliders[0].enabled,
+            "Auto gain must be readable, read-only and current on selection");
+    colours_follow_appearance(shown.settingValues[0]);
+    check_delay(convolver::GainMode::no_clipping); // Hide Estimated's number this time.
+    [mode selectItemAtIndex:0];
+    [mode sendAction:mode.action to:mode.target];
+    require(shown.settingValues[0].editable && shown.settingSliders[0].enabled &&
+                [shown.settingValues[0].stringValue isEqualToString:@"0"],
+            "the menu did not restore the editable Manual gain immediately");
     // PLUG-76: ordinary stereo bypass keeps the message collapsed and height steady.
     {
         const CGFloat active_h = NSHeight(shown.frame);
@@ -648,6 +689,11 @@ void mix_note() {
         ignored = ignored ||
                   [value.stringValue rangeOfString:@"inputs 3–6 ignored"].location != NSNotFound;
     require(ignored, "Host channels does not name the ignored inputs");
+    [shown showWorkspace:0];
+    const auto rows = text(shown.outputRowsField.stringValue);
+    const auto button = text([shown.workspaceBar labelForSegment:0]);
+    require(button == "Outputs" && rows == SurroundCrossover::expected_rows("\n", ""),
+            "Outputs for a 2 to 6 crossover: " + rows + " | " + button);
     require(view->removed() == kResultOk, "mix note remove");
     view->release();
     [host close];
@@ -750,7 +796,6 @@ int main() {
     @autoreleasepool {
         try {
             [NSApplication sharedApplication];
-            colours_follow_appearance();
             audio_rows_follow_report_changes();
             output_section_follows_meters();
             window();

@@ -1665,11 +1665,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   filter again. The old history is cleared and the change logged. The
   filter is never resampled or played at the wrong rate (jrp, after the
   foobar2000 2.26.4 host test).
-- **19 December 2026.** A VST3 host's own display of Status may lag after
-  the host starts the plug-in or changes its settings, because Convolver
-  does not ask a host that is setting it up to read its parameters again;
-  this is a documented limitation (jrp, choosing HOST-24's approach).
-  Replaced 20 December 2026 (VST3-42).
 - **19 December 2026.** For prepared filter comparisons (EDGE-4), keep
   the playing filter at full level while the incoming one builds up its
   history. A deterministic wait is acceptable, a gap in the music is not.
@@ -1692,6 +1687,12 @@ Contents: [direction](#direction) · [releases](#releases) ·
   Keep ordinary single-filter playback at its existing cost
   ([filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#what-switching-sounds-like),
   [measurements](../develop/fft-measurements.md#continuous-ab-comparison)).
+- **20 December 2026.** Fix the stale VST3 Status in hosts that keep their
+  own copy of each value before the next release, rather than release with
+  the limitation and fix it later (jrp, "Fix first, then release", after
+  the Carla job failed on the v1.4.30 tag). Replaces the 19 December 2026
+  entry that accepted the lag as a documented limitation. See
+  [plug-in diagnostics](../develop/plugin-diagnostics.md).
 
 ## Identities and file formats
 

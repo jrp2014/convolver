@@ -2873,6 +2873,78 @@ void skipped_runs_logged(host::World& world) {
     p.deactivate();
 }
 
+// The invalid samples the log reports: "the host sent invalid samples
+// (once)" or "(N times)".
+std::uint64_t invalid_samples_reported(host::Plugin& p) {
+    std::uint64_t reported = 0;
+    const std::lock_guard lock(p.log.mutex);
+    const std::string marker = "the host sent invalid samples (";
+    for (const auto& m : p.log.messages) {
+        const auto at = m.text.find(marker);
+        if (at == std::string::npos)
+            continue;
+        const auto count = m.text.substr(at + marker.size());
+        reported += count.rfind("once", 0) == 0 ? 1 : std::stoull(count);
+    }
+    return reported;
+}
+
+// DIAG-46 (the outside review of 19 December 2026): each invalid sample is
+// reported exactly once, so the counts the log's lines give add up to the
+// samples sent, never fewer (a report lost or held back) or more (given
+// twice): on one processor, with one invalid sample in each of several runs,
+// faster than the threaded worker reports them; on the processor a new
+// Latency builds after the first's faults were reported, which counts from
+// 0 again; and after the worker's queue refuses a report.
+void fault_reports_once_each(host::World& world, const fs::path& work) {
+    const auto files = worker_files(work);
+    for (const auto mode :
+         {host::Worker::synchronous, host::Worker::immediate, host::Worker::threaded}) {
+        const auto label =
+            "fault reports, worker mode " + std::to_string(static_cast<int>(mode)) + ": ";
+        auto p = worker_instance(world, mode);
+        p->activate();
+        p->set_filter(files.original.string());
+        settle(*p);
+        {
+            const std::lock_guard lock(p->log.mutex);
+            p->log.messages.clear();
+        }
+        std::vector<float> invalid(2 * 64, 0.f);
+        invalid[10] = std::numeric_limits<float>::quiet_NaN();
+        const auto send = [&](int runs) {
+            for (int i = 0; i < runs; ++i)
+                static_cast<void>(render(*p, invalid, 64, 64));
+            settle(*p);
+            settle(*p);
+        };
+        constexpr int first = 12, replaced = 3;
+        send(first);
+        const auto reported = invalid_samples_reported(*p);
+        check(reported == first, label + std::to_string(reported) +
+                                     " invalid samples reported for " + std::to_string(first) +
+                                     " sent");
+        // A new processor counts from 0, below the total already reported.
+        p->latency_frames = 256;
+        settle(*p);
+        settle(*p);
+        check(p->latency == 256, label + "the new Latency plays");
+        send(replaced);
+        const auto more = invalid_samples_reported(*p) - reported;
+        check(more == replaced, label + std::to_string(more) + " invalid samples reported for " +
+                                    std::to_string(replaced) + " sent to the new processor");
+        // run() puts back the total it recorded, so the next run() asks again.
+        p->schedules_to_fail = 1;
+        static_cast<void>(render(*p, invalid, 64, 64));
+        p->schedules_to_fail = 0;
+        settle(*p);
+        settle(*p);
+        const auto refused = invalid_samples_reported(*p) - reported - more;
+        check(refused == 1, label + std::to_string(refused) +
+                                " invalid samples reported for 1 sent while the queue refused");
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc != 5) {
         std::cerr << "usage: " << argv[0]
@@ -2899,6 +2971,7 @@ int main(int argc, char** argv) {
         pending_settings_stay_active(world, work);
         activation_names_estimate(world);
         skipped_runs_logged(world);
+        fault_reports_once_each(world, work);
         oversized_files(world, work);
         damaged_messages(world, work);
         path_state(world, work);

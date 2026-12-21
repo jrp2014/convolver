@@ -383,11 +383,14 @@ to use the two together.
 ## PipeWire configuration
 
 `convolver --pipewire-config FILTER` prints the configuration that makes
-PipeWire run the Convolver LV2 plug-in with FILTER as a sound device; save it
+PipeWire run the Convolver LV2 plug-in with FILTER as a sound device.
+[Save the configuration](pipewire.md#add-the-room-correction-device)
 in `~/.config/pipewire/pipewire.conf.d/`
-([system-wide filtering with PipeWire](pipewire.md#add-the-room-correction-device)).
-It checks FILTER as `--validate` does at PipeWire's rate and writes nothing
-when it cannot be played. Its options are under
+as a `.conf` file. Then [restart PipeWire](pipewire.md#start-the-device)
+and [route the desktop or one program through the new output](pipewire.md#choose-which-programs-to-filter).
+
+The command checks FILTER as `--validate` does at PipeWire's rate and
+writes nothing when it cannot be played. Its options are under
 [writing a PipeWire configuration](#options).
 
 ## Options

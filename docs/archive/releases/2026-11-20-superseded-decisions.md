@@ -9,7 +9,9 @@
 > 28 November 2026, and 0.19.21 to the signed 0.22.33 on 30 November 2026;
 > their entries moved here then. 0.22.33 gave way to the signed 0.22.87 on
 > 5 December 2026, and 0.22.87 to the published 1.0.0 on 6 December 2026;
-> both entries moved here on 6 December 2026.
+> both entries moved here on 6 December 2026. The 19 December 2026 entry
+> that accepted a lagging VST3 Status moved here on 20 December 2026, when
+> VST3-42 replaced it.
 >
 > On 8 December 2026 (DOC-80), after 1.0, the log lost the entries that had
 > been carried out and no longer guide any work, as well as those wholly
@@ -44,6 +46,16 @@
 | Date | Decision | Explained in |
 | --- | --- | --- |
 | 18 October 2026 | Dither is off unless requested. Replaced on 25 October 2026 | [Command-line reference](../../use/command-line.md#integer-formats-dither-and-noise-shaping) |
+
+## Plug-in behaviour
+
+Moved 20 December 2026, when VST3-42 replaced it:
+
+- **19 December 2026.** A VST3 host's own display of Status may lag after
+  the host starts the plug-in or changes its settings, because Convolver
+  does not ask a host that is setting it up to read its parameters again;
+  this is a documented limitation (jrp, choosing HOST-24's approach).
+  Replaced 20 December 2026 (VST3-42).
 
 ## Carried out or replaced by 1.0
 
