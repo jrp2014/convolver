@@ -23,6 +23,11 @@ void restart_and_streams(Host& h) {
         return std::string_view(text).find("restart") != std::string_view::npos;
     };
     check(pending(), "show pending latency");
+    h.flush(identity::vst3_latency_parameter_id, 0);
+    check(!pending() && h.restarts == 1 && !h.snapshot().settings->latency,
+          "cancel pending latency");
+    h.flush(identity::vst3_latency_parameter_id, 4);
+    check(pending() && h.restarts == 1, "reuse outstanding restart");
     auto data = h.save(1);
     check(h.snapshot().settings->latency == 512, "save pending latency");
     check(h.restore(data, 1) && h.restarts == 1, "active restore");
@@ -60,6 +65,36 @@ void restart_and_streams(Host& h) {
     check(!h.ext<clap_plugin_state_t>(CLAP_EXT_STATE).save(h.p, &stalled.stream), "stalled write");
     data.resize(5);
     check(!h.restore(data), "truncated state");
+}
+void status_events(Host& h) {
+    h.create({48000, 2, 2, 512});
+    check(h.activate(), "activate for status");
+    check(!h.restore({}), "reject empty stream");
+    struct Queue {
+        unsigned attempts{};
+        clap_event_param_value_t last{};
+        clap_output_events_t events{
+            this, [](const clap_output_events_t* list, const clap_event_header_t* e) {
+                auto& q = *static_cast<Queue*>(list->ctx);
+                ++q.attempts;
+                if (e->space_id == CLAP_CORE_EVENT_SPACE_ID && e->type == CLAP_EVENT_PARAM_VALUE &&
+                    e->size == sizeof(q.last))
+                    q.last = *reinterpret_cast<const clap_event_param_value_t*>(e);
+                return q.attempts > 1;
+            }};
+    } output;
+    auto& params = h.ext<clap_plugin_params_t>(CLAP_EXT_PARAMS);
+    // Try to overwrite the read-only status while the host refuses the first notification.
+    Event input(identity::vst3_status_parameter_id, 0);
+    for (int i = 0; i < 3; ++i) {
+        test::audio_guard::Scope audio;
+        params.flush(h.p, &input.input, &output.events);
+    }
+    check(output.attempts == 2 && output.last.param_id == identity::vst3_status_parameter_id &&
+              output.last.value == static_cast<double>(HostStatus::load_failed) &&
+              (output.last.header.flags & CLAP_EVENT_DONT_RECORD),
+          "retry refused status once and do not record");
+    h.deactivate();
 }
 void ports(Host& h) {
     h.create_unconfigured();
@@ -109,6 +144,7 @@ int main(int argc, char** argv) try {
     module.entry->deinit();
     Host h(*module.entry);
     restart_and_streams(h);
+    status_events(h);
     ports(h);
     file(h, argv[2]);
     auto counts = test::audio_guard::take();

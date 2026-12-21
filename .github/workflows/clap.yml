@@ -39,7 +39,8 @@ jobs:
           HOSTS: |
             [
               {"os":"ubuntu-latest"},
-              {"os":"macos-latest"},
+              {"os":"macos-26"},
+              {"os":"macos-26-intel"},
               {"os":"windows-latest"}
             ]
         run: >-
@@ -70,11 +71,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           scripts/apt_install.sh libsndfile1-dev
-          url=https://github.com/free-audio/clap-validator/releases/download/0.4.1
-          curl -fsSL "$url/clap-validator-0.4.1-127-g152b982-ubuntu-22.04.zip" -o validator.zip
-          echo "49edadcfb407ea0dd946ce418300e853fbd2660fa4b0d00e4f19ff8eef24ad90  validator.zip" | sha256sum -c -
-          unzip validator.zip -d validator
-          tar xf validator/*.tar.gz -C validator
+          tests/clap/install-validator.sh validator
           echo "$PWD/validator" >> "$GITHUB_PATH"
       - if: runner.os == 'macOS'
         run: brew install libsndfile
@@ -104,3 +101,18 @@ jobs:
           --target convolver_clap_adapter convolver_clap_harness convolver_clap_lifecycle
       - name: Exercise CLAP
         run: ctest --test-dir build -C Release -R '^clap\.' --output-on-failure --no-tests=error
+
+      - name: Retain validator coverage and fuzz seeds on the overnight run
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          clap-validator validate build/clap/Convolver.clap 2>&1 | tee validation.log
+          clap-validator fuzz -d5m build/clap/Convolver.clap 2>&1 | tee fuzz.log
+      - uses: actions/upload-artifact@v7
+        if: always() && runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
+        with:
+          name: clap-validator
+          path: |
+            validation.log
+            fuzz.log
+          if-no-files-found: ignore

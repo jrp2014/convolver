@@ -3,6 +3,8 @@ set(CONVOLVER_CLAP_SDK "" CACHE PATH "CLAP 1.2.11 source tree")
 if(NOT EXISTS "${CONVOLVER_CLAP_SDK}/include/clap/clap.h")
     message(FATAL_ERROR "Set CONVOLVER_CLAP_SDK to the unpacked CLAP SDK root")
 endif()
+# Keep the SDK copyright and permission notice next to the experimental module.
+configure_file("${CONVOLVER_CLAP_SDK}/LICENSE" "${PROJECT_BINARY_DIR}/clap/CLAP-LICENSE.txt" COPYONLY)
 add_library(convolver_clap_headers INTERFACE)
 target_include_directories(convolver_clap_headers SYSTEM INTERFACE "${CONVOLVER_CLAP_SDK}/include")
 add_library(convolver_clap MODULE plugin.cpp)

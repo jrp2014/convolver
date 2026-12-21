@@ -988,7 +988,10 @@ class Workflows(unittest.TestCase):
 # changing only their code builds them only when started by hand; main,
 # the weekly run and manual runs still do.
 FORMAT_REFERENCES = {
-    'clap': {'CMakeLists.txt': 'adds plugins/clap only with CONVOLVER_BUILD_CLAP'},
+    'clap': {
+        'CMakeLists.txt': 'adds plugins/clap only with CONVOLVER_BUILD_CLAP',
+        '.claude/hooks/session-start.sh': 'cloud setup installs the validator outside CI',
+    },
     'vst3': {
         'CMakeLists.txt': 'adds plugins/vst3 only with CONVOLVER_BUILD_VST3',
         'CMakePresets.json': 'local presets; CI uses only core-only (checked below)',
