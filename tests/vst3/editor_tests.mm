@@ -701,8 +701,9 @@ void window() {
         [shown showWorkspace:0];
         const NSRect opened_frame = shown.frame;
         const NSRect plot_opened = response.plot.frame;
-        require(!response.optionsBeside &&
-                    std::abs(NSHeight(plot_opened) - convolver::view::plot_height) < 1,
+        // PLUG-110: the plot as tall as the opening size leaves it, no
+        // shorter than its least.
+        require(!response.optionsBeside && NSHeight(plot_opened) >= convolver::view::least_plot - 1,
                 "resizing: at 560 points, plot " + std::to_string(NSHeight(plot_opened)));
         ViewRect narrow(0, 0, 300, 100);
         require(view->checkSizeConstraint(&narrow) == kResultTrue && narrow.getWidth() == 560 &&

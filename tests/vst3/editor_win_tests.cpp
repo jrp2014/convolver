@@ -1170,14 +1170,34 @@ void window(const fs::path& picture) {
     const RECT window_before = own_rect(shown);
     const RECT gain_before = own_rect(setting(shown, 0, win::control));
     const RECT bypass_before = own_rect(item(shown, win::bypass));
+    const auto workspace_text = [&] {
+        const auto info = scroll_of(workspace);
+        return "workspace " + std::to_string(info.nMax + 1) + " in " + std::to_string(info.nPage) +
+               " at " + std::to_string(info.nPos);
+    };
     click(item(shown, win::reference_toggle));
-    require(IsWindowVisible(item(shown, win::reference)) && frame.asked.empty() &&
-                same_rect(own_rect(shown), window_before) &&
-                same_rect(own_rect(setting(shown, 0, win::control)), gain_before) &&
-                same_rect(own_rect(item(shown, win::bypass)), bypass_before) &&
-                scrolls(workspace) && !scrolls(body),
-            "Technical details moved the window: " + std::to_string(frame.asked.size()) +
-                " resize requests");
+    require(
+        IsWindowVisible(item(shown, win::reference)) && frame.asked.empty() &&
+            same_rect(own_rect(shown), window_before) &&
+            same_rect(own_rect(setting(shown, 0, win::control)), gain_before) &&
+            same_rect(own_rect(item(shown, win::bypass)), bypass_before) && !scrolls(body),
+        "Technical details moved the window: " + std::to_string(frame.asked.size()) +
+            " resize requests, window " +
+            (same_rect(own_rect(shown), window_before) ? "kept" : "moved") + ", Gain " +
+            (same_rect(own_rect(setting(shown, 0, win::control)), gain_before) ? "kept" : "moved") +
+            ", Bypass " +
+            (same_rect(own_rect(item(shown, win::bypass)), bypass_before) ? "kept" : "moved") +
+            ", " + workspace_text() + ", details " +
+            (IsWindowVisible(item(shown, win::reference)) ? "shown" : "hidden") +
+            (scrolls(body) ? ", the body scrolls" : ""));
+    // A host size a little above the least height, so Details is longer
+    // than the workspace whatever the runner's fonts: it scrolls, with its
+    // scroll bar in sight (PLUG-109).
+    ViewRect least_size(0, 0, window_before.right - window_before.left, 10);
+    require(view->checkSizeConstraint(&least_size) == kResultTrue, "the least height");
+    ViewRect shorter(0, 0, least_size.getWidth(), least_size.getHeight() + 20);
+    require(view->onSize(&shorter) == kResultTrue && scrolls(workspace) && !scrolls(body),
+            "Technical details in a short window: " + workspace_text());
     // Scrolled to the end, then Details shown again from elsewhere: each
     // workspace keeps its place.
     SendMessageW(workspace, WM_VSCROLL, SB_BOTTOM, 0);
@@ -1196,6 +1216,11 @@ void window(const fs::path& picture) {
         require(in_view(item(shown, win::reference_toggle), workspace),
                 "the focused control is out of sight");
     }
+    ViewRect opened_size(0, 0, window_before.right - window_before.left,
+                         window_before.bottom - window_before.top);
+    require(view->onSize(&opened_size) == kResultTrue &&
+                same_rect(own_rect(setting(shown, 0, win::control)), gain_before),
+            "the opening size given back");
     ViewRect now_size;
     require(view->getSize(&now_size) == kResultTrue &&
                 now_size.getHeight() == window_before.bottom - window_before.top,
@@ -1603,8 +1628,10 @@ void window_resizing() {
     const double scale = width_of(opened) / 560.0;
     const auto units = [&](double u) { return static_cast<int>(std::lround(u * scale)); };
     const RECT plot_opened = own_rect(plot);
+    // PLUG-110: the plot as tall as the opening size leaves it, no shorter
+    // than its least.
     require(width_of(opened) == units(560) &&
-                std::abs(height_of(plot_opened) - units(convolver::view::plot_height)) <= 1,
+                height_of(plot_opened) >= units(convolver::view::least_plot) - 1,
             "resizing: opened " + std::to_string(width_of(opened)) + " wide, plot " +
                 std::to_string(height_of(plot_opened)) + " high");
     // At the smallest width, Show Cursor and Copy Data are Plot options'.
@@ -1652,7 +1679,9 @@ void window_resizing() {
     HWND options = item(shown, win::response_options);
     require(width_of(wide) == units(760) && height_of(wide) == larger.getHeight() &&
                 std::abs(width_of(plot_wide) - width_of(plot_opened) - units(200)) <= 1 &&
-                height_of(plot_wide) >= height_of(plot_opened) + units(200) - 2,
+                (height_of(plot_wide) >= height_of(plot_opened) + units(200) - 2 ||
+                 (height_of(plot_opened) <= units(convolver::view::least_plot) + 1 &&
+                  height_of(plot_wide) > height_of(plot_opened))),
             "resizing: at 760, window " + std::to_string(width_of(wide)) + " x " +
                 std::to_string(height_of(wide)) + ", plot " + std::to_string(width_of(plot_wide)) +
                 " x " + std::to_string(height_of(plot_wide)));

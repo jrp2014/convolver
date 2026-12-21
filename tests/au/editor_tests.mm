@@ -504,12 +504,16 @@ void window() {
                  disclosure = in_view(view.referenceButton), area = in_view(view.problemsArea),
                  name = in_view(view.filterNameField), status = in_view(view.statusField),
                  gain_row = in_view(view.settingSliders[0]);
+    // PLUG-110: Details may be longer than the workspace, which scrolls:
+    // playback is under the workspace, whatever it holds.
+    const NSRect shown_workspace = in_view(view.detailsWorkspace.enclosingScrollView);
     const auto frames = [&] {
         return "view " + text(NSStringFromRect(view.frame)) + ", area " +
                text(NSStringFromRect(area)) + ", text " + text(NSStringFromRect(explained)) +
                ", last fact " + text(NSStringFromRect(audio)) + ", Copy Diagnostics " +
                text(NSStringFromRect(copy)) + ", Show Log " + text(NSStringFromRect(log_button)) +
-               ", Gain " + text(NSStringFromRect(gain_row));
+               ", workspace " + text(NSStringFromRect(shown_workspace)) + ", Gain " +
+               text(NSStringFromRect(gain_row));
     };
     require(view.isFlipped && NSMaxX(log_button) <= NSWidth(view.frame) &&
                 NSMinX(copy) > NSWidth(view.frame) / 3 && NSMinY(name) >= 0 &&
@@ -517,7 +521,8 @@ void window() {
                 NSMinY(area) >= NSMaxY(name) && NSMinY(explained) > NSMinY(area) &&
                 NSMaxY(explained) <= NSMaxY(area) && NSMaxX(explained) <= NSMaxX(area) &&
                 NSMinY(audio) > NSMaxY(area) && NSMinY(copy) > NSMaxY(audio) &&
-                NSMinY(gain_row) > NSMaxY(copy) && NSMaxY(gain_row) <= NSHeight(view.frame) &&
+                NSMinY(gain_row) > NSMaxY(shown_workspace) &&
+                NSMaxY(gain_row) <= NSHeight(view.frame) &&
                 std::abs(NSMidY(copy) - NSMidY(disclosure)) < 8,
             "layout: " + frames());
     // The file, software and log lines are folded away. PLUG-110: opening
