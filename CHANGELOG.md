@@ -120,6 +120,18 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Tests (TEST-4): a failed case of `native.host`, `vst3.adapter`, `au.adapter`,
+  `lv2.adapter` or `native.cli` can be run again alone: name it after the
+  program's own arguments, as the other case-based programs allow
+  (`select_cases()`), or run the rest with `--except`
+  ([running one case](docs/develop/testing.md#native-production-tests)).
+  `run_selected()` in `tests/native/cases.hpp` selects and runs in one call.
+  `lv2.adapter`'s checks are now named cases (one for each example filter
+  where they repeat, such as `lifecycle/stereo`), so a case that throws
+  fails alone and the rest still run. `native.cli`'s checks are named
+  cases too, each writing the files it reads, and it also reports every
+  failed case instead of stopping at the first. `vst3.adapter` now takes
+  its preset as `--preset PRESET FILTER_NAME`.
 - Plug-in windows (PLUG-105): what the macOS and Windows windows both decide
   as a report or the meters change has one home in the window model,
   tested without a window: when Speakers lays out its rows, holds back
