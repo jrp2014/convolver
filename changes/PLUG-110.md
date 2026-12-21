@@ -1,6 +1,26 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # PLUG-110
 
+## Changed
+
+- Plug-in window (PLUG-110): the window keeps its size once it opens: only
+  you or the host resize it, and nothing it shows makes it grow, shrink or
+  move a control under the pointer. The top line and Bypass stay at the
+  top, Gain, Gain mode, Mix and Latency at the bottom, and Response,
+  Speakers or Details scrolls between them, each keeping its place. It
+  opens at the size you last gave it, or 560 × 640. See
+  [opening the window](../docs/use/plugin-window.md#opening-the-window).
+
+## For contributors
+
+- Plug-in windows (PLUG-110): `frame_layout()`, `least_height()`,
+  `opening_size()` and the notes' slot texts in
+  `portable/window_model.hpp` replace `fit_height()`; neither VST3 view
+  calls `IPlugFrame::resizeView` after opening. The macOS and Windows
+  editor tests check that the frame and every playback control stay put
+  through loads, refusals, workspaces, disclosures and Gain modes, and that
+  a forced short window keeps everything reachable.
+
 ## Decisions: Plug-in behaviour
 
 - **21 December 2026.** The plug-in window's frame is stable: "Once

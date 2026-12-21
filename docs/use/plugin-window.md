@@ -39,22 +39,26 @@ mode, Mix and Latency, and show the Status parameter, but not the filter's
 description, the problems area or Choose Filter: switch to the plug-in's own
 view to choose a filter.
 
-The first window opens 560 points wide (on Windows, 560 units of 1/96
-inch, larger at higher display scaling) and as tall as its content. Where
-the host lets you resize a plug-in's window, drag its edge to make it up to
-1,600 wide and as tall as you like: the plot takes the extra room, and the
-rows and text widen with the window. A shorter window takes height from the
-plot first, then from the parts that scroll. In a VST3 host the window
-cannot be made narrower than 560 or shorter than that least. The next
-window opens at the width you gave the last one, and at least at the
-height. Everything is in the window at its smallest size, so a host that
-does not let you resize it loses nothing.
+The first window opens 560 points wide and 640 tall (on Windows, units of
+1/96 inch, larger at higher display scaling); later windows open at the
+size you last dragged one to, within the screen. After that the window
+changes size only when you or the host resize it: nothing it shows makes
+it grow or shrink. The top line, with **Bypass**, stays at the top, and
+Gain, Gain mode, Mix and Latency stay at the bottom. Between them,
+Response, Speakers or Details scrolls when it holds more than fits, with a
+scrollbar in view, and each keeps its place when you switch to another.
 
-On macOS, **Technical details** keeps a scrollbar visible when there is
-more to read. Scroll inside the report to reach the Log line. Near the
-bottom of the screen, the window uses the room left below it. The problem
-text and the report can each shrink to a few lines. If there is less
-room than that, move the host's window up and reopen the details.
+Where the host lets you resize a plug-in's window, drag its edge to make it
+up to 1,600 wide and as tall as you like: the plot takes the extra room,
+and the rows and text widen with the window. A shorter window takes height
+from a problem's explanation first, which always keeps what still plays
+and the fix in view, then from the plot. In a VST3 host the window cannot
+be made narrower than 560 or shorter than its least height, which depends
+on the system's text size, not on what the window shows. A host that keeps
+the window smaller than that still lets you reach everything: the window
+scrolls under the top line, and sideways when it is narrower, with Bypass
+always in view. A size the host or the screen limits the window to is not
+remembered for the next one.
 
 ## What the window shows
 
@@ -253,7 +257,8 @@ parts in a different order. From the top, the window has:
   dry-path bypass uses the Bypass checkbox and Bypassed status alone, while
   Status and Copy Diagnostics still say that the input plays unfiltered; see
   [bypass](plugin-settings.md#bypass)). The text under the first line
-  scrolls when it is longer than about a dozen lines, and can be selected
+  scrolls when it is longer than about a dozen lines or than the window has
+  room for, and can be selected
   and copied; the window refreshing as audio plays never changes it, nor
   the box's size. It explains as the log does, in parts:
 
@@ -607,12 +612,8 @@ above, except:
 - **Bypassed** can appear before the next audio block. If the sound seems
   unchanged, [copy diagnostics](report-a-problem.md#2-collect-convolvers-messages)
   while playing to compare the window with the last audio processed.
-- The window grows when you show the technical details. You can scroll
-  through long reports. The plug-in asks the host to fit the window
-  to the contents. A host that keeps the window shorter gets the top line at
-  its top, and the problem's text, Speakers' lines and the technical
-  details scroll in less room, down to a few lines each; one that then
-  gives more room has it used.
+- The plug-in never asks the host to resize its window once it is open:
+  showing the technical details scrolls Details instead.
 - The software line names macOS AudioToolbox as the reader of sound files,
   as in the Audio Unit.
 

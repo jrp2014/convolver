@@ -164,7 +164,6 @@ Media Foundation items are parked by owner decision instead.
 | **PERF-75** | Compare [caller CPU time and stages](docs/develop/load-timing.md#later-loads) if a warm 10 s hold recurs |
 | **PERF-80** | Compare partition choices at different routing densities |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
-| **PLUG-108** | The Windows window's opening height, short until its first report; low priority (jrp, 20 December 2026), with other Windows window work |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
 ## User experience and distribution
@@ -344,20 +343,6 @@ done once for all three formats:
   changes Gain mode, and the window's frame and every playback control
   stay where they were; and jrp has used it in REAPER, GarageBand and a
   Windows host at a laptop, a desktop and an ultrawide size.
-- [ ] **PLUG-108 — Open the Windows window at the height it then shows
-  (low priority).** The size the Windows window asks for before the host
-  attaches it is measured partly from controls that are still empty, so the
-  window asks to grow once its first report fills them. In the Windows
-  editor test on 32d5841, a window opening on Speakers asked for 329 pixels
-  before it was attached, then 342 and 369 once the Mix labels and meter
-  rows appeared. On Details, the Audio facts and their notes come later
-  still. The chosen workspace carries over to the next window in the same
-  session, so a window left on Details makes the next one open short and
-  then jump. A host that refuses resizes after attaching can cut off the
-  bottom. **Done when** the size asked for before attaching comes from the
-  report, as the Gain note's does since #732, so a window on either
-  workspace asks for no other height once it shows its first report. A
-  Windows editor test covers both workspaces.
 
 LV2 (Linux first; also PipeWire system audio):
 

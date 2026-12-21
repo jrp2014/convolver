@@ -98,8 +98,8 @@ using namespace convolver::vst3::resources;
 
 // The layout, in units of 1/96 inch, as the macOS window's points (the
 // AppKit window VST3 and the Audio Unit share): a width from 560 to 1,600
-// and a height that fits the content (EDGE-2: or the height the host gives
-// it, fit_height()), one column top to bottom in reading and Tab order,
+// and the height the window has (PLUG-110: frame_layout()), one column top
+// to bottom in reading and Tab order,
 // the form's labels right-aligned with a colon. PLUG-73: the sizes both
 // windows use come from the window model (layout in window_model.hpp); the
 // rest are Win32's own controls'.
@@ -109,9 +109,6 @@ constexpr double form_label = layout::form_label;
 constexpr double form_gap = layout::form_gap;
 constexpr double fact_label = layout::fact_label;
 constexpr double padding = layout::padding;
-// PLUG-76: the message grows to its text and note up to most_text, then
-// scrolls, and collapses when empty (reverses PLUG-52's fixed slot).
-constexpr double most_text = layout::most_text;
 constexpr double value_box = layout::value_box;
 constexpr double unit_width = layout::unit_width;
 constexpr double button_height = 23;
@@ -1394,7 +1391,8 @@ void Editor::create_controls() {
     making_ = body_view_;
     // The problems area: the headline, then read-only text the user can
     // select and copy (what plays and why, Cause and Fix, the note), which
-    // scrolls past most_text, and the button that carries out the fix,
+    // scrolls past what the window gives it (frame_layout()), and the
+    // button that carries out the fix,
     // drawn as the default button without being one (Return still goes to
     // the host). Hidden with nothing to say.
     headline_ = make(L"STATIC", L"", label, win::problem_headline);
@@ -1505,8 +1503,8 @@ void Editor::create_controls() {
     screen_readers_.name(r_.level, L"Selected speaker's level");
 
     // Speakers (PLUG-10): the summary with Clear Peaks at its end; a row for
-    // each output in read-only text that does not wrap (selectable, and
-    // scrolling past most_text); then a slot of fixed height that says what
+    // each output in read-only text that does not wrap (selectable, whole:
+    // the workspace scrolls); then a slot of fixed height that says what
     // the levels measure, or while samples have gone over full scale what
     // to do. A meter refresh sets only their text.
     output_summary_ = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::output_summary);
