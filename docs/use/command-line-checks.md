@@ -215,9 +215,11 @@ for each octave band, by fitting a straight line to the curve between
 those levels.
 
 A fitted line always gives a number, so a time is given only when the
-curve supports it. A room correction or a crossover has no such decay and
-gets no times: a filter of a few taps gets one sentence, as in the example
-above, and a longer one the reason for each time. For a reverb the line
+curve supports it. A room correction or a crossover usually gets no
+times. With under 20 dB of decay range, the line says so in one sentence,
+as in the example above; otherwise it gives the reason for each time. A
+gentle low-pass, such as a second-order subwoofer leg, does get one: its
+impulse is a short, steady decay of 10 to 20 ms. For a reverb the line
 reads:
 
 ```text

@@ -614,14 +614,14 @@ void bands() {
     // fall that every other check passes, so the band is the reason; one
     // decaying in 200 ms gets its times.
     const auto cosine = [](double rt) {
-        const int rate = 16000;
-        std::vector<float> taps(static_cast<std::size_t>(rate) / 2);
+        const int low_rate = 16000;
+        std::vector<float> taps(static_cast<std::size_t>(low_rate) / 2);
         for (std::size_t n = 0; n < taps.size(); ++n) {
-            const double t = static_cast<double>(n) / rate;
+            const double t = static_cast<double>(n) / low_rate;
             taps[n] = static_cast<float>(std::cos(2 * std::numbers::pi * 125 * t) *
                                          std::pow(10.0, -3 * t / rt));
         }
-        return convolver::analyse_response(mono(rate, taps)).pairs.at(0).decay[1];
+        return convolver::analyse_response(mono(low_rate, taps)).pairs.at(0).decay[1];
     };
     {
         const auto fast = cosine(0.15), slow = cosine(0.2);

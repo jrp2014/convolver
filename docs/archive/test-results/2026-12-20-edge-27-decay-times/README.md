@@ -66,7 +66,9 @@ silent band, decay range, curve ends early, coverage, end margin,
 linearity, band filter. The research scripts named the band filter before
 coverage and linearity, so `results/held-out.txt` shows 80 band refusals
 where the product, in `results/confirm.txt`, names linearity or coverage
-for the same curves; the times given are the same.
+for the same curves. They also named the end margin before coverage,
+and a curve ending early before the decay range, which moves twelve UPV
+curves between those reasons. The times given are the same.
 
 ## How it was chosen
 
