@@ -1302,7 +1302,7 @@ the filters are Convolver's installed examples.
     **W9.** With Keyboard navigation on, does Tab move through the window
     as in REAPER (W5)? With VoiceOver on, does it reach the window's
     controls (GarageBand runs the Audio Unit in another process) and read
-    the same names as in W6? Turn VoiceOver and Keyboard navigation back
+    the same names as in W6 (AU-6)? Turn VoiceOver and Keyboard navigation back
     to how you had them, and quit GarageBand without saving.
 
 ### The Windows window in a host

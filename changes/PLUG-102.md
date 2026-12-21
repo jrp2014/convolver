@@ -1,6 +1,13 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # PLUG-102
 
+## Changed
+
+- Documentation (PLUG-102): the README's and guides' pictures of the
+  plug-in window, and of the macOS installer, show 1.4.53's rearranged
+  window, taken in its release smoke test. See
+  [Convolver's window](../docs/use/plugin-window.md#what-the-window-shows).
+
 ## For contributors
 
 - Host testing (PLUG-102): steps for the rearranged window in a host, on
