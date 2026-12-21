@@ -10,6 +10,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import traceback
 import wave
 from pathlib import Path
 
@@ -1682,7 +1683,34 @@ def container_tests(d):
     assert b'raw filter' not in p.stderr, p.stderr
 
 
-def main():
+def paths(d):
+    """The input, filter and output files the cases share by name."""
+    return d / 'entrée.wav', d / 'ir.wav', d / 'sortie ü.wav'
+
+
+def raw_float_pipe(ir):
+    """Three float samples, and the arguments that filter them with `ir` from stdin to stdout as raw float."""
+    raw = struct.pack('<3f', 0.25, -0.5, 0.75)
+    args = [
+        '--filter',
+        ir,
+        '--input',
+        '-',
+        '--raw-input',
+        '48000',
+        '1',
+        '--output',
+        '-',
+        '--output-format',
+        'raw-float',
+        '--block-size',
+        '2',
+    ]
+    return raw, args
+
+
+def version_tests(_d):
+    """--help and --version."""
     call(['--help'])
     version = call(['--version']).stdout
     assert re.fullmatch(
@@ -1690,243 +1718,317 @@ def main():
     ), version
     assert b'FFT backend:' in version
     assert re.search(rb'CPU kernels: (AVX2\+FMA|baseline)', version), version
-    with tempfile.TemporaryDirectory(prefix='convolver-cli-') as t:
-        d = Path(t)
-        src = d / 'entrée.wav'
-        ir = d / 'ir.wav'
-        dst = d / 'sortie ü.wav'
-        for count in (0, 1, 16, 17, 64):
-            x = [((i * 379) % 12001) - 6000 for i in range(count)]
-            h = [16384, -8192, 4096, 0, 2048, 0, 1024]
-            pcm(src, x)
-            pcm(ir, h)
-            expected = [0.0] * (count + len(h) - 1) if count else []
-            for i, v in enumerate(x):
-                for j, w in enumerate(h):
-                    expected[i + j] += v * w / (32768.0**2)
-            base = ['--filter', ir, '--input', src, '--output', dst, '--block-size', '8']
-            call(base)
-            channels, rate, y = floats(dst)
-            assert (channels, rate) == (1, 48000)
-            near(y, expected)
-            call([*base, '--keep-latency'])
-            near(floats(dst)[2], ([0.0] * 8 + expected) if count else [])
-        # Delay/routing/negative-zero and relative IR path, distinct I/O counts.
-        pcm(ir, [16384, 8192])
-        pcm(src, [8192, 4096, -4096, 2048], channels=2)
-        cfg = d / 'matrix.cfg'
-        cfg.write_text('48000 2 3 0\n0 0.020833333333333333\n0 0 0\nir.wav\n0\n-0 1.5\n0 2.5\n', encoding='utf-8')
-        call(['--filter', cfg, '--input', src, '--output', dst, '--block-size', '3'])
-        ch, rate, y = floats(dst)
-        assert ch == 3
-        # Exact delay truncation belongs to parser tests; use a zero-delay config here.
-        cfg.write_text('48000 2 3 0\n0 0\n0 0 0\nir.wav\n0\n-0 1.5\n0 2.5\n', encoding='utf-8')
-        call(['--filter', cfg, '--input', src, '--output', dst, '--block-size', '3'])
-        mixed = [-0.25 + 0.5 * 0.125, 0.125 + 0.5 * 0.0625]
-        z = [mixed[0] * 0.5, mixed[1] * 0.5 + mixed[0] * 0.25, mixed[1] * 0.25]
-        near(floats(dst)[2], [v for s in z for v in (s, 0, s * 0.5)])
-        # True pipes: explicit float32 LE metadata, no seekable header dependency.
-        pcm(ir, [16384, 8192])
-        raw = struct.pack('<3f', 0.25, -0.5, 0.75)
-        args = [
-            '--filter',
-            ir,
-            '--input',
-            '-',
-            '--raw-input',
-            '48000',
-            '1',
-            '--output',
-            '-',
-            '--output-format',
-            'raw-float',
-            '--block-size',
-            '2',
-        ]
-        p = call(args, data=raw)
-        near(struct.unpack('<4f', p.stdout), [0.125, -0.1875, 0.25, 0.1875])
-        p = call([*args, '--gain-db', '6.020599913279624'], data=raw)
-        near(struct.unpack('<4f', p.stdout), [0.25, -0.375, 0.5, 0.375])
-        # EOF after full/partial read buffers must retain every frame and tail.
-        for count in (0, 1, 4096, 4097):
-            payload = struct.pack(f'<{count}f', *([0.25] * count))
-            p = call(args, data=payload)
-            expected = ([0.125] + [0.1875] * (count - 1) + [0.0625]) if count else []
-            near(struct.unpack(f'<{len(p.stdout) // 4}f', p.stdout), expected)
-        # Normal pipe EOF must not hide incomplete samples or nonfinite input.
-        for payload in (b'\0', raw + b'\0', struct.pack('<f', float('nan'))):
-            call(args, ok=False, data=payload)
-        # A producer may split float samples across separate writes.
-        with subprocess.Popen(
-            [EXE, *map(str, args)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-        ) as p:
-            for byte in raw:
-                p.stdin.write(bytes([byte]))
-                p.stdin.flush()
-            p.stdin.close()
-            p.stdin = None
-            output, errors = p.communicate(timeout=30)
-            assert p.returncode == 0, errors
-            near(struct.unpack('<4f', output), [0.125, -0.1875, 0.25, 0.1875])
-        # Referenced IRs and nested config/list files must never be overwritten.
-        original_ir = ir.read_bytes()
-        call(['--filter', cfg, '--input', src, '--output', ir], ok=False)
-        assert ir.read_bytes() == original_ir
-        listing = d / 'filters.txt'
-        listing.write_text('matrix.cfg\n', encoding='utf-8')
-        original_cfg = cfg.read_bytes()
-        call(['--filter', listing, '--input', src, '--output', cfg], ok=False)
-        assert cfg.read_bytes() == original_cfg
-        # stdin can be a regular file; opening that same path as output is destructive.
-        raw_path = d / 'source.raw'
-        raw_path.write_bytes(raw)
-        with raw_path.open('rb') as redirected:
-            p = subprocess.run(
-                [
-                    EXE,
-                    '--filter',
-                    str(ir),
-                    '--input',
-                    '-',
-                    '--raw-input',
-                    '48000',
-                    '1',
-                    '--output',
-                    str(raw_path),
-                    '--output-format',
-                    'raw-float',
-                ],
-                stdin=redirected,
-                capture_output=True,
-                check=False,
-            )
-        assert p.returncode != 0 and raw_path.read_bytes() == raw
-        # PCM16 output has TPDF dither by default; --dither none rounds plainly;
-        # dither is reproducible from its seed.
-        pcm(ir, [13107])
-        pcm(src, [((i * 379) % 12001) - 6000 for i in range(4000)])
 
-        def shorts(path):
-            with wave.open(str(path), 'rb') as f:
-                assert f.getsampwidth() == 2
-                return struct.unpack(f'<{f.getnframes()}h', f.readframes(f.getnframes()))
 
-        base = ['--filter', ir, '--input', src, '--output', dst, '--output-format', 'wav-pcm16']
-        exact = [(((i * 379) % 12001) - 6000) * 13107 / 32768 for i in range(4000)]
-        p = call([*base, '--dither', 'none'])
-        plain = shorts(dst)
-        assert b'without dither, 16-bit output' in p.stderr, p.stderr
-        assert all(a == math.floor(b + 0.5) for a, b in zip(plain, exact) if abs(b % 1 - 0.5) > 0.01)
-        p = call(base)
-        first = shorts(dst)
-        assert b'16-bit output: adding triangular (TPDF) dither' in p.stderr, p.stderr
-        assert b'triangular-highpass --noise-shaping ninth-order' in p.stderr, p.stderr
-        call([*base, '--dither', 'triangular'])
-        assert shorts(dst) == first
-        call([*base, '--dither', 'triangular', '--dither-seed', '0'])
-        assert shorts(dst) == first and first != plain
-        assert all(abs(a - b) <= 1.5 for a, b in zip(first, exact))
-        call([*base, '--dither', 'triangular', '--dither-seed', '1'])
-        assert shorts(dst) != first
-        call([*base, '--dither', 'triangular-highpass'])
-        assert all(abs(a - b) <= 1.5 for a, b in zip(shorts(dst), exact))
-        # A choice another beats clearly at this rate (48 kHz) points to it;
-        # the best choice draws no warning.
-        p = call([*base, '--noise-shaping', 'simple'])
-        assert b'warning: at 48000 Hz, --dither triangular-highpass --noise-shaping ninth-order' in p.stderr, p.stderr
-        assert not call([*base, '--dither', 'triangular-highpass', '--noise-shaping', 'ninth-order']).stderr
-        p = call([*base, '--output-format', 'wav-float', '--dither-seed', '4'])
-        assert b'--dither-seed has no effect' in p.stderr, p.stderr
-        # Options another always beats are refused with the reason and the alternative.
-        for removed, why in (
-            (['--dither', 'rectangular'], b'noise modulation'),
-            (['--noise-shaping', 'second-order'], b'Use third-order'),
-            (['--noise-shaping', 'sony-sbm'], b'at least 3 dB less audible'),
-        ):
-            p = call(base + removed, ok=False)
-            assert why in p.stderr, p.stderr
-        # Shaping alone still adds the default dither, and says so.
-        p = call([*base, '--noise-shaping', 'ninth-order'])
-        assert b'adding triangular (TPDF) dither' in p.stderr, p.stderr
-        # The advice follows the sample rate: none at 8 kHz, where the default is
-        # best; simple shaping with high-pass dither at 96 kHz.
-        for rate, advice in (
-            (8000, None),
-            (96000, b'--dither triangular-highpass --noise-shaping simple would keep the noise about 16 dB'),
-        ):
-            r_ir = d / 'rate-ir.wav'
-            r_src = d / 'rate-in.wav'
-            pcm(r_ir, [13107], rate=rate)
-            pcm(r_src, [((i * 379) % 12001) - 6000 for i in range(4000)], rate=rate)
-            p = call(['--filter', r_ir, '--input', r_src, '--output', dst, '--output-format', 'wav-pcm16'])
-            assert b'adding triangular (TPDF) dither' in p.stderr, p.stderr
-            assert (advice in p.stderr) if advice else (b'would keep' not in p.stderr), (rate, p.stderr)
-        for extra in (
-            ['--dither', 'bogus'],
-            ['--dither-seed', '-1'],
-            ['--dither-seed', 'x'],
-            ['--output-format', 'wav-float', '--dither', 'triangular'],
-            ['--output-format', 'raw-float', '--dither', 'triangular'],
-            ['--noise-shaping', 'bogus'],
-            ['--output-format', 'wav-float', '--noise-shaping', 'simple'],
-            ['--valid-bits', '7'],
-            ['--valid-bits', '17'],
-            ['--output-format', 'wav-pcm8', '--valid-bits', '9'],
-            ['--output-format', 'wav-float', '--valid-bits', '16'],
-        ):
-            call(['--filter', ir, '--input', src, '--output', dst, *extra], ok=False)
-        call(['--filter', ir, '--input', src, '--output', dst, '--dither', 'none'])
-        integer_format_tests(d)
-        automatic_gain_tests(d)
-        no_clip_headroom_tests(d)
-        clip_report_tests(d)
-        offline_latency_tests(d)
-        piped_path_tests(d)
-        piped_filter_tests(d)
-        output_selection_tests(d)
-        later_entry_tests(d)
-        # Errors must be failures, not successful silent output.
-        for extra in (['--block-size', '1048577'], ['--block-size', '-1'], ['--gain-db', 'nan'], ['--unknown']):
-            call(['--filter', ir, '--input', src, '--output', dst, *extra], ok=False)
-        # Zero latency (PERF-2) renders the same audio, aligned as usual.
-        call(['--filter', ir, '--input', src, '--output', dst, '--block-size', '0'])
-        call(['--filter', ir, '--input', src, '--output', src], ok=False)
-        call(['--filter', ir, '--input', '-', '--output', dst], ok=False, data=raw)
-        call(['--filter', ir, '--input', '-', '--raw-input', '44100', '1', '--output', dst], ok=False, data=raw)
-        call(args, data=b'')
-        repeatability_tests(d)
-        speaker_map_tests(d)
-        container_tests(d)
-        other_writers_tests(d)
-        failure_message_tests(d)
-        exit_status_tests(d)
-        audit_message_tests(d)
-        diagnostics_audit_tests(d)
-        named_output_tests(d)
-        long_path_tests(d)
-        unsearchable_folder_tests(d)
-        refused_sound_filter_tests(d)
-        default_layout_tests(d)
-        # CFG-3: a .cfg saved in Windows-1252 names ir_\xfc.wav for ir_u-umlaut.wav:
-        # a failure that says so, not "IR file '...' not found", with its code.
-        (d / 'ansi.cfg').write_bytes(b'48000 1 1 0\n0\n0\nir_\xfc.wav\n0\n0\n0\n')
-        err = call(['--filter', d / 'ansi.cfg', '--input', src, '--output', dst], ok=False).stderr.decode()
-        assert "ansi.cfg:4:1: the file name 'ir_\\xFC.wav' is not UTF-8 text" in err, err
-        assert 'Windows-1252' in err and 'Open ansi.cfg in a text editor and save it again as UTF-8' in err, err
-        assert 'not found' not in err, err
-        report = json.loads(call(['--validate', d / 'ansi.cfg', '--json'], ok=False).stdout)
-        # The report's text holds the bytes too, so invalid-utf8 warns as well.
-        assert report['diagnostics'][0]['code'] == 'not-utf8', report
-        # An option value spelled like an inspection flag is still a value.
-        pcm(d / 'v-ir.wav', [16384])
-        pcm(d / 'v-in.wav', [1000, -1000])
+def basic_filtering_tests(d):
+    """Mono filtering at several lengths, and a matrix .cfg."""
+    src, ir, dst = paths(d)
+    for count in (0, 1, 16, 17, 64):
+        x = [((i * 379) % 12001) - 6000 for i in range(count)]
+        h = [16384, -8192, 4096, 0, 2048, 0, 1024]
+        pcm(src, x)
+        pcm(ir, h)
+        expected = [0.0] * (count + len(h) - 1) if count else []
+        for i, v in enumerate(x):
+            for j, w in enumerate(h):
+                expected[i + j] += v * w / (32768.0**2)
+        base = ['--filter', ir, '--input', src, '--output', dst, '--block-size', '8']
+        call(base)
+        channels, rate, y = floats(dst)
+        assert (channels, rate) == (1, 48000)
+        near(y, expected)
+        call([*base, '--keep-latency'])
+        near(floats(dst)[2], ([0.0] * 8 + expected) if count else [])
+    # Delay/routing/negative-zero and relative IR path, distinct I/O counts.
+    pcm(ir, [16384, 8192])
+    pcm(src, [8192, 4096, -4096, 2048], channels=2)
+    cfg = d / 'matrix.cfg'
+    cfg.write_text('48000 2 3 0\n0 0.020833333333333333\n0 0 0\nir.wav\n0\n-0 1.5\n0 2.5\n', encoding='utf-8')
+    call(['--filter', cfg, '--input', src, '--output', dst, '--block-size', '3'])
+    ch, rate, y = floats(dst)
+    assert ch == 3
+    # Exact delay truncation belongs to parser tests; use a zero-delay config here.
+    cfg.write_text('48000 2 3 0\n0 0\n0 0 0\nir.wav\n0\n-0 1.5\n0 2.5\n', encoding='utf-8')
+    call(['--filter', cfg, '--input', src, '--output', dst, '--block-size', '3'])
+    mixed = [-0.25 + 0.5 * 0.125, 0.125 + 0.5 * 0.0625]
+    z = [mixed[0] * 0.5, mixed[1] * 0.5 + mixed[0] * 0.25, mixed[1] * 0.25]
+    near(floats(dst)[2], [v for s in z for v in (s, 0, s * 0.5)])
+
+
+def raw_pipe_tests(d):
+    """Raw float through real pipes: gain, EOF and split writes."""
+    ir = paths(d)[1]
+    # True pipes: explicit float32 LE metadata, no seekable header dependency.
+    pcm(ir, [16384, 8192])
+    raw, args = raw_float_pipe(ir)
+    p = call(args, data=raw)
+    near(struct.unpack('<4f', p.stdout), [0.125, -0.1875, 0.25, 0.1875])
+    p = call([*args, '--gain-db', '6.020599913279624'], data=raw)
+    near(struct.unpack('<4f', p.stdout), [0.25, -0.375, 0.5, 0.375])
+    # EOF after full/partial read buffers must retain every frame and tail.
+    for count in (0, 1, 4096, 4097):
+        payload = struct.pack(f'<{count}f', *([0.25] * count))
+        p = call(args, data=payload)
+        expected = ([0.125] + [0.1875] * (count - 1) + [0.0625]) if count else []
+        near(struct.unpack(f'<{len(p.stdout) // 4}f', p.stdout), expected)
+    # Normal pipe EOF must not hide incomplete samples or nonfinite input.
+    for payload in (b'\0', raw + b'\0', struct.pack('<f', float('nan'))):
+        call(args, ok=False, data=payload)
+    # A producer may split float samples across separate writes.
+    with subprocess.Popen(
+        [EXE, *map(str, args)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    ) as p:
+        for byte in raw:
+            p.stdin.write(bytes([byte]))
+            p.stdin.flush()
+        p.stdin.close()
+        p.stdin = None
+        output, errors = p.communicate(timeout=30)
+        assert p.returncode == 0, errors
+        near(struct.unpack('<4f', output), [0.125, -0.1875, 0.25, 0.1875])
+
+
+def sources_never_overwritten_tests(d):
+    """Nothing a filter names, nor a file read as stdin, is written over."""
+    src, ir, _ = paths(d)
+    pcm(ir, [16384, 8192])
+    pcm(src, [8192, 4096, -4096, 2048], channels=2)
+    cfg = d / 'matrix.cfg'
+    cfg.write_text('48000 2 3 0\n0 0\n0 0 0\nir.wav\n0\n-0 1.5\n0 2.5\n', encoding='utf-8')
+    raw = raw_float_pipe(ir)[0]
+    # Referenced IRs and nested config/list files must never be overwritten.
+    original_ir = ir.read_bytes()
+    call(['--filter', cfg, '--input', src, '--output', ir], ok=False)
+    assert ir.read_bytes() == original_ir
+    listing = d / 'filters.txt'
+    listing.write_text('matrix.cfg\n', encoding='utf-8')
+    original_cfg = cfg.read_bytes()
+    call(['--filter', listing, '--input', src, '--output', cfg], ok=False)
+    assert cfg.read_bytes() == original_cfg
+    # stdin can be a regular file; opening that same path as output is destructive.
+    raw_path = d / 'source.raw'
+    raw_path.write_bytes(raw)
+    with raw_path.open('rb') as redirected:
         p = subprocess.run(
-            [EXE, '--filter', 'v-ir.wav', '--input', 'v-in.wav', '--output', '--validate'],
-            cwd=d,
+            [
+                EXE,
+                '--filter',
+                str(ir),
+                '--input',
+                '-',
+                '--raw-input',
+                '48000',
+                '1',
+                '--output',
+                str(raw_path),
+                '--output-format',
+                'raw-float',
+            ],
+            stdin=redirected,
             capture_output=True,
             check=False,
         )
-        assert p.returncode == 0 and (d / '--validate').is_file(), p.stderr
+    assert p.returncode != 0 and raw_path.read_bytes() == raw
+
+
+def dither_tests(d):
+    """16-bit dither, noise shaping and the advice for each rate."""
+    src, ir, dst = paths(d)
+    # PCM16 output has TPDF dither by default; --dither none rounds plainly;
+    # dither is reproducible from its seed.
+    pcm(ir, [13107])
+    pcm(src, [((i * 379) % 12001) - 6000 for i in range(4000)])
+
+    def shorts(path):
+        with wave.open(str(path), 'rb') as f:
+            assert f.getsampwidth() == 2
+            return struct.unpack(f'<{f.getnframes()}h', f.readframes(f.getnframes()))
+
+    base = ['--filter', ir, '--input', src, '--output', dst, '--output-format', 'wav-pcm16']
+    exact = [(((i * 379) % 12001) - 6000) * 13107 / 32768 for i in range(4000)]
+    p = call([*base, '--dither', 'none'])
+    plain = shorts(dst)
+    assert b'without dither, 16-bit output' in p.stderr, p.stderr
+    assert all(a == math.floor(b + 0.5) for a, b in zip(plain, exact) if abs(b % 1 - 0.5) > 0.01)
+    p = call(base)
+    first = shorts(dst)
+    assert b'16-bit output: adding triangular (TPDF) dither' in p.stderr, p.stderr
+    assert b'triangular-highpass --noise-shaping ninth-order' in p.stderr, p.stderr
+    call([*base, '--dither', 'triangular'])
+    assert shorts(dst) == first
+    call([*base, '--dither', 'triangular', '--dither-seed', '0'])
+    assert shorts(dst) == first and first != plain
+    assert all(abs(a - b) <= 1.5 for a, b in zip(first, exact))
+    call([*base, '--dither', 'triangular', '--dither-seed', '1'])
+    assert shorts(dst) != first
+    call([*base, '--dither', 'triangular-highpass'])
+    assert all(abs(a - b) <= 1.5 for a, b in zip(shorts(dst), exact))
+    # A choice another beats clearly at this rate (48 kHz) points to it;
+    # the best choice draws no warning.
+    p = call([*base, '--noise-shaping', 'simple'])
+    assert b'warning: at 48000 Hz, --dither triangular-highpass --noise-shaping ninth-order' in p.stderr, p.stderr
+    assert not call([*base, '--dither', 'triangular-highpass', '--noise-shaping', 'ninth-order']).stderr
+    p = call([*base, '--output-format', 'wav-float', '--dither-seed', '4'])
+    assert b'--dither-seed has no effect' in p.stderr, p.stderr
+    # Options another always beats are refused with the reason and the alternative.
+    for removed, why in (
+        (['--dither', 'rectangular'], b'noise modulation'),
+        (['--noise-shaping', 'second-order'], b'Use third-order'),
+        (['--noise-shaping', 'sony-sbm'], b'at least 3 dB less audible'),
+    ):
+        p = call(base + removed, ok=False)
+        assert why in p.stderr, p.stderr
+    # Shaping alone still adds the default dither, and says so.
+    p = call([*base, '--noise-shaping', 'ninth-order'])
+    assert b'adding triangular (TPDF) dither' in p.stderr, p.stderr
+    # The advice follows the sample rate: none at 8 kHz, where the default is
+    # best; simple shaping with high-pass dither at 96 kHz.
+    for rate, advice in (
+        (8000, None),
+        (96000, b'--dither triangular-highpass --noise-shaping simple would keep the noise about 16 dB'),
+    ):
+        r_ir = d / 'rate-ir.wav'
+        r_src = d / 'rate-in.wav'
+        pcm(r_ir, [13107], rate=rate)
+        pcm(r_src, [((i * 379) % 12001) - 6000 for i in range(4000)], rate=rate)
+        p = call(['--filter', r_ir, '--input', r_src, '--output', dst, '--output-format', 'wav-pcm16'])
+        assert b'adding triangular (TPDF) dither' in p.stderr, p.stderr
+        assert (advice in p.stderr) if advice else (b'would keep' not in p.stderr), (rate, p.stderr)
+    for extra in (
+        ['--dither', 'bogus'],
+        ['--dither-seed', '-1'],
+        ['--dither-seed', 'x'],
+        ['--output-format', 'wav-float', '--dither', 'triangular'],
+        ['--output-format', 'raw-float', '--dither', 'triangular'],
+        ['--noise-shaping', 'bogus'],
+        ['--output-format', 'wav-float', '--noise-shaping', 'simple'],
+        ['--valid-bits', '7'],
+        ['--valid-bits', '17'],
+        ['--output-format', 'wav-pcm8', '--valid-bits', '9'],
+        ['--output-format', 'wav-float', '--valid-bits', '16'],
+    ):
+        call(['--filter', ir, '--input', src, '--output', dst, *extra], ok=False)
+    call(['--filter', ir, '--input', src, '--output', dst, '--dither', 'none'])
+
+
+def option_error_tests(d):
+    """Refused options and inputs fail rather than write silence."""
+    src, ir, dst = paths(d)
+    pcm(ir, [13107])
+    pcm(src, [((i * 379) % 12001) - 6000 for i in range(4000)])
+    raw, args = raw_float_pipe(ir)
+    # Errors must be failures, not successful silent output.
+    for extra in (['--block-size', '1048577'], ['--block-size', '-1'], ['--gain-db', 'nan'], ['--unknown']):
+        call(['--filter', ir, '--input', src, '--output', dst, *extra], ok=False)
+    # Zero latency (PERF-2) renders the same audio, aligned as usual.
+    call(['--filter', ir, '--input', src, '--output', dst, '--block-size', '0'])
+    call(['--filter', ir, '--input', src, '--output', src], ok=False)
+    call(['--filter', ir, '--input', '-', '--output', dst], ok=False, data=raw)
+    call(['--filter', ir, '--input', '-', '--raw-input', '44100', '1', '--output', dst], ok=False, data=raw)
+    call(args, data=b'')
+
+
+def non_utf8_cfg_tests(d):
+    """A .cfg in Windows-1252 is refused with the reason (CFG-3)."""
+    src, _, dst = paths(d)
+    pcm(src, [1000, -1000])
+    # CFG-3: a .cfg saved in Windows-1252 names ir_\xfc.wav for ir_u-umlaut.wav:
+    # a failure that says so, not "IR file '...' not found", with its code.
+    (d / 'ansi.cfg').write_bytes(b'48000 1 1 0\n0\n0\nir_\xfc.wav\n0\n0\n0\n')
+    err = call(['--filter', d / 'ansi.cfg', '--input', src, '--output', dst], ok=False).stderr.decode()
+    assert "ansi.cfg:4:1: the file name 'ir_\\xFC.wav' is not UTF-8 text" in err, err
+    assert 'Windows-1252' in err and 'Open ansi.cfg in a text editor and save it again as UTF-8' in err, err
+    assert 'not found' not in err, err
+    report = json.loads(call(['--validate', d / 'ansi.cfg', '--json'], ok=False).stdout)
+    # The report's text holds the bytes too, so invalid-utf8 warns as well.
+    assert report['diagnostics'][0]['code'] == 'not-utf8', report
+
+
+def option_value_like_flag_tests(d):
+    """An option value spelled like an inspection flag is still a value."""
+    pcm(d / 'v-ir.wav', [16384])
+    pcm(d / 'v-in.wav', [1000, -1000])
+    p = subprocess.run(
+        [EXE, '--filter', 'v-ir.wav', '--input', 'v-in.wav', '--output', '--validate'],
+        cwd=d,
+        capture_output=True,
+        check=False,
+    )
+    assert p.returncode == 0 and (d / '--validate').is_file(), p.stderr
+
+
+# TEST-4: every case, in the order they run. The arguments after the program
+# choose some, as tests/native/cases.hpp does: names run those cases, --except
+# and names run the rest, and a name no case has fails.
+CASES = {
+    name: globals()[f'{name}_tests']
+    for name in (
+        'version',
+        'basic_filtering',
+        'raw_pipe',
+        'sources_never_overwritten',
+        'dither',
+        'integer_format',
+        'automatic_gain',
+        'no_clip_headroom',
+        'clip_report',
+        'offline_latency',
+        'piped_path',
+        'piped_filter',
+        'output_selection',
+        'later_entry',
+        'option_error',
+        'repeatability',
+        'speaker_map',
+        'container',
+        'other_writers',
+        'failure_message',
+        'exit_status',
+        'audit_message',
+        'diagnostics_audit',
+        'named_output',
+        'long_path',
+        'unsearchable_folder',
+        'refused_sound_filter',
+        'default_layout',
+        'non_utf8_cfg',
+        'option_value_like_flag',
+    )
+}
+
+
+def selected(names):
+    except_ = bool(names) and names[0] == '--except'
+    if except_:
+        names = names[1:]
+    unknown = [n for n in names if n not in CASES]
+    if unknown:
+        sys.exit(f"no case is called '{unknown[0]}'")
+    chosen = [n for n in CASES if (n in names) != except_] if names else list(CASES)
+    if not chosen:
+        sys.exit('the arguments leave no case to run')
+    return chosen
+
+
+def passes(name, d):
+    """Runs one case; a failure is reported and the next case still runs (CI-37)."""
+    try:
+        CASES[name](d)
+    # Any error, such as struct.error from output of the wrong length: the
+    # case fails and the next one runs.
+    except Exception:  # noqa: BLE001
+        print(f'FAILED {name}:', file=sys.stderr)
+        traceback.print_exc()
+        return False
+    return True
+
+
+def main():
+    names = selected(sys.argv[2:])
+    with tempfile.TemporaryDirectory(prefix='convolver-cli-') as t:
+        failed = [name for name in names if not passes(name, Path(t))]
+    if failed:
+        sys.exit(f'{len(failed)} of {len(names)} cases failed: {", ".join(failed)}')
     print('PASS: native CLI files, matrices, EOF, gain, errors and real RAW pipes')
 
 

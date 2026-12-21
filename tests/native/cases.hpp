@@ -78,4 +78,19 @@ inline std::size_t run_cases(const std::vector<Case>& cases,
         std::cerr << failed << " of " << cases.size() << " cases failed\n";
     return failed;
 }
+// TEST-4: run_cases() on the cases the arguments name (select_cases()), so
+// that one failed case can be run again alone. Returns how many cases
+// failed, or 1 after printing the reason when the arguments name a case
+// that does not exist or leave none.
+inline std::size_t run_selected(const std::vector<Case>& cases, int argc, const char* const* argv,
+                                const std::function<void()>& after_failure = {}) {
+    std::vector<Case> chosen;
+    try {
+        chosen = select_cases(cases, argc, argv);
+    } catch (const std::invalid_argument& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+    return run_cases(chosen, after_failure);
+}
 } // namespace convolver::test

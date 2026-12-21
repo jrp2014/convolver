@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory() as directory:
     # adapter shows after the IR itself is gone.
     assert [chunk for chunk, _ in chunks(preset)] == [b'Comp', b'Cont']
     impulse.unlink()
-    subprocess.run([ADAPTER, str(preset), impulse.name], check=True)
+    subprocess.run([ADAPTER, '--preset', str(preset), impulse.name], check=True)
     result = subprocess.run([TOOL, str(root / 'missing.wav'), str(preset)], capture_output=True, check=False)
     assert result.returncode != 0 and preset.read_bytes() == original
     print('Preset embeds filters and survives removal of original IR')

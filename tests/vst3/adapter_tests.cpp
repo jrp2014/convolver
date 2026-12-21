@@ -7268,7 +7268,8 @@ void processing(const std::filesystem::path& preset_path) {
     }
     stop_and_terminate(p);
 }
-int run(const std::filesystem::path& preset_path, const std::optional<std::string>& preset_name) {
+int run(const std::filesystem::path& preset_path, const std::optional<std::string>& preset_name,
+        const std::vector<std::string>& names) {
     std::vector<convolver::test::Case> list{
         {"streamed_state", streamed_state},
         {"edge_cases", edge_cases},
@@ -7349,7 +7350,11 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         list.insert(list.begin(),
                     {"preset_filter_name", [&] { preset_filter_name(preset_path, *preset_name); }});
     list.push_back({"processing", [&] { processing(preset_path); }});
-    if (convolver::test::run_cases(list))
+    // TEST-4: the cases `names` gives (select_cases()), or all of them.
+    std::vector<const char*> arguments{"convolver_vst3_tests"};
+    for (const auto& name : names)
+        arguments.push_back(name.c_str());
+    if (convolver::test::run_selected(list, static_cast<int>(arguments.size()), arguments.data()))
         return 1;
     std::cout << "VST3 adapter compatibility passed\n";
     return 0;
@@ -7363,12 +7368,23 @@ int main(int argc, char** argv) {
     // CI-28: the log CTest names in the build folder, set once before any
     // instance exists and never removed, so it is evidence after a crash.
     process_log = convolver::test_log::use_test_log("convolver-adapter-tests.log");
-    // A preset to load, and the filter name it should show (PLUG-31; empty
-    // for none).
+    const auto text = [&](int i) {
+        const auto bytes = std::filesystem::path(argv[i]).u8string();
+        return std::string(bytes.begin(), bytes.end());
+    };
+    // --preset: a preset to load, and the filter name it should show
+    // (PLUG-31; empty for none). Then the names of the cases to run
+    // (TEST-4), all of them when none is given.
+    std::filesystem::path preset_path;
     std::optional<std::string> preset_name;
-    if (argc == 3) {
-        const auto name = std::filesystem::path(argv[2]).u8string();
-        preset_name.emplace(name.begin(), name.end());
+    int first = 1;
+    if (argc >= 4 && text(1) == "--preset") {
+        preset_path = argv[2];
+        preset_name = text(3);
+        first = 4;
     }
-    return run(argc >= 2 ? std::filesystem::path(argv[1]) : std::filesystem::path{}, preset_name);
+    std::vector<std::string> names;
+    for (int i = first; i < argc; ++i)
+        names.push_back(text(i));
+    return run(preset_path, preset_name, names);
 }
