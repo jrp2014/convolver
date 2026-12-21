@@ -168,7 +168,7 @@ can act on it without a separate copy of the rules:
 | Host-specific behaviour, for users | [Notes for particular hosts](../use/plugin-hosts.md) | [Host compatibility](../project/host-compatibility.md) |
 | Tested host versions, failures, fixes and harness limits | [Host compatibility](../project/host-compatibility.md) | [Host testing](host-testing.md), [plug-in tests](plugin-testing.md) and [session records](../archive/reviews/README.md) |
 | The LV2 plug-in's layouts, ports and Filter parameter | [The LV2 plug-in](../use/plugin-lv2.md) | `plugins/lv2/generate_ttl.py`, `plugins/identities.json`, the LV2 tests |
-| What each part of Convolver's window shows and does | [Convolver's window](../use/plugin-window.md) | `plugins/editor/`, `plugins/vst3/editor_win.cpp`, `portable/window_model.cpp`, `portable/host_report.cpp` |
+| What each part of Convolver's window shows and does | [Convolver's window](../use/plugin-window.md) | `plugins/editor/`, `plugins/vst3/editor_win*.cpp`, `portable/window_model.cpp`, `portable/host_report.cpp` |
 | What every plug-in adapter must do | [Plug-in adapter contract](plugin-contract.md) | `host.hpp`, the PLUG-2 harness, each adapter's tests |
 | Why a plug-in failed or plays silence, and the words each surface shows | [Plug-in diagnostics](plugin-diagnostics.md) | `host.hpp` (`HostFailure`, `HostStatus`), `host_log.cpp`, `host_report.cpp`, `advice.hpp` |
 | What a plug-in saves and what a preset file holds | [Plug-in state and preset files](plugin-state-format.md) | `state.cpp`, `presets.cpp`, `native.state`, `native.presets` |

@@ -329,13 +329,6 @@ NSTextField* heading(const char* words) {
     return text;
 }
 
-// PLUG-102: the workspace the user last chose, for the library's session
-// (main thread only), so every window of this library opens on it.
-Workspace& chosen_workspace() {
-    static Workspace chosen = workspaces.front();
-    return chosen;
-}
-
 // AU-22: the file chosen in the dialog or dropped on the window, made
 // readable where the host runs plug-ins in a sandbox. In GarageBand's
 // plug-in process (AUHostingServiceXPC) a filter.cfg chosen in Downloads
@@ -1211,28 +1204,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 - (void)showSpeakers {
     const auto s = speakers_content(shown_ ? *shown_ : WindowContent{},
                                     metersShown_ ? *metersShown_ : OutputMeterContent{});
-    if (speakersShown_ && *speakersShown_ == s)
+    NSText* editor = _outputRowsField.currentEditor;
+    const auto u = speakers_update(speakersShown_, s, editor && editor.selectedRange.length > 0);
+    if (!u)
         return;
-    const auto same_outputs = [](const SpeakersContent& a, const SpeakersContent& b) {
-        return std::ranges::equal(a.rows, b.rows, [](const SpeakerRow& x, const SpeakerRow& y) {
-            return x.name == y.name && x.speaker == y.speaker && x.feed == y.feed;
-        });
-    };
-    const bool laid_out = speakersShown_ && same_outputs(*speakersShown_, s);
-    const bool newly_over = s.over && (!speakersShown_ || !speakersShown_->over);
-    const bool selected = [&] {
-        NSText* editor = _outputRowsField.currentEditor;
-        return editor && editor.selectedRange.length > 0;
-    }();
-    // Rows held back while selected are remembered as not shown, so they
-    // are shown at the first refresh after.
-    auto shown = s;
-    if (!laid_out || !selected) {
+    if (u->rows) {
         _outputRowsField.attributedStringValue = speaker_rows_text(s.rows);
         _outputRowsField.hidden = s.rows.empty();
         rowsScroll_.hidden = s.rows.empty();
-    } else {
-        shown.rows = speakersShown_->rows;
     }
     // Samples over full scale: a warning sign before the summary, which
     // says how many in words too; the slot says what to do; and the bar's
@@ -1241,7 +1220,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _outputSummaryField.stringValue = s.over ? [@"⚠︎ " stringByAppendingString:summary] : summary;
     _outputSummaryField.toolTip = summary;
     _outputSummaryField.textColor = s.over ? warning_colour() : [NSColor labelColor];
-    if (!speakersShown_ || speakersShown_->over != s.over) {
+    if (u->over_changed) {
         _outputAdviceField.stringValue = ns(s.over ? "⚠︎ " + clip_note() : meter_note());
         _outputAdviceField.toolTip = ns(s.over ? clip_advice() : meter_help());
         _outputAdviceField.textColor = s.over ? warning_colour() : secondary_text();
@@ -1252,24 +1231,25 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSString* name = @(workspace_name(Workspace::speakers, speakers_named(s.rows)));
     if (![[_workspaceBar labelForSegment:at] isEqualToString:name])
         [_workspaceBar setLabel:name forSegment:at];
-    if (!speakersShown_ || speakersShown_->over != s.over) {
+    if (u->over_changed) {
         [_workspaceBar
               setImage:s.over ? [NSImage imageWithSystemSymbolName:@"exclamationmark.triangle.fill"
                                           accessibilityDescription:@"Samples over full scale"]
                               : nil
             forSegment:at];
-        [_workspaceBar setToolTip:s.over ? [NSString stringWithFormat:@"Samples went over full "
-                                                                      @"scale: %@ says what to do.",
-                                                                      name]
-                                         : nil
-                       forSegment:at];
     }
+    // As the name, which can change while samples stay over full scale.
+    const auto help = speakers_tab_help(s);
+    NSString* tip = help.empty() ? nil : ns(help);
+    if (!(tip == [_workspaceBar toolTipForSegment:at] ||
+          [tip isEqualToString:[_workspaceBar toolTipForSegment:at]]))
+        [_workspaceBar setToolTip:tip forSegment:at];
     _clearPeaksButton.enabled = metersShown_ && metersShown_->available && _meterReset != nil;
-    speakersShown_ = std::move(shown);
-    if (!laid_out)
+    speakersShown_ = u->shown;
+    if (u->lay_out)
         [self fit];
     // Said once as it happens, as a new problem is.
-    if (newly_over && self.window)
+    if (u->announce && self.window)
         NSAccessibilityPostNotificationWithUserInfo(
             _workspaceBar, NSAccessibilityAnnouncementRequestedNotification, @{
                 NSAccessibilityAnnouncementKey : summary,
@@ -1420,17 +1400,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         return;
     _problemHeadlineField.stringValue = ns(m->headline);
     // VoiceOver says which kind it is, as the symbol's shape and colour do.
-    _problemHeadlineField.accessibilityLabel = m->kind == TopKind::failure   ? @"Problem"
-                                               : m->kind == TopKind::warning ? @"Warning"
-                                                                             : @"Notice";
+    _problemHeadlineField.accessibilityLabel = @(kind_word(m->kind));
     [_explanationView.textStorage setAttributedString:message_text(*m)];
     scroll_.hidden = _explanationView.string.length == 0;
     if (!before || before->action != m->action) {
         fix_ = m->action;
-        _problemFixButton.title = m->action == WindowAction::choose_filter ? @(words::choose_file)
-                                  : m->action == WindowAction::copy_diagnostics
-                                      ? @(words::copy_diagnostics)
-                                      : @"";
+        _problemFixButton.title = @(fix_title(m->action));
         _problemFixButton.hidden = m->action == WindowAction::none;
     }
     NSColor* tint = kind_colour(m->kind);
@@ -1453,9 +1428,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     });
     // A new problem while the window is open is said once, as it is shown;
     // a notice, or the same problem again, is not.
-    const bool problem = m->kind != TopKind::notice;
-    const bool same = before && before->kind == m->kind && before->headline == m->headline;
-    if (problem && !same && announce)
+    if (message_announced(before, *m, !announce))
         NSAccessibilityPostNotificationWithUserInfo(
             _problemsArea, NSAccessibilityAnnouncementRequestedNotification, @{
                 NSAccessibilityAnnouncementKey : ns(m->headline),

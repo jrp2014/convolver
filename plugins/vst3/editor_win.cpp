@@ -30,7 +30,7 @@
 // - Light only: Win32's standard controls have no supported dark theme. In
 //   high-contrast mode the window uses the system's colours only.
 // - Accessibility: each trackbar, box and list is named by its setting
-//   (IAccPropServices), so Narrator and NVDA read "Gain" through UI
+//   (IAccPropServices, in editor_win_access.cpp), so Narrator and NVDA read "Gain" through UI
 //   Automation; the Gain and Mix trackbars' values are their settings' ("-6
 //   dB", "50% wet"), not their positions (VST3-33); the status is a word,
 //   never only a colour.
@@ -45,7 +45,9 @@
 #endif
 #include "editor_win.hpp"
 #include "editor.hpp"
+#include "editor_win_access.hpp"
 #include "editor_win_resources.hpp"
+#include "editor_win_shell.hpp"
 #include "host_log.hpp"
 #include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
 #include "processor.hpp"
@@ -56,13 +58,6 @@
 #include <windows.h>
 
 #include <commctrl.h>
-// Instantiate the property GUIDs declared with DEFINE_GUID in oleacc.h.
-#include <initguid.h>
-#include <oleacc.h>
-#include <shellapi.h>
-#include <shlobj.h>
-#include <shobjidl.h>
-#include <uiautomation.h> // LiveSetting_Property_GUID: PLUG-102's announcements.
 
 #include <algorithm>
 #include <array>
@@ -80,9 +75,6 @@
 
 #ifdef _MSC_VER
 #pragma comment(lib, "comctl32.lib")
-#pragma comment(lib, "oleacc.lib")
-#pragma comment(lib, "shell32.lib")
-#pragma comment(lib, "ole32.lib")
 #endif
 
 namespace convolver::vst3 {
@@ -99,12 +91,6 @@ using namespace Steinberg;
 using namespace Steinberg::Vst;
 using namespace convolver::view;
 using namespace convolver::vst3::resources;
-
-// IAccPropServices takes the object and child IDs as DWORD, while winuser.h
-// defines OBJID_CLIENT as a (negative) LONG: the same 32 bits, as the DWORD
-// the interface expects.
-constexpr DWORD client_object = static_cast<DWORD>(OBJID_CLIENT);
-constexpr DWORD self_child = CHILDID_SELF;
 
 // The layout, in units of 1/96 inch, as the macOS window's points (the
 // AppKit window VST3 and the Audio Unit share): a fixed width and a height
@@ -184,13 +170,6 @@ std::wstring speaker_rows_text(const std::vector<SpeakerRow>& rows) {
 std::size_t text_lines(const std::wstring& text) {
     return text.empty() ? 0 : 1 + static_cast<std::size_t>(std::ranges::count(text, L'\n'));
 }
-// Whether two Speakers have the same rows apart from their levels, so the
-// window keeps its layout.
-bool same_outputs(const SpeakersContent& a, const SpeakersContent& b) {
-    return std::ranges::equal(a.rows, b.rows, [](const SpeakerRow& x, const SpeakerRow& y) {
-        return x.name == y.name && x.speaker == y.speaker && x.feed == y.feed;
-    });
-}
 std::string utf8(const std::wstring& text) {
     if (text.empty())
         return {};
@@ -262,19 +241,6 @@ std::wstring message_text(const TopMessage& m) {
     add(L"", m.note);
     return text;
 }
-// The headline's kind, as screen readers say it before the headline (the
-// symbol's shape and colour say it on screen).
-const wchar_t* kind_word(TopKind kind) {
-    switch (kind) {
-    case TopKind::failure:
-        return L"Problem";
-    case TopKind::warning:
-        return L"Warning";
-    case TopKind::notice:
-        break;
-    }
-    return L"Notice";
-}
 COLORREF kind_colour(TopKind kind) {
     switch (kind) {
     case TopKind::failure:
@@ -285,24 +251,6 @@ COLORREF kind_colour(TopKind kind) {
         break;
     }
     return notice_colour;
-}
-// The fix's button: what it does, in the same words as the menu item.
-std::wstring fix_title(WindowAction action) {
-    switch (action) {
-    case WindowAction::choose_filter:
-        return wide(words::choose_file);
-    case WindowAction::copy_diagnostics:
-        return wide(words::copy_diagnostics);
-    case WindowAction::none:
-        break;
-    }
-    return {};
-}
-// PLUG-102: the workspace the bar shows, kept for the next window this
-// program opens, as on macOS (decision 21).
-Workspace& chosen_workspace() {
-    static Workspace chosen = workspaces.front();
-    return chosen;
 }
 // The file, software and log lines, "Label: value" each.
 std::wstring reference_text(const std::vector<convolver::HostReference>& lines) {
@@ -376,10 +324,6 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void create_controls();
     HWND make(const wchar_t* type, const std::wstring& text, DWORD style, int id,
               DWORD extended = 0);
-    IAccPropServices* accessibility_service();
-    void name_for_screen_readers(HWND control, const std::wstring& name);
-    void describe_for_screen_readers(HWND control, const std::wstring& description);
-    void tell_screen_readers(HWND control, const MSAAPROPID& property, const std::wstring& text);
     void value_for_screen_readers(Setting& s, const std::string& text);
     void scale_to(double scale);
     void make_fonts();
@@ -388,7 +332,6 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void make_tint();
     void make_icon();
     void set_rows_tabs(const std::vector<SpeakerRow>& rows);
-    void announce(HWND control);
     void add_tip(HWND control, const std::wstring& text);
     void set_tip(HWND control, const std::wstring& text);
     void drop_tip(HWND control);
@@ -513,9 +456,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     std::size_t gain_mode_ = SIZE_MAX; // PLUG-50: in the Gain row (the setting before it).
     std::vector<AudioRow> audio_;
     // Owned by the HWND's UI thread from attachment through WM_DESTROY or removal.
-    std::optional<Com> accessibility_com_;
-    IAccPropServices* accessibility_ = nullptr;
-    std::vector<HWND> named_; // Controls with a name for screen readers, cleared on close.
+    win::ScreenReaders screen_readers_;
 
     WindowContent content_; // What the window shows.
     std::optional<WindowContent>
@@ -541,8 +482,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // PLUG-93: the open edit and the typed box, as the macOS window keeps them.
     SettingEdits edits_{host_edits()};
     ChooseRequests choose_requests_;
-    IFileDialog* dialog_ = nullptr; // Choose File…'s dialog while it is open.
-    int modal_ = 0;                 // The file dialog or the menu is open (ROBUST-21).
+    win::FileDialog dialog_; // Choose File….
+    int modal_ = 0;          // The file dialog or the menu is open (ROBUST-21).
     FileWatch watch_;
     bool watching_ = true; // Auto-Reload While Window Is Open, in the Choose Filter menu.
     const std::filesystem::path examples_ = examples_folder(); // PLUG-45: Try an Example's.
@@ -686,7 +627,7 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) try {
         return kResultFalse;
     const tresult result = EditorView::attached(parent, type);
     contrast_ = high_contrast();
-    accessibility_com_.emplace();
+    screen_readers_.start();
     create_controls();
     // Read before scale_to() lays it out, so the initial size matches what
     // the window shows now.
@@ -743,17 +684,7 @@ void Editor::forget_controls() {
         KillTimer(hwnd_, win::files_timer);
         KillTimer(hwnd_, win::copied_timer);
     }
-    if (accessibility_) {
-        const std::array<MSAAPROPID, 4> props{PROPID_ACC_NAME, PROPID_ACC_VALUE,
-                                              PROPID_ACC_DESCRIPTION, LiveSetting_Property_GUID};
-        for (HWND control : named_)
-            accessibility_->ClearHwndProps(control, client_object, self_child, props.data(),
-                                           static_cast<int>(props.size()));
-        accessibility_->Release();
-        accessibility_ = nullptr;
-    }
-    named_.clear();
-    accessibility_com_.reset();
+    screen_readers_.stop();
     for (auto& s : settings_)
         s.spoken.clear(); // The next window's trackbars have no value yet.
     shown_bypass_help_.clear();
@@ -872,7 +803,7 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
             KillTimer(hwnd_, win::copied_timer);
             copied_ = nullptr;
             set_text(diagnostics_, wide(words::copy_diagnostics));
-            set_text(problem_fix_, fix_title(fix_action_));
+            set_text(problem_fix_, wide(fix_title(fix_action_)));
         }
         return 0;
     case WM_COMMAND:
@@ -1067,66 +998,17 @@ HWND Editor::make(const wchar_t* type, const std::wstring& text, DWORD style, in
     return control;
 }
 
-// An attachment reuses one COM service. If creation failed, the next
-// annotation can try again on the same window thread.
-IAccPropServices* Editor::accessibility_service() {
-    if (!accessibility_ && accessibility_com_)
-        CoCreateInstance(CLSID_AccPropServices, nullptr, CLSCTX_INPROC_SERVER, IID_IAccPropServices,
-                         reinterpret_cast<void**>(&accessibility_));
-    return accessibility_;
-}
-
-// The name Narrator and NVDA read for a control whose own text is not its
-// name (a trackbar, a box, a list), through UI Automation's MSAA bridge.
-void Editor::name_for_screen_readers(HWND control, const std::wstring& name) {
-    tell_screen_readers(control, PROPID_ACC_NAME, name);
-}
-
-// DIAG-30: what a control does, read after its name, where a tooltip alone
-// says it (Bypass, whose help changes with what bypass plays).
-void Editor::describe_for_screen_readers(HWND control, const std::wstring& description) {
-    tell_screen_readers(control, PROPID_ACC_DESCRIPTION, description);
-}
-
-void Editor::tell_screen_readers(HWND control, const MSAAPROPID& property,
-                                 const std::wstring& text) {
-    if (!control)
-        return;
-    auto* service = accessibility_service();
-    if (!service)
-        return;
-    // Some of these change while the window is open (the filter facts, the
-    // bypass help), so a control is recorded once, to be cleared with the rest.
-    if (SUCCEEDED(
-            service->SetHwndPropStr(control, client_object, self_child, property, text.c_str())) &&
-        std::ranges::find(named_, control) == named_.end())
-        named_.push_back(control);
-}
-
 // VST3-33: the value Narrator and NVDA read for the Gain or Mix trackbar, its
 // setting with the unit ("-6 dB", "50% wet"), not the trackbar's position,
 // which for Gain is not even in decibels (PLUG-52's taper). Set whenever the
 // value changes, from the keyboard, a drag, the box or the host's
-// automation; the trackbar's own notice of a move can come first, so a
-// screen reader is told again once the value is in place.
+// automation (ScreenReaders::value()).
 void Editor::value_for_screen_readers(Setting& s, const std::string& text) {
     if (!s.control)
         return;
     const std::wstring spoken = wide(text);
-    if (spoken == s.spoken)
-        return;
-    auto* service = accessibility_service();
-    if (!service)
-        return;
-    const MSAAPROPID value = PROPID_ACC_VALUE;
-    const HRESULT set =
-        spoken.empty()
-            ? service->ClearHwndProps(s.control, client_object, self_child, &value, 1)
-            : service->SetHwndPropStr(s.control, client_object, self_child, value, spoken.c_str());
-    if (FAILED(set))
-        return;
-    s.spoken = spoken;
-    NotifyWinEvent(EVENT_OBJECT_VALUECHANGE, s.control, OBJID_CLIENT, CHILDID_SELF);
+    if (spoken != s.spoken && screen_readers_.value(s.control, spoken))
+        s.spoken = spoken;
 }
 
 void Editor::create_controls() {
@@ -1144,7 +1026,7 @@ void Editor::create_controls() {
     // tooltip only if it takes the mouse.
     choose_ = make(L"BUTTON", wide(words::choose_filter), shown | WS_TABSTOP | BS_SPLITBUTTON,
                    win::choose);
-    name_for_screen_readers(choose_, wide(words::choose_filter));
+    screen_readers_.name(choose_, wide(words::choose_filter));
     name_ = make(L"STATIC", L"", shown | label | SS_PATHELLIPSIS | SS_NOTIFY, win::filter_name);
     status_ = make(L"STATIC", L"", shown | SS_RIGHT | SS_NOPREFIX | SS_NOTIFY, win::status);
     bypass_ =
@@ -1157,7 +1039,7 @@ void Editor::create_controls() {
     headline_ = make(L"STATIC", L"", label, win::problem_headline);
     message_ =
         make(L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, win::message);
-    name_for_screen_readers(message_, wide(words::status_details));
+    screen_readers_.name(message_, wide(words::status_details));
     problem_fix_ = make(L"BUTTON", L"", WS_TABSTOP | BS_DEFPUSHBUTTON, win::problem_fix);
     // The filter described, with the watch note (PLUG-76) at the end of the
     // same line, its whole text in its tooltip.
@@ -1183,7 +1065,7 @@ void Editor::create_controls() {
         make(L"BUTTON", wide(words::clear_peaks), WS_TABSTOP | BS_PUSHBUTTON, win::clear_peaks);
     output_rows_ = make(L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_READONLY | ES_AUTOHSCROLL,
                         win::output_rows);
-    name_for_screen_readers(output_rows_, L"Output levels");
+    screen_readers_.name(output_rows_, L"Output levels");
     output_advice_ = make(L"STATIC", L"", label, win::output_advice);
     colours_[output_advice_] = grey_;
     // Details: which instance this is, Host and signal (rebuild_audio()
@@ -1200,7 +1082,7 @@ void Editor::create_controls() {
     reference_ =
         make(L"EDIT", L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY,
              win::reference);
-    name_for_screen_readers(reference_, wide(words::technical_details));
+    screen_readers_.name(reference_, wide(words::technical_details));
     // The settings, each a row of the form; Gain mode's list first in Tab
     // order, since it leads the Gain row.
     std::vector<std::size_t> order;
@@ -1237,8 +1119,8 @@ void Editor::create_controls() {
                            id + win::value);
             // DIAG-30: not the trackbar's name alone, and with the unit
             // the box leaves to the label after it ("Gain (dB)").
-            name_for_screen_readers(
-                s.value, s.unit.empty() ? s.name : s.name + L" (" + trimmed(s.unit) + L")");
+            screen_readers_.name(s.value,
+                                 s.unit.empty() ? s.name : s.name + L" (" + trimmed(s.unit) + L")");
             s.unit_label = make(L"STATIC", s.unit, shown | label, id + win::unit);
             colours_[s.unit_label] = grey_;
             if (!s.low.empty()) {
@@ -1248,7 +1130,7 @@ void Editor::create_controls() {
                 colours_[s.low_label] = colours_[s.high_label] = grey_;
             }
         }
-        name_for_screen_readers(s.control, s.name);
+        screen_readers_.name(s.control, s.name);
         if (i + 1 == gain_mode_) { // The note under the Gain row, after the row.
             Setting& m = settings_[gain_mode_];
             m.value = make(L"STATIC", L"", shown | label,
@@ -1951,24 +1833,17 @@ void Editor::show_speakers() {
         return;
     const auto meters = meter_content();
     const auto s = speakers_content(content_, meters);
-    if (speakers_shown_ && *speakers_shown_ == s)
+    const auto u = speakers_update(speakers_shown_, s, selecting(output_rows_));
+    if (!u)
         return;
-    const bool laid_out = speakers_shown_ && same_outputs(*speakers_shown_, s);
-    // Not when the window opens on it: only as it happens.
-    const bool newly_over = s.over && speakers_shown_ && !speakers_shown_->over;
-    // Rows held back while selected are remembered as not shown, so they
-    // are shown at the first refresh after.
-    auto shown = s;
-    if (!laid_out || !selecting(output_rows_)) {
-        if (!laid_out)
+    if (u->rows) {
+        if (u->lay_out)
             set_rows_tabs(s.rows);
         // Where the reader scrolled to stays.
         const auto first = SendMessageW(output_rows_, EM_GETFIRSTVISIBLELINE, 0, 0);
         set_text(output_rows_, speaker_rows_text(s.rows));
-        if (laid_out && first > 0)
+        if (!u->lay_out && first > 0)
             SendMessageW(output_rows_, EM_LINESCROLL, 0, first);
-    } else {
-        shown.rows = speakers_shown_->rows;
     }
     // Samples over full scale: a warning sign before the summary, which
     // says how many in words too; the slot says what to do; and the bar's
@@ -1980,7 +1855,7 @@ void Editor::show_speakers() {
         colours_.erase(output_summary_);
     set_tip(output_summary_, wide(meters.help));
     set_tip(output_rows_, wide(meters.help));
-    if (!speakers_shown_ || speakers_shown_->over != s.over) {
+    if (u->over_changed) {
         // Short; the whole advice is its tooltip.
         set_text(output_advice_, s.over ? L"\u26A0 " + wide(clip_note()) : wide(meter_note()));
         set_tip(output_advice_, wide(s.over ? clip_advice() : meter_help()));
@@ -1994,18 +1869,17 @@ void Editor::show_speakers() {
                                              workspaces.begin());
     const std::wstring name = wide(workspace_name(Workspace::speakers, speakers_named(s.rows)));
     set_text(workspace_buttons_[at], s.over ? L"\u26A0 " + name : name);
-    set_tip(workspace_buttons_[at],
-            s.over ? L"Samples went over full scale: " + name + L" says what to do." : L"");
+    set_tip(workspace_buttons_[at], wide(speakers_tab_help(s)));
     EnableWindow(clear_peaks_, meters.available);
-    speakers_shown_ = std::move(shown);
-    if (!laid_out && !arrange_held_) {
+    speakers_shown_ = u->shown;
+    if (u->lay_out && !arrange_held_) {
         arrange(true);
         follow_size();
     }
     InvalidateRect(output_summary_, nullptr, TRUE);
     // Said once as it happens, as a new problem is.
-    if (newly_over)
-        announce(output_summary_);
+    if (u->announce)
+        screen_readers_.announce(output_summary_);
 }
 
 // Speakers' columns: the name, the speaker (where any output has one),
@@ -2045,7 +1919,7 @@ void Editor::show(const WindowContent& c) {
     set_tip(status_, wide(c.status_help)); // PLUG-52: what the status word means.
     set_tip(bypass_, wide(c.bypass_help)); // DIAG-17: what bypass plays now.
     if (c.bypass_help != shown_bypass_help_) {
-        describe_for_screen_readers(bypass_, wide(c.bypass_help)); // DIAG-30: and read aloud.
+        screen_readers_.describe(bypass_, wide(c.bypass_help)); // DIAG-30: and read aloud.
         shown_bypass_help_ = c.bypass_help;
     }
     // PLUG-73: the colour is the dot's; the word stays in the window's text
@@ -2099,11 +1973,11 @@ void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) 
     set_text(headline_, headline);
     // Screen readers say which kind it is, as the symbol's shape and
     // colour do.
-    name_for_screen_readers(headline_, std::wstring(kind_word(m->kind)) + L": " + headline);
+    screen_readers_.name(headline_, wide(kind_word(m->kind)) + L": " + headline);
     set_text(message_, message_text(*m));
     if (!before || before->action != m->action) {
         fix_action_ = m->action;
-        set_text(problem_fix_, fix_title(m->action));
+        set_text(problem_fix_, wide(fix_title(m->action)));
         if (copied_ == problem_fix_)
             copied_ = nullptr;
     }
@@ -2111,10 +1985,8 @@ void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) 
     make_tint();
     // A new problem while the window is open is said once, as it is shown;
     // a notice, or the same problem again, is not.
-    const bool problem = m->kind != TopKind::notice;
-    const bool same = before && before->kind == m->kind && before->headline == m->headline;
-    if (problem && !same && announce_it)
-        announce(headline_);
+    if (message_announced(before, *m, !announce_it))
+        screen_readers_.announce(headline_);
 }
 
 // The bar: shows `workspace`, remembered for the next window.
@@ -2146,24 +2018,6 @@ void Editor::make_icon() {
         problem_icon_ = nullptr;
     icon_kind_ = kind;
     icon_size_ = size;
-}
-
-// PLUG-102: Narrator and NVDA read `control`'s text at once, as VoiceOver
-// does an announcement: a UI Automation live region, assertive.
-void Editor::announce(HWND control) {
-    if (!control)
-        return;
-    if (auto* service = accessibility_service()) {
-        VARIANT assertive;
-        VariantInit(&assertive);
-        assertive.vt = VT_I4;
-        assertive.lVal = 2; // LiveSetting's Assertive.
-        if (SUCCEEDED(service->SetHwndProp(control, client_object, self_child,
-                                           LiveSetting_Property_GUID, assertive)) &&
-            std::ranges::find(named_, control) == named_.end())
-            named_.push_back(control);
-    }
-    NotifyWinEvent(EVENT_OBJECT_LIVEREGIONCHANGED, control, OBJID_CLIENT, CHILDID_SELF);
 }
 
 // The status dot's colour.
@@ -2521,59 +2375,20 @@ void Editor::choose_filter() {
         return;
     stop_choosing();
     const auto request = choose_requests_.start();
-    Com com;
-    IFileOpenDialog* dialog = nullptr;
-    auto result = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
-                                   IID_IFileOpenDialog, reinterpret_cast<void**>(&dialog));
-    if (FAILED(result)) {
-        log("Cannot open Choose Filter. Windows error " + hresult_text(result));
-        MessageBeep(MB_OK);
-        return;
-    }
-    FILEOPENDIALOGOPTIONS options = 0;
-    dialog->GetOptions(&options);
-    dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST);
-    // DIAG-30: the title bar cut the whole prompt short, so it holds a short
-    // title, and the file name box says which files will do.
-    // A list can have any extension. Keep all files available by default.
-    constexpr COMDLG_FILTERSPEC types[] = {
-        {L"All files", L"*.*"},
-        {L"Configurations and lists", L"*.cfg;*.txt"},
-        {L"Impulse responses", L"*.wav;*.wave;*.aif;*.aiff;*.caf;*.w64;*.rf64"},
-        {L"Convolver presets", L"*.vstpreset"}};
-    dialog->SetFileTypes(static_cast<UINT>(std::size(types)), types);
-    dialog->SetTitle(wide(words::choose_filter).c_str());
-    dialog->SetFileNameLabel(L"IR file, .cfg, list or .vstpreset:");
-    dialog->SetOkButtonLabel(wide(choose_button).c_str());
-    dialog_ = dialog;
     addRef();
-    std::wstring path;
     ++modal_;
-    result = dialog->Show(GetAncestor(hwnd_, GA_ROOT));
+    const auto chosen = dialog_.show(hwnd_, wide(words::choose_filter), wide(choose_button));
     --modal_;
-    if (SUCCEEDED(result)) {
-        IShellItem* item = nullptr;
-        result = dialog->GetResult(&item);
-        if (SUCCEEDED(result) && item) {
-            PWSTR chosen = nullptr;
-            result = item->GetDisplayName(SIGDN_FILESYSPATH, &chosen);
-            if (SUCCEEDED(result) && chosen) {
-                path = chosen;
-                CoTaskMemFree(chosen);
-            }
-            item->Release();
-        }
-    }
-    if (dialog_ == dialog)
-        dialog_ = nullptr;
-    dialog->Release();
-    // Forgotten: the window closed, or a newer request replaced it.
-    if (choose_requests_.finish(request) && hwnd_ &&
-        result != HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
-        if (path.empty()) {
-            log("Choose Filter returned no file. Windows result " + hresult_text(result));
+    if (!chosen.opened) {
+        log("Cannot open Choose Filter. Windows error " + hresult_text(chosen.result));
+        MessageBeep(MB_OK);
+    } else if (choose_requests_.finish(request) && hwnd_ &&
+               chosen.result != HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
+        // Forgotten: the window closed, or a newer request replaced it.
+        if (chosen.path.empty()) {
+            log("Choose Filter returned no file. Windows result " + hresult_text(chosen.result));
             MessageBeep(MB_OK);
-        } else if (!load(utf8(path)))
+        } else if (!load(utf8(chosen.path)))
             MessageBeep(MB_OK);
     }
     release();
@@ -2581,10 +2396,7 @@ void Editor::choose_filter() {
 
 void Editor::stop_choosing() {
     choose_requests_.stop();
-    if (IFileDialog* dialog = dialog_) {
-        dialog_ = nullptr;
-        dialog->Close(HRESULT_FROM_WIN32(ERROR_CANCELLED));
-    }
+    dialog_.close();
 }
 
 // PLUG-50: the Choose Filter menu, under its button: Choose File…, Try an
@@ -2713,27 +2525,13 @@ void Editor::check_files() {
 // Copy Diagnostics, from its own button or the problem's fix (`pressed`).
 void Editor::copy_diagnostics(HWND pressed) {
     const std::string text = controller ? owner().diagnostics() : std::string();
-    const std::wstring copied = crlf(wide(text));
-    bool success = false;
-    if (!copied.empty() && OpenClipboard(hwnd_)) {
-        const std::size_t bytes = (copied.size() + 1) * sizeof(wchar_t);
-        if (HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
-            if (void* to = GlobalLock(memory)) {
-                std::memcpy(to, copied.c_str(), bytes);
-                GlobalUnlock(memory);
-                success = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory);
-            }
-            if (!success)
-                GlobalFree(memory);
-        }
-        CloseClipboard();
-    }
+    const bool success = win::copy_text(hwnd_, crlf(wide(text)));
     if (!success)
         MessageBeep(MB_OK);
     // The button pressed says so for two seconds.
     if (copied_ && copied_ != pressed)
-        set_text(copied_,
-                 copied_ == problem_fix_ ? fix_title(fix_action_) : wide(words::copy_diagnostics));
+        set_text(copied_, copied_ == problem_fix_ ? wide(fix_title(fix_action_))
+                                                  : wide(words::copy_diagnostics));
     copied_ = pressed;
     set_text(pressed, wide(success ? words::copied : words::copy_failed));
     SetTimer(hwnd_, win::copied_timer, static_cast<UINT>(copied_ms), nullptr);
@@ -2747,32 +2545,13 @@ void Editor::show_log() {
         MessageBeep(MB_OK);
         return;
     }
-    const auto file = detail::utf8_path(log);
-    std::error_code error;
-    Com com;
-    if (std::filesystem::exists(file, error)) {
-        if (PIDLIST_ABSOLUTE item = ILCreateFromPathW(file.c_str())) {
-            const HRESULT shown = SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
-            ILFree(item);
-            if (SUCCEEDED(shown))
-                return;
-        }
-    }
-    const auto folder = file.parent_path();
-    if (reinterpret_cast<INT_PTR>(
-            ShellExecuteW(hwnd_, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+    if (!win::show_in_explorer(hwnd_, detail::utf8_path(log)))
         MessageBeep(MB_OK);
 }
 
 // The first file dropped on the window, as if chosen.
 void Editor::dropped(HDROP drop) {
-    std::wstring path;
-    if (DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0) > 0) {
-        const UINT n = DragQueryFileW(drop, 0, nullptr, 0);
-        path.resize(n + 1);
-        path.resize(DragQueryFileW(drop, 0, path.data(), n + 1));
-    }
-    DragFinish(drop);
+    const std::wstring path = win::dropped_file(drop);
     if (!path.empty() && !load(utf8(path)))
         MessageBeep(MB_OK); // Taken, even if refused: the window says why.
 }
