@@ -528,6 +528,9 @@ inline constexpr std::array<Workspace, 2> workspaces{Workspace::speakers, Worksp
 // The Speakers workspace is named "Outputs" while no output has a
 // speaker's name, from the filter or the host (jrp's review of #675).
 const char* workspace_name(Workspace workspace, bool speakers_named);
+// The workspace the user last chose, for this library's session (the UI
+// thread only), so every window it opens shows it (decision 21).
+Workspace& chosen_workspace();
 
 // The problems area, under the top line: the report's one problem whole,
 // or with none, what the window has to say instead (no filter yet, a
@@ -558,6 +561,15 @@ struct TopMessage {
 };
 // Nothing when the window has nothing to say there.
 std::optional<TopMessage> top_message(const WindowContent& c);
+// PLUG-105: what both windows do as the problems area changes. Its kind as
+// a screen reader says it before the headline ("Problem"), as the symbol's
+// shape and colour do on screen; the fix's button, in the menu item's
+// words (empty for none); and whether to announce `now`, shown in place of
+// `before`: a new problem (not a notice, nor the same kind and headline
+// again) once the window is open, as what a window opens with is not said.
+const char* kind_word(TopKind kind);
+const char* fix_title(WindowAction action);
+bool message_announced(const std::optional<TopMessage>& before, const TopMessage& now, bool opened);
 // The filter in words: "2 in → 2 out · 48000 Hz · 1.37 s long", then the
 // speakers its outputs are labelled for; empty without a filter.
 std::string filter_description(const WindowContent& c);
@@ -586,6 +598,29 @@ struct SpeakersContent {
 SpeakersContent speakers_content(const WindowContent& c, const OutputMeterContent& meters);
 // Whether any of the listed rows names a speaker.
 bool speakers_named(const std::vector<SpeakerRow>& rows);
+// Whether two Speakers have the same rows apart from their levels, so the
+// window keeps its layout.
+bool same_outputs(const SpeakersContent& a, const SpeakersContent& b);
+// PLUG-105: what a window changes to show `now` where it shows `shown`
+// (nothing yet when the window has just opened); nothing when they are the
+// same. `selecting`: the reader has some of the rows' text selected, so
+// rows whose levels alone changed are held back, as new text would drop
+// the selection, and remembered as not shown, so the first refresh after
+// shows them. A meter refresh never lays the rows out again or resizes the
+// window: only a change of the outputs themselves does (a new report, or
+// the host starting or stopping the plug-in).
+struct SpeakersUpdate {
+    bool lay_out = false;      // The outputs changed: lay the rows out and fit the window.
+    bool rows = false;         // Set the rows' text (otherwise held back).
+    bool over_changed = false; // Samples went over full scale, or Clear Peaks cleared it.
+    bool announce = false;     // Newly over while the window is open: said once.
+    SpeakersContent shown;     // What the window shows after: remember it.
+};
+std::optional<SpeakersUpdate> speakers_update(const std::optional<SpeakersContent>& shown,
+                                              const SpeakersContent& now, bool selecting);
+// The bar's Speakers button's tooltip while samples are over full scale;
+// empty otherwise.
+std::string speakers_tab_help(const SpeakersContent& s);
 // Speakers' summary while nothing is measured.
 inline constexpr const char* no_levels_yet = "Output levels appear here once audio plays.";
 } // namespace convolver::view

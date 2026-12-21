@@ -88,7 +88,9 @@ if(APPLE)
         COMPILE_DEFINITIONS "${vst3_view_classes}"
         INCLUDE_DIRECTORIES "${mac_editor}")
 elseif(WIN32)
-    set(vst3_editor_sources "${CMAKE_CURRENT_SOURCE_DIR}/editor_win.cpp")
+    set(vst3_editor_sources "${CMAKE_CURRENT_SOURCE_DIR}/editor_win.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/editor_win_access.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/editor_win_shell.cpp")
     if(MSVC)
         list(APPEND vst3_editor_sources "${CMAKE_CURRENT_SOURCE_DIR}/editor_win.manifest")
     else()

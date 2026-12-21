@@ -900,6 +900,11 @@ const char* workspace_name(Workspace workspace, bool speakers_named) {
     return "";
 }
 
+Workspace& chosen_workspace() {
+    static Workspace chosen = workspaces.front();
+    return chosen;
+}
+
 std::optional<TopMessage> top_message(const WindowContent& c) {
     TopMessage m;
     m.kind = TopKind::failure;
@@ -941,6 +946,36 @@ std::optional<TopMessage> top_message(const WindowContent& c) {
     return m;
 }
 
+const char* kind_word(TopKind kind) {
+    switch (kind) {
+    case TopKind::failure:
+        return "Problem";
+    case TopKind::warning:
+        return "Warning";
+    case TopKind::notice:
+        break;
+    }
+    return "Notice";
+}
+
+const char* fix_title(WindowAction action) {
+    switch (action) {
+    case WindowAction::choose_filter:
+        return words::choose_file;
+    case WindowAction::copy_diagnostics:
+        return words::copy_diagnostics;
+    case WindowAction::none:
+        break;
+    }
+    return "";
+}
+
+bool message_announced(const std::optional<TopMessage>& before, const TopMessage& now,
+                       bool opened) {
+    const bool same = before && before->kind == now.kind && before->headline == now.headline;
+    return !opened && now.kind != TopKind::notice && !same;
+}
+
 std::string filter_description(const WindowContent& c) {
     if (!c.facts_shown)
         return {};
@@ -955,6 +990,34 @@ std::string filter_description(const WindowContent& c) {
 bool speakers_named(const std::vector<SpeakerRow>& rows) {
     return std::ranges::any_of(std::span(rows).first(std::min(rows.size(), meter_rows)),
                                [](const SpeakerRow& r) { return !r.speaker.empty(); });
+}
+
+bool same_outputs(const SpeakersContent& a, const SpeakersContent& b) {
+    return std::ranges::equal(a.rows, b.rows, [](const SpeakerRow& x, const SpeakerRow& y) {
+        return x.name == y.name && x.speaker == y.speaker && x.feed == y.feed;
+    });
+}
+
+std::optional<SpeakersUpdate> speakers_update(const std::optional<SpeakersContent>& shown,
+                                              const SpeakersContent& now, bool selecting) {
+    if (shown && *shown == now)
+        return std::nullopt;
+    SpeakersUpdate u;
+    u.lay_out = !shown || !same_outputs(*shown, now);
+    u.rows = u.lay_out || !selecting;
+    u.over_changed = !shown || shown->over != now.over;
+    u.announce = now.over && shown && !shown->over;
+    u.shown = now;
+    if (!u.rows)
+        u.shown.rows = shown->rows;
+    return u;
+}
+
+std::string speakers_tab_help(const SpeakersContent& s) {
+    if (!s.over)
+        return {};
+    return std::string("Samples went over full scale: ") +
+           workspace_name(Workspace::speakers, speakers_named(s.rows)) + " says what to do.";
 }
 
 SpeakersContent speakers_content(const WindowContent& c, const OutputMeterContent& meters) {

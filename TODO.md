@@ -854,11 +854,6 @@ and weaker atomics without a measurement and a correctness argument.
   with audio, state and messages unchanged (jrp narrowed the 11 December
   2026 decision against splitting for this, 19 December 2026). Split
   `host.hpp` only around a dependency boundary shown the same way.
-- [ ] **PLUG-105 — Shared editor behaviour after Option E.** Once both new
-  windows have run in real hosts, extract behaviour shown to be the same in
-  both, a piece at a time and without one large coordinating class, and
-  split `editor_win.cpp` after the Windows port. **Done when** the behaviour
-  both windows share has one home, tested without a window.
 - [ ] **PLUG-106 — Reuse a healthy file-check worker.** `FileWatch` starts
   a thread for every new selection. **Done when** an idle worker is reused,
   with the join at unload kept until a proper lifetime solution exists.
