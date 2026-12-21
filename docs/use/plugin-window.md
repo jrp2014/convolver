@@ -41,10 +41,11 @@ view to choose a filter.
 
 ## What the window shows
 
-<img src="images/window-reaper-stereo.jpg" alt="Convolver 1.3.22's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz, in its earlier layout: Active, the filter's facts, Host audio settings 48000 Hz, 2 in to 2 out, matching the filter, and in the Output section a peak of −24.1 dBFS on Out 1 with no samples over full scale" width="560">
+<img src="images/window-reaper-stereo.jpg" alt="Convolver 1.4.53's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz: on the top line Choose Filter, the list's name, Active with a green tick, and Bypass; under it 2 in to 2 out, 48000 Hz, 900.0 ms long; Show: Speakers selected, with Peak −24.1 dBFS on Out 1 in 11 s; no samples over full scale, and Clear Peaks; Out 1, Front left, fed by In 1, and Out 2, Front right, fed by In 2, each at −24.8 dBFS now, peak −24.1 dBFS; then Gain Manual at 0 dB, Mix at 100% wet, and Latency 0 frames with no added delay" width="560">
 
-The picture shows the window before its current layout, which has the same
-parts in a different order. From the top, the window has:
+The picture shows 1.4.53's window, before **Response** joined the bar
+under the filter's name; otherwise it has the current layout. From the
+top, the window has:
 
 - **The top line**: **Choose Filter** (below), the filter's name, the
   status, and in VST3 the **Bypass** checkbox at the end. The name: for a named preset, such as one
@@ -287,10 +288,9 @@ parts in a different order. From the top, the window has:
   details** line) and routing alternatives, or use **Copy Diagnostics**. Accepting another filter clears the refusal in
   that window. Other instances keep their own selection and messages.
 
-  <img src="images/window-refused-rate.jpg" alt="Convolver 1.3.22's window, in its earlier layout, in REAPER after choosing a 44100 Hz filter.cfg at 48000 Hz while the configuration list echo-48k-repeat-96k.txt plays: the note reads Could not load filter.cfg, and the red box says filter.cfg cannot be used with this host: its sample rate is 44100 Hz, not 48000 Hz. The filter echo-48k-repeat-96k.txt keeps playing. Cause: filter.cfg is a configuration for 44100 Hz audio with 2 input channels and 2 output channels. Fix: Choose a filter made for 48000 Hz. The badge stays Active, and Host sample rate is flagged: the refused file is for 44100 Hz" width="560">
+  <img src="images/window-refused-rate.jpg" alt="Convolver 1.4.53's window in REAPER after choosing a 44100 Hz filter.cfg at 48000 Hz while the configuration list echo-48k-repeat-96k.txt plays: the badge stays Active, and a red box reads Could not load “echo-44100-stereo/filter.cfg”. Still playing “echo-48000-stereo/filter.cfg” From “echo-48k-repeat-96k.txt”. The new filter is for 44100 Hz. REAPER is running at 48000 Hz. Fix: Choose a filter made for 48000 Hz, with a Choose File… button; Speakers shows both outputs with their peaks" width="560">
 
-  The picture shows the earlier wording and layout of 1.3.22. The badge stays Active
-  because the list’s 48 kHz entry keeps playing.
+  The badge stays Active because the list’s 48 kHz entry keeps playing.
 
   On a mono track in GarageBand, a stereo preset needs two channels but
   gets one. Convolver stays silent and offers **Choose File…**.

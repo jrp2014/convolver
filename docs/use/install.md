@@ -44,7 +44,7 @@ computer; the [status page](../project/status.md) says what has.
    installer opens lists the versions in both places and gives the rule
    each choice follows (see [older copies](#older-copies-on-macos)).
 
-   <img src="images/mac-installer-destination.jpg" alt="The Convolver 1.3.22 installer on macOS at Destination Select, asking How do you want to install this software? with Install for me only selected under Install for all users of this computer, and the note You have chosen to install this software in your home folder. Only the current user will be able to use this software." width="500">
+   <img src="images/mac-installer-destination.jpg" alt="The Convolver 1.4.53 installer on macOS at Destination Select, in the dark appearance, asking How do you want to install this software? with Install for me only selected under Install for all users of this computer, and the note You have chosen to install this software in your home folder. Only the current user will be able to use this software." width="500">
 
 4. Keep the selected items: both plug-ins, the tools, and **Move older
    copies in your account to the Trash**. **Customize** shows the version

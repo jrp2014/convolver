@@ -107,6 +107,7 @@ goes first whenever one is found.
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 | 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PLUG-104 (after PLUG-102). The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
+| 6 | **DIAG-49** | Say that the Software line's commit is the SDK's (1.4.53 smoke test) | Plain, complete diagnostics; a small change beside any step |
 
 ### Depends on
 
@@ -310,13 +311,25 @@ done once for all three formats:
   In the remaining host checks, screenshots and walkthrough, recheck the
   crossover labels, Audio Unit bypass, list rates and automatic Gain (#732)
   and the Clear Peaks label (#733). Check whether users can tell they
-  can scroll to see Technical details. **Done when** both
+  can scroll to see Technical details. The smoke test rechecks the first
+  four and takes the Light pictures; the
+  [steps for the rest](docs/develop/host-testing.md#the-window-in-a-host)
+  cover VoiceOver, Narrator, the keyboard order, Dark and the walkthrough,
+  which waits until step 7 has made Response the default view (jrp, 21
+  December 2026), so the tester meets the window most users will get. **Done when** both
   windows follow the agreed layout at its sizes, with their tests,
   accessible names, the keyboard order, Light and Dark screenshots checked against
   [the agreed design](docs/archive/test-results/2026-12-19-option-e-design/README.md),
   host checks in REAPER and GarageBand (VoiceOver included), a Windows
   tester's check and a usability walkthrough with a listener new to
   Convolver, without coaching.
+- [ ] **DIAG-49 — Say whose commit the Software line names.** The
+  Software line in Technical details, Copy Diagnostics and the log names
+  the plug-in SDK as `built with VST3 SDK 3.8.1_build_84, commit
+  3cdf9ca5d1f5` (`cmake/ConvolverSdkDescription.cmake`); in the 1.4.53 smoke
+  test (21 December 2026) the commit was first read as Convolver's own.
+  **Done when** the line says the commit is the SDK's, the Audio Unit's
+  SDK line likewise, and the tests that read the line still pass.
 - [ ] **PLUG-99 — Make the two diagnostic buttons a little smaller on
   macOS.** In the Technical details row, try one size smaller for the text
   and padding of Copy Diagnostics and Show Log in Finder. Leave the
@@ -389,8 +402,7 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   place and recovered from the menu; with it off, Tab never reaches Choose
   Filter, [record](docs/archive/reviews/2026-12-13-mac-todo-session.md)).
   The guide's `docs/use/images/window-refused-rate.jpg` was retaken on
-  1.3.22, 13 December 2026, before DIAG-44 changed the refusal. Retake it
-  with both file names visible. **Done
+  1.4.53, 21 December 2026, with both file names visible. **Done
   when** loading a valid filter, refusing a replacement and loading a valid
   one again keeps the name and Choose Filter in place, says what is audible
   after the refusal and leaves no empty space; ordinary stereo bypass shows
