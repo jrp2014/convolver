@@ -838,10 +838,6 @@ and weaker atomics without a measurement and a correctness argument.
   `detail::estimate_attenuation` validates again for callers that already
   have. **Done when** each filter is validated once, the restore benchmark
   shows the gain before and after, and messages stay the same.
-- [ ] **PERF-85 — Steady-state mixing without per-chunk fills.** When
-  nothing ramps, `HostProcessor` fills three share arrays per chunk (one
-  never read) to hold one value each. **Done when** a benchmark shows a gain
-  and the output stays bit-identical (the DSP oracle tests).
 - [ ] **API-4 — Named options for loading a configuration.**
   `detail::load_configuration` takes ten positional arguments, two pairs of
   them adjacent flags, at 122 call sites. **Done when** a named options
