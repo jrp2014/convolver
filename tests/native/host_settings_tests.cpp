@@ -873,6 +873,38 @@ void gain_modes() {
         require(std::abs(heard.back() - .125f) < 1e-6,
                 "Manual should end at the new filter's tap: " + std::to_string(heard.back()));
     }
+    // ROBUST-24 (the overnight soak of 21 December 2026): a filter adopted
+    // while Manual's gain still ramps down from the outgoing filter's
+    // Clip-safe figure starts at Manual's gain, not at that figure. Clip-safe
+    // plays a tap of 0.01 at +40 dB; Manual at 0 dB ramps that down over 64
+    // frames (128 at 96 kHz), and a tap of 3 adopted a frame later used to
+    // fade in on the ramp, up to 9.4 where it can make at most 3. At no
+    // latency the new filter is heard at once; at 96 kHz the ramp outlasts
+    // a 64-frame Latency block.
+    for (const auto& [rate, latency] :
+         {std::pair{48000, std::size_t{0}}, std::pair{96000, std::size_t{64}}}) {
+        HostSettings clip_safe{0, 1, latency};
+        clip_safe.gain_mode = GainMode::no_clipping;
+        const auto quiet = tap_filter(.01f, rate);
+        HostProcessor switching(
+            HostPlayback{std::make_shared<const Configuration>(quiet), true, filter_gains(quiet)},
+            1, clip_safe);
+        per_sample(switching, 300);
+        switching.set_gain_mode(GainMode::set);
+        per_sample(switching, 1);
+        const auto loud = tap_filter(3.f, rate);
+        switching.replace(
+            HostPlayback{std::make_shared<const Configuration>(loud), true, filter_gains(loud)});
+        const auto heard = per_sample(switching, 1200);
+        const std::string at =
+            " at " + std::to_string(rate) + " Hz, latency " + std::to_string(latency);
+        for (std::size_t t = 0; t < heard.size(); ++t)
+            require(heard[t] <= 3 + 1e-5f, "a filter adopted during Manual's ramp played " +
+                                               std::to_string(heard[t]) + " at frame " +
+                                               std::to_string(t) + at);
+        require(std::abs(heard.back() - 3) < 1e-5,
+                "Manual should end at the new filter's tap: " + std::to_string(heard.back()) + at);
+    }
     // Estimated plays the filter's estimate: one tap's is its bound, but
     // for a peak once in 65,537 samples, 1 - 1/65,537 of it; where both
     // figures are absent, silence.

@@ -763,7 +763,9 @@ the plan's Gain modes (12 November 2026); its meters follow later
   in decibels (jrp) for the host and its automation; the window's slider
   alone has a taper, most of its travel between −30 and +12 dB
   (`gain_position()`, PLUG-52). In Manual mode both filters of a replacement play at the
-  same gain.
+  same gain once any ramp running at the switch ends: the new filter starts
+  at the Gain setting itself and fades in from silence, while the outgoing
+  one finishes its ramp (ROBUST-24).
 - **Gain mode** (PLUG-10, jrp, 12 November 2026) chooses which gain plays:
   *Manual* plays Gain; *Estimated* and *Clip-safe* play the filter's own
   figure from `estimate_attenuation()`, its noise estimate and its
@@ -773,7 +775,11 @@ the plan's Gain modes (12 November 2026); its meters follow later
   figures are applied as they are, never clamped to Gain's range, and each
   filter carries its own (`FilterGains` in `HostPlayback`), so in a
   replacement the new filter starts at its own figure and the crossfade
-  covers the change. Through the crossfade each filter has its own gain,
+  covers the change. In every mode the new filter starts at its own gain
+  without a ramp (ROBUST-24): a soak found a filter adopted while Manual's
+  gain still ramped down from the outgoing filter's Clip-safe figure
+  fading in with that figure's boost, up to about +16 dB beyond what the
+  new filter can make, for up to 1.3 ms. Through the crossfade each filter has its own gain,
   which ramps to that filter's target when the mode or Gain changes: a host
   restoring a project may set the mode just after the filter, and neither
   filter jumps. `HostFilter::load` finds both figures for every accepted

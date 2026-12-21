@@ -446,8 +446,8 @@ struct HostProcessor::Impl {
     // PLUG-10: through a replacement the filter fading out has its own gain
     // (previous_*), which ramps to its own target in the current mode as
     // `gain` does for the new one: a mode or Gain change during the
-    // crossfade never makes either jump. In Manual mode both follow the same
-    // targets from the same values, so they stay equal.
+    // crossfade never makes either jump. The new filter starts at its own
+    // target (ROBUST-24); in Manual mode both then ramp to the same target.
     std::size_t gain_ramp = 0, mix_ramp = 0, previous_gain_ramp = 0;
     float set_gain = 1, gain = 1, gain_target = 1, gain_step = 0;
     float previous_gain = 1, previous_gain_target = 1, previous_gain_step = 0;
@@ -723,13 +723,15 @@ struct HostProcessor::Impl {
                     previous_gain_ramp = gain_ramp;
                     warm = block;
                     fade = 0;
-                    // Outside Manual mode the new filter starts at its own
-                    // figure (it is silent until its warm-up ends), so the
-                    // crossfade covers the change.
-                    if (mode != GainMode::set) {
-                        gain = gain_target = target_gain(*next);
-                        gain_ramp = 0;
-                    }
+                    // The new filter starts at its own gain in the current
+                    // mode, without a ramp: it is silent until its warm-up
+                    // ends and then fades in from nothing, so the crossfade
+                    // covers the change. ROBUST-24: in Manual mode too, as a
+                    // ramp still running belongs to the outgoing filter; from
+                    // Clip-safe or Estimated it starts at that filter's
+                    // figure, which could be far above what suits this one.
+                    gain = gain_target = target_gain(*next);
+                    gain_ramp = 0;
                 } else {
                     // Nothing has been heard yet (initial restoration): install
                     // directly, so output follows the filter from the first frame.
