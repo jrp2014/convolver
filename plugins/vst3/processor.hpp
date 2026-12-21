@@ -7,6 +7,7 @@
 #include "host_skipped.hpp"
 #include "link.hpp"
 #include "pluginterfaces/vst/ivstparameterfunctionname.h"
+#include "presonus.hpp"
 #include "public.sdk/source/vst/vstaudioeffect.h"
 #include "public.sdk/source/vst/vsteditcontroller.h"
 #include "sound_files.hpp"
@@ -111,6 +112,17 @@ std::size_t latency_frames(Steinberg::Vst::ParamValue) noexcept;
 Steinberg::Vst::ParamValue normalized_latency(std::size_t frames) noexcept;
 GainMode gain_mode(Steinberg::Vst::ParamValue) noexcept;
 Steinberg::Vst::ParamValue normalized_gain_mode(GainMode) noexcept;
+// VST3-45: the gain reduction a host's meter shows (presonus.hpp), in
+// decibels: the cut the gain that plays (applied_gain_db(): Manual's Gain,
+// or Estimated's or Clip-safe's figure; jrp, 21 December 2026) makes to the
+// filtered signal while `running` (the host has activated the instance),
+// not `bypassed`, with an accepted filter that suits the host
+// (HostFilter::plays_suiting()). 0 otherwise, for a boost, and at Mix 0
+// where there is a dry signal under `host` (dry_signal_rule()), since only
+// that plays, as under bypass (jrp, 21 December 2026). Any other Mix keeps
+// the cut: it applies to the filtered share.
+double gain_reduction_db(const HostFilter&, bool running, const std::optional<HostLayout>& host,
+                         const HostSettings&, bool bypassed) noexcept;
 // One input and one output bus, each with 1 to 16 channels (counts may differ).
 inline constexpr int min_bus_channels = identity::min_channels;
 inline constexpr int max_bus_channels = identity::max_channels;
@@ -208,6 +220,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     void reset_meters() override;
     std::optional<ResponseAnalysis::Answer> response() override;
     void stop_response() override;
+    double gain_reduction_db() override;
     // After a host call that may have changed what the controller shows,
     // outside the control lock: the Bridge is marked and the controller told
     // (changed_message or lifecycle_message), with nothing in the message to go stale.
@@ -362,6 +375,9 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // does for Bypass: the audio thread's value, or the controller's when it
     // told the processor first (show_mix()).
     std::atomic<double> shown_mix_{1};
+    // VST3-45: the gain reduction last reported, for a poll that finds the
+    // control lock taken (gain_reduction_db()).
+    std::atomic<double> gain_reduction_{0};
     std::atomic<std::size_t> latency_{default_host_latency};
     // PLUG-10: the Gain mode the audio thread plays (choose_gain_mode()).
     std::atomic<GainMode> gain_mode_{GainMode::set};
@@ -437,7 +453,8 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
 // undoes the host's newer value. Every host callback comes from a call on the
 // UI thread (the thread that initialized the controller).
 class Controller final : public Steinberg::Vst::EditController,
-                         public Steinberg::Vst::IParameterFunctionName {
+                         public Steinberg::Vst::IParameterFunctionName,
+                         public Presonus::IGainReductionInfo {
   public:
     static Steinberg::FUnknown* create(void*) noexcept {
         try {
@@ -545,10 +562,13 @@ class Controller final : public Steinberg::Vst::EditController,
     Steinberg::tresult PLUGIN_API getParameterIDFromFunctionName(Steinberg::Vst::UnitID,
                                                                  Steinberg::FIDString,
                                                                  Steinberg::Vst::ParamID&) override;
+    // VST3-45: the processor's gain_reduction_db(); 0 while unpaired.
+    double PLUGIN_API getGainReductionValueInDb() override;
 
     OBJ_METHODS(Controller, EditController)
     DEFINE_INTERFACES
     DEF_INTERFACE(IParameterFunctionName)
+    DEF_INTERFACE(Presonus::IGainReductionInfo)
     END_DEFINE_INTERFACES(EditController)
     REFCOUNT_METHODS(EditController)
 

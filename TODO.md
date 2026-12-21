@@ -126,6 +126,7 @@ goes first whenever one is found.
 | **VST3-13**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
 | **VST3-44** | Status at once after a lifecycle message delivered off the UI thread | A host shown to deliver it that way |
+| **VST3-46** | The gain reduction meter (VST3-45) seen in Studio One | Studio One, with jrp or a tester |
 | **HOST-17** | A host's exported tail (the deadlines at 64 and 128 frames passed on jrp's Mac, 13 December 2026) | jrp's Mac session after the checks left |
 | **PERF-68** | Recheck the PFFFT short filter and eight-channel timings | A quiet Intel Mac |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
@@ -420,6 +421,13 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   no message and a 2-in/6-out crossover's bypass says the outputs are
   silent; and the host makes room for the taller window, with Choose Filter
   keeping focus and the controls below it reachable.
+- [ ] **VST3-46 — The gain reduction meter in Studio One.** VST3-45 offers
+  PreSonus's `IGainReductionInfo`, checked only by `vst3.adapter`'s
+  `gain_reduction_meter`. **Done when** Studio One shows Clip-safe's cut
+  and a Manual cut on its gain reduction meter, and none for a boost or
+  bypassed, or the
+  [contract](docs/develop/plugin-contract.md#settings) says what it
+  shows instead.
 
 ## FFmpeg integration
 

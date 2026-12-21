@@ -164,6 +164,17 @@ ParamValue normalized_gain_mode(GainMode mode) noexcept {
     const auto i = std::min(static_cast<std::size_t>(mode), gain_mode_count - 1);
     return static_cast<ParamValue>(i) / static_cast<ParamValue>(gain_mode_count - 1);
 }
+double gain_reduction_db(const HostFilter& filter, bool running,
+                         const std::optional<HostLayout>& host, const HostSettings& settings,
+                         bool bypassed) noexcept {
+    if (!running || bypassed || !filter.plays_suiting())
+        return 0;
+    if (settings.mix <= 0 && dry_signal_rule(filter, host) == HostDrySignal::present)
+        return 0;
+    // Absent: the mode has no figure for this filter, which plays silence.
+    const auto played = applied_gain_db(settings, filter.gains());
+    return played && *played < 0 ? *played : 0;
+}
 namespace {
 std::string next_tag() {
     static std::atomic<unsigned> instances{0};
@@ -679,6 +690,17 @@ std::optional<ResponseAnalysis::Answer> Processor::response() {
 }
 void Processor::stop_response() {
     core_.stop_response();
+}
+double Processor::gain_reduction_db() {
+    // The host polls this from its own thread: a load preparing a filter
+    // never holds it up, and the meter keeps the last value meanwhile.
+    const HostInstance::TryLocked lock(core_);
+    if (!lock.owns())
+        return gain_reduction_.load();
+    const auto db = vst3::gain_reduction_db(core_.filter, host() != nullptr, known_layout(),
+                                            shown_settings(), shown_bypass_.load());
+    gain_reduction_.store(db);
+    return db;
 }
 AudioTrace Processor::audio_trace() const noexcept {
     // Braced initialisation reads in order: the count first (Trace).
