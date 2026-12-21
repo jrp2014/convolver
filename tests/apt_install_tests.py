@@ -16,9 +16,19 @@ SCRIPT = ROOT / 'scripts' / 'apt_install.sh'
 
 # apt-get's stand-in: logs its arguments, and for each --download-only fetch
 # does what the next line of $PLAN says: ok, fail, or hang (sleep past the
-# time limit).
+# time limit). Its update fails, as apt's does, while a source file still
+# names $BLOCKED, a host answering 403 (CI-123).
 APT_GET = """#!/usr/bin/env bash
 echo "$*" >> "$LOG"
+if [[ " $* " == *" update "* && -n ${BLOCKED:-} ]] &&
+  cat "$APT_SOURCES_DIR"/*.list "$APT_SOURCES_DIR"/*.sources 2>/dev/null | grep -q -F "$BLOCKED"; then
+  echo "Err:6 https://$BLOCKED/ubuntu/26.04/prod resolute InRelease"
+  echo "E: Failed to fetch https://$BLOCKED/ubuntu/26.04/prod/dists/resolute/InRelease  403  Forbidden" >&2
+  exit 100
+fi
+if [[ " $* " == *" update "* && -n ${WARNED:-} ]]; then
+  echo "W: Failed to fetch https://$WARNED/ubuntu/26.04/prod/dists/resolute/InRelease  403  Forbidden" >&2
+fi
 if [[ " $* " == *" --download-only "* ]]; then
   step=$(head -n 1 "$PLAN")
   tail -n +2 "$PLAN" > "$PLAN.next" && mv "$PLAN.next" "$PLAN"
@@ -52,8 +62,17 @@ class AptInstall(unittest.TestCase):
             'https://security.ubuntu.com/ubuntu/\tpriority:3\n',
             encoding='utf-8',
         )
+        self.sources = self.folder / 'sources.list.d'
+        self.sources.mkdir()
+        (self.sources / 'microsoft-prod.list').write_text(
+            'deb [arch=amd64] https://packages.microsoft.com/ubuntu/26.04/prod resolute main\n', encoding='utf-8'
+        )
+        (self.sources / 'ubuntu.sources').write_text(
+            'Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: resolute\n', encoding='utf-8'
+        )
         self.environment = dict(
             os.environ,
+            APT_SOURCES_DIR=str(self.sources),
             PATH=f'{bin_folder}{os.pathsep}{os.environ["PATH"]}',
             LOG=str(self.log),
             PLAN=str(self.plan),
@@ -115,8 +134,53 @@ class AptInstall(unittest.TestCase):
     def test_three_failures_stop_the_job(self):
         result, calls = self.install(['fail', 'fail', 'fail'], 'serdi')
         self.assertEqual(result.returncode, 100)
-        self.assertIn('::error::apt could not fetch serdi after switching mirrors twice (exit 100)', result.stdout)
+        self.assertIn('::error::apt could not fetch serdi in three tries (exit 100)', result.stdout)
         self.assertFalse(any(re.search(r'install -y serdi$', call) for call in calls))
+
+    def test_a_failing_source_outside_ubuntu_is_turned_off(self):
+        # 20 December 2026: packages.microsoft.com answered 403 and the
+        # script dropped two good Ubuntu mirrors before giving up.
+        self.environment['BLOCKED'] = 'packages.microsoft.com'
+        result, calls = self.install(['ok'], 'libfftw3-dev', 'clang')
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn(
+            'apt could not fetch from packages.microsoft.com, a source outside Ubuntu that these packages do not '
+            'need; turning off microsoft-prod.list for this job (CI-123).',
+            result.stdout,
+        )
+        self.assertIn('try 1 of 3; trying again without that source', result.stdout)
+        self.assertNotIn('Dropping the Ubuntu mirror', result.stdout)
+        self.assertEqual(len(self.mirrors.read_text(encoding='utf-8').splitlines()), 3)
+        self.assertEqual(
+            sorted(p.name for p in self.sources.iterdir()), ['microsoft-prod.list.disabled', 'ubuntu.sources']
+        )
+        self.assertEqual(sum(call.endswith(' update') for call in calls), 2)
+        self.assertTrue(calls[-1].endswith('install -y libfftw3-dev clang'))
+
+    def test_a_warning_from_an_update_that_worked_turns_nothing_off(self):
+        # apt can warn of a failed source and still update; a later failed
+        # download is the mirror's, so the mirror is switched.
+        self.environment['WARNED'] = 'packages.microsoft.com'
+        result, _ = self.install(['fail', 'ok'], 'serdi')
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn('Dropping the Ubuntu mirror http://azure.archive.ubuntu.com/ubuntu/', result.stdout)
+        self.assertNotIn('turning off', result.stdout)
+        self.assertTrue((self.sources / 'microsoft-prod.list').exists())
+
+    def test_a_failing_ubuntu_mirror_is_not_taken_for_an_outside_source(self):
+        # A failed fetch from an Ubuntu host switches the mirror, as before,
+        # and turns no source off.
+        self.environment['BLOCKED'] = 'azure.archive.ubuntu.com'
+        (self.sources / 'ubuntu.sources').write_text(
+            'Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu/\nSuites: resolute\n', encoding='utf-8'
+        )
+        # The stand-in's source file keeps naming the host, so every try
+        # fails and the job stops.
+        result, _ = self.install(['ok', 'ok', 'ok'], 'serdi')
+        self.assertEqual(result.returncode, 100)
+        self.assertIn('Dropping the Ubuntu mirror http://azure.archive.ubuntu.com/ubuntu/', result.stdout)
+        self.assertNotIn('turning off', result.stdout)
+        self.assertTrue((self.sources / 'ubuntu.sources').exists())
 
     def test_without_a_mirror_list_the_azure_sources_are_replaced(self):
         self.mirrors.unlink()

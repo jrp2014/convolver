@@ -860,7 +860,12 @@ download that usually takes seconds (of about 990 install steps from 7 to
 11 December, four took over five minutes). When the time runs out or apt
 fails, the script drops that mirror from the runner's list
 (`/etc/apt/apt-mirrors.txt`) and tries again; the third try has no limit of
-its own. Each switch leaves a warning in the job's annotations.
+its own. Each switch leaves a warning in the job's annotations. When apt
+names a source outside Ubuntu as the one it could not fetch, such as the
+runner image's `packages.microsoft.com` (which answered 403 on 20 December
+2026), the script turns that source's file off for the job instead and
+keeps the Ubuntu mirrors: every package it installs comes from Ubuntu
+(CI-123).
 
 To verify caching, compare two successful runs of the same workflow revision:
 the first should save a cache and the next should restore it. For vcpkg, also check
