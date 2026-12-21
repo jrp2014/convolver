@@ -1105,6 +1105,13 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self setContentWidth:now];
     [self arrange];
     [self layoutSubtreeIfNeeded];
+    // A text field being typed in has the window's field editor as its
+    // responder: the field itself takes the focus back.
+    if ([focus isKindOfClass:[NSText class]]) {
+        id typing = static_cast<NSText*>(focus).delegate;
+        if ([typing isKindOfClass:[NSControl class]])
+            focus = typing;
+    }
     if (focus && self.window.firstResponder != focus && [focus isKindOfClass:[NSView class]] &&
         static_cast<NSView*>(focus).window == self.window)
         [self.window makeFirstResponder:focus];

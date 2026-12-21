@@ -56,6 +56,16 @@
 }
 @end
 
+// EDGE-2: a host window the user is resizing by its edge while `live`.
+@interface LiveResizeWindow : NSWindow
+@property(nonatomic) BOOL live;
+@end
+@implementation LiveResizeWindow
+- (BOOL)inLiveResize {
+    return self.live;
+}
+@end
+
 using namespace convolver;
 using au_test::check;
 using au_test::Unit;
@@ -2060,6 +2070,40 @@ void response_workspace() {
             convolver::view::response_preferences_path());
         require(remembered.window_width == 0 && remembered.window_height == 0,
                 "resizing: the host's size was remembered as the user's");
+    }
+    // The user drags the edge of the next window the host opens (a live
+    // resize): the view takes that size, the plot the extra height, and the
+    // size is remembered for the next window.
+    {
+        LiveResizeWindow* resized = [[LiveResizeWindow alloc]
+            initWithContentRect:view.frame
+                      styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable
+                        backing:NSBackingStoreBuffered
+                          defer:NO];
+        resized.releasedWhenClosed = NO;
+        [resized.contentView addSubview:view];
+        const NSRect before = view.frame;
+        require(!view.inLiveResize, "resizing: a live resize before the drag");
+        resized.live = YES;
+        require(view.inLiveResize, "resizing: the view does not see its window's live resize");
+        [view setFrameSize:NSMakeSize(760, NSHeight(before) + 200)];
+        resized.live = NO;
+        require(NSWidth(view.frame) == 760 &&
+                    NSHeight(view.frame) >= NSHeight(before) + 200 - 0.5 && response.optionsBeside,
+                "resizing: the user's drag to 760 gave " + text(NSStringFromRect(view.frame)));
+        [resized close];
+        auto remembered = convolver::view::read_response_preferences(
+            convolver::view::response_preferences_path());
+        require(remembered.window_width == 760 &&
+                    std::abs(remembered.window_height - (NSHeight(before) + 200)) <= 1,
+                "resizing: the user's size remembered as " +
+                    std::to_string(remembered.window_width) + " x " +
+                    std::to_string(remembered.window_height));
+        // The next tests open the window at its least size.
+        remembered.window_width = remembered.window_height = 0;
+        require(convolver::view::write_response_preferences(
+                    convolver::view::response_preferences_path(), remembered),
+                "resizing: the preferences were not put back");
     }
     unit.uninitialize();
 }

@@ -640,7 +640,11 @@ and the owner's decision its row names, and keeps its
   window](docs/use/plugin-window.md#opening-the-window)). Still open:
   Speakers beside Response where both fit (decision 21); the other
   speakers' annotations a larger window adds; checking each host's
-  resizing; the comparison overlay, which needs banks in the window
+  resizing (for the Audio Unit: zoom, full screen and a host restoring
+  its window's size, which the view keeps its own size through outside a
+  live resize; out-of-process hosts such as GarageBand; and whether a
+  size the view clamped during a drag leaves it out of step with the
+  window); the comparison overlay, which needs banks in the window
   (EDGE-4); jrp's VoiceOver check and a Windows tester's Narrator or NVDA
   check.
 - [ ] **EDGE-4 — Selectable filter banks, level-matched.** Rank 1 since

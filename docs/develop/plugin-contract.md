@@ -1266,8 +1266,9 @@ How each adapter meets the contract where its format differs:
   the view keeps as its least height and remembers for the next window
   (`ResponsePreferences` in `portable/response_view.hpp`). A size checked
   while the view's own `resizeView` is under way is the host's, not the
-  user's, and a drag that changes only the width keeps no height: the view
-  asks the host for the height its content then takes. Show Cursor and
+  user's, and a drag that changes only the width takes no new height: the
+  view asks the host for the height its content then takes, no less than
+  a height the user gave before. Show Cursor and
   Copy Data stand beside Plot shows from 760 points
   (`layout::options_beside_width`) where the line has room. The Windows
   view does the same in units of 1/96 inch, and the Audio Unit's view
