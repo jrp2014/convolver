@@ -1543,8 +1543,11 @@ void status_and_log() {
     Processor p;
     Controller c;
     // CI-6: the Convolver log names the SDK the plug-in was built with.
-    require(contains(convolver::execution_line(), ", built with VST3 SDK "),
-            "SDK missing from the Convolver log's session line");
+    // DIAG-49: and says that a commit it names is the SDK's, not Convolver's.
+    const auto session = convolver::execution_line();
+    require(contains(session, ", built with VST3 SDK ") && !contains(session, ", commit "),
+            "SDK missing from the Convolver log's session line, or its commit not the SDK's: " +
+                session);
     require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk,
             "status initialize");
     ParameterInfo info{};
