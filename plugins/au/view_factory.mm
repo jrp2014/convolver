@@ -6,6 +6,7 @@
 // host runs the unit in another process (GarageBand does).
 #include "convolver_identities.hpp"
 #import "diagnostic_view.h"
+#include "response_codec.hpp"
 #include "view_properties.hpp"
 #import <AudioToolbox/AudioUnitUtilities.h>
 #include <cmath>
@@ -202,6 +203,60 @@ CONVOLVER_SETTING* choice(AudioUnit unit, AudioUnitParameterID parameter_id,
       const UInt32 any = 1;
       return AudioUnitSetProperty(unit, convolver::au::reset_meters_property,
                                   kAudioUnitScope_Global, 0, &any, sizeof any) == noErr;
+    };
+    // EDGE-2 step 7: Response reads the analysis's state each refresh
+    // (response_state_property), and the response itself only when it is
+    // ready for a filter it has not read (response_property), as values, so
+    // this works with the unit in another process too. While a load holds
+    // the unit it shows what it read last.
+    struct ResponseRead {
+        convolver::ResponseAnalysis::Answer answer;
+    };
+    auto response = std::make_shared<ResponseRead>();
+    view.responseSource = ^convolver::ResponseAnalysis::Answer(void) {
+        id value = CFBridgingRelease(property_value(unit, convolver::au::response_state_property));
+        if (![value isKindOfClass:[NSData class]])
+            return response->answer;
+        NSData* data = value;
+        try {
+            auto state = convolver::decode_response_state(
+                std::string_view(static_cast<const char*>(data.bytes), data.length));
+            if (!state)
+                return response->answer;
+            auto& kept = response->answer;
+            const bool same = kept.state == convolver::ResponseAnalysis::State::ready &&
+                              kept.response && kept.identity == state->identity;
+            if (state->state == convolver::ResponseAnalysis::State::ready && !same) {
+                id bytes =
+                    CFBridgingRelease(property_value(unit, convolver::au::response_property));
+                if (![bytes isKindOfClass:[NSData class]])
+                    return kept;
+                NSData* body = bytes;
+                std::uint64_t identity = 0;
+                auto read = convolver::decode_response(
+                    std::string_view(static_cast<const char*>(body.bytes), body.length), &identity);
+                if (read && identity != state->identity)
+                    return kept; // Another filter's: the filter changed between the reads.
+                if (!read) {
+                    state->state = convolver::ResponseAnalysis::State::failed;
+                    state->failure = "Convolver could not read this filter's analysis from the "
+                                     "plug-in. It still plays.";
+                } else {
+                    state->response =
+                        std::make_shared<const convolver::FilterResponse>(std::move(*read));
+                }
+            } else if (same) {
+                state->response = kept.response;
+            }
+            kept = std::move(*state);
+        } catch (...) { // Out of memory: what was read last.
+        }
+        return response->answer;
+    };
+    view.responseStop = ^{
+      const UInt32 any = 1;
+      AudioUnitSetProperty(unit, convolver::au::stop_response_property, kAudioUnitScope_Global, 0,
+                           &any, sizeof any);
     };
     [view refresh];
     return view;

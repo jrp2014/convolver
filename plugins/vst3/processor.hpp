@@ -206,6 +206,8 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     void explain_faults(bool only_if_due) override;
     std::optional<HostMeters> meters() override;
     void reset_meters() override;
+    std::optional<ResponseAnalysis::Answer> response() override;
+    void stop_response() override;
     // After a host call that may have changed what the controller shows,
     // outside the control lock: the Bridge is marked and the controller told
     // (changed_message or lifecycle_message), with nothing in the message to go stale.
@@ -528,6 +530,11 @@ class Controller final : public Steinberg::Vst::EditController,
     // stopped), and its Clear Peaks.
     std::optional<HostMeters> meters();
     void reset_meters();
+    // EDGE-2 step 7: the playing filter's response for the window's
+    // Response workspace (none while unpaired; what it read last while a
+    // load holds the processor), and that it stopped showing it.
+    ResponseAnalysis::Answer response();
+    void stop_response();
     // Has the processor load the filter file at `path` (UTF-8); false if it
     // refused it, or the controller is unpaired. An accepted file changes the
     // component state without a parameter change, so the host is told the
@@ -563,6 +570,8 @@ class Controller final : public Steinberg::Vst::EditController,
     Steinberg::tresult set_after_refresh(Steinberg::Vst::ParamID, Steinberg::Vst::ParamValue);
     // UI thread only. Even a restore to the value just refused supersedes it.
     std::uint64_t control_restores_ = 0;
+    // The window's thread only: the response read last (response()).
+    ResponseAnalysis::Answer response_read_;
     // VST3-29: what a restore sets while unpaired.
     struct RestoredSettings {
         HostSettings settings;

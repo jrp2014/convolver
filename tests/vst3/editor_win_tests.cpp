@@ -26,6 +26,7 @@
 #include "public.sdk/source/common/memorystream.h"
 #include "public.sdk/source/vst/hosting/hostclasses.h"
 #include "recent_files.hpp"
+#include "response_view.hpp"
 #include "view_host.hpp"
 #include "window_model.hpp"
 #include <windows.h>
@@ -420,6 +421,12 @@ void window(const fs::path& picture) {
 
     // The recent files beside this test's log (CMake sets CONVOLVER_LOG).
     convolver::forget_recent_files();
+    // EDGE-2: the Response view's remembered choices start afresh, whatever
+    // an earlier run left.
+    {
+        std::error_code ignored;
+        std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    }
     // PLUG-45: the Try an Example filters where a window looks for them,
     // Resources/Examples beside the folder that holds its module: the
     // plug-in's DLL in a bundle, this program here.
@@ -478,15 +485,24 @@ void window(const fs::path& picture) {
     require(!no_filter_tip.empty(), "the status word has no tooltip");
     require(text(item(shown, win::title)).find(L"VST3 #") != std::wstring::npos,
             "title " + utf8(text(item(shown, win::title))));
-    // PLUG-10, PLUG-102: Speakers, which the bar shows first, with Reset
-    // Peaks, reads the processor's meters at every refresh; a plug-in the
-    // host has started has them. Details is folded away meanwhile.
+    // EDGE-2 step 7: the window opens on Response (decision 24), which
+    // says what will appear while no filter plays.
+    require(checked(item(shown, win::workspace_first)) &&
+                text(item(shown, win::workspace_first)) == L"Response" &&
+                IsWindowVisible(item(shown, win::response_plot)) &&
+                IsWindowVisible(item(shown, win::response_view)) &&
+                !IsWindowVisible(item(shown, win::response_headline)) &&
+                !IsWindowVisible(item(shown, win::output_summary)),
+            "the window opens on Response");
+    // PLUG-10, PLUG-102: Speakers, with Reset Peaks, reads the processor's
+    // meters at every refresh; a plug-in the host has started has them.
+    // Details is folded away meanwhile.
     show_workspace(shown, convolver::view::Workspace::speakers);
     {
         const auto summary = text(item(shown, win::output_summary));
-        require(checked(item(shown, win::workspace_first)) &&
-                    text(item(shown, win::workspace_first)) == speakers_word(shown) &&
-                    text(item(shown, win::workspace_first + 1)) == L"Details" &&
+        require(checked(item(shown, win::workspace_first + 1)) &&
+                    text(item(shown, win::workspace_first + 1)) == speakers_word(shown) &&
+                    text(item(shown, win::workspace_first + 2)) == L"Details" &&
                     !IsWindowVisible(item(shown, win::reference_toggle)) &&
                     IsWindowVisible(item(shown, win::clear_peaks)) &&
                     IsWindowEnabled(item(shown, win::clear_peaks)) &&
@@ -788,6 +804,79 @@ void window(const fs::path& picture) {
                 utf8(text(item(shown, win::filter_name))) + ", " +
                 utf8(text(item(shown, win::description))));
     require(convolver::recent_files().size() == 1, "not in the recent files");
+    // EDGE-2 step 7: Response shows the dropped filter's analysis, which
+    // runs on its own thread: its plot and the finding about the selected
+    // speaker; Routing puts a table in the plot's place.
+    show_workspace(shown, convolver::view::Workspace::response);
+    for (int i = 0; i < 200 && !IsWindowVisible(item(shown, win::response_headline)); ++i) {
+        Sleep(50);
+        tick(shown, win::refresh_timer);
+    }
+    {
+        const auto headline = text(item(shown, win::response_headline));
+        require(checked(item(shown, win::workspace_first)) &&
+                    IsWindowVisible(item(shown, win::response_plot)) &&
+                    IsWindowVisible(item(shown, win::response_caption)) &&
+                    headline.find(L": ") != std::wstring::npos &&
+                    !IsWindowVisible(item(shown, win::output_summary)),
+                "Response after the analysis: " + utf8(headline));
+        HWND views = item(shown, win::response_view);
+        SendMessageW(views, CB_SETCURSEL, 4, 0); // Routing.
+        SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
+                     reinterpret_cast<LPARAM>(views));
+        HWND table = item(shown, win::response_routing);
+        require(IsWindowVisible(table) && !IsWindowVisible(item(shown, win::response_plot)) &&
+                    SendMessageW(table, LVM_GETITEMCOUNT, 0, 0) > 0,
+                "the Routing table");
+        SendMessageW(views, CB_SETCURSEL, 1, 0); // Frequency again.
+        SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
+                     reinterpret_cast<LPARAM>(views));
+        require(IsWindowVisible(item(shown, win::response_plot)), "Frequency again");
+        // Plot options and Show Cursor change no content, but each shows its
+        // controls at once.
+        require(!checked(item(shown, win::response_options)) &&
+                    !IsWindowVisible(item(shown, win::response_copy)),
+                "options start closed");
+        click(item(shown, win::response_options));
+        require(IsWindowVisible(item(shown, win::response_copy)) &&
+                    IsWindowVisible(item(shown, win::response_smoothing)),
+                "Plot options did not open");
+        click(item(shown, win::response_cursor_toggle));
+        require(IsWindowVisible(item(shown, win::response_cursor)), "Show Cursor");
+        click(item(shown, win::response_cursor_toggle));
+        require(!IsWindowVisible(item(shown, win::response_cursor)), "Show Cursor off");
+        click(item(shown, win::response_options));
+        require(!IsWindowVisible(item(shown, win::response_copy)), "Plot options did not close");
+        // PLUG-76: Mix and Bypass add a sentence to the caption and move
+        // nothing, in a view with a note under it (Impulse) and without.
+        const auto mix_before = c.getParamNormalized(mix_id);
+        for (const int view_index : {1, 0}) {
+            SendMessageW(views, CB_SETCURSEL, static_cast<WPARAM>(view_index), 0);
+            SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
+                         reinterpret_cast<LPARAM>(views));
+            tick(shown, win::refresh_timer);
+            const RECT steady = own_rect(shown);
+            const RECT headline_at = own_rect(item(shown, win::response_headline));
+            const auto caption = text(item(shown, win::response_caption));
+            for (const auto& [mix, bypassed] : {std::pair{0.5, 0.0}, std::pair{0.5, 1.0},
+                                                std::pair{0.01, 0.0}, std::pair{mix_before, 0.0}}) {
+                c.setParamNormalized(mix_id, mix);
+                c.setParamNormalized(bypass_id, bypassed);
+                tick(shown, win::refresh_timer);
+                const RECT now = own_rect(shown);
+                const RECT headline_now = own_rect(item(shown, win::response_headline));
+                require(now.bottom - now.top == steady.bottom - steady.top &&
+                            headline_now.top == headline_at.top,
+                        "Mix " + std::to_string(mix) + ", Bypass " + std::to_string(bypassed) +
+                            " moved Response: " + utf8(text(item(shown, win::response_caption))) +
+                            " (was " + utf8(caption) + ")");
+            }
+        }
+        SendMessageW(views, CB_SETCURSEL, 1, 0);
+        SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
+                     reinterpret_cast<LPARAM>(views));
+    }
+    show_workspace(shown, convolver::view::Workspace::speakers);
     const auto manual = text(gain_box);
     const auto choose_gain = [&](WPARAM index) {
         SendMessageW(mode, CB_SETCURSEL, index, 0);
@@ -858,7 +947,7 @@ void window(const fs::path& picture) {
     // nothing; Clear Peaks puts it back.
     {
         HWND rows = item(shown, win::output_rows);
-        HWND speakers = item(shown, win::workspace_first);
+        HWND speakers = item(shown, win::workspace_first + 1);
         play(p, 0.25f, 3);
         tick(shown, win::refresh_timer);
         const RECT steady = own_rect(shown);
@@ -994,7 +1083,7 @@ void window(const fs::path& picture) {
          {std::pair{gain, L"Gain"}, std::pair{gain_box, L"Gain (dB)"},
           std::pair{latency, L"Latency"}, std::pair{item(shown, win::choose), L"Choose Filter"},
           std::pair{item(shown, win::bypass), L"Bypass"},
-          std::pair{item(shown, win::workspace_first), bar_word.c_str()},
+          std::pair{item(shown, win::workspace_first + 1), bar_word.c_str()},
           std::pair{item(shown, win::output_rows), L"Output levels"}}) {
         if (under_wine())
             break;
@@ -1170,8 +1259,9 @@ void window(const fs::path& picture) {
                 FindWindowExW(host, nullptr, win::window_class, nullptr) == nullptr,
             "remove");
     // PLUG-67: closing the view takes its tooltips with it; they belong to
-    // the host's window, which stays.
-    require(tip_windows().size() + 1 == tips_open,
+    // the host's window, which stays. Two: the window's, and the one the
+    // Routing table makes for its cut-short cells (EDGE-2).
+    require(tip_windows().size() + 2 == tips_open,
             "closing the window left its tooltips: " + std::to_string(tip_windows().size()) +
                 " tooltip windows, " + std::to_string(tips_open) + " while open");
     // Attached again, the same view makes everything afresh: the Audio rows,
@@ -1183,7 +1273,7 @@ void window(const fs::path& picture) {
     // PLUG-102: on the workspace it showed last (Details).
     HWND first_fact = item(shown, win::audio_rows + 1);
     require(first_fact != nullptr && IsWindowVisible(first_fact) && !text(first_fact).empty() &&
-                checked(item(shown, win::workspace_first + 1)),
+                checked(item(shown, win::workspace_first + 2)),
             "no Audio rows, or not Details, when attached again");
     // VST3-33: the new trackbars read their settings too, though the values
     // are those the closed window last gave screen readers.
@@ -1406,7 +1496,7 @@ void mix_note() {
     // even on a 5.1 bus. Windows indents each route with a tab.
     show_workspace(shown, convolver::view::Workspace::speakers);
     const auto rows = utf8(text(item(shown, win::output_rows)));
-    const auto button = text(item(shown, win::workspace_first));
+    const auto button = text(item(shown, win::workspace_first + 1));
     require(button == L"Outputs" && rows == SurroundCrossover::expected_rows("\r\n", "\t"),
             "Outputs for a 2 to 6 crossover: " + rows + " | " + utf8(button));
     c.setParamNormalized(bypass_id, 0.0);

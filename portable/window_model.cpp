@@ -892,6 +892,8 @@ std::vector<HostReference> technical_details(const std::vector<HostReference>& r
 
 const char* workspace_name(Workspace workspace, bool speakers_named) {
     switch (workspace) {
+    case Workspace::response:
+        return words::response;
     case Workspace::speakers:
         return speakers_named ? words::speakers : words::outputs;
     case Workspace::details:

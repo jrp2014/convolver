@@ -80,10 +80,13 @@ string(REPLACE "." "_" au_class_version "${Convolver_VERSION}")
 set(au_view_factory "ConvolverAUViewFactory_${au_class_version}")
 set(mac_editor "${PROJECT_SOURCE_DIR}/plugins/editor/mac")
 set(au_view_sources "${CMAKE_CURRENT_SOURCE_DIR}/view_factory.mm"
-    "${mac_editor}/diagnostic_view.mm" "${mac_editor}/setting_rows.mm")
+    "${mac_editor}/diagnostic_view.mm" "${mac_editor}/setting_rows.mm"
+    "${mac_editor}/response_workspace.mm")
+# EDGE-2 step 7: the Response workspace's plot and workspace classes.
+set(au_response_classes "CONVOLVER_RESPONSE_PLOT=ConvolverResponsePlot_${au_class_version};CONVOLVER_RESPONSE_WORKSPACE=ConvolverResponseWorkspace_${au_class_version}")
 set_source_files_properties(${au_view_sources} PROPERTIES
     COMPILE_OPTIONS "-fobjc-arc"
-    COMPILE_DEFINITIONS "CONVOLVER_AU_VIEW_FACTORY=${au_view_factory};CONVOLVER_DIAGNOSTIC_VIEW=ConvolverDiagnosticView_${au_class_version};CONVOLVER_SETTING_ROWS=ConvolverSettingRows_${au_class_version};CONVOLVER_SETTING=ConvolverSetting_${au_class_version}"
+    COMPILE_DEFINITIONS "CONVOLVER_AU_VIEW_FACTORY=${au_view_factory};CONVOLVER_DIAGNOSTIC_VIEW=ConvolverDiagnosticView_${au_class_version};CONVOLVER_SETTING_ROWS=ConvolverSettingRows_${au_class_version};CONVOLVER_SETTING=ConvolverSetting_${au_class_version};${au_response_classes}"
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR};${mac_editor}")
 # The unit names the factory class and finds its own bundle for hosts.
 target_compile_definitions(convolver_au_adapter PRIVATE
@@ -113,7 +116,8 @@ set_target_properties(convolver_au PROPERTIES
     BUNDLE TRUE BUNDLE_EXTENSION component OUTPUT_NAME Convolver
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in"
     CXX_EXTENSIONS OFF CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
-target_link_libraries(convolver_au PRIVATE convolver_au_adapter "-framework AppKit")
+target_link_libraries(convolver_au PRIVATE convolver_au_adapter "-framework AppKit"
+    "-framework Accessibility")
 # CI-47: the adapter's warnings for the component's own sources too (the
 # factory and the window).
 convolver_warnings(convolver_au)
@@ -186,11 +190,11 @@ if(CONVOLVER_BUILD_TESTS)
         ${au_view_sources})
     set_source_files_properties("${PROJECT_SOURCE_DIR}/tests/au/editor_tests.mm" PROPERTIES
         COMPILE_OPTIONS "-fobjc-arc"
-        COMPILE_DEFINITIONS "CONVOLVER_DIAGNOSTIC_VIEW=ConvolverDiagnosticView_${au_class_version};CONVOLVER_SETTING_ROWS=ConvolverSettingRows_${au_class_version};CONVOLVER_SETTING=ConvolverSetting_${au_class_version};CONVOLVER_AU_VIEW_FACTORY=${au_view_factory}"
+        COMPILE_DEFINITIONS "CONVOLVER_DIAGNOSTIC_VIEW=ConvolverDiagnosticView_${au_class_version};CONVOLVER_SETTING_ROWS=ConvolverSettingRows_${au_class_version};CONVOLVER_SETTING=ConvolverSetting_${au_class_version};CONVOLVER_AU_VIEW_FACTORY=${au_view_factory};${au_response_classes}"
         INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR};${mac_editor}")
     set_target_properties(convolver_au_editor_tests PROPERTIES CXX_STANDARD 23 CXX_EXTENSIONS OFF)
     target_link_libraries(convolver_au_editor_tests PRIVATE convolver_au_adapter convolver_presets
-        "-framework AppKit")
+        "-framework AppKit" "-framework Accessibility")
     add_test(NAME au.editor COMMAND convolver_au_editor_tests)
     set_tests_properties(au.editor PROPERTIES LABELS "au;real-libraries" TIMEOUT 180)
     list(APPEND au_test_targets convolver_au_editor_tests)

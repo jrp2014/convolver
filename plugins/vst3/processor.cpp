@@ -671,6 +671,15 @@ void Processor::reset_meters() {
     const Locked lock(*this);
     core_.reset_meters();
 }
+std::optional<ResponseAnalysis::Answer> Processor::response() {
+    const HostInstance::TryLocked lock(core_);
+    if (!lock.owns())
+        return std::nullopt; // A load is preparing a filter: the window keeps what it shows.
+    return core_.response();
+}
+void Processor::stop_response() {
+    core_.stop_response();
+}
 AudioTrace Processor::audio_trace() const noexcept {
     // Braced initialisation reads in order: the count first (Trace).
     return {segments_.load(std::memory_order_acquire), bypass_trace_.read(), mix_trace_.read(),

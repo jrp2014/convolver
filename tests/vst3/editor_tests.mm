@@ -27,6 +27,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -146,6 +147,12 @@ void window() {
 
     // The recent files beside this test's log (CMake sets CONVOLVER_LOG).
     convolver::forget_recent_files();
+    // EDGE-2: the Response view's remembered choices start afresh, whatever
+    // an earlier run left.
+    {
+        std::error_code ignored;
+        std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    }
     require(c.createView("other") == nullptr, "a view for another name");
     IPlugView* view = c.createView(ViewType::kEditor);
     require(view != nullptr, "no editor view");
@@ -350,8 +357,13 @@ void window() {
     require(shown.settingValues[0].editable && shown.settingSliders[0].enabled &&
                 [shown.settingValues[0].stringValue isEqualToString:@"0"],
             "the menu did not restore the editable Manual gain immediately");
-    // PLUG-76: ordinary stereo bypass keeps the message collapsed and height steady.
+    // PLUG-76: ordinary stereo bypass keeps the message collapsed and height
+    // steady, Response's caption included, once the analysis has drawn it.
     {
+        for (int i = 0; i < 200 && !shown.responseWorkspace.content.message.empty(); ++i) {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+            [shown refresh];
+        }
         const CGFloat active_h = NSHeight(shown.frame);
         c.setParamNormalized(bypass_id, 1.0);
         [shown refresh];
@@ -360,6 +372,35 @@ void window() {
                 "VST3 ordinary stereo bypass moved the window or showed a message");
         c.setParamNormalized(bypass_id, 0.0);
         [shown refresh];
+        // Mix and Bypass add a sentence to Response's caption, in the view
+        // the window opens on and in Impulse, whose note is under it too;
+        // back on the first view, the caption is as tall as before.
+        CONVOLVER_RESPONSE_WORKSPACE* response = shown.responseWorkspace;
+        const auto mix_before = c.getParamNormalized(mix_id);
+        const auto first = response.content.view;
+        std::optional<CGFloat> first_height;
+        for (const auto chosen : {first, convolver::view::ResponseView::impulse, first}) {
+            [response chooseView:chosen];
+            [shown refresh];
+            [shown layoutSubtreeIfNeeded];
+            const CGFloat steady = NSHeight(response.captionField.frame);
+            if (!first_height)
+                first_height = steady;
+            else if (chosen == first)
+                require(steady == *first_height,
+                        "the caption kept another view's room: " + std::to_string(steady) +
+                            " for " + std::to_string(*first_height));
+            for (const auto& [mix, bypassed] : {std::pair{0.5, 0.0}, std::pair{0.5, 1.0},
+                                                std::pair{0.01, 0.0}, std::pair{mix_before, 0.0}}) {
+                c.setParamNormalized(mix_id, mix);
+                c.setParamNormalized(bypass_id, bypassed);
+                [shown refresh];
+                [shown layoutSubtreeIfNeeded];
+                require(NSHeight(response.captionField.frame) == steady,
+                        "Mix " + std::to_string(mix) + ", Bypass " + std::to_string(bypassed) +
+                            " moved Response: " + text(response.captionField.stringValue));
+            }
+        }
     }
     // PERF-33: a refresh with the report unchanged sets no control the
     // report fills (text put in the title and Status stays), and one with
@@ -593,6 +634,22 @@ void window() {
             "stale examples after the folder disappeared");
     std::filesystem::remove_all(folder);
 
+    // EDGE-2 step 7: Response, the workspace the window opens on, shows the
+    // playing filter's analysis, which the controller asks the processor
+    // for: Echo's three repeats, on the view a short filter opens on.
+    CONVOLVER_RESPONSE_WORKSPACE* response = shown.responseWorkspace;
+    for (int i = 0; i < 200 && !response.content.message.empty(); ++i) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        [shown refresh];
+    }
+    require(shown.workspaceBar.selectedSegment == 0 && !response.hidden &&
+                response.content.message.empty() && !response.content.panels.empty() &&
+                [response.plot.accessibilityLabel hasSuffix:@"response, In 1 to Out 1"] &&
+                response.plot.accessibilityChartDescriptor != nil &&
+                response.headlineField.stringValue.length > 0,
+            "Response for Echo: '" + response.content.message + "' " +
+                text(response.plot.accessibilityLabel));
+
     // Copy Diagnostics puts the report and the log lines on the pasteboard.
     shown.pasteboard = [NSPasteboard pasteboardWithUniqueName];
     [shown.diagnosticsButton performClick:nil];
@@ -603,7 +660,7 @@ void window() {
     // Showing the reference lines makes the view taller: it asks the host
     // for the new size, and the host's onSize keeps it in place. PLUG-102:
     // they are in Details, which the bar shows first.
-    [shown showWorkspace:1];
+    [shown showWorkspace:2];
     frame.asked.clear();
     [shown showReference:YES];
     require(!frame.asked.empty() &&
@@ -689,9 +746,9 @@ void mix_note() {
         ignored = ignored ||
                   [value.stringValue rangeOfString:@"inputs 3–6 ignored"].location != NSNotFound;
     require(ignored, "Host channels does not name the ignored inputs");
-    [shown showWorkspace:0];
+    [shown showWorkspace:1];
     const auto rows = text(shown.outputRowsField.stringValue);
-    const auto button = text([shown.workspaceBar labelForSegment:0]);
+    const auto button = text([shown.workspaceBar labelForSegment:1]);
     require(button == "Outputs" && rows == SurroundCrossover::expected_rows("\n", ""),
             "Outputs for a 2 to 6 crossover: " + rows + " | " + button);
     require(view->removed() == kResultOk, "mix note remove");
@@ -773,8 +830,8 @@ void output_section_follows_meters() {
                 text(view.outputRowsField.stringValue));
     // PLUG-102: samples over full scale stay in Speakers, with a sign on
     // its segment of the bar; the problems area is for the report's problem.
-    require([view.workspaceBar imageForSegment:0] != nil &&
-                [[view.workspaceBar toolTipForSegment:0] length] > 0,
+    require([view.workspaceBar imageForSegment:1] != nil &&
+                [[view.workspaceBar toolTipForSegment:1] length] > 0,
             "no sign of clipping on the bar");
     [view.clearPeaksButton performClick:nil];
     require(resets == 1 && [view.outputAdviceField.stringValue containsString:@"Clip-safe"],
@@ -785,7 +842,7 @@ void output_section_follows_meters() {
                     isEqualToString:@(convolver::view::meter_note().c_str())] &&
                 [view.outputSummaryField.stringValue
                     isEqualToString:@"No audio in 0.0 s; no samples over full scale"] &&
-                [view.workspaceBar imageForSegment:0] == nil,
+                [view.workspaceBar imageForSegment:1] == nil,
             "after Clear Peaks: " + text(view.outputSummaryField.stringValue));
     [view refresh];
     require(resets == 2, "Clear Peaks asked again once taken");
