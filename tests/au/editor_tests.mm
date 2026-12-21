@@ -1066,11 +1066,18 @@ void details_scroll() {
         [clip scrollToPoint:NSMakePoint(0, y)];
         [workspace reflectScrolledClipView:clip];
     };
+    const auto where = [&] {
+        return std::to_string(NSMinY(clip.bounds)) + " in a document " +
+               std::to_string(NSHeight(workspace.documentView.frame)) + " shown " +
+               std::to_string(NSHeight(clip.bounds)) + " high";
+    };
     scroll_to(200);
     const CGFloat place = NSMinY(clip.bounds);
+    const std::string before = where();
     current.filter_name = "another.wav";
     [view refresh];
-    require(NSMinY(clip.bounds) == place && place > 0, "an unrelated update moved the reader");
+    require(NSMinY(clip.bounds) == place && place > 0,
+            "an unrelated update moved the reader from " + before + " to " + where());
     current.reference.insert(current.reference.begin(), {"Refused file", "other.wav"});
     [view refresh];
     require(NSMinY(clip.bounds) == place && [field.stringValue hasPrefix:@"Refused file"],
