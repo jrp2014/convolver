@@ -1,0 +1,10 @@
+Frozen 2026-12-20 23:31 UTC, before any held-out response was analysed.
+Development data: 188 synthetic cases, 472 measured responses (Surrey RealRoomBRIRs, Web Audio samples, two OpenAIR files), 2,455 variants of 85 of them.
+Policy: a decay time is the least-squares line through every sample of the curve from the first at or below the upper level to the last at or above the lower level, given only when
+  reliability: the decay range, where the analysis gives one, is at least the lower level plus 10 dB (20, 35, 45 dB);
+               the end margin is at least 10 dB (the curve at the last fitted sample over the energy the response's last tenth's mean level would hold from there to the integration limit);
+               in an octave band, bandwidth times the time is at least 16;
+  coverage:    the curve reaches the lower level before the limit, and no step in level without a sample (between successive samples, from the upper level to the first, from the last to the lower level) exceeds a tenth of the range;
+  linearity:   the line falls, and 1000 (1 - r^2) is at most 10 per mille (ISO 3382-2 Annex B).
+Comparators on the held-out data: reliability by range gates only (with the margin where the end is indeterminate); A (span 90%, r <= -0.99); B at 10%; the frozen coverage with 20 per mille (r <= -0.99).
+Held-out measures, fixed now: (1) per dataset and metric, how many times each policy reports; (2) within a room configuration, band and metric with at least five reported times, the share further than 10% and 20% from the median; (3) Arni: the difference between two sweeps of the same configuration and microphone; (4) cut, faded and noisy copies of a sample: a reported time against the original's; (5) UPV: against the dataset's own broadband T20 and T30; Aachen: against the dataset's reverberation times.

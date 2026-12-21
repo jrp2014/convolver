@@ -1,0 +1,229 @@
+diff --git a/portable/inspection_cli.cpp b/portable/inspection_cli.cpp
+index 004a8c3..c4f26c7 100644
+--- a/portable/inspection_cli.cpp
++++ b/portable/inspection_cli.cpp
+@@ -406,6 +406,37 @@ void response(Json& j, const InspectedResponse& inspected) {
+                                                                                 : "none");
+             j.key("noise_floor_s");
+             t.floor_frames ? j.number(static_cast<double>(*t.floor_frames) / rate) : j.null();
++            for (std::size_t m = 0; m < decay_times; ++m) {
++                const auto& time = t.times[m];
++                j.key(m == 0 ? "edt" : m == 1 ? "t20" : "t30");
++                j.open('{');
++                j.key("seconds");
++                time.seconds ? j.number(*time.seconds) : j.null();
++                j.field("issue", std::to_string(static_cast<int>(time.issue)));
++                if (time.fit) {
++                    const auto& f = *time.fit;
++                    j.key("fit_s");
++                    std::isfinite(f.seconds) ? j.number(f.seconds) : j.null();
++                    j.field("samples", f.samples);
++                    j.key("first_db");
++                    j.number(f.first_db);
++                    j.key("last_db");
++                    j.number(f.last_db);
++                    j.key("start_db");
++                    j.number(f.start_db);
++                    j.key("end_db");
++                    j.number(f.end_db);
++                    j.key("correlation");
++                    j.number(f.correlation);
++                    j.key("worst_db");
++                    j.number(f.worst_db);
++                    j.key("gap_db");
++                    j.number(f.gap_db);
++                    j.key("end_margin_db");
++                    j.number(f.end_margin_db);
++                }
++                j.close('}');
++            }
+             j.close('}');
+         }
+         j.close(']');
+diff --git a/portable/response.cpp b/portable/response.cpp
+index 88d7cd2..86ab3a1 100644
+--- a/portable/response.cpp
++++ b/portable/response.cpp
+@@ -15,6 +15,7 @@
+ #include <limits>
+ #include <map>
+ #include <numbers>
++#include <span>
+ #include <utility>
+ 
+ namespace convolver {
+@@ -468,6 +469,10 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
+     const auto middle = frames - tail / 2; // One frame: no second half, so no floor.
+     const double first_half = mean_db(energy, frames - tail, middle);
+     const double second_half = mean_db(energy, middle, frames);
++    double tail_energy = 0; // The mean energy of the last tenth.
++    for (auto i = frames - tail; i < frames; ++i)
++        tail_energy += energy[i];
++    tail_energy /= static_cast<double>(tail);
+     const bool still_decaying = !std::isfinite(second_half) || second_half < first_half - 3;
+     const bool steady = second_half <= first_half + 3;
+     std::size_t limit = last;
+@@ -525,6 +530,82 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
+     for (std::size_t k = 0; k < decay_curve_points; ++k)
+         result.curve[k] = static_cast<float>(db_power(
+             d[std::min(limit - 1, spread(k, limit, decay_curve_points - 1))] / from_onset));
++    // EDGE-27: measure each decay time, then decide whether to trust it.
++    // The levels in dB from the onset to the first sample below the lowest
++    // level any fit uses, in place: the fits make several passes over them.
++    const double lowest = from_onset * std::pow(10.0, decay_intervals.back().lower_db / 10);
++    auto stop = onset;
++    while (stop < limit && d[stop] >= lowest)
++        ++stop;
++    for (auto i = onset; i < stop; ++i)
++        energy[i] = db_power(energy[i] / from_onset);
++    const std::span<const double> level(energy.data(), stop);
++    for (std::size_t m = 0; m < decay_times; ++m) {
++        const auto& interval = decay_intervals[m];
++        auto& time = result.summary.times[m];
++        // The samples from the first at or below the upper level to the last
++        // at or above the lower level: the curve never rises, so they are
++        // one run.
++        auto begin = onset;
++        while (begin < stop && level[begin] > interval.upper_db)
++            ++begin;
++        auto end = begin;
++        while (end < stop && level[end] >= interval.lower_db)
++            ++end;
++        if (end == limit) {
++            time.issue = DecayIssue::incomplete;
++            continue;
++        }
++        const auto n = end - begin;
++        if (n < 2) {
++            time.issue = DecayIssue::coverage; // The curve steps across the range.
++            continue;
++        }
++        // Least squares of level against time from the first sample: the
++        // times are evenly spaced, so their sums are exact.
++        const double count = static_cast<double>(n);
++        double mean = 0;
++        for (auto i = begin; i < end; ++i)
++            mean += level[i];
++        mean /= count;
++        const double middle = (count - 1) / 2;
++        const double tt = count * (count * count - 1) / 12;
++        double ty = 0, yy = 0;
++        for (auto i = begin; i < end; ++i) {
++            const double y = level[i] - mean;
++            ty += (static_cast<double>(i - begin) - middle) * y;
++            yy += y * y;
++        }
++        const double per_frame = ty / tt;
++        DecayFit fit;
++        fit.samples = n;
++        fit.first_db = level[begin];
++        fit.last_db = level[end - 1];
++        fit.start_db = mean - per_frame * middle;
++        fit.end_db = mean + per_frame * middle;
++        fit.correlation = yy > 0 ? ty / std::sqrt(tt * yy) : 0;
++        fit.gap_db = std::max(interval.upper_db - fit.first_db, fit.last_db - interval.lower_db);
++        for (auto i = begin; i < end; ++i) {
++            const double line = fit.start_db + per_frame * static_cast<double>(i - begin);
++            fit.worst_db = std::max(fit.worst_db, std::abs(level[i] - line));
++            if (i + 1 < end)
++                fit.gap_db = std::max(fit.gap_db, level[i] - level[i + 1]);
++        }
++        if (!(per_frame < 0)) {
++            time.issue = DecayIssue::linearity; // Flat: no fall to time.
++            fit.seconds = std::numeric_limits<double>::infinity();
++            time.fit = fit;
++            continue;
++        }
++        // RESEARCH: how far the curve at the last fitted sample is above the
++        // energy the last tenth's level would hold from there to the limit.
++        fit.end_margin_db = level[end - 1] + db_power(from_onset * sum) -
++                            db_power(tail_energy * static_cast<double>(limit - (end - 1)));
++        fit.seconds = -60 / (per_frame * rate);
++        time.fit = fit;
++        time.seconds = fit.seconds; // RESEARCH: every fit; the policy is applied offline.
++        time.issue = DecayIssue::none;
++    }
+     return result;
+ }
+ 
+@@ -663,6 +744,17 @@ PairResponse analyse_pair(const Configuration& c, std::size_t input, std::size_t
+                            : decay(band_filtered(h, centre, rate), sounding, rate);
+         r.decay[b] = band.summary;
+         r.decay_db[b] = std::move(band.curve);
++        if (b > 0) {
++            // Jacobsen's limit for a forward-filtered octave band: the
++            // bandwidth times the decay time at least 16, or the time
++            // measured is the band filter's own ringing.
++            const double bandwidth = centre * (std::numbers::sqrt2 - 1 / std::numbers::sqrt2);
++            for (auto& time : r.decay[b].times)
++                if (time.seconds && bandwidth * *time.seconds < 16) {
++                    time.seconds.reset();
++                    time.issue = DecayIssue::band;
++                }
++        }
+     }
+     path_magnitudes(arrival);
+     return r;
+diff --git a/portable/response.hpp b/portable/response.hpp
+index fd12573..c17aa7f 100644
+--- a/portable/response.hpp
++++ b/portable/response.hpp
+@@ -28,13 +28,48 @@ inline constexpr std::size_t envelope_columns = 1000;
+ 
+ // Schroeder's backward integral of a band's energy, integrated to where the
+ // response meets an established noise floor (Lundeby's method) or otherwise to
+-// its end. Decay times (EDT, T20, T30) are not reported: deciding when a curve
+-// supports one is open research (EDGE-27).
++// its end.
+ enum class NoiseFloor {
+     none,          // The response ends in silence or is still decaying at its end.
+     found,         // Lundeby's method found where the decay meets the noise.
+     indeterminate, // The tail is neither silent, clearly decaying nor an established floor.
+ };
++// EDGE-27: a decay time is measured first (a least-squares line through the
++// curve's samples between two levels) and then trusted only when the data
++// support it. Why a time is not given:
++enum class DecayIssue {
++    none,       // The time is given.
++    floor,      // Reliability: whether the response ends in a noise floor is indeterminate.
++    range,      // Reliability: the decay does not reach 10 dB below the lower level.
++    incomplete, // Coverage: the curve ends before it falls to the lower level.
++    coverage,   // Coverage: the samples leave too much of the range unsampled.
++    linearity,  // Linearity: the samples lie too far from a falling straight line.
++    band,       // Reliability: the time is too short for the octave band's filter.
++};
++// The line fitted for one decay time, and how well the curve supports it.
++struct DecayFit {
++    double seconds = 0;              // The time the line takes to fall 60 dB.
++    std::size_t samples = 0;         // Fitted samples, one per frame.
++    double first_db = 0, last_db = 0; // The first and the last fitted sample.
++    double start_db = 0, end_db = 0; // The line at the first and the last fitted sample.
++    double correlation = 0;          // Of level with time; -1 is a straight fall.
++    double worst_db = 0;             // The largest distance between a sample and the line.
++    double gap_db = 0;               // The largest step in level with no sample in it.
++    double end_margin_db = 0;
++};
++struct DecayTime {
++    std::optional<double> seconds; // Set only when issue is none.
++    DecayIssue issue = DecayIssue::range;
++    std::optional<DecayFit> fit; // Whenever a line was fitted, trusted or not.
++};
++inline constexpr std::size_t decay_times = 3; // EDT, T20, T30.
++struct DecayInterval {
++    const char* name;
++    double upper_db, lower_db; // The levels the line is fitted between.
++    double range_db;           // The decay range the time needs.
++};
++inline constexpr std::array<DecayInterval, decay_times> decay_intervals{
++    {{"EDT", 0, -10, 20}, {"T20", -5, -25, 35}, {"T30", -5, -35, 45}}};
+ struct DecayCurve {
+     // From the loudest 10 ms to the noise floor (found) or to the last sounding
+     // 10 ms (none); empty when the floor is indeterminate.
+@@ -44,6 +79,7 @@ struct DecayCurve {
+     std::size_t limit_frames = 0; // The integration limit; the curve covers [0, limit).
+     // Where the decay meets the floor; set only when the floor was found.
+     std::optional<std::size_t> floor_frames;
++    std::array<DecayTime, decay_times> times; // As decay_intervals.
+ };
+ struct PathResponse {
+     std::size_t index = 0; // In Configuration::paths.

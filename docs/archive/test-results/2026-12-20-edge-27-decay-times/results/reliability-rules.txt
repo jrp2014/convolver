@@ -1,0 +1,13 @@
+1008 references;  coverage 0.1 linearity 0.1
+rule             | variants: within5% 5-10% off>10% refused | by kind off>10% (cut fade noise) | synthetic: false wrong missed either-reported
+gates+indet10    |  16406   743   482  11601 |   17  449   16 |   0   0   0  34
+margin0          |  19270  1067   550   8345 |   98  319  133 |   5   0   0  48
+margin3          |  18228   621   265  10118 |   19  174   72 |   2   0   0  48
+margin5          |  16802   271   104  12055 |   14   60   30 |   2   0   0  39
+margin6.4        |  15844   109    56  13223 |   14   29   13 |   2   0   0  38
+margin8          |  14723    60    24  14425 |   13    5    6 |   2   0   0  35
+margin10         |  13255    10    10  15957 |    8    0    2 |   2   0   0  28
+margin12         |  11849     2     4  17377 |    4    0    0 |   2   0   1  26
+gates+margin5    |  16551   229    76  12376 |   10   57    9 |   0   0   0  36
+gates+margin6.4  |  15755   104    42  13331 |   10   26    6 |   0   0   0  35
+gates+margin10   |  13244    10     6  15972 |    5    0    1 |   0   0   0  25
