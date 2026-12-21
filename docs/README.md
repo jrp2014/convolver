@@ -25,7 +25,7 @@ Convolver applies that response continuously to every input sample.
 | Filter the audio of a video with FFmpeg | [FFmpeg pipe example](use/command-line.md#with-ffmpeg); a built-in filter was [planned](project/plans/2026-10-21-ffmpeg-filter.md) and is parked |
 | Build Convolver from source, or a plug-in | [Build from source](develop/build.md) |
 | Use the C++ libraries in another application | [Library guide](develop/library.md) |
-| Find the implementation or change it safely | [Implementation map](develop/architecture.md), then [contributing](../CONTRIBUTING.md) |
+| Find my way around the source, or change it safely | [Repository layout](../CONTRIBUTING.md#repository-layout), the [implementation map](develop/architecture.md), then [contributing](../CONTRIBUTING.md) |
 | Understand what the tests establish | [Testing](develop/testing.md), [plug-in tests](develop/plugin-testing.md) |
 | Find out why CI ran a job, or why it failed | [CI](develop/ci.md) |
 | Find which versions of a host work, what failed and how to work around it | [Host compatibility](project/host-compatibility.md) |
@@ -136,14 +136,18 @@ These pages describe the active CMake implementation. The package version is in
 
 ## Current source versus historical records
 
-- `include/convolver/`, `portable/`, `plugins/vst3/`, `plugins/au/` and `plugins/lv2/` are the active implementation.
+- `include/convolver/`, `portable/` and `plugins/` (`vst3/`, `au/`, `lv2/` and `editor/`, the
+  macOS window the VST3 and the Audio Unit share) are the active implementation. The
+  [repository layout](../CONTRIBUTING.md#repository-layout) says what each top-level folder holds.
 - `historical/` contains the old Windows applications. You do not need it to learn
   the current API or build the CLI.
 - [History](project/history.md) explains recovery, provenance and downstream reuse.
   [Historical website files](historical/convolver-4.4/README.md) are preserved
   unchanged. Their installation instructions and restrictions are not current
   instructions for the portable code.
-- `review-2026-10/` and [`archive/`](archive/README.md) contain dated reviews, release records and evidence.
+- [`archive/`](archive/README.md) and `review-2026-10/` (the October 2026 review and recovery
+  evidence) contain dated reviews, release records and evidence; `benchmarks/` holds the raw
+  measurements behind the [FFT and engine measurements](develop/fft-measurements.md).
   [`project/plans/`](project/plans/) holds design and implementation plans for open work. Plans
   describe intent at the time; use the current guides and source to determine
   what is implemented. [Completed plans](archive/plans/README.md) move to

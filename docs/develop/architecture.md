@@ -651,7 +651,8 @@ A new script goes where its job puts it:
 that drives REAPER or Audacity to test Convolver is a test script and goes
 in `scripts/`, even though it runs on the developer's computer. Each script
 directly in `scripts/` or in `scripts/maintenance/` has a test under
-`tests/` and a line in its folder's README; give a new one both. A
+`tests/` and a line in its folder's README; give a new one both (the
+[repository checks](workflow.md#automated-checks) look for the line). A
 helper that a second script needs moves to
 [`scripts/helpers.py`](../../scripts/helpers.py) rather than being copied
 (CI-93), unless the script must run on its own, as `reaper_check.py` does

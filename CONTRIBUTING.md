@@ -15,8 +15,35 @@ and the component boundaries are in the implementation map. Preserve latency,
 tail, routing and file-protection behaviour unless the change explicitly
 revises them.
 
-This page owns formatting, static analysis and the lint checks, and the
-rules for [compatibility and output formats](#compatibility-and-output-formats).
+This page owns formatting, static analysis and the lint checks, the
+[repository layout](#repository-layout), and the rules for
+[compatibility and output formats](#compatibility-and-output-formats).
+
+## Repository layout
+
+What each top-level folder holds. The [implementation map](docs/develop/architecture.md)
+goes from here down to files and symbols.
+
+| Folder | What it holds |
+| --- | --- |
+| `include/` | The public C++ API in `include/convolver/` ([library guide](docs/develop/library.md)) |
+| `portable/` | The engine, FFT backends, sound-file reading and writing, the `.cfg` loader, the shared plug-in host layer and the command-line tools; vendored FFT code in `portable/third_party/` |
+| `plugins/` | One folder per plug-in format (`plugins/vst3/`, `plugins/au/`, `plugins/lv2/`) and `plugins/editor/`, the macOS window the VST3 and the Audio Unit share |
+| `tests/` | One folder per area: native, each plug-in format, the plug-in comparisons, releases, files from published releases, compatibility, fuzzing, the installed CMake package and the historical regressions; the tests of the scripts sit at its top ([testing](docs/develop/testing.md)) |
+| `examples/` | What the packages carry for a first try: filters with their expected output, the plug-ins' Try an Example filters, plug-in presets and audio for listening checks in a host |
+| `docs/` | Guides by reader (`docs/use/`, `docs/develop/`, `docs/project/`), dated records (`docs/archive/`) and the raw measurements in `docs/benchmarks/` ([documentation index](docs/README.md)) |
+| `changes/` | One change fragment per pull request, folded into the shared records before each release ([change fragments](changes/README.md)) |
+| `cmake/` | CMake modules the build includes |
+| `packaging/` | The release notes template and policy, each release's evidence, extra licence texts, the trademark notice and the macOS and Windows installer files |
+| `scripts/` | Checks, CI helpers, host checks and release steps ([scripts](scripts/README.md)) |
+| `historical/` | The preserved 2005–2006 Windows code; not built ([history](docs/project/history.md)) |
+| `.github/` | Workflows, their shared actions, issue forms and the pull request template ([CI](docs/develop/ci.md)) |
+| `.claude/` | The cloud-session setup hook and the skills coding agents use ([AGENTS.md](AGENTS.md)) |
+
+At the top level, [`TODO.md`](TODO.md) holds open work and
+[`CHANGELOG.md`](CHANGELOG.md) what each release changed. A new top-level
+entry needs a row here and a place in `TOP_LEVEL` in
+`scripts/check_repository.py`.
 
 ## Formatting and analysis
 
