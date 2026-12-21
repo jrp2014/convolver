@@ -34,15 +34,16 @@ pre-commit runs it whenever the file changes.
 
 ## What changed
 
-- **A brief loud burst fixed** in every plug-in format: a filter that
-  took over within 1.3 ms of choosing Manual Gain mode, while the gain was
-  still fading from the previous filter's Clip-safe or Auto figure, could
-  start with that figure's boost, for under 1.3 ms: in a test, a peak
+- **Fixed: a burst up to about 16 dB too loud.** In every plug-in format,
+  a filter that took over within 1.3 ms of choosing Manual Gain mode,
+  while the gain was still fading from the previous filter's Clip-safe or
+  Auto figure, could start with that figure's boost: in a test, a peak
   about 16 dB above the most the new filter can play, and more after a
-  larger boost. It needed a Latency shorter than 1.3 ms, which the
-  default of 0 is. The new filter now
-  starts at its own gain in every mode. The overnight tests found it; it
-  has not been reported in a host
+  larger boost. The burst lasted under 1.3 ms and needed a Latency shorter
+  than 1.3 ms, which the default of 0 is. Releases 1.0.0 to 1.4.31
+  have it, so update if you switch Gain mode while changing filters. The
+  new filter now starts at its own gain in every mode. Convolver's
+  overnight tests found it; it has not been reported in a host
   ([Gain mode]({docs}/plugin-settings.md#gain-mode)).
 - The window, after the first host look at 1.4.31's: in the Audio Unit a
   ready filter shows **Loaded**, as a host can bypass an Audio Unit
