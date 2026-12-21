@@ -812,10 +812,9 @@ struct HostProcessor::Impl {
             // time, as the ramps advance; then each channel is mixed with them.
             // PERF-7: in the steady state (over 99.9% of callbacks) nothing
             // ramps, so every frame's shares are the first frame's, and the
-            // mix reads those two as constants (PERF-85: until then they were
-            // copied through the chunk, the outgoing filter's too). The
-            // outgoing filter's gain may still be ramping, but nothing reads
-            // it until a replacement sets it afresh.
+            // mix reads the wet and dry ones as constants. The outgoing
+            // filter's gain may still be ramping, but nothing reads it until
+            // a replacement sets it afresh.
             const bool steady = !previous && !gain_ramp && !mix_ramp &&
                                 dry_frames == (bypass ? setting_ramp : 0) &&
                                 (!muted || !level_frames);
@@ -891,7 +890,7 @@ struct HostProcessor::Impl {
             const auto fall = static_cast<float>(std::exp(-meter_fall * static_cast<double>(n)));
             // One output loop, built twice: with the shares as constants it
             // reads no share array. The sums are the same, so the output is
-            // the same bit for bit.
+            // the same bit for bit (native.host's long_callbacks_chunked).
             const auto mix_outputs = [&](auto wet_at_frame, auto dry_at_frame) {
                 for (std::size_t c = 0; c < outputs; ++c) {
                     T* const to = c < out.size() ? out[c] : nullptr;

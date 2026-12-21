@@ -3123,7 +3123,10 @@ filter's share, which nothing read in the steady state, changed the short
 filters by −1.8% to −0.2% (session 2); and reading every frame's share
 through a step of 0 or 1 made them 1.1–4.3% slower (session 1).
 
-Bit for bit: a scratch program played 400 callbacks of 1 to 4,096 frames
+Bit for bit: `native.host`'s `long_callbacks_chunked` compares, bit for
+bit, the same audio played in callbacks of different lengths through a
+replacement and new settings, so it fails if the steady chunks mix
+differently from the ramping ones. In addition, a scratch program played 400 callbacks of 1 to 4,096 frames
 through a stereo filter with a dry signal, in float at Latency 0 and 256 and
 in double at Latency 0 and 128, while changing Gain, Mix, bypass and mute
 and replacing the filter. All 21 MB of output from the baseline and
@@ -4056,22 +4059,34 @@ done
 ### Mixing in the steady state
 
 Build `convolver_instances_benchmark` (Release,
-`-DCONVOLVER_BUILD_BENCHMARKS=ON`) from each revision. Then alternate the
-two:
+`-DCONVOLVER_BUILD_BENCHMARKS=ON`) from each revision. Session 2 alternated
+three builds: the baseline, the candidate, and a third (`no_old_fill`) with
+only the line that copied the outgoing filter's share removed from the
+baseline. Session 3 alternated the baseline and candidate at Latency 256:
 
 ```sh
 for round in 1 2 3 4 5 6; do
-  for args in "--taps 256 --channels 2 --callback 64" \
-      "--taps 256 --channels 8 --callback 1024" \
-      "--taps 256 --channels 8 --callback 1024 --latency 256" \
-      "--taps 64 --channels 16 --callback 1024" \
-      "--taps 65536 --channels 2 --callback 512"; do
-    for build in build-base build-candidate; do
-      $build/convolver_instances_benchmark $args --instances 8 --seconds 2 --flat-out | tail -1
+  for build in build-base build-no-old-fill build-candidate; do
+    for args in "--taps 256 --channels 8 --callback 1024" \
+        "--taps 64 --channels 16 --callback 1024" \
+        "--taps 256 --channels 2 --callback 64" \
+        "--taps 65536 --channels 2 --callback 512"; do
+      $build/convolver_instances_benchmark $args --instances 8 --seconds 2 --flat-out |
+        tail -1 | sed "s|^|$build,|"
     done
   done
 done
+for round in 1 2 3 4 5; do
+  for build in build-base build-candidate; do
+    $build/convolver_instances_benchmark --taps 256 --channels 8 --callback 1024 \
+      --latency 256 --instances 8 --seconds 2 --flat-out | tail -1 | sed "s|^|$build,|"
+  done
+done
 ```
+
+Session 1 ran the first three workloads five times each, for 3 s, with a
+build that kept the baseline's copies out and read every share at
+`t * step`, `step` being 0 in the steady state and 1 otherwise.
 
 ### Supported workloads
 

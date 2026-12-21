@@ -3,11 +3,11 @@
 
 ## Changed
 
-- Plug-ins (PERF-85): mixing the output takes less time while no setting
-  or filter change is ramping. With short filters, where the mix is much of
-  the work, a Linux cloud machine spent 4–8% less time per frame; with
-  long filters the difference was within its noise. The output is the same
-  bit for bit
+- Plug-ins and the experimental PCM stream (PERF-85): mixing the output
+  takes less time while no setting or filter change is ramping. With short
+  filters, where the mix is much of the work, a Linux cloud machine spent
+  4–8% less time per frame; with long filters the difference was within
+  its noise. The output is the same bit for bit
   ([measurements](../docs/develop/fft-measurements.md#mixing-in-the-steady-state)).
 
 ## Done
