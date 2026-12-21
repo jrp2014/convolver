@@ -329,10 +329,7 @@ NSTextField* heading(const char* words) {
     return text;
 }
 
-// A new problem while the window is open is said once, as it is shown;
-// a notice, or the same problem again, is not.
-if (message_announced(before, *m, !announce))
-        NSAccessibilityPostNotificationWithUserInfo(// AU-22: the file chosen in the dialog or dropped on the window, made
+// AU-22: the file chosen in the dialog or dropped on the window, made
 // readable where the host runs plug-ins in a sandbox. In GarageBand's
 // plug-in process (AUHostingServiceXPC) a filter.cfg chosen in Downloads
 // could not be read (jrp's 1.2.7 smoke test). A URL from the dialog or a
@@ -348,35 +345,35 @@ if (message_announced(before, *m, !announce))
 constexpr NSUInteger kept_scopes = 64;
 
 NSString* readable_path(NSURL* url) {
-        // The main thread's, like every caller; oldest first.
-        static NSMutableArray<NSURL*>* scoped = [NSMutableArray array];
-        if ([url startAccessingSecurityScopedResource]) {
-            NSString* path = url.URLByStandardizingPath.path;
-            const auto let_go = [](NSUInteger i) {
-                [scoped[i] stopAccessingSecurityScopedResource];
-                [scoped removeObjectAtIndex:i];
-            };
-            for (NSUInteger i = 0; i < scoped.count; ++i) {
-                if ([scoped[i].URLByStandardizingPath.path isEqualToString:path]) {
-                    let_go(i);
-                    break;
-                }
+    // The main thread's, like every caller; oldest first.
+    static NSMutableArray<NSURL*>* scoped = [NSMutableArray array];
+    if ([url startAccessingSecurityScopedResource]) {
+        NSString* path = url.URLByStandardizingPath.path;
+        const auto let_go = [](NSUInteger i) {
+            [scoped[i] stopAccessingSecurityScopedResource];
+            [scoped removeObjectAtIndex:i];
+        };
+        for (NSUInteger i = 0; i < scoped.count; ++i) {
+            if ([scoped[i].URLByStandardizingPath.path isEqualToString:path]) {
+                let_go(i);
+                break;
             }
-            if (scoped.count == kept_scopes)
-                let_go(0);
-            [scoped addObject:url];
         }
-        return url.path;
+        if (scoped.count == kept_scopes)
+            let_go(0);
+        [scoped addObject:url];
+    }
+    return url.path;
 }
 
 // The first file dropped on the window, as if chosen.
 NSURL* dropped_file(id<NSDraggingInfo> sender) {
-        NSArray<NSURL*>* urls = [sender.draggingPasteboard
-            readObjectsForClasses:@[ [NSURL class] ]
-                          options:@{
-                              NSPasteboardURLReadingFileURLsOnlyKey : @YES
-                          }];
-        return urls.firstObject;
+    NSArray<NSURL*>* urls =
+        [sender.draggingPasteboard readObjectsForClasses:@[ [NSURL class] ]
+                                                 options:@{
+                                                     NSPasteboardURLReadingFileURLsOnlyKey : @YES
+                                                 }];
+    return urls.firstObject;
 }
 
 } // namespace
