@@ -80,6 +80,9 @@ enum class ConvolverSettingKind { gain, gainMode, mix, latency, bypass };
 // PLUG-110: the note under the Gain row (among `values`), always shown, so
 // the window can give it a slot of fixed height; nil without Gain mode.
 @property(readonly, nonatomic, nullable) NSTextField* gainNoteField;
+// The note beside the Latency menu, for its slot the same; nil without
+// Latency.
+@property(readonly, nonatomic, nullable) NSTextField* latencyNoteField;
 @end
 
 NS_ASSUME_NONNULL_END

@@ -424,9 +424,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* playback_;
     NSLayoutConstraint* workspaceHeight_; // Only below the least height: the workspace whole.
     NSLayoutConstraint* playbackBottom_;  // Otherwise: playback keeps the bottom edge.
-    NSLayoutConstraint* gainSlot_;        // The notes' slots under Gain and Mix,
-    NSLayoutConstraint* mixSlot_;         // of fixed height (gain_note_texts()).
+    NSLayoutConstraint* gainSlot_;        // The notes' slots under Gain and Mix
+    NSLayoutConstraint* mixSlot_;         // and beside Latency, of fixed height
+    NSLayoutConstraint* latencySlot_;     // (gain_note_texts()).
     NSTextField* gainNoteField_;
+    NSTextField* latencyNoteField_;
     std::array<CGFloat, workspaces.size()> scrolled_; // Each workspace's scroll position,
     std::array<NSView*, workspaces.size()> focused_;  // and the control it had focused.
     NSScrollView* scroll_; // The problems area's explanation, scrolling past its height.
@@ -516,6 +518,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     body_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, opening_width, 400)];
     body_.translatesAutoresizingMaskIntoConstraints = NO;
     body_.hasVerticalScroller = YES;
+    body_.hasHorizontalScroller = YES; // Narrower than the least width.
     body_.autohidesScrollers = YES;
     body_.scrollerStyle = NSScrollerStyleLegacy; // PLUG-109: visible while there is more.
     body_.borderType = NSNoBorder;
@@ -612,13 +615,22 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [top_line addView:badge inGravity:NSStackViewGravityTrailing];
     [top_line addView:_bypassButton inGravity:NSStackViewGravityTrailing];
     [top_line setCustomSpacing:14 afterView:badge];
-    widths_.view(top_line, inner);
+    // PLUG-110: as wide as the rest, but never past the view's edge, so
+    // Bypass stays in sight in a window the host keeps narrower than the
+    // least width (the body then scrolls sideways).
+    top_line.translatesAutoresizingMaskIntoConstraints = NO;
+    NSLayoutConstraint* top_wide = [top_line.widthAnchor constraintEqualToConstant:inner];
+    top_wide.priority = NSLayoutPriorityDefaultHigh;
+    widths_.constraint(top_wide, inner);
+    top_wide.active = YES;
     topLine_ = top_line;
     [self addSubview:top_line];
     [self addSubview:body_];
     [NSLayoutConstraint activateConstraints:@[
         [top_line.topAnchor constraintEqualToAnchor:self.topAnchor constant:12],
         [top_line.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:margin],
+        [top_line.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor
+                                                          constant:-margin],
         [body_.topAnchor constraintEqualToAnchor:top_line.bottomAnchor constant:10],
         [body_.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [body_.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
@@ -964,6 +976,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         gainSlot_ = [gainNoteField_.heightAnchor constraintEqualToConstant:0];
         gainSlot_.active = YES;
     }
+    latencyNoteField_ = settings_.latencyNoteField;
+    if (latencyNoteField_) {
+        latencySlot_ = [latencyNoteField_.heightAnchor constraintEqualToConstant:0];
+        latencySlot_.active = YES;
+    }
     [self measureSlot];
     _settingSliders = settings_.sliders;
     _settingMenus = settings_.menus;
@@ -1039,7 +1056,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [workspaces_ layoutSubtreeIfNeeded];
     const CGFloat workspace = ceil(workspaces_.fittingSize.height);
     const CGFloat playback = [self playbackHeight];
-    const auto f = frame_layout({.height = size.height,
+    // Narrower than the layout, the body scrolls sideways, its scroller
+    // taking from the height.
+    const CGFloat layout_width = std::max(size.width, window_width(size.width));
+    const CGFloat sideways = size.width < layout_width
+                                 ? [NSScroller scrollerWidthForControlSize:NSControlSizeRegular
+                                                             scrollerStyle:NSScrollerStyleLegacy]
+                                 : 0;
+    const auto f = frame_layout({.height = size.height - sideways,
                                  .top_line = top_line,
                                  .top = top,
                                  .explanation = whole,
@@ -1060,8 +1084,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         workspaceHeight_.active = NO;
         playbackBottom_.active = YES;
     }
-    const CGFloat below = std::max<CGFloat>(0, size.height - top_line);
-    [bodyDocument_ setFrameSize:NSMakeSize(size.width, f.forced ? ceil(f.body) : below)];
+    const CGFloat below = std::max<CGFloat>(0, size.height - sideways - top_line);
+    [bodyDocument_ setFrameSize:NSMakeSize(layout_width, f.forced ? ceil(f.body) : below)];
     [self layoutSubtreeIfNeeded];
     // What rounding left between the workspace's height and its content
     // goes to the plot, while the workspace does not scroll.
@@ -1076,7 +1100,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (f.forced) {
         // The body as tall as what it holds, so all of it can be reached.
         [self layoutSubtreeIfNeeded];
-        [bodyDocument_ setFrameSize:NSMakeSize(size.width, NSMaxY(playback_.frame) + 12)];
+        [bodyDocument_ setFrameSize:NSMakeSize(layout_width, NSMaxY(playback_.frame) + 12)];
     }
     [self keepPlace:body_];
     [self layoutSubtreeIfNeeded];
@@ -1174,8 +1198,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
 // The slots of fixed height: Speakers' under the rows, the height of the
 // longer of its two texts at its width, so the one shown never moves what
-// is under it; PLUG-110: the notes under Gain and Mix, the height of their
-// longest notes, so playback never changes height.
+// is under it; PLUG-110: the notes under Gain and Mix and beside Latency,
+// the height of their longest notes, so playback never changes height.
 - (void)measureSlot {
     NSAttributedString* shown = _outputAdviceField.attributedStringValue;
     slotHeight_.constant = tallest(_outputAdviceField, {meter_note(), "⚠︎ " + clip_note()});
@@ -1187,6 +1211,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         gainSlot_.constant = tallest(gainNoteField_, gain_note_texts());
     if (mixSlot_)
         mixSlot_.constant = tallest(_mixNoteField, mix_note_texts());
+    if (latencySlot_)
+        latencySlot_.constant = tallest(latencyNoteField_, latency_note_texts());
 }
 
 // EDGE-2: a size the host gave the view other than its own: the user

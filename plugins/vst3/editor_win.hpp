@@ -9,6 +9,10 @@ namespace convolver::vst3::win {
 inline constexpr wchar_t window_class[] = L"ConvolverVST3Window";
 // EDGE-2 step 7: the Response workspace's plot (editor_win_plot.hpp).
 inline constexpr wchar_t plot_class[] = L"ConvolverVST3ResponsePlot";
+// PLUG-110: the panes in it, which scroll: the body under the top line
+// (only while the host keeps the window shorter than its least height) and,
+// in the body, the workspace shown (whenever it is taller than its room).
+inline constexpr wchar_t pane_class[] = L"ConvolverVST3Pane";
 
 // The controls. PLUG-102: in the Option E layout (step 1 of the filter
 // banks plan), top to bottom and in Tab order, as the macOS window: the top
@@ -75,6 +79,11 @@ enum Control : int {
     response_speaker_label,
     response_speaker,
     response_level,
+    // PLUG-110: the panes (pane_class): the body, holding everything under
+    // the top line, and the workspace in it, holding Response, Speakers
+    // and Details.
+    body_pane = 195,
+    workspace_pane,
     // The settings: Gain, Gain mode, Mix and Latency, each with
     // setting_stride identifiers from settings + setting_stride * i: its
     // label, its trackbar or list, its value (a typed box, the note under

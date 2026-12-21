@@ -372,6 +372,17 @@ std::vector<std::string> mix_note_texts() {
     return texts;
 }
 
+std::vector<std::string> latency_note_texts() {
+    std::vector<std::string> texts;
+    // The most frames at the lowest rate a host runs at: the longest time.
+    const auto most = static_cast<double>(host_latencies.back());
+    for (const int rate : {8000, 0})
+        for (const auto& [waits, next_start] :
+             {std::pair{false, false}, std::pair{true, false}, std::pair{false, true}})
+            texts.push_back(latency_note(most, rate, waits, next_start));
+    return texts;
+}
+
 double least_height(double top_line, double top, double keep, double playback) {
     return top_line + top + keep + least_workspace + playback;
 }

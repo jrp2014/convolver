@@ -201,12 +201,14 @@ struct FrameSize {
 };
 FrameSize opening_size(FrameSize remembered, FrameSize screen, double least);
 
-// PLUG-110: every text the note under Gain (gain_note()) or under Mix
-// (mix_note()) can show, with the longest figures, so each window gives
-// each note a slot of fixed height, the tallest of these at its width, and
-// a change of Gain mode or of the dry signal moves no control.
+// PLUG-110: every text the note under Gain (gain_note()), under Mix
+// (mix_note()) or beside Latency (latency_note()) can show, with the
+// longest figures, so each window gives each note a slot of fixed height,
+// the tallest of these at its width, and a change of Gain mode, of the dry
+// signal or of Latency moves no control.
 std::vector<std::string> gain_note_texts();
 std::vector<std::string> mix_note_texts();
+std::vector<std::string> latency_note_texts();
 
 // PLUG-52: tooltips both windows give. slider_help() is for the Gain or Mix
 // slider (`name`), with the click that puts its default back

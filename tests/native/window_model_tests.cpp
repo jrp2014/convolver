@@ -446,6 +446,14 @@ void frame_tests() {
                                                std::string::npos;
                                     }),
             "the Mix note's texts");
+    const auto latencies = latency_note_texts();
+    require(latencies.size() == 6 &&
+                std::ranges::any_of(latencies,
+                                    [](const std::string& t) {
+                                        return t == "Adds 512.0 ms; pending: the previous latency "
+                                                    "still plays";
+                                    }),
+            "the Latency note's texts");
 
     // The opening size: the user's last, or 560 by 640, within the screen.
     require(opening_size({}, {}, 500) == FrameSize{layout::width, opening_height},

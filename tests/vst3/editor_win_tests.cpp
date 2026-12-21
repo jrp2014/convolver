@@ -88,10 +88,53 @@ void pump() {
         DispatchMessageW(&message);
     }
 }
+// The control with identifier `id` in the window, or null: PLUG-110, in
+// the window itself (the top line), or in its body or workspace pane.
+HWND find_item(HWND view, int id) {
+    if (HWND control = GetDlgItem(view, id))
+        return control;
+    struct Search {
+        int id;
+        HWND found;
+    } search{id, nullptr};
+    EnumChildWindows(
+        view,
+        [](HWND child, LPARAM l) -> BOOL {
+            auto* s = reinterpret_cast<Search*>(l);
+            if (GetDlgCtrlID(child) != s->id)
+                return TRUE;
+            s->found = child;
+            return FALSE;
+        },
+        reinterpret_cast<LPARAM>(&search));
+    return search.found;
+}
 HWND item(HWND view, int id) {
-    HWND control = GetDlgItem(view, id);
+    HWND control = find_item(view, id);
     require(control != nullptr, "no control " + std::to_string(id));
     return control;
+}
+// PLUG-110: a pane's vertical (or sideways) scroll bar: whether it has
+// more than it shows, and where it is.
+SCROLLINFO scroll_of(HWND pane, int bar = SB_VERT) {
+    SCROLLINFO info{};
+    info.cbSize = sizeof info;
+    info.fMask = SIF_ALL;
+    GetScrollInfo(pane, bar, &info);
+    return info;
+}
+bool scrolls(HWND pane, int bar = SB_VERT) {
+    const auto info = scroll_of(pane, bar);
+    return info.nPage > 0 && info.nMax + 1 > static_cast<int>(info.nPage);
+}
+// Whether `control` lies inside `pane`'s client area, as scrolled.
+bool in_view(HWND control, HWND pane) {
+    RECT r{}, room{};
+    GetWindowRect(control, &r);
+    MapWindowPoints(nullptr, pane, reinterpret_cast<POINT*>(&r), 2);
+    GetClientRect(pane, &room);
+    return r.top >= room.top && r.bottom <= room.bottom && r.left >= room.left &&
+           r.right <= room.right;
 }
 HWND setting(HWND view, int row, int part) {
     return item(view, win::settings + win::setting_stride * row + part);
@@ -571,9 +614,9 @@ void window(const fs::path& picture) {
                 fits(setting(shown, 1, win::value)),
             "the note under the Gain row is not in the notes' small type, or is cut off");
     reads(gain, L"Each filter gets its own gain when it loads.", "Gain in No clipping");
-    // The host's Manual (its generic controls, or a preset): the note goes
-    // and the rows below close up over it, as on macOS; the host's No
-    // clipping brings both back.
+    // The host's Manual (its generic controls, or a preset): the note goes,
+    // and (PLUG-110) its slot stays, so nothing under it moves; the host's
+    // No clipping brings it back.
     HWND gain_note = setting(shown, 1, win::value);
     const auto mix_top = [&] {
         RECT r{};
@@ -583,8 +626,8 @@ void window(const fs::path& picture) {
     const LONG with_note = mix_top();
     c.setParamNormalized(gain_mode_id, 0.0);
     tick(shown, win::refresh_timer);
-    require(text(gain_note).empty() && !IsWindowVisible(gain_note) && mix_top() < with_note,
-            "the host's Manual left the note's space: " + utf8(text(gain_note)));
+    require(text(gain_note).empty() && mix_top() == with_note,
+            "the host's Manual moved Mix: " + utf8(text(gain_note)));
     c.setParamNormalized(gain_mode_id, 1.0);
     tick(shown, win::refresh_timer);
     require(text(gain_note) == L"Each filter gets its own gain when it loads." &&
@@ -593,20 +636,17 @@ void window(const fs::path& picture) {
     const auto check_delay = [&](convolver::GainMode next) {
         const auto refresh = [&] { tick(shown, win::refresh_timer); };
         const auto current = delayed_gain_report(p, c, next, refresh, [&] {
-            const bool had_note = IsWindowVisible(gain_note) != FALSE;
             const LONG before = mix_top();
             refresh();
             require(SendMessageW(mode, CB_GETCURSEL, 0, 0) == static_cast<LRESULT>(next) &&
                         text(gain_box) == L"\u2026" &&
                         (GetWindowLongPtrW(gain_box, GWL_STYLE) & ES_READONLY) &&
-                        !IsWindowEnabled(gain) && text(gain_note).empty() &&
-                        !IsWindowVisible(gain_note) && (!had_note || mix_top() < before),
+                        !IsWindowEnabled(gain) && text(gain_note).empty() && mix_top() == before,
                     "pending Gain: " + utf8(text(gain_box)) + " | " + utf8(text(gain_note)));
             reads(gain, wide(convolver::view::pending_gain_help), "pending Gain");
         });
         require(utf8(text(gain_box)) == current.gain_played &&
-                    utf8(text(gain_note)) == current.gain_note &&
-                    (IsWindowVisible(gain_note) != FALSE) == !current.gain_note.empty(),
+                    utf8(text(gain_note)) == current.gain_note && fits(gain_note),
                 "Gain did not follow the matching report: " + utf8(text(gain_box)));
     };
     check_delay(convolver::GainMode::estimate); // Hide the old note until the report arrives.
@@ -1114,72 +1154,92 @@ void window(const fs::path& picture) {
 
     SendMessageW(shown, WM_KEYDOWN, VK_TAB, 0);
     require(GetFocus() == GetNextDlgTabItem(shown, nullptr, FALSE), "Tab from the background");
-    require(GetWindowLongW(item(shown, win::reference), GWL_STYLE) & WS_VSCROLL,
-            "Technical details need a scrollbar");
+    // PLUG-110: Technical details are whole, with no scroll bar of their
+    // own: the workspace scrolls as one.
+    require(!(GetWindowLongW(item(shown, win::reference), GWL_STYLE) & WS_VSCROLL),
+            "Technical details scroll on their own");
 
-    // Showing the file, software and log lines (in Details) makes the
-    // window taller: it asks the host for the new size.
+    // Showing the file, software and log lines (in Details) never changes
+    // the window's size or asks the host for another; the workspace
+    // scrolls, its scroll bar in sight (PLUG-109), and nothing outside it
+    // moves.
     show_workspace(shown, convolver::view::Workspace::details);
     frame.asked.clear();
+    HWND workspace = item(shown, win::workspace_pane);
+    HWND body = item(shown, win::body_pane);
+    const RECT window_before = own_rect(shown);
+    const RECT gain_before = own_rect(setting(shown, 0, win::control));
+    const RECT bypass_before = own_rect(item(shown, win::bypass));
     click(item(shown, win::reference_toggle));
-    RECT own;
-    GetWindowRect(shown, &own);
-    require(IsWindowVisible(item(shown, win::reference)) && !frame.asked.empty() &&
-                frame.asked.back().getHeight() == own.bottom - own.top &&
-                frame.asked.back().getWidth() == 560,
-            "no resize request for a taller window");
+    require(IsWindowVisible(item(shown, win::reference)) && frame.asked.empty() &&
+                same_rect(own_rect(shown), window_before) &&
+                same_rect(own_rect(setting(shown, 0, win::control)), gain_before) &&
+                same_rect(own_rect(item(shown, win::bypass)), bypass_before) &&
+                scrolls(workspace) && !scrolls(body),
+            "Technical details moved the window: " + std::to_string(frame.asked.size()) +
+                " resize requests");
+    // Scrolled to the end, then Details shown again from elsewhere: each
+    // workspace keeps its place.
+    SendMessageW(workspace, WM_VSCROLL, SB_BOTTOM, 0);
+    pump();
+    const int place = scroll_of(workspace).nPos;
+    require(place > 0, "the workspace did not scroll: " + std::to_string(place));
+    show_workspace(shown, convolver::view::Workspace::speakers);
+    require(scroll_of(workspace).nPos == 0, "Speakers did not open at its own top");
+    show_workspace(shown, convolver::view::Workspace::details);
+    require(scroll_of(workspace).nPos == place,
+            "Details lost its place: " + std::to_string(scroll_of(workspace).nPos));
+    // A control out of sight that takes the focus (Tab) comes into view.
+    if (!in_view(item(shown, win::reference_toggle), workspace)) {
+        SetFocus(item(shown, win::reference_toggle));
+        pump();
+        require(in_view(item(shown, win::reference_toggle), workspace),
+                "the focused control is out of sight");
+    }
     ViewRect now_size;
     require(view->getSize(&now_size) == kResultTrue &&
-                now_size.getHeight() == frame.asked.back().getHeight(),
-            "the host's size was not kept");
-    // PLUG-102: Processing time lines arriving with audio (EDGE-23) scroll
-    // in the details' height rather than resize the window (decision 25).
+                now_size.getHeight() == window_before.bottom - window_before.top,
+            "the view's size changed");
+    // PLUG-102: Processing time lines arriving with audio (EDGE-23) never
+    // resize the window (decision 25).
     {
         const RECT before = own_rect(shown);
-        const auto asks = frame.asked.size();
         play(p, 0.25f, 4);
         tick(shown, win::refresh_timer);
-        require(same_rect(own_rect(shown), before) && frame.asked.size() == asks &&
+        require(same_rect(own_rect(shown), before) && frame.asked.empty() &&
                     text(item(shown, win::reference)).find(L"Average block") != std::wstring::npos,
                 "Processing time resized the window or was not shown: " +
                     utf8(text(item(shown, win::reference))));
     }
-    // PLUG-102: a host that keeps the window shorter than it asks. The
-    // window gives way: Technical details scroll in less height, down to
-    // a few lines (least_part in window_model.hpp, 48 at 96 DPI), and the top
-    // line stays at the top of the host's window. A host that then gives
-    // more room has it taken.
+    // PLUG-110: a host that forces the window shorter than its least
+    // height. Everything stays reachable: the body scrolls under the top
+    // line, Bypass in sight; given its size back, the body no longer
+    // scrolls.
     {
         const auto height = [](const RECT& r) { return r.bottom - r.top; };
-        click(item(shown, win::reference_toggle)); // Folded again.
-        const RECT folded = own_rect(shown);
-        const double scale = (folded.right - folded.left) / 560.0;
-        const auto least = static_cast<int>(std::lround(48 * scale));
-        frame.refuse = true;
-        frame.asked.clear();
-        click(item(shown, win::reference_toggle));
-        const RECT kept = own_rect(shown);
-        const int details = height(own_rect(item(shown, win::reference)));
+        const RECT given = own_rect(shown);
+        ViewRect least(0, 0, given.right - given.left, 10);
+        require(view->checkSizeConstraint(&least) == kResultTrue, "the least height");
+        ViewRect squeezed(0, 0, given.right - given.left, least.getHeight() - 150);
+        require(view->onSize(&squeezed) == kResultTrue, "onSize short");
+        pump();
         RECT area{};
         GetClientRect(host, &area);
         MapWindowPoints(host, nullptr, reinterpret_cast<POINT*>(&area), 2);
-        const int asked = frame.asked.empty() ? 0 : frame.asked.back().getHeight();
-        require(asked > height(folded) && height(kept) < asked &&
-                    IsWindowVisible(item(shown, win::reference)) && details >= least - 1 &&
-                    (details <= least + 1 || height(kept) <= height(folded)) &&
-                    own_rect(item(shown, win::choose)).top >= area.top &&
-                    own_rect(item(shown, win::bypass)).right <= area.right,
-                "a host that keeps the window short: " + std::to_string(height(kept)) +
-                    " high, asked " + std::to_string(asked) + ", the host's " +
-                    std::to_string(height(folded)) + ", Technical details " +
-                    std::to_string(details));
-        ViewRect roomier(0, 0, 560, asked + 400);
-        require(view->onSize(&roomier) == kResultTrue, "onSize");
-        require(height(own_rect(shown)) == asked &&
-                    height(own_rect(item(shown, win::reference))) > details,
-                "more room from the host was not taken: " +
-                    std::to_string(height(own_rect(shown))) + ", asked " + std::to_string(asked));
-        frame.refuse = false;
+        require(height(own_rect(shown)) == squeezed.getHeight() && scrolls(body) &&
+                    !scrolls(workspace) && in_view(item(shown, win::bypass), shown) &&
+                    own_rect(item(shown, win::bypass)).bottom <= area.bottom,
+                "a host that forces the window short: " + std::to_string(height(own_rect(shown))));
+        SendMessageW(body, WM_VSCROLL, SB_BOTTOM, 0);
+        pump();
+        require(in_view(setting(shown, 3, win::control), body) &&
+                    in_view(item(shown, win::bypass), shown),
+                "Latency out of reach in a short window");
+        ViewRect back(0, 0, given.right - given.left, height(given));
+        require(view->onSize(&back) == kResultTrue && !scrolls(body) &&
+                    same_rect(own_rect(setting(shown, 0, win::control)), gain_before),
+                "the size given back");
+        require(frame.asked.empty(), "the window asked the host for a size");
     }
     RedrawWindow(host, nullptr, nullptr,
                  RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
@@ -1314,14 +1374,12 @@ void window(const fs::path& picture) {
     menu(win::menu_reload);
     tick(shown, win::refresh_timer);
     const RECT window_now = own_rect(shown), choose_now = own_rect(item(shown, win::choose));
-    require(text(item(shown, win::status)) == L"Active" &&
-                window_now.bottom - window_now.top < window_then.bottom - window_then.top &&
+    require(text(item(shown, win::status)) == L"Active" && same_rect(window_now, window_then) &&
                 choose_now.top - window_now.top == choose_then.top - window_then.top &&
                 !IsWindowVisible(item(shown, win::problem_headline)) &&
                 !IsWindowVisible(item(shown, win::message)),
-            "recovery did not collapse message space or moved Choose Filter: " +
-                utf8(text(item(shown, win::status))) + ", height " +
-                std::to_string(window_now.bottom - window_now.top) + ", was " +
+            "recovery moved the window or Choose Filter: " + utf8(text(item(shown, win::status))) +
+                ", height " + std::to_string(window_now.bottom - window_now.top) + ", was " +
                 std::to_string(window_then.bottom - window_then.top));
     require(text(item(shown, win::watch_note)) == L"Reloads when room.wav changes." &&
                 IsWindowVisible(item(shown, win::watch_note)),
@@ -1342,8 +1400,8 @@ void window(const fs::path& picture) {
     c.setParamNormalized(bypass_id, 0.0);
     tick(shown, win::refresh_timer);
     // PLUG-67: a window closed while it showed a refusal, whose filter was
-    // fixed while it was closed, opens as tall as a new window showing what
-    // plays now, without the refusal's height as a blank gap.
+    // fixed while it was closed, opens showing what plays now, without the
+    // refusal's room as a blank gap; PLUG-110: at the host's size.
     drop(shown, broken);
     require(text(item(shown, win::status)) == L"Active", "the refusal again");
     const RECT refused_window = own_rect(shown);
@@ -1355,8 +1413,10 @@ void window(const fs::path& picture) {
     require(shown != nullptr && text(item(shown, win::status)) == L"Active",
             "not Active when attached after the fix");
     const RECT fixed_window = own_rect(shown);
-    require(fixed_window.bottom - fixed_window.top < refused_window.bottom - refused_window.top,
-            "the window opened with the closed refusal's height: " +
+    require(same_rect(fixed_window, refused_window) &&
+                !IsWindowVisible(item(shown, win::problem_headline)) &&
+                own_rect(item(shown, win::description)).top < description_then.top,
+            "the window opened with the closed refusal's room: " +
                 std::to_string(fixed_window.bottom - fixed_window.top) + ", refused " +
                 std::to_string(refused_window.bottom - refused_window.top));
     // PLUG-45: an example from Try an Example loads its list, which plays
@@ -1392,11 +1452,10 @@ void window(const fs::path& picture) {
     p.terminate();
 }
 
-// PLUG-50: the note under the Gain row is in the size a view asks for
-// before it is attached, before any control holds its text: a project
-// restored in No clipping, with no filter, opens taller than one in Manual.
-// (Other parts, such as Details' Audio facts, still arrive after opening,
-// so the opening size is not compared with the size the window then asks.)
+// PLUG-50: the note under the Gain row has room in the window as it opens,
+// before any control holds its text. PLUG-110: in a slot of its own, so a
+// project restored in No clipping, with no filter, opens at the same size
+// as one in Manual, and the note fits.
 void gain_note_in_opening_size() {
     HostApplication context;
     Handler handler; // Outlive the controller and the view, which hold them.
@@ -1424,8 +1483,8 @@ void gain_note_in_opening_size() {
     const int32 manual = opening_height();
     c.setParamNormalized(gain_mode_id, 1.0); // No clipping, with no filter.
     const int32 with_note = opening_height();
-    require(with_note > manual,
-            "the opening size has no room for the Gain note: " + std::to_string(with_note) +
+    require(with_note == manual,
+            "the Gain note changed the opening size: " + std::to_string(with_note) +
                 " in No clipping, " + std::to_string(manual) + " in Manual");
     IPlugView* view = c.createView(ViewType::kEditor);
     ViewRect size;
@@ -1479,7 +1538,7 @@ void mix_note() {
     }
     bool ignored = false;
     for (int id = win::audio_rows; id < win::audio_rows + 60; ++id)
-        if (HWND fact = GetDlgItem(shown, id))
+        if (HWND fact = find_item(shown, id))
             ignored = ignored || text(fact).find(L"inputs 3\u20136 ignored") != std::wstring::npos;
     require(ignored, "Host channels does not name the ignored inputs");
     // PLUG-76: bypassing a crossover with no dry signal shows the visible
@@ -1510,10 +1569,11 @@ void mix_note() {
 // EDGE-2: the user resizes the window where the host lets them. The host
 // asks checkSizeConstraint() for each size while the edge is dragged, then
 // gives it (onSize): the window takes a width from 560 to 1,600 units and
-// a height no shorter than its content at its least; the plot takes the
-// extra height and width, and gives up height first, down to its least;
-// where the window is wide enough, Show Cursor and Copy Data stand beside
-// Plot shows; the size is remembered for the next window.
+// a height no shorter than its least (PLUG-110: from its controls, never
+// from what they show); the plot takes the extra height and width, and
+// gives up height first, down to its least; where the window is wide
+// enough, Show Cursor and Copy Data stand beside Plot shows; the user's
+// size is remembered for the next window, a host's is not.
 void window_resizing() {
     std::error_code ignored;
     std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
@@ -1565,8 +1625,8 @@ void window_resizing() {
                 huge.getHeight() == units(900),
             "resizing: too wide became " + std::to_string(huge.getWidth()));
 
-    // A drag that changes only the width: the window asks the host for
-    // the height its content then takes, so the two never differ.
+    // A drag that changes only the width: the window keeps the height it
+    // has (PLUG-110: it never asks the host for another).
     ViewRect wider(0, 0, units(760), height_of(opened));
     require(view->checkSizeConstraint(&wider) == kResultTrue &&
                 wider.getHeight() == height_of(opened) && view->onSize(&wider) == kResultTrue,
@@ -1681,6 +1741,13 @@ void window_resizing() {
     ViewRect kept(0, 0, units(960), units(800));
     require(view->checkSizeConstraint(&kept) == kResultTrue && view->onSize(&kept) == kResultTrue,
             "resizing: 960");
+    // PLUG-110: a size the host gives without asking first (a host or a
+    // screen limit) is taken, never remembered.
+    ViewRect hosts(0, 0, units(1000), units(700));
+    require(view->onSize(&hosts) == kResultTrue && width_of(own_rect(shown)) == units(1000) &&
+                height_of(own_rect(shown)) == units(700),
+            "resizing: the host's size");
+    require(frame.asked.empty(), "resizing asked the host for a size");
     // Remembered even where the host destroys its window first.
     DestroyWindow(host);
     require(view->removed() == kResultOk, "resizing: remove");
@@ -1692,8 +1759,14 @@ void window_resizing() {
                 std::to_string(remembered.window_height));
     IPlugView* next = c.createView(ViewType::kEditor);
     ViewRect next_size;
+    // Within the main screen's work area, as the window opens.
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    const auto expected = convolver::view::opening_size(
+        {960, 800}, {(work.right - work.left) / scale, (work.bottom - work.top) / scale}, 0);
     require(next && next->getSize(&next_size) == kResultTrue &&
-                next_size.getWidth() == units(960) && next_size.getHeight() >= units(800) - 1,
+                std::abs(next_size.getWidth() - units(expected.width)) <= 1 &&
+                std::abs(next_size.getHeight() - units(expected.height)) <= 1,
             "resizing: the next window opens at " + std::to_string(next_size.getWidth()) + " x " +
                 std::to_string(next_size.getHeight()));
     next->release();

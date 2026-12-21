@@ -134,6 +134,8 @@ constexpr CGFloat unit_field = layout::unit_width;
                 // rather than losing its end.
                 value = wrapping(body_font(), secondary_text(),
                                  layout::form_content - 12 - menu.fittingSize.width);
+                if (setting.kind == ConvolverSettingKind::latency)
+                    _latencyNoteField = value;
                 stretches(value);
                 NSStackView* row =
                     stack(@[ menu, value ], NSUserInterfaceLayoutOrientationHorizontal, 12);

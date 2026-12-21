@@ -1514,9 +1514,10 @@ void files() {
     // PLUG-110: the frame and every playback control, which nothing the
     // window shows may move (stays_put below).
     const NSRect frame_then = view.frame;
-    NSArray<NSView*>* playback =
-        [[view.settingSliders arrayByAddingObjectsFromArray:view.settingMenus]
-            arrayByAddingObjectsFromArray:view.settingValues];
+    NSMutableArray<NSView*>* playback = [NSMutableArray array];
+    [playback addObjectsFromArray:view.settingSliders];
+    [playback addObjectsFromArray:view.settingMenus];
+    [playback addObjectsFromArray:view.settingValues];
     std::vector<NSRect> playback_then;
     for (NSView* v in playback)
         playback_then.push_back(in_view(v));
@@ -2174,6 +2175,16 @@ void response_workspace() {
         require(NSWidth(view.frame) == 300 && !response.optionsBeside &&
                     response.cursorButton.superview != response.plotShowsMenu.superview,
                 "resizing: at 300 points, view " + text(NSStringFromRect(view.frame)));
+        // PLUG-110: narrower than the least width, the top line keeps
+        // Bypass inside the window, and the body scrolls sideways.
+        [view takeSize:NSMakeSize(420, NSHeight(opened)) user:NO];
+        [view layoutSubtreeIfNeeded];
+        const NSRect bypass_at = [view convertRect:view.bypassButton.bounds
+                                          fromView:view.bypassButton];
+        NSScrollView* body = view.workspaceBar.enclosingScrollView;
+        require((view.bypassButton.hidden || NSContainsRect(view.bounds, bypass_at)) &&
+                    NSWidth(body.documentView.frame) >= 560 && body.hasHorizontalScroller,
+                "resizing: at 420 points, Bypass at " + text(NSStringFromRect(bypass_at)));
         [view takeSize:opened.size user:NO];
     }
     [host close];
