@@ -18,7 +18,7 @@ namespace convolver {
 // The filter `path` holds, chosen from a list by `selection` as the CLI
 // chooses, with its coefficients embedded, its sound files read by `reader`
 // (detail::libsndfile_files() or, in the Audio Unit, audio_toolbox_files()),
-// reporting, explaining and choosing as `load` says (load_configuration()).
+// reporting, explaining and choosing as `load` says (detail::LoadOptions).
 // Its `chosen_paths` receives what the chosen filter was read from: the
 // file, each list and configuration visited, and the chosen configuration's
 // IRs, not those of list entries passed over. Throws as
