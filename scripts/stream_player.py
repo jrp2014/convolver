@@ -197,10 +197,15 @@ def main():
                 client = Client(parent)
                 server, url = controller(client, [f'{i} - {p.name}' for i, p in enumerate(args.filters)])
                 with server:
-                    print(url, file=sys.stderr, flush=True)
                     thread = threading.Thread(target=server.serve_forever, daemon=True)
                     thread.start()
                     try:
+                        # ROBUST-25: the address only once the server runs and
+                        # shutdown() is sure to stop it. Printed earlier, a
+                        # Ctrl-C as soon as it appeared could land while the
+                        # thread started, and closing the server under it
+                        # printed a traceback.
+                        print(url, file=sys.stderr, flush=True)
                         code = player.wait()
                         # Killed by a signal: the shell's 128 + signal number.
                         return 128 - code if code < 0 else code
