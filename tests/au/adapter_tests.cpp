@@ -3194,7 +3194,7 @@ int main(int argc, char** argv) {
     au::stream_formats_read_for_tests = note_formats_read; // AU-23, idle until a test names a unit.
     if (argc == 3 && std::string(argv[1]) == "--end-abruptly")
         return log_then_end(argv[2]);
-    const auto failed = convolver::test::run_cases(
+    const auto failed = convolver::test::run_selected(
         {
             {"channel_capabilities", channel_capabilities},
             {"timing_in_seconds", timing_in_seconds},
@@ -3234,7 +3234,7 @@ int main(int argc, char** argv) {
             {"chosen_file_notices", chosen_file_notices},
             {"restored_state_notices", restored_state_notices},
         },
-        [] {
+        argc, argv, [] {
             counting = false;
             never_fail = false;
             fail_countdown = 0;

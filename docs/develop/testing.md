@@ -70,16 +70,35 @@ failed case can leave set, such as an allocation guard. `native.engine`,
 `native.host_report`,
 `native.denormals`, `native.io`, `native.utilities`, `native.filter_file`,
 `native.journeys`, `native.try_examples`,
-`vst3.adapter` and `au.adapter` use it. To run a long case as a CTest test
+`vst3.adapter`, `au.adapter` and `lv2.adapter` use it. To run a long case as a CTest test
 of its own, beside the others, pass the program's arguments through
 `select_cases()` in the same header: names run those cases, `--except` and
 names run the rest, and an unknown name fails the program (CI-74;
 `native.journeys` does this, and `native.engine` (PERF-49), whose
 default-layout `idle_after_tail` cases run as `native.engine.idle_selected`
-and `native.engine.idle_baseline`). The lifecycle tests and
-`lv2.adapter` count their failed sequences themselves; the other programs
+and `native.engine.idle_baseline`). `run_selected()` does both steps.
+The lifecycle tests count their failed sequences themselves, and
+`lv2.adapter` its failed checks; the other programs
 still stop at their first failure, which goes when one is next split into
 cases.
+
+To run a failed case again alone, name it after the program's own
+arguments (TEST-4). The large programs take names this way:
+`native.host`, `vst3.adapter`, `au.adapter` and `lv2.adapter`
+(`convolver_host_tests` in the build folder, and `convolver_vst3_tests`,
+`convolver_au_tests` and `convolver_lv2_adapter` in the `plugins/vst3`,
+`plugins/au` and `plugins/lv2` folders under it), and `native.cli`, whose cases are named
+after the `*_tests` functions of
+[`cli_tests.py`](../../tests/native/cli_tests.py) without `_tests`. `lv2.adapter`'s cases
+for each example filter are named after it, such as `lifecycle/stereo`, and
+the command CTest runs shows its four arguments
+(`ctest -R lv2.adapter -N -V`). `vst3.adapter` takes a preset as
+`--preset PRESET FILTER_NAME` first, as `vst3.preset` does. For example:
+
+```sh
+build/convolver_host_tests long_callbacks_chunked
+python3 tests/native/cli_tests.py build/convolver dither option_error
+```
 
 - `native.comparison` checks the private wet-only comparison processor
   with matching on and off, a direct pink-noise power integral for a comb
