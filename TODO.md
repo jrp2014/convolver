@@ -89,6 +89,7 @@ Check the open pull requests for an ID before starting anything.
 | **VST3-47** | Keep Space, Return and Escape with the focused control in REAPER | [Mac W5 and Windows N3](docs/archive/reviews/2026-12-21-window-check-1.4.53.md) |
 | **VST3-48** | Check why Narrator misses a new refusal in REAPER | [Windows N7](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows) |
 | **PLUG-111** | Plot options as a pull-down menu, all four options in it at every width | jrp's choice of 22 December 2026, after PLUG-110 |
+| **PLUG-113** | A speaker's level bar stays full beside "no audio yet" | With the next window change, such as PLUG-111 if small |
 
 ### Order after 1.0
 
@@ -168,6 +169,7 @@ Media Foundation items are parked by owner decision instead.
 | **PERF-17** | Profiling and measurement-only work |
 | **PERF-75** | Compare [caller CPU time and stages](docs/develop/load-timing.md#later-loads) if a warm 10 s hold recurs |
 | **PERF-80** | Compare partition choices at different routing densities |
+| **PLUG-114** | Shift+Page Down drops the selection in Technical details; minor |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
@@ -384,6 +386,17 @@ done once for all three formats:
   that Details is a workspace of its own that scrolls. **Done when** the menu replaces the row on macOS and
   Windows, works from the keyboard and with a screen reader, and the
   window guide and its pictures show it.
+- [ ] **PLUG-113 — A speaker's level bar empty with "no audio yet".** In
+  Response, on macOS and Windows, a speaker's level bar can stay full
+  beside "no audio yet": the bar reads the last level after the peak was
+  reset (`level_fraction` reads the stale level while the peak is 0).
+  Noticed during #772 (22 December 2026). **Done when** the bar is empty
+  whenever its line says no audio has come, with a test on both systems.
+- [ ] **PLUG-114 — Shift+Page Down keeps the selection in Technical
+  details.** Pressing Shift with Page Down in Technical details drops the
+  text selection instead of extending it. Minor; noticed during #772
+  (22 December 2026). **Done when** Shift with Page Down and Page Up
+  extend the selection there on macOS and Windows.
 
 LV2 (Linux first; also PipeWire system audio):
 
