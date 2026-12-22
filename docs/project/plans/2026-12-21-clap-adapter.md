@@ -128,7 +128,8 @@ unsupported extensions.
 | `thread-check` (host) | Tests only | The test host exposes thread queries and independently checks callback context |
 | `render` | Conditional | Implement only if mode changes processing, e.g. skipping real-time timing via `offline_call()` during offline renders. No hard real-time requirement. Keep real-time safety by default |
 | `remote-controls` | Recommended, small | One page (Gain, Mix, Gain mode, Bypass) for Bitwig's device panel |
-| `preset-load` and the preset-discovery factory | Optional, later | A host's browser could list `.cfg` and IR files and hand Convolver a path. This would give Linux CLAP hosts, which get no window, a way to choose a filter. Which hosts support it was not checked |
+| `preset-load` | In the experimental adapter | A host can hand Convolver a path to a filter. The test host does this. A usable route for Linux users still needs checking in a real host |
+| Preset-discovery factory | Later | A host's browser could list configurations and IR files |
 | `plugin-state-converter` factory (draft) | Optional, later | Offer a host explicit state and plain and normalized automation conversions between identified plug-ins. Matching parameter IDs alone cannot migrate a project |
 | `note-ports`, `voice-info`, `track-info`, `context-menu` | Not used | Convolver has no notes; the others add nothing Convolver uses |
 
@@ -302,9 +303,9 @@ custom maps. Check REAPER and Bitwig separately.
 
 ## Build and packages
 
-- **Headers:** pin `free-audio/clap` 1.2.11 and its digest in release
-  policy. Fetch and verify it through `sources.py` for the `clap` format.
-  Include the MIT notice in the packages. Review later SDK updates separately.
+- **Headers:** use the newest formal `free-audio/clap` release through
+  `sources.py`, as for the other formats. The source manifest records
+  its commit and digest. Keep the MIT notice with the module.
 - **CMake:** `CONVOLVER_BUILD_CLAP` and `CONVOLVER_CLAP_SDK`, like the VST3
   options; a `.clap` bundle on macOS (`Contents/MacOS/Convolver`,
   `Info.plist` with its own bundle identifier), a DLL named

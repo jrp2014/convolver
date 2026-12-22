@@ -92,6 +92,7 @@ they offer.
 | The command-line tools (`convolver`, `convolver-preset`, `convolver-equalizer-apo`) and the C++ libraries | Accelerate | FFTW, or PFFFT when a plug-in is built in the same tree, as in the preview packages: one backend serves every target in a build | libsndfile, on every platform (the core library alone needs none) |
 | VST3 plug-in | Accelerate | PFFFT (built in) | For the file chosen in its window: AudioToolbox (macOS's own) on macOS, libsndfile on Linux and Windows, so configuring it there needs `CONVOLVER_BUILD_IO` on; a preset or saved project needs none |
 | Audio Unit (macOS only) | Accelerate | Not built | AudioToolbox (macOS's own), for the filter file chosen in its window; a preset needs none |
+| Experimental CLAP plug-in | Accelerate | PFFFT (built in) | AudioToolbox on macOS, libsndfile on Linux and Windows |
 | LV2 plug-in | Accelerate | PFFFT (built in) | libsndfile, for the filter file chosen in the host |
 
 What to change, and why you might:
@@ -340,7 +341,7 @@ x64:
 | `CONVOLVER_AU_SDK` | empty | AudioUnitSDK source folder |
 | `CONVOLVER_AU_FILE_READER` | AUDIOTOOLBOX | How the Audio Unit reads the filter files chosen in its window: `AUDIOTOOLBOX` (macOS's own) or `LIBSNDFILE` (as the tools and the other platforms read them; needs I/O, and the component then needs libsndfile wherever it runs); see [Audio Unit](#audio-unit) |
 | `CONVOLVER_BUILD_CLAP` | OFF | [Experimental CLAP adapter](#experimental-clap-adapter) |
-| `CONVOLVER_CLAP_SDK` | empty | Root of the CLAP 1.2.11 source tree |
+| `CONVOLVER_CLAP_SDK` | empty | Root of the unpacked CLAP source tree |
 | `CONVOLVER_BUILD_LV2` | OFF | LV2 adapter; see [LV2](#lv2) |
 | `CONVOLVER_LV2_SDK` | empty | lv2 source folder whose `include/` holds the headers, in place of the `lv2` package that `pkg-config` finds; release candidates use the one in the corresponding source |
 | `CONVOLVER_PACKAGE_PLUGINS` | OFF | Stage the VST3 bundle, tools and examples for distribution, with the Audio Unit and LV2 bundle when they are built |
@@ -613,6 +614,8 @@ releases, and where its archive is downloaded.
 | Dependency | Newest release taken from | Used by | Recorded in |
 | --- | --- | --- | --- |
 | VST3 SDK (`vst3sdk` and its `base`, `cmake`, `pluginterfaces` and `public.sdk` submodules) | `vst3sdk` tags `v3.8.1_build_84` and so on; the submodule commits are the ones that tag records | VST3 builds, preview packages | Job summary, source and artifact manifests, Convolver log |
+| CLAP headers (MIT) | Newest stable tag of `free-audio/clap`, resolved by `sources.py` | [Experimental CLAP adapter](#experimental-clap-adapter) | Job summary, source manifest and header version in the Convolver log |
+| clap-validator | `free-audio/clap-validator` release 0.4.1. The [Linux installer](../../tests/clap/install-validator.sh) pins the release asset and SHA-256 together to verify the downloaded executable before running it. Update both with each release. | CLAP checks on Linux | Validator version in the job log |
 | `lv2` headers | `lv2` tags | LV2 builds | Job summary, source manifest |
 | AudioUnitSDK | `AudioUnitSDK-` tags | AU builds | Job summary, source manifest, Convolver log |
 | PFFFT | `marton78/pffft` tags (`v1.3.2`); the archive of the tag's commit. CMake refuses a release older than 1.3.2, the first whose setup checks its allocations (FFT-2): a lower bound, not a pin | PFFFT builds, so the Linux and Windows plug-ins and their packages; a fresh build directory resolves it when CMake configures ([FFT backend](#fft-backend)) | CMake's output, `_deps/pffft/.convolver-source.json`, source and artifact manifests, the package's `PFFFT.txt` notice, `convolver --version` |
@@ -1054,11 +1057,17 @@ everything below is untested. To build for an older macOS:
 
 ## Experimental CLAP adapter
 
-Use the normal native prerequisites and the CLAP 1.2.11 headers.
-For a Linux build from the repository root, run
+This opt-in build has host controls only. A host can restore a saved
+filter or supply a path through `preset-load`. The adapter has no chooser
+or preset discovery. The [CLAP tests](plugin-testing.md#clap-tests)
+use a small host that supplies the path.
+
+With the normal native prerequisites, run these commands from the
+repository root on Linux or macOS. They fetch the newest formal header
+release and build the module and test hosts.
 
 ```sh
-python3 scripts/release/sources.py --latest --fetch --version clap=1.2.11 --cache build-clap/cache --destination build-clap/sdk clap
+python3 scripts/release/sources.py --latest --fetch --cache build-clap/cache --destination build-clap/sdk clap
 cmake -S . -B build-clap -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_CLAP=ON -DCONVOLVER_CLAP_SDK="$PWD/build-clap/sdk/clap"
 cmake --build build-clap --target convolver_clap_adapter convolver_clap_harness convolver_clap_lifecycle
 ctest --test-dir build-clap -R '^clap\.' --output-on-failure

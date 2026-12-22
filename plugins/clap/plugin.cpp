@@ -10,6 +10,12 @@
 
 namespace convolver::clap_adapter {
 using Plugin = const clap_plugin_t*;
+#define CLAP_NUMBER_TEXT_(n) #n
+#define CLAP_NUMBER_TEXT(n) CLAP_NUMBER_TEXT_(n)
+constexpr char sdk[] = "CLAP " CLAP_NUMBER_TEXT(CLAP_VERSION_MAJOR) "." CLAP_NUMBER_TEXT(
+    CLAP_VERSION_MINOR) "." CLAP_NUMBER_TEXT(CLAP_VERSION_REVISION);
+#undef CLAP_NUMBER_TEXT
+#undef CLAP_NUMBER_TEXT_
 const char* const features[] = {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUGIN_FEATURE_REVERB,
                                 CLAP_PLUGIN_FEATURE_STEREO,       CLAP_PLUGIN_FEATURE_SURROUND,
                                 CLAP_PLUGIN_FEATURE_AMBISONIC,    nullptr};
@@ -54,7 +60,7 @@ struct Instance {
         extension = static_cast<const T*>(host->get_extension(host, id));
     }
     bool init() {
-        set_host_log_sdk("CLAP 1.2.11");
+        set_host_log_sdk(sdk);
         query(CLAP_EXT_LATENCY, latency_host);
         query(CLAP_EXT_TAIL, tail_host);
         query(CLAP_EXT_PARAMS, params_host);
@@ -211,6 +217,9 @@ struct Instance {
     }
     static bool load_file(Plugin p, uint32_t kind, const char* path, const char* key) try {
         auto& s = get(p);
+        // Capture the advice under the lock. A host callback after replace()
+        // can start another load and change the recorded failure.
+        std::string reason;
         bool ok =
             kind == CLAP_PRESET_DISCOVERY_LOCATION_FILE && path && *path && !key && s.replace([&] {
 #ifdef __APPLE__
@@ -226,6 +235,8 @@ struct Instance {
                     const auto& why = chosen.failure;
                     s.core.filter.reject(why.kind, why.message, chosen.request, why.filter(),
                                          why.host);
+                    if (s.preset_host)
+                        reason = s.core.filter.error();
                     return false;
                 }
                 s.install(std::move(*chosen.state), chosen.request);
@@ -237,7 +248,9 @@ struct Instance {
             if (ok)
                 s.preset_host->loaded(s.host, kind, path, key);
             else
-                s.preset_host->on_error(s.host, kind, path, key, 0, "Cannot load this filter");
+                s.preset_host->on_error(s.host, kind, path, key, 0,
+                                        reason.empty() ? "Cannot load this filter"
+                                                       : reason.c_str());
         }
         return ok;
     } catch (...) {

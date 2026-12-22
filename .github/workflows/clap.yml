@@ -65,7 +65,7 @@ jobs:
           python-version: '3.x'
       - name: CLAP headers
         run: >-
-          python scripts/release/sources.py --latest --fetch --version clap=1.2.11
+          python scripts/release/sources.py --latest --fetch
           --cache cache --destination sdk clap
       - name: Linux dependencies and validator
         if: runner.os == 'Linux'

@@ -457,6 +457,18 @@ class RepositoryChecks(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_source_only_adapter_needs_the_build_guide(self):
+        files = {'plugins/clap/plugin.cpp': SPDX_CPP, 'tests/clap/adapter.cpp': SPDX_CPP}
+        self.assertBroken(self.run_check(files), 'plugins/clap/: adapter is not described in docs/develop/build.md')
+        files['docs/develop/build.md'] = SPDX_MD + '# Build\nAn optional CLAP module.\n'
+        files['docs/README.md'] = BASE['docs/README.md'] + '[Build](develop/build.md)\n'
+        result = self.run_check(files)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        files['plugins/lv2/plugin.cpp'] = SPDX_CPP
+        files['tests/lv2/adapter.cpp'] = SPDX_CPP
+        files['docs/develop/build.md'] += 'LV2 is shipped.\n'
+        self.assertBroken(self.run_check(files), 'plugins/lv2/: adapter is not described in docs/use/plugins.md')
+
     def test_build_options(self):
         # DOC-2: -D options in guides and CI must exist, with allowed values,
         # and the build guide must describe every option.

@@ -8,6 +8,8 @@
 #include <clap/clap.h>
 #include <cmath>
 #include <cstdio>
+#include <locale>
+#include <sstream>
 
 namespace convolver::clap_adapter {
 enum Index : size_t { gain, mix, bypass, latency, mode, status, parameter_count };
@@ -76,7 +78,7 @@ inline bool format(const clap_plugin_t*, clap_id id, double value, char* out, ui
     }
     return written >= 0 && static_cast<uint32_t>(written) < length;
 }
-inline bool parse(const clap_plugin_t* plugin, clap_id id, const char* input, double* out) {
+inline bool parse(const clap_plugin_t* plugin, clap_id id, const char* input, double* out) try {
     const auto i = index_of(id);
     if (i == parameter_count || !input || !out)
         return false;
@@ -95,15 +97,23 @@ inline bool parse(const clap_plugin_t* plugin, clap_id id, const char* input, do
         }
         return false;
     }
-    double v;
-    auto r = std::from_chars(s.data(), s.data() + s.size(), v);
-    if (r.ec != std::errc{} || !std::isfinite(v) || v < p.minimum || v > p.maximum)
+    // Floating-point from_chars needs macOS 26. Parse on the main thread
+    // in the classic locale, consuming everything except the optional unit.
+    const std::string_view unit = i == gain ? " dB" : " %";
+    if (s.ends_with(unit))
+        s.remove_suffix(unit.size());
+    if (s.starts_with('+'))
         return false;
-    s.remove_prefix(static_cast<size_t>(r.ptr - s.data()));
-    if (!s.empty() && s != (i == gain ? " dB" : " %"))
+    std::istringstream number{std::string(s)};
+    number.imbue(std::locale::classic());
+    double v;
+    if (!(number >> std::noskipws >> v) || !number.eof() || !std::isfinite(v) || v < p.minimum ||
+        v > p.maximum)
         return false;
     *out = v;
     return true;
+} catch (...) {
+    return false;
 }
 struct Values {
     std::array<std::atomic<double>, parameter_count> data{};

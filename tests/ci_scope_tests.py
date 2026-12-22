@@ -990,6 +990,7 @@ class Workflows(unittest.TestCase):
 FORMAT_REFERENCES = {
     'clap': {
         'CMakeLists.txt': 'adds plugins/clap only with CONVOLVER_BUILD_CLAP',
+        'tests/repository_checks_tests.py': 'made-up paths in its own test repository',
         '.claude/hooks/session-start.sh': 'cloud setup installs the validator outside CI',
     },
     'vst3': {

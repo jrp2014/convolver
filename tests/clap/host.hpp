@@ -56,8 +56,11 @@ struct Module {
 struct Reader {
     std::span<const std::byte> bytes;
     size_t limit = 4096;
+    bool fail_at_end = false;
     clap_istream_t stream{this, [](const clap_istream_t* s, void* data, uint64_t n) -> int64_t {
                               auto& r = *static_cast<Reader*>(s->ctx);
+                              if (r.bytes.empty() && r.fail_at_end)
+                                  return -1;
                               auto count =
                                   std::min({r.bytes.size(), r.limit, static_cast<size_t>(n)});
                               if (count)
@@ -116,6 +119,13 @@ class Host final : public test::Adapter {
             s.inside_change = s.latency_frames();
         }};
         static const clap_host_tail_t tail{[](H h) { ++self(h).tails; }};
+        static const clap_host_preset_load_t preset{
+            [](H h, uint32_t, const char*, const char*, int32_t, const char* message) {
+                self(h).preset_error = message ? message : "";
+            },
+            [](H h, uint32_t, const char*, const char*) { ++self(h).loaded; }};
+        if (!std::strcmp(id, CLAP_EXT_PRESET_LOAD))
+            return &preset;
         if (!std::strcmp(id, CLAP_EXT_LATENCY))
             return &change;
         if (!std::strcmp(id, CLAP_EXT_TAIL))
@@ -132,6 +142,8 @@ class Host final : public test::Adapter {
     const clap_plugin_t* p = nullptr;
     unsigned restarts = 0, notifications = 0, tails = 0;
     size_t inside_change = 0;
+    std::string preset_error;
+    unsigned loaded = 0;
     explicit Host(const clap_plugin_entry_t& entry)
         : factory(static_cast<const clap_plugin_factory_t*>(
               entry.get_factory(CLAP_PLUGIN_FACTORY_ID))) {
@@ -159,7 +171,8 @@ class Host final : public test::Adapter {
     bool create_unconfigured() override {
         destroy();
         callback = bypassed = false;
-        restarts = notifications = tails = 0;
+        preset_error.clear();
+        restarts = notifications = tails = loaded = 0;
         p = factory->create_plugin(factory, &host, identity::clap_id.data());
         check(p && p->init(p), "create");
         return true;

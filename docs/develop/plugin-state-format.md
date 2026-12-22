@@ -158,9 +158,10 @@ length word and its refusals.
 The experimental adapter writes a single stream. The first four bytes
 give the unsigned little-endian length of the CNVS payload alone. It
 includes bypass and settings, including the Latency chosen while a host
-restart is pending. CVCS version 1 follows, as in the controller chunk
-[below](#preset-files). A missing or invalid name does not invalidate
-the filter. Only a matching identity can supply a display name.
+restart is pending. A read error in the length or CNVS rejects the state.
+CVCS version 1 follows, as in the controller chunk [below](#preset-files).
+If that suffix is missing, invalid or unreadable, the filter still loads
+without the name. Only a matching identity can supply a display name.
 
 A restore during playback prepares the filter at the current latency
 and requests a restart if the saved setting differs. The host sees the

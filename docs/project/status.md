@@ -326,7 +326,10 @@ describe it:
    what can be heard is not a goal.
 
 The plug-in direction is in the [decisions log](decisions.md#direction):
-VST3, LV2 and AU in parallel, CLAP on request. The dependency choices behind
-the build are in the
+VST3, LV2 and AU in parallel. The [CLAP plan](plans/2026-12-21-clap-adapter.md#jrps-decisions)
+defers the fourth format until EDGE-2 and EDGE-4 are done and the work
+can cover the windows, packages and REAPER checks on macOS and Windows.
+The experimental adapter is an opt-in source build. The dependency choices
+behind the build are in the
 [implementation map](../develop/architecture.md#dependency-choices), and
 where the code came from is in [history](history.md).

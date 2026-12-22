@@ -422,6 +422,7 @@ of their own.
 | --- | --- |
 | `plugins/vst3/`, `tests/vst3/` | VST3, and the candidates for the files listed [below](#when-pull-requests-build-the-candidates) |
 | `plugins/au/`, `tests/au/` | Audio Unit, and the candidates for the files listed [below](#when-pull-requests-build-the-candidates) |
+| `plugins/clap/`, `tests/clap/` | [CLAP](../../.github/workflows/clap.yml) for the opt-in module |
 | `plugins/lv2/`, `tests/lv2/` | LV2 (not its [Jalv and Carla job](plugin-testing.md#jalv-headless), which a pull request never runs) |
 | The headless Jalv and Carla tests and their shared JACK player (`HOST_CHECKS`, HOST-23) | none: Lint's pre-commit runs their host-free tests; start the LV2 or VST3 workflow by hand on the branch to run them |
 | `plugins/editor/mac/` (the macOS window, CI-26) | VST3, Audio Unit and the candidates: only those builds compile it, and their `editor_tests.mm` test it |
@@ -715,6 +716,7 @@ another job runs only its own format's tests. The CTest labels select them.
 | `consumer` label: `packaging.consumer.*` (the CMake development package) | Every native build | VST3, Audio Unit and the release candidates (none of them ships that package; the candidates' ZIP has its own relocation and smoke tests) |
 | Core and CLI suite (`native.*`, `compatibility.corpus`, `upgrade.cli`, `export.*`, `plugins.presets`, `examples.first_use`, `fuzz.replay.*`) | Every native build (except the `backend-independent` label, above; on macOS the PFFFT and Ooura builds are Release without sanitizers, as the Mac ships neither and native Clang on Linux runs both with ASan and UBSan; PFFFT's NEON code so runs only in Release), VST3 on macOS (Release Accelerate on `macos-latest`; the Mac job common to ready portable pull requests), VST3 on Windows (Release MSVC with PFFFT and I/O, for x64 and for 32-bit x86), the candidates; `native.ffmpeg_pipe` only in native g++ Release on Linux, the one job that installs FFmpeg | VST3 on Linux (Release with PFFFT has the compiler, flags and image of native g++ Release's PFFFT build; Debug with sanitizers and FFTW those of native Clang Debug); Audio Unit (its Release Accelerate build on `macos-26` is the VST3 macOS job's configuration, on the same image while `macos-latest` is macOS 26, CI-86) |
 | Historical extraction tests (`regression.*`, which test only `historical/`) | Native Clang Debug with sanitizers on Linux | Native g++, macOS (CI-86) and Windows; the backend and core-only builds; the plug-in jobs; the candidates |
+| [CLAP tests](plugin-testing.md#clap-tests) (`clap.adapter`, `clap.harness`, `clap.lifecycle`) | Release on Ubuntu, macOS 26 (arm64 and Intel) and Windows x64. Ubuntu also runs `clap.validator` and, on dispatch, five minutes of fuzzing | Drafts run Ubuntu only. No CLAP binary in the candidates |
 | Format and release tests (`vst3.*`, `au.*`, `lv2.*`, `release.*`) | Their format's jobs and the candidates | — |
 
 Native Clang Debug on Linux runs as two jobs side by side (CI-100): `fftw`

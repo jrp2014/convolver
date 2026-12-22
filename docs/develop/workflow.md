@@ -633,8 +633,10 @@ cannot supply the records, Lint fails and you can re-run it.
   Windows does not use cp1252 for it; output read from a subprocess is left
   to the platform, since tools write in its encoding (REL-53);
 - only known folders and files sit at the top level of the repository, and
-  every adapter under `plugins/` has tests under `tests/` and is named in
-  [how the plug-ins behave](../use/plugins.md);
+  every adapter under `plugins/` has tests under `tests/`. Shipped formats
+  belong in [how the plug-ins behave](../use/plugins.md) and source-only
+  formats in the [build guide](build.md). The [release contract](../../scripts/release/contract.py)
+  distinguishes them;
 - every script directly in `scripts/` or `scripts/maintenance/` has a line
   in its folder's README ([where a script goes](architecture.md#where-a-script-goes));
 - every `-DCONVOLVER_…` option in the maintained documentation (not the

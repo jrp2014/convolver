@@ -34,6 +34,20 @@ inline size_t read_some(const clap_istream_t* stream, std::span<std::byte> bytes
         throw std::runtime_error("CLAP state read");
     return static_cast<size_t>(n);
 }
+// Only the optional suffix may fail without invalidating the saved filter.
+inline vst3::ControllerState read_name(const clap_istream_t* stream) noexcept try {
+    std::array<char, 4097> suffix{};
+    auto rest = std::as_writable_bytes(std::span<char>(suffix));
+    while (!rest.empty()) {
+        auto n = read_some(stream, rest);
+        if (!n)
+            return vst3::decode_controller_state({suffix.data(), suffix.size() - rest.size()});
+        rest = rest.subspan(n);
+    }
+    return {}; // Oversized name data.
+} catch (...) {
+    return {};
+}
 inline HostState read_state(const clap_istream_t* stream, vst3::ControllerState& name) {
     auto read = [&](std::span<std::byte> bytes) {
         while (!bytes.empty()) {
@@ -49,16 +63,7 @@ inline HostState read_state(const clap_istream_t* stream, vst3::ControllerState&
     if (size > max_host_state_bytes)
         throw std::length_error("CLAP state size");
     auto result = decode_host_state(size, read);
-    std::array<char, 4097> suffix{};
-    auto rest = std::as_writable_bytes(std::span<char>(suffix));
-    while (!rest.empty()) {
-        auto n = read_some(stream, rest);
-        if (!n) {
-            name = vst3::decode_controller_state({suffix.data(), suffix.size() - rest.size()});
-            break;
-        }
-        rest = rest.subspan(n);
-    }
+    name = read_name(stream);
     return result;
 }
 } // namespace convolver::clap_adapter

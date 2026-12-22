@@ -1,19 +1,13 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # HOST-2
 
-## Decisions: Identities and file formats
+## For contributors
 
-- **21 December 2026.** jrp approved the CLAP identities in
-  [the registry](../plugins/identities.json), sharing VST3's parameter
-  IDs. CLAP saves a little-endian 32-bit CNVS size, the CNVS state with
-  settings and bypass, then the CVCS name and identity.
-
-## Decisions: Licences and dependencies
-
-- **21 December 2026.** jrp approved the MIT-licensed CLAP 1.2.11 headers
-  for the adapter. Include the licence with distributions.
-
-## Decisions: Plug-in behaviour
-
-- **21 December 2026.** jrp approved deferring an active CLAP Latency
-  change until reactivation. Save the chosen value in the meantime.
+- Plug-ins (HOST-2): the [opt-in CLAP build](../docs/develop/build.md#experimental-clap-adapter)
+  adds an adapter with host controls, file loading by a host-supplied path,
+  state streams and [tests](../docs/develop/plugin-testing.md#clap-tests).
+  The corresponding source gains `dependencies/clap.tar.gz` with its MIT
+  licence. The default build and binary packages still omit CLAP.
+  The [21 December plan](../docs/project/plans/2026-12-21-clap-adapter.md#jrps-decisions)
+  replaces the October wait for a request with the EDGE-2 and EDGE-4
+  prerequisites. The windows, packages and host checks remain open.

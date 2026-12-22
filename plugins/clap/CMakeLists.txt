@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-set(CONVOLVER_CLAP_SDK "" CACHE PATH "CLAP 1.2.11 source tree")
+set(CONVOLVER_CLAP_SDK "" CACHE PATH "CLAP source tree")
 if(NOT EXISTS "${CONVOLVER_CLAP_SDK}/include/clap/clap.h")
     message(FATAL_ERROR "Set CONVOLVER_CLAP_SDK to the unpacked CLAP SDK root")
 endif()

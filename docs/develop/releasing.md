@@ -942,6 +942,13 @@ it. The VST Compatible logo is Steinberg's, from the VST 3 SDK's documentation
 [usage guidelines](https://steinbergmedia.github.io/vst3_dev_portal/pages/VST%2B3%2BLicensing/Usage%2Bguidelines.html)
 ([trademarks](../../packaging/trademarks/README.md)).
 
+The corresponding source includes every dependency in the release
+policy. That includes `dependencies/clap.tar.gz`, with the CLAP headers
+and their MIT `LICENSE`, even when the binary packages omit CLAP.
+`source-manifest.json` records the release, commit and archive digest.
+The [experimental build](build.md#experimental-clap-adapter) puts
+`CLAP-LICENSE.txt` beside the module. The validator is a test tool.
+
 Preview libraries are static and libsndfile's optional codecs are disabled. The
 complete source and build scripts allow rebuilding and relinking with modified
 libraries. When redistributing, do not add proprietary components or leave out

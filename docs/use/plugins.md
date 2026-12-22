@@ -60,12 +60,6 @@ Contents: [formats](#formats) · [channels](#channels) · [audio](#audio) ·
 
 ## Formats
 
-The experimental CLAP build is separate from the packages below. It has
-host controls only. A host can restore a saved filter or load a file
-through CLAP preset loading if it supplies the path. There is no file
-chooser or preset discovery yet. A Latency change takes effect when the
-host restarts the plug-in. Until then the previous delay still plays.
-
 | | VST3 | Audio Unit (AU) | LV2 |
 | --- | --- | --- | --- |
 | Systems | Windows, macOS, Linux | macOS | Linux |

@@ -3,6 +3,18 @@
 #include <iostream>
 
 namespace convolver::clap_test {
+void setting_text(Host& h) {
+    h.create_unconfigured();
+    auto read = h.ext<clap_plugin_params_t>(CLAP_EXT_PARAMS).text_to_value;
+    double v{};
+    const auto gain = identity::vst3_gain_parameter_id, mix = identity::vst3_mix_parameter_id;
+    check(read(h.p, gain, "-6.25 dB", &v) && v == -6.25 && read(h.p, mix, "33.5 %", &v) &&
+              v == 33.5 && read(h.p, gain, "-1e-2", &v) && v == -0.01,
+          "read Gain and Mix");
+    for (auto bad : {"", " 1", "1 ", "1,5", "1 %", "1 dB!", "NaN", "1e999"})
+        check(!read(h.p, gain, bad, &v), "reject malformed Gain");
+    check(!read(h.p, mix, "101", &v) && !read(h.p, mix, "2 dB", &v), "reject invalid Mix");
+}
 void restart_and_streams(Host& h) {
     h.create({48000, 2, 2, 512});
     check(h.activate(), "activate");
@@ -129,10 +141,37 @@ void file(Host& h, const char* path) {
     const auto& preset = h.ext<clap_plugin_preset_load_t>(CLAP_EXT_PRESET_LOAD);
     check(preset.from_location(h.p, CLAP_PRESET_DISCOVERY_LOCATION_FILE, path, nullptr),
           "IR import");
+    check(h.loaded == 1 && h.preset_error.empty(), "report successful preset load");
     auto data = h.save(7);
     check(h.saved().has_value(), "filter saved");
+    auto missing = std::string(path) + ".missing.wav";
+    check(
+        !preset.from_location(h.p, CLAP_PRESET_DISCOVERY_LOCATION_FILE, missing.c_str(), nullptr) &&
+            h.loaded == 1 && h.preset_error.find("missing.wav") != std::string::npos &&
+            h.preset_error.find("Fix:") != std::string::npos,
+        "missing file needs its name and remedy");
+    check(!preset.from_location(h.p, CLAP_PRESET_DISCOVERY_LOCATION_FILE, path, "unsupported") &&
+              h.preset_error == "Cannot load this filter",
+          "no stale advice for unsupported location");
     h.create_unconfigured();
     check(h.restore(data, 5) && h.save() == data, "filter and filename round trip");
+
+    const auto required = 4 + detail::read_le32(data);
+    check(data.size() > required + 4, "named filter has a CVCS suffix");
+    const auto bytes = std::span<const std::byte>(data);
+    h.create_unconfigured();
+    check(h.restore(bytes.first(required), 1) && h.saved(), "restore without a name");
+    const auto unnamed = h.save();
+    check(unnamed != data, "fixture must have a saved name");
+    h.create_unconfigured();
+    Reader interrupted{bytes.first(required + 2), 1, true};
+    auto load = h.ext<clap_plugin_state_t>(CLAP_EXT_STATE).load;
+    check(load(h.p, &interrupted.stream) && h.save() == unnamed, "read error inside CVCS");
+    Reader damaged{bytes.first(required - 1), 1, true};
+    check(!load(h.p, &damaged.stream), "read error inside CNVS");
+    data[required] ^= std::byte{1};
+    h.create_unconfigured();
+    check(h.restore(data) && h.save() == unnamed, "bad CVCS magic");
 }
 // A block longer than activate() allowed is a fault the Status shows, as in
 // VST3, not a silent error.
@@ -172,6 +211,7 @@ int main(int argc, char** argv) try {
     check(module.entry->init(argv[1]), "second init");
     module.entry->deinit();
     Host h(*module.entry);
+    setting_text(h);
     restart_and_streams(h);
     status_events(h);
     ports(h);
