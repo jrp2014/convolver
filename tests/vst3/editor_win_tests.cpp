@@ -1821,7 +1821,12 @@ void window(const fs::path& picture) {
     // refusal's room as a blank gap; PLUG-110: at the host's size.
     focus = GetFocus();
     drop(shown, broken);
-    require(text(item(shown, win::status)) == L"Active", "the refusal again");
+    require(text(item(shown, win::status)) == L"Active" &&
+                IsWindowVisible(item(shown, win::problem_headline)) &&
+                text(item(shown, win::problem_headline)) == L"Could not load “broken.wav”.",
+            "the refusal again: " + utf8(text(item(shown, win::status))) + ", " +
+                utf8(text(item(shown, win::problem_headline))) +
+                (IsWindowVisible(item(shown, win::problem_headline)) ? "" : " (hidden)"));
     // VST3-48: once the filter loaded again (Reload, above), the same file
     // refused again is new, and said once more, without moving the focus.
     if (heard) {
