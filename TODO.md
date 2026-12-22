@@ -88,6 +88,7 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-99** | Make the two diagnostic buttons less prominent than Choose Filter on macOS | Check REAPER and GarageBand |
 | **VST3-47** | Keep Space, Return and Escape with the focused control in REAPER | [Mac W5 and Windows N3](docs/archive/reviews/2026-12-21-window-check-1.4.53.md) |
 | **VST3-48** | Check why Narrator misses a new refusal in REAPER | [Windows N7](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows) |
+| **PLUG-111** | Plot options as a pull-down menu, all four options in it at every width | jrp's choice of 22 December 2026, after PLUG-110 |
 
 ### Order after 1.0
 
@@ -132,7 +133,7 @@ goes first whenever one is found.
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
 | **PERF-29** | A quicker start for long filters in Audacity: Audacity's start timed again on the current release (the restore benchmark on jrp's Mac, 13 December 2026, put Convolver's part of a 120 s restore at 53 ms), then, if preparation still dominates, shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-110**, with **PLUG-76** and **PLUG-102**'s host checks | The plug-in window, built: one pass of the [window steps](docs/develop/host-testing.md#the-window-in-a-host) in REAPER, GarageBand and Windows | jrp's session, on a package that has the stable frame |
-| **PLUG-111** | Plot options as a pull-down menu | PLUG-110 merged; jrp's word on the proposal |
+| **VST3-49** | The Mac window test's Tab check on macOS 27 | CI's `macos-latest` becoming macOS 27, unless fixed before |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **CI-85** | What the portable scope saves (CI-84, CI-115) | A few weeks of pull requests under it, from 6 December 2026 |
 | **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
@@ -563,17 +564,30 @@ relevant to a convolver unless the product changes.
   Automation live region set through MSAA, which Narrator did not take
   up; it now raises a UI Automation notification, which `vst3.editor`
   hears once for a new refusal and not again for the same one. What
-  remains is jrp's N7 in the next release's smoke test. **Done when** a
+  remains jrp's [Windows step 3](docs/develop/host-testing.md#the-windows-window-in-a-host)
+  (P3) in the next release's smoke test. **Done when** a
   new refusal is announced once there without taking focus, an unchanged
   message stays quiet and clearing with Echo allows the next refusal to be
   announced.
+- [ ] **VST3-49 — Keep the Mac window test's Tab check on macOS 27.**
+  vst3.yml fails when `vst3.editor`'s Tab check (`tab_reveals()` in
+  `tests/vst3/editor_tests.mm`) had to move the focus itself ("moved by
+  the test"). It passes on CI's macOS 26.7, but macOS 27 acts on Tab only
+  in the active window, and the test's window is not active: on jrp's Mac
+  20 of 80 stops moved with Keyboard navigation off and 68 with it on,
+  none with the window activated ([#772](https://github.com/jrp2014/convolver/pull/772)).
+  Activating the test's window is the likely fix; jrp has preferred tests
+  that do not take the desktop's focus, so weigh activating it only for
+  the Tab check, or accepting the test's own moves on macOS 27 with
+  window step 5 as the check of Tab. **Done when** vst3.yml passes on a
+  macOS 27 runner and still shows that Tab reaches every control.
 - [ ] **VST3-33 — The Windows window level with macOS.** In
   [N7 on 1.4.53](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows)
   Narrator gave 48% for −12 dB and omitted “wet” for Mix: it read the
   trackbars' own UI Automation element, which gives their position, and
   not the value given through MSAA. Each trackbar now has an element of
   its own, a slider whose Value is its setting, which `vst3.editor`
-  reads. Check in N7 that Narrator says the dB and % wet on focus and on
+  reads. Check in Windows step 3 (P3) that Narrator says the dB and % wet on focus and on
   changes, and whether repeated entries in Speech Recap are spoken twice.
   Still to check with a person are focus, tooltips, trackbar clicks
   and both Narrator and NVDA ([Windows step 3](docs/develop/host-testing.md#the-windows-window-in-a-host)).
