@@ -696,6 +696,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     scroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, words_width, 40)];
     scroll_.hasVerticalScroller = YES;
     scroll_.autohidesScrollers = YES;
+    // PLUG-110: a scroll bar that stays while there is more to read, small,
+    // in room the text leaves for it (explanationWidth), so the text never
+    // wraps anew as it comes and goes.
+    scroll_.scrollerStyle = NSScrollerStyleLegacy;
+    scroll_.verticalScroller.controlSize = NSControlSizeSmall;
     scroll_.borderType = NSNoBorder;
     scroll_.drawsBackground = NO;
     widths_.prose(scroll_, words_width);
@@ -717,7 +722,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _explanationView.verticallyResizable = YES;
     _explanationView.horizontallyResizable = NO;
     _explanationView.textContainer.containerSize = NSMakeSize(words_width, CGFLOAT_MAX);
-    _explanationView.textContainer.widthTracksTextView = YES;
+    _explanationView.textContainer.widthTracksTextView = NO;        // fit sets it.
     _explanationView.accessibilityLabel = @(words::status_details); // DIAG-30
     // A file dropped on the text goes to the window, not into the text.
     [_explanationView unregisterDraggedTypes];
@@ -1091,6 +1096,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     scrollHeight_.constant = 0;
     [stack_ layoutSubtreeIfNeeded]; // The texts at the width they now have.
     const CGFloat top = ceil(stack_.fittingSize.height) + layout::above_workspace;
+    _explanationView.textContainer.containerSize = NSMakeSize([self explanationWidth], CGFLOAT_MAX);
     const auto e = explained ? explanation_heights([self explanationHeight], [self explanationKept],
                                                    [self lines:3 of:body_font()])
                              : ExplanationHeights{};
@@ -1182,6 +1188,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSClipView* clip = scroll.contentView;
     [clip scrollToPoint:[clip constrainBoundsRect:clip.bounds].origin];
     [scroll reflectScrolledClipView:clip];
+}
+
+// The explanation's lines: as wide as its area less its scroll bar, with a
+// little room between them.
+- (CGFloat)explanationWidth {
+    return std::max<CGFloat>(0, NSWidth(scroll_.frame) - 4 -
+                                    [NSScroller scrollerWidthForControlSize:NSControlSizeSmall
+                                                              scrollerStyle:NSScrollerStyleLegacy]);
 }
 
 // The explanation's whole height at its width.
@@ -1954,16 +1968,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _problemsArea.fillColor = with_alpha(tint, 0.08);
     _problemsArea.borderColor = with_alpha(tint, 0.4);
     [self fit];
-    // A text longer than the area scrolls: show that there is more, once
-    // the area has its height.
-    __weak NSScrollView* weakScroll = scroll_;
-    __weak NSLayoutConstraint* weakHeight = scrollHeight_;
-    __weak NSTextView* weakText = _explanationView;
-    dispatch_async(dispatch_get_main_queue(), ^{
-      NSScrollView* area = weakScroll;
-      if (area && !area.hidden && NSHeight(weakText.frame) > weakHeight.constant + 1)
-          [area flashScrollers];
-    });
     // A new problem while the window is open is said once, as it is shown;
     // a notice, or the same problem again, is not.
     if (message_announced(before, *m, !announce))

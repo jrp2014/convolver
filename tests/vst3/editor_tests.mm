@@ -10,6 +10,7 @@
 // when it or the chosen list entry's filter changes (not when the filter was
 // replaced meanwhile), and (PLUG-110) that nothing it shows changes its size
 // or asks the host for another: only the user or the host resizes it.
+#include "../native/freed_window.h"
 #import "diagnostic_view.h"
 #include "example_paths.hpp"
 #include "processor.hpp"
@@ -203,17 +204,18 @@ void keep_picture(NSView* view, const std::filesystem::path& file) {
     std::cout << "the window's picture: " << file.string() << '\n';
 }
 
-// PLUG-110: Tab through a window too short for its workspace: each control
-// the focus reaches there scrolls into view, twice round, so also from the
+// PLUG-110: Tab through a window too short for what `scroll` holds (its
+// workspace, or below the least height its body): each control the focus
+// reaches scrolls into view, twice round, so also from the
 // last back to the first. Tab reaches buttons and menus only with Keyboard
 // navigation on in System Settings, as the VST3 workflow has it; without it,
 // the plot and the typed boxes. The key is sent as the application takes one
 // from its queue.
-void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown) {
+void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown, NSScrollView* scrolled) {
     NSWindow* window = shown.window;
     NSScrollView* workspace = shown.responseWorkspace.enclosingScrollView;
-    require(NSHeight(workspace.documentView.frame) > NSHeight(workspace.contentView.bounds) + 20,
-            "Tab: the workspace has nothing to scroll");
+    require(NSHeight(scrolled.documentView.frame) > NSHeight(scrolled.contentView.bounds) + 20,
+            "Tab: nothing to scroll");
     // On the desktop, as a host shows it: a window that is not there takes
     // no keys.
     [window orderFrontRegardless];
@@ -248,17 +250,26 @@ void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown) {
             continue;
         NSView* focused = static_cast<NSView*>(first);
         met.push_back(focused);
-        if (![focused isDescendantOf:workspace.documentView])
-            continue;
-        ++inside;
-        const NSRect at = [workspace.contentView convertRect:focused.bounds fromView:focused];
-        const NSRect seen = NSIntersectionRect(at, workspace.contentView.bounds);
-        // Whole, or taller than the room from its top, under its focus ring.
-        const CGFloat room = NSHeight(workspace.contentView.bounds);
-        if (NSHeight(seen) < std::min(NSHeight(at), room - 4) - 1)
-            lost += "\n  " + text(focused.className) + " \"" + text(focused.accessibilityLabel) +
-                    "\" at " + text(NSStringFromRect(at)) + " in " +
-                    text(NSStringFromRect(workspace.contentView.bounds));
+        if ([focused isDescendantOf:workspace.documentView])
+            ++inside;
+        // In each scroll view it is in: whole, or taller than the room from
+        // its top, under its focus ring. The problem's text is its own
+        // scroll view's document: that view counts.
+        NSView* wanted = focused;
+        for (NSScrollView* scroll = focused.enclosingScrollView; [scroll isDescendantOf:shown];
+             scroll = scroll.enclosingScrollView) {
+            if (wanted == scroll.documentView) {
+                wanted = scroll;
+                continue;
+            }
+            const NSRect room = scroll.contentView.bounds;
+            const NSRect at = [scroll.contentView convertRect:wanted.bounds fromView:wanted];
+            if (NSHeight(NSIntersectionRect(at, room)) <
+                std::min(NSHeight(at), NSHeight(room) - 4) - 1)
+                lost += "\n  " + text(focused.className) + " \"" +
+                        text(focused.accessibilityLabel) + "\" at " + text(NSStringFromRect(at)) +
+                        " in " + text(NSStringFromRect(room));
+        }
     }
     require(lost.empty(), "Tab: the focus went out of sight:" + lost);
     const BOOL buttons = NSApp.isFullKeyboardAccessEnabled;
@@ -272,6 +283,32 @@ void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown) {
                   reached(shown.responseWorkspace.dataCopyButton) && reached(shown.bypassButton))),
             "Tab: not every control twice: " + stops);
     std::cout << "Tab brought each control into view: " << stops << '\n';
+    // A focus no key moved scrolls nothing: the last event a click.
+    [NSApp postEvent:[NSEvent mouseEventWithType:NSEventTypeLeftMouseUp
+                                        location:NSZeroPoint
+                                   modifierFlags:0
+                                       timestamp:NSProcessInfo.processInfo.systemUptime
+                                    windowNumber:window.windowNumber
+                                         context:nil
+                                     eventNumber:0
+                                      clickCount:1
+                                        pressure:0]
+             atStart:YES];
+    require([NSApp nextEventMatchingMask:NSEventMaskLeftMouseUp
+                               untilDate:NSDate.distantPast
+                                  inMode:NSDefaultRunLoopMode
+                                 dequeue:YES] != nil,
+            "Tab: no click");
+    [window makeFirstResponder:nil];
+    NSClipView* clip = scrolled.contentView;
+    for (const CGFloat y : {CGFloat(0), CGFLOAT_MAX}) {
+        const CGFloat most = NSHeight(scrolled.documentView.frame) - NSHeight(clip.bounds);
+        [clip scrollToPoint:NSMakePoint(0, std::min(y, most))];
+        const NSRect then = clip.bounds;
+        for (NSView* v in @[ shown.settingValues[0], shown.responseWorkspace.plot ])
+            require([window makeFirstResponder:v] && NSEqualRects(clip.bounds, then),
+                    "a focus no key moved scrolled the window");
+    }
 }
 
 void window(const std::filesystem::path& picture) {
@@ -1062,6 +1099,15 @@ void window(const std::filesystem::path& picture) {
                     text(NSStringFromRect(in_view(shown.workspaceBar))) + ", the problem " +
                     text(NSStringFromRect(in_view(shown.problemsArea))) + ", plot " +
                     std::to_string(NSHeight(response.plot.frame)));
+        // What is cut short has a scroll bar that stays (PLUG-109).
+        for (NSScrollView* cut in
+             @[ shown.explanationView.enclosingScrollView, response.enclosingScrollView ])
+            require(NSHeight(cut.documentView.frame) > NSHeight(cut.contentView.bounds) + 1 &&
+                        cut.scrollerStyle == NSScrollerStyleLegacy && cut.verticalScroller &&
+                        !cut.verticalScroller.hidden,
+                    "a refusal at 560 x 640: no scroll bar beside " +
+                        text(NSStringFromRect(cut.documentView.frame)) + " in " +
+                        text(NSStringFromRect(cut.contentView.bounds)));
         print_heights(shown, "a refused file");
         if (!picture.empty()) {
             auto refused = picture;
@@ -1078,7 +1124,12 @@ void window(const std::filesystem::path& picture) {
                     response.optionsButton.state == NSControlStateValueOff,
                 "Tab: the least height");
         [response.optionsButton performClick:nil];
-        tab_reveals(shown);
+        tab_reveals(shown, response.enclosingScrollView);
+        // Shorter than the least, where the host forces it: the body scrolls.
+        ViewRect forced(0, 0, 560, low.getHeight() - 150);
+        require(view->onSize(&forced) == kResultTrue, "Tab: a forced short window");
+        tab_reveals(shown, shown.workspaceBar.enclosingScrollView);
+        require(view->onSize(&low) == kResultTrue, "Tab: the least height again");
         [response.optionsButton performClick:nil];
         [shown.window makeFirstResponder:nil];
         [shown.window orderOut:nil];
@@ -1264,6 +1315,7 @@ int main(int argc, char** argv) {
         try {
             [NSApplication sharedApplication];
             audio_rows_follow_report_changes();
+            convolver::test::window_freed_with_the_view_in_it();
             output_section_follows_meters();
             window(argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path());
             mix_note();

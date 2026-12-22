@@ -14,6 +14,7 @@
 #else
 #import <AudioUnit/AUCocoaUIView.h>
 #endif
+#include "../native/freed_window.h"
 #include "../native/require.hpp"
 #include "../native/riff_wave.hpp"
 #include "../native/temp_path.hpp"
@@ -2381,6 +2382,7 @@ int main() {
                 std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
             }
             properties(log);
+            test::window_freed_with_the_view_in_it();
             window();
             delayed_gain_report(false);
             delayed_gain_report(true);

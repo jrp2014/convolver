@@ -283,8 +283,8 @@ top, the window has:
   dry-path bypass uses the Bypass checkbox and Bypassed status alone, while
   Status and Copy Diagnostics still say that the input plays unfiltered; see
   [bypass](plugin-settings.md#bypass)). The text under the first line
-  scrolls when it is longer than about a dozen lines or than the window has
-  room for, and can be selected
+  scrolls, with a scroll bar in view, when it is longer than about a dozen
+  lines or than the window has room for, and can be selected
   and copied; the window refreshing as audio plays never changes it, nor
   the box's size. It explains as the log does, in parts:
 
