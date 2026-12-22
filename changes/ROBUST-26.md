@@ -12,8 +12,10 @@
   The control thread now waits in `poll()` for the socket and for a pipe
   the pump closes, so it never blocks in `recv()` or `send()`, and the
   same 3,600 exits all ended. A controller that sends requests without
-  reading the replies no longer delays the exit either. Audio is
-  unchanged.
+  reading the replies no longer delays the exit either. As before, the
+  controller sees the channel close as soon as the stream ends, even while
+  a `load` waits on file I/O; the player then exits once that read
+  returns. Audio is unchanged.
 
 ## Done
 

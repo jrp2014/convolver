@@ -3,10 +3,12 @@
 
 import array
 import contextlib
+import errno
 import faulthandler
 import http.client
 import json
 import math
+import os
 import select
 import signal
 import socket
@@ -15,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import wave
 from pathlib import Path
@@ -273,6 +276,38 @@ class Stream(unittest.TestCase):
                 sent += self.sock.send(requests)
         self.assertGreater(sent, len(requests))
         self.player.stdin.close()
+
+    def test_exit_during_a_slow_load(self):
+        # A load that waits on file I/O (here a named pipe with a writer that
+        # sends nothing) holds the control thread. When the input ends, the
+        # controller still sees the channel close at once; the player exits
+        # once the load returns.
+        fifo = self.files[0].with_name('slow.wav')
+        os.mkfifo(fifo)
+        self.args.append(fifo)
+        self.start()
+        self.sock.sendall(b'{"load":3}\n')
+        for _ in range(500):
+            try:
+                writer = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+                break
+            except OSError as error:
+                self.assertEqual(error.errno, errno.ENXIO)
+                time.sleep(0.01)
+        else:
+            self.fail('the player never opened the named pipe')
+        try:
+            self.player.stdin.close()
+            self.assertEqual(self.reader.read(), b'')
+        finally:
+            os.close(writer)
+            # The loader may open the file again: let each open see a writer
+            # come and go until the player has ended.
+            deadline = time.monotonic() + 10
+            while self.player.poll() is None and time.monotonic() < deadline:
+                with contextlib.suppress(OSError):
+                    os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+                time.sleep(0.01)
 
     def test_extended_stream_with_changes(self):
         # Ten seconds of audio pass while 160 groups are queued, refused while

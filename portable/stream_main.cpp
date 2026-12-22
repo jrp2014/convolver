@@ -175,7 +175,12 @@ int main(int argc, char** argv) try {
         shutdown(fd, SHUT_RDWR);
     });
     // Closing the write end wakes the control thread wherever it waits.
+    // The shutdown still closes the channel at once when that thread is
+    // busy elsewhere, such as in a load waiting on file I/O, which the stop
+    // cannot interrupt: the controller sees the end of the stream then,
+    // and the player exits once the load returns.
     const auto finish = [&] {
+        shutdown(fd, SHUT_RDWR);
         close(stop[1]);
         worker.join();
         close(stop[0]);
