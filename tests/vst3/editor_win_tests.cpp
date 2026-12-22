@@ -1337,6 +1337,35 @@ void window(const fs::path& picture) {
                         std::to_string(scroll_of(workspace).nPos));
         }
     }
+    // A click on the bar, whose button takes the focus as the mouse goes
+    // down, gives each workspace the control it had focused, at its place.
+    SetFocus(reference);
+    SendMessageW(workspace, WM_VSCROLL, SB_BOTTOM, 0);
+    pump();
+    {
+        const auto press = [&](convolver::view::Workspace w) {
+            const auto& all = convolver::view::workspaces;
+            HWND button =
+                item(shown, win::workspace_first +
+                                static_cast<int>(std::ranges::find(all, w) - all.begin()));
+            RECT r{};
+            GetClientRect(button, &r);
+            const LPARAM middle = MAKELPARAM(r.right / 2, r.bottom / 2);
+            SendMessageW(button, WM_LBUTTONDOWN, MK_LBUTTON, middle);
+            const bool took = GetFocus() == button;
+            SendMessageW(button, WM_LBUTTONUP, 0, middle);
+            pump();
+            return took;
+        };
+        const int at = scroll_of(workspace).nPos;
+        require(press(convolver::view::Workspace::speakers) && !IsWindowVisible(reference) &&
+                    !IsChild(workspace, GetFocus()),
+                "a click on Speakers");
+        require(press(convolver::view::Workspace::details) && GetFocus() == reference &&
+                    scroll_of(workspace).nPos == at,
+                "Details did not get its focus back at " + std::to_string(at) + ": " +
+                    std::to_string(scroll_of(workspace).nPos));
+    }
     // From the keyboard the workspace follows Technical details' caret, and
     // Page Down and Page Up scroll it a page.
     SetFocus(reference);

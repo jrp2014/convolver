@@ -547,6 +547,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     std::array<int, workspaces.size()> scrolled_{};
     std::array<HWND, workspaces.size()> focused_{};
     bool bar_clicked_ = false;
+    // The focus as the mouse went down on the bar, whose button then takes it.
+    HWND before_bar_ = nullptr;
     bool restoring_ = false; // select_workspace() gives a control its focus back.
     // The control a mouse button went down on: a click's focus scrolls
     // nothing under the pointer (PLUG-110), only Tab's and the like.
@@ -892,6 +894,7 @@ void Editor::forget_controls() {
     body_scroll_ = workspace_scroll_ = body_hscroll_ = body_content_ = workspace_content_ = 0;
     scrolled_ = {};
     focused_ = {};
+    before_bar_ = nullptr;
     options_beside_.reset();
     meters_.reset();
     shown_time_.clear();
@@ -1360,6 +1363,10 @@ LRESULT CALLBACK Editor::control_proc(HWND control, UINT message, WPARAM w, LPAR
         case WM_MBUTTONDOWN:
             editor->pressed_ = control;
             editor->bar_clicked_ = message == WM_LBUTTONDOWN;
+            editor->before_bar_ = std::ranges::find(editor->workspace_buttons_, control) !=
+                                          editor->workspace_buttons_.end()
+                                      ? GetFocus()
+                                      : nullptr;
             break;
         case WM_MOUSEWHEEL:
             if (HWND pane = editor->wheel_pane(control)) {
@@ -1370,6 +1377,7 @@ LRESULT CALLBACK Editor::control_proc(HWND control, UINT message, WPARAM w, LPAR
         case WM_KEYDOWN:
             editor->pressed_ = nullptr;
             editor->bar_clicked_ = false;
+            editor->before_bar_ = nullptr;
             if (editor->tall_box(control)) {
                 if (w == VK_PRIOR || w == VK_NEXT) {
                     editor->page(control, w == VK_NEXT);
@@ -3578,10 +3586,13 @@ void Editor::select_workspace(Workspace workspace) {
     reshare_ = reshare_ || changed;
     if (changed && leaving < workspaces.size()) {
         scrolled_[leaving] = workspace_scroll_;
-        const HWND focus = GetFocus();
-        const bool inside = focus && workspace_view_ && IsChild(workspace_view_, focus);
-        focused_[leaving] = inside ? focus : nullptr;
-        if (inside && coming < workspaces.size())
+        const HWND now = GetFocus();
+        const HWND focus = before_bar_ ? before_bar_ : now;
+        const auto inside = [&](HWND control) {
+            return control && workspace_view_ && IsChild(workspace_view_, control);
+        };
+        focused_[leaving] = inside(focus) ? focus : nullptr;
+        if (inside(now) && coming < workspaces.size())
             SetFocus(workspace_buttons_[coming]);
     }
     // EDGE-2: leaving Response stops an analysis it started.
@@ -3596,6 +3607,7 @@ void Editor::select_workspace(Workspace workspace) {
         SendMessageW(workspace_buttons_[i], BM_SETCHECK,
                      workspaces[i] == workspace ? BST_CHECKED : BST_UNCHECKED, 0);
     relayout();
+    before_bar_ = nullptr;
     if (changed && bar_clicked_ && coming < workspaces.size()) {
         const HWND back = focused_[coming];
         if (back && IsWindow(back) && IsWindowVisible(back) && IsChild(workspace_view_, back)) {
