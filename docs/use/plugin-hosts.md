@@ -111,7 +111,7 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
 
 ## Ardour
 
-Tried with Ardour 8.4, 9.0 and 9.12. What Convolver gets in Ardour depends on the
+Tried with Ardour 8.4, 9.0 and 9.11. What Convolver gets in Ardour depends on the
 track's **Pin Mode**. A track added in Ardour's window is **Strict-I/O**
 by default (the preference **Use 'Strict-I/O' for new tracks or busses**)
 unless you choose **Flexible-I/O** as its Pin Mode in the Add Track

@@ -3,7 +3,9 @@
 name: Newest Ardour
 description: >-
   Puts Ardour's newest release on PATH for the headless Ardour test
-  (HOST-25, tests/plugins/ardour_tests.py). No distribution packages it, so
+  (HOST-25, tests/plugins/ardour_tests.py): the version ardour.org's release
+  page announces, not the newest tag, as Ardour has tagged and withdrawn a
+  release (9.12). Ubuntu packages only 9.0, so
   tests/plugins/ardour_build.py builds it from its release tag, 20 to 33
   minutes on a runner, and the installed prefix is cached under the release's
   commit, the runner image's system and the build script. A job builds it
@@ -14,7 +16,7 @@ description: >-
   Ubuntu packages its build recorded.
 outputs:
   version:
-    description: The Ardour release on PATH, such as 9.12
+    description: The Ardour release on PATH, such as 9.11
     value: ${{ steps.newest.outputs.version }}
 runs:
   using: composite

@@ -1,14 +1,55 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
-# Ardour 9.12 and the workarounds for older Ardour (HOST-25)
+# Ardour 9.11, the withdrawn 9.12 tag and the workarounds for older Ardour (HOST-25)
 
 Recorded 22 December 2026, when the headless Ardour test moved from
-Ubuntu 26.04's Ardour 9.0 package to Ardour's newest release, 9.12, built
-from source. The [current test](../../../develop/plugin-testing.md#ardour-headless)
+Ubuntu 26.04's Ardour 9.0 package to Ardour's newest release built from
+source. The [current test](../../../develop/plugin-testing.md#ardour-headless)
 describes what runs now.
 
-## Setup
+The test was first moved to the `9.12` tag, the newest tag in Ardour's
+repository. Ardour's x42 then said on Ardour's tracker (issue 10605, 22
+December 2026) that the tag had been removed and that there is no 9.12
+release yet; at 17:43Z that day `git ls-remote` still listed it, at the
+same commit, on both git.ardour.org and the GitHub mirror. Ardour's
+release page, `https://ardour.org/whatsnew.html`, which Ardour's own update
+check reads, announced 9.11, so the test builds the release that page
+announces, and the results below were repeated on 9.11. The 9.12 tag's
+results are kept after them.
 
-- Ardour 9.12, tag `9.12` (`886b88f`), built on Ubuntu 24.04 x86-64 (4 cores,
+## Ardour 9.11
+
+### Setup
+
+- Ardour 9.11, tag `9.11` (`4f6d47e`), from git.ardour.org, built on Ubuntu
+  24.04 x86-64 (4 cores, GCC 13) by `tests/plugins/ardour_build.py build`
+  with `./waf configure --with-backends=dummy,alsa --libjack=weak
+  --optimize --no-phone-home --no-nls --no-lxvst`, nothing added: it
+  compiles as tagged. The build took 23 minutes; the installed programs
+  load libraries from 169 Ubuntu packages.
+- Convolver at `980aae6` plus this change, Release, FFTW backend, VST3 SDK
+  `v3.8.1_build_84`.
+
+### Results
+
+| Check | Outcome |
+| --- | --- |
+| LV2 test, all six cases | Passed; worst error 5.17e-8 |
+| VST3 test, the four cases kept | Passed; worst error 5.68e-8 |
+| VST3 mono on a Flexible-I/O track | Ardour gave 1 in, 1 out (insert 1 in, 1 out); error 2.2e-8 |
+| VST3 crossover (2 in, 6 out), Flexible-I/O | 2 in, 2 out; the export was silent (worst error 0.109); Convolver's log: `Started at 48000 Hz, 2 in, 2 out` and the filter refused for 2 outputs |
+| VST3 crossover, 6 outputs and 2 input pins set by hand (`customize_plugin_insert`, the test as it stood before this change) | Never started with 6 outputs within 10 s |
+| `ardour9-new_session` (1, 2 or 6 channels), 30 times | 27 failed: 26 aborted, 1 crashed (segmentation fault) |
+| The same with `ARDOUR_NO_PATCHFILES=1`, 30 times | 0 failed |
+| `ardour9-lua` running `ardour_reopen.lua` on a saved session, 20 times | 4 aborted |
+| The same with `ARDOUR_NO_PATCHFILES=1`, 20 times | 0 aborted |
+| `ardour9-export`, 50 times each of the VST3 mono session and the LV2 crossover session at Latency 256 | 100 exit status 0 |
+| VST3 parameter names in Ardour's list | Gain, `hidden`, Mix, `hidden`, Bypass, as on 9.0 |
+
+## The withdrawn 9.12 tag
+
+### Setup
+
+- The `9.12` tag (`886b88f`), built on Ubuntu 24.04 x86-64 (4 cores,
   GCC 13) with `./waf configure --with-backends=dummy,alsa --libjack=weak
   --optimize --no-phone-home --no-nls --no-lxvst`, after adding
   `libs/pbd/pbd/serializable_list.h` from Ardour's `531e02a`: the tag does not
@@ -19,7 +60,7 @@ describes what runs now.
 - Convolver at `980aae6` plus this change, Release, FFTW backend, VST3 SDK
   `v3.8.1_build_84`.
 
-## Results
+### Results
 
 | Check | Outcome |
 | --- | --- |

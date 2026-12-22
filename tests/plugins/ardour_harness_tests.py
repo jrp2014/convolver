@@ -96,24 +96,43 @@ class Export(unittest.TestCase):
 
 
 class Build(unittest.TestCase):
-    def test_fixes_for_older_releases_are_named_for_deletion(self):
-        fixes = {'9.12': [], '9.13': []}
-        self.assertEqual(ardour_build.stale_fixes('9.12', fixes), [])
-        self.assertEqual(ardour_build.stale_fixes('9.13', fixes), ['9.12'])
-        self.assertEqual(ardour_build.stale_fixes('10.0', fixes), ['9.12', '9.13'])
+    LISTING = ''.join(
+        f'{commit}\t{ref}\n'
+        for commit, ref in [
+            ('a' * 40, 'refs/tags/9.10'),
+            ('b' * 40, 'refs/tags/9.11'),
+            ('c' * 40, 'refs/tags/9.12'),
+            ('d' * 40, 'refs/tags/sae-1'),
+            ('e' * 40, 'refs/tags/2.0beta11.1'),
+        ]
+    )
 
-    def test_a_fix_for_a_file_the_tag_has_is_refused(self):
-        with tempfile.TemporaryDirectory() as folder:
-            (pathlib.Path(folder) / 'present.h').touch()
-            with self.assertRaisesRegex(SystemExit, 'already has present.h'):
-                ardour_build.apply_fixes(folder, '9.12', {'9.12': [('present.h', '0' * 40)]})
+    def newest(self, title):
+        remotes = []
 
-    def test_newest_release_ignores_other_tags(self):
-        listing = ''.join(
-            f'{commit}\trefs/tags/{tag}\n'
-            for commit, tag in [('a' * 40, '9.11'), ('b' * 40, '9.12'), ('c' * 40, 'sae-1'), ('d' * 40, '2.0beta11.1')]
-        )
-        self.assertEqual(ardour_build.newest(lambda remote: listing), ('9.12', '9.12', 'b' * 40))
+        def lister(remote):
+            remotes.append(remote)
+            return self.LISTING
+
+        page = f'<html><head><title>{title} | Ardour DAW</title></head></html>'
+        with contextlib.redirect_stderr(io.StringIO()) as notes:
+            found = ardour_build.newest(lister, lambda: page)
+        # Ardour's own server, though it, like the GitHub mirror, keeps 9.12.
+        self.assertEqual(remotes, ['https://git.ardour.org/ardour/ardour.git'])
+        return found, notes.getvalue()
+
+    def test_the_release_is_the_announced_one_not_the_newest_tag(self):
+        found, notes = self.newest("Ardour 9.11 — What's new")
+        self.assertEqual(found, ('9.11', '9.11', 'b' * 40))
+        self.assertIn('Not announced as released, so not built: tags 9.12', notes)
+
+    def test_a_page_without_a_release_stops(self):
+        with self.assertRaisesRegex(SystemExit, 'names no Ardour release in its title'):
+            self.newest('Download Ardour')
+
+    def test_an_announced_release_without_a_tag_stops(self):
+        with self.assertRaisesRegex(SystemExit, 'announces Ardour 9.13, but: no release 9.13 among the tags'):
+            self.newest("Ardour 9.13 — What's new")
 
     def test_runtime_packages_name_what_the_prefix_loads(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -152,7 +171,7 @@ class Build(unittest.TestCase):
 
     def test_a_build_names_both_tag_and_commit_or_neither(self):
         with self.assertRaisesRegex(SystemExit, 'both --tag and --revision'):
-            ardour_build.build('prefix', tag='9.12')
+            ardour_build.build('prefix', tag='9.11')
 
     def test_a_build_without_dpkg_stops_before_cloning(self):
         def clone(remote, tag, directory):
@@ -162,7 +181,7 @@ class Build(unittest.TestCase):
             stack.enter_context(patch.object(ardour_build, 'clone', clone))
             stack.enter_context(patch.object(ardour_build.shutil, 'which', lambda name: None))
             stack.enter_context(self.assertRaisesRegex(SystemExit, 'ldd and dpkg not on PATH'))
-            ardour_build.build('prefix', tag='9.12', revision='e' * 40)
+            ardour_build.build('prefix', tag='9.11', revision='e' * 40)
 
     def test_a_moved_tag_is_refused_and_an_earlier_checkout_replaced(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -180,7 +199,7 @@ class Build(unittest.TestCase):
                 stack.enter_context(patch.object(ardour_build, 'clone', clone))
                 stack.enter_context(patch.object(ardour_build.shutil, 'which', lambda name: f'/usr/bin/{name}'))
                 stack.enter_context(self.assertRaisesRegex(SystemExit, 'the tag moved'))
-                ardour_build.build(pathlib.Path(folder) / 'prefix', tag='9.12', revision='e' * 40)
+                ardour_build.build(pathlib.Path(folder) / 'prefix', tag='9.11', revision='e' * 40)
             self.assertEqual(seen, [False])
 
     def test_a_library_nobody_built_is_refused(self):

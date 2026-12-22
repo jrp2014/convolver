@@ -60,8 +60,6 @@ TAGS = {
     'https://gitlab.com/lv2/sratom.git': {'v0.6.22': '6' * 40},
     'https://gitlab.com/lv2/lilv.git': {'v0.26.4': '7' * 40, 'v0.28.0': '8' * 40, 'v0.30.0-rc1': '9' * 40},
     'https://gitlab.com/drobilla/jalv.git': {'v1.8.2': 'a' * 40, 'v1.10.0': 'b' * 40},
-    # Ardour's tags are bare versions, among a few old names that are not.
-    'https://github.com/Ardour/ardour.git': {'9.11': 'c' * 40, '9.12': 'd' * 40, 'sae-1': 'e' * 40},
 }
 SUBMODULES = {
     'base': 'b' * 39 + '1',
@@ -446,7 +444,7 @@ class CheckoutTests(unittest.TestCase):
             return upstream.parse_ls_remote(listing(TAGS[remote]))[tag]
 
         records = resolve.checkout(self.policy, Path('sources'), lister=lister, cloner=cloner, releases=True)
-        self.assertEqual(cloned[-3:], [('lilv', 'v0.28.0'), ('jalv', 'v1.10.0'), ('ardour', '9.12')])
+        self.assertEqual(cloned[-2:], [('lilv', 'v0.28.0'), ('jalv', 'v1.10.0')])
         self.assertEqual(records['lilv']['chosen'], 'newest release')
         self.assertEqual(records['lilv']['newer_prerelease'], 'v0.30.0-rc1')
         self.assertNotIn('newer_prerelease', records['jalv'])

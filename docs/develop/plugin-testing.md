@@ -1049,12 +1049,17 @@ Latency:
 | VST3 | The stereo cross-feed at Latency 0 on a Strict-I/O track and at 1024; mono at Latency 0 on both kinds of track |
 
 **Which Ardour.** The jobs test Ardour's newest release (HOST-25), as users
-who download Ardour get it, because no distribution packages it: Ubuntu
-26.04 has 9.0, and Debian and Fedora had 9.8 on 22 December 2026. The
-[`ardour` action](../../.github/actions/ardour/action.yml) names the newest
-release tag of Ardour's repository
-([`ardour_build.py newest`](../../tests/plugins/ardour_build.py), from the
-release policy's `test_sources`), restores its build from the Actions
+who download Ardour get it, because Ubuntu 26.04, which CI runs on,
+packages 9.0. The newest release is the one Ardour's release page,
+`https://ardour.org/whatsnew.html`, announces in its title (Ardour's own
+update check reads that page), not the newest tag: Ardour tagged 9.12 on
+17 December 2026 and withdrew it, and on 22 December its tag was still
+listed in Ardour's repository and the GitHub mirror. The
+[`ardour` action](../../.github/actions/ardour/action.yml) names that
+release and its tag's commit in Ardour's repository, git.ardour.org
+([`ardour_build.py newest`](../../tests/plugins/ardour_build.py); it fails,
+saying why, if the page names no release or one without a tag, and lists
+any newer tag it passes over), restores its build from the Actions
 cache, or else builds it with `ardour_build.py build` (Ubuntu's build
 dependencies for its own `ardour` package, then Ardour's `waf` with the
 Dummy backend; 20 to 33 minutes) and caches the installed folder. A job
@@ -1065,10 +1070,6 @@ release, where both workflows can build at once, again after a change to
 entries do not have it yet, as GitHub keeps a pull request's entries to
 that pull request. A restored build installs only the Ubuntu packages its
 build recorded (`runtime-packages.txt`). The job summary names the release and commit.
-When a release tag lacks a file, `FIXES` in `ardour_build.py` adds it from
-the Ardour commit that has it, for that tag only, and the build names an
-entry for an older release as one to delete: 9.12's tag lacks
-`pbd/serializable_list.h`, which its `types.h` includes.
 
 A track the script adds is Flexible-I/O unless the case asks for
 Strict-I/O (`Route::set_strict_io`), which is what Ardour's window gives a
@@ -1079,18 +1080,19 @@ the crossover cases run on Flexible-I/O tracks. Since Ardour 9.11, a mono
 track gives the VST3 1 in, 1 out on either kind of track (Ardour's
 `41cddfe`; until then its mono request reached Convolver as no channels,
 HOST-10), so the VST3 `mono` case on a Flexible-I/O track checks what the
-retired cases that set its channels by hand checked. A VST3 crossover is not run: Ardour cuts a request for more
-channels than the plug-in's default bus (2) to that width
-(`VST3PI::request_bus_layout`), even when the outputs are set by hand in
-Pin Connections. On Ardour 9.12, a stereo track with the outputs set to 6
-by hand still ran Convolver at 2 in, 2 out; jrp reported it to Ardour on
-22 December 2026. The script prints Ardour's natural streams, its count of
+retired cases that set its channels by hand checked. A VST3 crossover is
+not run: Ardour cuts a request for more channels than the plug-in's
+default bus (2) to that width (`VST3PI::request_bus_layout`), even when the
+outputs are set by hand in Pin Connections. On Ardour 9.11 (and on the
+withdrawn 9.12 tag), a stereo track with the outputs set to 6 by hand still
+ran Convolver at 2 in, 2 out; jrp reported it to Ardour on 22 December
+2026. The script prints Ardour's natural streams, its count of
 the plug-in's pins, and the insert's channels on the track side, for the
 record; the export, checked against the oracle, is what the test asserts.
 For every case it prints the layout lines the Convolver log gained while
 recording and while exporting (`Started at`, and any declined offer,
 `The host offered ...`), which say what the plug-in was given, and the
-whole log when the export fails. Ardour (9.0 to 9.12) names every VST3
+whole log when the export fails. Ardour (9.0 to 9.11) names every VST3
 parameter that cannot be automated (Gain mode and Latency) "hidden" and
 leaves it out of its generic controls, while its LV2 host lists all four
 settings by name; the script prints each input parameter's name, and finds
@@ -1129,8 +1131,8 @@ as the Latency menu. For each case:
    the restored plug-in reports, so a session saved at Latency 1024 plays in
    time) and with the whole tail.
 
-On Ardour 9.12, built from source on Ubuntu 24.04 on 22 December 2026
-(HOST-25), every case passed, the worst error 5.41e-8 for LV2 and 6.28e-8
+On Ardour 9.11, built from source on Ubuntu 24.04 on 22 December 2026
+(HOST-25), every case passed, the worst error 5.17e-8 for LV2 and 5.68e-8
 for VST3. A failing comparison prints the shift at which the export matches
 best and the region's position in the session file.
 
@@ -1142,20 +1144,20 @@ The tests run every Ardour process with `ARDOUR_NO_PATCHFILES=1` (HOST-8).
 These audio sessions need no MIDI instrument names, and a short-lived
 Ardour tool can abort while shutting down its MIDI patch loader
 ("FATAL: exception not rethrown"): 7 of 11 session creations in five CI
-runs on 9.0; on 9.12, 27 of 30 session creations and 5 of 20 reopenings,
+runs on 9.0; on 9.11, 27 of 30 session creations and 4 of 20 reopenings,
 none with the setting. Every Ardour process must exit successfully, and
 the test also fails if glibc prints that message on standard error even
 when the process exits with status zero.
 [`ardour_harness_tests.py`](../../tests/plugins/ardour_harness_tests.py)
 checks these rules, the tool lookup, the export's single attempt and the
-build script's fixes and package list in pre-commit.
+build script's choice of release and package list in pre-commit.
 
 Older Ardour releases needed more: Ardour 8's Lua tool took `nil` for the
 route group, Ardour 8.4's export sometimes corrupted its heap and aborted
 or hung (so the test tried it again), and before 9.11 the VST3 mono cases
 set the plug-in's channels by hand and waited for Ardour 8.4's restart.
-None of that is needed on 9.12; the evidence is
-[archived](../archive/test-results/2026-12-22-ardour-9.12/README.md).
+None of that is needed on 9.11 (100 exports, none failed); the evidence is
+[archived](../archive/test-results/2026-12-22-ardour-9.11/README.md).
 
 Ardour's configuration and home folder go to a temporary folder;
 `CONVOLVER_ARDOUR_KEEP=DIR` keeps the sessions and exports in `DIR`, a new

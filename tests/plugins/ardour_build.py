@@ -5,19 +5,23 @@
   ardour_build.py newest [--github-output FILE]
   ardour_build.py build --prefix DIR [--tag TAG --revision COMMIT] [--jobs N]
 
-No Linux distribution packages Ardour's newest release (Ubuntu 26.04 has
-9.0, Debian and Fedora 9.8 on 22 December 2026), and fixes the test depends
-on, such as the VST3 mono layout (Ardour 9.11), arrive only in new releases.
-So CI builds the newest release tag of Ardour's repository, as the release
-policy's test_sources.ardour names it, and caches the installed prefix
-(.github/actions/ardour), so a job builds only when no cache entry has
-that release and this script.
+Ubuntu, which CI runs on, packages Ardour 9.0, and fixes the test depends
+on, such as the VST3 mono layout (Ardour 9.11), arrive only in new
+releases. So CI builds Ardour's newest release from its tag in Ardour's
+own repository and caches the installed prefix (.github/actions/ardour),
+so a job builds only when no cache entry has that release and this script.
+
+A tag is not a release: 9.12 was tagged on 17 December 2026 and withdrawn,
+and on 22 December both git.ardour.org and the GitHub mirror still listed
+it. The release is the one Ardour's own update check announces: the title
+of RELEASE_PAGE, which Ardour's updates-url preference names
+(libs/ardour/ardour/rc_configuration_vars.inc.h).
 
 `newest` names that release (version, tag, commit) without cloning it: the
-cache key. `build` clones a release tag: the one --tag and --revision name,
+cache key. It fails, saying why, when the page names no release or names
+one that has no tag. `build` clones a release tag: the one --tag and --revision name,
 which CI takes from `newest` so that the build matches its cache key, or
-else the newest. It adds what the tag is known to lack (FIXES), configures
-it with the Dummy backend that Ardour's headless tools need, builds,
+else the newest. It configures it with the Dummy backend that Ardour's headless tools need, builds,
 installs into --prefix and records there what it built
 (convolver-build.json) and the Ubuntu packages whose libraries the
 installed programs load (runtime-packages.txt), which a job that restores
@@ -36,24 +40,18 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.request
 
 sys.dont_write_bytecode = True
 REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPOSITORY / 'scripts' / 'release'))
-import resolve  # noqa: E402
 import upstream  # noqa: E402
 from helpers import git  # noqa: E402
 
-NAME = 'ardour'
-# Files a release tag lacks, taken from the Ardour commit that has them. Each
-# applies to its tag only; once a newer release is out, its entry is dead
-# and `build` says to delete it.
-FIXES = {
-    # The 9.12 release commits (17a0b48, 7689071) put back the include of
-    # pbd/serializable_list.h in libs/ardour/ardour/types.h but not the
-    # header, which master added in 531e02a: the tag does not compile.
-    '9.12': [('libs/pbd/pbd/serializable_list.h', '531e02a5e1f8519651730d84114a9a1a29943f6a')],
-}
+UPSTREAM = 'https://git.ardour.org/ardour/ardour.git'
+RELEASE_PAGE = 'https://ardour.org/whatsnew.html'
+# Ardour's release tags are bare versions, among a few old names that are not.
+TAGS = {'upstream': UPSTREAM, 'tag_pattern': r'(\d+\.\d+(?:\.\d+)?)'}
 CONFIGURE = [
     '--with-backends=dummy,alsa',  # The headless tools run on the Dummy backend.
     '--libjack=weak',
@@ -64,33 +62,39 @@ CONFIGURE = [
 ]
 
 
-def rule():
-    return resolve.load_policy(resolve.POLICY)['test_sources'][NAME]
+def fetch_page(url=RELEASE_PAGE):
+    try:
+        # The URL is the fixed https page above.
+        with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310
+            return response.read().decode('utf-8', 'replace')
+    except OSError as error:
+        raise SystemExit(f'could not read {url}, which names the Ardour release to test: {error}') from error
 
 
-def newest(lister=upstream.ls_remote):
-    """(version, tag, commit) of Ardour's newest release."""
-    tags = upstream.parse_ls_remote(lister(rule()['upstream']))
-    return upstream.newest(rule(), tags)
+def released(page):
+    """The version the release page announces, from its title "Ardour 9.11 — What's new"."""
+    title = re.search(r'<title>\s*Ardour (\d+\.\d+(?:\.\d+)?)\b', page)
+    if not title:
+        raise SystemExit(f'{RELEASE_PAGE} names no Ardour release in its title; read it and update released()')
+    return title[1]
 
 
-def stale_fixes(version, fixes=FIXES):
-    """The fixes for releases older than this one, which no build uses again."""
-    key = upstream.version_key(version)
-    return sorted(tag for tag in fixes if upstream.version_key(tag) < key)
-
-
-def apply_fixes(source, version, fixes=FIXES):
-    """Adds the files the tag lacks from the commits that have them; returns what was added."""
-    added = []
-    for path, commit in fixes.get(version, []):
-        target = pathlib.Path(source) / path
-        if target.exists():
-            raise SystemExit(f'Ardour {version} already has {path}: delete its entry from FIXES in {__file__}')
-        git('fetch', '--quiet', '--depth', '1', 'origin', commit, cwd=source, timeout=600)
-        target.write_bytes(git('show', f'{commit}:{path}', cwd=source, timeout=60, binary=True))
-        added.append(f'{path} from {commit[:12]}')
-    return added
+def newest(lister=upstream.ls_remote, fetch=fetch_page):
+    """(version, tag, commit) of Ardour's newest release: the one RELEASE_PAGE announces."""
+    version = released(fetch())
+    tags = upstream.parse_ls_remote(lister(UPSTREAM))
+    try:
+        found = upstream.newest(TAGS, tags, wanted=version)
+    except ValueError as error:
+        raise SystemExit(f'{RELEASE_PAGE} announces Ardour {version}, but: {error}') from error
+    versions = (upstream.tag_version(TAGS, tag) for tag in tags)
+    later = sorted(
+        (other for other in versions if other and upstream.version_key(other) > upstream.version_key(version)),
+        key=upstream.version_key,
+    )
+    if later:
+        print(f'Not announced as released, so not built: tags {", ".join(later)}', file=sys.stderr)
+    return found
 
 
 def runtime_packages(prefix, run=subprocess.run):
@@ -163,29 +167,25 @@ def build(prefix, tag=None, revision=None, jobs=None):
         )
     if tag is None:
         _, tag, revision = newest()
-    version = upstream.tag_version(rule(), tag)
+    version = upstream.tag_version(TAGS, tag)
     if version is None:
         raise SystemExit(f'{tag} names no Ardour release')
     prefix = pathlib.Path(prefix).resolve()
     source = pathlib.Path(os.environ.get('RUNNER_TEMP', '/tmp')) / 'ardour-source'
     shutil.rmtree(source, ignore_errors=True)  # This script's own checkout, from an earlier build.
-    commit = clone(rule()['upstream'], tag, source)
+    commit = clone(UPSTREAM, tag, source)
     if commit != revision:
         raise SystemExit(f'Ardour {tag} is at {commit} now, not {revision}: the tag moved; build again')
-    for old in stale_fixes(version):
-        message = f'Ardour {old} is no longer the newest release: delete its entry from FIXES in {__file__}'
-        print(f'::notice title=Ardour build::{message}' if os.environ.get('GITHUB_ACTIONS') == 'true' else message)
-    added = apply_fixes(source, version)
     waf = [sys.executable, 'waf']
     subprocess.run([*waf, 'configure', f'--prefix={prefix}', *CONFIGURE], cwd=source, check=True)
     subprocess.run([*waf, 'build', f'-j{jobs or os.cpu_count() or 2}'], cwd=source, check=True)
     subprocess.run([*waf, 'install'], cwd=source, check=True)
     packages = runtime_packages(prefix)
     (prefix / 'runtime-packages.txt').write_text(''.join(f'{name}\n' for name in packages), encoding='utf-8')
-    record = {'version': version, 'tag': tag, 'revision': revision, 'url': rule()['upstream']}
-    record.update(added=added, configure=CONFIGURE)
+    record = {'version': version, 'tag': tag, 'revision': revision, 'url': UPSTREAM}
+    record['configure'] = CONFIGURE
     (prefix / 'convolver-build.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
-    print(f'Built Ardour {version} ({revision[:12]}) into {prefix}' + (f', adding {"; ".join(added)}' if added else ''))
+    print(f'Built Ardour {version} ({revision[:12]}) into {prefix}')
 
 
 def main(argv=None):

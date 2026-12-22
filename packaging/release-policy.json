@@ -333,10 +333,6 @@
     "jalv": {
       "upstream": "https://gitlab.com/drobilla/jalv.git",
       "tag_prefix": "v"
-    },
-    "ardour": {
-      "upstream": "https://github.com/Ardour/ardour.git",
-      "tag_pattern": "(\\d+\\.\\d+(?:\\.\\d+)?)"
     }
   }
 }
