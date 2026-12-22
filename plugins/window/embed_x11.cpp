@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <cstdlib>
 #include <poll.h>
+#include <string_view>
 
 namespace convolver::window {
 namespace {
@@ -223,6 +224,133 @@ Window host_window(Display* display, Window parent) {
     return found;
 }
 
+namespace {
+// What a stopped opening shows in the holder while a watcher waits: the
+// plug-in's window is otherwise empty, with the reason only in the log.
+// Drawn with the X server's own font, as the watcher starts no toolkit:
+// small, not scaled with the desktop, and not read by a screen reader.
+constexpr std::array<std::string_view, 3> stopped_note{
+    "Convolver's window has stopped. Audio is not affected.",
+    "Close this window and open it again to bring it back.",
+    "The Convolver log says why it stopped.",
+};
+
+class Note {
+  public:
+    Note(Display* display, Window holder) : display_(display), holder_(holder) {
+        if (!holder_)
+            return;
+        // The larger of the server's fixed fonts where it has both.
+        for (const char* name : {"9x15", "fixed"})
+            if (!font_)
+                font_ = XLoadQueryFont(display_, name);
+        XWindowAttributes attributes{};
+        const bool there = accepted(display_, [&] {
+            if (!XGetWindowAttributes(display_, holder_, &attributes))
+                attributes.depth = 0;
+            XSelectInput(display_, holder_, ExposureMask);
+        });
+        if (!there || !font_ || attributes.depth == 0)
+            return;
+        // Black on white whatever the host's window looks like; opaque
+        // where the window has an alpha channel.
+        const int screen = DefaultScreen(display_);
+        const unsigned long opaque = attributes.depth == 32 ? 0xff000000UL : 0;
+        XGCValues values{};
+        values.foreground = BlackPixel(display_, screen) | opaque;
+        values.background = WhitePixel(display_, screen) | opaque;
+        values.font = font_->fid;
+        accepted(display_, [&] {
+            gc_ = XCreateGC(display_, holder_, GCForeground | GCBackground | GCFont, &values);
+        });
+        draw();
+    }
+    Note(const Note&) = delete;
+    Note& operator=(const Note&) = delete;
+    // Taken away again: a window that starts fills the holder, and one
+    // that does not must not leave the note under a state it no longer
+    // describes.
+    ~Note() {
+        accepted(display_, [&] {
+            if (gc_) {
+                XFreeGC(display_, gc_);
+                XClearWindow(display_, holder_);
+            }
+            if (font_)
+                XFreeFont(display_, font_);
+        });
+    }
+    void handle(const XEvent& event) {
+        if (event.type == Expose && event.xexpose.window == holder_ && event.xexpose.count == 0)
+            draw();
+    }
+    void resize(unsigned width, unsigned height) {
+        if (holder_)
+            resize_in_host(display_, holder_, width, height);
+    }
+
+  private:
+    void draw() {
+        if (!gc_)
+            return;
+        accepted(display_, [&] {
+            const int margin = 12;
+            const int line = font_->ascent + font_->descent + 4;
+            int y = margin + font_->ascent;
+            for (const std::string_view text : stopped_note) {
+                XDrawImageString(display_, holder_, gc_, margin, y, text.data(),
+                                 static_cast<int>(text.size()));
+                y += line;
+            }
+        });
+    }
+    Display* display_;
+    Window holder_;
+    XFontStruct* font_ = nullptr;
+    GC gc_ = nullptr;
+};
+
+// The watcher's wait, with the note shown: see wait_until_shown().
+Waited wait_with(Display* display, Window parent, Window host, int socket, Note& note,
+                 Waited result) {
+    for (bool waiting = result == Waited::shown; waiting;) {
+        while (waiting && XPending(display) > 0) {
+            XEvent event;
+            XNextEvent(display, &event);
+            note.handle(event);
+            if (event.type == MapNotify &&
+                (event.xmap.window == parent || event.xmap.window == host)) {
+                waiting = false;
+            } else if (event.type == DestroyNotify && event.xdestroywindow.window == parent) {
+                result = Waited::gone;
+                waiting = false;
+            } else if (event.type == ConfigureNotify && event.xconfigure.window == parent &&
+                       event.xconfigure.width > 0 && event.xconfigure.height > 0) {
+                // No window program is there to keep the holder the size
+                // of the host's window.
+                note.resize(static_cast<unsigned>(event.xconfigure.width),
+                            static_cast<unsigned>(event.xconfigure.height));
+            }
+        }
+        if (!waiting)
+            break;
+        std::array<pollfd, 2> ready{{{ConnectionNumber(display), POLLIN, 0}, {socket, POLLIN, 0}}};
+        if (::poll(ready.data(), ready.size(), -1) < 0 && errno != EINTR)
+            return Waited::left;
+        // Before the closing of its other end: what was sent before that
+        // (leave) is read first.
+        if (ready[1].revents & POLLIN)
+            return Waited::told;
+        if (ready[1].revents & (POLLHUP | POLLERR | POLLNVAL))
+            return Waited::left;
+        // The X server has gone, and every window with it.
+        if (ready[0].revents & (POLLHUP | POLLERR | POLLNVAL))
+            return Waited::gone;
+    }
+    return result;
+}
+} // namespace
+
 Waited wait_until_shown(Window parent, int socket) {
     Display* display = XOpenDisplay(nullptr);
     if (!display)
@@ -234,39 +362,10 @@ Waited wait_until_shown(Window parent, int socket) {
             XSelectInput(display, host, StructureNotifyMask);
     });
     Waited result = there ? Waited::shown : Waited::gone;
-    for (bool waiting = there; waiting;) {
-        while (waiting && XPending(display) > 0) {
-            XEvent event;
-            XNextEvent(display, &event);
-            if (event.type == MapNotify &&
-                (event.xmap.window == parent || event.xmap.window == host)) {
-                waiting = false;
-            } else if (event.type == DestroyNotify && event.xdestroywindow.window == parent) {
-                result = Waited::gone;
-                waiting = false;
-            }
-        }
-        if (!waiting)
-            break;
-        std::array<pollfd, 2> ready{{{ConnectionNumber(display), POLLIN, 0}, {socket, POLLIN, 0}}};
-        if (::poll(ready.data(), ready.size(), -1) < 0 && errno != EINTR) {
-            result = Waited::left;
-            break;
-        }
-        if (ready[1].revents & POLLIN) {
-            // Before the closing of its other end: what was sent before
-            // that (leave) is read first.
-            result = Waited::told;
-            break;
-        }
-        if (ready[1].revents & (POLLHUP | POLLERR | POLLNVAL)) {
-            result = Waited::left;
-            break;
-        }
-        if (ready[0].revents & (POLLHUP | POLLERR | POLLNVAL)) {
-            result = Waited::gone; // The X server has gone, and every window with it.
-            break;
-        }
+    {
+        // The holder is made here if the program that ended had made none.
+        Note note(display, there ? hold(display, parent) : 0);
+        result = wait_with(display, parent, host, socket, note, result);
     }
     XCloseDisplay(display);
     return result;

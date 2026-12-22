@@ -82,7 +82,9 @@ void follow(XDisplay* display, XWindow parent);
 // shown its window again: that `parent`, or the host's top-level window
 // above it, has been mapped. A host that only hides its plug-in window on
 // closing it (Ardour) tells the plug-in nothing when it shows the window
-// again, and this is how the plug-in learns of it.
+// again, and this is how the plug-in learns of it. While it waits it
+// says in the holder, in the X server's own font, that the window has
+// stopped and that closing and reopening it brings it back.
 enum class Waited {
     shown,      // The host has shown its window again.
     told,       // The plug-in has sent something: read it, then wait again.

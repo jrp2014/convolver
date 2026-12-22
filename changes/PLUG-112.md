@@ -24,7 +24,8 @@
   life, one opening has four states and is never restarted in place (after its
   program ends, the user reopening the window brings it back, also in a
   host that only hides its window and one that destroys its own window
-  with the program's, as Ardour does both), a
+  with the program's, as Ardour does both; until then the window says
+  that it has stopped), a
   failure stays with its own opening unless it is evidence about the whole
   host, the window is sent a bounded summary instead of the whole report,
   and a file choice made before a project was restored is discarded.

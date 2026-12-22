@@ -359,6 +359,14 @@ def check(args, env, scratch, notes):
         within = geometry(env, inside[0][0])[1]
         return len(within) == 1 and within[0][1:3] == size and within[0][3:5] == (0, 0) and size
 
+    def colours(window):
+        """How many colours a window shows: one when nothing is drawn in it."""
+        picture = subprocess.run(['import', '-window', str(window), 'png:-'], env=env, capture_output=True, check=False)
+        counted = subprocess.run(
+            ['identify', '-format', '%k', 'png:-'], env=env, input=picture.stdout, capture_output=True, check=False
+        )
+        return int(counted.stdout or 0)
+
     def holder_alone(area):
         """The holder is in the plug-in's area, with nothing in it."""
         inside = geometry(env, area)[1]
@@ -648,6 +656,15 @@ def check(args, env, scratch, notes):
         # (Ardour) keeps its window, for the window to come back in.
         require(holder_alone(two.windows()[1]), "the second instance's area does not hold the empty holder alone")
         require(not two.last('area-destroyed'), "the host destroyed its window when the program's went")
+        # And it says, in the window itself, that the window has stopped
+        # and what brings it back: the watcher draws that in the holder.
+        stopped = geometry(env, two.windows()[1])[1][0][0]
+        wait_for(lambda: colours(stopped) > 1, 'the stopped window to say that it has stopped')
+        if args.keep:
+            run(
+                ['import', '-window', str(stopped), str(Path(args.keep) / f'{args.face}-scale-{scale:g}-stopped.png')],
+                env,
+            )
         (second,) = set(programs()) - {first}
         # The user closes and reopens the second plug-in window, in a host
         # that only hides it and tells the view nothing (Ardour): the
@@ -780,7 +797,9 @@ def main():
         Path(args.keep).mkdir(parents=True, exist_ok=True)
     launcher = next((path for path in LAUNCHERS if Path(path).exists()), None)
     missing = [
-        tool for tool in ('Xvfb', 'openbox', 'xdotool', 'xwininfo', 'xprop', 'dbus-daemon') if not shutil.which(tool)
+        tool
+        for tool in ('Xvfb', 'openbox', 'xdotool', 'xwininfo', 'xprop', 'dbus-daemon', 'import', 'identify')
+        if not shutil.which(tool)
     ]
     if missing or not launcher:
         print('faces_test: missing ' + ', '.join(missing + ([] if launcher else ['at-spi-bus-launcher'])))

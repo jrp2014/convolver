@@ -3,7 +3,7 @@
 
 The prototype of the Linux plug-in window (PLUG-112, step 1 of the
 [Linux window plan](../../../project/plans/2026-12-22-linux-plugin-window.md))
-used by hand in Ardour's own plug-in window. It ships nothing: this is
+used by hand in Ardour's own plug-in window, in a released version and in an unreleased snapshot. It ships nothing: this is
 evidence for the plan, not a host report for a release, so
 [host compatibility](../../../project/host-compatibility.md) is unchanged.
 
@@ -13,14 +13,14 @@ evidence for the plan, not a host report for a release, so
 | --- | --- |
 | Machine | A cloud container, Ubuntu 24.04.5, x86-64, no sound card |
 | Display | Xvfb 21.1.12 at 1600 × 1000, Openbox 3.6.1, a session D-Bus and the accessibility bus. No compositor, no Wayland. |
-| Hosts | Ardour 8.4.0 (Ubuntu's package `1:8.4.0+ds1-2ubuntu8`) and Ardour 9.12 (tag `9.12`, `886b88f`, built from source with `tests/plugins/ardour_build.py` of pull request 778), both on the Dummy backend at 48 kHz with 1024-frame blocks |
-| Plug-in | The VST3 bundle built from this branch without sanitizers (`RelWithDebInfo`, FFTW, `CONVOLVER_BUILD_LINUX_WINDOW=ON`), with `convolver-window-qt6` beside its library. Qt 6.4.2. Commits `cbe6dd4` and `ab62d90` for the first part in Ardour 8.4, `065a2e0` for the rows marked with it and for all of Ardour 9.12. |
+| Hosts | Ardour 8.4.0 (Ubuntu's package `1:8.4.0+ds1-2ubuntu8`), and an unreleased snapshot of Ardour's source that calls itself 9.12 (commit `886b88f`, built with `tests/plugins/ardour_build.py` of pull request 778). Ardour has made no 9.12 release: the `9.12` tag that pointed at this commit was removed, as its developers said on [their tracker](https://tracker.ardour.org/view.php?id=10605#c30998) on 22 December 2026. Both on the Dummy backend at 48 kHz with 1024-frame blocks. |
+| Plug-in | The VST3 bundle built from this branch without sanitizers (`RelWithDebInfo`, FFTW, `CONVOLVER_BUILD_LINUX_WINDOW=ON`), with `convolver-window-qt6` beside its library. Qt 6.4.2. Commits `cbe6dd4` and `ab62d90` for the first part in Ardour 8.4, `065a2e0` for the rows marked with it and for all of the snapshot. |
 | Session | Two audio tracks, "Convolver" and "Second", each with one Convolver. Filters: short synthetic stereo WAV files, and a 16-byte file that is not audio for the refusal. |
 | How | The pointer and keyboard through `xdotool`, the controls read through AT-SPI as a screen reader reads them, windows read with `xwininfo` and `xprop`, and the Convolver log. Nothing was listened to. |
 
 ## Results
 
-| Step | Ardour 8.4 | Ardour 9.12 |
+| Step | Ardour 8.4 | Ardour snapshot `886b88f` |
 | --- | --- | --- |
 | Open the plug-in window | Convolver's window fills Ardour's area under its toolbar | The same |
 | Click Bypass, and press Space on it with the pointer elsewhere | Bypass changes, Status follows, the transport does not start | Click: the same. Space: not tried |
@@ -34,7 +34,8 @@ evidence for the plan, not a host report for a release, so
 | Save, quit and reopen the session with the window open | The window, the filter and Bypass come back, at the saved size | The window, filter and Bypass came back on opening the 8.4 session |
 | Quit Ardour, and `kill -9` it | No window program is left either time | Quit: none left. Kill: not tried |
 | `kill -9` the window program, before `065a2e0` | Ardour destroys the window it gave the plug-in. Closing and reopening the plug-in window shows an empty one until the session is reopened. | Read in the source (`libs/tk/ytk/gtksocket-x11.c`: an unhandled `plug-removed` destroys the socket, and `gtk2_ardour/vst3_x11_plugin_ui.cc` does not handle it) |
-| `kill -9` the window program, at `065a2e0` | Ardour's window stays, empty, and the log says why. Nothing starts by itself. Closing and reopening the plug-in window brings Convolver's window back with the filter and Bypass, and Bypass and resizing work in it. | The same ([picture](ardour-9.12-back-after-kill.png)) |
+| `kill -9` the window program, at `065a2e0` | Ardour's window stays, empty, and the log says why. Nothing starts by itself. Closing and reopening the plug-in window brings Convolver's window back with the filter and Bypass, and Bypass and resizing work in it. | The same ([picture](ardour-snapshot-back-after-kill.png)) |
+| `kill -9` the window program, with the note a stopped window shows (the commit after `c9c8629`) | Not tried | The stopped window says that it has stopped, that audio is not affected and that closing and reopening it brings it back ([picture](ardour-snapshot-stopped.png)); reopening it does |
 
 The findings that changed the prototype are in the plan's
 [one opening](../../../project/plans/2026-12-22-linux-plugin-window.md#one-opening):
