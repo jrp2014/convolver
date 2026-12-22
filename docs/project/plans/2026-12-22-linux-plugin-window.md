@@ -88,6 +88,63 @@ I could not open the Hang Loose pages directly from here, and could not confirm 
 
 The lesson is about the engine, not the plug-in. People who run a convolver all day on a Linux box reach it through a browser page or a text interface. Convolver already has that start: the experimental `convolver-stream` takes commands over a socket and has a browser page (EDGE-21). A plug-in inside a host is a different case, because the host owns the window.
 
+### Convolution plug-ins with a window
+
+From the source of four open-source convolution plug-ins, read on 21 December 2026 for the filter chooser proposal that this plan absorbs. It covers the controls each offers; how they behave in Linux hosts was not tested.
+
+| Plug-in and source | How someone chooses | What to take from it |
+| --- | --- | --- |
+| x42 ZConvolver, `x42/zconvo.lv2` at `05405cb`, README and `lv2ttl/` | One variant offers presets only. The configurable one exposes the impulse response as a writable LV2 path. | Keep presets for collections and a host file control for personal files. Convolver already has both routes in LV2. |
+| KlangFalter, `HiFi-LoFi/KlangFalter` at `a91da61`, `Source/UI/IRComponent.cpp` | Click a button to browse. It then shows the file name, channels and duration beside a waveform and channel selector. | Put the result beside the action. Show the active filter and format even if the graph waits. |
+| mcfx_convolver, `kronihias/mcfx` at `d7d7d4c`, `mcfx_convolver/Source/PluginEditor.cpp` | The preset menu has separate configuration and WAV choosers. A drop accepts one `.conf` or `.wav`. | Make a configuration as easy to pick as an impulse response. One picker can pass either, plus lists, to Convolver's existing reader. |
+| LSP Impulse Responses, `lsp-plugins/lsp-plugins-impulse-responses` at `048e3eb`, `impulse_responses/stereo.xml` | The sample control has preview and load status. A folder list and previous and next buttons support auditioning. | Useful for comparing many impulse responses. Defer automatic audition: a neighbouring file may describe a different speaker layout. |
+
+## Choosing a filter
+
+The window exists first of all so that someone can choose a filter file. This section is carried over from the filter chooser proposal of 21 December 2026 (pull request 770, closed in favour of this plan on jrp's word of 22 December 2026).
+
+### What the host can do today
+
+- **LV2 has a chooser where the host gives one.** A host can turn Convolver's [Filter path](../../use/plugin-lv2.md#lv2-filter-files) into a file chooser. In the [Linux host results](../host-compatibility.md#linux-hosts), Qtractor 1.5.11 played the stereo example this way and reopened it without its files. A headless render in another host says nothing about that host's chooser.
+- **VST3 has none.** On Linux the [editor stub](../../../plugins/vst3/editor_none.cpp) returns no view. A host can offer numeric controls and load a prepared preset. Neither supplies a file browser for an arbitrary impulse response, configuration or list. A filter slot would switch between filters already in a bank, and a configuration list picks its own entry to suit the host's rate and channels. Neither fills this gap.
+
+So the VST3 window comes first (steps 1 to 3), and the LV2 window (step 4) is worth building only for hosts whose own chooser falls short. Step 4 starts by finding out which those are.
+
+### What the first window shows
+
+**Choose Filter**, the name and format of the filter that plays, and a status line with the reason and the remedy for a refusal. After a crossover is chosen on a working stereo track, the window names both files, so that it is plain what was refused and what still plays:
+
+```text
+[ Choose Filter ]   Playing room.cfg   48 kHz   2 in → 2 out
+crossover.cfg needs 6 outputs. The track has 2. room.cfg is still playing.
+```
+
+- The wording comes from the shared [window model](../../../portable/window_model.hpp), as on macOS and Windows.
+- The dialog opens one file, with an All files choice so that a list with an unusual name can be reached. It accepts the [same inputs as the other windows](../../use/plugin-filters.md#loading-a-filter), a Convolver `.vstpreset` in VST3 included.
+- Everything works from the keyboard: Tab reaches each control, the focus is visible, Escape cancels the dialog, and text stays readable at the desktop's scale.
+- A dropped file and Recent Filters are shortcuts for later, once the dialog works.
+
+### Opening the file
+
+The window and the file dialog are separate choices. With the window in a program of its own, the dialog is the toolkit's.
+
+| File dialog | Benefit | What could prevent a load |
+| --- | --- | --- |
+| **The toolkit's own, from the window program** | The desktop's dialog, with its keyboard and screen-reader support, and no D-Bus code of ours. Qt and GTK use the desktop portal (`org.freedesktop.portal.FileChooser`) themselves where the desktop provides one. | The dialog belongs to another process than the host's window, so its place in front of that window, and the focus when it closes, need checking in each host and under XWayland. |
+| The desktop portal, called from inside the plug-in | The same dialog without a second process. | Needs hand-written D-Bus calls, a session bus, a portal backend, a parent window handle and URI handling, all inside the host. |
+| VSTGUI's stock X11 selector | Least work for a VSTGUI view. | At `steinbergmedia/vstgui` commit `1dceb34`, `x11fileselector.cpp` looks for Zenity or KDialog under `/usr/bin` and reads the result synchronously. Neither installed means no dialog, and waiting on the UI thread may stall the host. |
+| A path field | No dialog service at all, and a small fallback when the others are missing. | Pasting a path is awkward and cannot grant access through a sandbox. |
+
+Whatever the dialog, three rules hold:
+
+- **A sandbox may grant one file, not its neighbours.** The plug-in reads the chosen file inside the host's process, and a configuration names impulse responses beside it, as a list names its other entries. A host in a sandbox may be given the chosen file alone. Test the whole folder of examples in a sandboxed host. For a file the plug-in then cannot read, name the missing file and say that the host needs access to its folder. The existing [list checks](../../use/plugin-filters.md#configuration-lists) apply.
+- **A cancelled dialog changes nothing**, and a reply that arrives after the window closed, after another choice or after the project was restored is dropped.
+- **Nothing in the audio callback** opens a dialog, reads a file or prepares a filter. The chosen path goes to [`Controller::load_file`](../../../plugins/vst3/controller.cpp) on the host's UI thread, as on the other systems. Measure how long a large list holds that thread.
+
+### Without a display
+
+A saved project must load and render with no display, no window program and no desktop libraries installed: a render farm, a container, a host scanning its plug-ins. The window program makes this structural, since the plug-in's library links none of them and starts the program only when a host opens the window. The checks stay all the same: the packaged plug-in in a container with no display and no toolkit, preset load and render unchanged, the adapter tests and audio comparisons the same with and without the window, and the Status advice right when no window is offered (`Processor::chooses_files` asks `has_editor()`).
+
 ## How the window fits together
 
 ```mermaid
@@ -142,7 +199,7 @@ Not tried: a real host, Orca itself, drag and drop, resizing, a scaled display, 
 
 ## Routes compared
 
-Six routes, the recommended one first. Line counts are estimates from the macOS and Windows windows, not measurements.
+Eight routes, the recommended one first. Line counts are estimates from the macOS and Windows windows, not measurements.
 
 | Route | Where the controls run | Controls | Screen reader | Formats served | Main cost or risk |
 | --- | --- | --- | --- | --- | --- |
@@ -152,6 +209,8 @@ Six routes, the recommended one first. Line counts are estimates from the macOS 
 | 4. VSTGUI view | Inside the host | Drawn | None | VST3 only | Twelve desktop libraries in the plug-in, a file dialog that needs Zenity or KDialog, Linux still a preview. |
 | 5. GTK or Qt loaded into the host | Inside the host | The desktop's own | Yes | VST3, LV2 | Clashes with the host's own toolkit copy, a known crash cause. Set aside in October and November. |
 | 6. Keep the host's controls | The host | The host's | The host's | LV2 where the host shows a file chooser | No new code. VST3 on Linux still needs a prepared preset to load a filter. |
+| 7. A desktop program in front of `convolver-preset` | Own process, outside the host | The desktop's own | Yes | Any host that loads a preset | A second import step, and no view of what this instance plays. Useful for preparing libraries, not for choosing a filter while listening. |
+| 8. A small view drawn on X11 directly, or through a thin layer such as Pugl | Inside the host | Drawn | None | VST3, and LV2 with a common drawing layer | Text, scaling, keyboard focus, accessibility and events all become ours to maintain. X11 alone misses hosts that are native to Wayland. |
 
 ### Native controls or a web interface
 
@@ -174,14 +233,50 @@ Each step is its own pull request. Step 1 touches no macOS or Windows code and s
 
 | Step | Delivers | Checked by | When |
 | --- | --- | --- | --- |
-| 1. Prototype | The window program with the top line only: what plays, **Choose Filter…**, **Bypass** and the refusal text. VST3 glue that starts it, places it in the host's window and answers its messages. Three faces: Qt 6, GTK 4 and the web page. An opt-in build. | CI under a virtual X display: open, click, type, close, reopen, two instances, the host closing first, the program killed. The accessibility list as Orca reads it. Pictures kept. Then REAPER, Ardour, Qtractor and Carla on a Linux desktop: keyboard focus, resizing, a scaled display, the file dialog, XWayland. | Started 22 December 2026 (PLUG-112) |
+| 1. Prototype | The window program with the top line only: what plays, **Choose Filter…**, **Bypass** and the refusal text. VST3 glue that starts it, places it in the host's window and answers its messages. Three faces: Qt 6, GTK 4 and the web page. An opt-in build. | CI under a virtual X display: open, click, type, close, reopen, two instances, the host closing first, the program killed. The accessibility list as Orca reads it. Pictures kept. Then REAPER, Ardour, Qtractor and Carla on a Linux desktop, each [check below](#what-step-1-checks-in-real-hosts) recorded with the host's version and the session type. | Started 22 December 2026 (PLUG-112) |
 | 2. Choose | jrp picks the face from step 1's record, or falls back to VSTGUI if neither sits reliably in REAPER and Ardour. | The record of step 1 | After step 1 |
-| 3. The small VST3 window | The stable frame without its middle: the top line, and the playback bar with Gain, Gain mode, Mix and Latency. The program in the Linux package, the install and window guides, the Status advice. | The VST3 adapter and audio comparisons with and without the window. A clean desktop, and a container with no display. The first-use examples in a real host, a refusal, and a project reopened without its files. | After step 2 |
-| 4. LV2 | The same program from an LV2 window, for hosts that embed one. | Jalv, Carla, Qtractor and Ardour. The plug-in with no window, PipeWire included, unchanged. | After step 3 |
+| 3. The small VST3 window | The stable frame without its middle: the top line, and the playback bar with Gain, Gain mode, Mix and Latency. The program in the Linux package, the install and window guides, the Status advice. | The VST3 adapter and audio comparisons with and without the window. A clean desktop, and a container with no display. The [journeys below](#what-counts-as-working-in-a-real-host) in a real host. | After step 2 |
+| 4. LV2 | The same program from an LV2 window, for hosts that embed one. | First [which hosts need it](#what-step-4-checks-first). Then Jalv, Carla, Qtractor and Ardour. The plug-in with no window, PipeWire included, unchanged. | After step 3 |
 | 5. The workspace | Response, Speakers and Details between the two bars, from the shared window model. | The window model's tests, pictures and the accessibility list in CI, the same host journeys as macOS and Windows. | Once the stable frame, filter banks and the Outputs panel have settled on macOS and Windows |
 | 6. CLAP | The same program from the CLAP adapter. | With that adapter's checks. | When CLAP resumes |
 
 Step 3 alone closes the gap that matters most: on Linux, VST3 has no way to choose a filter file from disk today. Steps 3 and 4 are VST3-13 and LV2-6 in the open-work list.
+
+### What step 1 checks in real hosts
+
+The trial's stand-in host had one window of a fixed size, and the window it was given goes round the window manager, which is where resizing and dialogs can go wrong. So step 1 records, for each host and each face:
+
+- **The window the host offers:** its type, and whether the host gives plug-ins a run loop.
+- **Keyboard focus:** typing and Tab with the pointer inside and outside the window, and which keys the host keeps for itself (REAPER keeps Space, Return and Escape from the other windows, VST3-47).
+- **Live resizing:** the host's window dragged larger and smaller while the plug-in window is open, where the host lets a plug-in window resize.
+- **Scaling:** the desktop at 200% and at a fractional scale such as 125% or 150%: the controls' size, the text and the size the host is asked for.
+- **The file dialog:** that it opens in front of the host's window and belongs to it, that the host's window cannot be used behind it or copes if it can, where the focus goes when it closes, and the window closed while it is open.
+- **XWayland:** all of the above again in a Wayland session, where the host's X11 window comes through XWayland.
+- **Two instances,** the host closing its window first, and the project closed with the window open.
+
+The outside review of 22 December 2026 asked for the resizing, scaling and XWayland dialog checks by name.
+
+### What counts as working in a real host
+
+For step 3, from the chooser proposal. A picture alone cannot show which filter played, so each journey ends in something heard, rendered or read from the log.
+
+- Choose the [first-use examples](../../../examples/first-use/README.md) from disk: the mono impulse response on a mono track, then `stereo/filter.cfg` on a stereo track at 48 kHz, and compare a render with `stereo/expected.wav`.
+- Cancel a second choice. Try a missing impulse response, then the six-output crossover during stereo playback: the working filter must still play and save. Also a failed first load, and a kept mismatch, against the [rules for a filter that does not fit](../../use/plugin-filters.md#when-a-filter-does-not-fit).
+- Choose `formats/formats.txt`, save, move the example folder away and reopen: the saved list plays the matching entry at 48 and 96 kHz without the window, and the host notices the edit even while stopped.
+- Record the host's version, the session type, the package, the display scale, keyboard access and any gap a screen reader finds in the [host matrix](../host-compatibility.md).
+
+### What step 4 checks first
+
+Before a second view is built, use the host's own Filter control in Qtractor, Jalv, Ardour and Carla, and record which hosts can pick a file, show the result after a refusal and save it. Only for a host that lacks a chooser but embeds an LV2 UI:
+
+- declare the UI in the [bundle's metadata](../../../plugins/lv2/generate_ttl.py), and try `ui:requestValue` for the host's own dialog where the host supports it (`lv2/lv2` at `3c57dae`, `ui.lv2/ui.meta.ttl`);
+- otherwise have the UI send a `patch:Set` with an `atom:Path` on `control`, ask for the current file with `patch:Get`, listen on `notify` and read `status`;
+- test rapid choices, a missing worker and a refusal, and show the file the plug-in reports even when it differs from the last choice. The [existing worker](../../../plugins/lv2/plugin.cpp) still loads the file;
+- keep the existing ports, URIs, state and operation without a UI, PipeWire included. A detailed reason in the UI needs the report on the notify port (LV2-6).
+
+### A compact window as the stopping point
+
+A proposal for jrp, from the outside review of 22 December 2026, not a decision: stop after steps 3 and 4. Linux would then have the compact window (the chooser, what plays, the status and its refusals, and the playback settings) and no Response, Speakers or Details, until people who use Convolver on a Linux desktop ask for them. Nobody on the project runs a Linux desktop daily, and step 5 is most of the estimated 3,500 to 4,500 lines, kept in step with two other windows without being seen. The plan's order already allows this: nothing in steps 1 to 4 depends on step 5.
 
 ## Risks and the fallback
 
@@ -216,20 +311,18 @@ in hand:
    desktop's copy, not shipped. Without it the plug-in still loads and
    plays, and the host's controls remain. The Linux package gains a second
    program beside each plug-in.
-3. **One plan for the two items.** The
-   [Linux filter chooser plan](https://github.com/jrp2014/convolver/pull/770)
-   of 21 December 2026, in pull request 770, plans VST3-13 and LV2-6 and
-   recommends a small VSTGUI view with a desktop-portal file dialog.
+3. **Whether to stop at the compact window.** The [proposal above](#a-compact-window-as-the-stopping-point): steps 3 and 4 only, until Linux desktop users ask for more.
+4. **Whether the chooser, name and status are enough for a first release**, if a host hides its own controls once a plug-in has a window. Step 3 as planned includes the four settings for that reason.
 
-### How this sits with pull request 770
+Decided on 22 December 2026: this is the one plan for VST3-13 and LV2-6. The filter chooser proposal of 21 December 2026 (pull request 770), which recommended a small VSTGUI view with a desktop-portal dialog, is closed, with its material carried here: [choosing a filter](#choosing-a-filter), the [plug-ins compared](#convolution-plug-ins-with-a-window), the checks for [real hosts](#what-counts-as-working-in-a-real-host) and for [LV2](#what-step-4-checks-first), and VSTGUI kept as the fallback. Both items stay open.
 
-The two plans agree on what to build first and how to test it: a small window with **Choose Filter**, what plays and a refusal that says what still plays, proven in REAPER and Ardour. They differ on where the controls run.
+### Where this plan differs from the chooser proposal
 
-- Pull request 770 sets aside a separate program because it would have to find the right instance and carry choices back across a process boundary. Here the plug-in starts the program itself and hands it a socket, so there is nothing to find, and the messages are the Audio Unit window's.
+The two agree on what to build first and how to test it: a small window with **Choose Filter**, what plays and a refusal that says what still plays, proven in REAPER and Ardour. They differ on where the controls run.
+
+- The proposal set aside a separate program because it would have to find the right instance and carry choices back across a process boundary. Here the plug-in starts the program itself and hands it a socket, so there is nothing to find, and the messages are the Audio Unit window's.
 - Its preferred file dialog, the desktop portal, would have to be written by hand against D-Bus inside the plug-in. A toolkit's own file dialog can use the portal with no D-Bus code of ours.
 - Its VSTGUI view serves VST3 only and has no screen-reader support. The window program serves every format.
-
-Pull request 770 holds the claim on VST3-13 and LV2-6, so the prototype has an item of its own, PLUG-112, and leaves those two items' text alone.
 
 ### How this sits with earlier decisions
 
@@ -249,6 +342,7 @@ Read on 22 December 2026.
 - Hang Loose Convolver: the maker's pages [HLC Application](https://accuratesound.ca/hlc-application/) and [HLC Embedded](https://accuratesound.ca/hlc-embedded/), and its [JUCE Marketplace entry](https://marketplace.juce.com/products/hang_loose_dsp_software_suite), read through a web search only. The sites could not be opened from here.
 - [VST 3.8.0 release notes](https://steinbergmedia.github.io/vst3_dev_portal/pages/Versions/Version+3.8.0.html), through a web search: Wayland support contributed with Studio One.
 - GTK's plans, through a web search: [the X11 backend's deprecation in GTK 4.18](https://www.phoronix.com/news/GTK-X11-Now-Deprecated), and [GTK 4 keeping X11 until its end of life](https://discourse.gnome.org/t/deprecated-x11-backend/30510). GNOME's [X11 session removal](https://blogs.gnome.org/alatiera/2025/06/08/the-x11-session-removal/).
+- For the chooser proposal, read on 21 December 2026: `x42/zconvo.lv2` at `05405cb`, `HiFi-LoFi/KlangFalter` at `a91da61`, `kronihias/mcfx` at `d7d7d4c`, `lsp-plugins/lsp-plugins-impulse-responses` at `048e3eb` and `lv2/lv2` at `3c57dae`.
 - Qt 6.4.2 as Ubuntu 24.04 packages it: the SPDX line in `QtWidgets/qwidget.h`, `QtGui/qwindow.h` and `QtCore/qobject.h`, and the package's copyright file.
 - Ubuntu's package lists for 22.04, 24.04 and 26.04 at `archive.ubuntu.com`: the GTK 3 and WebKitGTK versions and sections.
-- Convolver at `a8846de`: [`plugins/au/view_properties.hpp`](../../../plugins/au/view_properties.hpp), the [windows plan of 10 November](2026-11-10-windows-linux-plugin-windows.md), [live PCM and local control](../../develop/build.md#live-pcm-and-local-control) and [pull request 770](https://github.com/jrp2014/convolver/pull/770).
+- Convolver at `a8846de`: [`plugins/au/view_properties.hpp`](../../../plugins/au/view_properties.hpp), the [windows plan of 10 November](2026-11-10-windows-linux-plugin-windows.md), [live PCM and local control](../../develop/build.md#live-pcm-and-local-control) and [pull request 770](https://github.com/jrp2014/convolver/pull/770), the chooser proposal.

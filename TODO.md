@@ -314,8 +314,10 @@ done once for all three formats:
   display, with two instances, with the host closing first and with the
   program killed, and kept pictures and the list a screen reader is
   offered; the record says what REAPER, Ardour, Qtractor and Carla did on
-  a Linux desktop with keyboard focus, resizing, a scaled display, the file
-  dialog and XWayland; and jrp has chosen the face, or the fallback, for
+  a Linux desktop with keyboard focus, live resizing, 200% and fractional
+  scaling, the file dialog and its parent, and XWayland
+  ([the checks](docs/project/plans/2026-12-22-linux-plugin-window.md#what-step-1-checks-in-real-hosts));
+  and jrp has chosen the face, or the fallback, for
   VST3-13 and LV2-6.
 - [ ] **PLUG-102 — Today's window in the Option E layout.** Step 1 of the
   [filter banks plan](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery),
@@ -397,9 +399,13 @@ LV2 (Linux first; also PipeWire system audio):
   **Remains:** a person using the Jalv and Carla windows on a Linux
   desktop, REAPER on Linux and PipeWire on a desktop with a real sound
   card. **Done when** those results are recorded in the matrix.
-- [ ] **LV2-6 — Editor report and UI (optional).** The report on the notify
-  port, then an LV2 UI reusing the macOS and Windows views; only if Linux
-  users need it.
+- [ ] **LV2-6 — Editor report and UI (optional).** **Remains:** check the
+  host's own Filter chooser in the hosts people use
+  ([what step 4 checks first](docs/project/plans/2026-12-22-linux-plugin-window.md#what-step-4-checks-first)),
+  then step 4 of the Linux window plan. **Worth doing when** a host's
+  Filter chooser falls short. **Done when** the chosen UI shows which filter
+  plays after a load, refusal and reopen, and hosts without it still work.
+  A fuller window needs the report on the notify port and shared view code.
 
 AU (AUv2, macOS: Logic, GarageBand, SoundSource):
 
@@ -567,9 +573,15 @@ relevant to a convolver unless the product changes.
   control); a dot or ring, not a symbol, for each status; no document
   symbol before the name. **Done when** each is fixed or jrp accepts it;
   host testing stays with VST3-12.
-- [ ] **VST3-13 — Editor window on Linux.** A VSTGUI window driven by the
-  host's `IRunLoop`, when Linux VST3 users ask
-  ([windows plan](docs/project/plans/2026-11-10-windows-linux-plugin-windows.md)).
+- [ ] **VST3-13 — Editor window on Linux.** **Remains:** the prototype
+  (PLUG-112), jrp's choice of face from it, then step 3 of the
+  [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps):
+  the small window with **Choose Filter**, what plays, refusals and the
+  playback settings, and its packaging. **Worth doing when** users need to
+  open filter files directly in VST3. **Done when** the agreed window works
+  in a Linux host, including refusal and project recall, and use without a
+  display still passes. A VSTGUI view on the host's `IRunLoop` is the
+  fallback.
 
 ## FFT libraries and performance
 

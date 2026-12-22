@@ -7,7 +7,11 @@
   compares the toolkits a Linux window could use and proposes a window
   program that the plug-in starts and the host shows inside its plug-in
   window; the [trial](../docs/archive/test-results/2026-12-22-linux-window-trial/README.md)
-  behind it is archived. PLUG-112 is its step 1, the prototype.
+  behind it is archived. PLUG-112 is its step 1, the prototype. The plan
+  absorbs the filter chooser proposal of 21 December 2026 (pull request
+  770): what hosts offer today, four convolution plug-ins' choosers, the
+  file dialog and sandboxes, use without a display, the host journeys that
+  count as working and the LV2 checks; VST3-13 and LV2-6 now point to it.
 
 ## Decisions: Direction
 
@@ -19,3 +23,12 @@
   2026 that the Linux window waits until Linux VST3 users ask. jrp picks
   the face, or the VSTGUI fallback, from its record; until then the choice
   of 25 October 2026 (VSTGUI as a stop-gap on Linux) stands unreplaced.
+- **22 December 2026.** The [Linux window plan](../docs/project/plans/2026-12-22-linux-plugin-window.md)
+  is the one plan for VST3-13 and LV2-6. The filter chooser proposal of 21
+  December 2026 (pull request 770) is closed once its useful material is in
+  that plan: filter selection, refusal messages and what still plays; the
+  file dialog and sandboxes, including files that configurations refer to;
+  keyboard access and use without a display; VST3's missing chooser as
+  distinct from LV2's host-provided one; and VSTGUI as a fallback with the
+  compact window as an option. VST3-13 and LV2-6 stay open for
+  implementation.
