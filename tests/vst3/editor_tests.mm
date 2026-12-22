@@ -1306,7 +1306,7 @@ void host_keys() {
     require([host makeFirstResponder:bypass], "keys: Bypass took no focus");
     const NSControlStateValue was = bypass.state;
     handler.edits.clear();
-    // A button acts as the key is released.
+    // Pressed and released, as a person types it.
     require(offer(@" ", 49), "Space on Bypass was not kept");
     require(release(@" ", 49), "Space's release on Bypass was not kept");
     require(bypass.state != was && handler.kinds(bypass_id) == "bpe",
