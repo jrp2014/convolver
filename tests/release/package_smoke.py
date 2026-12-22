@@ -161,6 +161,21 @@ def check_licences(root, *, current=False):
         assert not problems, f'licence materials: {problems}'
 
 
+def check_smoke_list(cli, examples):
+    """Exercise the guided Mac test's audible list on each relocated package."""
+    listing = examples / 'echo-48k-repeat-96k.txt'
+    entries = {'echo-48000-stereo/filter.cfg': 'stereo', 'repeat-96000-stereo/filter.cfg': 'formats'}
+    listing.write_text(''.join(f'{entry}\n' for entry in entries), encoding='utf-8')
+    subprocess.run([cli, '--validate', listing], check=True)
+    for entry, source in entries.items():
+        audio = examples / 'first-use' / source / 'input.wav'
+        direct = examples / f'{source}-direct.wav'
+        selected = examples / f'{source}-list.wav'
+        for config, output in ((examples / entry, direct), (listing, selected)):
+            subprocess.run([cli, '--filter', config, '--input', audio, '--output', output], check=True)
+        subprocess.run([cli, '--compare', selected, direct], check=True)
+
+
 def check(root, validator=None, probe=None, version=None, *, current=False):
     root = Path(root).resolve()
     for name in (
@@ -216,6 +231,8 @@ def check(root, validator=None, probe=None, version=None, *, current=False):
         # with these scripts, so a package without it passes here;
         # verify_artifact.py holds every new candidate to it.
         listed = current or (relocated / 'examples/first-use/formats').is_dir()
+        if listed:
+            check_smoke_list(cli, relocated / 'examples')
         for name, source in (
             ('mono', 'impulse.wav'),
             ('stereo', 'filter.cfg'),
