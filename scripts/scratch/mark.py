@@ -6,7 +6,7 @@ import re
 import sys
 
 path = sys.argv[1]
-with open(path, encoding='utf-8', newline='') as f:
+with open(path, encoding='utf-8') as f:
     text = f.read()
 
 
@@ -20,8 +20,8 @@ text = '#include <cstdio>\n#include <cstdlib>\n' + text
 once(
     '        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);\n        IUIAutomation5* automation',
     '        const auto scratch_from = std::chrono::steady_clock::now();\n'
-    '        if (GetEnvironmentVariableA("SCRATCH_DELAY", nullptr, 0))\n'
-    '            Sleep(3000);\n'
+    '        if (const char* late = std::getenv("SCRATCH_DELAY"))\n'
+    '            Sleep(static_cast<DWORD>(std::atoi(late)));\n'
     '        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);\n'
     '        IUIAutomation5* automation',
 )
@@ -34,10 +34,10 @@ once(
 )
 head, tail = text[: text.index('\nint main(')], text[text.index('\nint main(') :]
 tail = re.sub(
-    r'\n        (\w+)\((.*)\);(?=\n        (\w+\(|std::cout))',
+    r'\n        (?!step\b)(\w+)\((.*)\);(?=\n        (\w+\(|std::cout))',
     r'\n        std::fprintf(stderr, "SCRATCH step \1\\n");\n        \1(\2);',
     tail,
 )
 text = head + tail
-with open(path, 'w', encoding='utf-8', newline='') as f:
+with open(path, 'w', encoding='utf-8', newline='\n') as f:
     f.write(text)

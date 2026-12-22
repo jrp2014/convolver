@@ -53,7 +53,7 @@ def run(env):
     out = done.stdout + done.stderr
     result = re.search(r'Test #\d+: vst3\.editor\s*\.*\s*(.*?)\s+[\d.]+ sec', out)
     ms = [int(m) for m in re.findall(r'SCRATCH listener (\d+) ms', out)]
-    steps = re.findall(r'SCRATCH step (\w+)', out)
+    steps = re.findall(r'(?:SCRATCH step|step:) (\w+)', out)
     result = result.group(1).strip('* .') if result else f'no result, exit {done.returncode}'
     print(f'{time.time() - from_:6.1f} s  {result:40} listener {ms} last step {steps[-1:]}', flush=True)
     if 'Passed' not in result:
@@ -63,10 +63,9 @@ def run(env):
     return result, ms
 
 
-print('==== the listener 3 s late, on purpose', flush=True)
-late = dict(os.environ, SCRATCH_DELAY='1')
-for _ in range(3):
-    run(late)
+for ms in (3000, 3000, 3000, 35000):
+    print('==== the listener', ms, 'ms late, on purpose', flush=True)
+    run(dict(os.environ, SCRATCH_DELAY=str(ms)))
 
 burners = []
 if loaded:
