@@ -745,6 +745,8 @@ NSString* legend_title(const LegendEntry& e) {
     _optionsMenu.font = small_font();
     _optionsMenu.autoenablesItems = NO;
     _optionsMenu.accessibilityLabel = @(words::plot_options);
+    // Its cell is what VoiceOver reads, whose title Copy Data's answer changes.
+    _optionsMenu.cell.accessibilityLabel = @(words::plot_options);
     [_optionsMenu addItemWithTitle:@(words::plot_options)];
     smoothings_ = [[NSMenu alloc] initWithTitle:@(words::smoothing)];
     smoothings_.autoenablesItems = NO;
