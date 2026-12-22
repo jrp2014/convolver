@@ -215,6 +215,9 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     void chosen_latency(std::size_t frames) override;
     void chosen_gain_mode(GainMode) override;
     LoadAnswer load_chosen(const std::string& path) override;
+    std::uint64_t restored_at() const noexcept override {
+        return restored_at_.load();
+    }
     std::optional<PairView> poll_window(std::uint64_t report_shown) override;
     void show_bypass(bool) override;
     AudioTrace audio_trace() const noexcept override;
@@ -566,6 +569,11 @@ class Controller final : public Steinberg::Vst::EditController,
     // project changed (IComponentHandler2::setDirty); a host without setDirty
     // is shown an edit of Latency that keeps its value instead (VST3-17).
     bool load_file(const std::string& path);
+    // PLUG-112: the processor's stamp of the last restore it accepted
+    // (PairView::restored_at); 0 before any, and for an unpaired controller.
+    // The Linux window's requests arrive later than they were made, and one
+    // made before a restore must not change the restored project.
+    std::uint64_t restored_at();
     // IParameterFunctionName: Mix is the kDryWetMix parameter.
     Steinberg::tresult PLUGIN_API getParameterIDFromFunctionName(Steinberg::Vst::UnitID,
                                                                  Steinberg::FIDString,

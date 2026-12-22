@@ -964,6 +964,11 @@ bool Controller::load_file(const std::string& path) {
         refresh(false);
     return answer.accepted;
 }
+std::uint64_t Controller::restored_at() {
+    std::uint64_t at = 0;
+    with_processor([&](ProcessorLink& p) { at = p.restored_at(); });
+    return at;
+}
 void Controller::accepted_file(const LoadAnswer& answer) {
     // PLUG-26: a chosen preset's Gain, Gain mode, Mix and Latency, which the
     // processor already plays, reach the host as the user's edits would, one

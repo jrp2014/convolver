@@ -157,7 +157,7 @@ flowchart LR
         controls["Native controls, Qt 6 or GTK 4<br>read by the Orca screen reader"]
         model["Shared window model<br>the C++ that decides what the macOS<br>and Windows windows show"]
     end
-    plugin -- "starts the program, then a socket pair:<br>status, meters, plot, chosen file, settings" --- controls
+    plugin -- "starts the program, then a socket pair:<br>a summary of what plays, and the user's requests" --- controls
     controls -- "draws its controls inside<br>the host's window (X11)" --> window
     controls --- model
 ```
@@ -167,9 +167,55 @@ and one socket pair.
 
 The plug-in starts the window program when the host opens the plug-in window, and the program places its controls in that window. If the program exits or fails, the plug-in keeps playing and the host's own controls remain.
 
-The messages already exist. The Audio Unit's window talks to its unit through nine encoded properties, because a Mac host may run the two in different processes: the report, the diagnostics text, a file to load, the meters, the response and four small signals. Their encoders and decoders are portable C++ with tests. The Linux window program uses the same messages over the socket, plus the four settings.
+The Audio Unit's window already talks to its unit through encoded properties, because a Mac host may run the two in different processes, and their encoders are portable C++ with tests. The first prototype sent the Audio Unit's whole report over the socket. That was a mistake: a packet has a size limit, the report grows with the filter list, and the window needs a fraction of it ([who owns what](#who-owns-what)).
 
 `convolver-stream` already works this way. It takes its commands over an inherited socket pair, and its browser page is a separate front end.
+
+## Who owns what
+
+The window is three programs' worth of state: the host's, the plug-in's and the window program's. jrp's reviews of 22 December 2026 found each fault of the first prototype where two of them kept their own copy of one thing. The rule since: **each piece of state has one owner and one lifetime, the others ask**.
+
+| State | Owner | Lifetime | The others |
+| --- | --- | --- | --- |
+| Whether a window program is installed beside the plug-in | The plug-in, per host process | Found once, for the host's run | |
+| "No window can be shown here" | The plug-in, per host process | Set only by evidence about the whole process: the program says it cannot run here (no display, no toolkit) or ends by itself before it shows a window, or the host gives plug-ins no run loop. Cleared by any window that shows. | Status and the report stop naming the chooser while it is set. A window that has been shown in this run outranks a later failure: that failure stays with its own opening. |
+| Programs that could not be collected when a window closed | The plug-in, per host process | Until each has ended: a thread collects them and ends when none is left | |
+| The filter, the settings, Bypass, the status, the saved state | The plug-in instance | The instance's | The window program holds no copy it acts on. It shows the last summary it was sent, and sends requests. |
+| The window's size and place, and whether it exists | The host, through its X11 window | The host's window's | The window program fills the host's window and follows it through X11: its size when it changes, its end when it is destroyed. The plug-in sends no sizes. The one thing asked of the host is room, once per opening, when the controls need more than the host gave (a scaled desktop). |
+| The window program, its socket, what its controls need, whether the host was asked for room, the request number | One opening: from the host attaching the view to removing it | Made fresh at each opening, gone at its end. Nothing but the host's own size carries over to the next opening, so a view the host keeps and opens again on a desktop at another scale starts as a new one does. | |
+| A file dialog and its answer | The window program | From the dialog opening to its answer | The answer carries the request number it was shown under. The plug-in discards an answer whose number is no longer current. |
+
+### One opening
+
+An opening is in one of four states, and moves only as the table says.
+
+| State | Means | Leaves for |
+| --- | --- | --- |
+| Detached | No program. The view is not in the host's window. | **Starting**, when the host attaches the view and the program starts. Stays detached, with the reason in the log, when it cannot start. |
+| Starting | The program runs and has been sent the summary. No window yet. | **Active** when it says its window is shown. **Stopped** when it ends, breaks the protocol, or has shown nothing after ten seconds. |
+| Active | The window is shown. Summaries go out as the plug-in changes, requests come in. | **Stopped** when the program ends or breaks the protocol, or says the host closed its window first. |
+| Stopped | No program, and the host's window is empty. The log says why and that closing and reopening the window starts it again. | **Detached**, when the host removes the view. |
+
+Every state leaves for Detached when the host removes the view. A program that ends is not started again inside the same opening: the host may be closing its window at that moment, and the two cannot be told apart from inside the plug-in. Reopening the window is the retry.
+
+**Failures stay as small as their evidence.** A fault of one opening (the host's run loop refused the timer or the socket, the program crashed, hung or broke the protocol, the host's window had gone) is logged for that instance and holds nothing against other instances or the next opening. Only the evidence in the table above stops the window being offered in the host's run.
+
+### Requests have a number
+
+Each summary carries a request number. The plug-in changes the number when the opening starts, when the project is restored and when it has dealt with a file choice. The window program notes the number as a file dialog opens and sends it back with the chosen path, and sends the latest number with a Bypass change.
+
+- A file choice is loaded only if its number is the current one. One that was made before a restore or before another choice is discarded, and the log names the file. It can no longer replace a restored project's filter.
+- A Bypass change is taken unless the project was restored after it was made.
+- When the number changes while a dialog is open, the window program closes the dialog: the project it was opened for has been replaced.
+- Closing the window ends the program and its socket, so nothing it sent later is read.
+
+### The summary always fits
+
+The plug-in sends what the window shows, not the report behind it: the filter's name and description, the status word and its explanation, the problem's headline, what still plays, the reason, the fix, the cause and a note, and Bypass. The shared window model works these out inside the plug-in, as it does for the macOS and Windows windows, so the window program needs no Convolver code beyond the messages.
+
+Each text has a limit and is cut with an ellipsis beyond it, and the limits add up to less than one packet (64 KiB). What plays, what was refused, why and how to recover therefore always arrive, however long the filter list. The first prototype sent the whole report, and a valid list of 205 files followed by one refused file left the window with "Status unavailable".
+
+A summary is the whole of what the window shows, so one that is lost or late is replaced by the next. Neither side acknowledges a message for that reason: the design review of 22 December 2026 proposed an acknowledgement, and with whole summaries and numbered requests there is nothing left for one to settle. If the program is not reading, the plug-in keeps only the newest and sends it when there is room; it never waits and never ends a program for being slow. Larger content for later steps (the file list, the response plot, the diagnostics text) is fetched on request, not pushed in the summary, and step 3 decides how.
 
 ## Trial of 22 December 2026
 
@@ -233,7 +279,7 @@ Each step is its own pull request. Step 1 touches no macOS or Windows code and s
 
 | Step | Delivers | Checked by | When |
 | --- | --- | --- | --- |
-| 1. Prototype | The window program with the top line only: what plays, **Choose Filter…**, **Bypass** and the refusal text. VST3 glue that starts it, places it in the host's window and answers its messages. Three faces: Qt 6, GTK 4 and the web page. An opt-in build. | CI under a virtual X display: open, click, type, close, reopen, two instances, the host closing first, the program killed. The accessibility list as Orca reads it. Pictures kept. Then REAPER, Ardour, Qtractor and Carla on a Linux desktop, each [check below](#what-step-1-checks-in-real-hosts) recorded with the host's version and the session type. | Started 22 December 2026 (PLUG-112) |
+| 1. Prototype | The window program with the top line only: what plays, **Choose Filter…**, **Bypass** and the refusal text. VST3 glue that starts it, places it in the host's window and answers its requests, to the [ownership rules](#who-owns-what). The Qt 6 face first, through one whole journey in a real host; the GTK 4 face and the web page after it (jrp, 22 December 2026). An opt-in build. | CI under a virtual X display: open, click, type, close, reopen, two instances, the host closing first, the program killed. The accessibility list as Orca reads it. Pictures kept. Then REAPER, Ardour, Qtractor and Carla on a Linux desktop, each [check below](#what-step-1-checks-in-real-hosts) recorded with the host's version and the session type. | Started 22 December 2026 (PLUG-112) |
 | 2. Choose | jrp picks the face from step 1's record, or falls back to VSTGUI if neither sits reliably in REAPER and Ardour. | The record of step 1 | After step 1 |
 | 3. The small VST3 window | The stable frame without its middle: the top line, and the playback bar with Gain, Gain mode, Mix and Latency. The program in the Linux package, the install and window guides, the Status advice. | The VST3 adapter and audio comparisons with and without the window. A clean desktop, and a container with no display. The [journeys below](#what-counts-as-working-in-a-real-host) in a real host. | After step 2 |
 | 4. LV2 | The same program from an LV2 window, for hosts that embed one. | First [which hosts need it](#what-step-4-checks-first). Then Jalv, Carla, Qtractor and Ardour. The plug-in with no window, PipeWire included, unchanged. | After step 3 |
@@ -248,11 +294,12 @@ The trial's stand-in host had one window of a fixed size, and the window it was 
 
 - **The window the host offers:** its type, and whether the host gives plug-ins a run loop.
 - **Keyboard focus:** typing and Tab with the pointer inside and outside the window, and which keys the host keeps for itself (REAPER keeps Space, Return and Escape from the other windows, VST3-47).
-- **Live resizing:** the host's window dragged larger and smaller while the plug-in window is open, where the host lets a plug-in window resize.
+- **Live resizing:** the host's window dragged larger and smaller while the plug-in window is open, where the host lets a plug-in window resize. The window program takes its size from the X11 window the host gave and from nothing else, so this is also the check that each host resizes that window, and not only a window around it.
 - **Scaling:** the desktop at 200% and at a fractional scale such as 125% or 150%: the controls' size, the text and the size the host is asked for.
 - **The file dialog:** that it opens in front of the host's window and belongs to it, that the host's window cannot be used behind it or copes if it can, where the focus goes when it closes, and the window closed while it is open.
 - **XWayland:** all of the above again in a Wayland session, where the host's X11 window comes through XWayland.
 - **Two instances,** the host closing its window first, and the project closed with the window open.
+- **A project reopened or reverted** while the window is open, with and without its file dialog open.
 
 The outside review of 22 December 2026 asked for the resizing, scaling and XWayland dialog checks by name.
 
@@ -278,9 +325,14 @@ Before a second view is built, use the host's own Filter control in Qtractor, Ja
 
 A proposal for jrp, from the outside review of 22 December 2026, not a decision: stop after steps 3 and 4. Linux would then have the compact window (the chooser, what plays, the status and its refusals, and the playback settings) and no Response, Speakers or Details, until people who use Convolver on a Linux desktop ask for them. Nobody on the project runs a Linux desktop daily, and step 5 is most of the estimated 3,500 to 4,500 lines, kept in step with two other windows without being seen. The plan's order already allows this: nothing in steps 1 to 4 depends on step 5.
 
+The design review of 22 December 2026 adds a reason. Response, Speakers and Details need content of any size (a plot, a file list, the diagnostics text), which the [summary](#the-summary-always-fits) does not carry: step 5 would need a second way to fetch it, kept in step with the other windows too.
+
 ## Risks and the fallback
 
-The fallback is route 4, a small VSTGUI view, if step 1 cannot make either face behave in REAPER and Ardour. Step 1's VST3 glue carries over to it.
+There are two fallbacks, in this order, if step 1 cannot make the window behave inside REAPER's and Ardour's own windows.
+
+1. **The same program as a window of its own.** Almost every oddity step 1 met (telling the toolkit where its window is, taking the keyboard, the host's window going first, fractional sizes) comes from placing one program's window inside another's, not from running the window in a second process. The same Qt 6 program and messages can instead show an ordinary window that the desktop manages, kept in front of the host's and closed with the plug-in's. That also works where the host runs natively on Wayland. LV2 (`ui:showInterface`) and CLAP (floating windows) offer it outright. VST3 has no such offer, so its view in the host's window would hold only a line saying where the window is. From the design review of 22 December 2026.
+2. **Route 4, a small VSTGUI view.** Step 1's VST3 glue carries over to it.
 
 - **Keyboard focus.** In the trial, typing followed the pointer until the window took the focus itself. Hosts differ, and REAPER is already known to take Space, Return and Escape from the macOS and Windows windows (VST3-47). This is the first thing step 1 tests.
 - **Hosts with no X11 window to give.** A host that runs natively on Wayland offers VST3's Wayland route, which only code inside the host can use. The window does not appear there and the host's controls remain. Studio One is the one such host known to this plan. REAPER, Ardour, Qtractor, Carla and Bitwig are expected to give an X11 window, and step 1 records what each offers.
@@ -300,7 +352,16 @@ So any embedded Linux plug-in window built now is an X11 window, VSTGUI's and JU
 
 jrp chose on 22 December 2026 to start step 1 as described: the prototype
 of the window as a separate window program, with Qt 6, GTK 4 and web faces
-(PLUG-112). It ships nothing. Still open, for step 2, with step 1's record
+(PLUG-112). It ships nothing. Later that day, after his reviews of the
+first prototype, he set the order: the lifecycle and messages are settled
+first ([who owns what](#who-owns-what)), the Qt 6 face lands first, and
+the GTK 4 face and the web page follow it. They are postponed, not
+dropped. The GTK 4 face as it passed the face tests at 100%, 150% and 200%
+is at commit `237b2dc` (`plugins/window/gtk4/main.cpp`), written for the
+first prototype's messages. It passed on Ubuntu 24.04 (GTK 4.14). CI's
+newer Ubuntu refused to compile it: its GTK marks the X11 calls the face
+places its window with as deprecated (since 4.18), and the build treats
+warnings as errors. The Qt 6 face compiled there unchanged. Still open, for step 2, with step 1's record
 in hand:
 
 1. **The route and the face.** Route 1 with Qt 6 or GTK 4, or route 2, the

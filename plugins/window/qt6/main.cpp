@@ -122,8 +122,9 @@ class Window final : public QWidget {
             static_cast<std::uint32_t>(std::lround(std::max(least_width, hint.width()) * scale)),
             static_cast<std::uint32_t>(std::lround(std::max(least_height, hint.height()) * scale))};
     }
-    // The size the host gave, in the screen's pixels.
-    void take(convolver::window::Size size) {
+    // The size of the host's window, in the screen's pixels: this window
+    // fills it.
+    void take(convolver::window::Area size) {
         const qreal scale = devicePixelRatioF();
         setGeometry(0, 0, static_cast<int>(std::lround(size.width / scale)),
                     static_cast<int>(std::lround(size.height / scale)));
@@ -161,6 +162,7 @@ class Window final : public QWidget {
         dialog_->setFileMode(QFileDialog::ExistingFile);
         dialog_->setAcceptMode(QFileDialog::AcceptOpen);
         dialog_->setModal(true);
+        session_.choosing();
         dialog_->winId();
         if (auto* x = display(); x && dialog_->windowHandle()) {
             // Qt's object for the host's window (not the window itself)
@@ -171,9 +173,19 @@ class Window final : public QWidget {
         }
         connect(dialog_, &QFileDialog::fileSelected, this,
                 [this](const QString& path) { session_.choose(path.toStdString()); });
+        connect(dialog_, &QDialog::rejected, this, [this] { session_.choose({}); });
         dialog_->open();
     }
 
+  public:
+    // The project the open dialog was for has been replaced: the dialog
+    // goes, since its answer would be discarded.
+    void end_choice() {
+        if (dialog_)
+            dialog_->reject();
+    }
+
+  private:
     Session& session_;
     unsigned long parent_;
     QPushButton* choose_ = nullptr;
@@ -215,28 +227,36 @@ class Clicks final : public QObject {
     Window& window_;
 };
 
-// What the X server says that Qt does not pass on. The host destroyed its
-// window, and this one with it, before telling the plug-in: Qt's own close
-// event for it does not always come (not after the window was resized, in
-// Qt 6.4). And the host's window was moved: Qt is told where its window now
-// is (tell_place()).
+// What the X server says about the host's windows, which Qt does not pass
+// on. The window the plug-in was given is the one source of this window's
+// size and lifetime: when the host resizes it, this window fills it again,
+// and when the host destroys it (and this window with it), the program
+// says so and ends. Qt's own close event for that does not always come
+// (not after the window was resized, in Qt 6.4). And when the host's outer
+// window is moved, Qt is told where its window now is (tell_place()).
 class Notices final : public QAbstractNativeEventFilter {
   public:
-    Notices(Session& session, WId own, WId host) : session_(session), own_(own), host_(host) {}
+    Notices(Session& session, Window& window, WId parent, WId host)
+        : session_(session), window_(window), own_(window.winId()), parent_(parent), host_(host) {}
     bool nativeEventFilter(const QByteArray& type, void* message, qintptr* /*result*/) override {
         if (type != "xcb_generic_event_t")
             return false;
         const auto* event = static_cast<const xcb_generic_event_t*>(message);
         const int kind = event->response_type & 0x7f;
         // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast): xcb's own way to read an event.
-        if (kind == XCB_DESTROY_NOTIFY &&
-            reinterpret_cast<const xcb_destroy_notify_event_t*>(event)->window == own_) {
-            session_.closed_by_host();
-            QApplication::quit();
-        } else if (kind == XCB_CONFIGURE_NOTIFY &&
-                   reinterpret_cast<const xcb_configure_notify_event_t*>(event)->window == host_) {
-            if (auto* x = display())
-                convolver::window::tell_place(x, own_);
+        if (kind == XCB_DESTROY_NOTIFY) {
+            const auto gone = reinterpret_cast<const xcb_destroy_notify_event_t*>(event)->window;
+            if (gone == own_ || gone == parent_) {
+                session_.closed_by_host();
+                QApplication::quit();
+            }
+        } else if (kind == XCB_CONFIGURE_NOTIFY) {
+            const auto* changed = reinterpret_cast<const xcb_configure_notify_event_t*>(event);
+            if (changed->window == parent_ && changed->width > 0 && changed->height > 0)
+                window_.take({changed->width, changed->height});
+            else if (changed->window == host_)
+                if (auto* x = display())
+                    convolver::window::tell_place(x, own_);
         }
         // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
         return false;
@@ -244,8 +264,10 @@ class Notices final : public QAbstractNativeEventFilter {
 
   private:
     Session& session_;
+    Window& window_;
     WId own_;
-    WId host_;
+    WId parent_; // The host's window that this one fills.
+    WId host_;   // The host's outer window, which the user moves.
 };
 } // namespace
 
@@ -272,20 +294,23 @@ int main(int argc, char** argv) {
     }
     Window window(session, arguments->parent);
     window.setWindowFlags(Qt::FramelessWindowHint | Qt::BypassWindowManagerHint);
-    // What the plug-in sent before the window existed: what to show, and
-    // the host's size if it has changed since the program was started.
-    const Session::Update first = session.read();
-    if (first.ended)
+    // What the plug-in sent before the window existed: what to show.
+    if (session.read().ended)
         return 0;
     window.refresh();
-    const convolver::window::Size size = first.size.value_or(arguments->size);
-    window.take(size);
-    if (!convolver::window::place_in_host(x, window.winId(), arguments->parent)) {
+    // The host's window says how large this one is, now and whenever the
+    // host resizes it: asked to tell first, then read, so that no change
+    // between the two is missed.
+    convolver::window::follow(x, arguments->parent);
+    const auto size = convolver::window::area_of(x, arguments->parent);
+    if (size)
+        window.take(*size);
+    if (!size || !convolver::window::place_in_host(x, window.winId(), arguments->parent)) {
         session.missed("the host's window is not there");
         return 1;
     }
     window.move(0, 0);
-    window.take(size); // Again, now that the window exists: exact to the pixel.
+    window.take(*size); // Again, now that the window exists: exact to the pixel.
     // The window is never the desktop's active window, which Qt otherwise
     // waits for before it shows a tooltip.
     window.setAttribute(Qt::WA_AlwaysShowToolTips);
@@ -293,7 +318,7 @@ int main(int argc, char** argv) {
     convolver::window::tell_place(x, window.winId());
     const WId host = convolver::window::host_window(x, arguments->parent);
     convolver::window::watch_place(x, host);
-    Notices notices(session, window.winId(), host);
+    Notices notices(session, window, arguments->parent, host);
     application.installNativeEventFilter(&notices);
     Clicks clicks(window);
     application.installEventFilter(&clicks);
@@ -307,8 +332,8 @@ int main(int argc, char** argv) {
         }
         if (update.content)
             window.refresh();
-        if (update.size)
-            window.take(*update.size);
+        if (update.choice_over)
+            window.end_choice();
     });
     session.shown_in_host(window.needs());
     return QApplication::exec();

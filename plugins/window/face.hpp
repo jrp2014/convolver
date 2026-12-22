@@ -1,23 +1,24 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // PLUG-112 (a prototype): what every face of the Linux window program
-// shares, with no toolkit in it: the program's arguments, its side of the
-// conversation with the plug-in (messages.hpp) and what the window shows,
-// which the shared window model (portable/window_model.hpp) decides from
-// the plug-in's report, as it does for the macOS and Windows windows. A
-// face (qt6/, gtk4/, web/) is then only its controls: it shows `Shown`,
-// calls choose() and set_bypass(), and puts its window in the host's.
+// shares, with no toolkit and no Convolver code but the messages in it: the
+// program's arguments and its side of the conversation with the plug-in
+// (messages.hpp). The plug-in sends what the window shows, whole; the
+// program keeps no state of the plug-in's that it acts on, and each of its
+// requests says which summary it was made under (the plan's "Who owns
+// what"). A face (qt6/) is then only its controls: it shows `Shown`, calls
+// choosing(), choose() and set_bypass(), and keeps its window in the
+// host's.
 #pragma once
 #include "messages.hpp"
 #include <optional>
 #include <string>
 
 namespace convolver::window {
-// "--parent ID --socket FD --width W --height H", as the plug-in starts the
-// program (program.cpp); nothing when they are not all there and sensible.
+// "--parent ID --socket FD", as the plug-in starts the program
+// (program.cpp); nothing when they are not both there and sensible.
 struct Arguments {
     unsigned long parent = 0; // The host's X11 window.
     int socket = -1;
-    Size size;
 };
 std::optional<Arguments> arguments(int argc, const char* const* argv);
 // For a program started by hand or with other arguments.
@@ -47,8 +48,11 @@ class Session {
     explicit Session(int socket);
     // Reads everything the plug-in has sent. Never blocks.
     struct Update {
-        bool content = false;     // shown() changed.
-        std::optional<Size> size; // The host gave the window this size.
+        bool content = false; // shown() changed.
+        // The project was restored, or another choice dealt with, while a
+        // file dialog was open: its answer would be discarded, so the face
+        // closes it.
+        bool choice_over = false;
         // The plug-in has gone, or is another version: the program exits.
         bool ended = false;
     };
@@ -63,6 +67,9 @@ class Session {
     void shown_in_host(Size needs);
     // The host closed its window with this program's in it.
     void closed_by_host();
+    // A file dialog opens: its answer is for what the window shows now.
+    void choosing();
+    // The dialog's answer: the chosen path, or empty for none (cancelled).
     void choose(const std::string& path);
     void set_bypass(bool on);
     // Why no window can be shown in this session of the host at all (no
@@ -73,9 +80,10 @@ class Session {
     void missed(const std::string& why);
 
   private:
-    void show(const std::string& report);
     int socket_;
     bool greeted_ = false;
     Shown shown_;
+    std::uint64_t request_ = 0;          // The newest summary's.
+    std::optional<std::uint64_t> asked_; // The open dialog's.
 };
 } // namespace convolver::window

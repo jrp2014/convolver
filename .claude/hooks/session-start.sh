@@ -113,12 +113,14 @@ install_pedalboard() {
   fi
 }
 
-# The plug-in host tests' tools: xvfb for pluginval (JUCE needs an X server)
-# and Ardour's headless tools (the Ardour test of the LV2 and VST3 plug-ins). They are large and
-# few changes need them, so they install in the background.
+# The plug-in host tests' tools: xvfb for pluginval (JUCE needs an X server),
+# Ardour's headless tools (the Ardour test of the LV2 and VST3 plug-ins), and
+# Qt 6 with the X11 test tools for the Linux window prototype (PLUG-112). They
+# are large and few changes need them, so they install in the background.
 install_host_test_tools() {
   command -v apt-get >/dev/null || return 0
-  if command -v xvfb-run >/dev/null && command -v ardour8-lua >/dev/null; then
+  if command -v xvfb-run >/dev/null && command -v ardour8-lua >/dev/null &&
+     command -v xdotool >/dev/null && dpkg -s qt6-base-dev >/dev/null 2>&1; then
     return 0
   fi
   SUDO=""; [ "$(id -u)" = 0 ] || SUDO="sudo"
@@ -129,8 +131,18 @@ install_host_test_tools() {
       DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         -o DPkg::Lock::Timeout=300 xvfb libasound2t64 ardour
     }
+    # The Linux window prototype (PLUG-112): its Qt 6 face, and what its
+    # test in a real X11 window uses. Separate, so that neither set stops
+    # the other.
+    window() {
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -o DPkg::Lock::Timeout=300 \
+        qt6-base-dev libx11-dev openbox xdotool x11-utils dbus at-spi2-core python3-gi \
+        gir1.2-atspi-2.0 imagemagick
+    }
     install || { apt-get update -qq -o DPkg::Lock::Timeout=300 && install; } ||
-      echo "Could not install xvfb and Ardour; the pluginval and Ardour tests need them." >&2' \
+      echo "Could not install xvfb and Ardour; the pluginval and Ardour tests need them." >&2
+    window ||
+      echo "Could not install Qt 6 and the X11 test tools; the Linux window prototype needs them." >&2' \
     >/tmp/convolver-host-test-tools.log 2>&1 </dev/null &
 }
 

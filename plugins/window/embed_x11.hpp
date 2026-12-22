@@ -8,6 +8,7 @@
 // window as its parent, keeps them listed: so that is what this does, in
 // plain Xlib on the toolkit's own connection.
 #pragma once
+#include <optional>
 #include <string>
 
 // Xlib's own names for its connection and for a window's number, declared
@@ -52,6 +53,17 @@ void tell_place(XDisplay* display, XWindow own);
 // moved or resized: the program then calls tell_place(), so that the
 // toolkit knows where its window is without waiting for the pointer.
 void watch_place(XDisplay* display, XWindow host);
+// The host's window is the one source of this window's size and lifetime
+// (the plan's "Who owns what"). area_of(): the size of `parent` now, in the
+// screen's pixels; nothing when it is not there (any more). follow():
+// asks the X server to tell this program when `parent` is resized
+// (ConfigureNotify) or destroyed (DestroyNotify), so the program fills it
+// whatever the host tells the plug-in, and ends with it.
+struct Area {
+    unsigned width = 0, height = 0;
+};
+std::optional<Area> area_of(XDisplay* display, XWindow parent);
+void follow(XDisplay* display, XWindow parent);
 // Says that the dialog window `dialog` belongs to `host` (host_window()).
 void make_transient(XDisplay* display, XWindow dialog, XWindow host);
 // The host's own top-level window above `parent`: what a dialog is

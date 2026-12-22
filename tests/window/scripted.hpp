@@ -80,6 +80,14 @@ class Scripted {
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
     }
+    // Lets a script past its "gate NAME".
+    void open(const std::string& gate) const {
+        std::ofstream(folder_ / gate) << "open";
+    }
+    // Whether the last line that starts with `prefix` holds `part`.
+    bool last_has(const std::string& prefix, const std::string& part) const {
+        return last(prefix).find(part) != std::string::npos;
+    }
     void wait_for(
         const std::string& prefix, std::size_t at_least = 1,
         const std::function<void()>& turn = [] {}) const {

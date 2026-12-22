@@ -308,11 +308,13 @@ done once for all three formats:
   [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps):
   an opt-in build of a window program that the VST3 plug-in starts and the
   host shows inside its plug-in window, with the window's top line only
-  (what plays, **Choose Filter…**, **Bypass** and a refusal's text) in
-  three faces, Qt 6, GTK 4 and a web page. It ships nothing. **Done when**
+  (what plays, **Choose Filter…**, **Bypass** and a refusal's text). The
+  Qt 6 face comes first, the GTK 4 face and a web page after it (jrp, 22
+  December 2026). It ships nothing. **Done when**
   CI has opened, used, closed and reopened each face under a virtual
-  display, with two instances, with the host closing first and with the
-  program killed, and kept pictures and the list a screen reader is
+  display, with two instances, with the host closing first, with the
+  program killed and with a project restored while a file dialog is open,
+  and kept pictures and the list a screen reader is
   offered; the record says what REAPER, Ardour, Qtractor and Carla did on
   a Linux desktop with keyboard focus, live resizing, 200% and fractional
   scaling, the file dialog and its parent, and XWayland

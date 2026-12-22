@@ -9,17 +9,24 @@
 // desktop library is loaded into the host, and a window program that
 // fails, hangs or is killed leaves the host and the audio as they were.
 //
+// Who owns which state and for how long is the plan's "Who owns what",
+// which this file follows: the host process's facts are the three statics
+// below, the instance's are the controller's, and everything else belongs
+// to one opening of the view (Opening), made at attached() and gone at
+// removed(). The host's X11 window is the one source of the window's size
+// and lifetime, which the program follows itself: the view sends no sizes.
+//
 // Everything here runs on the host's UI thread, driven by the host's run
 // loop (Linux::IRunLoop): the program's socket when it is readable, and a
-// timer that sends the report when it has changed. Nothing waits for the
+// timer that sends the summary when it has changed. Nothing waits for the
 // program.
 #include "editor.hpp"
-#include "host_report.hpp"
 #include "messages.hpp"
 #include "pluginterfaces/gui/iplugview.h"
 #include "processor.hpp"
 #include "program.hpp"
 #include "public.sdk/source/vst/vsteditcontroller.h"
+#include "summary.hpp"
 #include "window_model.hpp"
 #include <algorithm>
 #include <atomic>
@@ -40,17 +47,15 @@ using Clock = std::chrono::steady_clock;
 // stable frame's sizes (PLUG-110) come with the full window.
 constexpr int32 opening_width = static_cast<int32>(view::layout::width);
 constexpr int32 opening_height = 220;
-// A program that has not shown its window by then is taken to have failed.
+// A program that has not shown its window by then is stopped.
 constexpr auto most_start = std::chrono::seconds(10);
-// A program that ends after showing its window is started again, unless it
-// had only just been started (so one that fails each time is not restarted
-// for ever).
-constexpr auto least_run = std::chrono::seconds(5);
-
+// A program that has not read for this long is said so in the log, once.
+constexpr auto slow_reader = std::chrono::seconds(10);
 // The most messages from the program that one call from the host's run loop
 // handles.
 constexpr int most_messages = 16;
 
+// The host process's facts.
 void anchor() {}
 // The window program beside this library, looked for once: the view, its
 // offer (create_editor()) and Status (has_editor()) then always agree, and
@@ -60,39 +65,12 @@ const std::string& program_path() {
         window::face_program(window::module_folder(reinterpret_cast<const void*>(&anchor)));
     return found;
 }
-
-// Set once a window program has ended without showing its window: the view
-// is then not offered again, so the host shows its own controls instead of
-// an empty window. Until the host is restarted.
+// No window can be shown in this host's run. Set only by evidence about the
+// whole process (cannot_here()), cleared by any window that shows.
 std::atomic<bool> unavailable{false};
-// Set once any instance's window has been shown in this host's run: this
-// host and this desktop can show it, so whatever stops another window
-// showing afterwards (a second instance's program that fails, say) is
-// logged and holds nothing against the windows that work or the next
-// opening.
+// A window has been shown in this host's run: this host and this desktop
+// can show one, so no later failure is evidence about the whole process.
 std::atomic<bool> shown_once{false};
-// The window programs in a row, in any instance, that did not show their
-// window in time. One may be the machine's load; a second is taken as the
-// program's own fault.
-std::atomic<int> slow_starts{0};
-
-// What the prototype's window shows of the report: its top line (the
-// filter, the status, a problem and what still plays). The parts that grow
-// with a filter list and that this window does not show are left out (each
-// file's path and stamp, the outputs, the audio facts, the reference lines,
-// the settings and the full explanation): with them the report of a valid
-// list of a few hundred files is more than one message holds, and the
-// window would say it had no status for a filter that plays.
-HostReport top_line(HostReport report) {
-    report.filter_files.clear();
-    report.filter_stamps.clear();
-    report.audio.clear();
-    report.reference.clear();
-    report.outputs.clear();
-    report.settings.clear();
-    report.explanation.clear();
-    return report;
-}
 
 class Editor final : public EditorView, public Linux::IEventHandler, public Linux::ITimerHandler {
   public:
@@ -100,7 +78,7 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
         rect = ViewRect(0, 0, opening_width, opening_height);
     }
     ~Editor() override {
-        close();
+        detach();
     }
     Editor(const Editor&) = delete;
     Editor& operator=(const Editor&) = delete;
@@ -111,23 +89,32 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     }
     tresult PLUGIN_API attached(void* parent, FIDString type) override;
     tresult PLUGIN_API removed() override {
-        close();
+        detach();
         return EditorView::removed();
     }
-    tresult PLUGIN_API onSize(ViewRect* size) override;
+    // onSize() is EditorView's: the host's size is kept for getSize(), and
+    // the program reads its window's size from the host's X11 window.
     tresult PLUGIN_API canResize() override {
         return kResultTrue;
     }
     tresult PLUGIN_API checkSizeConstraint(ViewRect* size) override {
         if (!size)
             return kInvalidArgument;
-        if (size->getWidth() < least_.getWidth())
-            size->right = size->left + least_.getWidth();
-        if (size->getHeight() < least_.getHeight())
-            size->bottom = size->top + least_.getHeight();
+        const ViewRect least =
+            opening_ ? opening_->least : ViewRect(0, 0, opening_width, opening_height);
+        if (size->getWidth() < least.getWidth())
+            size->right = size->left + least.getWidth();
+        if (size->getHeight() < least.getHeight())
+            size->bottom = size->top + least.getHeight();
         return kResultTrue;
     }
-    void PLUGIN_API onFDIsSet(Linux::FileDescriptor fd) override;
+    void PLUGIN_API onFDIsSet(Linux::FileDescriptor /*fd*/) override {
+        // What a message leads to calls the host (an edit, a request for
+        // room, a restart), and a host may close the window and let go of
+        // the view in answer: the view stays until this call is over.
+        const IPtr<Editor> self(this);
+        read();
+    }
     void PLUGIN_API onTimer() override;
 
     OBJ_METHODS(Editor, EditorView)
@@ -138,101 +125,173 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     REFCOUNT_METHODS(EditorView)
 
   private:
-    // Starts the program for the host's window, has the host watch its
-    // socket, and sends it hello and what to show. False, with `why` saying
-    // what failed and nothing left running or registered, when any of that
-    // could not be done.
-    // `lasting`: whether the same would happen at the next opening.
-    bool start(std::string& why, bool& lasting);
-    // Stops the program, if any, and leaves the host's run loop.
-    void close();
-    // Stops the program and has the host stop watching its socket; says how
-    // the program ended and whether it could be collected
-    // (window::Program::stop()).
+    // One opening is in one of these (the plan's "One opening").
+    enum class State {
+        detached, // No opening: not in the host's window.
+        starting, // The program runs and has the summary; no window yet.
+        active,   // Its window is shown.
+        stopped,  // No program; the host's window is empty until it is closed.
+    };
+    // What belongs to one opening, from attached() to removed(): made fresh
+    // each time, so nothing of an earlier opening (what its controls
+    // needed, whether the host was asked for room, a request's number) can
+    // reach a later one.
+    struct Opening {
+        IPtr<Linux::IRunLoop> loop;
+        bool timed = false;   // The host's loop took the timer.
+        bool watched = false; // The host's loop took the program's socket.
+        std::unique_ptr<window::Program> program;
+        std::string path;
+        bool greeted = false;
+        // What the program's controls need, in the screen's pixels: the
+        // opening size until the program says.
+        ViewRect least{0, 0, opening_width, opening_height};
+        bool asked = false; // The host was asked for that room, once.
+        Clock::time_point started;
+        // What the program said of itself before it ended.
+        std::string said;
+        bool cannot_run = false;  // "failed": it cannot run in this host's run at all.
+        bool this_time = false;   // "missed": the host's window had gone.
+        bool host_closed = false; // "closed": the host closed its window first.
+        // The request number the newest summary carries, and its value at
+        // the last restore: a file choice must carry the first, a Bypass
+        // change at least the second.
+        std::uint64_t request = 1;
+        std::uint64_t since_restore = 1;
+        std::uint64_t restored_at = 0;   // The processor's stamp when last looked at.
+        std::optional<std::string> sent; // The summary the program has.
+        // A send found the program gone. What it sent before it went (why
+        // it could show no window, say) is read before it is judged.
+        bool gone = false;
+        std::optional<Clock::time_point> no_room_since;
+        bool slow_logged = false;
+    };
+
+    // Ends the opening: stops the program, leaves the host's run loop.
+    void detach();
+    // Leaves the host's run loop and stops the program, if any; says how the
+    // program ended and whether it could be collected.
     struct Ending {
         std::string how;
         bool collected = true;
     };
-    Ending stop_program();
-    // The window cannot be shown in this host: says so in the log, and has
-    // the view not offered again and Status stop naming the window's
-    // chooser (has_editor()). Always kResultFalse, for attached().
-    tresult give_up(const std::string& why);
-    // The window cannot be shown this time, for a reason that may pass:
-    // says so in the log and holds nothing against the next opening.
-    // Always kResultFalse.
+    Ending halt();
+    // The program ended, or did what only a broken one does (`fault`, empty
+    // for none): the opening is Stopped, the log says why, and the failure
+    // goes no further than its evidence.
+    void stop(const std::string& fault);
+    // Evidence that no window can be shown in this host's run: says so in
+    // the log, and has the view not offered again and Status stop naming
+    // the window's chooser (has_editor()), unless a window has been shown
+    // in this run. Always kResultFalse, for attached().
+    tresult cannot_here(const std::string& why);
+    // This opening failed, for a reason of its own: says so in the log and
+    // holds nothing against another instance or the next opening. Always
+    // kResultFalse.
     tresult not_now(const std::string& why);
-    // The program's socket ended, or the program did what only a broken one
-    // does (`fault`, empty for none): collects it, logs how it ended, and
-    // starts it again if it had shown its window for a while.
-    void ended(const std::string& fault);
-    // Sends the report and Bypass if they differ from what was last sent;
-    // a program that does not take them is ended (ended()).
-    void send_state();
-    // The same, but only says whether the program took them.
-    bool send_changes();
+    // Notes a restore since the last look: requests made before it are old.
+    void note_restore();
+    // Sends the summary if it differs from what the program has.
+    void send_summary();
+    // Reads what the program has sent, at most `most_messages` of it.
+    void read();
+    // send_summary() and then, if it found the program gone, read().
+    void tell();
     void handle(const window::Message& message);
 
     Controller& controller_;
-    IPtr<Linux::IRunLoop> loop_; // The host's, while attached.
-    bool timed_ = false;         // The host's loop took the timer.
-    bool watched_ = false;       // The host's loop took the program's socket.
-    std::unique_ptr<window::Program> program_;
-    std::string path_;         // The program's.
-    unsigned long parent_ = 0; // The host's X11 window.
-    bool greeted_ = false;     // The program said hello.
-    bool shown_ = false;       // It said its window is shown.
-    bool again_ = false;       // It was started in place of one that ended.
-    bool host_closed_ = false; // It said the host closed its window.
-    bool passing_ = false;     // Why it ends may pass: nothing is held against the window.
-    // The least size: the opening size until the program says what its
-    // controls need at the desktop's scale, which the host is asked for
-    // once, as the window opens.
-    ViewRect least_{0, 0, opening_width, opening_height};
-    bool asked_ = false;
-    Clock::time_point started_; // When it was started.
-    std::string failure_;       // Why it can show no window, in its words.
-    std::optional<std::string> sent_report_;
-    std::optional<bool> sent_bypass_;
-    bool too_long_logged_ = false;
+    State state_ = State::detached;
+    std::optional<Opening> opening_;
 };
 
 tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
     if (!parent || isPlatformTypeSupported(type) != kResultTrue)
         return kResultFalse;
-    const IPtr<Editor> self(this); // As in onFDIsSet(): giving up reads the report.
-    close();                       // A host that attaches again without removing first.
-    again_ = false;
-    // Each opening is its own: a view the host keeps and opens again, on a
-    // desktop whose scale has changed since, asks for the room its
-    // controls need now, and its least size is the new program's.
-    asked_ = false;
-    least_ = ViewRect(0, 0, opening_width, opening_height);
-    too_long_logged_ = false;
-    loop_ = FUnknownPtr<Linux::IRunLoop>(plugFrame);
-    if (!loop_)
-        return give_up("this host gives plug-ins no run loop (VST3's Linux::IRunLoop)");
-    parent_ = static_cast<unsigned long>(reinterpret_cast<std::uintptr_t>(parent));
+    const IPtr<Editor> self(this); // As in onFDIsSet(): the log and the report may call the host.
+    detach();                      // A host that attaches again without removing first.
+    Opening& o = opening_.emplace();
+    o.loop = FUnknownPtr<Linux::IRunLoop>(plugFrame);
+    if (!o.loop) {
+        opening_.reset();
+        return cannot_here("this host gives plug-ins no run loop (VST3's Linux::IRunLoop)");
+    }
     // Without the timer the window would not follow the plug-in, and a
     // program that never shows its window would never be stopped.
-    if (loop_->registerTimer(this, view::refresh_ms) != kResultOk) {
-        loop_ = nullptr;
-        return give_up("this host's run loop did not take the window's timer");
+    if (o.loop->registerTimer(this, view::refresh_ms) != kResultOk) {
+        opening_.reset();
+        return not_now("this host's run loop did not take the window's timer");
     }
-    timed_ = true;
-    std::string why;
-    bool lasting = true;
-    if (!start(why, lasting)) {
-        close();
-        return lasting ? give_up(why) : not_now(why);
+    o.timed = true;
+    o.path = program_path();
+    std::string error = "no window program is installed beside the plug-in";
+    if (!o.path.empty())
+        o.program = window::Program::start(
+            o.path, static_cast<unsigned long>(reinterpret_cast<std::uintptr_t>(parent)), error);
+    if (!o.program) {
+        detach();
+        return not_now(error);
     }
+    const std::string name = "the window program " + o.path;
+    // A window nobody listens to would show and answer nothing.
+    if (o.loop->registerEventHandler(this, o.program->socket()) != kResultOk) {
+        const std::string how = halt().how;
+        detach();
+        return not_now("this host's run loop did not take the socket of " + name + ", which " +
+                       how);
+    }
+    o.watched = true;
+    o.started = Clock::now();
+    o.restored_at = controller_.restored_at();
+    state_ = State::starting;
+    // Queued for the program before it reads: it shows the summary as it
+    // opens.
+    if (o.program->send(window::Kind::hello, window::number(window::protocol_version)) !=
+        window::Sent::sent) {
+        const std::string how = halt().how;
+        detach();
+        return not_now(name + " did not take its first message and " + how);
+    }
+    tell();
+    if (!opening_) // The report's own callbacks closed the window.
+        return kResultFalse;
     const tresult result = EditorView::attached(parent, type);
     if (result != kResultOk)
-        close();
+        detach();
     return result;
 }
 
-tresult Editor::give_up(const std::string& why) {
+Editor::Ending Editor::halt() {
+    if (!opening_)
+        return {};
+    Opening& o = *opening_;
+    if (o.loop && o.watched)
+        o.loop->unregisterEventHandler(this);
+    o.watched = false;
+    if (o.loop && o.timed)
+        o.loop->unregisterTimer(this);
+    o.timed = false;
+    o.loop = nullptr;
+    if (!o.program)
+        return {};
+    Ending ending{o.program->stop(), o.program->collected()};
+    o.program.reset();
+    return ending;
+}
+
+void Editor::detach() {
+    if (!opening_)
+        return;
+    const bool ran = opening_->program != nullptr;
+    const std::string path = opening_->path;
+    const Ending ending = halt();
+    opening_.reset();
+    state_ = State::detached;
+    if (ran && !ending.collected)
+        controller_.log("Convolver's window closed, but the window program " + path + " " +
+                        ending.how + ". It is collected when it ends.");
+}
+
+tresult Editor::cannot_here(const std::string& why) {
     // A window has been shown in this host: this one's fault is its own.
     if (shown_once)
         return not_now(why);
@@ -253,269 +312,232 @@ tresult Editor::not_now(const std::string& why) {
     return kResultFalse;
 }
 
-bool Editor::start(std::string& why, bool& lasting) {
-    path_ = program_path();
-    std::string error = "no window program is installed beside the plug-in";
-    lasting = true;
-    program_ = path_.empty()
-                   ? nullptr
-                   : window::Program::start(path_, parent_,
-                                            {static_cast<std::uint32_t>(rect.getWidth()),
-                                             static_cast<std::uint32_t>(rect.getHeight())},
-                                            error, lasting);
-    if (!program_) {
-        why = error;
-        return false;
-    }
-    lasting = true; // Whatever fails from here on is the host's way or the program's.
-    greeted_ = shown_ = host_closed_ = passing_ = false;
-    started_ = Clock::now();
-    failure_.clear();
-    sent_report_.reset();
-    sent_bypass_.reset();
-    const std::string name = "the window program " + path_;
-    // A window nobody listens to would show and answer nothing.
-    if (loop_->registerEventHandler(this, program_->socket()) != kResultOk) {
-        why = "this host's run loop did not take the socket of " + name + ", which " +
-              stop_program().how;
-        return false;
-    }
-    watched_ = true;
-    // Queued for the program before it reads: it shows its first report as
-    // it opens.
-    if (!program_->send(window::Kind::hello, window::number(window::protocol_version)) ||
-        !send_changes()) {
-        why = name + " did not take its first messages and " + stop_program().how;
-        return false;
-    }
-    return true;
-}
-
-Editor::Ending Editor::stop_program() {
-    if (!program_)
-        return {};
-    if (loop_ && watched_)
-        loop_->unregisterEventHandler(this);
-    watched_ = false;
-    Ending ending{program_->stop(), program_->collected()};
-    program_.reset();
-    return ending;
-}
-
-void Editor::close() {
-    if (const Ending ending = stop_program(); !ending.collected)
-        controller_.log("Convolver's window closed, but the window program " + path_ + " " +
-                        ending.how + ". It is collected when it ends.");
-    if (loop_ && timed_)
-        loop_->unregisterTimer(this);
-    timed_ = false;
-    loop_ = nullptr;
-}
-
-void Editor::ended(const std::string& fault) {
-    if (!program_)
+void Editor::stop(const std::string& fault) {
+    if (!opening_ || !opening_->program)
         return;
-    const Ending ending = stop_program();
-    std::string text = "the window program " + path_ + " ";
+    const State was = state_;
+    const Opening& o = *opening_;
+    const std::string path = o.path, said = o.said;
+    const bool cannot_run = o.cannot_run, this_time = o.this_time, host_closed = o.host_closed;
+    const Ending ending = halt();
+    state_ = State::stopped;
+    // The host closed its window before telling the view: nothing is wrong.
+    if (host_closed)
+        return;
+    std::string text = "the window program " + path + " ";
     if (fault.empty())
         // Still running with its end of the socket closed.
         text += ending.how == "was stopped" ? "closed its connection and was stopped" : ending.how;
     else
         text += fault + (ending.collected ? " and was stopped" : "; it " + ending.how);
-    if (!failure_.empty())
-        text += " (" + failure_ + ")";
-    // The host closed its window before telling the view: nothing is wrong,
-    // and there is no window to start a program for.
-    if (host_closed_)
-        return;
-    const std::string reopen = ". Close and reopen the plug-in's window to start it again.";
-    if (!shown_ && again_) {
-        controller_.log("Convolver's window closed: " + text + reopen);
+    if (!said.empty())
+        text += " (" + said + ")";
+    if (was == State::active) {
+        controller_.log("Convolver's window closed: " + text +
+                        ". Close and reopen the plug-in's window to start it again.");
         return;
     }
-    if (!shown_ && passing_) {
+    // Before any window. Evidence about the whole process: the program
+    // says it cannot run here, ends by itself without a word (a desktop
+    // library it needs is missing), or is another version's. Anything
+    // else (a crash, a hang, a broken message, the host's window gone)
+    // is this opening's.
+    const bool by_itself = fault.empty() && ending.how.starts_with("exited with status");
+    const bool other_version = fault == "is from another version of Convolver";
+    if (!this_time && (cannot_run || by_itself || other_version))
+        cannot_here(text);
+    else
         not_now(text);
-        return;
-    }
-    if (!shown_) {
-        give_up(text);
-        return;
-    }
-    const bool again = Clock::now() - started_ >= least_run;
-    controller_.log("Convolver's window closed: " + text +
-                    (again ? ". Starting it again." : reopen));
-    if (again) {
-        again_ = true;
-        std::string why;
-        bool lasting = true;
-        if (!start(why, lasting))
-            controller_.log("Convolver's window could not be started again: " + why + reopen);
-    }
 }
 
-void Editor::send_state() {
-    if (program_ && !send_changes())
-        ended("stopped reading its messages");
+void Editor::note_restore() {
+    if (!opening_)
+        return;
+    const auto at = controller_.restored_at();
+    if (at == opening_->restored_at)
+        return;
+    opening_->restored_at = at;
+    opening_->since_restore = ++opening_->request;
 }
 
-bool Editor::send_changes() {
+void Editor::send_summary() {
+    if (!opening_ || !opening_->program)
+        return;
     const auto report = controller_.report();
     // The report's own callbacks may have closed the window.
-    if (!program_)
-        return true;
-    std::string bytes = report ? encode_report(top_line(*report)) : std::string();
-    if (bytes.size() > window::most_payload) {
-        // Only texts of thousands of characters each could do this now.
-        if (!too_long_logged_)
-            controller_.log("Convolver's window cannot show the plug-in's status, which the "
-                            "host's Status parameter still gives: what the window shows of it "
-                            "is " +
-                            std::to_string(bytes.size()) + " bytes, more than one message (" +
-                            std::to_string(window::most_payload) + " bytes) holds.");
-        too_long_logged_ = true;
-        bytes.clear();
+    if (!opening_ || !opening_->program)
+        return;
+    note_restore();
+    Opening& o = *opening_;
+    window::Summary summary = window::summary_of(report ? &*report : nullptr);
+    summary.request = o.request;
+    summary.bypass = controller_.getParamNormalized(bypass_id) >= 0.5;
+    std::string bytes = window::summary(summary);
+    if (o.sent == bytes)
+        return;
+    switch (o.program->send(window::Kind::summary, bytes)) {
+    case window::Sent::sent:
+        o.sent = std::move(bytes);
+        o.no_room_since.reset();
+        return;
+    case window::Sent::no_room:
+        // The program is not reading just now (busy, or stopped by a
+        // debugger). Nothing is queued here: the timer tries again with
+        // what is true then, and a slow program is never ended for it.
+        if (!o.no_room_since)
+            o.no_room_since = Clock::now();
+        else if (!o.slow_logged && Clock::now() - *o.no_room_since > slow_reader) {
+            o.slow_logged = true;
+            controller_.log("Convolver's window may be out of date: the window program " + o.path +
+                            " has not read its messages for 10 seconds. The plug-in plays as "
+                            "the host's Status parameter says.");
+        }
+        return;
+    case window::Sent::gone:
+        o.gone = true; // read() comes to its end, after what it sent.
+        return;
     }
-    if (sent_report_ != bytes) {
-        if (!program_->send(window::Kind::report, bytes))
-            return false;
-        sent_report_ = std::move(bytes);
-    }
-    const bool bypass = controller_.getParamNormalized(bypass_id) >= 0.5;
-    if (sent_bypass_ != bypass) {
-        if (!program_->send(window::Kind::bypass, window::flag(bypass)))
-            return false;
-        sent_bypass_ = bypass;
-    }
-    return true;
 }
 
 void Editor::handle(const window::Message& message) {
     using window::Kind;
+    Opening& o = *opening_;
     if (message.kind == Kind::hello) {
-        const auto version = window::read_number(message.payload);
-        if (version != window::protocol_version)
-            return ended("is from another version of Convolver");
-        greeted_ = true;
+        if (window::read_number(message.payload) != window::protocol_version)
+            return stop("is from another version of Convolver");
+        o.greeted = true;
         return;
     }
-    if (!greeted_)
-        return ended("sent a message before its hello");
+    if (!o.greeted)
+        return stop("sent a message before its hello");
     switch (message.kind) {
     case Kind::shown: {
         const auto needs = window::read_size(message.payload);
         if (!needs || needs->width == 0 || needs->height == 0 || needs->width > 32767 ||
             needs->height > 32767)
-            return ended("sent a window size that cannot be read");
-        shown_ = true;
-        slow_starts = 0;
+            return stop("sent a window size that cannot be read");
+        o.least =
+            ViewRect(0, 0, static_cast<int32>(needs->width), static_cast<int32>(needs->height));
+        state_ = State::active;
         shown_once = true;
-        // Another instance's window gave up while this one was starting,
-        // or the host opened a view it already had: a window is on the
-        // screen, so the window is offered again and Status names its
-        // chooser again.
+        const bool asked = o.asked;
+        o.asked = true;
+        // Another instance's window was given up while this one was
+        // starting: a window is on the screen, so the window is offered
+        // again and Status names its chooser again.
         if (unavailable.exchange(false)) {
             controller_.log("Convolver's window is shown after all, so it is offered again.");
             static_cast<void>(controller_.report());
-            if (!program_)
+            if (!opening_)
                 return;
         }
-        least_ =
-            ViewRect(0, 0, static_cast<int32>(needs->width), static_cast<int32>(needs->height));
-        if (asked_)
+        if (asked)
             return;
-        asked_ = true;
-        // Only as the window opens, and only to make room for the controls
-        // (a scaled desktop): a size the host has already given that holds
-        // them stands, and later the window's size is the host's and the
-        // user's alone (PLUG-110).
-        ViewRect wanted(0, 0, std::max(rect.getWidth(), least_.getWidth()),
-                        std::max(rect.getHeight(), least_.getHeight()));
+        // Once an opening, and only to make room for the controls (a
+        // scaled desktop): a size the host has already given that holds
+        // them stands, and otherwise the window's size is the host's and
+        // the user's alone (PLUG-110). The program takes its size from the
+        // host's X11 window, whatever the host answers here.
+        ViewRect wanted(0, 0, std::max(rect.getWidth(), o.least.getWidth()),
+                        std::max(rect.getHeight(), o.least.getHeight()));
         if (plugFrame &&
             (wanted.getWidth() != rect.getWidth() || wanted.getHeight() != rect.getHeight()) &&
-            plugFrame->resizeView(this, &wanted) == kResultTrue &&
-            (wanted.getWidth() != rect.getWidth() || wanted.getHeight() != rect.getHeight()))
-            onSize(&wanted); // A host that resized its window without telling the view.
+            plugFrame->resizeView(this, &wanted) == kResultTrue)
+            rect = wanted; // Also for a host that resized without calling onSize().
         return;
     }
     case Kind::closed:
-        host_closed_ = true;
+        o.host_closed = true;
         return;
-    case Kind::load:
-        // The report then says what happened: the new filter, or the
+    case Kind::load: {
+        const auto asked = window::read_request(message.payload);
+        if (!asked || asked->what.empty())
+            return stop("sent a file choice that cannot be read");
+        note_restore();
+        if (asked->number != o.request) {
+            // Its file dialog opened before the project was restored or
+            // before another choice was dealt with.
+            controller_.log("A filter chosen in Convolver's window was not loaded, because the "
+                            "project was restored or another filter chosen after its file dialog "
+                            "opened: " +
+                            asked->what);
+            return send_summary();
+        }
+        ++o.request; // Dealt with: a later answer to the same summary is old.
+        // The summary then says what happened: the new filter, or the
         // refusal and what still plays.
-        controller_.load_file(message.payload);
-        return send_state();
+        controller_.load_file(asked->what);
+        return send_summary();
+    }
     case Kind::set_bypass: {
-        const auto on = window::read_flag(message.payload);
+        const auto asked = window::read_request(message.payload);
+        const auto on = asked ? window::read_flag(asked->what) : std::nullopt;
         if (!on)
-            return ended("sent a Bypass value that cannot be read");
-        controller_.beginEdit(bypass_id);
-        controller_.edit_from_window(bypass_id, *on ? 1.0 : 0.0);
-        controller_.endEdit(bypass_id);
-        sent_bypass_.reset(); // The program shows what the plug-in then has, even if unchanged.
-        return send_state();
+            return stop("sent a Bypass value that cannot be read");
+        note_restore();
+        if (asked->number < o.since_restore) {
+            controller_.log("A Bypass change made in Convolver's window before the project was "
+                            "restored was not applied.");
+        } else {
+            controller_.beginEdit(bypass_id);
+            controller_.edit_from_window(bypass_id, *on ? 1.0 : 0.0);
+            controller_.endEdit(bypass_id);
+            if (!opening_)
+                return;
+        }
+        opening_->sent.reset(); // The program shows what the plug-in then has, even if unchanged.
+        return send_summary();
     }
     case Kind::failed:
-        failure_ = message.payload;
+        o.said = message.payload;
+        o.cannot_run = true;
         return;
     case Kind::missed:
-        failure_ = message.payload;
-        passing_ = true;
+        o.said = message.payload;
+        o.this_time = true;
         return;
     case Kind::hello:
-    case Kind::report:
-    case Kind::bypass:
-    case Kind::size:
-        return ended("sent a message only the plug-in sends");
+    case Kind::summary:
+        return stop("sent a message only the plug-in sends");
     }
 }
 
-void PLUGIN_API Editor::onFDIsSet(Linux::FileDescriptor) {
-    // What a message leads to calls the host (an edit, a size, a restart),
-    // and a host may close the window and let go of the view in answer:
-    // the view stays until this call is over.
-    const IPtr<Editor> self(this);
+void Editor::tell() {
+    send_summary();
+    if (opening_ && opening_->program && opening_->gone)
+        read();
+}
+
+void Editor::read() {
     window::Message message;
-    // `program_` may be another after a message: one that was started again.
     // Only so many messages at a time: the descriptor stays readable, so the
     // host calls again, and a program that sends without pause cannot keep
     // the host's thread here.
-    int left = most_messages;
-    for (auto* reading = program_.get(); reading && reading == program_.get() && left > 0; --left) {
-        switch (program_->receive(message)) {
+    for (int left = most_messages; left > 0 && opening_ && opening_->program; --left) {
+        switch (opening_->program->receive(message)) {
         case window::Received::message:
             handle(message);
             break;
         case window::Received::nothing:
             return;
         case window::Received::ended:
-            return ended({});
+            return stop({});
         case window::Received::unreadable:
-            return ended("sent a message that cannot be read");
+            return stop("sent a message that cannot be read");
         }
     }
 }
 
 void PLUGIN_API Editor::onTimer() {
     const IPtr<Editor> self(this); // As in onFDIsSet(): reading the report may call the host.
-    if (program_ && !shown_ && Clock::now() - started_ > most_start) {
-        passing_ = slow_starts++ == 0;
-        return ended("did not show its window within 10 seconds");
+    if (state_ == State::starting && opening_ && Clock::now() - opening_->started > most_start) {
+        // Not before what it has already sent is read: a host that was
+        // busy for those seconds has not called for the socket yet.
+        read();
+        if (state_ == State::starting && opening_ && opening_->program)
+            return stop("did not show its window within 10 seconds");
     }
-    send_state();
-}
-
-tresult PLUGIN_API Editor::onSize(ViewRect* size) {
-    // As in onFDIsSet(): ending a program that has gone reads the report,
-    // which may call the host.
-    const IPtr<Editor> self(this);
-    const tresult result = EditorView::onSize(size);
-    if (size && program_ && size->getWidth() > 0 && size->getHeight() > 0 &&
-        !program_->send(window::Kind::size,
-                        window::size({static_cast<std::uint32_t>(size->getWidth()),
-                                      static_cast<std::uint32_t>(size->getHeight())})))
-        ended("stopped reading its messages");
-    return result;
+    tell();
 }
 } // namespace
 
@@ -526,9 +548,10 @@ IPlugView* create_editor(Controller& controller) {
 }
 
 bool has_editor() noexcept {
-    // Whether this build came with a window program, and the window has not
-    // been given up in this host: Status and the report then stop naming
-    // its chooser as the view stops being offered.
+    // Whether this build came with a window program, and nothing has shown
+    // that no window can be shown in this host's run: Status and the
+    // report stop naming the window's chooser as the view stops being
+    // offered.
     try {
         return !program_path().empty() && !unavailable;
     } catch (...) { // No memory to look: no window.

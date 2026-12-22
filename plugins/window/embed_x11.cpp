@@ -93,6 +93,23 @@ void make_transient(Display* display, Window dialog, Window host) {
     accepted(display, [&] { XSetTransientForHint(display, dialog, host); });
 }
 
+std::optional<Area> area_of(Display* display, Window parent) {
+    Window root = 0;
+    int x = 0, y = 0;
+    unsigned int width = 0, height = 0, border = 0, depth = 0;
+    bool got = false;
+    const bool there = accepted(display, [&] {
+        got = XGetGeometry(display, parent, &root, &x, &y, &width, &height, &border, &depth) != 0;
+    });
+    if (!there || !got || width == 0 || height == 0)
+        return std::nullopt;
+    return Area{width, height};
+}
+
+void follow(Display* display, Window parent) {
+    accepted(display, [&] { XSelectInput(display, parent, StructureNotifyMask); });
+}
+
 Window host_window(Display* display, Window parent) {
     const Atom state = XInternAtom(display, "WM_STATE", False);
     Window found = parent;

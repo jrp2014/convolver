@@ -49,11 +49,11 @@ void packets() {
     require(!read_packet(number(0)) && !read_packet(number(5)) && !read_packet(number(22)),
             "an unknown kind was read");
     const std::string most(most_payload, 'x');
-    require(read_packet(packet(Kind::report, most)).has_value(), "the longest payload");
+    require(read_packet(packet(Kind::summary, most)).has_value(), "the longest payload");
     require(!read_packet(number(2) + most + "x"), "a packet over the limit was read");
     bool threw = false;
     try {
-        static_cast<void>(packet(Kind::report, most + "x"));
+        static_cast<void>(packet(Kind::summary, most + "x"));
     } catch (const std::length_error&) {
         threw = true;
     }
@@ -65,22 +65,27 @@ void sockets() {
     require(::socketpair(AF_UNIX, SOCK_SEQPACKET, 0, ends.data()) == 0, "socket pair");
     Message got;
     require(receive(ends[1], got) == Received::nothing, "nothing to read yet");
-    require(send(ends[0], Kind::set_bypass, flag(true), Wait::never), "send");
-    require(send(ends[0], Kind::report, std::string(most_payload, 'r'), Wait::never),
+    require(send(ends[0], Kind::set_bypass, flag(true), Wait::never) == Sent::sent, "send");
+    require(send(ends[0], Kind::summary, std::string(most_payload, 'r'), Wait::never) == Sent::sent,
             "send the longest payload");
     require(receive(ends[1], got) == Received::message &&
                 got == Message{Kind::set_bypass, flag(true)},
             "the first message arrives whole and alone");
-    require(receive(ends[1], got) == Received::message && got.kind == Kind::report &&
+    require(receive(ends[1], got) == Received::message && got.kind == Kind::summary &&
                 got.payload.size() == most_payload,
             "the longest payload arrives whole");
-    require(!send(ends[0], Kind::report, std::string(most_payload + 1, 'r'), Wait::never),
+    require(send(ends[0], Kind::summary, std::string(most_payload + 1, 'r'), Wait::never) ==
+                Sent::gone,
             "a payload over the limit was sent");
-    // A peer that does not read: sending stops without waiting.
+    // A peer that does not read: sending stops without waiting, and says
+    // that there is no room, not that the peer has gone.
     std::size_t queued = 0;
-    while (send(ends[0], Kind::report, std::string(most_payload, 'r'), Wait::never))
+    Sent sent = Sent::sent;
+    while ((sent = send(ends[0], Kind::summary, std::string(most_payload, 'r'), Wait::never)) ==
+           Sent::sent)
         require(++queued < 10000, "sending to a peer that does not read never stopped");
-    require(queued > 0, "nothing could be queued");
+    require(queued > 0 && sent == Sent::no_room,
+            "a full socket was not told apart from a gone peer");
     // What read_packet() refuses ends the conversation.
     std::array<int, 2> bad{};
     require(::socketpair(AF_UNIX, SOCK_SEQPACKET, 0, bad.data()) == 0, "socket pair");
@@ -94,8 +99,9 @@ void sockets() {
     // The other side gone: reading ends, sending fails, and no signal.
     ::close(bad[0]);
     require(receive(bad[1], got) == Received::ended, "reading from a closed peer");
-    require(!send(bad[1], Kind::shown, {}, Wait::never), "sending to a closed peer");
-    require(!send(bad[1], Kind::shown, {}, Wait::for_room), "sending to a closed peer, waiting");
+    require(send(bad[1], Kind::shown, {}, Wait::never) == Sent::gone, "sending to a closed peer");
+    require(send(bad[1], Kind::shown, {}, Wait::for_room) == Sent::gone,
+            "sending to a closed peer, waiting");
     ::close(bad[1]);
     ::close(ends[0]);
     ::close(ends[1]);
@@ -123,41 +129,41 @@ std::string program_path() {
 // tests that need the number ask the program for it through a file.
 void starts_and_stops() {
     std::string error;
-    bool lasting = false;
-    require(!Program::start("/nonexistent/convolver-window-qt6", 1, {560, 220}, error, lasting) &&
+    require(!Program::start("/nonexistent/convolver-window-qt6", 1, error) &&
                 error.find("could not start /nonexistent/convolver-window-qt6: ") == 0 &&
                 error.find("No such file") != std::string::npos,
             "a missing program: " + error);
-    require(lasting, "a missing program was taken as a passing fault");
 
     // An open file of the host's that is not close-on-exec must not reach
     // the program: it gets the three standard descriptors and its socket.
     const int leak = ::open("/dev/null", O_RDONLY);
     require(leak >= 0, "open a file to leak");
     {
-        Scripted script("hello\nexpect hello\nshown\n");
-        auto program = Program::start(program_path(), 0x1234abcd, {600, 300}, error, lasting);
+        Scripted script("hello\nexpect hello\nshown\nexpect summary\n");
+        auto program = Program::start(program_path(), 0x1234abcd, error);
         require(program != nullptr, "start: " + error);
         script.wait_for("start ");
-        require(script.last("start ") ==
-                    "start --parent 305441741 --socket 3 --width 600 --height 300 open: 0 1 2 3",
+        require(script.last("start ") == "start --parent 305441741 --socket 3 open: 0 1 2 3",
                 "the program's arguments and open files: " + script.last("start "));
         Message got;
         script.wait([&] { return program->receive(got) == Received::message; }, "hello");
         require(got == Message{Kind::hello, number(protocol_version)}, "hello from the program");
-        require(program->send(Kind::hello, number(protocol_version)), "hello to the program");
+        require(program->send(Kind::hello, number(protocol_version)) == Sent::sent,
+                "hello to the program");
         script.wait([&] { return program->receive(got) == Received::message; }, "shown");
         require(got == Message{Kind::shown, size({560, 220})}, "shown");
-        require(program->send(Kind::size, size({640, 480})) &&
-                    program->send(Kind::bypass, flag(true)),
-                "send size and bypass");
-        script.wait_for("bypass 1");
-        require(script.count("size 640 480") == 1, "the size arrived");
+        Summary shown;
+        shown.request = 7;
+        shown.bypass = true;
+        shown.status = "Active";
+        shown.filter = "room.wav";
+        require(program->send(Kind::summary, summary(shown)) == Sent::sent, "send a summary");
+        script.wait_for("summary Active|room.wav||| bypass=1 request=7");
         // Reading to its script's end, it ends by itself when the socket
         // closes, or is ended if a busy machine keeps it past the grace.
         const std::string how = program->stop();
         require(how == "exited with status 0" || how == "was stopped", how);
-        require(program->socket() == -1 && !program->send(Kind::shown, {}) &&
+        require(program->socket() == -1 && program->send(Kind::shown, {}) == Sent::gone &&
                     program->receive(got) == Received::ended,
                 "a stopped program still has a socket");
         require(program->stop() == how && program->collected(), "a second stop");
@@ -171,7 +177,7 @@ void starts_and_stops() {
         std::string how;
         for (int tries = 0; tries < 3 && how != "exited with status 0"; ++tries) {
             Scripted script("hello\nleave\n");
-            auto program = Program::start(program_path(), 1, {560, 220}, error, lasting);
+            auto program = Program::start(program_path(), 1, error);
             require(program != nullptr, error);
             script.wait_for("leave");
             const auto before = std::chrono::steady_clock::now();
@@ -185,7 +191,7 @@ void starts_and_stops() {
     // How a program that ends by itself is described.
     {
         Scripted script("exit 3\n");
-        auto program = Program::start(program_path(), 1, {560, 220}, error, lasting);
+        auto program = Program::start(program_path(), 1, error);
         require(program != nullptr, error);
         Message got;
         script.wait([&] { return program->receive(got) == Received::ended; }, "the exit");
@@ -196,7 +202,7 @@ void starts_and_stops() {
     }
     {
         Scripted script("die\n");
-        auto program = Program::start(program_path(), 1, {560, 220}, error, lasting);
+        auto program = Program::start(program_path(), 1, error);
         require(program != nullptr, error);
         Message got;
         script.wait([&] { return program->receive(got) == Received::ended; }, "the signal");
@@ -206,11 +212,11 @@ void starts_and_stops() {
     // closing still ends it at once.
     {
         Scripted script("ignore\n");
-        auto program = Program::start(program_path(), 1, {560, 220}, error, lasting);
+        auto program = Program::start(program_path(), 1, error);
         require(program != nullptr, error);
         script.wait_for("ignore");
         std::size_t queued = 0;
-        while (program->send(Kind::report, std::string(most_payload, 'r')))
+        while (program->send(Kind::summary, std::string(most_payload, 'r')) == Sent::sent)
             require(++queued < 10000, "sending to a stuck program never stopped");
         const auto before = std::chrono::steady_clock::now();
         require(program->stop() == "was stopped", program->stop());
@@ -244,8 +250,7 @@ std::vector<std::string> children() {
 void held_by_another() {
     Scripted script("hello\nheld\nignore\n");
     std::string error;
-    bool lasting = false;
-    auto program = Program::start(program_path(), 1, {560, 220}, error, lasting);
+    auto program = Program::start(program_path(), 1, error);
     require(program != nullptr, error);
     script.wait_for("ignore");
     const std::string held = script.last("held ");
@@ -296,6 +301,112 @@ void session_socket() {
     ::close(ends[1]);
 }
 
+// A summary always fits one message, whatever its texts, and keeps the
+// start of each: what plays, what was refused, why and the fix arrive.
+void summaries() {
+    Summary s;
+    s.request = 0x0102030405060708u;
+    s.bypass = true;
+    s.filter = "room “one”.wav";
+    s.description = "2 in → 2 out";
+    s.status = "Active";
+    s.status_help = "help";
+    s.headline = "Problem: Could not load “a.wav”.";
+    s.plays = "Still playing “b.wav”.";
+    s.reason = "why";
+    s.fix = "Fix it";
+    s.cause = "because";
+    s.note = "note";
+    s.bypass_help = "bypass";
+    require(read_summary(summary(s)) == s, "a summary does not come back as it went");
+    require(!read_summary(summary(s).substr(0, 20)) && !read_summary(summary(s) + "x") &&
+                !read_summary(""),
+            "bytes that are not a summary were read as one");
+    // Every text far over its limit, in three-byte characters.
+    std::string huge;
+    for (int i = 0; i < 100000; ++i)
+        huge += "“";
+    Summary big = s;
+    for (std::string* text :
+         {&big.filter, &big.description, &big.status, &big.status_help, &big.headline, &big.plays,
+          &big.reason, &big.fix, &big.cause, &big.note, &big.bypass_help})
+        *text = *text + huge;
+    const std::string bytes = summary(big);
+    require(bytes.size() <= most_payload, "a summary can be longer than one message holds");
+    const auto back = read_summary(bytes);
+    require(back && back->request == s.request && back->bypass, "a clipped summary cannot be read");
+    require(back->plays.starts_with("Still playing “b.wav”.") && back->fix.starts_with("Fix it") &&
+                back->headline.starts_with(s.headline) && back->filter.starts_with(s.filter),
+            "a clipped text lost its start");
+    require(back->plays.size() <= most_text && back->plays.ends_with("…") &&
+                back->filter.size() <= most_name && back->filter.ends_with("…"),
+            "a clipped text is over its limit or does not say it was cut");
+    // Cut between characters, never inside one.
+    require(clipped("a“b", 4) == "a…" && clipped("abcdef", 6) == "abcdef" &&
+                clipped("abcdefg", 6) == "abc…" && clipped("“", 2).empty(),
+            "clipped()");
+    const auto asked = read_request(request(9, "/a/b.wav"));
+    require(asked && asked->number == 9 && asked->what == "/a/b.wav" && !read_request("short"),
+            "a request's number and what it asks");
+}
+
+// The program's side: a file choice carries the request number its dialog
+// opened under, and a dialog whose project has been replaced is over.
+void session_requests() {
+    std::array<int, 2> ends{-1, -1};
+    require(::socketpair(AF_UNIX, SOCK_SEQPACKET, 0, ends.data()) == 0, "socket pair");
+    Session session(ends[1]);
+    Message got;
+    require(receive(ends[0], got) == Received::message && got.kind == Kind::hello, "hello");
+    const auto tell = [&](std::uint64_t request_number, const std::string& filter) {
+        Summary s;
+        s.request = request_number;
+        s.filter = filter;
+        s.fix = "Do this";
+        s.cause = "That";
+        require(send(ends[0], Kind::summary, summary(s), Wait::never) == Sent::sent, "summary");
+    };
+    require(send(ends[0], Kind::hello, number(protocol_version), Wait::never) == Sent::sent,
+            "hello");
+    tell(1, "a.wav");
+    auto update = session.read();
+    require(update.content && !update.choice_over && !update.ended &&
+                session.shown().filter == "a.wav" &&
+                session.shown().message == "Fix: Do this\nCause: That",
+            "what the window shows of a summary: " + session.shown().message);
+    // A dialog opened and answered under one summary.
+    session.choosing();
+    session.choose("/x/one.wav");
+    require(receive(ends[0], got) == Received::message &&
+                got == Message{Kind::load, request(1, "/x/one.wav")},
+            "a choice does not carry its dialog's number");
+    // A dialog open while the project is restored: it is over, and its
+    // answer is not sent.
+    session.choosing();
+    tell(2, "restored.wav");
+    update = session.read();
+    require(update.choice_over && session.shown().filter == "restored.wav",
+            "a dialog outlived the project it was opened for");
+    session.choose("/x/late.wav");
+    require(receive(ends[0], got) == Received::nothing, "a late choice was sent");
+    // A cancelled dialog sends nothing, and the next dialog is a new one.
+    session.choosing();
+    session.choose({});
+    require(receive(ends[0], got) == Received::nothing, "a cancelled dialog sent something");
+    tell(3, "restored.wav");
+    update = session.read();
+    require(!update.choice_over, "a closed dialog was ended again");
+    session.set_bypass(true);
+    require(receive(ends[0], got) == Received::message &&
+                got == Message{Kind::set_bypass, request(3, flag(true))},
+            "Bypass does not carry the newest number");
+    // A message only the program sends ends the conversation.
+    require(send(ends[0], Kind::shown, size({1, 1}), Wait::never) == Sent::sent, "send");
+    require(session.read().ended, "the program accepted a message only it sends");
+    ::close(ends[0]);
+    ::close(ends[1]);
+}
+
 // Nothing started above is left, running or waiting to be collected.
 void none_left() {
     const auto left = children();
@@ -313,6 +424,8 @@ int main() {
         starts_and_stops();
         held_by_another();
         session_socket();
+        summaries();
+        session_requests();
         none_left();
     } catch (const std::exception& error) {
         std::cerr << "window tests failed: " << error.what() << '\n';

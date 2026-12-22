@@ -7,24 +7,40 @@
 // its own at the top and the plug-in's area under it.
 //
 // The face is the one CONVOLVER_WINDOW_FACE names, from beside this
-// program. It reads commands from standard input, a line each:
-//   size W H   resize the plug-in's area, as a user dragging the window
+// program. It reads commands from standard input, a line each. A number
+// in front names the instance the command is for (1 without one); an
+// instance is made, with a window of its own, when it is first named:
+//   open       nothing more than that
+//   size W H   resize the plug-in's area and tell the view, as most hosts
+//              do when a user drags the window
+//   area W H   resize the plug-in's area and tell the view nothing
 //   destroy    destroy the host's window without telling the view first
 //   remove     tell the view its window is going, then destroy the window
 //   attach     make the window again and attach the view
+//   save       keep the plug-in's state, as a host saves a project
+//   restore    give the kept state back, as a host reopens the project
+//   setenv NAME VALUE
+//              for the window programs started from here on (a desktop
+//              whose scale has changed)
 //   quit
-// and writes a line to standard output for each thing a test waits for:
+// and writes a line to standard output for each thing a test waits for,
+// with the instance's number in front for any but the first:
 //   window TOP AREA        the X11 window IDs, after attaching
 //   asked W H              the view asked for this size (and got it)
 //   state bypass=0 status=Active filter=room.wav refused=...
 //                          whenever the plug-in's own state changes
 #include "linux_host.hpp"
+#include "public.sdk/source/vst/hosting/parameterchanges.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <cstdlib>
 #include <iostream>
+#include <map>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <unistd.h>
+#include <utility>
 
 namespace {
 using namespace convolver::vst3;
@@ -74,6 +90,107 @@ std::string state(PlugIn& plug) {
          << " refused=" << (report ? report->filter_refused : "");
     return line.str();
 }
+// One instance of the plug-in in a window of the host's.
+struct Instance {
+    Instance(Display* x, std::string name) : window(x), prefix(std::move(name)) {
+        view = plug.view();
+        require(view != nullptr, "the plug-in offered no view: is the face beside this program?");
+        view->setFrame(&host);
+        attach();
+    }
+    ~Instance() {
+        if (attached)
+            view->removed();
+        view->setFrame(nullptr);
+        view->release();
+        window.destroy();
+    }
+    Instance(const Instance&) = delete;
+    Instance& operator=(const Instance&) = delete;
+    void attach() {
+        ViewRect size;
+        view->getSize(&size);
+        window.make(size.getWidth(), size.getHeight());
+        attached = view->attached(reinterpret_cast<void*>(window.area),
+                                  kPlatformTypeX11EmbedWindowID) == kResultOk;
+        std::cout << prefix << "window " << window.top << ' ' << window.area
+                  << (attached ? "" : " refused") << std::endl;
+    }
+    // One turn of the host's loop.
+    void turn() {
+        host.turn();
+        // The view's edits reach the processor as a host passes them on:
+        // with its next process() call, here one with no audio.
+        ParameterChanges changes;
+        for (; passed < plug.handler.edits.size(); ++passed) {
+            const auto& edit = plug.handler.edits[passed];
+            int32 index = 0;
+            if (edit.kind != 'p')
+                continue;
+            if (auto* queue = changes.addParameterData(edit.id, index))
+                queue->addPoint(0, edit.value, index);
+        }
+        if (changes.getParameterCount() > 0) {
+            ProcessData data{};
+            data.inputParameterChanges = &changes;
+            require(plug.p.process(data) == kResultOk, "passing the window's edits on");
+        }
+        // A host resizes its window when the view asks, as the frame has
+        // already told the view.
+        for (; asked < host.asked.size(); ++asked) {
+            window.resize(host.asked[asked].getWidth(), host.asked[asked].getHeight());
+            std::cout << prefix << "asked " << host.asked[asked].getWidth() << ' '
+                      << host.asked[asked].getHeight() << std::endl;
+        }
+        if (const std::string now = state(plug); now != shown) {
+            shown = now;
+            std::cout << prefix << shown << std::endl;
+        }
+    }
+    void run(const std::string& command, std::istringstream& words) {
+        if (command == "size" || command == "area") {
+            int width = 0, height = 0;
+            words >> width >> height;
+            ViewRect wanted(0, 0, width, height);
+            if (command == "size")
+                view->checkSizeConstraint(&wanted);
+            window.resize(wanted.getWidth(), wanted.getHeight());
+            if (command == "size")
+                view->onSize(&wanted);
+            std::cout << prefix << "sized " << wanted.getWidth() << ' ' << wanted.getHeight()
+                      << std::endl;
+        } else if (command == "destroy") {
+            window.destroy();
+            std::cout << prefix << "destroyed" << std::endl;
+        } else if (command == "remove") {
+            if (attached)
+                view->removed();
+            attached = false;
+            window.destroy();
+            std::cout << prefix << "removed" << std::endl;
+        } else if (command == "attach") {
+            if (attached)
+                view->removed();
+            window.destroy();
+            attach();
+        } else if (command == "save") {
+            project = project_of(plug);
+            std::cout << prefix << "saved" << std::endl;
+        } else if (command == "restore") {
+            restore(plug, project);
+            std::cout << prefix << "restored" << std::endl;
+        }
+    }
+    PlugIn plug;
+    Host host;
+    HostWindow window;
+    std::string prefix;
+    IPlugView* view = nullptr;
+    bool attached = false;
+    std::size_t asked = 0, passed = 0;
+    std::string shown;
+    Project project;
+};
 } // namespace
 
 int main() {
@@ -84,25 +201,16 @@ int main() {
     }
     int status = 0;
     try {
-        PlugIn plug;
-        Host host;
-        HostWindow window(x);
-        IPlugView* view = plug.view();
-        require(view != nullptr, "the plug-in offered no view: is the face beside this program?");
-        view->setFrame(&host);
-        bool attached = false;
-        const auto attach = [&] {
-            ViewRect size;
-            view->getSize(&size);
-            window.make(size.getWidth(), size.getHeight());
-            attached = view->attached(reinterpret_cast<void*>(window.area),
-                                      kPlatformTypeX11EmbedWindowID) == kResultOk;
-            std::cout << "window " << window.top << ' ' << window.area
-                      << (attached ? "" : " refused") << std::endl;
+        std::map<int, std::unique_ptr<Instance>> instances;
+        const auto instance = [&](int number) -> Instance& {
+            auto& found = instances[number];
+            if (!found)
+                found = std::make_unique<Instance>(x, number == 1 ? std::string()
+                                                                  : std::to_string(number) + ' ');
+            return *found;
         };
-        attach();
-        std::string shown, input;
-        std::size_t asked = 0;
+        instance(1);
+        std::string input;
         for (bool running = true; running;) {
             pollfd waiting[2] = {{STDIN_FILENO, POLLIN, 0}, {ConnectionNumber(x), POLLIN, 0}};
             ::poll(waiting, 2, 20);
@@ -112,18 +220,8 @@ int main() {
                 if (event.type == KeyPress)
                     std::cout << "host-key " << event.xkey.keycode << std::endl;
             }
-            host.turn();
-            // A host resizes its window when the view asks, as the frame
-            // has already told the view.
-            for (; asked < host.asked.size(); ++asked) {
-                window.resize(host.asked[asked].getWidth(), host.asked[asked].getHeight());
-                std::cout << "asked " << host.asked[asked].getWidth() << ' '
-                          << host.asked[asked].getHeight() << std::endl;
-            }
-            if (const std::string now = state(plug); now != shown) {
-                shown = now;
-                std::cout << shown << std::endl;
-            }
+            for (auto& [number, each] : instances)
+                each->turn();
             if (waiting[0].revents & (POLLIN | POLLHUP)) {
                 char bytes[256];
                 const ssize_t got = ::read(STDIN_FILENO, bytes, sizeof bytes);
@@ -134,41 +232,25 @@ int main() {
             for (std::size_t end; (end = input.find('\n')) != std::string::npos;) {
                 std::istringstream words(input.substr(0, end));
                 input.erase(0, end + 1);
+                int number = 1;
+                if (!(words >> number)) {
+                    words.clear();
+                    number = 1;
+                }
                 std::string command;
                 words >> command;
-                if (command == "size") {
-                    int width = 0, height = 0;
-                    words >> width >> height;
-                    ViewRect wanted(0, 0, width, height);
-                    view->checkSizeConstraint(&wanted);
-                    window.resize(wanted.getWidth(), wanted.getHeight());
-                    view->onSize(&wanted);
-                    std::cout << "sized " << wanted.getWidth() << ' ' << wanted.getHeight()
-                              << std::endl;
-                } else if (command == "destroy") {
-                    window.destroy();
-                    std::cout << "destroyed" << std::endl;
-                } else if (command == "remove") {
-                    if (attached)
-                        view->removed();
-                    attached = false;
-                    window.destroy();
-                    std::cout << "removed" << std::endl;
-                } else if (command == "attach") {
-                    if (attached)
-                        view->removed();
-                    window.destroy();
-                    attach();
-                } else if (command == "quit") {
+                if (command == "quit") {
                     running = false;
+                } else if (command == "setenv") {
+                    std::string name, value;
+                    words >> name >> value;
+                    ::setenv(name.c_str(), value.c_str(), 1);
+                    std::cout << "set " << name << std::endl;
+                } else if (number >= 1 && number <= 8) {
+                    instance(number).run(command, words);
                 }
             }
         }
-        if (attached)
-            view->removed();
-        view->setFrame(nullptr);
-        view->release();
-        window.destroy();
     } catch (const std::exception& e) {
         std::cerr << "x11_host: " << e.what() << '\n';
         status = 1;

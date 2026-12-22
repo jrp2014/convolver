@@ -334,7 +334,7 @@ x64:
 | `CONVOLVER_PFFFT_SOURCE_DIR` | empty | Use an already unpacked PFFFT release with its source record ([FFT backend](#fft-backend)) |
 | `CONVOLVER_BUILD_VST3` | OFF | VST3 adapter; see [VST3](#vst3) |
 | `CONVOLVER_VST3_SDK` | empty | VST3 SDK source folder, with its submodules |
-| `CONVOLVER_BUILD_LINUX_WINDOW` | OFF | On Linux, the prototype of the plug-in window (PLUG-112): the VST3 view that starts a window program, and the window programs whose toolkits are installed; see [the Linux window prototype](#the-linux-window-prototype). Nothing released is built with it |
+| `CONVOLVER_BUILD_LINUX_WINDOW` | OFF | On Linux, the prototype of the plug-in window (PLUG-112): the VST3 view that starts a window program, and the Qt 6 window program where Qt 6 is installed; see [the Linux window prototype](#the-linux-window-prototype). Nothing released is built with it |
 | `CONVOLVER_VST3_RUNTIME_VALIDATION` | ON | Run the SDK tools that load the bundle; turn off where local policy rejects ad-hoc-signed code |
 | `CONVOLVER_PLUGINVAL`, `CONVOLVER_PLUGINVAL_ARGS` | empty | Optional pluginval executable and extra options for the host-compatibility tests |
 | `CONVOLVER_BUILD_AU` | OFF | Audio Unit adapter (macOS); see [Audio Unit](#audio-unit) |
@@ -607,18 +607,45 @@ has no window on Linux. With it, on Linux:
   starts a window program from the folder its own library is in, gives it
   the host's X11 window and exchanges messages with it over a socket pair
   (`plugins/window/`);
+- where Qt 6 (`qt6-base-dev`) and Xlib (`libx11-dev`) are installed, the
+  window program `convolver-window-qt6` is built and copied beside the
+  plug-in's library in its bundle, also when the plug-in alone is built
+  (`--target convolver_vst3`);
 - CTest gains `window.program` (the messages, and starting, stopping and
   collecting a program) and `vst3.editor` (the view with a test as the host
   and a scripted program in place of a real one), neither of which needs a
-  display.
+  display;
+- CTest gains `window.face.qt6.100`, `.150` and `.200`: the Qt 6 program in
+  a real X11 window at those desktop scales, used through the accessibility
+  interface, the pointer and the keyboard
+  ([`tests/window/faces_test.py`](../../tests/window/faces_test.py) lists
+  what it checks). Each starts a virtual display, a window manager and the
+  accessibility bus of its own, so it needs `xvfb`, `openbox`, `xdotool`,
+  `x11-utils`, `dbus`, `at-spi2-core`, `python3-gi` and
+  `gir1.2-atspi-2.0`, and `imagemagick` for the picture it keeps in
+  `window/faces/` of the build folder.
+
+Who owns each piece of the window's state, the states of one opening and
+what the two processes send each other are in the plan's
+[who owns what](../project/plans/2026-12-22-linux-plugin-window.md#who-owns-what);
+the code follows it. `convolver_window_suite` builds everything the
+`window` tests use.
 
 ```sh
 cmake -S . -B build-window -DCMAKE_BUILD_TYPE=Debug \
   -DCONVOLVER_BUILD_VST3=ON -DCONVOLVER_VST3_SDK="$PWD/build/sources/vst3sdk" \
   -DCONVOLVER_BUILD_LINUX_WINDOW=ON
-cmake --build build-window --parallel 2
+cmake --build build-window --parallel 2 --target convolver_window_suite
 ctest --test-dir build-window -L window --output-on-failure
 ```
+
+The face tests' host is a program of its own, for trying the window by
+hand on a Linux desktop without a plug-in host: `convolver_vst3_x11_host`
+in `window/` of the build folder opens the plug-in's window in a plain X11
+window and takes commands on standard input
+([`tests/vst3/x11_host.cpp`](../../tests/vst3/x11_host.cpp) lists them).
+The plug-in's log (`CONVOLVER_LOG`) says why a window did not open or
+closed.
 
 ## Supporting libraries
 

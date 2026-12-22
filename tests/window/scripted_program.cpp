@@ -9,8 +9,11 @@
 //   hello [version]   say hello (this build's version, or another)
 //   shown [W H]       say the window is shown and the size it needs (560 220)
 //   closed            say the host closed its window
-//   load PATH         ask for a filter file
-//   bypass 0|1        set Bypass
+//   load PATH         ask for a filter file, under the request number of the
+//                     last summary this program has read (0 before any)
+//   bypass 0|1        set Bypass, under that number
+//   gate NAME         wait until the test opens the gate (Scripted::open())
+//   note TEXT         record "noted TEXT"
 //   failed TEXT       say why no window can be shown
 //   missed TEXT       say why the window could not be shown this time
 //   raw HEX           send these bytes as one packet
@@ -27,7 +30,6 @@
 //   ignore            stop reading and never exit
 //   close             close the socket and never exit
 // After the last command it reads until the plug-in closes the socket.
-#include "host_report.hpp"
 #include "messages.hpp"
 #include <algorithm>
 #include <array>
@@ -63,12 +65,8 @@ const char* name(Kind kind) {
     switch (kind) {
     case Kind::hello:
         return "hello";
-    case Kind::report:
-        return "report";
-    case Kind::bypass:
-        return "bypass";
-    case Kind::size:
-        return "size";
+    case Kind::summary:
+        return "summary";
     case Kind::shown:
         return "shown";
     case Kind::load:
@@ -85,27 +83,21 @@ const char* name(Kind kind) {
     return "unknown";
 }
 
+// The request number of the last summary read.
+std::uint64_t latest = 0;
+
+// "summary Active|room.wav|Problem: ...|Still playing ...|FIX bypass=0 request=2".
 void describe(const Message& message) {
     std::ostringstream line;
     line << name(message.kind);
     if (message.kind == Kind::hello) {
         const auto version = read_number(message.payload);
         line << ' ' << (version ? std::to_string(*version) : "unreadable");
-    } else if (message.kind == Kind::bypass) {
-        const auto on = read_flag(message.payload);
-        line << ' ' << (on ? (*on ? "1" : "0") : "unreadable");
-    } else if (message.kind == Kind::size) {
-        const auto size = read_size(message.payload);
-        if (size)
-            line << ' ' << size->width << ' ' << size->height;
-        else
-            line << " unreadable";
-    } else if (message.kind == Kind::report) {
-        if (message.payload.empty()) {
-            line << " none";
-        } else if (const auto report = convolver::decode_report(message.payload)) {
-            line << ' ' << report->status_name << '|' << report->filter_name << '|'
-                 << report->filter_refused;
+    } else if (message.kind == Kind::summary) {
+        if (const auto s = read_summary(message.payload)) {
+            latest = s->request;
+            line << ' ' << s->status << '|' << s->filter << '|' << s->headline << '|' << s->plays
+                 << '|' << s->fix << " bypass=" << (s->bypass ? 1 : 0) << " request=" << s->request;
         } else {
             line << " unreadable";
         }
@@ -189,9 +181,15 @@ int main(int argc, char** argv) {
         } else if (command == "closed") {
             send(fd, Kind::closed, {}, Wait::for_room);
         } else if (command == "load") {
-            send(fd, Kind::load, rest, Wait::for_room);
+            send(fd, Kind::load, request(latest, rest), Wait::for_room);
         } else if (command == "bypass") {
-            send(fd, Kind::set_bypass, flag(rest == "1"), Wait::for_room);
+            send(fd, Kind::set_bypass, request(latest, flag(rest == "1")), Wait::for_room);
+        } else if (command == "gate") {
+            const auto gate = std::filesystem::path(record_path).parent_path() / rest;
+            while (!std::filesystem::exists(gate))
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        } else if (command == "note") {
+            note("noted " + rest);
         } else if (command == "failed") {
             send(fd, Kind::failed, rest, Wait::for_room);
         } else if (command == "missed") {
@@ -216,7 +214,7 @@ int main(int argc, char** argv) {
         } else if (command == "burst") {
             const long count = std::stol(rest);
             for (long i = 0; i < count; ++i)
-                send(fd, Kind::set_bypass, flag(i % 2 == 0), Wait::for_room);
+                send(fd, Kind::set_bypass, request(latest, flag(i % 2 == 0)), Wait::for_room);
             note("burst");
         } else if (command == "leave") {
             // As a window program does: read until the plug-in closes the

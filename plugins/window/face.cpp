@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "face.hpp"
-#include "host_report.hpp"
-#include "window_model.hpp"
 #include <charconv>
 #include <cstring>
 #include <fcntl.h>
@@ -27,7 +25,7 @@ void add_line(std::string& text, const char* label, const std::string& words) {
 
 std::optional<Arguments> arguments(int argc, const char* const* argv) {
     Arguments found;
-    bool parent = false, socket = false, width = false, height = false;
+    bool parent = false, socket = false;
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string_view name = argv[i];
         const char* value = argv[i + 1];
@@ -35,15 +33,10 @@ std::optional<Arguments> arguments(int argc, const char* const* argv) {
             parent = parse(value, found.parent);
         else if (name == "--socket")
             socket = parse(value, found.socket);
-        else if (name == "--width")
-            width = parse(value, found.size.width);
-        else if (name == "--height")
-            height = parse(value, found.size.height);
         else
             return std::nullopt;
     }
-    if (argc != 9 || !parent || !socket || !width || !height || found.parent == 0 ||
-        found.socket < 0 || found.size.width == 0 || found.size.height == 0)
+    if (argc != 5 || !parent || !socket || found.parent == 0 || found.socket < 0)
         return std::nullopt;
     return found;
 }
@@ -55,33 +48,6 @@ Session::Session(int socket) : socket_(socket) {
     // program end.
     ::fcntl(socket_, F_SETFD, FD_CLOEXEC);
     send(socket_, Kind::hello, number(protocol_version), Wait::for_room);
-    show({}); // Until the first report: as with no report to give.
-}
-
-void Session::show(const std::string& report_bytes) {
-    const auto report = report_bytes.empty() ? std::nullopt : decode_report(report_bytes);
-    // This window can load a file; the prototype lists no examples.
-    const view::WindowContent content =
-        view::window_content(report ? &*report : nullptr, true, false);
-    const bool bypass = shown_.bypass;
-    shown_ = Shown{};
-    shown_.bypass = bypass;
-    shown_.filter = content.filter_name;
-    shown_.description = view::filter_description(content);
-    shown_.status = content.status_name;
-    shown_.status_help = content.status_help;
-    shown_.bypass_help = content.bypass_help;
-    if (const auto top = view::top_message(content)) {
-        shown_.headline = top->kind == view::TopKind::notice
-                              ? top->headline
-                              : std::string(view::kind_word(top->kind)) + ": " + top->headline;
-        // As the Windows window orders them: the fix before the cause.
-        add_line(shown_.message, "", top->plays);
-        add_line(shown_.message, "", top->reason);
-        add_line(shown_.message, "Fix: ", top->fix);
-        add_line(shown_.message, "Cause: ", top->cause);
-        add_line(shown_.message, "", top->note);
-    }
 }
 
 Session::Update Session::read() {
@@ -103,21 +69,35 @@ Session::Update Session::read() {
             }
             continue;
         }
-        const Shown before = shown_;
-        if (message.kind == Kind::report && greeted_) {
-            show(message.payload);
-        } else if (const auto on = read_flag(message.payload);
-                   message.kind == Kind::bypass && greeted_ && on) {
-            shown_.bypass = *on;
-        } else if (const auto size = read_size(message.payload);
-                   message.kind == Kind::size && greeted_ && size && size->width && size->height) {
-            update.size = *size;
-        } else {
+        const auto summary = message.kind == Kind::summary && greeted_
+                                 ? read_summary(message.payload)
+                                 : std::nullopt;
+        if (!summary) {
             // Before hello, unreadable, or a message only the program sends.
             update.ended = true;
             return update;
         }
+        const Shown before = shown_;
+        shown_ = Shown{};
+        shown_.bypass = summary->bypass;
+        shown_.filter = summary->filter;
+        shown_.description = summary->description;
+        shown_.status = summary->status;
+        shown_.status_help = summary->status_help;
+        shown_.bypass_help = summary->bypass_help;
+        shown_.headline = summary->headline;
+        // As the Windows window orders them: the fix before the cause.
+        add_line(shown_.message, "", summary->plays);
+        add_line(shown_.message, "", summary->reason);
+        add_line(shown_.message, "Fix: ", summary->fix);
+        add_line(shown_.message, "Cause: ", summary->cause);
+        add_line(shown_.message, "", summary->note);
         update.content = update.content || !(shown_ == before);
+        request_ = summary->request;
+        if (asked_ && *asked_ != request_) {
+            asked_.reset();
+            update.choice_over = true;
+        }
     }
 }
 
@@ -127,12 +107,17 @@ void Session::shown_in_host(Size needs) {
 void Session::closed_by_host() {
     send(socket_, Kind::closed, {}, Wait::for_room);
 }
+void Session::choosing() {
+    asked_ = request_;
+}
 void Session::choose(const std::string& path) {
-    if (!path.empty() && path.size() <= most_payload)
-        send(socket_, Kind::load, path, Wait::for_room);
+    // No number: the dialog's project was replaced while it was open.
+    if (asked_ && !path.empty() && path.size() <= most_payload - 8)
+        send(socket_, Kind::load, request(*asked_, path), Wait::for_room);
+    asked_.reset();
 }
 void Session::set_bypass(bool on) {
-    send(socket_, Kind::set_bypass, flag(on), Wait::for_room);
+    send(socket_, Kind::set_bypass, request(request_, flag(on)), Wait::for_room);
 }
 void Session::missed(const std::string& why) {
     send(socket_, Kind::missed, why.substr(0, most_payload), Wait::for_room);

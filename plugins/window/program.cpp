@@ -187,10 +187,9 @@ std::string face_program(const std::string& folder) {
     return {};
 }
 
-std::unique_ptr<Program> Program::start(const std::string& path, unsigned long parent, Size size,
-                                        std::string& error, bool& lasting) {
+std::unique_ptr<Program> Program::start(const std::string& path, unsigned long parent,
+                                        std::string& error) {
     collect();
-    lasting = false;
     std::array<int, 2> ends{-1, -1};
     if (::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends.data()) != 0) {
         error = std::string("no socket pair: ") + std::strerror(errno);
@@ -221,16 +220,9 @@ std::unique_ptr<Program> Program::start(const std::string& path, unsigned long p
     if (!failed)
         failed =
             ::posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
-    std::array<std::string, 9> words{path,
-                                     "--parent",
-                                     std::to_string(parent),
-                                     "--socket",
-                                     std::to_string(program_socket),
-                                     "--width",
-                                     std::to_string(size.width),
-                                     "--height",
-                                     std::to_string(size.height)};
-    std::array<char*, 10> arguments{};
+    std::array<std::string, 5> words{path, "--parent", std::to_string(parent), "--socket",
+                                     std::to_string(program_socket)};
+    std::array<char*, 6> arguments{};
     for (std::size_t i = 0; i < words.size(); ++i)
         arguments[i] = words[i].data();
     pid_t pid = -1;
@@ -245,9 +237,6 @@ std::unique_ptr<Program> Program::start(const std::string& path, unsigned long p
     if (failed) {
         ::close(ends[0]);
         error = "could not start " + path + ": " + std::strerror(failed);
-        // Out of memory or processes now; anything else is the program's
-        // file, which will be the same next time.
-        lasting = failed != ENOMEM && failed != EAGAIN;
         return nullptr;
     }
     std::unique_ptr<Program> program(new Program);
@@ -265,8 +254,8 @@ Program::~Program() {
     stop();
 }
 
-bool Program::send(Kind kind, std::string_view payload) noexcept {
-    return socket_ >= 0 && window::send(socket_, kind, payload, Wait::never);
+Sent Program::send(Kind kind, std::string_view payload) noexcept {
+    return socket_ >= 0 ? window::send(socket_, kind, payload, Wait::never) : Sent::gone;
 }
 
 Received Program::receive(Message& out) {
@@ -312,7 +301,9 @@ const std::string& Program::stop() {
     // waits here, so never past `most_stop` in all, and not at all for a
     // program that could not be told to end.
     int unsignalled = 0; // Why it could not be told to end, if it could not.
+    bool killed = false;
     if (!wait_until(began + stop_grace)) {
+        killed = true;
         const long sent = handle_ >= 0
                               ? ::syscall(SYS_pidfd_send_signal, handle_, SIGKILL, nullptr, 0)
                               : ::kill(pid_, SIGKILL);
@@ -326,10 +317,12 @@ const std::string& Program::stop() {
         ending_ = "ended, and the host collected it"; // ECHILD: the host waits for every child.
         collected_ = true;
     } else if (info.si_pid != 0) {
-        // A program that was already on its way out keeps its own ending:
-        // its socket closes a moment before it can be collected.
-        ending_ = info.si_code == CLD_KILLED && info.si_status == SIGKILL ? "was stopped"
-                                                                          : described(info);
+        // A program that was already on its way out keeps its own ending
+        // (its socket closes a moment before it can be collected), also
+        // when something else killed it: the system, short of memory.
+        ending_ = killed && info.si_code == CLD_KILLED && info.si_status == SIGKILL
+                      ? "was stopped"
+                      : described(info);
         collected_ = true;
     } else {
         if (unsignalled)

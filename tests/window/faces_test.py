@@ -7,16 +7,19 @@ controller and processor, and a plain X11 window) under a virtual display of
 its own, with a window manager, a session bus and the accessibility bus, and
 uses the face as a person would: through the accessibility interface a
 screen reader reads (AT-SPI), and with the pointer and the keyboard
-(xdotool). It checks what the window shows, Bypass, the file dialog and its
-owner, a refused file, keyboard focus, live resizing, the host closing its
-window first, reopening, the program ended from outside, and two instances.
-With --scale it does so on a scaled desktop.
+(xdotool). One session, with its steps overlapping as a person's do: what
+the window shows, Bypass, the file dialog and its owner, a refused file, a
+cancelled dialog, a project restored while the dialog is open, keyboard
+focus, the host resizing its window with and without telling the view, a
+second instance in the same host whose program is killed while the first
+goes on, the host closing its window first, reopening at once with another
+size, reopening on a desktop whose scale has changed, and the program ended
+from outside. With --scale it starts on a scaled desktop.
 
 It keeps a picture of the window and the list a screen reader is offered in
 --keep, for CI to upload.
 
-Needs Xvfb, openbox, xdotool, xwininfo and xprop (x11-utils), xrdb
-(x11-xserver-utils), dbus-daemon,
+Needs Xvfb, openbox, xdotool, xwininfo and xprop (x11-utils), dbus-daemon,
 the AT-SPI bus launcher (at-spi2-core) and PyGObject with the Atspi
 introspection data (python3-gi, gir1.2-atspi-2.0); import (ImageMagick)
 for the picture.
@@ -73,25 +76,12 @@ class Host:
         self.out.flush()
         return Path(self.out.name).read_text(encoding='utf-8').splitlines()
 
-    def last(self, prefix):
-        found = [line for line in self.read() if line.startswith(prefix)]
-        return found[-1] if found else ''
-
     def count(self, prefix):
         return sum(line.startswith(prefix) for line in self.read())
 
     def say(self, command):
         self.process.stdin.write(command + '\n')
         self.process.stdin.flush()
-
-    def state(self, key):
-        match = re.search(rf'\b{key}=(.*?)(?= \w+=|$)', self.last('state '))
-        return match.group(1) if match else None
-
-    def windows(self):
-        """The newest window line: the host's top-level window and the plug-in's area."""
-        words = self.last('window ').split()
-        return (int(words[1]), int(words[2])) if len(words) >= 3 else None
 
     def stop(self):
         if self.process.poll() is None:
@@ -103,6 +93,39 @@ class Host:
                 self.process.wait()
         self.out.close()
         return self.process.returncode
+
+
+class Instance:
+    """One instance of the plug-in in the host: its commands and its lines."""
+
+    def __init__(self, host, number=1):
+        self.host = host
+        self.to = '' if number == 1 else f'{number} '
+
+    def last(self, prefix):
+        found = [line for line in self.host.read() if line.startswith(self.to + prefix)]
+        return found[-1][len(self.to) :] if found else ''
+
+    def count(self, prefix):
+        return sum(line.startswith(self.to + prefix) for line in self.host.read())
+
+    def say(self, command):
+        self.host.say(self.to + command)
+
+    def done(self, command, answer):
+        """Gives a command and waits for the line the host answers it with."""
+        before = self.count(answer)
+        self.say(command)
+        wait_for(lambda: self.count(answer) > before, f'the host to answer "{command}"')
+
+    def state(self, key):
+        match = re.search(rf'\b{key}=(.*?)(?= \w+=|$)', self.last('state '))
+        return match.group(1) if match else None
+
+    def windows(self):
+        """The newest window line: the host's top-level window and the plug-in's area."""
+        words = self.last('window ').split()
+        return (int(words[1]), int(words[2])) if len(words) >= 3 else None
 
 
 def run(command, env, **more):
@@ -229,26 +252,29 @@ class Screen:
     def typed(self, node):
         try:
             node.clear_cache()
-            # To the count: GTK 4.14 gives nothing for "to the end" (-1).
             return self.atspi.Text.get_text(node, 0, self.atspi.Text.get_character_count(node))
         except Exception:  # noqa: BLE001
             return ''
 
     def press(self, node):
-        """Does the control's first action, as a screen reader's user would. False when it offers none."""
-        if node.get_action_iface() is None or node.get_n_actions() < 1:
-            return False
+        """Does the control's first action, as a screen reader's user would."""
+        require(
+            node.get_action_iface() is not None and node.get_n_actions() >= 1,
+            f'"{self.text(node)}" offers a screen reader no action',
+        )
         require(self.atspi.Action.do_action(node, 0), 'the control refused its action')
-        return True
+
+    def process(self, application):
+        return application.get_process_id()
 
     def checked(self, node):
         node.clear_cache()
         return node.get_state_set().contains(self.atspi.StateType.CHECKED)
 
-    def box(self, node, *, on_screen=True):
-        """Where the node says it is, on the screen or within its window: left, top, width, height."""
+    def box(self, node):
+        """Where the node says it is on the screen: left, top, width, height."""
         node.clear_cache()
-        box = node.get_extents(self.atspi.CoordType.SCREEN if on_screen else self.atspi.CoordType.WINDOW)
+        box = node.get_extents(self.atspi.CoordType.SCREEN)
         return box.x, box.y, box.width, box.height
 
 
@@ -256,6 +282,7 @@ CHOOSE = 'Choose Filter…'
 BUTTONS = ('push button', 'button')
 CHECKS = ('check box',)
 LABELS = ('label', 'static', 'text')
+REOPEN = "Close and reopen the plug-in's window to start it again."
 
 
 def write_wav(path):
@@ -296,13 +323,10 @@ def root_children(env):
 def check(args, env, scratch, notes):
     screen = Screen()
     scale = args.scale
-    # One unit of the toolkit's own measure in the screen's pixels. Qt
-    # scales everything by the desktop's factor; GTK scales its windows by
-    # whole numbers only and enlarges its text by the rest.
-    unit = scale if args.face == 'qt6' else float(max(1, int(scale)))
-    least = (round(560 * unit), round(220 * unit))
-    good, bad = scratch / 'room.wav', scratch / 'notes.wav'
+    least = (round(560 * scale), round(220 * scale))
+    good, bad, third = scratch / 'room.wav', scratch / 'notes.wav', scratch / 'hall.wav'
     write_wav(good)
+    write_wav(third)
     bad.write_text('not a sound file', encoding='utf-8')
     log = scratch / 'convolver.log'
     env = dict(env, CONVOLVER_LOG=str(log), CONVOLVER_WINDOW_FACE=args.face)
@@ -319,14 +343,32 @@ def check(args, env, scratch, notes):
     def logged(text):
         return log.exists() and text in log.read_text(encoding='utf-8', errors='replace')
 
+    def place_of(window):
+        found = re.search(
+            r'Absolute upper-left X:\s*(-?\d+)\s+Absolute upper-left Y:\s*(-?\d+)',
+            run(['xwininfo', '-id', str(window)], env).stdout,
+        )
+        return int(found.group(1)), int(found.group(2))
+
+    def fills(area):
+        """The size of the plug-in's area, once the face's window is the only thing in it and fills it."""
+        size, inside = geometry(env, area)
+        return size and len(inside) == 1 and inside[0][1:3] == size and inside[0][3:5] == (0, 0) and size
+
+    def face_of(process):
+        return next((face for face in screen.faces() if screen.process(face) == process), None)
+
+    def programs():
+        return sorted(children_of(host.process.pid))
+
     host = Host(args.host, env, scratch / 'host.txt')
-    other = None
+    one, two = Instance(host), Instance(host, 2)
     try:
         # The window opens with what plays.
-        wait_for(host.windows, 'the host to attach the view')
-        require('refused' not in host.last('window '), 'the view refused the host window')
+        wait_for(one.windows, 'the host to attach the view')
+        require('refused' not in one.last('window '), 'the view refused the host window')
         face = wait_for(lambda: (screen.faces() or [None])[0], "the face's controls in the accessibility list")
-        top, area = host.windows()
+        top, area = one.windows()
         bypass = screen.find(face, CHECKS, 'Bypass')
         require(bypass is not None, 'no check box named Bypass')
         require(not screen.checked(bypass), 'Bypass opened checked')
@@ -336,78 +378,48 @@ def check(args, env, scratch, notes):
 
         # The face fills the plug-in's area, at the size its controls need
         # at this scale, which the view asked the host for.
-        def fills():
-            size, inside = geometry(env, area)
-            return size and len(inside) == 1 and inside[0][1:3] == size and inside[0][3:5] == (0, 0) and size
-
-        size = wait_for(fills, "the face's window to fill the plug-in's area")
+        size = wait_for(lambda: fills(area), "the face's window to fill the plug-in's area")
         require(size[0] >= least[0] and size[1] >= least[1], f'the window is {size}, under {least} at scale {scale:g}')
         require(
-            host.count('asked ') == (0 if size == (560, 220) else 1),
+            one.count('asked ') == (0 if size == (560, 220) else 1),
             'the view did not ask the host once, and only for a larger opening size',
         )
         notes.append(f'Opening size at scale {scale:g}: {size[0]} x {size[1]} pixels.')
 
         # Where the window is on the screen, and where the face tells a
         # screen reader or a magnifier that Bypass is.
-        place = re.search(
-            r'Absolute upper-left X:\s*(-?\d+)\s+Absolute upper-left Y:\s*(-?\d+)',
-            run(['xwininfo', '-id', str(area)], env).stdout,
-        )
-        left, upper = int(place.group(1)), int(place.group(2))
+        left, upper = place_of(area)
         said = screen.box(bypass)
         require(said[2] > 0 and said[3] > 0, 'Bypass has no size for a screen reader')
 
         def within(box, x0, y0):
             return x0 <= box[0] and box[0] + box[2] <= x0 + size[0] and y0 <= box[1] and box[1] + box[3] <= y0 + size[1]
 
-        scaled = tuple(round(n * unit) for n in said)
-        inside = tuple(round(n * unit) for n in screen.box(bypass, on_screen=False))
-        if within(said, left, upper):
-            positions = 'pixels'
-            notes.append("Positions offered to a screen reader or magnifier: on the screen, in the screen's pixels.")
-        elif within(scaled, left, upper):
-            positions = 'units'
-            notes.append(
-                'Positions offered to a screen reader or magnifier: on the screen, '
-                f"in the toolkit's units of {unit:g} pixels."
-            )
-        else:
-            # Some toolkits say only where a control is within its window.
-            positions = 'window'
-            require(
-                within(inside, 0, 0),
-                f'Bypass is said to be at {said} on the screen and {inside} in its window, which is at {left}, {upper}',
-            )
-            notes.append(
-                'Positions offered to a screen reader or magnifier: within the window only. On the screen, '
-                f'Bypass is said to be at {said[0]}, {said[1]}; it is at {left + inside[0]}, {upper + inside[1]}.'
-            )
+        scaled = tuple(round(n * scale) for n in said)
+        require(
+            within(said, left, upper) or within(scaled, left, upper),
+            f'Bypass is said to be at {said} on the screen; its window is at {left}, {upper}',
+        )
+        units = 1 if within(said, left, upper) else scale
+        notes.append(
+            'Positions offered to a screen reader or magnifier: on the screen, in '
+            + ("the screen's pixels." if units == 1 else f"the toolkit's units of {units:g} pixels.")
+        )
 
-        def centre(node):
+        def centre(node, by=None):
             """The middle of a control on the screen, in pixels, for the pointer."""
-            origin = run(['xwininfo', '-id', str(host.windows()[1])], env).stdout
-            found = re.search(r'Absolute upper-left X:\s*(-?\d+)\s+Absolute upper-left Y:\s*(-?\d+)', origin)
-            box = screen.box(node, on_screen=positions != 'window')
-            if positions != 'pixels':
-                box = tuple(round(n * unit) for n in box)
-            if positions == 'window':
-                box = (box[0] + int(found.group(1)), box[1] + int(found.group(2)), box[2], box[3])
+            box = tuple(round(n * (units if by is None else by)) for n in screen.box(node))
             return box[0] + box[2] // 2, box[1] + box[3] // 2
 
-        x, y = centre(bypass)
+        def click(node, by=None):
+            x, y = centre(node, by)
+            xdo('mousemove', str(x), str(y), 'click', '1')
+            xdo('mousemove', '5', '5')
 
         # Bypass through the accessibility interface, as a screen reader's
-        # user sets it; where the toolkit offers no action for a check box,
-        # the record says so and the pointer sets it.
-        if screen.press(bypass):
-            notes.append('Bypass can be set through the accessibility interface.')
-        else:
-            notes.append(
-                'Bypass offers the accessibility interface no action: it is set by the keyboard or the pointer only.'
-            )
-            xdo('mousemove', str(x), str(y), 'click', '1')
-        wait_for(lambda: host.state('bypass') == '1', 'Bypass to reach the plug-in')
+        # user sets it.
+        screen.press(bypass)
+        wait_for(lambda: one.state('bypass') == '1', 'Bypass to reach the plug-in')
         wait_for(lambda: screen.checked(bypass), 'the check box to show Bypass on')
         xdo('mousemove', '5', '5')
 
@@ -437,27 +449,21 @@ def check(args, env, scratch, notes):
 
         # Bypass with the pointer, then from the keyboard with the pointer
         # elsewhere: a click gives the window the keyboard and it keeps it.
-        xdo('mousemove', str(x), str(y), 'click', '1')
-        wait_for(lambda: host.state('bypass') == '0', 'a click on Bypass to reach the plug-in')
-        xdo('mousemove', '5', '5')
+        click(bypass)
+        wait_for(lambda: one.state('bypass') == '0', 'a click on Bypass to reach the plug-in')
         xdo('key', 'space')
-        wait_for(lambda: host.state('bypass') == '1', 'Space on Bypass, with the pointer outside the window')
+        wait_for(lambda: one.state('bypass') == '1', 'Space on Bypass, with the pointer outside the window')
         require(host.count('host-key') == 0, "the host got the window's key press")
 
-        # Choose Filter: the dialog belongs to the host's window, and the
-        # chosen file loads.
-        def choose(path):
+        # Choose Filter: the dialog belongs to the host's window and gets
+        # the keyboard.
+        def dialog_for(path):
+            """Opens the file dialog with the pointer and types a path into it. Returns its window."""
             before = shown('.')
-            # With the pointer: a click carries the time that tells the
-            # window manager the dialog is the user's doing, so the dialog
-            # must get the keyboard without more ado.
-            button = screen.find(face, BUTTONS, CHOOSE)
-            require(
-                button.get_action_iface() is not None and button.get_n_actions() >= 1,
-                'Choose Filter offers a screen reader no action',
-            )
-            cx, cy = centre(button)
-            xdo('mousemove', str(cx), str(cy), 'click', '1')
+            # A click carries the time that tells the window manager the
+            # dialog is the user's doing, so the dialog must get the
+            # keyboard without more ado.
+            click(screen.find(face, BUTTONS, CHOOSE))
 
             def dialog():
                 for window in shown('Choose Filter') - before:
@@ -467,22 +473,11 @@ def check(args, env, scratch, notes):
             window = wait_for(dialog, 'the file dialog')
             owner = run(['xprop', '-id', str(window), 'WM_TRANSIENT_FOR'], env).stdout
             require(f'{top:#x}' in owner, f"the file dialog is not the host window's: {owner.strip()}")
-
-            # The dialog's box for a file's name, once it has the keyboard
-            # (GTK shows its box when asked with Control+L).
             wait_for(
                 lambda: run(['xdotool', 'getwindowfocus'], env).stdout.strip() == str(window),
                 'the file dialog to get the keyboard',
             )
-
-            def box():
-                found = screen.focused_entry(face)
-                if found is None and args.face != 'qt6':
-                    xdo('key', 'ctrl+l')
-                    time.sleep(0.3)
-                return found
-
-            entry = wait_for(box, "the file dialog's box for a name")
+            entry = wait_for(lambda: screen.focused_entry(face), "the file dialog's box for a name")
             for attempt in range(3):
                 xdo('key', 'ctrl+a')
                 xdo('type', '--delay', '8', str(path))
@@ -492,57 +487,93 @@ def check(args, env, scratch, notes):
                 except Failure:
                     require(attempt < 2, f'the file dialog shows "{screen.typed(entry)}", not the typed path')
             require(host.count('host-key') == 0, "the host got the file dialog's keys")
+            return window
 
-            # The dialog's own Open button: in GTK's dialog the first Return
-            # may only accept the name's completion.
-            def opened():
-                opener = screen.find(face, BUTTONS, 'Open')
-                try:
-                    return opener is not None and screen.press(opener)
-                except Failure:  # Not yet: the dialog is still reading the name.
-                    return False
+        def gone(window, why):
+            wait_for(lambda: str(window) not in shown('.'), f'the file dialog to close {why}')
 
-            wait_for(opened, "the file dialog's Open button to take a press")
-            wait_for(lambda: str(window) not in shown('.'), 'the file dialog to close')
+        def choose(path):
+            window = dialog_for(path)
+            screen.press(wait_for(lambda: screen.find(face, BUTTONS, 'Open'), "the file dialog's Open button"))
+            gone(window, 'after Open')
 
         choose(good)
-        wait_for(lambda: host.state('filter') == 'room.wav', 'the chosen filter to load')
+        wait_for(lambda: one.state('filter') == 'room.wav', 'the chosen filter to load')
         wait_for(lambda: screen.find(face, LABELS, 'room.wav'), "the filter's name in the window")
         require(screen.find(face, LABELS, starts='2 in → 2 out') is not None, "no line of the filter's facts")
 
         # A refused file: what was refused, and what still plays.
         choose(bad)
-        wait_for(lambda: (host.state('refused') or '').startswith('Could not load'), 'the refusal')
+        wait_for(lambda: (one.state('refused') or '').startswith('Could not load'), 'the refusal')
         headline = wait_for(
             lambda: screen.find(face, LABELS, starts='Problem: Could not load'), 'the refusal in the window'
         )
         require('notes.wav' in screen.text(headline), 'the refusal does not name the file')
         notes.append('Offered to a screen reader after a refusal:\n' + screen.listing(face))
-        # Bypass is on here, so the filter is "still selected", not "still playing".
-        require(
-            any('The filter “room.wav” is still selected' in screen.text(node) for node, _ in screen.walk(face)),
-            'the window does not say which filter is kept',
-        )
-        require(host.state('filter') == 'room.wav', 'the refused file replaced the filter')
+
+        def kept(name):
+            # Bypass is on here, so the filter is "still selected", not "still playing".
+            return any(f'The filter “{name}” is still selected' in screen.text(node) for node, _ in screen.walk(face))
+
+        require(kept('room.wav'), 'the window does not say which filter is kept')
+        require(one.state('filter') == 'room.wav', 'the refused file replaced the filter')
         if args.keep and shutil.which('import'):
             run(['import', '-window', 'root', str(Path(args.keep) / f'{args.face}-scale-{scale:g}.png')], env)
 
         # After the dialog, one click in the window and keys reach it again.
-        xdo('mousemove', str(x), str(y), 'click', '1')
-        wait_for(lambda: host.state('bypass') == '0', 'a click on Bypass after the dialog')
-        xdo('mousemove', '5', '5')
+        click(bypass)
+        wait_for(lambda: one.state('bypass') == '0', 'a click on Bypass after the dialog')
         xdo('key', 'space')
-        wait_for(lambda: host.state('bypass') == '1', 'Space on Bypass after the dialog')
+        wait_for(lambda: one.state('bypass') == '1', 'Space on Bypass after the dialog')
+
+        # The host saves the project here: room.wav, Bypass on.
+        one.done('save', 'saved')
+
+        # A dialog the user cancels changes nothing (its Cancel button:
+        # the first Escape only closes the list of names that typing opens).
+        window = dialog_for(third)
+        screen.press(wait_for(lambda: screen.find(face, BUTTONS, 'Cancel'), "the file dialog's Cancel button"))
+        gone(window, 'after Cancel')
+        time.sleep(0.3)
+        require(one.state('filter') == 'room.wav' and kept('room.wav'), 'a cancelled dialog changed the filter')
+
+        # The user loads another filter, opens the dialog again, and the
+        # host restores the project while it is open: the dialog closes by
+        # itself, since its choice would be for the project that was there
+        # before, and the window shows the restored project.
+        choose(third)
+        wait_for(lambda: one.state('filter') == 'hall.wav', 'the next chosen filter to load')
+        click(bypass)
+        wait_for(lambda: one.state('bypass') == '0', 'Bypass off before the restore')
+        window = dialog_for(third)
+        one.done('restore', 'restored')
+        gone(window, 'when the project was restored under it')
+        wait_for(lambda: one.state('filter') == 'room.wav', 'the restored filter')
+        wait_for(lambda: screen.find(face, LABELS, 'room.wav'), "the restored filter's name in the window")
+        wait_for(lambda: screen.checked(bypass), 'the restored Bypass in the window')
+        time.sleep(0.5)
+        require(
+            one.state('filter') == 'room.wav' and one.state('bypass') == '1' and not logged('hall.wav'),
+            'the dialog that was open at the restore changed the restored project',
+        )
+        # And the next choice is carried out.
+        choose(third)
+        wait_for(lambda: one.state('filter') == 'hall.wav', 'a filter chosen after the restore to load')
+        one.done('restore', 'restored')
+        wait_for(lambda: screen.find(face, LABELS, 'room.wav'), "the restored filter's name in the window, again")
 
         # The user drags the host's window larger, then smaller than the
         # window's least size, which the view corrects.
         for wanted in ((least[0] + 240, least[1] + 80), (200, 100)):
-            sized = host.count('sized ')
-            host.say(f'size {wanted[0]} {wanted[1]}')
-            wait_for(lambda sized=sized: host.count('sized ') > sized, 'the host to resize')
-            given = tuple(int(n) for n in host.last('sized ').split()[1:3])
+            one.done(f'size {wanted[0]} {wanted[1]}', 'sized ')
+            given = tuple(int(n) for n in one.last('sized ').split()[1:3])
             require(given[0] >= least[0] and given[1] >= least[1], f'the view accepted {given}, under its least size')
-            wait_for(lambda given=given: fills() == given, f"the face's window to become {given}")
+            wait_for(lambda given=given: fills(area) == given, f"the face's window to become {given}")
+        # A host that resizes its window and tells the view nothing: the
+        # program takes its size from the host's window all the same.
+        bare = (least[0] + 130, least[1] + 50)
+        one.done(f'area {bare[0]} {bare[1]}', 'sized ')
+        wait_for(lambda: fills(area) == bare, f"the face's window to follow the host's to {bare}")
         require(screen.find(face, CHECKS, 'Bypass') is not None, 'the controls went with the resize')
         tooltip('after the host resized its window')
 
@@ -552,55 +583,120 @@ def check(args, env, scratch, notes):
         time.sleep(0.3)
         tooltip('after the host window moved')
 
-        # A second instance in a host of its own: each has its own window.
-        other = Host(args.host, env, scratch / 'other.txt')
-        wait_for(lambda: len(screen.faces()) == 2, "a second instance's window")
-        require(other.state('filter') == 'No filter loaded', "the second instance shows the first one's filter")
-        require(other.stop() == 0, 'the second host failed')
-        other = None
-        wait_for(lambda: len(screen.faces()) == 1, "the second instance's window to go")
+        # A second instance in the same host, with a window of its own.
+        (first,) = programs()
+        two.say('open')
+        wait_for(lambda: len(programs()) == 2 and len(screen.faces()) == 2, "a second instance's window")
+        (second,) = set(programs()) - {first}
+        other = wait_for(lambda: face_of(second), "the second window's controls")
+        require(two.state('filter') == 'No filter loaded', "the second instance shows the first one's filter")
+        require(
+            screen.find(other, LABELS, 'No filter loaded') is not None, "the second window shows the first's filter"
+        )
+        click(screen.find(other, CHECKS, 'Bypass'))
+        wait_for(lambda: two.state('bypass') == '1', "a click on the second window's Bypass")
+        require(one.state('bypass') == '1' and screen.checked(bypass), "the second window's Bypass changed the first")
+        # The second window's program crashes while the first is in use:
+        # the log says so, the first goes on, and the second reopens.
+        os.kill(second, signal.SIGKILL)
+        wait_for(lambda: programs() == [first], 'the killed program to be collected')
+        wait_for(lambda: logged('was ended by signal 9 (Killed). ' + REOPEN), 'the log line for the killed program')
+        click(bypass)
+        wait_for(lambda: one.state('bypass') == '0', "a click on the first window's Bypass after the other's crash")
+        require(two.state('bypass') == '1', "the first window's Bypass changed the second instance")
+        choose(third)
+        wait_for(lambda: one.state('filter') == 'hall.wav', "the first window's file dialog after the other's crash")
+        two.say('attach')
+        wait_for(lambda: len(programs()) == 2, "the second instance's window to reopen")
+        (second,) = set(programs()) - {first}
+        other = wait_for(lambda: face_of(second), "the reopened second window's controls")
+        wait_for(
+            lambda: screen.checked(screen.find(other, CHECKS, 'Bypass')), 'the reopened second window to show Bypass on'
+        )
+        two.done('remove', 'removed')
+        wait_for(lambda: programs() == [first] and len(screen.faces()) == 1, "the second instance's window to go")
+        require(not logged('cannot be shown'), 'a window was given up for the whole host')
 
         # The host closes its window before telling the view: the program
         # goes quietly, and the window opens again when asked.
-        programs = children_of(host.process.pid)
-        require(len(programs) == 1, f'the host has {len(programs)} window programs')
-        host.say('destroy')
-        wait_for(lambda: not children_of(host.process.pid), 'the program to go with the host window')
-        require(not logged('window program'), 'the host closing first was logged as a fault')
+        lines = log.read_text(encoding='utf-8', errors='replace').count('\n') if log.exists() else 0
+        one.done('destroy', 'destroyed')
+        wait_for(lambda: not programs(), 'the program to go with the host window')
+        require(
+            (log.read_text(encoding='utf-8', errors='replace').count('\n') if log.exists() else 0) == lines,
+            'the host closing first was logged as a fault',
+        )
         # Reopened, and resized by the host straight away, before the
-        # program has read anything: the window takes that size and the view
-        # does not ask the host to undo it.
-        asked = host.count('asked ')
+        # program has shown anything: the window takes that size and the
+        # view does not ask the host to undo it.
+        asked = one.count('asked ')
         given = (size[0] + 100, size[1] + 60)
-        host.say(f'attach\nsize {given[0]} {given[1]}')
+        one.say(f'attach\nsize {given[0]} {given[1]}')
+        wait_for(lambda: one.windows() != (top, area), 'the new host window')
+        top, area = one.windows()
+        wait_for(lambda: fills(area) == given, f'the reopened window to be {given}')
         face = wait_for(lambda: (screen.faces() or [None])[0], 'the window after reopening')
-        wait_for(lambda: host.windows() != (top, area), 'the new host window')
-        top, area = host.windows()
-        wait_for(lambda: fills() == given, f'the reopened window to be {given}')
         time.sleep(0.6)
-        require(host.count('asked ') == asked and fills() == given, 'the view asked the host to undo its resize')
-        require(screen.find(face, LABELS, 'room.wav') is not None, 'the reopened window lost the filter')
-        require(screen.checked(screen.find(face, CHECKS, 'Bypass')), 'the reopened window lost Bypass')
+        require(one.count('asked ') == asked and fills(area) == given, 'the view asked the host to undo its resize')
+        require(screen.find(face, LABELS, 'hall.wav') is not None, 'the reopened window lost the filter')
+        require(not screen.checked(screen.find(face, CHECKS, 'Bypass')), 'the reopened window lost Bypass')
 
-        # The program ended from outside after it has run a while: the
-        # plug-in logs it and starts another.
-        time.sleep(5.2)
-        (program,) = children_of(host.process.pid)
+        # The desktop's scale changes while the window is closed, and the
+        # host keeps the view: the reopened window gets the room its
+        # controls need at the new scale, asked for once.
+        after = 2.0 if scale < 2 else 1.0
+        one.done('remove', 'removed')
+        wait_for(lambda: not programs(), 'the program to go with the window')
+        one.done('area 560 220', 'sized ')
+        host.say(f'setenv QT_SCALE_FACTOR {after:g}')
+        asked = one.count('asked ')
+        one.say('attach')
+        wait_for(lambda: one.windows() != (top, area), 'the host window at the new scale')
+        top, area = one.windows()
+        face = wait_for(lambda: (screen.faces() or [None])[0], 'the window at the new scale')
+        needs = (round(560 * after), round(220 * after))
+        resized = wait_for(lambda: fills(area), 'the window at the new scale to fill its area')
+        if needs[0] > given[0] or needs[1] > given[1]:
+            wait_for(lambda: one.count('asked ') == asked + 1, 'the view to ask for room at the new scale')
+            resized = wait_for(
+                lambda: (now := fills(area)) and now[0] >= needs[0] and now[1] >= needs[1] and now,
+                f'the window to be at least {needs} at scale {after:g}',
+            )
+        time.sleep(0.5)
+        require(one.count('asked ') <= asked + 1, 'the view asked the host for room more than once')
+        notes.append(f'Reopened at scale {after:g}: {resized[0]} x {resized[1]} pixels.')
+        bypass = screen.find(face, CHECKS, 'Bypass')
+        size = resized
+        box = screen.box(bypass)
+        by = 1 if within(box, *place_of(area)) else after
+        click(bypass, by)
+        wait_for(lambda: one.state('bypass') == '1', 'a click on Bypass at the new scale')
+
+        # The program ended from outside: the log says so and how to get
+        # the window back, the plug-in goes on, and the window is not
+        # started again behind the user's back.
+        (program,) = programs()
         os.kill(program, signal.SIGTERM)
-        wait_for(lambda: logged('was ended by signal 15 (Terminated). Starting it again.'), 'the log line')
-        wait_for(lambda: len(children_of(host.process.pid)) == 1 and screen.faces(), 'the window to come back')
+        wait_for(lambda: logged('was ended by signal 15 (Terminated). ' + REOPEN), 'the log line')
+        wait_for(lambda: not programs(), 'the ended program to be collected')
+        time.sleep(1.0)
+        require(not programs(), 'the window program was started again by itself')
+        require(one.state('filter') == 'hall.wav' and one.state('bypass') == '1', 'the plug-in lost its state')
+        one.say('attach')
+        wait_for(lambda: len(programs()) == 1 and screen.faces(), 'the window to come back when reopened')
+        face = screen.faces()[0]
+        wait_for(lambda: screen.find(face, LABELS, 'hall.wav'), "the filter's name after reopening")
 
         # Closed by the host in the ordinary way, nothing is left.
-        host.say('remove')
-        wait_for(lambda: not children_of(host.process.pid), 'the program to go with the window')
+        one.done('remove', 'removed')
+        wait_for(lambda: not programs(), 'the program to go with the window')
         wait_for(lambda: not screen.faces(), 'the controls to leave the accessibility list')
         require(host.process.poll() is None, 'the host ended')
+        require(not logged('cannot be shown'), 'a window was given up for the whole host')
     finally:
         if sys.exc_info()[0] is not None and args.keep and shutil.which('import'):
             # What was on the screen when a check failed.
             run(['import', '-window', 'root', str(Path(args.keep) / f'{args.face}-scale-{scale:g}-failed.png')], env)
-        if other is not None:
-            other.stop()
         status = host.stop()
         if log.exists():
             notes.append('Convolver log:\n' + log.read_text(encoding='utf-8', errors='replace'))
@@ -611,7 +707,7 @@ def check(args, env, scratch, notes):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--host', required=True, help='the test host program (convolver_vst3_x11_host)')
-    parser.add_argument('--face', required=True, choices=('qt6', 'gtk4', 'web'))
+    parser.add_argument('--face', required=True, choices=('qt6',))
     parser.add_argument('--scale', type=float, default=1.0, help='the desktop scale to imitate')
     parser.add_argument('--keep', help='a folder for the picture and the accessibility list')
     args = parser.parse_args()
@@ -619,9 +715,7 @@ def main():
         Path(args.keep).mkdir(parents=True, exist_ok=True)
     launcher = next((path for path in LAUNCHERS if Path(path).exists()), None)
     missing = [
-        tool
-        for tool in ('Xvfb', 'openbox', 'xdotool', 'xwininfo', 'xprop', 'xrdb', 'dbus-daemon')
-        if not shutil.which(tool)
+        tool for tool in ('Xvfb', 'openbox', 'xdotool', 'xwininfo', 'xprop', 'dbus-daemon') if not shutil.which(tool)
     ]
     if missing or not launcher:
         print('faces_test: missing ' + ', '.join(missing + ([] if launcher else ['at-spi-bus-launcher'])))
@@ -645,19 +739,13 @@ def main():
             # Toolkits offer their controls to AT-SPI only when asked or
             # when a screen reader runs; the test asks.
             QT_LINUX_ACCESSIBILITY_ALWAYS_ON='1',
-            GTK_A11Y='atspi',
-            # As root in a container, WebKit's sandbox cannot start.
-            WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS='1' if os.geteuid() == 0 else '',
             # The faces link the sanitizers' runtime in a sanitizer build;
             # the toolkits leak by design at exit.
             ASAN_OPTIONS=os.environ.get('ASAN_OPTIONS', 'detect_leaks=0'),
         )
-        whole = max(1, int(args.scale))
         if args.scale != 1:
-            # As a desktop sets a scale for each toolkit. GTK scales its X11
-            # windows by whole numbers only; the rest of a fractional scale
-            # is the text's resolution (Xft.dpi, set below).
-            env.update(QT_SCALE_FACTOR=f'{args.scale:g}', GDK_SCALE=str(whole))
+            # As a desktop sets a scale for the toolkit.
+            env.update(QT_SCALE_FACTOR=f'{args.scale:g}')
         try:
             read, write = os.pipe()
             xvfb = subprocess.Popen(
@@ -685,15 +773,6 @@ def main():
                     [launcher, '--launch-immediately'], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
                 )
             )
-            if args.face != 'qt6' and args.scale != whole:
-                # Qt would enlarge its text by this as well as by its factor.
-                subprocess.run(
-                    ['xrdb', '-nocpp', '-merge'],
-                    env=env,
-                    input=f'Xft.dpi: {96 * args.scale / whole:g}\n',
-                    text=True,
-                    check=True,
-                )
             time.sleep(1.0)
             os.environ.update(
                 {key: env[key] for key in ('DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'HOME')}

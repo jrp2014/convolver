@@ -2,13 +2,16 @@
 // PLUG-112: what the tests of the Linux view play the host with
 // (editor_linux_tests.cpp, and x11_host.cpp, which gives the view a real
 // X11 window): a frame with the run loop VST3 hosts give plug-ins on
-// Linux, and a plug-in set up for a stereo track.
+// Linux, a plug-in set up for a stereo track, and its state saved and
+// restored as a host does with a project.
 #pragma once
 #include "pluginterfaces/gui/iplugview.h"
+#include "public.sdk/source/common/memorystream.h"
 #include "view_host.hpp"
 #include <algorithm>
 #include <chrono>
 #include <poll.h>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -135,4 +138,37 @@ struct PlugIn {
     Processor p;
     Controller c;
 };
+
+// The processor's saved state, as a host saves it with a project.
+inline std::string saved(PlugIn& plug) {
+    MemoryStream stream;
+    require(plug.p.getState(&stream) == kResultOk, "getState");
+    return {stream.getData(), static_cast<std::size_t>(stream.getSize())};
+}
+
+// What a host saves with a project: the processor's state and the
+// controller's (the filter's name is the controller's).
+struct Project {
+    std::string processor, controller;
+};
+inline Project project_of(PlugIn& plug) {
+    MemoryStream stream;
+    require(plug.c.getState(&stream) == kResultOk, "the controller's getState");
+    return {saved(plug), {stream.getData(), static_cast<std::size_t>(stream.getSize())}};
+}
+
+// The host restores a project, as hosts do: the processor's state, the
+// same to the controller, then the controller's own.
+inline void restore(PlugIn& plug, const Project& project) {
+    Project copy = project;
+    const auto stream = [](std::string& bytes) {
+        return MemoryStream(bytes.data(), static_cast<TSize>(bytes.size()));
+    };
+    MemoryStream to_processor = stream(copy.processor);
+    require(plug.p.setState(&to_processor) == kResultOk, "setState");
+    MemoryStream to_controller = stream(copy.processor);
+    require(plug.c.setComponentState(&to_controller) == kResultOk, "setComponentState");
+    MemoryStream own = stream(copy.controller);
+    require(plug.c.setState(&own) == kResultOk, "the controller's setState");
+}
 } // namespace convolver::vst3::test

@@ -41,14 +41,12 @@ constexpr auto stop_grace = std::chrono::milliseconds(100);
 class Program {
   public:
     // Starts the program at `path` for the host's window `parent` (an X11
-    // window ID) of `size`. Nothing, with `error` saying why, when it could
-    // not be started; `lasting` then says whether the same would happen
-    // again (no such program, not a program) or may not (the system was
-    // out of memory, processes or descriptors). A program that starts and
-    // then fails (a missing desktop library, no display) is seen later, as
-    // its socket ending.
-    static std::unique_ptr<Program> start(const std::string& path, unsigned long parent, Size size,
-                                          std::string& error, bool& lasting);
+    // window ID), which the program fills and follows. Nothing, with
+    // `error` saying why, when it could not be started. A program that
+    // starts and then fails (a missing desktop library, no display) is
+    // seen later, as its socket ending.
+    static std::unique_ptr<Program> start(const std::string& path, unsigned long parent,
+                                          std::string& error);
     ~Program(); // stop().
     Program(const Program&) = delete;
     Program& operator=(const Program&) = delete;
@@ -58,9 +56,9 @@ class Program {
     int socket() const noexcept {
         return socket_;
     }
-    // False when the message was not sent: the program has gone or has
-    // stopped reading (the host's thread never waits for it).
-    bool send(Kind kind, std::string_view payload) noexcept;
+    // Never waits: Sent::no_room when the program is not reading just now,
+    // Sent::gone when it has gone.
+    Sent send(Kind kind, std::string_view payload) noexcept;
     Received receive(Message& out);
     // Closes the socket, gives the program `stop_grace` to end by itself,
     // ends it if it still runs, collects it and says how it ended: "exited
