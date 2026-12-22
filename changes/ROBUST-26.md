@@ -18,6 +18,6 @@
 ## Done
 
 - [x] **ROBUST-26 — End the stream player however soon its input ends.**
-  22 December 2026, PR #NNN: the control thread waits on a stop pipe as
+  22 December 2026, PR #779: the control thread waits on a stop pipe as
   well as the socket, as a missed `shutdown()` left it blocked on macOS
   ([stream pump](../portable/stream_main.cpp)).
