@@ -9,9 +9,10 @@
   top with the Show bar right under them, Gain, Gain mode, Mix and Latency
   at the bottom, and Response, Speakers or Details scrolls between them,
   each keeping its place. The notes under Gain and Mix and beside Latency
-  always show whole, in room kept for them. On Windows, the mouse wheel over Gain, Mix, Gain mode or Latency scrolls
-  the window unless that control has the focus. It opens at the size you
-  last gave it, or 560 × 640. See
+  always show whole, in room kept for them, as the cursor's readout under
+  the plot has. On Windows, the mouse wheel over Gain, Mix, Gain mode or
+  Latency scrolls the window unless that control has the focus. It opens
+  at the size you last gave it, or 560 × 640. See
   [opening the window](../docs/use/plugin-window.md#opening-the-window).
 
 ## For contributors
@@ -55,7 +56,12 @@
   that bypass plays silence is important enough to warrant permanent
   space whenever applicable" (jrp). Every note is tested at the least
   width on macOS and Windows.
-
+- **22 December 2026 (a proposal, settled without jrp, who can change
+  it).** Plot options becomes a pull-down menu later, as PLUG-111 in
+  [TODO](../TODO.md), not in this change: when the plot fills its room,
+  the row Plot options opens lies below what the window shows, and a menu
+  opens nothing in the window. The alternatives were to leave it, or to
+  put the options above the plot.
 - **21 December 2026.** The plug-in window's frame is stable: "Once
   opened, the plug-in window changes size only when the user or host
   resizes it. Changes to its contents never change its external

@@ -702,12 +702,17 @@ NSString* legend_title(const LegendEntry& e) {
     routingScroll_.hidden = YES;
     [self add:routingScroll_ after:4];
 
-    // The cursor readout, while the cursor shows.
+    // The cursor readout: empty, in the room kept for it, while the cursor
+    // is hidden, so showing it moves nothing under it (PLUG-110).
     _cursorField = label([NSFont monospacedDigitSystemFontOfSize:[NSFont smallSystemFontSize]
                                                           weight:NSFontWeightRegular],
                          [NSColor labelColor]);
     _cursorField.accessibilityLabel = @"Cursor";
     widths_.view(_cursorField, wide);
+    _cursorField.stringValue = @"0"; // The room a line of text takes.
+    [_cursorField.heightAnchor constraintEqualToConstant:ceil(_cursorField.fittingSize.height)]
+        .active = YES;
+    _cursorField.stringValue = @"";
     _cursorField.hidden = YES;
     [self add:_cursorField after:6];
 
@@ -1224,17 +1229,21 @@ NSString* legend_title(const LegendEntry& e) {
 }
 
 - (void)showCursor {
-    const BOOL shown = (_plot.showsCursor || _plot.window.firstResponder == _plot) &&
-                       !content_.panels.empty() && content_.view != ResponseView::routing;
+    const BOOL room = !content_.panels.empty() && content_.view != ResponseView::routing;
+    const BOOL shown = room && (_plot.showsCursor || _plot.window.firstResponder == _plot);
     if (shown) {
         const auto& x = content_.panels.front().x;
         const double at = std::isfinite(_plot.cursorX) ? _plot.cursorX : x.value_at(0.5);
         NSString* text = ns(cursor_text(content_, cursor_step(content_, at, 0)));
         _cursorField.stringValue = text;
         _cursorField.toolTip = text;
+    } else {
+        _cursorField.stringValue = @"";
+        _cursorField.toolTip = nil;
     }
-    if (_cursorField.hidden == shown) {
-        _cursorField.hidden = !shown;
+    _cursorField.accessibilityHidden = !shown;
+    if (_cursorField.hidden == room) {
+        _cursorField.hidden = !room;
         if (_heightChanged)
             _heightChanged();
     }

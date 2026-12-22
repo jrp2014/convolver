@@ -1281,6 +1281,8 @@ How each adapter meets the contract where its format differs:
   inside the workspace keeps those heights and scrolls it
   (`FrameNeeds::held`), so a disclosure never moves, except that another
   View or Input, chosen above the plot, lets the plot fill its room again;
+  the cursor's readout keeps its line under the plot while it is hidden, so
+  neither Show Cursor nor the focus on the plot moves anything;
   below the least height the body under the top line scrolls, and
   narrower than the least width it scrolls sideways, the top line keeping
   Bypass in the window (the name gives way first, then the status, then

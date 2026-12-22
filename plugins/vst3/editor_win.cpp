@@ -2331,9 +2331,11 @@ int Editor::arrange(bool place_controls, bool defer) {
             put(r_.routing, left, y, full, plot_h, on && routing);
             if (on)
                 y += plot_h + px(4);
-            const bool cursor = on && drawn && !routing && plot_.cursor_shown();
-            put(r_.cursor, left, y, full, small_line, cursor);
-            if (cursor)
+            // The cursor's line keeps its room while the cursor is hidden, so
+            // showing it moves nothing under it, Show Cursor included (PLUG-110).
+            const bool has_cursor = on && drawn && !routing;
+            put(r_.cursor, left, y, full, small_line, has_cursor && plot_.cursor_shown());
+            if (has_cursor)
                 y += small_line + px(6);
             // Plot shows, and the options' toggle at the line's end. EDGE-2:
             // in a window options_beside_width wide or more, where the line
@@ -3214,7 +3216,7 @@ void Editor::show_cursor_line() {
         if (plot_.focused() && !line.empty())
             screen_readers_.announce(r_.cursor);
     }
-    // The line comes and goes with the cursor: a change the user made.
+    // The line comes and goes with the cursor, in the room kept for it.
     if (hwnd_ && IsWindowVisible(r_.cursor) != (shown ? TRUE : FALSE) && !arrange_held_) {
         relayout();
     }

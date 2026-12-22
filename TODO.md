@@ -128,6 +128,7 @@ goes first whenever one is found.
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
 | **PERF-29** | A quicker start for long filters in Audacity: Audacity's start timed again on the current release (the restore benchmark on jrp's Mac, 13 December 2026, put Convolver's part of a 120 s restore at 53 ms), then, if preparation still dominates, shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-110** | The stable window frame, built on the resizing of #767 and #768 | #767 and #768 merged; then jrp's checks in REAPER, GarageBand and a Windows host |
+| **PLUG-111** | Plot options as a pull-down menu | PLUG-110 merged; jrp's word on the proposal |
 | **PLUG-76** | The new window layout, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **CI-85** | What the portable scope saves (CI-84, CI-115) | A few weeks of pull requests under it, from 6 December 2026 |
@@ -343,6 +344,16 @@ done once for all three formats:
   changes Gain mode, and the window's frame and every playback control
   stay where they were; and jrp has used it in REAPER, GarageBand and a
   Windows host at a laptop, a desktop and an ultrawide size.
+- [ ] **PLUG-111 — Make Plot options a pull-down menu.** A proposal of
+  the independent review of #772 (22 December 2026), which jrp can still
+  change. When the plot fills its room (PLUG-110), the row that **Plot
+  options** opens lies below what the window shows, so the user has to
+  scroll to find it. A menu with Smoothing, Show Cursor, Show Paths and
+  Copy Data opens nothing in the window, so Response's height no longer
+  depends on it. Decide first which of them stay on the **Plot shows**
+  line from 760 wide. **Done when** the menu replaces the row on macOS and
+  Windows, works from the keyboard and with a screen reader, and the
+  window guide and its pictures show it.
 
 LV2 (Linux first; also PipeWire system audio):
 

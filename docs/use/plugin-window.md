@@ -393,7 +393,8 @@ parts in a different order. From the top, the window has:
     the view has Smoothing.
   - With **Show Cursor** on, a line under the plot reads each curve's
     value where the cursor stands, such as `Cursor at 63.0 Hz: Out 1
-    −1.8 dB · Out 2 −28.4 dB`. Click or drag on the plot to move it; with
+    −1.8 dB · Out 2 −28.4 dB`. The line's room is always there, so
+    showing it moves nothing. Click or drag on the plot to move it; with
     the plot focused, Left and Right move it one step (Shift for ten),
     Home and End go to the ends.
   - Under the caption, the finding about the selected speaker, in bold,

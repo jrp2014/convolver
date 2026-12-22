@@ -889,10 +889,18 @@ void window(const fs::path& picture) {
         require(same_rect(own_rect(item(shown, win::response_options)), options_then) &&
                     same_rect(own_rect(item(shown, win::response_plot)), plot_then),
                 "Plot options moved the button or the plot");
-        click(item(shown, win::response_cursor_toggle));
-        require(IsWindowVisible(item(shown, win::response_cursor)), "Show Cursor");
-        click(item(shown, win::response_cursor_toggle));
-        require(!IsWindowVisible(item(shown, win::response_cursor)), "Show Cursor off");
+        // Nor does Show Cursor move itself or the plot: the readout's line
+        // keeps its room while it is hidden.
+        const RECT cursor_then = own_rect(item(shown, win::response_cursor_toggle));
+        for (const bool on : {true, false}) {
+            click(item(shown, win::response_cursor_toggle));
+            require(
+                (IsWindowVisible(item(shown, win::response_cursor)) != FALSE) == on &&
+                    same_rect(own_rect(item(shown, win::response_cursor_toggle)), cursor_then) &&
+                    same_rect(own_rect(item(shown, win::response_plot)), plot_then),
+                on ? "Show Cursor, or it moved its own button or the plot"
+                   : "Show Cursor off, or it moved its own button or the plot");
+        }
         click(item(shown, win::response_options));
         require(!IsWindowVisible(item(shown, win::response_copy)), "Plot options did not close");
         // PLUG-76: Mix and Bypass add a sentence to the caption and move
@@ -1824,10 +1832,25 @@ void window_resizing() {
                 GetNextDlgTabItem(shown, cursor_toggle, FALSE) == copy &&
                 GetNextDlgTabItem(shown, copy, FALSE) == options,
             "resizing: Tab does not follow Plot shows' line");
+    // PLUG-110: Show Cursor, and the focus on the plot, move neither the plot
+    // nor Show Cursor itself: the readout's line keeps its room.
+    const RECT cursor_then = own_rect(cursor_toggle);
+    const auto cursor_line = [&](const char* what, bool reads) {
+        require((IsWindowVisible(item(shown, win::response_cursor)) != FALSE) == reads &&
+                    same_rect(own_rect(shown), wide) && same_rect(own_rect(plot), plot_wide) &&
+                    same_rect(own_rect(cursor_toggle), cursor_then),
+                std::string("resizing: ") + what + " beside Plot shows: the readout, or the plot " +
+                    "or Show Cursor moved: " + std::to_string(own_rect(cursor_toggle).top) +
+                    " from " + std::to_string(cursor_then.top));
+    };
     click(cursor_toggle);
-    require(IsWindowVisible(item(shown, win::response_cursor)) && same_rect(own_rect(shown), wide),
-            "resizing: Show Cursor beside Plot shows");
+    cursor_line("Show Cursor on", true);
     click(cursor_toggle);
+    cursor_line("Show Cursor off", false);
+    SetFocus(plot);
+    cursor_line("the focus on the plot", true);
+    SetFocus(shown);
+    cursor_line("the focus off the plot", false);
     // Impulse has no options left to show: the toggle goes.
     HWND views = item(shown, win::response_view);
     SendMessageW(views, CB_SETCURSEL, 0, 0);

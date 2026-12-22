@@ -2153,10 +2153,25 @@ void response_workspace() {
                 text(NSStringFromRect(options_then)) + ", plot " +
                 text(NSStringFromRect(in_scroll(response.plot))) + " from " +
                 text(NSStringFromRect(plot_then)));
+    // PLUG-110: nor does Show Cursor move its own button or the plot: the
+    // readout has its line whether it shows or not.
+    const NSRect cursor_then = in_scroll(response.cursorButton);
+    const auto cursor_moved = [&] {
+        return !NSEqualRects(in_scroll(response.cursorButton), cursor_then) ||
+               !NSEqualRects(in_scroll(response.plot), plot_then);
+    };
+    require(response.cursorField.stringValue.length == 0 && !response.cursorField.hidden,
+            "the cursor's line has no room while the cursor is hidden");
     [response.cursorButton performClick:nil];
-    require(response.plot.showsCursor && !response.cursorField.hidden, "Show Cursor");
+    require(response.plot.showsCursor && response.cursorField.stringValue.length > 0,
+            "Show Cursor");
+    require(!cursor_moved(), "Show Cursor moved its button or the plot: " +
+                                 text(NSStringFromRect(in_scroll(response.cursorButton))) +
+                                 " from " + text(NSStringFromRect(cursor_then)));
     [response.cursorButton performClick:nil];
-    require(!response.plot.showsCursor, "Show Cursor off");
+    require(!response.plot.showsCursor && response.cursorField.stringValue.length == 0 &&
+                !cursor_moved(),
+            "Show Cursor off");
     [response.optionsButton performClick:nil];
     require(response.dataCopyButton.superview.hidden, "Plot options did not close");
     // Copy Data names the mode first, then the curves with their units.

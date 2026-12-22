@@ -751,6 +751,28 @@ void window() {
                     response.dataCopyButton.superview == response.plotShowsMenu.superview &&
                     !response.cursorButton.hidden && !response.dataCopyButton.hidden,
                 "resizing: Show Cursor and Copy Data beside Plot shows");
+        // PLUG-110: Show Cursor, and the focus on the plot, move neither the
+        // plot nor Show Cursor itself: the readout's line keeps its room.
+        const auto on_screen = [&](NSView* v) { return [v convertRect:v.bounds toView:nil]; };
+        const NSRect plot_then = on_screen(response.plot);
+        const NSRect cursor_then = on_screen(response.cursorButton);
+        const auto cursor_line = [&](const char* what, bool reads) {
+            require((response.cursorField.stringValue.length > 0) == reads &&
+                        NSEqualRects(on_screen(response.plot), plot_then) &&
+                        NSEqualRects(on_screen(response.cursorButton), cursor_then),
+                    std::string("resizing: ") + what + ": reads \"" +
+                        text(response.cursorField.stringValue) + "\", plot " +
+                        text(NSStringFromRect(on_screen(response.plot))) + ", Show Cursor " +
+                        text(NSStringFromRect(on_screen(response.cursorButton))));
+        };
+        [response.cursorButton performClick:nil];
+        cursor_line("Show Cursor on", true);
+        [response.cursorButton performClick:nil];
+        cursor_line("Show Cursor off", false);
+        [shown.window makeFirstResponder:response.plot];
+        cursor_line("the focus on the plot", true);
+        [shown.window makeFirstResponder:nil];
+        cursor_line("the focus off the plot", false);
         // PLUG-110: another view, chosen above the plot, fills the plot's
         // room again: no blank under Response, and nothing to scroll.
         NSScrollView* response_scroll = response.enclosingScrollView;
