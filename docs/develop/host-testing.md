@@ -660,7 +660,9 @@ Diagnostics** and paste it into the report with the log.
    delay compensation), and when the new latency comes into use: since
    VST3-16 at once (the log says `Latency changed from 0 to 1024 frames`,
    as the default is 0), with REAPER's delay compensation following. Open
-   the disclosure triangle: REAPER's FX window grows to fit.
+   **Details** and its disclosure triangle: REAPER's FX window keeps its
+   size and the Gain row does not move; the details scroll in the
+   workspace (PLUG-110).
    Click **Copy Diagnostics** and paste into the report. Save, quit and
    reopen: Gain, Mix and Latency come back.
 10. Follow sections 3 to 5 of
@@ -1240,6 +1242,42 @@ macOS under VST3-33, in [TODO](../../TODO.md), with the details in
    With NVDA installed, repeat this step with NVDA. Record the exact words,
    and anything said instead of the setting, such as a bare number or a
    percentage of the trackbar's travel.
+
+## The stable window in a host
+
+Since PLUG-110 the window's size changes only when you or the host resize
+it: nothing it shows changes its size, and the top line and playback (Gain,
+Gain mode, Mix and Latency) never move. These steps check that in REAPER on
+macOS and Windows and in GarageBand, with the echo example at the host's
+rate, about ten minutes a host. Do them on a laptop screen, a desktop
+screen and, if you have one, an ultrawide one, and record the result under
+PLUG-110 in [TODO](../../TODO.md), with the details in
+[every report](#every-report).
+
+1. Open Convolver's window and load the echo. Note the window's size and
+   where the Gain row and **Bypass** are; each step below should leave all
+   three where they are.
+2. Load the preset at the other rate (44.1 kHz in REAPER, 48 kHz in
+   GarageBand): the refusal appears under the top line, the echo plays on,
+   and the window does not change size. Load the echo again.
+3. Choose **Details**, open **Technical details** and play: the details
+   scroll inside the workspace, with a scroll bar in view. Choose Auto
+   (Estimated) and then Manual in the Gain mode menu, and set Mix to 0% and
+   back.
+4. Scroll Details to the end, choose **Speakers**, then **Details** again:
+   Details is where you left it. On Windows, click a line near the bottom
+   of Technical details: nothing scrolls under the pointer. Then press Tab
+   until Technical details has the focus and hold the Down arrow, then Page
+   Down: the workspace follows to the end.
+5. Drag the window's corner (in GarageBand, if it lets you): wider widens
+   the plot and the rows, taller gives the plot the height. Make it as
+   narrow and as short as the host allows: **Bypass** stays in sight at the
+   top right, and everything else can be scrolled to.
+6. Close the window and open it again: it opens at the size you dragged it
+   to. Quit and reopen the host: the same.
+7. On Windows, if there is a second screen at another scale (Settings ›
+   Display › Scale), drag REAPER's FX window onto it: the window keeps its
+   size in proportion and lays itself out again.
 
 ## Equalizer APO on a real device
 

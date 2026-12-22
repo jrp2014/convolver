@@ -1216,6 +1216,74 @@ void window(const fs::path& picture) {
         require(in_view(item(shown, win::reference_toggle), workspace),
                 "the focused control is out of sight");
     }
+    // A click in Technical details, its top out of sight, scrolls nothing
+    // under the pointer (only a focus from the keyboard brings a control
+    // into view).
+    HWND reference = item(shown, win::reference);
+    SetFocus(item(shown, win::bypass));
+    SendMessageW(workspace, WM_VSCROLL, SB_BOTTOM, 0);
+    pump();
+    {
+        RECT box{}, room{};
+        GetWindowRect(reference, &box);
+        MapWindowPoints(nullptr, workspace, reinterpret_cast<POINT*>(&box), 2);
+        GetClientRect(workspace, &room);
+        if (box.top < 0 && box.bottom > room.bottom / 2) {
+            const int at = scroll_of(workspace).nPos;
+            POINT inside{12, room.bottom - 8};
+            MapWindowPoints(workspace, reference, &inside, 1);
+            SendMessageW(reference, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(inside.x, inside.y));
+            SendMessageW(reference, WM_LBUTTONUP, 0, MAKELPARAM(inside.x, inside.y));
+            pump();
+            require(GetFocus() == reference && scroll_of(workspace).nPos == at,
+                    "a click scrolled the workspace from " + std::to_string(at) + " to " +
+                        std::to_string(scroll_of(workspace).nPos));
+        }
+    }
+    // From the keyboard the workspace follows Technical details' caret, and
+    // Page Down and Page Up scroll it a page.
+    SetFocus(reference);
+    SendMessageW(workspace, WM_VSCROLL, SB_TOP, 0);
+    pump();
+    SendMessageW(reference, EM_SETSEL, GetWindowTextLengthW(reference),
+                 GetWindowTextLengthW(reference));
+    SendMessageW(reference, WM_KEYDOWN, VK_DOWN, 0);
+    pump();
+    {
+        POINT caret{};
+        GetCaretPos(&caret);
+        MapWindowPoints(reference, workspace, &caret, 1);
+        RECT room{};
+        GetClientRect(workspace, &room);
+        require(scroll_of(workspace).nPos > 0 && caret.y >= 0 && caret.y < room.bottom,
+                "the caret at the end of Technical details is out of sight: " +
+                    std::to_string(caret.y) + " in " + std::to_string(room.bottom) + " at " +
+                    std::to_string(scroll_of(workspace).nPos));
+    }
+    SendMessageW(workspace, WM_VSCROLL, SB_TOP, 0);
+    pump();
+    SendMessageW(reference, WM_KEYDOWN, VK_NEXT, 0);
+    pump();
+    const int paged = scroll_of(workspace).nPos;
+    SendMessageW(reference, WM_KEYDOWN, VK_PRIOR, 0);
+    pump();
+    require(paged > 0 && scroll_of(workspace).nPos == 0,
+            "Page Down and Page Up: " + std::to_string(paged) + ", then " +
+                std::to_string(scroll_of(workspace).nPos));
+    // The wheel over a list not in use scrolls (or passes on) and never
+    // changes the list's choice.
+    {
+        HWND latency_list = setting(shown, 3, win::control);
+        SetFocus(item(shown, win::bypass));
+        const LRESULT chosen = SendMessageW(latency_list, CB_GETCURSEL, 0, 0);
+        RECT list_box{};
+        GetWindowRect(latency_list, &list_box);
+        SendMessageW(latency_list, WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<WORD>(-WHEEL_DELTA)),
+                     MAKELPARAM(list_box.left + 4, list_box.top + 4));
+        pump();
+        require(SendMessageW(latency_list, CB_GETCURSEL, 0, 0) == chosen,
+                "the wheel changed Latency's choice");
+    }
     ViewRect opened_size(0, 0, window_before.right - window_before.left,
                          window_before.bottom - window_before.top);
     require(view->onSize(&opened_size) == kResultTrue &&

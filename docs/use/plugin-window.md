@@ -41,7 +41,7 @@ view to choose a filter.
 
 The first window opens 560 points wide and 640 tall (on Windows, units of
 1/96 inch, larger at higher display scaling); later windows open at the
-size you last dragged one to, within the screen. After that the window
+size you last dragged one to, within the main screen. After that the window
 changes size only when you or the host resize it: nothing it shows makes
 it grow or shrink. The top line, with **Bypass**, stays at the top, and
 Gain, Gain mode, Mix and Latency stay at the bottom. Between them,

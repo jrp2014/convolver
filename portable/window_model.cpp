@@ -333,9 +333,11 @@ FrameLayout frame_layout(const FrameNeeds& n) {
         f.content = n.workspace - n.plot + f.plot;
     };
     if (!(n.height > 0) || room - keep >= shortest_workspace) {
-        // The explanation gives up height, down to what it keeps, until the
-        // workspace has its least; the workspace has what is left.
-        f.explanation = n.height > 0 ? std::clamp(room - least_workspace, keep, wanted) : wanted;
+        // The explanation gives up height first, down to what it keeps, so
+        // the workspace shows whole with its plot at the plot's own height
+        // while the explanation still holds more; then the plot gives up
+        // height, then the workspace scrolls (the plan's overflow order).
+        f.explanation = n.height > 0 ? std::clamp(room - n.workspace, keep, wanted) : wanted;
         f.workspace = n.height > 0 ? room - f.explanation : n.workspace;
         fill(f.workspace);
         f.body =

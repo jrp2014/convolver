@@ -376,6 +376,13 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
         int cx = 0, cy = 0;
     };
     Extent extent(HFONT font, const std::wstring& text) const;
+    int line_height() const {
+        return extent(body_, L"Xg").cy;
+    }
+    // The pane a wheel turned over `control` scrolls instead: a list or a
+    // slider not in use, which would otherwise change its setting as the
+    // pointer passes over it (nullptr: the control takes it).
+    HWND wheel_pane(HWND control) const;
     int wrapped_height(HFONT font, const std::wstring& text, int wide) const;
     int arrange(bool place, bool defer = true);
     void relayout(); // arrange(true), and everything the window paints painted again.
@@ -385,6 +392,13 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // `control`.
     void scroll_pane(HWND view, int to);
     void reveal(HWND control);
+    // Scrolls the panes that hold `control` until `area` (screen
+    // coordinates) is in view: a control's top, or a tall box's caret.
+    void reveal_area(HWND control, RECT area);
+    // A tall read-only box (Technical details, Speakers' rows): its caret
+    // followed as keys move it, and Page Up and Page Down scroll its pane.
+    bool tall_box(HWND control) const;
+    void page(HWND control, bool down);
     // The window's opening size for the host's getSize(), in pixels.
     void open_at_size();
 
@@ -512,6 +526,9 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     std::array<HWND, workspaces.size()> focused_{};
     bool bar_clicked_ = false;
     bool restoring_ = false; // select_workspace() gives a control its focus back.
+    // The control a mouse button went down on: a click's focus scrolls
+    // nothing under the pointer (PLUG-110), only Tab's and the like.
+    HWND pressed_ = nullptr;
     // Whether Show Cursor and Copy Data stand beside Plot shows, as the
     // controls' order last put them.
     std::optional<bool> options_beside_;
@@ -1049,9 +1066,8 @@ LRESULT Editor::pane(HWND view, UINT message, WPARAM w, LPARAM l) {
         UINT lines = 3;
         SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
         const int notches = GET_WHEEL_DELTA_WPARAM(w);
-        const int step = lines == WHEEL_PAGESCROLL
-                             ? room.bottom
-                             : static_cast<int>(lines) * extent(body_, L"Xg").cy;
+        const int step =
+            lines == WHEEL_PAGESCROLL ? room.bottom : static_cast<int>(lines) * line_height();
         scroll_pane(view, (view == workspace_view_ ? workspace_scroll_ : body_scroll_) -
                               MulDiv(notches, step, WHEEL_DELTA));
         return 0;
@@ -1275,13 +1291,51 @@ LRESULT CALLBACK Editor::control_proc(HWND control, UINT message, WPARAM w, LPAR
         RemoveWindowSubclass(control, control_proc, 1);
     else if (editor && editor->hwnd_ && editor->control_key(control, message, w))
         return 0;
-    // PLUG-110: a control that takes the focus is scrolled into view; the
-    // bar remembers whether it was clicked or used from the keyboard.
+    // PLUG-110: a control that takes the focus from the keyboard is
+    // scrolled into view, but never one clicked, which would move under
+    // the pointer; the bar remembers whether it was clicked or used from
+    // the keyboard. In a tall box the caret stays in view as keys move it,
+    // and Page Up and Page Down scroll the pane.
     if (editor && editor->hwnd_) {
-        if (message == WM_SETFOCUS)
-            editor->reveal(control);
-        else if (message == WM_LBUTTONDOWN || message == WM_KEYDOWN)
+        switch (message) {
+        case WM_SETFOCUS:
+            if (editor->pressed_ != control)
+                editor->reveal(control);
+            editor->pressed_ = nullptr;
+            break;
+        case WM_LBUTTONDOWN:
+        case WM_RBUTTONDOWN:
+        case WM_MBUTTONDOWN:
+            editor->pressed_ = control;
             editor->bar_clicked_ = message == WM_LBUTTONDOWN;
+            break;
+        case WM_MOUSEWHEEL:
+            if (HWND pane = editor->wheel_pane(control)) {
+                SendMessageW(pane, message, w, l);
+                return 0;
+            }
+            break;
+        case WM_KEYDOWN:
+            editor->pressed_ = nullptr;
+            editor->bar_clicked_ = false;
+            if (editor->tall_box(control)) {
+                if (w == VK_PRIOR || w == VK_NEXT) {
+                    editor->page(control, w == VK_NEXT);
+                    return 0;
+                }
+                const LRESULT done = DefSubclassProc(control, message, w, l);
+                POINT caret{};
+                if (GetFocus() == control && GetCaretPos(&caret)) {
+                    RECT area{caret.x, caret.y, caret.x + 1, caret.y + editor->line_height()};
+                    MapWindowPoints(control, nullptr, reinterpret_cast<POINT*>(&area), 2);
+                    editor->reveal_area(control, area);
+                }
+                return done;
+            }
+            break;
+        default:
+            break;
+        }
     }
     return DefSubclassProc(control, message, w, l);
 } catch (...) { // ROBUST-21, as window_proc().
@@ -1722,6 +1776,7 @@ void Editor::make_fonts() {
 }
 
 void Editor::scale_to(double scale) {
+    const double before = scale_;
     scale_ = scale > 0 ? scale : 1;
     if (!hwnd_ && host_scale_)
         scale_ = *host_scale_;
@@ -1794,12 +1849,23 @@ void Editor::scale_to(double scale) {
         return;
     }
     // PLUG-110: while the host attaches the view, the opening size at the
-    // window's own DPI, if the host's scale gave another; once open, the
-    // window keeps the size the host gives it, laid out for this scale.
-    if (attaching_ && plugFrame) {
+    // window's own DPI, if the host's scale gave another. Once open, a new
+    // scale (the system's or the host's, never the content's) asks for the
+    // same size in units at it, as the VST3 SDK asks of a view that takes
+    // setContentScaleFactor; the window then lays itself out for the size
+    // the host gives. A size asked for here is not the user's.
+    if (plugFrame && (attaching_ || before != scale_)) {
         ViewRect wanted(0, 0, px(width_), px(height_));
-        if (wanted.getWidth() != rect.getWidth() || wanted.getHeight() != rect.getHeight())
+        if (!attaching_)
+            wanted =
+                ViewRect(0, 0, static_cast<int32>(std::lround(rect.getWidth() * scale_ / before)),
+                         static_cast<int32>(std::lround(rect.getHeight() * scale_ / before)));
+        if (wanted.getWidth() != rect.getWidth() || wanted.getHeight() != rect.getHeight()) {
+            const bool was = attaching_;
+            attaching_ = true;                    // checkSizeConstraint() keeps no check meanwhile.
             plugFrame->resizeView(this, &wanted); // The host's onSize() follows, or not.
+            attaching_ = was;
+        }
     }
     if (!hwnd_)
         return; // The host removed the view meanwhile.
@@ -2647,11 +2713,16 @@ void Editor::scroll_pane(HWND view, int to) {
 void Editor::reveal(HWND control) {
     if (restoring_)
         return;
+    RECT r;
+    GetWindowRect(control, &r);
+    reveal_area(control, r);
+}
+
+void Editor::reveal_area(HWND control, RECT area) {
     for (HWND view : {workspace_view_, body_view_}) {
         if (!view || !IsChild(view, control))
             continue;
-        RECT r, room;
-        GetWindowRect(control, &r);
+        RECT r = area, room;
         MapWindowPoints(nullptr, view, reinterpret_cast<POINT*>(&r), 2);
         GetClientRect(view, &room);
         const int at = view == workspace_view_ ? workspace_scroll_ : body_scroll_;
@@ -2662,16 +2733,54 @@ void Editor::reveal(HWND control) {
     }
 }
 
+HWND Editor::wheel_pane(HWND control) const {
+    wchar_t name[32] = {};
+    GetClassNameW(control, name, 32);
+    const bool list = lstrcmpiW(name, WC_COMBOBOXW) == 0;
+    if (!(list || lstrcmpiW(name, TRACKBAR_CLASSW) == 0) || GetFocus() == control ||
+        (list && SendMessageW(control, CB_GETDROPPEDSTATE, 0, 0)))
+        return nullptr;
+    for (HWND parent = GetParent(control); parent; parent = GetParent(parent))
+        if (parent == workspace_view_ || parent == body_view_)
+            return parent;
+    return nullptr;
+}
+
+bool Editor::tall_box(HWND control) const {
+    return control && (control == reference_ || control == output_rows_);
+}
+
+// A page of the pane that holds `control`, a line kept from the last.
+void Editor::page(HWND control, bool down) {
+    for (HWND view : {workspace_view_, body_view_}) {
+        if (!view || !IsChild(view, control))
+            continue;
+        RECT room;
+        GetClientRect(view, &room);
+        const int step = std::max<int>(room.bottom - line_height(), line_height());
+        const int at = view == workspace_view_ ? workspace_scroll_ : body_scroll_;
+        const int content = view == workspace_view_ ? workspace_content_ : body_content_;
+        if (content > room.bottom) { // The innermost pane that scrolls.
+            scroll_pane(view, at + (down ? step : -step));
+            return;
+        }
+    }
+}
+
 // The host's size for the view, which the window takes and lays itself out
 // for (PLUG-110): the layout's width is the size's, from 560 units; a size
 // the host passed to checkSizeConstraint() first is the user's, remembered
 // when the window closes. Nothing the window shows changes its size.
 tresult PLUGIN_API Editor::onSize(ViewRect* size) try {
+    const ViewRect had = rect;
     const tresult result = EditorView::onSize(size);
     if (!size || size->getWidth() <= 0 || size->getHeight() <= 0)
         return result;
-    const bool user =
-        size->getWidth() == checked_.getWidth() && size->getHeight() == checked_.getHeight();
+    // Checked first, and not the size the view has: some hosts check the
+    // opening size as they open the window (as on macOS).
+    const bool user = size->getWidth() == checked_.getWidth() &&
+                      size->getHeight() == checked_.getHeight() &&
+                      (size->getWidth() != had.getWidth() || size->getHeight() != had.getHeight());
     if (user) {
         user_width_ = size->getWidth() / scale_;
         user_height_ = size->getHeight() / scale_;

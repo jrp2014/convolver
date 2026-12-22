@@ -368,24 +368,24 @@ void frame_tests() {
     require(!f.forced && f.explanation == 0 && f.workspace == 390 && f.plot == 270 &&
                 f.content == 390 && !f.workspace_scrolls() && f.body == 600,
             "the plot takes the room the workspace leaves");
-    // A problem: its explanation takes what the workspace can spare, the
-    // plot giving up height first; the window and playback stay.
+    // A problem: its explanation gives up height first, down to what it
+    // keeps, so the workspace shows whole with the plot at its own height;
+    // the window and playback stay.
     n.explanation = 150;
     n.keep = 70;
     f = frame_layout(n);
-    require(f.explanation == 150 && f.workspace == 240 && f.plot == 120 && f.content == 240 &&
-                f.body == 600,
-            "a problem takes height from the plot, not the window");
-    // A longer one in a shorter window: capped at most_text, then
-    // shortened to leave the workspace its least; the plot at its least,
-    // so the workspace scrolls.
+    require(f.explanation == 90 && f.workspace == 300 && f.plot == 180 && f.content == 300 &&
+                !f.workspace_scrolls() && f.body == 600,
+            "a problem's explanation gives up height before the plot: " +
+                std::to_string(f.explanation));
+    // A longer one in a shorter window: the explanation down to what it
+    // keeps, then the plot gives up height; nothing scrolls yet.
     n.height = 560; // 310 between the top and playback.
     n.explanation = 400;
     f = frame_layout(n);
-    require(f.explanation == 310 - least_workspace && f.workspace == least_workspace &&
-                f.plot == least_plot && f.content == 300 - 180 + least_plot &&
-                f.workspace_scrolls(),
-            "a long explanation leaves the workspace its least");
+    require(f.explanation == 70 && f.workspace == 240 && f.plot == 120 && f.content == 240 &&
+                !f.workspace_scrolls(),
+            "then the plot gives up height: " + std::to_string(f.plot));
     // What it keeps (the refusal, what plays and the fix) beats the
     // workspace's least, down to the shortest workspace.
     n.keep = 250;

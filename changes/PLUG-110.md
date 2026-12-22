@@ -16,7 +16,10 @@
 - Plug-in windows (PLUG-110): `frame_layout()`, `least_height()`,
   `opening_size()` and the notes' slot texts in
   `portable/window_model.hpp` replace `fit_height()`; neither VST3 view
-  calls `IPlugFrame::resizeView` after opening. The macOS and Windows
+  calls `IPlugFrame::resizeView` after opening for anything it shows. On
+  Windows a change of display scale (the system's or the host's, never the
+  content's) still asks once for the same size in units at the new scale,
+  as the VST3 SDK asks of a view that takes `setContentScaleFactor`. The macOS and Windows
   editor tests check that the frame and every playback control stay put
   through loads, refusals, workspaces, disclosures and Gain modes, and that
   a forced short window keeps everything reachable.

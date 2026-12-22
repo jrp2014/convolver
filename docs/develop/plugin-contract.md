@@ -1324,11 +1324,17 @@ How each adapter meets the contract where its format differs:
   attachment, `IPlugViewContentScaleSupport` gives the host's scale, and
   `attached()` asks the host once (`IPlugFrame::resizeView`) for the
   opening size at the window's own DPI if that scale gave another; after
-  that, as on macOS, the window keeps the size the host gives it. The
+  that, as on macOS, the window keeps the size the host gives it, except
+  that a later change of DPI asks once for the same size in units at the
+  new scale (the SDK's `IPlugViewContentScaleSupport` contract; never a
+  size the user gave). The
   layout is the macOS view's (`frame_layout()`): the top line in the
   window, everything under it in a body pane, and the workspace in a pane
-  in the body that scrolls as one; a control that takes the focus is
-  scrolled into view.
+  in the body that scrolls as one. A control that takes the focus from the
+  keyboard is scrolled into view, never one clicked (nothing moves under
+  the pointer); in Technical details and Speakers' rows the pane follows
+  the caret, and Page Up and Page Down scroll it. The wheel over a list or
+  a trackbar not in use scrolls the pane instead of changing the setting.
   Unlike the macOS sheet, the file dialog (`IFileOpenDialog`) and the
   Choose Filter menu (`TrackPopupMenu`) are Windows' own modal loops, owned by the
   host's top-level window, as Windows applications expect. During either
