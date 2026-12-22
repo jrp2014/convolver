@@ -49,6 +49,11 @@ class ScreenReaders {
     // trackbar's own element gives only its position, which Narrator reads
     // as a percentage of its travel, and takes no value given through MSAA.
     void slider(HWND control, const std::wstring& words);
+    // PLUG-111: the push button `control`, named `words`, as a button that
+    // drops a menu, open or closed (menu_open()): what its text shows (an
+    // arrow, "Copied") is not its name.
+    void menu_button(HWND control, const std::wstring& words);
+    void menu_open(HWND control, bool open);
     // PLUG-102: `words` read at once, as VoiceOver does an announcement.
     // VST3-48: a UI Automation notification, which Narrator says whatever
     // has the focus; where Windows has none (before Windows 10 1709),

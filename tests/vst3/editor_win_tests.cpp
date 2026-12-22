@@ -46,6 +46,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <mutex>
 #include <optional>
@@ -423,6 +424,173 @@ std::wstring spoken_value(HWND control) {
     return spoken;
 }
 
+// PLUG-111: what UI Automation gives a screen reader for a button: its
+// name, its kind as Narrator says it, and whether what it opens is open,
+// as "name, kind, open" or "name, kind, closed". `act`: what a screen
+// reader asks of it, to open it (true) or close it.
+std::wstring spoken_button(HWND control, std::optional<bool> act = {}) {
+    IUIAutomation* automation = nullptr;
+    if (FAILED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
+                                __uuidof(IUIAutomation), reinterpret_cast<void**>(&automation))))
+        return L"(no UI Automation)";
+    std::wstring spoken = L"(no element)";
+    IUIAutomationElement* element = nullptr;
+    if (SUCCEEDED(automation->ElementFromHandle(control, &element)) && element) {
+        const auto words = [](HRESULT got, BSTR text) {
+            const std::wstring said = SUCCEEDED(got) && text ? text : L"(none)";
+            SysFreeString(text);
+            return said;
+        };
+        BSTR text = nullptr;
+        const HRESULT named = element->get_CurrentName(&text);
+        spoken = words(named, text) + L", ";
+        text = nullptr;
+        const HRESULT kind = element->get_CurrentLocalizedControlType(&text);
+        spoken += words(kind, text);
+        CONTROLTYPEID type = 0;
+        if (FAILED(element->get_CurrentControlType(&type)) || type != UIA_ButtonControlTypeId)
+            spoken += L" (not a button)";
+        IUIAutomationExpandCollapsePattern* menu = nullptr;
+        ExpandCollapseState state = ExpandCollapseState_LeafNode;
+        if (SUCCEEDED(element->GetCurrentPatternAs(UIA_ExpandCollapsePatternId,
+                                                   __uuidof(IUIAutomationExpandCollapsePattern),
+                                                   reinterpret_cast<void**>(&menu))) &&
+            menu && SUCCEEDED(menu->get_CurrentExpandCollapseState(&state)))
+            spoken += state == ExpandCollapseState_Expanded    ? L", open"
+                      : state == ExpandCollapseState_Collapsed ? L", closed"
+                                                               : L", (another state)";
+        else
+            spoken += L", (opens nothing)";
+        if (menu && act)
+            require(SUCCEEDED(*act ? menu->Expand() : menu->Collapse()),
+                    "a screen reader could not open or close the menu");
+        if (menu)
+            menu->Release();
+        element->Release();
+    }
+    automation->Release();
+    return spoken;
+}
+
+// PLUG-111: a menu's items as a screen reader reads them, one a line: each
+// name, with "submenu", "checked" and "unavailable" where they apply. A
+// separator is "-".
+std::wstring spoken_items(HWND menu) {
+    IAccessible* items = nullptr;
+    if (FAILED(AccessibleObjectFromWindow(menu, static_cast<DWORD>(OBJID_CLIENT), IID_IAccessible,
+                                          reinterpret_cast<void**>(&items))) ||
+        !items)
+        return L"(no menu)";
+    std::wstring spoken;
+    long count = 0;
+    items->get_accChildCount(&count);
+    for (long i = 1; i <= count; ++i) {
+        VARIANT child, role, state;
+        VariantInit(&child);
+        VariantInit(&role);
+        VariantInit(&state);
+        child.vt = VT_I4;
+        child.lVal = i;
+        BSTR name = nullptr;
+        items->get_accName(child, &name);
+        items->get_accRole(child, &role);
+        items->get_accState(child, &state);
+        if (role.vt == VT_I4 && role.lVal == ROLE_SYSTEM_SEPARATOR)
+            spoken += L"-";
+        else
+            spoken += name ? name : L"(no name)";
+        SysFreeString(name);
+        const long is = state.vt == VT_I4 ? state.lVal : 0;
+        if (is & STATE_SYSTEM_HASPOPUP)
+            spoken += L", submenu";
+        if (is & STATE_SYSTEM_CHECKED)
+            spoken += L", checked";
+        if ((is & STATE_SYSTEM_UNAVAILABLE) && role.lVal != ROLE_SYSTEM_SEPARATOR)
+            spoken += L", unavailable";
+        spoken += L"\n";
+        VariantClear(&role);
+        VariantClear(&state);
+    }
+    items->Release();
+    return spoken;
+}
+
+// PLUG-111: does what opens a menu, which runs the menu's own loop until it
+// closes, and calls `seen` with the menu's window once it is open; then
+// `keys` go to it, as a person presses them. A timer does both, since its
+// messages reach the loop. A menu not seen, or still open, after five
+// seconds is closed, and fails the test.
+class OpenMenu {
+  public:
+    OpenMenu(std::function<void(HWND)> seen, std::vector<WPARAM> keys)
+        : seen_(std::move(seen)), keys_(std::move(keys)) {
+        current_ = this;
+        timer_ = SetTimer(nullptr, 0, 20, look);
+    }
+    ~OpenMenu() {
+        KillTimer(nullptr, timer_);
+        current_ = nullptr;
+    }
+    OpenMenu(const OpenMenu&) = delete;
+    OpenMenu& operator=(const OpenMenu&) = delete;
+
+    // After what opens the menu returns, or is asked for.
+    void check(const std::string& what) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (!opened_ && std::chrono::steady_clock::now() < until) {
+            pump();
+            Sleep(5);
+        }
+        require(opened_, what + " did not open the menu");
+        require(failed_.empty(), what + ": " + failed_);
+    }
+
+  private:
+    static void CALLBACK look(HWND, UINT, UINT_PTR, DWORD) {
+        OpenMenu* open = current_;
+        if (!open)
+            return;
+        HWND menu = nullptr;
+        EnumThreadWindows(
+            GetCurrentThreadId(),
+            [](HWND window, LPARAM found) -> BOOL {
+                wchar_t kind[16] = {};
+                GetClassNameW(window, kind, 16);
+                if (std::wstring(kind) != L"#32768" || !IsWindowVisible(window))
+                    return TRUE;
+                *reinterpret_cast<HWND*>(found) = window;
+                return FALSE;
+            },
+            reinterpret_cast<LPARAM>(&menu));
+        if (!menu || open->opened_) {
+            if (std::chrono::steady_clock::now() - open->since_ > std::chrono::seconds(5)) {
+                if (menu && open->failed_.empty())
+                    open->failed_ = "the menu stayed open";
+                EndMenu();
+            }
+            return;
+        }
+        open->opened_ = true;
+        open->since_ = std::chrono::steady_clock::now();
+        try { // Nothing may be thrown through the menu's loop.
+            open->seen_(menu);
+            for (const WPARAM key : open->keys_)
+                PostMessageW(menu, WM_KEYDOWN, key, 1);
+        } catch (const std::exception& e) {
+            open->failed_ = e.what();
+            EndMenu();
+        }
+    }
+
+    static inline OpenMenu* current_ = nullptr;
+    std::function<void(HWND)> seen_;
+    std::vector<WPARAM> keys_;
+    std::string failed_;
+    std::chrono::steady_clock::time_point since_ = std::chrono::steady_clock::now();
+    UINT_PTR timer_ = 0;
+    bool opened_ = false;
+};
+
 // VST3-48: the UI Automation notifications the window raises, as Narrator
 // hears them. The handler runs on a thread of its own, as a screen
 // reader's would: UI Automation's client asks the window's thread for its
@@ -545,11 +713,18 @@ bool under_wine() {
     return ntdll && GetProcAddress(ntdll, "wine_get_version");
 }
 
-// The host's window as it is on screen, as a 32-bit .bmp.
-void keep_picture(HWND host, const fs::path& file) {
+// The host's window as it is on screen, as a 32-bit .bmp; with `menu`, the
+// part of the screen that holds both, as only the screen shows an open menu
+// over the window.
+void keep_picture(HWND host, const fs::path& file, HWND menu = nullptr) {
     RECT r;
     GetClientRect(host, &r);
-    const int w = r.right, h = r.bottom;
+    if (menu) {
+        MapWindowPoints(host, nullptr, reinterpret_cast<POINT*>(&r), 2);
+        const RECT window = r, over = own_rect(menu);
+        UnionRect(&r, &window, &over);
+    }
+    const int w = r.right - r.left, h = r.bottom - r.top;
     const HDC screen = GetDC(nullptr);
     const HDC dc = CreateCompatibleDC(screen);
     BITMAPINFO info{};
@@ -565,7 +740,9 @@ void keep_picture(HWND host, const fs::path& file) {
     // Windows draws the window and its controls even when it is covered;
     // Wine's PrintWindow draws no child windows, so there it is copied from
     // the screen.
-    if (under_wine()) {
+    if (menu) {
+        BitBlt(dc, 0, 0, w, h, screen, r.left, r.top, SRCCOPY | CAPTUREBLT);
+    } else if (under_wine()) {
         const HDC window_dc = GetDC(host);
         BitBlt(dc, 0, 0, w, h, window_dc, 0, 0, SRCCOPY);
         ReleaseDC(host, window_dc);
@@ -2160,14 +2337,195 @@ void host_keys() {
     session.close();
 }
 
+// PLUG-111: Plot options' own menu, opened as people open it: with Return and
+// Space as REAPER offers them (IPlugView::onKeyDown, onKeyUp), with a key a
+// host sends the button, and by a screen reader. It hears a menu button,
+// open or closed, each item with its state, and Copy Data's answer; what is
+// chosen with the menu's keys takes effect. `picture`: where to keep the window with its menu open.
+void plot_options(const fs::path& picture) {
+    std::error_code ignored;
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    SurroundCrossover session;
+    IPlugView* view = session.c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "options: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "options: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "options: no window");
+    show_workspace(shown, convolver::view::Workspace::response);
+    for (int i = 0; i < 200 && !IsWindowVisible(item(shown, win::response_headline)); ++i) {
+        Sleep(50);
+        tick(shown, win::refresh_timer);
+    }
+    HWND options = item(shown, win::response_options);
+    require(IsWindowVisible(options), "options: no Plot options");
+    SetFocus(options);
+    require(GetFocus() == options, "options: Plot options took no focus");
+
+    // Return and Space are the button's, however a host routes keys; every
+    // other key stays the host's.
+    const auto wants = [&](UINT key) {
+        MSG pressed{options, WM_KEYDOWN, key, 1, 0, {}};
+        return (SendMessageW(options, WM_GETDLGCODE, key, reinterpret_cast<LPARAM>(&pressed)) &
+                DLGC_WANTALLKEYS) != 0;
+    };
+    require(wants(VK_RETURN) && wants(VK_SPACE) && !wants(VK_TAB) && !wants(VK_ESCAPE) &&
+                !wants(VK_DOWN),
+            "options: the button's dialog codes");
+    require(view->onKeyDown(0x1b, KEY_ESCAPE, 0) == kResultFalse &&
+                view->onKeyDown(u'\r', KEY_RETURN, kCommandKey) == kResultFalse,
+            "options: a key Plot options does not use was kept");
+
+    // Wine has UI Automation's interfaces, not enough of it to ask.
+    const auto closed = [&](const char* when) {
+        if (under_wine())
+            return;
+        const auto spoken = spoken_button(options);
+        require(spoken == L"Plot options, menu button, closed",
+                std::string("options, ") + when + ": a screen reader hears " + utf8(spoken));
+    };
+    // The menu, as a screen reader reads it once it is open.
+    const auto reads = [&](const std::wstring& items) {
+        return [&, items](HWND menu) {
+            if (under_wine()) // Nor does it give a menu's items through MSAA.
+                return;
+            const auto spoken = spoken_button(options);
+            require(spoken == L"Plot options, menu button, open",
+                    "a screen reader hears " + utf8(spoken) + " while the menu is open");
+            require(spoken_items(menu) == items,
+                    "a screen reader reads " + utf8(spoken_items(menu)) + "not " + utf8(items));
+        };
+    };
+    const auto caption = [&] { return text(item(shown, win::response_caption)); };
+    closed("at first");
+
+    // Return, as REAPER offers it: Smoothing's submenu, its last choice.
+    {
+        const auto items = reads(L"Smoothing: 1/6 octave, submenu\nShow Cursor\n"
+                                 L"Show Paths, unavailable\n-\nCopy Data\n");
+        OpenMenu menu(
+            [&](HWND window) {
+                items(window);
+                if (!picture.empty()) {
+                    auto file = picture;
+                    file.replace_filename(picture.stem().string() + "-plot-options" +
+                                          picture.extension().string());
+                    keep_picture(host, file, window);
+                }
+            },
+            {VK_DOWN, VK_RIGHT, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});
+        require(view->onKeyDown(u'\r', KEY_RETURN, 0) == kResultTrue,
+                "options: Return was left to the host");
+        require(view->onKeyUp(u'\r', KEY_RETURN, 0) == kResultTrue,
+                "options: Return's release was left to the host");
+        menu.check("Return");
+    }
+    pump();
+    require(caption().find(L"Smoothing: 1/3 octave.") != std::wstring::npos &&
+                GetFocus() == options,
+            "options: a smoothing chosen with the keys: " + utf8(caption()));
+    closed("after a choice");
+
+    // Space, as REAPER offers it: Show Cursor.
+    {
+        OpenMenu menu(reads(L"Smoothing: 1/3 octave, submenu\nShow Cursor\n"
+                            L"Show Paths, unavailable\n-\nCopy Data\n"),
+                      {VK_DOWN, VK_DOWN, VK_RETURN});
+        require(view->onKeyDown(u' ', KEY_SPACE, 0) == kResultTrue &&
+                    view->onKeyUp(u' ', KEY_SPACE, 0) == kResultTrue,
+                "options: Space was left to the host");
+        menu.check("Space");
+    }
+    pump();
+    require(IsWindowVisible(item(shown, win::response_cursor)), "options: Show Cursor, by keys");
+
+    // Return sent to the button by the host: Escape closes the menu and
+    // changes nothing.
+    const std::wstring ticked = L"Smoothing: 1/3 octave, submenu\nShow Cursor, checked\n"
+                                L"Show Paths, unavailable\n-\nCopy Data\n";
+    {
+        OpenMenu menu(reads(ticked), {VK_ESCAPE});
+        SendMessageW(options, WM_KEYDOWN, VK_RETURN, 1);
+        SendMessageW(options, WM_KEYUP, VK_RETURN, static_cast<LPARAM>(0xC0000001u));
+        menu.check("Return sent to the button");
+    }
+    // A screen reader opens it, and closes it.
+    if (!under_wine()) {
+        const auto items = reads(ticked);
+        OpenMenu menu(
+            [&](HWND window) {
+                items(window);
+                spoken_button(options, false);
+            },
+            {});
+        spoken_button(options, true);
+        menu.check("a screen reader");
+        pump();
+    }
+    closed("after a screen reader closed it");
+    require(IsWindowVisible(item(shown, win::response_cursor)) &&
+                caption().find(L"Smoothing: 1/3 octave.") != std::wstring::npos,
+            "options: a menu closed without a choice changed something");
+
+    // Routing greys all but Copy Data, whose answer is spoken; the button
+    // keeps its name while it shows it.
+    HWND views = item(shown, win::response_view);
+    const auto choose_view = [&](const wchar_t* name) {
+        const auto at = SendMessageW(views, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1),
+                                     reinterpret_cast<LPARAM>(name));
+        require(at != CB_ERR, "options: no view " + utf8(name));
+        SendMessageW(views, CB_SETCURSEL, static_cast<WPARAM>(at), 0);
+        SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
+                     reinterpret_cast<LPARAM>(views));
+        pump();
+    };
+    choose_view(L"Routing");
+    std::optional<Heard> heard;
+    if (!under_wine()) {
+        heard.emplace(host);
+        require(heard->listening(), "options: could not listen for notifications");
+    }
+    {
+        OpenMenu menu(reads(L"Smoothing: 1/3 octave, submenu, unavailable\n"
+                            L"Show Cursor, checked, unavailable\nShow Paths, unavailable\n-\n"
+                            L"Copy Data\n"),
+                      {VK_UP, VK_RETURN});
+        click(options);
+        menu.check("a click");
+    }
+    const bool copied = text(options) == L"Copied";
+    require(copied || text(options) == L"Copy failed",
+            "options: Copy Data, by keys: " + utf8(text(options)));
+    closed("showing Copy Data's answer");
+    if (heard) {
+        const std::wstring answer =
+            copied ? L"Data copied" : L"Could not copy the data. Try again.";
+        Heard::wait([&] { return !heard->said().empty(); });
+        const auto said = heard->said();
+        require(said.size() == 1 && said.front() == answer,
+                "options: Copy Data's answer was said " + std::to_string(said.size()) +
+                    " times: " + (said.empty() ? "" : utf8(said.front())));
+        heard.reset();
+    }
+    choose_view(L"Frequency");
+
+    require(view->removed() == kResultOk, "options: remove");
+    view->release();
+    DestroyWindow(host);
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    session.close();
+}
+
 // EDGE-2: the user resizes the window where the host lets them. The host
 // asks checkSizeConstraint() for each size while the edge is dragged, then
 // gives it (onSize): the window takes a width of 560 units or more and
 // a height no shorter than its least (PLUG-110: from its controls, never
 // from what they show); the plot takes the extra height and width, and
-// gives up height first, down to its least; where the window is wide
-// enough, Show Cursor and Copy Data stand beside Plot shows; the user's
-// size is remembered for the next window, a host's is not.
+// gives up height first, down to its least; the user's size is remembered for the next window, a
+// host's is not.
 void window_resizing() {
     std::error_code ignored;
     std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
@@ -2293,15 +2651,17 @@ void window_resizing() {
     cursor_line("the focus on the plot", true);
     SetFocus(shown);
     cursor_line("the focus off the plot", false);
-    // PLUG-111: Impulse keeps Plot options; a greyed item's command (here
-    // Smoothing) does nothing.
+    // PLUG-111: Impulse keeps Plot options at the end of its line (which
+    // moves with the plot's height as a view chosen above it fills the room);
+    // a greyed item's command (here Smoothing) does nothing.
     HWND views = item(shown, win::response_view);
     SendMessageW(views, CB_SETCURSEL, 0, 0);
     SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
                  reinterpret_cast<LPARAM>(views));
-    require(IsWindowVisible(options) && same_rect(own_rect(options), options_then) &&
+    options_at_end("760 units, in Impulse");
+    require(width_of(own_rect(options)) == width_of(options_then) &&
                 same_rect(own_rect(shown), wide),
-            "resizing: Impulse moved or hid Plot options");
+            "resizing: Impulse resized Plot options or the window");
     const auto caption_before = text(item(shown, win::response_caption));
     plot_command(win::plot_smoothing_first);
     SendMessageW(views, CB_SETCURSEL, 1, 0);
@@ -2470,6 +2830,7 @@ int main(int argc, char** argv) {
         window(argc > 1 ? fs::path(argv[1]) : fs::path());
         mix_note();
         host_keys();
+        plot_options(argc > 1 ? fs::path(argv[1]) : fs::path());
         gain_note_in_opening_size();
         window_resizing();
         std::cout << "VST3 window checks passed\n";

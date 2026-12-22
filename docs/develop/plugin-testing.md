@@ -471,7 +471,16 @@ own view and checks its own controls and note. On the same session,
 presses Bypass once even when the host also dispatches it, Return in the
 Gain box sets one edit (on Windows Escape puts it back, and the focus
 going to the host sets nothing), and Space on a slider, a shortcut and a
-key with nothing focused stay the host's. PLUG-67: the secondary text
+key with nothing focused stay the host's; on macOS, Space and Return each
+open Plot options' menu once (PLUG-111).
+On Windows `plot_options()` opens that menu itself with Return and Space as
+REAPER offers them, with Return sent to the button, with a click and as a
+screen reader does. It reads through UI Automation that the button is a
+menu button, open or closed, and through MSAA each item with its submenu,
+tick and greying; chooses a smoothing, Show Cursor and Copy Data with the
+menu's keys; hears Copy Data's answer; and counts the level bar's coloured
+pixels as the level falls and after Clear Peaks (PLUG-113). It keeps a
+picture of the open menu, `vst3-editor-plot-options.bmp`. PLUG-67: the secondary text
 follows the appearance it is drawn in rather than the one it was made in,
 and the filter facts' headings have tooltips only while a filter is loaded.
 
@@ -529,7 +538,7 @@ On macOS the test keeps those last two as `vst3-editor.png` and
 same two states both tests print what each part of the window's height gets
 (`window heights`, in the job's **Window heights** step), the blank part of
 each note's slot included. Under Wine, where a Linux session can run it
-cross-compiled with MinGW, it skips the UI Automation names and values, which
+cross-compiled with MinGW, it skips the UI Automation names and values and the menu's items as spoken, which
 Wine does not give.
 
 The SDK validator runs in default and extensive (`-e`) modes. Extensive mode

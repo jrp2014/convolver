@@ -1630,8 +1630,8 @@ sees the measured sizes.
 
 | Size (points) | What it shows |
 | --- | --- |
-| **560 × 640** (working target), the smallest | The complete window: the comparison, the problems area, the three workspaces and playback. In Response, **▸ Plot options**, **▸ More about this difference** and **▸ Decay times by band** are disclosures |
-| **760 × 680** (working target) | All of the above, with a larger plot and the cursor readout under it (frequency, the selected speaker, both slots' levels and their difference) with Show Cursor and Copy Data in the caption |
+| **560 × 640** (working target), the smallest | The complete window: the comparison, the problems area, the three workspaces and playback. In Response, **▸ More about this difference** and **▸ Decay times by band** are disclosures, and **Plot options** is a menu (PLUG-111) |
+| **760 × 680** (working target) | All of the above, with a larger plot and the cursor readout under it (frequency, the selected speaker, both slots' levels and their difference) |
 | **960 × 680** (working target) | All of the above, with a wider plot |
 | **Speakers beside Response**, where both columns fit (about 950 points on macOS) and the user chooses it | **Speakers beside Response**, a check box at the end of the workspace bar shown only where both fit, puts Speakers in a column of its own width beside Response, which takes all the width left; the bar then offers Response and Details. The choice is remembered with the display preferences; where the window becomes too narrow, Speakers is a workspace again, the workspace the user was in stays, and widening brings the column back (decision 21) |
 

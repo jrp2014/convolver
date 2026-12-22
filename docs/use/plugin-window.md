@@ -387,7 +387,8 @@ top, the window has:
     Gain and Gain mode; **Filter only** is the filter as designed, with its
     routing but nothing after it. The caption under the plot says which,
     and what Mix and Bypass change about what you hear.
-  - **Plot options**, at the end of the Plot shows line, opens a menu with
+  - **Plot options**, at the end of the Plot shows line, opens a menu
+    (with the keyboard, press Space or Return on it) with
     **Smoothing** (Frequency only; 1/6 octave unless you choose otherwise,
     and the Frequency view says which under the plot), **Show Cursor**,
     **Show Paths** (Frequency, when the filter has several paths to a

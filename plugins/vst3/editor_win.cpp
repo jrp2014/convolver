@@ -594,8 +594,6 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
         Delivering& operator=(const Delivering&) = delete;
         Editor& editor;
     };
-    // Whether Show Cursor and Copy Data stand beside Plot shows, as the
-    // controls' order last put them.
     // PLUG-110: the least height at `wide` units wide, in pixels, from the
     // controls' sizes, never from what they show (least_height()):
     // measured, nothing moved.
@@ -1428,17 +1426,15 @@ LRESULT CALLBACK Editor::control_proc(HWND control, UINT message, WPARAM w, LPAR
         // VST3-47: a host that routes keys as a dialog does (IsDialogMessage,
         // and REAPER) sends a setting's box every key, Return included, as
         // VSTGUI's text boxes ask, and Escape while something is typed in
-        // it; a button Space; it keeps the rest. The box moves the focus on
-        // Tab itself.
+        // it; a button Space, and Plot options Return too; it keeps the
+        // rest. The box moves the focus on Tab itself.
         case WM_GETDLGCODE: {
             LRESULT wants = DefSubclassProc(control, message, w, l);
             const auto* key = reinterpret_cast<const MSG*>(l);
             const UINT pressed = key && key->message == WM_KEYDOWN ? static_cast<UINT>(key->wParam)
                                                                    : static_cast<UINT>(w);
-            if (pressed == VK_ESCAPE ? editor->uses_key(control, VK_ESCAPE)
-                                     : editor->uses_key(control, VK_RETURN))
-                wants |= DLGC_WANTALLKEYS;
-            else if (pressed == VK_SPACE && editor->uses_key(control, VK_SPACE))
+            const bool box = control != editor->r_.options && editor->uses_key(control, VK_RETURN);
+            if (editor->uses_key(control, pressed) || (box && pressed != VK_ESCAPE))
                 wants |= DLGC_WANTALLKEYS;
             return wants;
         }
@@ -1498,6 +1494,14 @@ bool Editor::control_key(HWND control, UINT message, WPARAM key) {
         if (HWND next = GetNextDlgTabItem(hwnd_, control, back ? TRUE : FALSE))
             SetFocus(next);
         return true;
+    }
+    // PLUG-111: Return presses Plot options as Space does, which opens its
+    // menu as the key is released; the button itself takes only Space.
+    if (control == r_.options && key == VK_RETURN &&
+        (message == WM_KEYDOWN || message == WM_KEYUP)) {
+        SendMessageW(control, message, VK_SPACE,
+                     static_cast<LPARAM>(message == WM_KEYDOWN ? 1u : 0xC0000001u));
+        return true; // The menu may release this view: nothing after it.
     }
     for (std::size_t i = 0; i < settings_.size(); ++i) {
         Setting& s = settings_[i];
@@ -1582,6 +1586,8 @@ bool Editor::uses_key(HWND control, UINT key) const {
     }
     if (key != VK_RETURN && key != VK_ESCAPE)
         return false;
+    if (control == r_.options) // PLUG-111: Return opens its menu, as Space does.
+        return key == VK_RETURN;
     for (std::size_t i = 0; i < settings_.size(); ++i)
         if (!settings_[i].list && settings_[i].value == control)
             return key == VK_RETURN || edits_.typed(i);
@@ -1739,9 +1745,9 @@ void Editor::create_controls() {
         SendMessageW(r_.shows, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(wide(item).c_str()));
     screen_readers_.name(r_.shows, L"Plot shows");
     // PLUG-111: a button that drops Plot options' menu below it; the arrow
-    // says so, and screen readers hear its name without the arrow.
+    // says so, and screen readers hear a menu button of that name.
     r_.options = make(L"BUTTON", options_title, WS_TABSTOP | BS_PUSHBUTTON, win::response_options);
-    screen_readers_.name(r_.options, wide(words::plot_options));
+    screen_readers_.menu_button(r_.options, wide(words::plot_options));
     r_.caption = make(L"STATIC", L"", label | SS_NOTIFY, win::response_caption);
     colours_[r_.caption] = grey_;
     r_.headline = make(L"STATIC", L"", label | SS_NOTIFY, win::response_headline);
@@ -3434,13 +3440,13 @@ void Editor::plot_options_menu() {
         switch (item.option) {
         case PlotOption::smoothing:
             if (HMENU sub = CreatePopupMenu()) {
-                for (std::size_t i = 0; i < smoothings.size(); ++i) {
-                    AppendMenuW(sub, MF_STRING, win::plot_smoothing_first + i,
+                constexpr UINT first = win::plot_smoothing_first;
+                constexpr UINT last = first + static_cast<UINT>(smoothings.size()) - 1;
+                for (UINT i = 0; i < smoothings.size(); ++i) {
+                    AppendMenuW(sub, MF_STRING, first + i,
                                 wide(smoothing_name(smoothings[i])).c_str());
                     if (smoothings[i] == preferences_.smoothing)
-                        CheckMenuRadioItem(sub, win::plot_smoothing_first,
-                                           win::plot_smoothing_first + smoothings.size() - 1,
-                                           win::plot_smoothing_first + i, MF_BYCOMMAND);
+                        CheckMenuRadioItem(sub, first, last, first + i, MF_BYCOMMAND);
                 }
                 if (!AppendMenuW(menu, MF_POPUP | state, reinterpret_cast<UINT_PTR>(sub),
                                  wide(item.title).c_str()))
@@ -3463,8 +3469,10 @@ void Editor::plot_options_menu() {
     GetWindowRect(r_.options, &button);
     addRef(); // The menu runs a modal loop, as Choose Filter's does.
     ++modal_;
+    screen_readers_.menu_open(r_.options, true);
     const int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN,
                                       button.left, button.bottom, 0, hwnd_, nullptr);
+    screen_readers_.menu_open(r_.options, false);
     --modal_;
     DestroyMenu(menu);
     if (hwnd_ && chosen)
@@ -3499,13 +3507,16 @@ void Editor::plot_command(int id) {
 }
 
 // Copy Data: the curves shown as tab-separated values, the mode first;
-// Plot options' button says so for two seconds.
+// Plot options' button says so for two seconds, and screen readers are told
+// (its name stays Plot options), as VoiceOver is.
 void Editor::copy_response_data() {
     const bool success =
         response_.message.empty() && win::copy_text(hwnd_, crlf(wide(copy_data(response_))));
     if (!success)
         MessageBeep(MB_OK);
     set_text(r_.options, wide(success ? words::copied : words::copy_failed));
+    screen_readers_.announce(r_.options,
+                             wide(success ? words::data_copied : words::data_not_copied), !success);
     SetTimer(hwnd_, win::data_copied_timer, static_cast<UINT>(copied_ms), nullptr);
 }
 

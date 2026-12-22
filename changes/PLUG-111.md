@@ -11,7 +11,9 @@
   over the window, so nothing moves and nothing needs scrolling to find.
   The Frequency view now says its smoothing under the plot, such as
   "Smoothing: 1/6 octave.", and after Copy Data the button reads Copied
-  for two seconds. Show Cursor and Copy Data no longer stand on the Plot
+  for two seconds. Space or Return opens it, in REAPER too, and VoiceOver
+  and Narrator read it as a menu button and say whether the data was
+  copied. Show Cursor and Copy Data no longer stand on the Plot
   shows line from 760 points, and whether Plot options was open is no
   longer remembered. See
   [Convolver's window](../docs/use/plugin-window.md).
@@ -23,7 +25,11 @@
   items for both windows; `layout::options_beside_width` and
   `ResponsePreferences::options` are gone (a saved `options=` line is
   read as an unknown one). The Windows menu's commands are
-  `win::PlotCommand`, also taken as `WM_COMMAND`. The design is archived
+  `win::PlotCommand`, also taken as `WM_COMMAND`. `vst3.editor` opens
+  the menu itself on both systems. The macOS Routing table no longer adds
+  columns to a table that has shown rows, which made AppKit raise an
+  exception when Routing was shown a second time or resized; no release
+  had that table. The design is archived
   as [Plot options as a pull-down menu](../docs/archive/plans/2026-12-22-plot-options-menu.md).
 
 ## Done

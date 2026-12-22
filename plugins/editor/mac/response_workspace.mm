@@ -1349,6 +1349,24 @@ NSString* legend_title(const LegendEntry& e) {
     [self chose];
 }
 
+// PLUG-111: Return and Enter open Plot options' menu as Space does, which
+// the pull-down button takes itself, except as a host passes it on
+// (takeHostKey:): a key the button leaves comes here.
+- (void)keyDown:(NSEvent*)event {
+    constexpr NSEventModifierFlags others = NSEventModifierFlagCommand |
+                                            NSEventModifierFlagControl | NSEventModifierFlagOption |
+                                            NSEventModifierFlagShift;
+    NSString* key = event.charactersIgnoringModifiers;
+    if (self.window.firstResponder != _optionsMenu || (event.modifierFlags & others) ||
+        !([key isEqualToString:@"\r"] || [key isEqualToString:@"\x03"] ||
+          [key isEqualToString:@" "])) {
+        [super keyDown:event];
+        return;
+    }
+    if (!event.isARepeat)
+        [_optionsMenu performClick:nil];
+}
+
 - (void)chooseOption:(NSMenuItem*)item {
     NSMenu* menu = item.menu;
     if (item.enabled && menu)
@@ -1381,8 +1399,8 @@ NSString* legend_title(const LegendEntry& e) {
     [_optionsMenu itemAtIndex:0].title = @(copied ? words::copied : words::copy_failed);
     NSAccessibilityPostNotificationWithUserInfo(
         _optionsMenu, NSAccessibilityAnnouncementRequestedNotification, @{
-            NSAccessibilityAnnouncementKey : copied ? @"Data copied"
-                                                    : @"Could not copy the data. Try again.",
+            NSAccessibilityAnnouncementKey :
+                @(copied ? words::data_copied : words::data_not_copied),
             NSAccessibilityPriorityKey : @(NSAccessibilityPriorityHigh)
         });
     const NSUInteger press = ++copies_;

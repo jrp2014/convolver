@@ -2142,6 +2142,18 @@ void response_workspace() {
                 [response.smoothingItem.title isEqualToString:@"Smoothing: 1/6 octave"] &&
                 response.smoothingItem.submenu.numberOfItems == 4,
             "Plot options in Frequency: " + text(response.smoothingItem.title));
+    // VoiceOver hears a menu button named Plot options, whatever its title
+    // shows.
+    const auto spoken = [&] {
+        id<NSAccessibility> element = NSAccessibilityUnignoredDescendant(response.optionsMenu);
+        NSString* role = element.accessibilityRole;
+        return text(element.accessibilityLabel) +
+               ([role isEqualToString:NSAccessibilityMenuButtonRole] ||
+                        [role isEqualToString:NSAccessibilityPopUpButtonRole]
+                    ? ", menu button"
+                    : ", " + text(role));
+    };
+    require(spoken() == "Plot options, menu button", "VoiceOver hears " + spoken());
     // Choosing a smoothing names it in the item and in the plot's note.
     [response chooseOption:[response.smoothingItem.submenu itemAtIndex:3]];
     require([response.smoothingItem.title isEqualToString:@"Smoothing: 1/3 octave"] &&
@@ -2192,6 +2204,7 @@ void response_workspace() {
     require([copied hasPrefix:@(response.content.caption.c_str())] &&
                 contains(copied, "Frequency (Hz)\t") &&
                 [[response.optionsMenu itemAtIndex:0].title isEqualToString:@"Copied"] &&
+                spoken() == "Plot options, menu button" &&
                 NSEqualRects(in_scroll(response.optionsMenu), options_then),
             "Copy Data: " + text(copied.length > 80 ? [copied substringToIndex:80] : copied));
     [board releaseGlobally];

@@ -1338,6 +1338,41 @@ void host_keys() {
     require(handler.kinds(gain_id) == "bpe" &&
                 std::abs(c.getParamNormalized(gain_id) - normalized_gain(-3)) < 1e-9,
             "Return in the Gain box: edits " + handler.kinds(gain_id));
+    // PLUG-111: Space and Return each open Plot options' menu, once; here it
+    // closes again without a choice.
+    [shown showWorkspace:0];
+    CONVOLVER_RESPONSE_WORKSPACE* response = shown.responseWorkspace;
+    for (int i = 0; i < 200 && !response.content.message.empty(); ++i) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        [shown refresh];
+    }
+    NSPopUpButton* options = response.optionsMenu;
+    require(!options.hidden && [host makeFirstResponder:options],
+            "keys: Plot options took no focus");
+    __block int opened = 0;
+    id tracking = [NSNotificationCenter.defaultCenter
+        addObserverForName:NSMenuDidBeginTrackingNotification
+                    object:options.menu
+                     queue:nil
+                usingBlock:^(NSNotification* note) {
+                  ++opened;
+                  [static_cast<NSMenu*>(note.object)
+                      performSelector:@selector(cancelTrackingWithoutAnimation)
+                           withObject:nil
+                           afterDelay:0.1
+                              inModes:@[ NSEventTrackingRunLoopMode, NSDefaultRunLoopMode ]];
+                }];
+    require(offer(@" ", 49) && opened == 1,
+            "Space on Plot options was not kept, or opened its menu " + std::to_string(opened) +
+                " times");
+    release(@" ", 49);
+    require(offer(@"\r", 36) && opened == 2,
+            "Return on Plot options was not kept, or opened its menu " +
+                std::to_string(opened - 1) + " times");
+    release(@"\r", 36);
+    require(opened == 2 && !offer(@"\r", 36, NSEventModifierFlagCommand),
+            "a key's release opened Plot options' menu, or Command-Return was kept");
+    [NSNotificationCenter.defaultCenter removeObserver:tracking];
     // Text no one types in (the problem's explanation) takes every key it
     // is sent: Space there stays the host's, as on Windows.
     const auto broken = std::filesystem::temp_directory_path() /

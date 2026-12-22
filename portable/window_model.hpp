@@ -480,6 +480,9 @@ inline constexpr const char* copy_diagnostics = "Copy Diagnostics";
 inline constexpr const char* copied = "Copied"; // On Copy Diagnostics for copied_ms.
 // DIAG-32: on Copy Diagnostics for copied_ms when the clipboard refused the text.
 inline constexpr const char* copy_failed = "Copy failed";
+// PLUG-111: Copy Data's answer as screen readers are told it.
+inline constexpr const char* data_copied = "Data copied";
+inline constexpr const char* data_not_copied = "Could not copy the data. Try again.";
 inline constexpr const char* host_and_signal = "Host and signal";
 inline constexpr const char* technical_details = "Technical details";
 inline constexpr const char* status_details = "Filter status details"; // The message, spoken.

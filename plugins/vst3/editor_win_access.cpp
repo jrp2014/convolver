@@ -39,16 +39,22 @@ constexpr DWORD self_child = CHILDID_SELF;
 // VST3-33, VST3-48: a control's own UI Automation element, where Windows'
 // element for it cannot give a screen reader what it needs: a slider whose
 // value is its setting's text (Narrator reads a Value before a RangeValue,
-// a trackbar's position, which it gives as a percentage), or where
-// announcements come from. Its window answers UI Automation with it
+// a trackbar's position, which it gives as a percentage), a button that
+// drops a menu (PLUG-111: a push button's own element says neither that it
+// does nor whether the menu is open), or where announcements come from.
+// Its window answers UI Automation with it
 // (WM_GETOBJECT, element_proc); where it is, whether it is enabled and the
 // rest come from the window (the host element). As OSARA does for REAPER's
 // own parameter slider.
-class Element final : public IRawElementProviderSimple, public IValueProvider {
+class Element final : public IRawElementProviderSimple,
+                      public IValueProvider,
+                      public IExpandCollapseProvider {
   public:
-    // `slider`: a focusable slider with a name and value; otherwise an
-    // element screen readers do not stop at, for announcements.
-    Element(HWND window, bool slider) : window_(window), slider_(slider) {}
+    // A focusable slider with a name and value; a focusable button with a
+    // name, whose menu opens and closes; or an element screen readers do
+    // not stop at, for announcements.
+    enum class Kind { slider, menu_button, announcer };
+    Element(HWND window, Kind kind) : window_(window), kind_(kind) {}
     Element(const Element&) = delete;
     Element& operator=(const Element&) = delete;
 
@@ -67,8 +73,10 @@ class Element final : public IRawElementProviderSimple, public IValueProvider {
         *out = nullptr;
         if (id == __uuidof(IUnknown) || id == __uuidof(IRawElementProviderSimple))
             *out = static_cast<IRawElementProviderSimple*>(this);
-        else if (slider_ && id == __uuidof(IValueProvider))
+        else if (kind_ == Kind::slider && id == __uuidof(IValueProvider))
             *out = static_cast<IValueProvider*>(this);
+        else if (kind_ == Kind::menu_button && id == __uuidof(IExpandCollapseProvider))
+            *out = static_cast<IExpandCollapseProvider*>(this);
         else
             return E_NOINTERFACE;
         AddRef();
@@ -86,8 +94,11 @@ class Element final : public IRawElementProviderSimple, public IValueProvider {
         if (!out)
             return E_INVALIDARG;
         *out = nullptr;
-        if (slider_ && pattern == UIA_ValuePatternId) {
+        if (kind_ == Kind::slider && pattern == UIA_ValuePatternId) {
             *out = static_cast<IValueProvider*>(this);
+            AddRef();
+        } else if (kind_ == Kind::menu_button && pattern == UIA_ExpandCollapsePatternId) {
+            *out = static_cast<IExpandCollapseProvider*>(this);
             AddRef();
         }
         return S_OK;
@@ -99,16 +110,24 @@ class Element final : public IRawElementProviderSimple, public IValueProvider {
         switch (property) {
         case UIA_ControlTypePropertyId:
             out->vt = VT_I4;
-            out->lVal = slider_ ? UIA_SliderControlTypeId : UIA_CustomControlTypeId;
+            out->lVal = kind_ == Kind::slider        ? UIA_SliderControlTypeId
+                        : kind_ == Kind::menu_button ? UIA_ButtonControlTypeId
+                                                     : UIA_CustomControlTypeId;
+            break;
+        case UIA_LocalizedControlTypePropertyId: // Read in place of "button".
+            if (kind_ == Kind::menu_button) {
+                out->vt = VT_BSTR;
+                out->bstrVal = SysAllocString(L"menu button");
+            }
             break;
         case UIA_IsControlElementPropertyId:
         case UIA_IsContentElementPropertyId:
         case UIA_IsKeyboardFocusablePropertyId:
             out->vt = VT_BOOL;
-            out->boolVal = slider_ ? VARIANT_TRUE : VARIANT_FALSE;
+            out->boolVal = kind_ == Kind::announcer ? VARIANT_FALSE : VARIANT_TRUE;
             break;
         case UIA_NamePropertyId:
-            if (slider_ && !name_.empty()) {
+            if (kind_ != Kind::announcer && !name_.empty()) {
                 out->vt = VT_BSTR;
                 out->bstrVal = SysAllocString(name_.c_str());
             }
@@ -147,6 +166,43 @@ class Element final : public IRawElementProviderSimple, public IValueProvider {
         return S_OK;
     }
 
+    // A menu button's menu, opened as a click opens it: posted, since the
+    // menu runs a modal loop and the screen reader waits for this answer.
+    HRESULT STDMETHODCALLTYPE Expand() override {
+        if (!window_ || !IsWindowEnabled(window_))
+            return static_cast<HRESULT>(UIA_E_ELEMENTNOTENABLED);
+        if (!open_)
+            PostMessageW(GetParent(window_), WM_COMMAND,
+                         MAKEWPARAM(GetDlgCtrlID(window_), BN_CLICKED),
+                         reinterpret_cast<LPARAM>(window_));
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE Collapse() override {
+        if (open_)
+            EndMenu();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE get_ExpandCollapseState(ExpandCollapseState* out) override {
+        if (!out)
+            return E_INVALIDARG;
+        *out = state();
+        return S_OK;
+    }
+    // Screen readers listening are told its menu opened or closed.
+    void open(bool now) {
+        if (now == open_)
+            return;
+        VARIANT before, after;
+        VariantInit(&before);
+        VariantInit(&after);
+        before.vt = after.vt = VT_I4;
+        before.lVal = state();
+        open_ = now;
+        after.lVal = state();
+        UiaRaiseAutomationPropertyChangedEvent(
+            this, UIA_ExpandCollapseExpandCollapseStatePropertyId, before, after);
+    }
+
     void name(const std::wstring& words) {
         name_ = words;
     }
@@ -173,16 +229,20 @@ class Element final : public IRawElementProviderSimple, public IValueProvider {
 
   private:
     ~Element() = default; // Release() deletes it.
+    ExpandCollapseState state() const {
+        return open_ ? ExpandCollapseState_Expanded : ExpandCollapseState_Collapsed;
+    }
 
     HWND window_;
-    const bool slider_;
+    const Kind kind_;
+    bool open_ = false;
     std::wstring name_, value_;
     ULONG references_ = 1;
 };
 
 constexpr UINT_PTR element_subclass = 7;
 
-// The element's window gives UI Automation the element, says when a slider
+// The element's window gives UI Automation the element, says when a control
 // takes the focus (as its own element would) and lets go of the element as
 // it goes.
 LRESULT CALLBACK element_proc(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR,
@@ -210,8 +270,8 @@ LRESULT CALLBACK element_proc(HWND window, UINT message, WPARAM w, LPARAM l, UIN
     return DefSubclassProc(window, message, w, l);
 }
 
-Element* own_element(HWND window, bool slider) {
-    auto* element = new (std::nothrow) Element(window, slider);
+Element* own_element(HWND window, Element::Kind kind) {
+    auto* element = new (std::nothrow) Element(window, kind);
     if (element && !SetWindowSubclass(window, element_proc, element_subclass,
                                       reinterpret_cast<DWORD_PTR>(element))) {
         element->Release();
@@ -300,12 +360,32 @@ void ScreenReaders::slider(HWND control, const std::wstring& words) {
     name(control, words); // MSAA's too, which NVDA may read.
     auto* own = static_cast<Element*>(element(control));
     if (!own) {
-        own = own_element(control, true);
+        own = own_element(control, Element::Kind::slider);
         if (!own)
             return;
         elements_.emplace_back(control, own);
     }
     own->name(words);
+}
+
+void ScreenReaders::menu_button(HWND control, const std::wstring& words) {
+    if (!control)
+        return;
+    name(control, words); // MSAA's name and role too, which NVDA may read.
+    role(control, ROLE_SYSTEM_BUTTONMENU);
+    auto* own = static_cast<Element*>(element(control));
+    if (!own) {
+        own = own_element(control, Element::Kind::menu_button);
+        if (!own)
+            return;
+        elements_.emplace_back(control, own);
+    }
+    own->name(words);
+}
+
+void ScreenReaders::menu_open(HWND control, bool open) {
+    if (auto* own = static_cast<Element*>(element(control)))
+        own->open(open);
 }
 
 void ScreenReaders::name(HWND control, const std::wstring& words) {
@@ -365,7 +445,7 @@ void ScreenReaders::announce(HWND control, const std::wstring& words, bool whole
                                                  PROPID_ACC_STATE, hidden)))
                         remember(announcer_);
                 }
-                announcing_ = own_element(announcer_, false);
+                announcing_ = own_element(announcer_, Element::Kind::announcer);
             }
         }
         if (announcing_) {

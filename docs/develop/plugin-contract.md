@@ -1422,15 +1422,17 @@ How each adapter meets the contract where its format differs:
   dispatched (`NSApp.currentEvent`) goes up the responder chain from the
   focus, and is kept unless it reaches the view unused (Space on a
   focused button presses it, also where AppKit's button leaves the key
-  unused, as it does in `vst3.editor`'s window) or the focus is in text
+  unused, as it does in `vst3.editor`'s window, and Return opens Plot
+  options' menu as Space does) or the focus is in text
   no one types in, which takes every key; on Windows Space on a button,
-  Return in a setting's box, and Escape there while something is typed
+  Return on Plot options (which presses it as Space does), Return in a
+  setting's box, and Escape there while something is typed
   in it, so that a second Escape is the host's. The release of a
   key it kept goes to the same control (`onKeyUp`): a button acts on
   Space's release. Every other key, and any with Command, Control or Alt,
   stays the host's. A press or release the view passed on is not acted on
   again if the host sends it to the control as well. On Windows a setting's box asks for every key (`WM_GETDLGCODE`,
-  `DLGC_WANTALLKEYS`, as VSTGUI's text boxes do) and a button for Space,
+  `DLGC_WANTALLKEYS`, as VSTGUI's text boxes do) and a button for Space (Plot options for Return too),
   for a host that routes keys as a dialog does (Escape only while
   something is typed). Leaving a box sets what was typed, wherever the
   focus goes, as before; Escape puts the setting back. A host that
@@ -1439,7 +1441,13 @@ How each adapter meets the contract where its format differs:
   REAPER appears to, from 1.4.53's record) sets it as the focus leaves. On macOS Escape in
   a box does not yet put the setting back (PLUG-115), and the Audio Unit
   in REAPER is offered no keys (AU-25). Tested by `vst3.editor`
-  (`host_keys()`) on both systems.
+  (`host_keys()`, and `plot_options()` on Windows) on both systems.
+- **Plot options for screen readers (PLUG-111).** The button is a menu
+  button named Plot options, whatever its text shows: on macOS the
+  pull-down button's own role, on Windows an element of its own
+  (`ScreenReaders::menu_button()`), which also says whether the menu is
+  open and lets a screen reader open and close it, since a push button's
+  says neither. Copy Data's answer is announced on both.
 - **Audio Unit window in a host** (the evidence is in TODO AU-6); the VST3
   window (VST3-11) follows these too:
   - The host may run the plug-in in a process of its own (GarageBand:

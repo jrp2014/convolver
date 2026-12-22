@@ -93,17 +93,24 @@ for good.
 
 ## Keyboard and screen readers
 
-- **Keys.** Tab reaches Plot options once, where it reached up to four
-  controls. Space opens the menu; the arrows, Return and Escape work inside
-  it, as in any menu. In REAPER, Space reaches the focused button through
-  VST3-47's key forwarding (#780), which passes Space to any button
-  (`uses_key` on Windows, `takeHostKey` on macOS). Windows runs the menu in
-  a modal loop, so the window holds a reference and counts `modal_` around
-  it, as Choose Filter does.
-- **Names.** VoiceOver reads the macOS pull-down button as "Plot options";
-  on Windows the button's name leaves out its arrow. Each item reads with
-  its state, such as "Show Cursor, checked", and a greyed item as
-  unavailable. jrp's REAPER pass checks both readers.
+- **Keys.** Tab reaches Plot options once, where today it reaches up to
+  four controls. Space or Return opens the menu; the arrows, Return and Escape work inside it, as in any menu. In REAPER,
+  Space reaches the focused button only through VST3-47's key forwarding
+  (#780): the Windows `uses_key` and macOS `takeHostKey` paths have to pass
+  Space and Return to this button as they do to Choose Filter. Windows runs
+  the menu in a modal loop, so the window holds a reference and counts
+  `modal_` around it, as Choose Filter does.
+- **Names.** VoiceOver and Narrator read "Plot options" as a menu button
+  (pop-up button, or split button with no split on Windows), and each item
+  with its state: "Show Cursor, checked", "Smoothing: 1/6 octave, submenu",
+  a greyed item as unavailable. The build checks both readers in the
+  windows' accessibility tests, and Narrator in REAPER in the release smoke.
+  As built: Choose Filter itself takes Space alone. On Windows the button's
+  own UI Automation element is a "menu button" that says whether its menu
+  is open, and Copy Data's answer is announced, as on macOS. The Windows
+  test opens the menu with each key and reads the button and the items as a
+  screen reader does; the macOS tests open it with each key and check the
+  button's name and role, and the items' ticks and greying.
 - **Tab order.** Plot shows, then Plot options, then what follows under
   the plot. The Windows window's two Tab orders for the two arrangements
   become one.
@@ -153,7 +160,8 @@ for good.
 - `tests/vst3/editor_win_tests.cpp`: the same through the menu's command
   identifiers, in place of `win::response_options`.
 - The [window guide](../../use/plugin-window.md)'s Response section and its
-  pictures; the [window steps](../../develop/host-testing.md#the-window-in-a-host)
+  pictures (it has none; the Windows test keeps one of the open menu,
+  `vst3-editor-plot-options.bmp`); the [window steps](../../develop/host-testing.md#the-window-in-a-host)
   that open Plot options; [plug-in testing](../../develop/plugin-testing.md)
   where it names the row.
 
