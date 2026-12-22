@@ -112,8 +112,11 @@ void let_go(Window parent) {
     Display* display = XOpenDisplay(nullptr);
     if (!display)
         return;
+    // Not XDestroyWindow(): the connection that made the holder is kept by
+    // the X server, in one of its limited places for clients, until it is
+    // ended by one of its resources.
     if (const Window holder = holder_of(display, parent))
-        accepted(display, [&] { XDestroyWindow(display, holder); });
+        accepted(display, [&] { XKillClient(display, holder); });
     XCloseDisplay(display);
 }
 

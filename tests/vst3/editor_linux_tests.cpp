@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <chrono>
 #include <csignal>
+#include <deque>
 #include <filesystem>
 #include <iostream>
 #include <map>
@@ -491,8 +492,16 @@ void comes_back() {
     require(script.last_has("summary ", "|room one.wav|") &&
                 script.last_has("summary ", "bypass=1"),
             "the window came back with an old summary: " + script.last("summary "));
-    // Room is asked of the host once an opening, and this is the same one.
-    script.wait([&] { return true; }, "", turn);
+    // Room is asked of the host once an opening, and this is the same one:
+    // once the view has taken the returned window's needs (it corrects a
+    // size under them), it has not asked again.
+    script.wait(
+        [&] {
+            ViewRect small(0, 0, 100, 50);
+            return view->checkSizeConstraint(&small) == kResultOk && small.getWidth() == 700 &&
+                   small.getHeight() == 300;
+        },
+        "the view to take the returned window's needs", turn);
     require(host.asked.size() == asked, "the host was asked for room again in the same opening");
     require(!logged(plug, "could not be shown") && !logged(plug, "cannot"), plug.c.diagnostics());
     // It ends again: watched for again, and back again.
@@ -557,10 +566,20 @@ void comes_back() {
 // window without a word (a missing desktop library): evidence about the
 // whole host process. The log says why, in the program's words when it
 // gave any, and the view is not offered again.
-void ends_early(bool says) {
+// `gone_first`: the program has ended before the view sends it anything (a
+// missing library ends it in the loader, and a busy host gets to its
+// socket later). The verdict is the same as when the ending is seen a
+// moment later on the socket.
+void ends_early(bool says, bool gone_first = false) {
     PlugIn plug;
     Host host;
     Scripted script(says ? "hello\nfailed cannot open the display \":7\"\nexit 2\n" : "exit 127\n");
+    if (gone_first)
+        host.before_socket = [&] {
+            script.wait_for("exit ", 1, [] {});
+            // Noted just before it ends: until its socket has closed.
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        };
     IPlugView* view = open(plug, host);
     require(view->attached(parent, kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
     const std::string how =
@@ -1271,6 +1290,8 @@ const std::map<std::string, void (*)()> cases{
     {"comes-back", comes_back},
     {"ends-early", [] { ends_early(true); }},
     {"ends-silently", [] { ends_early(false); }},
+    {"ends-before-hello", [] { ends_early(false, true); }},
+    {"ends-early-before-hello", [] { ends_early(true, true); }},
     {"crashes-early", crashes_early},
     {"refuses-timer", [] { loop_refuses(true); }},
     {"refuses-socket", [] { loop_refuses(false); }},
@@ -1334,6 +1355,21 @@ int main(int argc, char** argv) {
             std::cerr << "no case named " << argv[1] << '\n';
             return 2;
         }
+        // Its own log: diagnostics() shows the end of the log file, which
+        // cases that share one push out of each other's view.
+        std::string folder = std::filesystem::temp_directory_path() / "convolver-editor-XXXXXX";
+        if (!::mkdtemp(folder.data())) {
+            std::cerr << argv[1] << ": no scratch folder\n";
+            return 1;
+        }
+        ::setenv("CONVOLVER_LOG", (folder + "/convolver.log").c_str(), 1);
+        const struct Remove {
+            std::string folder;
+            ~Remove() {
+                std::error_code ignored;
+                std::filesystem::remove_all(folder, ignored);
+            }
+        } remove{folder};
         try {
             // Before the adapter first asks whether this build has a window
             // program: it looks once. One case is of a build without.
@@ -1349,9 +1385,23 @@ int main(int argc, char** argv) {
         return 0;
     }
     // The cases together: two of them wait out the view's time limits.
+    // A few at a time: every wait in a case has a fixed limit, which forty
+    // processes at once on a loaded machine can use up.
+    constexpr std::size_t at_once = 8;
     int failed = 0;
-    std::vector<std::pair<std::string, pid_t>> running;
+    std::deque<std::pair<std::string, pid_t>> running;
+    const auto collect = [&] {
+        const auto [name, pid] = running.front();
+        running.pop_front();
+        int status = -1;
+        if (::waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+            std::cerr << "case " << name << " failed\n";
+            ++failed;
+        }
+    };
     for (const auto& [name, run] : cases) {
+        if (running.size() == at_once)
+            collect();
         std::string program = argv[0], argument = name;
         char* arguments[] = {program.data(), argument.data(), nullptr};
         pid_t pid = -1;
@@ -1362,13 +1412,8 @@ int main(int argc, char** argv) {
             running.emplace_back(name, pid);
         }
     }
-    for (const auto& [name, pid] : running) {
-        int status = -1;
-        if (::waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-            std::cerr << "case " << name << " failed\n";
-            ++failed;
-        }
-    }
+    while (!running.empty())
+        collect();
     if (!failed)
         std::cout << "VST3 Linux window checks passed (" << cases.size() << " cases)\n";
     return failed ? 1 : 0;

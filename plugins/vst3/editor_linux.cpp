@@ -307,9 +307,19 @@ std::string Editor::launch(bool wait) {
                end_program().how;
     o.watched = true;
     o.started = Clock::now();
-    if (o.program->send(window::Kind::hello, window::number(window::protocol_version)) !=
-        window::Sent::sent)
+    switch (o.program->send(window::Kind::hello, window::number(window::protocol_version))) {
+    case window::Sent::sent:
+        break;
+    case window::Sent::gone:
+        // Ended already (a missing library ends it in the loader within a
+        // millisecond). Not judged here: what it said before it went is
+        // read first, and the same ending gets the same verdict whether it
+        // is seen now or a moment later on the socket (tell(), stop()).
+        o.gone = true;
+        break;
+    case window::Sent::no_room:
         return name + " did not take its first message and " + end_program().how;
+    }
     return {};
 }
 
@@ -594,7 +604,9 @@ void Editor::handle(const window::Message& message) {
 }
 
 void Editor::tell() {
-    send_summary();
+    // A program already found gone is sent nothing more.
+    if (!(opening_ && opening_->gone))
+        send_summary();
     if (opening_ && opening_->program && opening_->gone)
         read();
 }

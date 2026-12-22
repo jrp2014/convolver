@@ -190,11 +190,19 @@ Received receive(int fd, Message& out) {
     // One byte more than the longest packet, so a longer one is seen as such
     // (MSG_TRUNC gives a packet's real length).
     std::string bytes(4 + most_payload + 1, '\0');
+    bool reset = false;
     for (;;) {
         const ssize_t got = ::recv(fd, bytes.data(), bytes.size(), MSG_DONTWAIT | MSG_TRUNC);
         if (got < 0) {
             if (errno == EINTR)
                 continue;
+            // The other side closed with something of ours unread: Linux
+            // says so once, before the messages it sent ahead of closing
+            // (the plug-in's leave), which are still to be read.
+            if (errno == ECONNRESET && !reset) {
+                reset = true;
+                continue;
+            }
             return errno == EAGAIN || errno == EWOULDBLOCK ? Received::nothing : Received::ended;
         }
         if (got == 0)

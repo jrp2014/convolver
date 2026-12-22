@@ -10,6 +10,7 @@
 #include "view_host.hpp"
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <poll.h>
 #include <string>
 #include <utility>
@@ -35,6 +36,8 @@ class Host final : public IPlugFrame, public Linux::IRunLoop {
             return kInvalidArgument;
         if (refuses_socket)
             return kResultFalse;
+        if (before_socket)
+            before_socket();
         events.push_back({handler, fd});
         return kResultOk;
     }
@@ -100,6 +103,8 @@ class Host final : public IPlugFrame, public Linux::IRunLoop {
     std::vector<Timer> timers;
     bool offers_loop = true;
     bool refuses_socket = false; // A run loop that takes no descriptor to watch.
+    // Called before a descriptor is taken: a host that is slow just then.
+    std::function<void()> before_socket;
     bool refuses_timer = false;  // A run loop that takes no timer.
     std::vector<ViewRect> asked; // The sizes the view asked for.
     bool refuses = false;        // A host that keeps its window's size.

@@ -406,6 +406,22 @@ void watcher_wakes() {
                 "a watcher waited for a plug-in that has gone");
     }
     ::close(ends[1]);
+    // The plug-in closes with something of the program's unread: Linux
+    // reports a reset before the leave that was sent ahead of the closing,
+    // and the leave is still read.
+    require(::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK, 0, ends.data()) == 0, "pair");
+    {
+        Session session(ends[1]);
+        session.shown_in_host({560, 220}); // Never read by the other side.
+        require(send(ends[0], Kind::hello, number(protocol_version), Wait::never) == Sent::sent &&
+                    send(ends[0], Kind::leave, {}, Wait::never) == Sent::sent,
+                "leave");
+        ::close(ends[0]);
+        const Session::Update told = session.read();
+        require(told.ended && told.leave && session.told_to_leave(),
+                "a leave sent before a closing with messages unread was lost");
+    }
+    ::close(ends[1]);
 }
 
 // How the plug-in starts the program, and nothing else, is read.

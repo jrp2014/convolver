@@ -318,8 +318,11 @@ int main(int argc, char** argv) {
         for (bool waiting = true; waiting;) {
             switch (convolver::window::wait_until_shown(arguments->parent, arguments->socket)) {
             case Waited::shown:
-                if (!session.woken(wake_limit))
+                if (!session.woken(wake_limit)) {
+                    if (session.told_to_leave())
+                        convolver::window::let_go(arguments->parent);
                     return 0;
+                }
                 waiting = false;
                 break;
             case Waited::told:

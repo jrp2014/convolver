@@ -72,6 +72,11 @@ class Session {
     // plug-in, and waits for the summary it sends in answer, for at most
     // `limit`. False when none came or the plug-in has gone.
     bool woken(std::chrono::milliseconds limit);
+    // The plug-in has said to leave (Update::leave), in whichever call
+    // read it.
+    bool told_to_leave() const noexcept {
+        return left_;
+    }
     // The face's messages to the plug-in. Each waits while the plug-in is
     // busy; once the plug-in has gone they do nothing.
     // `needs`: the size the window needs for what it shows now, in the
@@ -95,6 +100,7 @@ class Session {
     int socket_;
     bool greeted_ = false;
     bool told_ = false; // A summary has been read.
+    bool left_ = false; // Told to leave.
     Shown shown_;
     std::uint64_t request_ = 0;          // The newest summary's.
     std::optional<std::uint64_t> asked_; // The open dialog's.

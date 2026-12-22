@@ -54,7 +54,8 @@ enum class Kind : std::uint32_t {
     // newest request number the program has and flag().
     set_bypass = 18,
     // From the program: why no window can be shown in this host's run at
-    // all (no display, a toolkit that will not start), as text for the log.
+    // all (no display), as text for the log. A toolkit that ends the
+    // program itself says nothing: the plug-in sees a program that ended.
     failed = 19,
     // From the program: the host closed its window with the program's
     // window in it, so the program is ending. No payload.

@@ -94,7 +94,7 @@ Session::Update Session::read() {
             continue;
         }
         if (message.kind == Kind::leave && greeted_) {
-            update.ended = update.leave = true;
+            update.ended = update.leave = left_ = true;
             return update;
         }
         const auto summary = message.kind == Kind::summary && greeted_

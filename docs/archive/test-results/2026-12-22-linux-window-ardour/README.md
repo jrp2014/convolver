@@ -76,4 +76,8 @@ These need a person at a Linux desktop:
 - the desktop's own file dialog (through the portal) instead of Qt's;
 - Orca speaking the controls, not only the list it is given;
 - sound: that Bypass and a loaded filter are heard;
+- a host that ships its own libraries and sets `LD_LIBRARY_PATH` for
+  itself, as Ardour's own packages are said to: the window program
+  inherits the host's environment and must still find the system's Qt.
+  Both Ardours here used the system's libraries;
 - REAPER, Qtractor, Carla and Bitwig, none of which was tried.
