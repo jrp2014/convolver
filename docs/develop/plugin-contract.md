@@ -1446,7 +1446,7 @@ How each adapter meets the contract where its format differs:
   button named Plot options, whatever its text shows: on macOS the
   pull-down button's own role, on Windows an element of its own
   (`ScreenReaders::menu_button()`), which also says whether the menu is
-  open and lets a screen reader press, open and close it, since a push button's
+  open and lets a screen reader open and close it, since a push button's
   says neither. Copy Data's answer is announced on both.
 - **Audio Unit window in a host** (the evidence is in TODO AU-6); the VST3
   window (VST3-11) follows these too:

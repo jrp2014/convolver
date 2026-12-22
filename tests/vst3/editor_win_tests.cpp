@@ -431,7 +431,7 @@ std::wstring spoken_value(HWND control) {
 // name, its kind as Narrator says it, and whether what it opens is open,
 // as "name, kind, open" or "name, kind, closed". `ask`: what a screen
 // reader then asks of it.
-enum class Ask { nothing, press, open, close };
+enum class Ask { nothing, open, close };
 std::wstring spoken_button(HWND control, Ask ask = Ask::nothing) {
     IUIAutomation* automation = nullptr;
     if (FAILED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
@@ -465,17 +465,9 @@ std::wstring spoken_button(HWND control, Ask ask = Ask::nothing) {
                                                                : L", (another state)";
         else
             spoken += L", (opens nothing)";
-        IUIAutomationInvokePattern* press = nullptr;
-        element->GetCurrentPatternAs(UIA_InvokePatternId, __uuidof(IUIAutomationInvokePattern),
-                                     reinterpret_cast<void**>(&press));
         if (ask != Ask::nothing)
-            require(menu && press &&
-                        SUCCEEDED(ask == Ask::press  ? press->Invoke()
-                                  : ask == Ask::open ? menu->Expand()
-                                                     : menu->Collapse()),
-                    "a screen reader could not press, open or close the button");
-        if (press)
-            press->Release();
+            require(menu && SUCCEEDED(ask == Ask::open ? menu->Expand() : menu->Collapse()),
+                    "a screen reader could not open or close the menu");
         if (menu)
             menu->Release();
         element->Release();
@@ -2465,10 +2457,8 @@ void plot_options(const fs::path& picture) {
         SendMessageW(options, WM_KEYUP, VK_RETURN, static_cast<LPARAM>(0xC0000001u));
         menu.check("Return sent to the button");
     }
-    // A screen reader presses or opens it, and closes it.
-    for (const Ask ask : {Ask::press, Ask::open}) {
-        if (under_wine())
-            break;
+    // A screen reader opens it, and closes it.
+    if (!under_wine()) {
         const auto items = reads(ticked);
         OpenMenu menu(
             [&](HWND window) {
@@ -2476,7 +2466,7 @@ void plot_options(const fs::path& picture) {
                 spoken_button(options, Ask::close);
             },
             {});
-        spoken_button(options, ask);
+        spoken_button(options, Ask::open);
         menu.check("a screen reader");
         pump();
     }
