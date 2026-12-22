@@ -115,7 +115,7 @@ class Build(unittest.TestCase):
             return self.LISTING
 
         page = f'<html><head><title>{title} | Ardour DAW</title></head></html>'
-        with contextlib.redirect_stderr(io.StringIO()) as notes:
+        with patch.dict('os.environ', {'GITHUB_ACTIONS': ''}), contextlib.redirect_stdout(io.StringIO()) as notes:
             found = ardour_build.newest(lister, lambda: page)
         # Ardour's own server, though it, like the GitHub mirror, keeps 9.12.
         self.assertEqual(remotes, ['https://git.ardour.org/ardour/ardour.git'])
@@ -125,6 +125,15 @@ class Build(unittest.TestCase):
         found, notes = self.newest("Ardour 9.11 — What's new")
         self.assertEqual(found, ('9.11', '9.11', 'b' * 40))
         self.assertIn('Not announced as released, so not built: tags 9.12', notes)
+
+    def test_an_unreachable_page_is_tried_three_times(self):
+        waits = []
+        failure = OSError('no route to host')
+        with contextlib.ExitStack() as stack:
+            opened = stack.enter_context(patch.object(ardour_build.urllib.request, 'urlopen', side_effect=failure))
+            stack.enter_context(self.assertRaisesRegex(SystemExit, 'could not read https://ardour.org/whatsnew.html'))
+            ardour_build.fetch_page(wait=waits.append)
+        self.assertEqual((opened.call_count, waits), (3, [5, 10]))
 
     def test_a_page_without_a_release_stops(self):
         with self.assertRaisesRegex(SystemExit, 'names no Ardour release in its title'):

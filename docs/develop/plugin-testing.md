@@ -1051,9 +1051,9 @@ Latency:
 **Which Ardour.** The jobs test Ardour's newest release (HOST-25), as users
 who download Ardour get it, because Ubuntu 26.04, which CI runs on,
 packages 9.0. The newest release is the one Ardour's release page,
-`https://ardour.org/whatsnew.html`, announces in its title (Ardour's own
-update check reads that page), not the newest tag: Ardour tagged 9.12 on
-17 December 2026 and withdrew it, and on 22 December its tag was still
+`https://ardour.org/whatsnew.html`, announces in its title (the page
+Ardour's update notice links to), not the newest tag: Ardour tagged 9.12
+on 20 December 2026 and withdrew it, and on 22 December its tag was still
 listed in Ardour's repository and the GitHub mirror. The
 [`ardour` action](../../.github/actions/ardour/action.yml) names that
 release and its tag's commit in Ardour's repository, git.ardour.org
@@ -1144,8 +1144,8 @@ The tests run every Ardour process with `ARDOUR_NO_PATCHFILES=1` (HOST-8).
 These audio sessions need no MIDI instrument names, and a short-lived
 Ardour tool can abort while shutting down its MIDI patch loader
 ("FATAL: exception not rethrown"): 7 of 11 session creations in five CI
-runs on 9.0; on 9.11, 27 of 30 session creations and 4 of 20 reopenings,
-none with the setting. Every Ardour process must exit successfully, and
+runs on 9.0; on 9.11, 24 and 27 of 30 session creations and 4 and 12 of
+20 reopenings in two series, none with the setting. Every Ardour process must exit successfully, and
 the test also fails if glibc prints that message on standard error even
 when the process exits with status zero.
 [`ardour_harness_tests.py`](../../tests/plugins/ardour_harness_tests.py)

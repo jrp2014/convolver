@@ -11,18 +11,19 @@ releases. So CI builds Ardour's newest release from its tag in Ardour's
 own repository and caches the installed prefix (.github/actions/ardour),
 so a job builds only when no cache entry has that release and this script.
 
-A tag is not a release: 9.12 was tagged on 17 December 2026 and withdrawn,
+A tag is not a release: 9.12 was tagged on 20 December 2026 and withdrawn,
 and on 22 December both git.ardour.org and the GitHub mirror still listed
-it. The release is the one Ardour's own update check announces: the title
-of RELEASE_PAGE, which Ardour's updates-url preference names
-(libs/ardour/ardour/rc_configuration_vars.inc.h).
+it. The release is the one Ardour's release page announces in its title:
+RELEASE_PAGE, the page Ardour's update notice links to (its updates-url
+preference, libs/ardour/ardour/rc_configuration_vars.inc.h).
 
 `newest` names that release (version, tag, commit) without cloning it: the
 cache key. It fails, saying why, when the page names no release or names
-one that has no tag. `build` clones a release tag: the one --tag and --revision name,
-which CI takes from `newest` so that the build matches its cache key, or
-else the newest. It configures it with the Dummy backend that Ardour's headless tools need, builds,
-installs into --prefix and records there what it built
+one that has no tag. `build` clones a release tag: the one --tag and
+--revision name, which CI takes from `newest` so that the build matches its
+cache key, or else the newest. It configures it with the Dummy backend that
+Ardour's headless tools need, builds, installs into --prefix and records
+there what it built
 (convolver-build.json) and the Ubuntu packages whose libraries the
 installed programs load (runtime-packages.txt), which a job that restores
 the prefix from its cache installs.
@@ -40,6 +41,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 
 sys.dont_write_bytecode = True
@@ -62,13 +64,18 @@ CONFIGURE = [
 ]
 
 
-def fetch_page(url=RELEASE_PAGE):
-    try:
-        # The URL is the fixed https page above.
-        with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310
-            return response.read().decode('utf-8', 'replace')
-    except OSError as error:
-        raise SystemExit(f'could not read {url}, which names the Ardour release to test: {error}') from error
+def fetch_page(url=RELEASE_PAGE, attempts=3, wait=time.sleep):
+    """The page's text, retrying a flaky host twice (after 5 s, then 10 s), as upstream.ls_remote does."""
+    for attempt in range(attempts):
+        try:
+            # The URL is the fixed https page above.
+            with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310
+                return response.read().decode('utf-8', 'replace')
+        except OSError as failure:
+            error = failure
+        if attempt + 1 < attempts:
+            wait(5 * 2**attempt)
+    raise SystemExit(f'could not read {url}, which names the Ardour release to test: {error}')
 
 
 def released(page):
@@ -93,7 +100,8 @@ def newest(lister=upstream.ls_remote, fetch=fetch_page):
         key=upstream.version_key,
     )
     if later:
-        print(f'Not announced as released, so not built: tags {", ".join(later)}', file=sys.stderr)
+        message = f'Not announced as released, so not built: tags {", ".join(later)}'
+        print(f'::notice title=Ardour release::{message}' if os.environ.get('GITHUB_ACTIONS') == 'true' else message)
     return found
 
 

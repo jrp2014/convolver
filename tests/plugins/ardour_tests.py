@@ -401,8 +401,8 @@ def ardour_environment(directory):
         'XDG_STATE_HOME': str(directory / 'home' / '.local' / 'state'),
         # HOST-8: Ardour 9.0 to 9.11 can abort as a short-lived tool exits
         # while its MIDI patch loader is still reading; these audio sessions
-        # need no patch files. On 9.11, 27 of 30 session creations and 4 of 20
-        # reopenings failed with them, none without.
+        # need no patch files. On 9.11, 24 to 27 of 30 session creations and
+        # 4 to 12 of 20 reopenings failed with them, none without.
         'ARDOUR_NO_PATCHFILES': '1',
     }
 
