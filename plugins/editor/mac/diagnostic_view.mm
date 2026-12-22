@@ -617,7 +617,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [top_line setCustomSpacing:14 afterView:badge];
     // PLUG-110: as wide as the rest, but never past the view's edge, so
     // Bypass stays in sight in a window the host keeps narrower than the
-    // least width (the body then scrolls sideways).
+    // least width (the body then scrolls sideways): the name gives way
+    // first, then the status (the problems area says it too), then Choose
+    // Filter, each back as the window widens. Otherwise the line's own
+    // width would hold the host's window wider than it set it.
+    [top_line setVisibilityPriority:NSStackViewVisibilityPriorityDetachOnlyIfNecessary - 100
+                            forView:badge];
+    if (loader_)
+        [top_line setVisibilityPriority:NSStackViewVisibilityPriorityDetachOnlyIfNecessary
+                                forView:_chooseButton];
     top_line.translatesAutoresizingMaskIntoConstraints = NO;
     NSLayoutConstraint* top_wide = [top_line.widthAnchor constraintEqualToConstant:inner];
     top_wide.priority = NSLayoutPriorityDefaultHigh;

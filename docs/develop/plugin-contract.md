@@ -1272,7 +1272,8 @@ How each adapter meets the contract where its format differs:
   one, with no scroll view inside it and its scroller in sight (PLUG-109);
   below the least height the body under the top line scrolls, and
   narrower than the least width it scrolls sideways, the top line keeping
-  Bypass in the window. Each workspace keeps its scroll position and the
+  Bypass in the window (the name gives way first, then the status, then
+  Choose Filter: never widening the window the host set). Each workspace keeps its scroll position and the
   control it had focused. EDGE-2: the user can resize it where the host
   allows (`canResize` is true): `checkSizeConstraint` keeps a size to 560
   to 1,600 points wide and at least the least height, which comes from the
