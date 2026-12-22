@@ -456,7 +456,9 @@ escapes. Each line gets one reply, in order.
   after the last complete frame. Supply zeros to drain the tail. Input
   that ends part way through a frame still plays its complete frames,
   then the player exits with status 1 and says how many bytes it did not
-  play. Closing the controller leaves streaming active.
+  play. Closing the controller leaves streaming active. When the stream
+  ends, the player closes the control channel and exits, even while a
+  request is unanswered or a reply is unread.
 - Input samples that are not finite (NaN or infinity) play as silence, as
   in the plug-ins' [processing boundary](plugin-contract.md#replacement-and-threads);
   the status reply does not count them yet.

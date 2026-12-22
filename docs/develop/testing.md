@@ -308,7 +308,8 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   subprocesses. Change groups apply together at one block or not at all,
   NDJSON framing and limits, stereo PCM, ten seconds of audio under 160
   queued groups ending bit-exact, a controller, browser or launcher that
-  goes away while audio keeps playing, a partial last frame, and the
+  goes away while audio keeps playing, a partial last frame, 100 exits
+  straight after start-up, an exit while replies wait unread, and the
   launcher's refusals (missing token, foreign origin or host, non-JSON).
 - `native.inspection`: the inspection API's selection traversal, located and
   chained diagnostics, syntax-only null fields, all-entry validation after
