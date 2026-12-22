@@ -428,7 +428,7 @@ std::wstring spoken_value(HWND control) {
 // notification, to tell whether this machine delivers any.
 class Probe final : public IRawElementProviderSimple {
   public:
-    explicit Probe(HWND window) : window_(window) {}
+    Probe(HWND window, bool control) : window_(window), control_(control) {}
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override {
         if (!out)
             return E_INVALIDARG;
@@ -456,9 +456,19 @@ class Probe final : public IRawElementProviderSimple {
     }
     HRESULT STDMETHODCALLTYPE GetPropertyValue(PROPERTYID property, VARIANT* out) override {
         VariantInit(out);
-        if (property == UIA_NamePropertyId) {
+        if (control_ && property == UIA_NamePropertyId) {
             out->vt = VT_BSTR;
             out->bstrVal = SysAllocString(L"probe");
+        }
+        if (!control_ && property == UIA_ControlTypePropertyId) {
+            out->vt = VT_I4;
+            out->lVal = UIA_CustomControlTypeId;
+        }
+        if (!control_ && (property == UIA_IsControlElementPropertyId ||
+                          property == UIA_IsContentElementPropertyId ||
+                          property == UIA_IsKeyboardFocusablePropertyId)) {
+            out->vt = VT_BOOL;
+            out->boolVal = VARIANT_FALSE;
         }
         return S_OK;
     }
@@ -473,7 +483,9 @@ class Probe final : public IRawElementProviderSimple {
         return DefSubclassProc(window, message, w, l);
     }
     // What raising it answered.
-    static std::string raise(HWND parent, bool disabled) {
+    // tiny: 1x1; hidden: MSAA's invisible state; apart: no control element.
+    static std::string raise(HWND parent, const wchar_t* words, bool tiny, bool hidden,
+                             bool apart) {
         using Raise = HRESULT(WINAPI*)(IRawElementProviderSimple*, NotificationKind,
                                        NotificationProcessing, BSTR, BSTR);
         HMODULE core = GetModuleHandleW(L"UIAutomationCore.dll");
@@ -482,13 +494,30 @@ class Probe final : public IRawElementProviderSimple {
                           : nullptr;
         if (!found)
             return "no UiaRaiseNotificationEvent";
-        HWND window = CreateWindowExW(WS_EX_TRANSPARENT, L"STATIC", L"probe",
-                                      WS_CHILD | WS_VISIBLE | (disabled ? WS_DISABLED : 0), 0, 0,
-                                      20, 20, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
-        static Probe* probe = nullptr;
-        probe = new Probe(window); // Leaked: temporary.
+        const int side = tiny ? 1 : 20;
+        HWND window =
+            CreateWindowExW(WS_EX_TRANSPARENT, L"STATIC", L"", WS_CHILD | WS_VISIBLE | WS_DISABLED,
+                            0, 0, side, side, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (hidden) {
+            static const GUID services_class = {
+                0xb5f8350b, 0x0548, 0x48b1, {0xa6, 0xee, 0x88, 0xbd, 0x00, 0xb4, 0xa5, 0xe7}};
+            static const GUID services_id = {
+                0x6e26e776, 0x04f0, 0x495d, {0x80, 0xe4, 0x33, 0x30, 0x35, 0x2e, 0x31, 0x69}};
+            IAccPropServices* services = nullptr;
+            if (SUCCEEDED(CoCreateInstance(services_class, nullptr, CLSCTX_INPROC_SERVER,
+                                           services_id, reinterpret_cast<void**>(&services)))) {
+                VARIANT state;
+                VariantInit(&state);
+                state.vt = VT_I4;
+                state.lVal = STATE_SYSTEM_INVISIBLE;
+                services->SetHwndProp(window, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF,
+                                      PROPID_ACC_STATE, state);
+                services->Release();
+            }
+        }
+        auto* probe = new Probe(window, !apart); // Leaked: temporary.
         SetWindowSubclass(window, proc, 9, reinterpret_cast<DWORD_PTR>(probe));
-        BSTR said = SysAllocString(disabled ? L"probe disabled" : L"probe enabled");
+        BSTR said = SysAllocString(words);
         BSTR activity = SysAllocString(L"probe");
         const HRESULT done = found(probe, NotificationKind_Other,
                                    NotificationProcessing_ImportantMostRecent, said, activity);
@@ -501,6 +530,7 @@ class Probe final : public IRawElementProviderSimple {
 
   private:
     HWND window_;
+    bool control_;
 };
 
 // VST3-48: the UI Automation notifications the window raises, as Narrator
@@ -1699,7 +1729,11 @@ void window(const fs::path& picture) {
     std::string probed;
     if (!under_wine()) {
         anywhere.emplace(nullptr);
-        probed = Probe::raise(shown, false) + ", " + Probe::raise(shown, true);
+        probed = Probe::raise(shown, L"probe plain", false, false, false) + ", " +
+                 Probe::raise(shown, L"probe tiny", true, false, false) + ", " +
+                 Probe::raise(shown, L"probe hidden", false, true, false) + ", " +
+                 Probe::raise(shown, L"probe apart", false, false, true) + ", " +
+                 Probe::raise(shown, L"probe all three", true, true, true);
         Heard::wait([] { return false; });
     }
     // How many times the refusal was said, and all that was said.
