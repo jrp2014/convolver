@@ -415,6 +415,12 @@ void window_layout() {
     require(level_fraction(1) == 1 && level_fraction(0) == 0 && level_fraction(1e-6F) == 0 &&
                 std::abs(level_fraction(static_cast<float>(std::pow(10, -30.0 / 20))) - 0.5) < 1e-6,
             "the bar from -60 to 0 dBFS");
+    // PLUG-113: empty beside "no audio yet", though the level is from before.
+    HostOutputMeter meter;
+    meter.level = 0.5F;
+    require(level_fraction(meter) == 0, "a full bar beside no audio yet");
+    meter.peak = 0.5F;
+    require(level_fraction(meter) == level_fraction(0.5F), "the level once audio has come");
     OutputMeterContent meters;
     meters.rows = {{"Out 1", "-10.0 dBFS now", true}, {"Out 2", "no audio yet", false}};
     require(speaker_level(meters, 1) == "no audio yet" && speaker_level(meters, 2).empty(),

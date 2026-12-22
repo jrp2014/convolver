@@ -284,6 +284,10 @@ std::optional<std::size_t> curve_at(const PlotPanel&, double x, double y_fractio
 // it ("−10.1 dBFS now, peak −3.2 dBFS"), empty while there are none.
 inline constexpr double level_floor_db = -60;
 double level_fraction(float magnitude);
+// PLUG-113: an output's bar, empty while its words say no audio has come
+// (its peak is 0): just after Clear Peaks its level can still hold what
+// played before.
+double level_fraction(const HostOutputMeter&);
 std::string speaker_level(const OutputMeterContent&, std::size_t output);
 // What the plot's keyboard keys do (the plan's Accessibility): Left and
 // Right one cell or point, Shift for ten, Home and End to the ends.

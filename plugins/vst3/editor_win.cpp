@@ -3137,7 +3137,7 @@ void Editor::show_response() {
     // The selected speaker's level, which never moves anything.
     const std::size_t o = response_.output;
     const double fill = meters_read_ && o < meters_read_->outputs.size()
-                            ? level_fraction(meters_read_->outputs[o].level)
+                            ? level_fraction(meters_read_->outputs[o])
                             : 0;
     if (fill != level_fill_) {
         level_fill_ = fill;

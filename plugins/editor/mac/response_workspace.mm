@@ -1244,7 +1244,7 @@ NSString* legend_title(const LegendEntry& e) {
            content:(const OutputMeterContent&)levels {
     const std::size_t o = content_.output;
     const bool has = meters && o < meters->outputs.size();
-    _levelBar.doubleValue = has ? level_fraction(meters->outputs[o].level) : 0;
+    _levelBar.doubleValue = has ? level_fraction(meters->outputs[o]) : 0;
     NSString* text = ns(speaker_level(levels, o));
     if (![_levelField.stringValue isEqualToString:text])
         _levelField.stringValue = text;

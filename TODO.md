@@ -88,7 +88,6 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-99** | Make the two diagnostic buttons less prominent than Choose Filter on macOS | Check REAPER and GarageBand |
 | **VST3-47** | Keep Space, Return and Escape with the focused control in REAPER | [Mac W5 and Windows N3](docs/archive/reviews/2026-12-21-window-check-1.4.53.md) |
 | **VST3-48** | Check why Narrator misses a new refusal in REAPER | [Windows N7](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows) |
-| **PLUG-113** | A speaker's level bar stays full beside "no audio yet" | With the next window change, such as PLUG-111 if small |
 | **PLUG-115** | Escape puts a Mac setting back, as on Windows | Found with VST3-47 |
 | **AU-25** | Keys in the Audio Unit window in REAPER | A REAPER check on a Mac first |
 
@@ -377,12 +376,6 @@ done once for all three formats:
   it as completion (`complete:`). Noticed during VST3-47 (22 December
   2026). **Done when** Escape there shows the setting again and sets
   nothing, with a test in `vst3.editor` and `au.editor`.
-- [ ] **PLUG-113 — A speaker's level bar empty with "no audio yet".** In
-  Response, on macOS and Windows, a speaker's level bar can stay full
-  beside "no audio yet": the bar reads the last level after the peak was
-  reset (`level_fraction` reads the stale level while the peak is 0).
-  Noticed during #772 (22 December 2026). **Done when** the bar is empty
-  whenever its line says no audio has come, with a test on both systems.
 - [ ] **PLUG-114 — Shift+Page Down keeps the selection in Technical
   details.** Pressing Shift with Page Down in Technical details drops the
   text selection instead of extending it. Minor; noticed during #772

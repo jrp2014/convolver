@@ -1168,6 +1168,10 @@ double level_fraction(float magnitude) {
     return std::clamp(1 - db / level_floor_db, 0.0, 1.0);
 }
 
+double level_fraction(const HostOutputMeter& meter) {
+    return meter.peak > 0 ? level_fraction(meter.level) : 0;
+}
+
 std::string speaker_level(const OutputMeterContent& meters, std::size_t output) {
     if (output >= meters.rows.size() ||
         meters.rows[output].name != "Out " + std::to_string(output + 1))
