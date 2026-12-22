@@ -1719,7 +1719,11 @@ rules tuned to fit a set of examples.
   whole height rather than scrolling inside a scrolling workspace. Each
   workspace keeps its scroll position and the keyboard focus when the
   user switches away and back. Space a problem or a disclosure gives back
-  goes to the workspace. (4) A host that forces the window below its
+  goes to the workspace. The height is shared out in this order when the
+  window's size, the problem or the workspace shown changes; a change
+  inside the workspace (a disclosure opening, Speakers' rows, an analysis
+  arriving) keeps the explanation's and the plot's heights and scrolls the
+  workspace, so the disclosure clicked never moves. (4) A host that forces the window below its
   least height: everything under the line with **Bypass** scrolls as one,
   the workspace at its whole height inside it, so everything stays
   reachable and Bypass stays in view. Words are never cut off: a name is

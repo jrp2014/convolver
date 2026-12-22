@@ -409,6 +409,36 @@ void frame_tests() {
     n.explanation = 400;
     n.keep = 250;
     n.height = 640;
+    // Only the workspace's content changes (a disclosure opens, Speakers'
+    // rows arrive): the explanation and the plot keep their heights, and
+    // the workspace scrolls rather than move anything in view.
+    {
+        FrameNeeds h{.height = 640,
+                     .top_line = 40,
+                     .top = 60,
+                     .explanation = 150,
+                     .keep = 70,
+                     .workspace = 300,
+                     .plot = 180,
+                     .playback = 150};
+        const FrameLayout before = frame_layout(h); // Explanation 90, workspace 300.
+        h.workspace = 380;                          // The plot's options opened under it.
+        const FrameLayout shared = frame_layout(h);
+        require(shared.explanation < before.explanation || shared.plot < before.plot,
+                "without a hold, more content takes from the explanation or the plot");
+        h.held = &before;
+        const FrameLayout held = frame_layout(h);
+        require(held.explanation == before.explanation && held.plot == before.plot &&
+                    held.workspace == before.workspace && held.content == 380 &&
+                    held.workspace_scrolls() && !held.forced,
+                "held: the explanation " + std::to_string(held.explanation) + ", the plot " +
+                    std::to_string(held.plot));
+        h.workspace = 200; // A disclosure closed: room at the workspace's foot.
+        const FrameLayout closed = frame_layout(h);
+        require(closed.explanation == before.explanation && closed.plot == before.plot &&
+                    closed.content == 200 && !closed.workspace_scrolls(),
+                "held as the content shrinks");
+    }
     // Without a plot the workspace keeps its own height, at the top.
     n.explanation = n.keep = 0;
     n.plot = 0;

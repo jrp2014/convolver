@@ -399,6 +399,10 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // A tall read-only box (Technical details, Speakers' rows): its caret
     // followed as keys move it, and Page Up and Page Down scroll its pane.
     bool tall_box(HWND control) const;
+    // The line its caret is on (or the selection begins on), in screen
+    // coordinates, from the line's number and the box's font: a caret far
+    // down a tall box gave GetCaretPos a position outside the box.
+    RECT caret_line(HWND box) const;
     void page(HWND control, bool down);
     // The window's opening size for the host's getSize(), in pixels.
     void open_at_size();
@@ -522,6 +526,13 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // sheet, as an NSScrollView moves its document, and lays nothing out.
     HWND body_view_ = nullptr, workspace_view_ = nullptr;
     HWND body_sheet_ = nullptr, workspace_sheet_ = nullptr;
+    // The layout arrange() last gave and what it was given (the client
+    // size, the scale and the rest of the top), held while only the
+    // workspace's own content changes (FrameNeeds::held); shared out again
+    // when the size, the message or the workspace changes.
+    std::optional<FrameLayout> laid_;
+    std::array<double, 4> laid_for_{};
+    bool reshare_ = true;
     int body_scroll_ = 0, workspace_scroll_ = 0, body_hscroll_ = 0;
     int body_content_ = 0, workspace_content_ = 0;
     // Each workspace's place and the control it had focused, kept while
@@ -869,6 +880,8 @@ void Editor::forget_controls() {
     making_ = nullptr;
     body_view_ = workspace_view_ = nullptr; // Destroyed with the window.
     body_sheet_ = workspace_sheet_ = nullptr;
+    laid_.reset();
+    reshare_ = true;
     body_scroll_ = workspace_scroll_ = body_hscroll_ = body_content_ = workspace_content_ = 0;
     scrolled_ = {};
     focused_ = {};
@@ -1356,12 +1369,8 @@ LRESULT CALLBACK Editor::control_proc(HWND control, UINT message, WPARAM w, LPAR
                     return 0;
                 }
                 const LRESULT done = DefSubclassProc(control, message, w, l);
-                POINT caret{};
-                if (GetFocus() == control && GetCaretPos(&caret)) {
-                    RECT area{caret.x, caret.y, caret.x + 1, caret.y + editor->line_height()};
-                    MapWindowPoints(control, nullptr, reinterpret_cast<POINT*>(&area), 2);
-                    editor->reveal_area(control, area);
-                }
+                if (GetFocus() == control)
+                    editor->reveal_area(control, editor->caret_line(control));
                 return done;
             }
             break;
@@ -2631,6 +2640,10 @@ int Editor::arrange(bool place_controls, bool defer) {
     // layout, its scroll bar taking from the height.
     const bool sideways = client_w < px(width_);
     const int height_given = client_h - (sideways ? bar_high : 0);
+    const std::array<double, 4> laid_for{static_cast<double>(client_w),
+                                         static_cast<double>(client_h), scale_,
+                                         static_cast<double>(top_end - keep_needs)};
+    const bool held = !reshare_ && laid_ && laid_for == laid_for_;
     const auto f = frame_layout({.height = height_given / scale_,
                                  .top_line = top_line_end / scale_,
                                  .top = (top_end - keep_needs) / scale_,
@@ -2639,7 +2652,8 @@ int Editor::arrange(bool place_controls, bool defer) {
                                  .least_keep = least_keep / scale_,
                                  .workspace = content_end / scale_,
                                  .plot = plot_h / scale_,
-                                 .playback = playback_h / scale_});
+                                 .playback = playback_h / scale_,
+                                 .held = held ? &*laid_ : nullptr});
     // In whole pixels, rounded down, so the parts never take more room
     // than the window has.
     const auto down = [&](double units) {
@@ -2657,7 +2671,7 @@ int Editor::arrange(bool place_controls, bool defer) {
         // plot while the workspace does not scroll.
         playback_top = body_h - playback_h;
         workspace_h = std::max(playback_top - top_end, 0);
-        if (plot_h > 0 && content_end < workspace_h) {
+        if (plot_h > 0 && !held && content_end < workspace_h) {
             plot_h += workspace_h - content_end;
             lay();
         }
@@ -2677,6 +2691,13 @@ int Editor::arrange(bool place_controls, bool defer) {
     body_hscroll_ = std::clamp(body_hscroll_, 0, std::max(wide_content - client_w, 0));
     placing = true;
     lay();
+    // What is in view now, held until the size, the message or the
+    // workspace changes.
+    laid_ = f;
+    laid_->explanation = explanation_h / scale_;
+    laid_->plot = plot_h / scale_;
+    laid_for_ = laid_for;
+    reshare_ = false;
     // The panes: the body under the top line, the workspace in its sheet;
     // each sheet as tall as what it holds, where its pane is scrolled to.
     const int sheet_w = std::max(wide_content, client_w);
@@ -2800,6 +2821,23 @@ HWND Editor::wheel_pane(HWND control) const {
 
 bool Editor::tall_box(HWND control) const {
     return control && (control == reference_ || control == output_rows_);
+}
+
+RECT Editor::caret_line(HWND box) const {
+    const auto line = SendMessageW(box, EM_LINEFROMCHAR, static_cast<WPARAM>(-1), 0) -
+                      SendMessageW(box, EM_GETFIRSTVISIBLELINE, 0, 0);
+    const HDC dc = GetDC(box);
+    const auto old = SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(box, WM_GETFONT, 0, 0)));
+    TEXTMETRICW metrics{};
+    GetTextMetricsW(dc, &metrics);
+    SelectObject(dc, old);
+    ReleaseDC(box, dc);
+    RECT format{};
+    SendMessageW(box, EM_GETRECT, 0, reinterpret_cast<LPARAM>(&format));
+    const int top = format.top + static_cast<int>(line) * metrics.tmHeight;
+    RECT area{format.left, top, format.left + 1, top + metrics.tmHeight};
+    MapWindowPoints(box, nullptr, reinterpret_cast<POINT*>(&area), 2);
+    return area;
 }
 
 // A page of the pane that holds `control`, a line kept from the last.
@@ -3448,6 +3486,7 @@ void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) 
         return;
     const auto before = message_shown_;
     message_shown_ = m;
+    reshare_ = true; // PLUG-110: the height is shared out again.
     if (!m)
         return;
     const std::wstring headline = crlf(wide(m->headline));
@@ -3481,6 +3520,7 @@ void Editor::select_workspace(Workspace workspace) {
     };
     const std::size_t leaving = index(workspace_), coming = index(workspace);
     const bool changed = leaving != coming;
+    reshare_ = reshare_ || changed;
     if (changed && leaving < workspaces.size()) {
         scrolled_[leaving] = workspace_scroll_;
         const HWND focus = GetFocus();

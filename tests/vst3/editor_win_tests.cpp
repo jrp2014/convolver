@@ -881,10 +881,17 @@ void window(const fs::path& picture) {
         require(!checked(item(shown, win::response_options)) &&
                     !IsWindowVisible(item(shown, win::response_copy)),
                 "options start closed");
+        // PLUG-110: opening them moves neither the plot nor the button
+        // under the pointer: the workspace scrolls instead.
+        const RECT options_then = own_rect(item(shown, win::response_options));
+        const RECT plot_then = own_rect(item(shown, win::response_plot));
         click(item(shown, win::response_options));
         require(IsWindowVisible(item(shown, win::response_copy)) &&
                     IsWindowVisible(item(shown, win::response_smoothing)),
                 "Plot options did not open");
+        require(same_rect(own_rect(item(shown, win::response_options)), options_then) &&
+                    same_rect(own_rect(item(shown, win::response_plot)), plot_then),
+                "Plot options moved the button or the plot");
         click(item(shown, win::response_cursor_toggle));
         require(IsWindowVisible(item(shown, win::response_cursor)), "Show Cursor");
         click(item(shown, win::response_cursor_toggle));
@@ -1217,6 +1224,7 @@ void window(const fs::path& picture) {
     };
     const RECT toggle_in_sheet = in_sheet(toggle);
     const RECT toggle_before = own_rect(toggle);
+    const RECT gain_now = own_rect(setting(shown, 0, win::control));
     const int from = scroll_of(workspace).nPos;
     // Scrolled to the end, then Details shown again from elsewhere: each
     // workspace keeps its place.
@@ -1226,7 +1234,7 @@ void window(const fs::path& picture) {
     require(place > 0, "the workspace did not scroll: " + std::to_string(place));
     require(same_rect(in_sheet(toggle), toggle_in_sheet) &&
                 own_rect(toggle).top == toggle_before.top - (place - from) &&
-                same_rect(own_rect(setting(shown, 0, win::control)), gain_before),
+                same_rect(own_rect(setting(shown, 0, win::control)), gain_now),
             "scrolling did more than move the sheet: the toggle at " +
                 std::to_string(own_rect(toggle).top) + ", was " +
                 std::to_string(toggle_before.top) + ", scrolled " + std::to_string(place - from));
@@ -1276,15 +1284,15 @@ void window(const fs::path& picture) {
     SendMessageW(reference, WM_KEYDOWN, VK_DOWN, 0);
     pump();
     {
-        POINT caret{};
-        GetCaretPos(&caret);
-        MapWindowPoints(reference, workspace, &caret, 1);
-        RECT room{};
+        // The caret on the last line: the box's bottom edge in view, but
+        // for its border and margin.
+        RECT box = own_rect(reference), room{};
+        MapWindowPoints(nullptr, workspace, reinterpret_cast<POINT*>(&box), 2);
         GetClientRect(workspace, &room);
-        require(scroll_of(workspace).nPos > 0 && caret.y >= 0 && caret.y < room.bottom,
-                "the caret at the end of Technical details is out of sight: " +
-                    std::to_string(caret.y) + " in " + std::to_string(room.bottom) + " at " +
-                    std::to_string(scroll_of(workspace).nPos));
+        require(scroll_of(workspace).nPos > 0 && box.bottom > 0 && box.bottom - 8 <= room.bottom,
+                "the caret at the end of Technical details is out of sight: the box ends at " +
+                    std::to_string(box.bottom) + " in " + std::to_string(room.bottom) + ", " +
+                    workspace_text());
     }
     SendMessageW(workspace, WM_VSCROLL, SB_TOP, 0);
     pump();

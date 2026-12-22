@@ -162,6 +162,7 @@ inline constexpr double least_plot = 110; // The plot gives up height down to th
 inline constexpr double least_workspace = 120;
 inline constexpr double shortest_workspace = 48;
 
+struct FrameLayout;
 struct FrameNeeds {
     double height = 0;   // The window's height, as the user or the host gave it.
     double top_line = 0; // From the top edge to under the line with Bypass.
@@ -181,6 +182,14 @@ struct FrameNeeds {
     double workspace = 0; // The shown workspace's whole height, its plot at `plot`.
     double plot = 0;      // The plot's own height in it (0: no plot).
     double playback = 0;  // Playback's fixed height, its gaps and the bottom margin included.
+    // The layout the window has, while only the workspace's own content
+    // has changed since (a disclosure, Speakers' rows, an analysis
+    // arriving): the explanation and the plot keep their heights and the
+    // workspace scrolls, or leaves room at its foot, so nothing in view
+    // moves, the disclosure clicked included. Null when the window's size,
+    // the message or the workspace shown has changed: the height is then
+    // shared out again.
+    const FrameLayout* held = nullptr;
 };
 struct FrameLayout {
     double explanation = 0; // Shorter than its text: the explanation scrolls.

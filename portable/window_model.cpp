@@ -332,6 +332,17 @@ FrameLayout frame_layout(const FrameNeeds& n) {
             f.plot = std::max(least_plot, n.plot + shown - n.workspace);
         f.content = n.workspace - n.plot + f.plot;
     };
+    if (n.held && !n.held->forced && n.height > 0 && room - keep >= shortest_workspace) {
+        // Only the workspace's content changed: what is in view stays.
+        f.explanation = std::clamp(n.held->explanation, keep,
+                                   std::max(keep, std::min(wanted, room - shortest_workspace)));
+        f.workspace = room - f.explanation;
+        if (n.plot > 0)
+            f.plot = std::max(least_plot, n.held->plot > 0 ? n.held->plot : n.plot);
+        f.content = n.workspace - n.plot + f.plot;
+        f.body = n.height - n.top_line;
+        return f;
+    }
     if (!(n.height > 0) || room - keep >= shortest_workspace) {
         // The explanation gives up height first, down to what it keeps, so
         // the workspace shows whole with its plot at the plot's own height

@@ -2138,11 +2138,26 @@ void response_workspace() {
     }
     // Plot options, Show Cursor and Decay times by band change no content,
     // but each shows its controls at once.
+    // PLUG-110: opening them moves neither the plot nor the button under
+    // the pointer: the workspace scrolls instead (FrameNeeds::held).
     require(response.optionsButton.state == NSControlStateValueOff, "options start closed");
+    NSScrollView* response_scroll = response.enclosingScrollView;
+    const auto in_scroll = [&](NSView* v) {
+        return [v convertRect:v.bounds toView:response_scroll];
+    };
+    const NSRect options_then = in_scroll(response.optionsButton);
+    const NSRect plot_then = in_scroll(response.plot);
     [response.optionsButton performClick:nil];
     require(!response.smoothingMenu.hidden && !response.smoothingMenu.superview.hidden &&
                 !response.dataCopyButton.superview.hidden,
             "Plot options did not open");
+    require(NSEqualRects(in_scroll(response.optionsButton), options_then) &&
+                NSEqualRects(in_scroll(response.plot), plot_then),
+            "Plot options moved the button or the plot: " +
+                text(NSStringFromRect(in_scroll(response.optionsButton))) + " from " +
+                text(NSStringFromRect(options_then)) + ", plot " +
+                text(NSStringFromRect(in_scroll(response.plot))) + " from " +
+                text(NSStringFromRect(plot_then)));
     [response.cursorButton performClick:nil];
     require(response.plot.showsCursor && !response.cursorField.hidden, "Show Cursor");
     [response.cursorButton performClick:nil];

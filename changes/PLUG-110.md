@@ -41,7 +41,11 @@
   composed and what of a message stays in view are decided once, in the
   shared model. Where the bar goes was not jrp's choice: the bar now sits
   right under the top line (top line, bar, problem, description,
-  workspace, playback), which jrp can still change. The problem's
+  workspace, playback), which jrp can still change. Giving the
+  explanation's height up first made it follow the workspace's content,
+  so opening a disclosure moved it under the pointer: the height is now
+  shared out only when the size, the problem or the workspace changes,
+  and a change inside the workspace scrolls it instead. The problem's
   explanation still gives up height before the plot, as the plan says;
   that order was also settled without jrp, who can change it.
 
