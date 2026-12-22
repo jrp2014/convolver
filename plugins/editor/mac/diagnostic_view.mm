@@ -1526,6 +1526,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     hostKeyUnused_ = NO;
     [window.firstResponder keyDown:event];
     hostKey_ = nil;
+    // Space on a focused button presses it, also where the button leaves
+    // the key unused, as AppKit's does in vst3.editor's window.
+    if (hostKeyUnused_ && [focus isKindOfClass:[NSButton class]] &&
+        static_cast<NSButton*>(focus).enabled &&
+        !(event.modifierFlags & (NSEventModifierFlagShift | NSEventModifierFlagOption)) &&
+        [event.charactersIgnoringModifiers isEqualToString:@" "]) {
+        [static_cast<NSButton*>(focus) performClick:nil];
+        hostKeyUnused_ = NO;
+    }
     if (hostKeyUnused_)
         return NO;
     takenKey_ = event;

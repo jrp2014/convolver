@@ -1419,7 +1419,9 @@ How each adapter meets the contract where its format differs:
   REAPER does). The view keeps it only when the focused control in its
   window uses it, and passes it to that control: on macOS the key being
   dispatched (`NSApp.currentEvent`) goes up the responder chain from the
-  focus, and is kept unless it reaches the view unused; on Windows Space
+  focus, and is kept unless it reaches the view unused (Space on a
+  focused button presses it, also where AppKit's button leaves the key
+  unused, as it does in `vst3.editor`'s window); on Windows Space
   on a button and Return or Escape in a setting's box. The release of a
   key it kept goes to the same control (`onKeyUp`): a button acts on
   Space's release. Every other key, and any with Command, Control or Alt,
