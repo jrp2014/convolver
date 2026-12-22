@@ -2229,6 +2229,14 @@ void response_workspace() {
         require(!response.optionsMenu.hidden && !response.smoothingItem.enabled &&
                     response.cursorItem.enabled,
                 "resizing: Impulse's Plot options");
+        // The Routing table, shown before, takes another width.
+        [response chooseView:ResponseView::routing];
+        [view takeSize:NSMakeSize(900, NSHeight(view.frame)) user:NO];
+        require(!response.routingTable.enclosingScrollView.hidden &&
+                    response.routingTable.numberOfRows == 2 &&
+                    response.routingTable.numberOfColumns == 3 &&
+                    [response.routingTable.tableColumns[1].title isEqualToString:@"Out 1"],
+                "resizing: the Routing table at 900 points");
         [response chooseView:ResponseView::frequency];
         // Narrower than the least: laid out at 560 points; the frame stays
         // the host's.

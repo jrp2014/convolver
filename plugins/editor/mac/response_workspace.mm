@@ -697,17 +697,8 @@ NSString* legend_title(const LegendEntry& e) {
       [weakSelf showCursor];
     };
     [self add:_plot after:4];
-    _routingTable = [[NSTableView alloc] initWithFrame:NSMakeRect(0, 0, wide, plot_height)];
-    _routingTable.dataSource = self;
-    _routingTable.delegate = self;
-    _routingTable.usesAutomaticRowHeights = YES;
-    _routingTable.gridStyleMask =
-        NSTableViewSolidVerticalGridLineMask | NSTableViewSolidHorizontalGridLineMask;
-    _routingTable.allowsColumnReordering = NO;
-    _routingTable.allowsColumnSelection = NO;
-    _routingTable.accessibilityLabel = @"Routing";
     routingScroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, wide, plot_height)];
-    routingScroll_.documentView = _routingTable;
+    [self makeRoutingTable:0];
     routingScroll_.hasVerticalScroller = YES;
     routingScroll_.hasHorizontalScroller = YES;
     routingScroll_.autohidesScrollers = YES;
@@ -1150,24 +1141,42 @@ NSString* legend_title(const LegendEntry& e) {
     _legendButtons = buttons;
 }
 
-// The Routing view's table: a column for the inputs, then one for each output.
-- (void)showRouting {
-    for (NSTableColumn* column in [_routingTable.tableColumns copy])
-        [_routingTable removeTableColumn:column];
-    const auto& t = content_.routing;
-    const CGFloat column_width =
-        std::max<CGFloat>(90, (widths_.now() - 60) /
-                                  static_cast<CGFloat>(std::max<std::size_t>(1, t.columns.size())));
+// The Routing view's table: a column for the inputs, then one for each
+// output, all added before it has rows: AppKit raises an exception when a
+// column is added to a table that has shown rows of automatic height, so
+// another number of outputs gets a new table.
+- (void)makeRoutingTable:(std::size_t)outputs {
+    NSTableView* table = [[NSTableView alloc] initWithFrame:routingScroll_.bounds];
+    table.usesAutomaticRowHeights = YES;
+    table.gridStyleMask =
+        NSTableViewSolidVerticalGridLineMask | NSTableViewSolidHorizontalGridLineMask;
+    table.allowsColumnReordering = NO;
+    table.allowsColumnSelection = NO;
+    table.accessibilityLabel = @"Routing";
     NSTableColumn* inputs = [[NSTableColumn alloc] initWithIdentifier:@"input"];
     inputs.title = @"";
     inputs.width = 50;
-    [_routingTable addTableColumn:inputs];
+    [table addTableColumn:inputs];
+    for (std::size_t i = 0; i < outputs; ++i)
+        [table addTableColumn:[[NSTableColumn alloc]
+                                  initWithIdentifier:[NSString stringWithFormat:@"%zu", i]]];
+    table.dataSource = self;
+    table.delegate = self;
+    _routingTable = table;
+    routingScroll_.documentView = table;
+}
+
+- (void)showRouting {
+    const auto& t = content_.routing;
+    if (static_cast<std::size_t>(_routingTable.numberOfColumns) != t.columns.size() + 1)
+        [self makeRoutingTable:t.columns.size()];
+    const CGFloat column_width =
+        std::max<CGFloat>(90, (widths_.now() - 60) /
+                                  static_cast<CGFloat>(std::max<std::size_t>(1, t.columns.size())));
     for (std::size_t i = 0; i < t.columns.size(); ++i) {
-        NSTableColumn* column =
-            [[NSTableColumn alloc] initWithIdentifier:[NSString stringWithFormat:@"%zu", i]];
+        NSTableColumn* column = _routingTable.tableColumns[i + 1];
         column.title = ns(t.columns[i]);
         column.width = column_width - 8;
-        [_routingTable addTableColumn:column];
     }
     _routingTable.accessibilityHelp = ns(content_.summary);
     [_routingTable reloadData];
