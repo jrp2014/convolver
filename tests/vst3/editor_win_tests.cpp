@@ -51,9 +51,11 @@
 #include <mutex>
 #include <optional>
 #include <random>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace Steinberg;
@@ -599,15 +601,28 @@ class OpenMenu {
 // hears them. The handler runs on a thread of its own, as a screen
 // reader's would: UI Automation's client asks the window's thread for its
 // elements, which the test keeps pumping meanwhile (wait()).
+//
+// TEST-6: a listener that is slow to start, or cannot, says which
+// operation it was in and for how long. The thread is always stopped and
+// joined: a running std::thread that is destroyed ends the program without
+// a message (std::terminate).
 class Heard final : public IUIAutomationNotificationEventHandler {
   public:
-    // TEST-6: a slow start is reported, not a crash. Once Heard() has run,
-    // the destructor stops and joins the thread when wait() throws here;
-    // destroying a running thread ends the program without a word.
-    explicit Heard(HWND window) : Heard() {
+    using Clock = std::chrono::steady_clock;
+    using Milliseconds = std::chrono::milliseconds;
+
+    // UI Automation may start slowly on a busy machine, so `limit` is long.
+    // `late` delays the first operation: slow_listener() only. As it
+    // delegates to Heard(), the destructor runs when this throws.
+    explicit Heard(HWND window, Milliseconds limit = std::chrono::seconds(30),
+                   Milliseconds late = Milliseconds(0))
+        : Heard() {
+        late_ = late;
         worker_ = std::thread([this, window] { listen(window); });
-        wait([&] { return started_.load(); }, "the notification listener did not start",
-             std::chrono::seconds(30)); // UI Automation starting on a busy machine.
+        if (!wait([&] { return started_.load(); }, limit))
+            throw std::runtime_error("the notification listener did not start within " +
+                                     std::to_string(limit.count()) + " ms: after " + elapsed() +
+                                     " it was still in " + doing_.load());
     }
     ~Heard() {
         if (!worker_.joinable())
@@ -617,7 +632,12 @@ class Heard final : public IUIAutomationNotificationEventHandler {
             stopping_ = true;
         }
         stop_.notify_one();
-        while (!stopped_.load()) // It asks the window's thread to let go.
+        // It asks the window's thread to let go. If it never ends, the log
+        // says where it is before CTest's time limit ends the test.
+        if (!wait([&] { return stopped_.load(); }, std::chrono::seconds(10)))
+            std::cerr << "the notification listener has not stopped after 10 s: it is still in "
+                      << doing_.load() << '\n';
+        while (!stopped_.load())
             pump();
         worker_.join();
     }
@@ -632,16 +652,18 @@ class Heard final : public IUIAutomationNotificationEventHandler {
     bool listening() const {
         return listening_;
     }
+    // Why it is not listening: the operation that failed, its result and
+    // how long after the start.
+    const std::string& problem() const {
+        return problem_;
+    }
     // Pumps the window's messages until `done` or `limit` passes.
     template <typename Done>
-    static bool wait(Done done, const char* what = nullptr,
-                     std::chrono::seconds limit = std::chrono::seconds(2)) {
-        const auto until = std::chrono::steady_clock::now() + limit;
+    static bool wait(Done done, Milliseconds limit = std::chrono::seconds(2)) {
+        const auto until = Clock::now() + limit;
         while (!done()) {
-            if (std::chrono::steady_clock::now() > until) {
-                require(what == nullptr, what ? what : "");
+            if (Clock::now() > until)
                 return false;
-            }
             pump();
             Sleep(10);
         }
@@ -674,6 +696,32 @@ class Heard final : public IUIAutomationNotificationEventHandler {
 
   private:
     Heard() = default;
+
+    std::string elapsed() const {
+        return std::to_string(
+                   std::chrono::duration_cast<Milliseconds>(Clock::now() - began_).count()) +
+               " ms";
+    }
+    bool stopping() {
+        std::lock_guard lock(mutex_);
+        return stopping_;
+    }
+    // One operation of the start, on the listener's thread: false when it
+    // failed, with why in problem_, or when the test no longer waits.
+    template <typename Call> bool start(const char* operation, Call call) {
+        doing_ = operation;
+        std::this_thread::sleep_for(std::exchange(late_, Milliseconds(0)));
+        if (stopping())
+            return false;
+        const HRESULT result = call();
+        if (SUCCEEDED(result))
+            return true;
+        std::ostringstream why;
+        why << operation << " failed with 0x" << std::hex << static_cast<unsigned long>(result)
+            << " after " << elapsed();
+        problem_ = why.str();
+        return false;
+    }
     void listen(HWND window) {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         IUIAutomation5* automation = nullptr;
@@ -682,23 +730,38 @@ class Heard final : public IUIAutomationNotificationEventHandler {
         IUIAutomationCondition* raw = nullptr;
         // In the raw view: the default (the control view) leaves out an
         // element that only announces.
-        if (SUCCEEDED(CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER,
-                                       __uuidof(IUIAutomation5),
-                                       reinterpret_cast<void**>(&automation))) &&
-            SUCCEEDED(automation->CreateCacheRequest(&cache)) &&
-            SUCCEEDED(automation->get_RawViewCondition(&raw)) &&
-            SUCCEEDED(cache->put_TreeFilter(raw)) &&
-            SUCCEEDED(automation->ElementFromHandle(window, &element)) && element)
-            listening_ = SUCCEEDED(automation->AddNotificationEventHandler(
-                element, static_cast<TreeScope>(TreeScope_Element | TreeScope_Descendants), cache,
-                this));
+        listening_ =
+            start("CoCreateInstance(CUIAutomation8)",
+                  [&] {
+                      return CoCreateInstance(__uuidof(CUIAutomation8), nullptr,
+                                              CLSCTX_INPROC_SERVER, __uuidof(IUIAutomation5),
+                                              reinterpret_cast<void**>(&automation));
+                  }) &&
+            start("CreateCacheRequest", [&] { return automation->CreateCacheRequest(&cache); }) &&
+            start("get_RawViewCondition", [&] { return automation->get_RawViewCondition(&raw); }) &&
+            start("put_TreeFilter", [&] { return cache->put_TreeFilter(raw); }) &&
+            start("ElementFromHandle",
+                  [&] {
+                      const HRESULT found = automation->ElementFromHandle(window, &element);
+                      return SUCCEEDED(found) && !element ? E_POINTER : found;
+                  }) &&
+            start("AddNotificationEventHandler", [&] {
+                return automation->AddNotificationEventHandler(
+                    element, static_cast<TreeScope>(TreeScope_Element | TreeScope_Descendants),
+                    cache, this);
+            });
+        if (listening_)
+            doing_ = "listening";
         started_ = true;
         {
             std::unique_lock lock(mutex_);
             stop_.wait(lock, [&] { return stopping_; });
         }
-        if (listening_)
+        if (listening_) {
+            doing_ = "RemoveNotificationEventHandler";
             automation->RemoveNotificationEventHandler(element, this);
+        }
+        doing_ = "letting go of UI Automation";
         if (element)
             element->Release();
         if (raw)
@@ -712,14 +775,40 @@ class Heard final : public IUIAutomationNotificationEventHandler {
         stopped_ = true;
     }
 
-    std::thread worker_;
+    const Clock::time_point began_ = Clock::now();
+    Milliseconds late_{0};
+    std::atomic<const char*> doing_ = "starting its thread"; // What it does now.
     std::mutex mutex_;
     std::condition_variable stop_;
     bool stopping_ = false;
     std::atomic<bool> started_ = false, stopped_ = false;
-    bool listening_ = false; // Set before started_.
+    bool listening_ = false; // Set before started_, as problem_ is.
+    std::string problem_;
     std::vector<std::wstring> said_;
+    std::thread worker_; // Last: it uses the rest.
 };
+
+// TEST-6: a listener made to start late, on purpose, is reported with what
+// it was doing and for how long, and its thread has ended by then. The late
+// start stands before UI Automation is asked, so Wine runs this too.
+void slow_listener() {
+    HWND host = GetDesktopWindow(); // Never asked: the test gives up first.
+    const auto from = Heard::Clock::now();
+    std::string said = "nothing";
+    try {
+        const Heard late(host, Heard::Milliseconds(100), Heard::Milliseconds(1000));
+    } catch (const std::runtime_error& e) {
+        said = e.what();
+    }
+    const auto took = Heard::Clock::now() - from;
+    const std::string start = "the notification listener did not start within 100 ms: after ";
+    const std::string end = " ms it was still in CoCreateInstance(CUIAutomation8)";
+    require(said.starts_with(start) && said.ends_with(end) &&
+                std::stoi(said.substr(start.size())) >= 100,
+            "a late notification listener was reported as: " + said);
+    require(took >= Heard::Milliseconds(1000), "a late notification listener was not waited for");
+    std::cout << "a late listener is reported as: " << said << '\n';
+}
 
 bool under_wine() {
     const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
@@ -1836,7 +1925,8 @@ void window(const fs::path& picture) {
     std::optional<Heard> heard;
     if (!under_wine()) {
         heard.emplace(host);
-        require(heard->listening(), "could not listen for UI Automation's notifications");
+        require(heard->listening(),
+                "could not listen for UI Automation's notifications: " + heard->problem());
     }
     // How many times the refusal was said, and all that was said.
     const auto refusals = [&] {
@@ -2500,7 +2590,8 @@ void plot_options(const fs::path& picture) {
     std::optional<Heard> heard;
     if (!under_wine()) {
         heard.emplace(host);
-        require(heard->listening(), "options: could not listen for notifications");
+        require(heard->listening(),
+                "options: could not listen for notifications: " + heard->problem());
     }
     {
         OpenMenu menu(reads(L"Smoothing: 1/3 octave, submenu, unavailable\n"
@@ -2877,6 +2968,7 @@ int main(int argc, char** argv) {
         check();
     };
     try {
+        step("slow_listener", slow_listener);
         step("window", [&] { window(picture); });
         step("mix_note", mix_note);
         step("host_keys", host_keys);
