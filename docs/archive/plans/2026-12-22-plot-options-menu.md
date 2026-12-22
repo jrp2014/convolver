@@ -160,7 +160,8 @@ for good.
 - `tests/vst3/editor_win_tests.cpp`: the same through the menu's command
   identifiers, in place of `win::response_options`.
 - The [window guide](../../use/plugin-window.md)'s Response section and its
-  pictures (it has none; the Windows test keeps one of the open menu,
+  pictures (they are 1.4.53's and show neither Response nor the menu, so they wait
+  for a release that has it; the Windows test keeps one of the open menu,
   `vst3-editor-plot-options.bmp`); the [window steps](../../develop/host-testing.md#the-window-in-a-host)
   that open Plot options; [plug-in testing](../../develop/plugin-testing.md)
   where it names the row.
