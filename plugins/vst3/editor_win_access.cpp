@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 
 #ifdef _MSC_VER
 #pragma comment(lib, "oleacc.lib")
@@ -239,7 +240,10 @@ class Element final : public IRawElementProviderSimple,
     const Kind kind_;
     bool open_ = false;
     std::wstring name_, value_;
-    ULONG references_ = 1;
+    // VST3-50: atomic, should another thread ever hold the element. With
+    // UseComThreading, UI Automation makes every call on the window's own
+    // thread (a single-threaded apartment), as the members above need.
+    std::atomic<ULONG> references_ = 1;
 };
 
 constexpr UINT_PTR element_subclass = 7;
