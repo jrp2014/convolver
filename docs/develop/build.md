@@ -334,6 +334,7 @@ x64:
 | `CONVOLVER_PFFFT_SOURCE_DIR` | empty | Use an already unpacked PFFFT release with its source record ([FFT backend](#fft-backend)) |
 | `CONVOLVER_BUILD_VST3` | OFF | VST3 adapter; see [VST3](#vst3) |
 | `CONVOLVER_VST3_SDK` | empty | VST3 SDK source folder, with its submodules |
+| `CONVOLVER_BUILD_LINUX_WINDOW` | OFF | On Linux, the prototype of the plug-in window (PLUG-112): the VST3 view that starts a window program, and the window programs whose toolkits are installed; see [the Linux window prototype](#the-linux-window-prototype). Nothing released is built with it |
 | `CONVOLVER_VST3_RUNTIME_VALIDATION` | ON | Run the SDK tools that load the bundle; turn off where local policy rejects ad-hoc-signed code |
 | `CONVOLVER_PLUGINVAL`, `CONVOLVER_PLUGINVAL_ARGS` | empty | Optional pluginval executable and extra options for the host-compatibility tests |
 | `CONVOLVER_BUILD_AU` | OFF | Audio Unit adapter (macOS); see [Audio Unit](#audio-unit) |
@@ -593,6 +594,31 @@ Turtle files from `plugins/identities.json`, so the URIs and layouts have one
 source ([identities](plugin-identities.md)). The library exports only
 `lv2_descriptor`, so it cannot clash with a VST3 build or another version in the
 same host.
+
+### The Linux window prototype
+
+`CONVOLVER_BUILD_LINUX_WINDOW` builds the prototype of the Linux plug-in
+window (PLUG-112, step 1 of the
+[Linux window plan](../project/plans/2026-12-22-linux-plugin-window.md)).
+It is off in every preset and release build, so the published plug-in still
+has no window on Linux. With it, on Linux:
+
+- the VST3 plug-in offers a view (`plugins/vst3/editor_linux.cpp`) that
+  starts a window program from the folder its own library is in, gives it
+  the host's X11 window and exchanges messages with it over a socket pair
+  (`plugins/window/`);
+- CTest gains `window.program` (the messages, and starting, stopping and
+  collecting a program) and `vst3.editor` (the view with a test as the host
+  and a scripted program in place of a real one), neither of which needs a
+  display.
+
+```sh
+cmake -S . -B build-window -DCMAKE_BUILD_TYPE=Debug \
+  -DCONVOLVER_BUILD_VST3=ON -DCONVOLVER_VST3_SDK="$PWD/build/sources/vst3sdk" \
+  -DCONVOLVER_BUILD_LINUX_WINDOW=ON
+cmake --build build-window --parallel 2
+ctest --test-dir build-window -L window --output-on-failure
+```
 
 ## Supporting libraries
 

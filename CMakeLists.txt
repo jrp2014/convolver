@@ -39,6 +39,7 @@ if(CONVOLVER_BUILD_TESTS)
 endif()
 option(CONVOLVER_PACKAGE_PLUGINS "Stage VST3/tools/examples for distribution" OFF)
 option(CONVOLVER_BUILD_VST3 "Build the optional VST3 adapter (requires SDK)" OFF)
+option(CONVOLVER_BUILD_LINUX_WINDOW "Build the prototype of the Linux plug-in window, a window program the VST3 plug-in starts (PLUG-112)" OFF)
 option(CONVOLVER_BUILD_LV2 "Build the optional LV2 adapter (requires the lv2 headers; tests need lilv)" OFF)
 option(CONVOLVER_BUILD_AU "Build the optional Audio Unit adapter (macOS; requires AudioUnitSDK)" OFF)
 option(CONVOLVER_BUILD_NATIVE "Build the portable FFT/libsndfile core and CLI" ON)
@@ -1074,6 +1075,14 @@ endif()
 # PLUG-45: the plug-in windows' Try an Example filters, also in the package.
 if(CONVOLVER_BUILD_VST3 OR CONVOLVER_BUILD_AU OR CONVOLVER_PACKAGE_PLUGINS)
     include(cmake/ConvolverTryExamples.cmake)
+endif()
+
+# PLUG-112: before the VST3 adapter, whose Linux view starts the program.
+if(CONVOLVER_BUILD_LINUX_WINDOW)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CONVOLVER_BUILD_NATIVE)
+        message(FATAL_ERROR "The prototype window program needs Linux and the portable core")
+    endif()
+    add_subdirectory(plugins/window)
 endif()
 
 if(CONVOLVER_BUILD_VST3)

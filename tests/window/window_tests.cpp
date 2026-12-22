@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// PLUG-112: the messages between a plug-in and its Linux window program
+// (plugins/window/messages.hpp) and the plug-in's side that starts, stops
+// and collects the program (program.hpp), against the scripted program
+// (scripted_program.cpp), which this build puts beside this test.
+#include "messages.hpp"
+#include "program.hpp"
+#include "scripted.hpp"
+#include <array>
+#include <cerrno>
+#include <chrono>
+#include <fcntl.h>
+#include <iostream>
+#include <string>
+#include <sys/socket.h>
+#include <unistd.h>
+
+namespace {
+using namespace convolver::window;
+using namespace convolver::window::test;
+
+void anchor() {}
+
+std::string folder() {
+    return module_folder(reinterpret_cast<const void*>(&anchor));
+}
+
+void payloads() {
+    require(read_number(number(0x01020304u)) == 0x01020304u && number(0x01020304u)[0] == '\4',
+            "a number travels low byte first");
+    require(!read_number("abc") && !read_number("abcde"), "a number of another length was read");
+    require(read_flag(flag(true)) == true && read_flag(flag(false)) == false, "flag");
+    require(!read_flag("") && !read_flag("\2") && !read_flag(std::string(2, '\0')),
+            "a flag of another value or length was read");
+    require(read_size(size({560, 220})) == Size{560, 220}, "size");
+    require(!read_size(std::string(7, '\0')), "a size of another length was read");
+}
+
+void packets() {
+    const std::string text = "/music/a \xc3\xa9.wav";
+    require(read_packet(packet(Kind::load, text)) == Message{Kind::load, text},
+            "packet round trip");
+    require(read_packet(packet(Kind::shown, {})) == Message{Kind::shown, {}}, "empty payload");
+    require(!read_packet("") && !read_packet("abc"), "a packet shorter than a kind was read");
+    require(!read_packet(number(0)) && !read_packet(number(5)) && !read_packet(number(20)),
+            "an unknown kind was read");
+    const std::string most(most_payload, 'x');
+    require(read_packet(packet(Kind::report, most)).has_value(), "the longest payload");
+    require(!read_packet(number(2) + most + "x"), "a packet over the limit was read");
+    bool threw = false;
+    try {
+        static_cast<void>(packet(Kind::report, most + "x"));
+    } catch (const std::length_error&) {
+        threw = true;
+    }
+    require(threw, "packet() made a packet over the limit");
+}
+
+void sockets() {
+    std::array<int, 2> ends{};
+    require(::socketpair(AF_UNIX, SOCK_SEQPACKET, 0, ends.data()) == 0, "socket pair");
+    Message got;
+    require(receive(ends[1], got) == Received::nothing, "nothing to read yet");
+    require(send(ends[0], Kind::set_bypass, flag(true), Wait::never), "send");
+    require(send(ends[0], Kind::report, std::string(most_payload, 'r'), Wait::never),
+            "send the longest payload");
+    require(receive(ends[1], got) == Received::message &&
+                got == Message{Kind::set_bypass, flag(true)},
+            "the first message arrives whole and alone");
+    require(receive(ends[1], got) == Received::message && got.kind == Kind::report &&
+                got.payload.size() == most_payload,
+            "the longest payload arrives whole");
+    require(!send(ends[0], Kind::report, std::string(most_payload + 1, 'r'), Wait::never),
+            "a payload over the limit was sent");
+    // A peer that does not read: sending stops without waiting.
+    std::size_t queued = 0;
+    while (send(ends[0], Kind::report, std::string(most_payload, 'r'), Wait::never))
+        require(++queued < 10000, "sending to a peer that does not read never stopped");
+    require(queued > 0, "nothing could be queued");
+    // What read_packet() refuses ends the conversation.
+    std::array<int, 2> bad{};
+    require(::socketpair(AF_UNIX, SOCK_SEQPACKET, 0, bad.data()) == 0, "socket pair");
+    require(::write(bad[0], "ab", 2) == 2, "write a short packet");
+    require(receive(bad[1], got) == Received::unreadable, "a short packet was accepted");
+    const std::string long_packet = number(2) + std::string(most_payload + 1, 'x');
+    require(::write(bad[0], long_packet.data(), long_packet.size()) ==
+                static_cast<ssize_t>(long_packet.size()),
+            "write a long packet");
+    require(receive(bad[1], got) == Received::unreadable, "a packet over the limit was accepted");
+    // The other side gone: reading ends, sending fails, and no signal.
+    ::close(bad[0]);
+    require(receive(bad[1], got) == Received::ended, "reading from a closed peer");
+    require(!send(bad[1], Kind::shown, {}, Wait::never), "sending to a closed peer");
+    require(!send(bad[1], Kind::shown, {}, Wait::for_room), "sending to a closed peer, waiting");
+    ::close(bad[1]);
+    ::close(ends[0]);
+    ::close(ends[1]);
+}
+
+void faces() {
+    const std::string here = folder();
+    require(!here.empty(), "the test's own folder");
+    ::setenv("CONVOLVER_WINDOW_FACE", "scripted", 1);
+    require(face_program(here) == here + "/convolver-window-scripted", "the named face");
+    for (const char* name : {"../scripted", "Scripted", "scripted ", "nosuchface", "/bin/sh"}) {
+        ::setenv("CONVOLVER_WINDOW_FACE", name, 1);
+        require(face_program(here).empty(), std::string("a face was found for ") + name);
+    }
+    ::setenv("CONVOLVER_WINDOW_FACE", "scripted", 1);
+    require(face_program("").empty() && face_program("/nonexistent").empty(),
+            "a program was found in no folder");
+}
+
+std::string program_path() {
+    return folder() + "/convolver-window-scripted";
+}
+
+// The process a record's start line belongs to is not named there, so the
+// tests that need the number ask the program for it through a file.
+void starts_and_stops() {
+    std::string error;
+    require(!Program::start("/nonexistent/convolver-window-qt6", 1, {560, 220}, error) &&
+                error.find("could not start /nonexistent/convolver-window-qt6: ") == 0 &&
+                error.find("No such file") != std::string::npos,
+            "a missing program: " + error);
+
+    // An open file of the host's that is not close-on-exec must not reach
+    // the program: it gets the three standard descriptors and its socket.
+    const int leak = ::open("/dev/null", O_RDONLY);
+    require(leak >= 0, "open a file to leak");
+    {
+        Scripted script("hello\nexpect hello\nshown\n");
+        auto program = Program::start(program_path(), 0x1234abcd, {600, 300}, error);
+        require(program != nullptr, "start: " + error);
+        script.wait_for("start ");
+        require(script.last("start ") ==
+                    "start --parent 305441741 --socket 3 --width 600 --height 300 open: 0 1 2 3",
+                "the program's arguments and open files: " + script.last("start "));
+        Message got;
+        script.wait([&] { return program->receive(got) == Received::message; }, "hello");
+        require(got == Message{Kind::hello, number(protocol_version)}, "hello from the program");
+        require(program->send(Kind::hello, number(protocol_version)), "hello to the program");
+        script.wait([&] { return program->receive(got) == Received::message; }, "shown");
+        require(got.kind == Kind::shown, "shown");
+        require(program->send(Kind::size, size({640, 480})) &&
+                    program->send(Kind::bypass, flag(true)),
+                "send size and bypass");
+        script.wait_for("bypass 1");
+        require(script.count("size 640 480") == 1, "the size arrived");
+        require(program->stop() == "was stopped", program->stop());
+        require(program->socket() == -1 && !program->send(Kind::shown, {}) &&
+                    program->receive(got) == Received::ended,
+                "a stopped program still has a socket");
+        require(program->stop() == "was stopped", "a second stop");
+    }
+    ::close(leak);
+
+    // How a program that ends by itself is described.
+    {
+        Scripted script("exit 3\n");
+        auto program = Program::start(program_path(), 1, {560, 220}, error);
+        require(program != nullptr, error);
+        Message got;
+        script.wait([&] { return program->receive(got) == Received::ended; }, "the exit");
+        script.wait_for("exit 3");
+        // The socket closes as the process ends, a moment before it can be
+        // collected: stop() still says how it ended.
+        require(program->stop() == "exited with status 3", program->stop());
+    }
+    {
+        Scripted script("die\n");
+        auto program = Program::start(program_path(), 1, {560, 220}, error);
+        require(program != nullptr, error);
+        Message got;
+        script.wait([&] { return program->receive(got) == Received::ended; }, "the signal");
+        require(program->stop() == "was ended by signal 15 (Terminated)", program->stop());
+    }
+    // A program that never reads and never exits: sending gives up, and
+    // closing still ends it at once.
+    {
+        Scripted script("ignore\n");
+        auto program = Program::start(program_path(), 1, {560, 220}, error);
+        require(program != nullptr, error);
+        script.wait_for("ignore");
+        std::size_t queued = 0;
+        while (program->send(Kind::report, std::string(most_payload, 'r')))
+            require(++queued < 10000, "sending to a stuck program never stopped");
+        const auto before = std::chrono::steady_clock::now();
+        require(program->stop() == "was stopped", program->stop());
+        require(std::chrono::steady_clock::now() - before < std::chrono::seconds(2),
+                "stopping a stuck program took too long");
+    }
+}
+
+// Nothing started above is left, running or waiting to be collected.
+void none_left() {
+    for (const auto& entry : std::filesystem::directory_iterator("/proc")) {
+        const std::string name = entry.path().filename();
+        if (name.find_first_not_of("0123456789") != std::string::npos)
+            continue;
+        std::ifstream status(entry.path() / "status");
+        std::string line, parent;
+        while (std::getline(status, line))
+            if (line.starts_with("PPid:"))
+                parent = line.substr(5);
+        if (!parent.empty() && std::stol(parent) == ::getpid())
+            require(false, "process " + name + " was left behind");
+    }
+}
+} // namespace
+
+int main() {
+    try {
+        payloads();
+        packets();
+        sockets();
+        faces();
+        starts_and_stops();
+        none_left();
+    } catch (const std::exception& error) {
+        std::cerr << "window tests failed: " << error.what() << '\n';
+        return 1;
+    }
+    return 0;
+}

@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// PLUG-112: a window program without a window, for the tests of the
+// plug-in's side (window_tests.cpp, tests/vst3/editor_linux_tests.cpp). It
+// takes a real window program's arguments, then carries out the commands
+// in the file CONVOLVER_WINDOW_SCRIPT names, one a line, and appends what
+// it was started with and each message it receives to the file
+// CONVOLVER_WINDOW_RECORD names, a line each, so a test can wait for a
+// line. Commands:
+//   hello [version]   say hello (this build's version, or another)
+//   shown             say the window is shown
+//   load PATH         ask for a filter file
+//   bypass 0|1        set Bypass
+//   failed TEXT       say why no window can be shown
+//   raw HEX           send these bytes as one packet
+//   expect KIND       read until a message of this kind has arrived
+//   sleep MS
+//   exit STATUS       exit at once
+//   die               end by a signal (SIGTERM), as a crash would
+//   ignore            stop reading and never exit
+//   close             close the socket and never exit
+// After the last command it reads until the plug-in closes the socket.
+#include "host_report.hpp"
+#include "messages.hpp"
+#include <algorithm>
+#include <chrono>
+#include <csignal>
+#include <cstdlib>
+#include <fcntl.h>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <poll.h>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+
+namespace {
+using namespace convolver::window;
+
+std::ofstream record;
+int fd = -1;
+
+void note(const std::string& line) {
+    record << line << '\n' << std::flush;
+}
+
+const char* name(Kind kind) {
+    switch (kind) {
+    case Kind::hello:
+        return "hello";
+    case Kind::report:
+        return "report";
+    case Kind::bypass:
+        return "bypass";
+    case Kind::size:
+        return "size";
+    case Kind::shown:
+        return "shown";
+    case Kind::load:
+        return "load";
+    case Kind::set_bypass:
+        return "set_bypass";
+    case Kind::failed:
+        return "failed";
+    }
+    return "unknown";
+}
+
+void describe(const Message& message) {
+    std::ostringstream line;
+    line << name(message.kind);
+    if (message.kind == Kind::hello) {
+        const auto version = read_number(message.payload);
+        line << ' ' << (version ? std::to_string(*version) : "unreadable");
+    } else if (message.kind == Kind::bypass) {
+        const auto on = read_flag(message.payload);
+        line << ' ' << (on ? (*on ? "1" : "0") : "unreadable");
+    } else if (message.kind == Kind::size) {
+        const auto size = read_size(message.payload);
+        if (size)
+            line << ' ' << size->width << ' ' << size->height;
+        else
+            line << " unreadable";
+    } else if (message.kind == Kind::report) {
+        if (message.payload.empty()) {
+            line << " none";
+        } else if (const auto report = convolver::decode_report(message.payload)) {
+            line << ' ' << report->status_name << '|' << report->filter_name << '|'
+                 << report->filter_refused;
+        } else {
+            line << " unreadable";
+        }
+    }
+    note(line.str());
+}
+
+// Reads one message, waiting for it; false when the plug-in has gone.
+bool read_one(Message& message) {
+    for (;;) {
+        pollfd waiting{fd, POLLIN, 0};
+        if (::poll(&waiting, 1, -1) < 0)
+            continue;
+        const Received got = receive(fd, message);
+        if (got == Received::ended || got == Received::unreadable) {
+            note("end");
+            return false;
+        }
+        if (got == Received::message) {
+            describe(message);
+            return true;
+        }
+    }
+}
+
+std::string bytes_of(const std::string& hex) {
+    std::string out;
+    for (std::size_t i = 0; i + 1 < hex.size(); i += 2)
+        out.push_back(static_cast<char>(std::stoi(hex.substr(i, 2), nullptr, 16)));
+    return out;
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    const char* script_path = std::getenv("CONVOLVER_WINDOW_SCRIPT");
+    const char* record_path = std::getenv("CONVOLVER_WINDOW_RECORD");
+    if (!script_path || !record_path)
+        return 64;
+    // The descriptors this process was given, before it opens any, to show
+    // that none of the host's reached it. The listing's own descriptor has
+    // closed by the time each is checked.
+    std::vector<int> listed, open;
+    for (const auto& entry : std::filesystem::directory_iterator("/proc/self/fd"))
+        listed.push_back(std::atoi(entry.path().filename().c_str()));
+    for (const int number : listed)
+        if (::fcntl(number, F_GETFD) != -1)
+            open.push_back(number);
+    std::sort(open.begin(), open.end());
+    record.open(record_path, std::ios::app);
+    std::string started = "start";
+    for (int i = 1; i < argc; ++i) {
+        started += ' ';
+        started += argv[i];
+        if (std::string(argv[i]) == "--socket" && i + 1 < argc)
+            fd = std::atoi(argv[i + 1]);
+    }
+    started += " open:";
+    for (const int number : open)
+        started += ' ' + std::to_string(number);
+    note(started);
+    if (fd < 0)
+        return 64;
+
+    std::ifstream script(script_path);
+    std::string line;
+    Message message;
+    while (std::getline(script, line)) {
+        std::istringstream words(line);
+        std::string command, rest;
+        words >> command;
+        std::getline(words >> std::ws, rest);
+        if (command == "hello") {
+            const auto version =
+                rest.empty() ? protocol_version : static_cast<std::uint32_t>(std::stoul(rest));
+            send(fd, Kind::hello, number(version), Wait::for_room);
+        } else if (command == "shown") {
+            send(fd, Kind::shown, {}, Wait::for_room);
+        } else if (command == "load") {
+            send(fd, Kind::load, rest, Wait::for_room);
+        } else if (command == "bypass") {
+            send(fd, Kind::set_bypass, flag(rest == "1"), Wait::for_room);
+        } else if (command == "failed") {
+            send(fd, Kind::failed, rest, Wait::for_room);
+        } else if (command == "raw") {
+            const std::string bytes = bytes_of(rest);
+            // NOLINTNEXTLINE(bugprone-unused-return-value): a test's deliberate bad packet.
+            static_cast<void>(::write(fd, bytes.data(), bytes.size()));
+        } else if (command == "expect") {
+            do {
+                if (!read_one(message))
+                    return 0;
+            } while (rest != name(message.kind));
+        } else if (command == "sleep") {
+            std::this_thread::sleep_for(std::chrono::milliseconds(std::stol(rest)));
+        } else if (command == "exit") {
+            note("exit " + rest);
+            return std::atoi(rest.c_str());
+        } else if (command == "die") {
+            note("die");
+            std::raise(SIGTERM);
+        } else if (command == "close") {
+            note("close");
+            ::close(fd);
+            for (;;)
+                ::pause();
+        } else if (command == "ignore") {
+            note("ignore");
+            for (;;)
+                ::pause();
+        }
+    }
+    while (read_one(message)) {
+    }
+    return 0;
+}

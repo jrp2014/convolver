@@ -72,7 +72,9 @@ endif()
 # Convolver builds or formats in one host keep their own windows. VST3-12:
 # on Windows a Win32 view (editor_win.cpp) with its Common Controls 6
 # manifest, which MSVC merges into the DLL's own (resource 2) and MinGW
-# builds take from a resource script. No window on Linux yet (VST3-13).
+# builds take from a resource script. No window on Linux yet (VST3-13),
+# but for the prototype of one that CONVOLVER_BUILD_LINUX_WINDOW builds
+# (PLUG-112, editor_linux.cpp).
 # The bundle and convolver_vst3_test_adapter (below) compile these sources.
 # The .mm files compile as CXX, as the SDK's own .mm files do: enabling
 # OBJCXX here would turn the SDK's .mm files, in a directory added before,
@@ -99,6 +101,10 @@ elseif(WIN32)
         list(APPEND vst3_editor_sources "${CMAKE_CURRENT_SOURCE_DIR}/editor_win.rc")
     endif()
     set(vst3_editor_libraries comctl32 oleacc shell32 ole32 uuid)
+elseif(CONVOLVER_BUILD_LINUX_WINDOW)
+    # PLUG-112, a prototype: the view starts a window program (plugins/window).
+    set(vst3_editor_sources "${CMAKE_CURRENT_SOURCE_DIR}/editor_linux.cpp")
+    set(vst3_editor_libraries convolver_window_program)
 else()
     set(vst3_editor_sources "${CMAKE_CURRENT_SOURCE_DIR}/editor_none.cpp")
 endif()
@@ -253,6 +259,20 @@ if(CONVOLVER_BUILD_TESTS)
         add_test(NAME vst3.editor COMMAND convolver_vst3_editor_tests
             "${CMAKE_CURRENT_BINARY_DIR}/vst3-editor.bmp")
         set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 180)
+    elseif(CONVOLVER_BUILD_LINUX_WINDOW)
+        # PLUG-112, a prototype: the view with this test as the host and
+        # the scripted window program, which is beside the test, where the
+        # view looks for its program. It needs no display.
+        convolver_vst3_test_program(convolver_vst3_editor_tests
+            "${PROJECT_SOURCE_DIR}/tests/vst3/editor_linux_tests.cpp")
+        target_link_libraries(convolver_vst3_editor_tests PRIVATE sdk_hosting)
+        target_include_directories(convolver_vst3_editor_tests PRIVATE
+            "${PROJECT_SOURCE_DIR}/tests/window")
+        set_target_properties(convolver_vst3_editor_tests PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${convolver_window_test_dir}")
+        add_dependencies(convolver_vst3_editor_tests convolver_window_scripted)
+        add_test(NAME vst3.editor COMMAND convolver_vst3_editor_tests)
+        set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;window;real-libraries" TIMEOUT 180)
     endif()
     if(CONVOLVER_VST3_RUNTIME_VALIDATION)
         find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)

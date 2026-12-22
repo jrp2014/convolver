@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// PLUG-112 (a prototype): the plug-in's side of its window program on Linux.
+// The plug-in starts the program directly (posix_spawn, no shell) from the
+// folder its own library is in, gives it the host's X11 window and one end
+// of a socket pair (messages.hpp), and stops and collects it when the window
+// closes. No toolkit or desktop library enters the host's process: this
+// file needs only the C library. Every call is made on the host's UI thread
+// and none waits for the program, except stop(), which waits only for the
+// kernel to end a process it has killed.
+#pragma once
+#include "messages.hpp"
+#include <memory>
+#include <string>
+#include <string_view>
+#include <sys/types.h>
+
+namespace convolver::window {
+// The folder of the library or program that holds `address` (a function or
+// an object of it), as the dynamic linker names it; empty when it cannot say.
+std::string module_folder(const void* address);
+// The window program to start from `folder`: "convolver-window-" and a
+// face's name. The prototype has three faces and no chosen one, so the
+// environment's CONVOLVER_WINDOW_FACE names the face to use (lower-case
+// letters and digits only, so it can name no other folder's program);
+// without it, the first of qt6, gtk4 and web that is there. Empty when the
+// folder has no such program.
+std::string face_program(const std::string& folder);
+
+class Program {
+  public:
+    // Starts the program at `path` for the host's window `parent` (an X11
+    // window ID) of `size`. Nothing, with `error` saying why, when it could
+    // not be started. A program that starts and then fails (a missing
+    // desktop library, no display) is seen later, as its socket ending.
+    static std::unique_ptr<Program> start(const std::string& path, unsigned long parent, Size size,
+                                          std::string& error);
+    ~Program(); // stop().
+    Program(const Program&) = delete;
+    Program& operator=(const Program&) = delete;
+
+    // The plug-in's end of the socket pair, readable when a message waits or
+    // the program has gone; -1 once stopped.
+    int socket() const noexcept {
+        return socket_;
+    }
+    // False when the message was not sent: the program has gone or has
+    // stopped reading (the host's thread never waits for it).
+    bool send(Kind kind, std::string_view payload) noexcept;
+    Received receive(Message& out);
+    // Closes the socket, ends the program if it still runs, collects it and
+    // says how it ended: "exited with status 0", "was ended by signal 11
+    // (Segmentation fault)", or "was stopped" when this call had to end it.
+    // The first call's answer is kept for later ones.
+    const std::string& stop();
+
+  private:
+    Program() = default;
+    pid_t pid_ = -1;
+    int handle_ = -1; // A pidfd for pid_, where the kernel gives one.
+    int socket_ = -1;
+    bool stopped_ = false;
+    std::string ending_;
+};
+} // namespace convolver::window

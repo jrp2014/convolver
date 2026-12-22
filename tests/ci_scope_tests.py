@@ -1001,6 +1001,8 @@ FORMAT_REFERENCES = {
         'tests/release/windows_installer.py': 'imports moduleinfo_fixture.py, which builds the candidates (REL-31)',
         'tests/release/clean_machine.py': 'runs the VST3 validator on installed Windows packages (CI-88)',
         'scripts/release/responsiveness.py': "times the candidate source's VST3 build, on manual tag runs (REL-44)",
+        'plugins/window/CMakeLists.txt': 'a comment; the Linux window prototype counts as shared code (PLUG-112)',
+        'tests/window/scripted_program.cpp': 'a comment',
     },
     'au': {
         'CMakeLists.txt': 'adds plugins/au only with CONVOLVER_BUILD_AU',
@@ -1011,6 +1013,7 @@ FORMAT_REFERENCES = {
         '.github/workflows/publish.yml': 'a dry-run trigger path (macOS clean machines); runs only on its own paths',
         'tests/release/source_build.py': 'a local check of the source archive; CI does not run it',
         'scripts/release/responsiveness.py': "times the candidate source's Audio Unit, on manual tag runs (REL-44)",
+        'plugins/window/messages.hpp': 'a comment',
     },
     'editor': {
         'plugins/vst3/CMakeLists.txt': 'compiles the window on macOS; editor changes run VST3',
