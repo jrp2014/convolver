@@ -140,7 +140,7 @@ names the channels Ardour gave it
   most 2 inputs and 2 outputs, even when you set more outputs in its Pin
   Connections window, so a 2→6 crossover plays silence. Use the LV2
   plug-in for it. On a mono track, Ardour 9.11 and later give Convolver
-  1 input and 1 output, and a mono filter plays. Earlier releases give it
+  1 input and 1 output, and a mono filter plays. Ardour 9.0 to 9.10 give it
   2 inputs and 2 outputs, feeding the track's channel to both, after the
   same declined offer as on a Strict-I/O track; a mono filter then plays
   on each of the two channels, so it filters the track's audio too. The

@@ -9,8 +9,9 @@ No Linux distribution packages Ardour's newest release (Ubuntu 26.04 has
 9.0, Debian and Fedora 9.8 on 22 December 2026), and fixes the test depends
 on, such as the VST3 mono layout (Ardour 9.11), arrive only in new releases.
 So CI builds the newest release tag of Ardour's repository, as the release
-policy's test_sources.ardour names it, once per release, and caches the
-installed prefix (.github/actions/ardour).
+policy's test_sources.ardour names it, and caches the installed prefix
+(.github/actions/ardour), so a job builds only when no cache entry has
+that release and this script.
 
 `newest` names that release (version, tag, commit) without cloning it: the
 cache key. `build` clones a release tag: the one --tag and --revision name,
@@ -23,7 +24,8 @@ installed programs load (runtime-packages.txt), which a job that restores
 the prefix from its cache installs.
 
 Building needs Ardour's build dependencies (Ubuntu: apt-get build-dep
-ardour, with deb-src enabled) and takes about 20 minutes on four cores.
+ardour, with deb-src enabled, and libjpeg-dev for Ardour's bundled
+toolkit) and dpkg, and takes 20 to 33 minutes on four cores.
 """
 
 import argparse
@@ -152,6 +154,13 @@ def build(prefix, tag=None, revision=None, jobs=None):
     """Builds the release `tag` at `revision`, the newest release when neither is given."""
     if (tag is None) != (revision is None):
         raise SystemExit('name both --tag and --revision, or neither for the newest release')
+    # The package list is made after the build: check for its tools first.
+    missing = [name for name in ('ldd', 'dpkg') if shutil.which(name) is None]
+    if missing:
+        raise SystemExit(
+            f'{" and ".join(missing)} not on PATH: the build records the Ubuntu packages its programs load, '
+            'so it runs on Ubuntu or Debian'
+        )
     if tag is None:
         _, tag, revision = newest()
     version = upstream.tag_version(rule(), tag)

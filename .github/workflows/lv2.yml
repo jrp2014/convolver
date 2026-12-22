@@ -239,8 +239,8 @@ jobs:
   # the session, reopens it and exports it in separate processes with
   # latency compensation; the export must match the oracle in time
   # (tests/plugins/ardour_tests.py, which the VST3 workflow runs on the VST3
-  # bundle). Ardour is its newest release, built from source once per
-  # release and cached (HOST-25): the build takes about 20 minutes of the limit.
+  # bundle). Ardour is its newest release, built from source and cached
+  # (HOST-25): a build takes 20 to 33 minutes of the limit.
   ardour:
     needs: scope
     if: needs.scope.outputs.build == 'true'

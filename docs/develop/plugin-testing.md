@@ -1050,16 +1050,21 @@ Latency:
 
 **Which Ardour.** The jobs test Ardour's newest release (HOST-25), as users
 who download Ardour get it, because no distribution packages it: Ubuntu
-26.04 has 9.0, and Debian and Fedora had 9.8 when 9.12 came out. The
+26.04 has 9.0, and Debian and Fedora had 9.8 on 22 December 2026. The
 [`ardour` action](../../.github/actions/ardour/action.yml) names the newest
 release tag of Ardour's repository
 ([`ardour_build.py newest`](../../tests/plugins/ardour_build.py), from the
 release policy's `test_sources`), restores its build from the Actions
 cache, or else builds it with `ardour_build.py build` (Ubuntu's build
 dependencies for its own `ardour` package, then Ardour's `waf` with the
-Dummy backend; about 20 minutes) and caches the installed folder. A
-restored build installs only the Ubuntu packages its build recorded
-(`runtime-packages.txt`). The job summary names the release and commit.
+Dummy backend; 20 to 33 minutes) and caches the installed folder. A job
+builds only when no cache entry it can see has the key (the release's
+commit, the runner image and the build script): the first run of a new
+release, where both workflows can build at once, again after a change to
+`ardour_build.py` or 7 days unused, and in a pull request whose own
+entries do not have it yet, as GitHub keeps a pull request's entries to
+that pull request. A restored build installs only the Ubuntu packages its
+build recorded (`runtime-packages.txt`). The job summary names the release and commit.
 When a release tag lacks a file, `FIXES` in `ardour_build.py` adds it from
 the Ardour commit that has it, for that tag only, and the build names an
 entry for an older release as one to delete: 9.12's tag lacks
@@ -1073,7 +1078,8 @@ Strict-I/O track in either format, since the insert keeps 2 outputs, so
 the crossover cases run on Flexible-I/O tracks. Since Ardour 9.11, a mono
 track gives the VST3 1 in, 1 out on either kind of track (Ardour's
 `41cddfe`; until then its mono request reached Convolver as no channels,
-HOST-10). A VST3 crossover is not run: Ardour cuts a request for more
+HOST-10), so the VST3 `mono` case on a Flexible-I/O track checks what the
+retired cases that set its channels by hand checked. A VST3 crossover is not run: Ardour cuts a request for more
 channels than the plug-in's default bus (2) to that width
 (`VST3PI::request_bus_layout`), even when the outputs are set by hand in
 Pin Connections. On Ardour 9.12, a stereo track with the outputs set to 6
@@ -1132,17 +1138,17 @@ The script gives the new track's route group as an empty
 `ARDOUR.RouteGroup()`, as Ardour's own scripts do; given `nil`, Ardour 9's
 Lua tool crashed (HOST-7).
 
-The tests set `ARDOUR_NO_PATCHFILES=1` only for `ardour9-new_session`
-(HOST-8). These audio sessions need no MIDI instrument names, and Ardour
-can abort while shutting down its MIDI patch loader after writing the
-session ("FATAL: exception not rethrown"): 7 of 11 sessions in five CI runs
-on 9.0, and 27 of 30 on 9.12, none of 30 with the setting. Session
-creation must exit successfully, and the test also fails if glibc prints
-that message on standard error even when the main thread exits with status
-zero. [`ardour_harness_tests.py`](../../tests/plugins/ardour_harness_tests.py)
-checks these rules, the export's single attempt and the build script's
-fixes and package list in pre-commit. Scanning, recording, reopening and
-exporting keep their usual environment.
+The tests run every Ardour process with `ARDOUR_NO_PATCHFILES=1` (HOST-8).
+These audio sessions need no MIDI instrument names, and a short-lived
+Ardour tool can abort while shutting down its MIDI patch loader
+("FATAL: exception not rethrown"): 7 of 11 session creations in five CI
+runs on 9.0; on 9.12, 27 of 30 session creations and 5 of 20 reopenings,
+none with the setting. Every Ardour process must exit successfully, and
+the test also fails if glibc prints that message on standard error even
+when the process exits with status zero.
+[`ardour_harness_tests.py`](../../tests/plugins/ardour_harness_tests.py)
+checks these rules, the tool lookup, the export's single attempt and the
+build script's fixes and package list in pre-commit.
 
 Older Ardour releases needed more: Ardour 8's Lua tool took `nil` for the
 route group, Ardour 8.4's export sometimes corrupted its heap and aborted
@@ -1154,8 +1160,9 @@ None of that is needed on 9.12; the evidence is
 Ardour's configuration and home folder go to a temporary folder;
 `CONVOLVER_ARDOUR_KEEP=DIR` keeps the sessions and exports in `DIR`, a new
 or empty folder, to inspect. To build the newest Ardour into a folder (with
-its build dependencies installed: on Ubuntu, enable `deb-src` and run
-`sudo apt-get build-dep ardour`), then run the test on the LV2 bundle and on
+its build dependencies installed: on Ubuntu, enable `deb-src`, then run
+`sudo apt-get build-dep ardour` and `sudo apt-get install libjpeg-dev`, which
+Ardour's bundled toolkit needs), then run the test on the LV2 bundle and on
 the VST3 bundle of a [VST3 build](build.md#vst3):
 
 ```sh

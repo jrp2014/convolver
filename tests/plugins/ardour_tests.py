@@ -34,7 +34,8 @@ ardour9-export) and its VST3 scanner beside them (PREFIX/lib/ardour9/
 ardour-vst3-scanner). CI builds Ardour's newest release with
 ardour_build.py (HOST-25); Ubuntu's `ardour` package lags behind it.
 Ardour's configuration and the plug-in's VST3 folder go to a temporary home
-folder, not the user's. Session creation and the export must succeed.
+folder, not the user's. Every Ardour process runs without Ardour's MIDI
+patch files (HOST-8), and any process that aborts fails the test.
 """
 
 import json
@@ -106,12 +107,28 @@ CASES = {
 def tool(name):
     """Ardour 9's headless tool: ardour9-lua, ardour9-new_session, ardour9-export."""
     path = shutil.which(f'ardour{MAJOR}-{name}')
-    if not path:
+    if path:
+        return path
+    # CI builds the newest release, which may be a new major version.
+    others = sorted(
+        {
+            found.name
+            for folder in os.environ.get('PATH', '').split(os.pathsep)
+            if folder
+            for found in pathlib.Path(folder).glob(f'ardour*-{name}')
+            if re.fullmatch(rf'ardour\d+-{re.escape(name)}', found.name)
+        }
+    )
+    if others:
         sys.exit(
-            f"Ardour's headless tool ardour{MAJOR}-{name} is not on PATH; build the newest Ardour with "
-            'tests/plugins/ardour_build.py (docs/develop/plugin-testing.md#ardour-headless)'
+            f'{", ".join(others)} on PATH, but this test is written for Ardour {MAJOR} (ardour{MAJOR}-{name}): '
+            'a new major release is out; set MAJOR in tests/plugins/ardour_tests.py and check the Lua scripts '
+            'against it'
         )
-    return path
+    sys.exit(
+        f"Ardour's headless tool ardour{MAJOR}-{name} is not on PATH; build the newest Ardour with "
+        'tests/plugins/ardour_build.py (docs/develop/plugin-testing.md#ardour-headless)'
+    )
 
 
 def scanner(lua_tool):
@@ -195,11 +212,18 @@ def plugin_uri(inputs, outputs):
     sys.exit(f'no discrete {inputs} in, {outputs} out layout in plugins/identities.json')
 
 
+# glibc's message when a thread's forced unwind is swallowed: Ardour's MIDI
+# patch loader can print it as the process exits, even with exit status 0.
+FATAL = 'FATAL: exception not rethrown'
+
+
 def run(command, environment, timeout=300, *, check=True):
     print('+', ' '.join(str(part) for part in command), flush=True)
     result = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=timeout, check=False)
     sys.stdout.write(result.stdout)
     sys.stdout.write(result.stderr)
+    if FATAL in result.stderr:
+        sys.exit(f'{pathlib.Path(command[0]).name}: {FATAL} (exit code {result.returncode})')
     if check and result.returncode != 0:
         sys.exit(f'{pathlib.Path(command[0]).name} failed with exit code {result.returncode}')
     return result
@@ -210,17 +234,8 @@ EXPORT_TIMEOUT = 120
 
 
 def new_session(tool_path, environment, session, name, outputs):
-    """Create an audio session without loading Ardour's MIDI patch files (HOST-8).
-
-    Ardour 9.0 to 9.12 can abort as ardour9-new_session exits after loading
-    them (27 of 30 sessions on 9.12, none of 30 without them).
-    """
-    command = [tool_path, '-m', str(outputs), '-s', str(RATE), session, name]
-    result = run(command, {**environment, 'ARDOUR_NO_PATCHFILES': '1'})
-    # The loader can print glibc's fatal error just as the main thread exits with status 0.
-    fatal = 'FATAL: exception not rethrown'
-    if fatal in result.stderr:
-        sys.exit(f'{name}: {pathlib.Path(tool_path).name}: {fatal}')
+    """Create an audio session, its master bus one channel per plug-in output."""
+    run([tool_path, '-m', str(outputs), '-s', str(RATE), session, name], environment)
 
 
 def export(tool_path, environment, exported, session, name):
@@ -366,6 +381,24 @@ def check(tools, environment, directory, plugin_tool, format_name, fixture_name,
     return worst
 
 
+def ardour_environment(directory):
+    """Ardour's settings for this test: its configuration and plug-in folders under directory."""
+    return {
+        **os.environ,
+        # Ardour lists VST3 plug-ins and their presets under ~/.vst3.
+        'HOME': str(directory / 'home'),
+        'LV2_PATH': str(directory / 'lv2'),
+        'XDG_CONFIG_HOME': str(directory / 'config'),
+        'XDG_CACHE_HOME': str(directory / 'cache'),
+        'XDG_STATE_HOME': str(directory / 'home' / '.local' / 'state'),
+        # HOST-8: Ardour 9.0 to 9.12 can abort as a short-lived tool exits
+        # while its MIDI patch loader is still reading; these audio sessions
+        # need no patch files. On 9.12, 27 of 30 session creations and 5 of 20
+        # reopenings aborted with them, none without.
+        'ARDOUR_NO_PATCHFILES': '1',
+    }
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
@@ -388,15 +421,7 @@ def main():
         (directory / 'lv2').mkdir()
         (directory / 'sessions').mkdir()
         (directory / 'home').mkdir()
-        environment = {
-            **os.environ,
-            # Ardour lists VST3 plug-ins and their presets under ~/.vst3.
-            'HOME': str(directory / 'home'),
-            'LV2_PATH': str(directory / 'lv2'),
-            'XDG_CONFIG_HOME': str(directory / 'config'),
-            'XDG_CACHE_HOME': str(directory / 'cache'),
-            'XDG_STATE_HOME': str(directory / 'home' / '.local' / 'state'),
-        }
+        environment = ardour_environment(directory)
         if format_name == 'LV2':
             shutil.copytree(bundle, directory / 'lv2' / bundle.name)
         else:

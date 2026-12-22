@@ -6,9 +6,12 @@ description: >-
   (HOST-25, tests/plugins/ardour_tests.py). No distribution packages it, so
   tests/plugins/ardour_build.py builds it from its release tag, about 20
   minutes on a runner, and the installed prefix is cached under the release's
-  commit, the runner image's system and the build script, so each new
-  release is built once; a restored prefix needs only the Ubuntu packages
-  its build recorded.
+  commit, the runner image's system and the build script. A job builds it
+  only when no cache entry it can see has that key: the first run of a new
+  release (two workflows starting together can both build), and again
+  after a change to the build script or 7 days unused, and a pull request's
+  entries serve only that pull request. A restored prefix needs only the
+  Ubuntu packages its build recorded.
 outputs:
   version:
     description: The Ardour release on PATH, such as 9.12
@@ -32,16 +35,21 @@ runs:
           ${{ format('ardour-v1-{0}-{1}-{2}-{3}-{4}', runner.arch, steps.newest.outputs.image,
           steps.newest.outputs.version, steps.newest.outputs.revision,
           hashFiles('tests/plugins/ardour_build.py')) }}
-    - name: Build it (once per release)
+    - name: Build it (when no cache entry has the key)
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
         # Ubuntu's build dependencies for its own Ardour package, from its
-        # source package; libjpeg-dev, which Ardour's bundled toolkit also needs.
+        # source package, and libjpeg-dev, which Ardour's bundled toolkit
+        # also needs. apt_install.sh fetches both without waiting on a slow
+        # mirror (CI-99); its first call also reads the source index.
         sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
-        sudo apt-get update -qq
-        sudo DEBIAN_FRONTEND=noninteractive apt-get build-dep -y -qq ardour
         scripts/apt_install.sh --no-install-recommends libjpeg-dev
+        plan=$(apt-get build-dep -s -qq ardour)
+        mapfile -t needed < <(awk '/^Inst /{print $2}' <<< "$plan")
+        if ((${#needed[@]})); then
+          scripts/apt_install.sh --no-install-recommends "${needed[@]}"
+        fi
         python tests/plugins/ardour_build.py build --prefix "${{ steps.newest.outputs.prefix }}" \
           --tag "${{ steps.newest.outputs.tag }}" --revision "${{ steps.newest.outputs.revision }}"
     - name: Keep its build

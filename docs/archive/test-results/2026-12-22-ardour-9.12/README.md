@@ -34,6 +34,9 @@ describes what runs now.
 | `ardour9-export` of the LV2 crossover session at Latency 256, 60 times | 60 exit status 0 |
 | `ardour9-new_session` (1, 2 or 6 channels), 30 times | 27 aborted (status 134) with `FATAL: exception not rethrown`, each after `Error parsing MIDI patch file .../Roland_Bass&Drums_Expansion.midnam`; the session was written first |
 | The same with `ARDOUR_NO_PATCHFILES=1`, 30 times | 0 aborted |
+| `ardour9-lua` running `ardour_reopen.lua` on a saved session, 20 times each on two builds of 9.12 (the independent review of PR #778) | 5 and 4 aborted with `FATAL: exception not rethrown`, and three full test runs (LV2 twice, VST3 once) each failed at a reopening |
+| The same with `ARDOUR_NO_PATCHFILES=1`, 20 times | 0 aborted |
+| The tests with `ARDOUR_NO_PATCHFILES=1` for every Ardour process: LV2 three times, VST3 once | All passed, 22 reopenings without an abort; worst error 5.51e-8 for LV2, 5.24e-8 for VST3 |
 | VST3 parameter names in Ardour's list | Gain, `hidden`, Mix, `hidden`, Bypass, as on 9.0 |
 
 ## What the test needed for older Ardour

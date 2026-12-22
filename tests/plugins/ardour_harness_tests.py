@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Check the Ardour test's session creation and export, and the newest Ardour's build, without Ardour."""
+"""Check how the Ardour test runs Ardour's tools, and the newest Ardour's build, without Ardour."""
 
 import contextlib
 import importlib.util
@@ -23,35 +23,45 @@ ardour_build = importlib.util.module_from_spec(BUILD_SPEC)
 BUILD_SPEC.loader.exec_module(ardour_build)
 
 
-class NewSession(unittest.TestCase):
-    def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.session = pathlib.Path(folder.name)
-        self.environment = {'HOME': str(self.session)}
-        self.tool = 'ardour9-new_session'
+class Run(unittest.TestCase):
+    def run_tool(self, returncode=0, stderr='', *, check=True):
+        result = subprocess.CompletedProcess([], returncode, '', stderr)
+        with patch.object(subprocess, 'run', return_value=result), contextlib.redirect_stdout(io.StringIO()):
+            return ardour_tests.run(['ardour9-lua', 'ardour_reopen.lua'], {}, check=check)
 
-    def create(self, returncode=0, stderr=''):
-        output = f"Created session in '{self.session}'\n"
-        (self.session / 'mono.ardour').touch()
-        result = subprocess.CompletedProcess([], returncode, output, stderr)
-        with patch.object(subprocess, 'run', return_value=result) as launch, contextlib.redirect_stdout(io.StringIO()):
-            ardour_tests.new_session(self.tool, self.environment, self.session, 'mono', 1)
-        launch.assert_called_once()
-        return launch.call_args.kwargs['env']
+    def test_every_ardour_process_skips_midi_patch_files(self):
+        environment = ardour_tests.ardour_environment(pathlib.Path('test'))
+        self.assertEqual(environment['ARDOUR_NO_PATCHFILES'], '1')
 
-    def test_only_session_creation_skips_midi_patch_files(self):
-        self.assertEqual(self.create(), {'HOME': str(self.session), 'ARDOUR_NO_PATCHFILES': '1'})
-        self.assertEqual(self.environment, {'HOME': str(self.session)})
-
-    def test_abort_fails_even_after_saving_the_session(self):
+    def test_an_abort_fails(self):
         for message in ('FATAL: exception not rethrown', 'pure virtual method called'):
             with self.subTest(message=message), self.assertRaisesRegex(SystemExit, f'exit code {-signal.SIGABRT}'):
-                self.create(-signal.SIGABRT, message)
+                self.run_tool(-signal.SIGABRT, message)
 
-    def test_fatal_diagnostic_can_race_with_normal_exit(self):
-        with self.assertRaisesRegex(SystemExit, 'FATAL'):
-            self.create(0, 'FATAL: exception not rethrown\n')
+    def test_the_fatal_message_fails_even_with_exit_status_0(self):
+        for check in (True, False):
+            with self.subTest(check=check), self.assertRaisesRegex(SystemExit, r'ardour9-lua: FATAL.*exit code 0'):
+                self.run_tool(0, 'FATAL: exception not rethrown\n', check=check)
+
+
+class Tool(unittest.TestCase):
+    def find(self, *names):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in names:
+                (pathlib.Path(folder) / name).touch(mode=0o755)
+            with patch.dict('os.environ', {'PATH': folder}):
+                return ardour_tests.tool('lua')
+
+    def test_the_tool_of_ardour_9(self):
+        self.assertTrue(self.find('ardour9-lua').endswith('ardour9-lua'))
+
+    def test_a_new_major_release_is_named(self):
+        with self.assertRaisesRegex(SystemExit, 'ardour10-lua on PATH, but this test is written for Ardour 9'):
+            self.find('ardour10-lua')
+
+    def test_no_ardour_points_at_the_build(self):
+        with self.assertRaisesRegex(SystemExit, 'ardour9-lua is not on PATH; build the newest Ardour'):
+            self.find('ardour10-lua-helper')
 
 
 class Export(unittest.TestCase):
@@ -133,6 +143,16 @@ class Build(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'both --tag and --revision'):
             ardour_build.build('prefix', tag='9.12')
 
+    def test_a_build_without_dpkg_stops_before_cloning(self):
+        def clone(remote, tag, directory):
+            self.fail('cloned without the tools the package list needs')
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(ardour_build, 'clone', clone))
+            stack.enter_context(patch.object(ardour_build.shutil, 'which', lambda name: None))
+            stack.enter_context(self.assertRaisesRegex(SystemExit, 'ldd and dpkg not on PATH'))
+            ardour_build.build('prefix', tag='9.12', revision='e' * 40)
+
     def test_a_moved_tag_is_refused_and_an_earlier_checkout_replaced(self):
         with tempfile.TemporaryDirectory() as folder:
             source = pathlib.Path(folder) / 'ardour-source'
@@ -147,6 +167,7 @@ class Build(unittest.TestCase):
             with contextlib.ExitStack() as stack:
                 stack.enter_context(patch.dict('os.environ', {'RUNNER_TEMP': folder}))
                 stack.enter_context(patch.object(ardour_build, 'clone', clone))
+                stack.enter_context(patch.object(ardour_build.shutil, 'which', lambda name: f'/usr/bin/{name}'))
                 stack.enter_context(self.assertRaisesRegex(SystemExit, 'the tag moved'))
                 ardour_build.build(pathlib.Path(folder) / 'prefix', tag='9.12', revision='e' * 40)
             self.assertEqual(seen, [False])
