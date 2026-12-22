@@ -1244,15 +1244,17 @@ void Editor::paint_sheet(HWND view, HDC dc) {
             SetDCPenColor(dc, GetSysColor(COLOR_3DSHADOW));
             Rectangle(dc, bar.left, bar.top, bar.right, bar.bottom);
             SelectObject(dc, old_brush);
-            // PLUG-113: emptied first, since a new level repaints only the
-            // bar, without erasing it: a lower one would leave the last.
+            // PLUG-113: the empty part too, since a new level repaints only
+            // the bar, without erasing it: a lower one would leave the last.
             RECT fill = bar;
             InflateRect(&fill, -1, -1);
-            FillRect(dc, &fill, GetSysColorBrush(COLOR_WINDOW));
-            fill.right =
+            RECT empty = fill;
+            empty.left = fill.right =
                 fill.left + static_cast<LONG>(std::lround((fill.right - fill.left) * level_fill_));
             if (fill.right > fill.left)
                 FillRect(dc, &fill, GetSysColorBrush(COLOR_HIGHLIGHT));
+            if (empty.right > empty.left)
+                FillRect(dc, &empty, GetSysColorBrush(COLOR_WINDOW));
         }
     }
     SelectObject(dc, old_pen);
