@@ -2193,7 +2193,11 @@ void response_workspace() {
         [view takeSize:NSMakeSize(300, NSHeight(view.frame)) user:NO];
         require(NSWidth(view.frame) == 300 && !response.optionsBeside &&
                     response.cursorButton.superview != response.plotShowsMenu.superview,
-                "resizing: at 300 points, view " + text(NSStringFromRect(view.frame)));
+                "resizing: at 300 points, view " + text(NSStringFromRect(view.frame)) +
+                    ", held by " +
+                    text([view constraintsAffectingLayoutForOrientation:
+                                   NSLayoutConstraintOrientationHorizontal]
+                             .description));
         // PLUG-110: narrower than the least width, the top line keeps
         // Bypass inside the window, and the body scrolls sideways.
         [view takeSize:NSMakeSize(420, NSHeight(opened)) user:NO];
