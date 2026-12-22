@@ -1602,6 +1602,24 @@ void window(const fs::path& picture) {
         heard.emplace(shown);
         require(heard->listening(), "could not listen for UI Automation's notifications");
     }
+    // How many times the refusal was said, and all that was said.
+    const auto refusals = [&] {
+        return heard
+                   ? std::ranges::count_if(heard->said(),
+                                           [](const std::wstring& words) {
+                                               return words.find(L"Could not load “broken.wav”.") !=
+                                                      std::wstring::npos;
+                                           })
+                   : 0;
+    };
+    const auto all_heard = [&] {
+        std::string all;
+        if (heard)
+            for (const auto& words : heard->said())
+                all += " \"" + utf8(words) + "\"";
+        return all;
+    };
+    HWND focus = GetFocus();
     drop(shown, broken);
     HWND message = item(shown, win::message);
     HWND headline = item(shown, win::problem_headline);
@@ -1614,23 +1632,15 @@ void window(const fs::path& picture) {
                 own_rect(fix).right <= own_rect(shown).right,
             "a refused file: " + utf8(text(item(shown, win::status))) + ", " +
                 utf8(text(headline)) + " | " + utf8(text(message)) + " | " + utf8(text(fix)));
-    // The new refusal is said once, as it is shown; refreshing the same
-    // message says nothing more.
+    // The new refusal is said once, as it is shown, and the focus stays
+    // where it was; refreshing the same message says nothing more.
     if (heard) {
-        const auto refusals = [&] {
-            return std::ranges::count_if(heard->said(), [](const std::wstring& words) {
-                return words.find(L"Could not load “broken.wav”.") != std::wstring::npos;
-            });
-        };
         Heard::wait([&] { return refusals() > 0; });
         tick(shown, win::refresh_timer);
         Heard::wait([] { return false; }); // Two seconds for any second one.
-        std::string all;
-        for (const auto& words : heard->said())
-            all += " \"" + utf8(words) + "\"";
-        require(refusals() == 1, "Narrator heard the refusal " + std::to_string(refusals()) +
-                                     " times; all it heard:" + all);
-        heard.reset();
+        require(refusals() == 1 && GetFocus() == focus,
+                "Narrator heard the refusal " + std::to_string(refusals()) +
+                    " times, or the focus moved; all it heard:" + all_heard());
     }
     // A meter refresh keeps a selection in the problem's text.
     SendMessageW(message, EM_SETSEL, 0, 5);
@@ -1769,8 +1779,18 @@ void window(const fs::path& picture) {
     // PLUG-67: a window closed while it showed a refusal, whose filter was
     // fixed while it was closed, opens showing what plays now, without the
     // refusal's room as a blank gap; PLUG-110: at the host's size.
+    focus = GetFocus();
     drop(shown, broken);
     require(text(item(shown, win::status)) == L"Active", "the refusal again");
+    // VST3-48: once the filter loaded again (Reload, above), the same file
+    // refused again is new, and said once more, without moving the focus.
+    if (heard) {
+        Heard::wait([&] { return refusals() > 1; });
+        require(refusals() == 2 && GetFocus() == focus,
+                "after a recovery Narrator heard the refusal " + std::to_string(refusals()) +
+                    " times in all, or the focus moved; all it heard:" + all_heard());
+        heard.reset();
+    }
     const RECT refused_window = own_rect(shown);
     require(view->removed() == kResultOk, "remove while refused");
     require(c.load_file(file.string()), "the filter fixed while the window was closed");
