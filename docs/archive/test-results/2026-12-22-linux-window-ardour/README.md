@@ -12,7 +12,7 @@ evidence for the plan, not a host report for a release, so
 | | |
 | --- | --- |
 | Machine | A cloud container, Ubuntu 24.04.5, x86-64, no sound card |
-| Display | Xvfb 21.1.12 at 1600 × 1000, Openbox 3.6.1, a session D-Bus and the accessibility bus. No compositor, no Wayland. |
+| Display | Xvfb 21.1.12 at 1600 × 1000, Openbox 3.6.1, a session D-Bus and the accessibility bus. No compositor. Ardour was not run under Wayland; [under XWayland](#under-xwayland) has what was. |
 | Hosts | Ardour 8.4.0 (Ubuntu's package `1:8.4.0+ds1-2ubuntu8`), and an unreleased snapshot of Ardour's source that calls itself 9.12 (commit `886b88f`, built with `tests/plugins/ardour_build.py` of pull request 778). Ardour has made no 9.12 release: the `9.12` tag that pointed at this commit was removed, as its developers said on [their tracker](https://tracker.ardour.org/view.php?id=10605#c30998) on 22 December 2026. Both on the Dummy backend at 48 kHz with 1024-frame blocks. |
 | Plug-in | The VST3 bundle built from this branch without sanitizers (`RelWithDebInfo`, FFTW, `CONVOLVER_BUILD_LINUX_WINDOW=ON`), with `convolver-window-qt6` beside its library. Qt 6.4.2. Commits `cbe6dd4` and `ab62d90` for the first part in Ardour 8.4, `065a2e0` for the rows marked with it and for all of the snapshot. |
 | Session | Two audio tracks, "Convolver" and "Second", each with one Convolver. Filters: short synthetic stereo WAV files, and a 16-byte file that is not audio for the refusal. |
@@ -43,14 +43,36 @@ the keyboard after a dialog, the watcher for a host that only hides its
 window, and the holder for a host that destroys its own window with the
 program's.
 
+## Under XWayland
+
+The same build of the plug-in in the tests' own host
+(`convolver_vst3_x11_host`), on the X server of a headless Weston 13.0.0
+(Xwayland 23.2.6) instead of Xvfb and Openbox, at the commit after
+`c9c8629`:
+
+| Step | Result |
+| --- | --- |
+| Open the window | The window program's window fills the holder, and the holder the host's area. The controls are listed for a screen reader, and Bypass set through that interface reaches the plug-in. |
+| `kill -9` the window program in a host that destroys its window as Ardour does | The host's window stays, and the holder says that the window has stopped. A watcher waits. |
+| Hide the host's window and show it again | Convolver's window comes back from the watcher |
+| Resize the host's area | The holder and the window follow to the pixel |
+| Remove the view | No program is left |
+
+The pointer and the keyboard could not be tried: a headless Weston has no
+input devices, and Xwayland ended with a segmentation fault at the first
+synthetic pointer move (`xdotool mousemove`), which is the tool's and the
+set-up's limit, not the prototype's. So clicks, focus, the file dialog and
+the keyboard under XWayland are in the list below.
+
 ## Not checked here
 
 These need a person at a Linux desktop:
 
 - a desktop with a compositing window manager (GNOME, KDE Plasma), and a
   Wayland session, where Ardour and the window program both run through
-  XWayland: focus, the file dialog's place and stacking, tooltips, scale
-  factors set by the desktop instead of `QT_SCALE_FACTOR`;
+  XWayland: clicks, focus and typing, the file dialog's place and
+  stacking, tooltips, scale factors set by the desktop instead of
+  `QT_SCALE_FACTOR`;
 - the desktop's own file dialog (through the portal) instead of Qt's;
 - Orca speaking the controls, not only the list it is given;
 - sound: that Bypass and a loaded filter are heard;
