@@ -30,8 +30,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        commit: [5c1b74d74f]
-        load: [idle, loaded]
+        commit: [6e4c3d3]
+        load: [threads]
     runs-on: windows-latest
     timeout-minutes: 75
     steps:
@@ -60,6 +60,7 @@ jobs:
         run: |
           git worktree add src "$COMMIT"
           python scripts/scratch/mark.py "src/$(git -C src ls-files '*/editor_win_tests.cpp')"
+          python scripts/scratch/threads.py "src/$(git -C src ls-files '*/editor_win_access.cpp')"
           git -C src diff
       - shell: pwsh
         env:

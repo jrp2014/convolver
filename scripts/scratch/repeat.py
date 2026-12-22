@@ -56,12 +56,25 @@ def run(env):
     steps = re.findall(r'(?:SCRATCH step|step:) (\w+)', out)
     result = result.group(1).strip('* .') if result else f'no result, exit {done.returncode}'
     print(f'{time.time() - from_:6.1f} s  {result:40} listener {ms} last step {steps[-1:]}', flush=True)
+    print('\n'.join(line for line in out.splitlines() if 'SCRATCH calls' in line), flush=True)
     if 'Passed' not in result:
         print('\n'.join(out.splitlines()[-25:]), flush=True)
         time.sleep(3)
         explain()
     return result, ms
 
+
+if os.environ['LOAD'] == 'threads':
+    client = None
+    for i in range(8):
+        if i == 2:
+            print('==== with a UI Automation client in another process', flush=True)
+            shell = ['powershell', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/scratch/client.ps1']
+            client = subprocess.Popen(shell)
+            time.sleep(5)
+        run(dict(os.environ))
+    client.kill()
+    sys.exit()
 
 for ms in (3000, 3000, 3000, 35000):
     print('==== the listener', ms, 'ms late, on purpose', flush=True)
