@@ -131,9 +131,8 @@ goes first whenever one is found.
 | **PERF-68** | Recheck the PFFFT short filter and eight-channel timings | A quiet Intel Mac |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
 | **PERF-29** | A quicker start for long filters in Audacity: Audacity's start timed again on the current release (the restore benchmark on jrp's Mac, 13 December 2026, put Convolver's part of a 120 s restore at 53 ms), then, if preparation still dominates, shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
-| **PLUG-110** | The stable window frame, built on the resizing of #767 and #768 | jrp's checks in REAPER, GarageBand and a Windows host |
+| **PLUG-110**, with **PLUG-76** and **PLUG-102**'s host checks | The plug-in window, built: one pass of the [window steps](docs/develop/host-testing.md#the-window-in-a-host) in REAPER, GarageBand and Windows | jrp's session, on a package that has the stable frame |
 | **PLUG-111** | Plot options as a pull-down menu | PLUG-110 merged; jrp's word on the proposal |
-| **PLUG-76** | The new window layout, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **CI-85** | What the portable scope saves (CI-84, CI-115) | A few weeks of pull requests under it, from 6 December 2026 |
 | **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
@@ -318,20 +317,19 @@ done once for all three formats:
   the window's bottom with no scroll cue, the rate under the warning read
   as the host's, a faint Auto (Estimated) Gain figure, and a Reset Peaks
   button whose name does not say what it clears (Processing time too).
-  The host checks cover the crossover labels, Audio Unit bypass,
-  list rates and automatic Gain (#732)
-  and the Clear Peaks label (#733). Check whether users can tell they
-  can scroll to see Technical details. The 1.4.53 smoke test (21 December
-  2026) found the first four fixed in REAPER and GarageBand, with
-  Technical details still showing no scroll bar at rest
+  The 1.4.53 smoke test (21 December 2026) found the first four fixed in
+  REAPER and GarageBand
   ([findings](docs/archive/reviews/2026-12-21-release-evidence-1.4.53.md#host-smoke-test)),
-  and took the Light pictures; the
-  [steps for the rest](docs/develop/host-testing.md#the-window-in-a-host)
-  include the [1.4.53 Mac and Windows checks](docs/archive/reviews/2026-12-21-window-check-1.4.53.md).
-  Clear Peaks restarted the measurement. In Dark, Technical details
-  still lacked a scroll cue on macOS (#768). Recheck that fix, the
-  keyboard and screen reader findings (VST3-11, VST3-12, VST3-33,
-  VST3-47, VST3-48) and the later Response controls. The newcomer's
+  and the [1.4.53 Mac and Windows checks](docs/archive/reviews/2026-12-21-window-check-1.4.53.md)
+  found that Clear Peaks restarts the measurement and that Technical
+  details lacked a scroll cue on macOS (fixed in #768). **Remains:** the
+  host checks, which are PLUG-110's one pass of the
+  [window steps](docs/develop/host-testing.md#the-window-in-a-host)
+  (scroll cue, keyboard, screen readers, Response's controls and the Dark
+  pictures included), and the
+  [newcomer's walkthrough](docs/develop/host-testing.md#a-newcomers-walkthrough-of-the-window).
+  The keyboard and screen reader faults found on 1.4.53 are VST3-33,
+  VST3-47 and VST3-48. The
   walkthrough waits for Response as the default in step 7 (jrp, 21
   December 2026). **Done when** both
   windows follow the agreed layout at its sizes, with their tests,
@@ -350,10 +348,11 @@ done once for all three formats:
 - [ ] **PLUG-110 — Keep the plug-in window's frame stable.** Once
   opened, the window changes size only when the user or the host resizes
   it; what it shows never changes its outside dimensions (jrp, 21 December
-  2026). The top (Choose Filter, the status, Bypass, the problems area,
-  the description and the workspace bar) stays at the top, playback (Gain,
-  Gain mode, Mix and Latency) at the bottom at a fixed height, and the
-  workspace takes the height between them and scrolls inside it. A problem
+  2026). From the top: the top line (Choose Filter, the filter's name, the
+  status and Bypass), the filter's description, the workspace bar, a
+  problem when there is one, with a line under it, then the workspace,
+  which takes the height left and scrolls inside it, and playback (Gain,
+  Gain mode, Mix and Latency) at the bottom at a fixed height. A problem
   keeps its headline and what still plays in view; its explanation gives
   up height to the workspace, down to a few lines, and scrolls. Replaces
   the automatic growth in the
@@ -361,9 +360,11 @@ done once for all three formats:
   with the content-driven host resize requests, the screen-room limit for
   Technical details and the height a refused request left. Shared C++
   decides the arrangement; each system measures and draws its controls.
-  **Done when** a test on macOS (VST3 and Audio Unit) and on Windows loads
-  filters, refuses files, changes workspaces, opens the disclosures and
-  changes Gain mode, and the window's frame and every playback control
+  Built, with the test, in #772. **Remains:** jrp's one pass of the
+  [window steps](docs/develop/host-testing.md#the-window-in-a-host), which
+  also closes PLUG-76 and PLUG-102's host checks. **Done when** a test on
+  macOS (VST3 and Audio Unit) and on Windows loads filters, refuses files,
+  changes workspaces, opens the disclosures and changes Gain mode, and the window's frame and every playback control
   stay where they were; and jrp has used it in REAPER, GarageBand and a
   Windows host at a laptop, a desktop and an ultrawide size.
 - [ ] **PLUG-111 — Make Plot options a pull-down menu.** A proposal of
@@ -428,21 +429,16 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
   there is something to say.** Built in PR #421
   ([decision](docs/project/decisions.md#plug-in-behaviour);
-  [Convolver's window](docs/use/plugin-window.md)). **Remains:** jrp's
-  checks in REAPER (VST3), GarageBand (the Audio Unit) and the Windows VST3,
-  with the window near the bottom of a laptop display and the recovery done
-  from the keyboard with macOS's *Keyboard navigation* on (on 1.2.19, 13
-  December 2026, REAPER and GarageBand kept the name and Choose Filter in
-  place and recovered from the menu; with it off, Tab never reaches Choose
-  Filter, [record](docs/archive/reviews/2026-12-13-mac-todo-session.md)).
-  The guide's `docs/use/images/window-refused-rate.jpg` was retaken on
-  1.4.53, 21 December 2026, with both file names visible. **Done
-  when** loading a valid filter, refusing a replacement and loading a valid
-  one again keeps the name and Choose Filter in place, says what is audible
-  after the refusal and leaves no empty space; ordinary stereo bypass shows
-  no message and a 2-in/6-out crossover's bypass says the outputs are
-  silent; and the host makes room for the taller window, with Choose Filter
-  keeping focus and the controls below it reachable.
+  [Convolver's window](docs/use/plugin-window.md)). The stable frame
+  (PLUG-110) replaced its layout: the window no longer asks the host for
+  room, and a refusal takes height from the workspace. The bypass messages
+  are tested on both systems, and on 1.2.19 REAPER and GarageBand kept the
+  name and Choose Filter in place and recovered from the menu
+  ([record](docs/archive/reviews/2026-12-13-mac-todo-session.md)).
+  **Done when** step 2 of the
+  [window steps](docs/develop/host-testing.md#steps-in-every-host), a
+  refusal and a recovery from the keyboard, passes in REAPER, GarageBand
+  and on Windows in PLUG-110's pass.
 - [ ] **VST3-46 — The gain reduction meter in Studio One.** VST3-45 offers
   PreSonus's `IGainReductionInfo`, checked only by `vst3.adapter`'s
   `gain_reduction_meter`. **Done when** Studio One shows Clip-safe's cut
@@ -550,7 +546,7 @@ relevant to a convolver unless the product changes.
   details and Copy Diagnostics on macOS. On Windows Return left Gain
   pending and Escape closed the window and applied the edit. Switching
   keyboard routing on and back off [isolated the Windows dependency](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#reaper-keyboard-routing-on-windows).
-  Check which keys reach the plug-in. **Done when** W5 and N3 cover
+  Check which keys reach the plug-in. **Done when** [window steps](docs/develop/host-testing.md#steps-in-every-host) 4 and 5 cover
   activation, commit and cancel without taking shortcuts elsewhere,
   with a regression test for keys the plug-in handles and a verified
   workaround for any keys the host keeps.
@@ -567,7 +563,7 @@ relevant to a convolver unless the product changes.
   sliders announce the actual dB and % wet on focus and on changes.
   Check whether repeated entries in Speech Recap are spoken twice.
   Still to check with a person are focus, tooltips, trackbar clicks
-  and both Narrator and NVDA ([N7](docs/develop/host-testing.md#the-windows-window-in-a-host)).
+  and both Narrator and NVDA ([Windows step 3](docs/develop/host-testing.md#the-windows-window-in-a-host)).
   Other differences from the 28 November 2026 parity check include
   no tooltips on Reload, Reload When the File Changes or the recent files
   (Win32 menus take none); Cause and Fix as plain lines (needs a rich edit

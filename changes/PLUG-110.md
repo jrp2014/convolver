@@ -38,6 +38,10 @@
   the window has no room for is hidden from VoiceOver too, as on Windows,
   and `vst3.editor` checks that Tab brings each control into view and keeps
   pictures of the window.
+- Host testing (PLUG-110, PLUG-102, PLUG-76): one set of window steps for
+  REAPER, GarageBand and Windows replaces three, and leaves out what the
+  editor tests, the smoke test and the 1.4.53 checks settle. See
+  [the window in a host](../docs/develop/host-testing.md#the-window-in-a-host).
 
 ## Decisions: Plug-in behaviour
 

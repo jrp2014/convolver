@@ -1192,203 +1192,159 @@ cases; no measured DAW deadline envelope is advertised.
 
 ## The window in a host
 
-The editor tests (`vst3.editor` on macOS and Windows, `au.editor`) work
-the window's controls and check their accessible names, that the meters
-move nothing, the bottom edge and a host that keeps the window short. What
-they cannot show is what a person meets: what VoiceOver and Narrator say,
-where the keyboard focus goes in a real host, how the window looks in
-Light and Dark beside [the agreed design](../archive/test-results/2026-12-19-option-e-design/README.md),
-and whether someone new to Convolver finds their way (PLUG-102). These
-sections check those, for the macOS window in REAPER and GarageBand, the
-Windows window in REAPER and a second host, and a newcomer's walkthrough.
+One pass over Convolver's window in real hosts, for what the tests cannot
+show: where the host sends keys and the focus, what VoiceOver and Narrator
+say, how the window looks on real screens, and whether it feels right to
+use. Allow about 45 minutes on macOS and 30 on Windows. It replaces the
+separate steps for the rearranged window (PLUG-76, PLUG-102) and the stable
+frame (PLUG-110). A [newcomer's walkthrough](#a-newcomers-walkthrough-of-the-window)
+needs another person and is separate.
 
-The [smoke test](#smoke-test-for-a-release) already rechecks four of the
-window's host findings (the crossover's outputs in F5, the Audio Unit's
-bypass in G2, the list's rates in I1 and Auto (Estimated) in E2) and takes
-the guides' pictures of the window playing, of a refused file and of
-Mismatch, in Light. Run the macOS steps just after it, while the release
-it tested is still installed. Answer each numbered question (W1, W2, …)
-in a line, as for the smoke test, and send the answers and the pictures to
-Claude, who writes the dated record and updates TODO and the guides.
+It leaves out what is settled:
+
+- The editor tests (`vst3.editor` on macOS and Windows, `au.editor`) check
+  each control's action and name, that the frame, the **Show** bar and
+  playback stay put, every note at the smallest width, and the bypass
+  messages: none for stereo, and silent outputs for a crossover.
+- The [smoke test](#smoke-test-for-a-release) checks the crossover's
+  outputs, the Audio Unit's bypass, a list's rates, Auto (Estimated), and
+  the window near the bottom of the screen, and takes the Light pictures.
+- The [1.4.53 checks](../archive/reviews/2026-12-21-window-check-1.4.53.md)
+  covered the first-use message, one undo entry for a Gain drag, clicks on
+  the Windows sliders and most tooltips. Their numbers (W1 to W9, N1 to N8)
+  belong to the steps of that date.
+
+Use a package whose window has **Show: Response** and keeps its size (after
+1.4.53). On macOS run the pass just after the smoke test, while its
+candidate is still installed. Answer each question in a line for each
+host, such as "Q3 GarageBand: yes", and send the answers and pictures to
+Claude, who writes the dated record with the details in
+[every report](#every-report) and updates TODO and the guides.
+
+| Host | Audio | File to refuse in step 2, in the installed `examples` folder | Steps |
+| --- | --- | --- | --- |
+| REAPER on macOS (VST3) | `transients-48000-stereo.wav`, project and device at 48000 Hz | `echo-44100-stereo/filter.cfg` | [Every host](#steps-in-every-host), then [macOS](#the-macos-window-with-voiceover) |
+| GarageBand (Audio Unit) | `transients-44100-stereo.wav`; GarageBand runs at 44100 Hz | `echo-48000-stereo/filter.cfg` | [Every host](#steps-in-every-host), then [macOS](#the-macos-window-with-voiceover) |
+| REAPER (x64) on Windows (VST3) | `transients-48000-stereo.wav`, project and device at 48000 Hz | `echo-44100-stereo\filter.cfg` | [Every host](#steps-in-every-host), then [Windows](#the-windows-window-in-a-host) |
+| A second Windows host, such as Audacity | The same | None | [Windows](#the-windows-window-in-a-host), step 4 only |
+
+The audio is in `examples/host-audio/`. The guide says
+[where the `examples` folder is](../use/first-sound-in-a-host.md#where-the-examples-are);
+in a Mac file dialog, press Command-Shift-G and paste its path.
+
+### Steps in every host
+
+1. Put the audio on a stereo track, turn on repeat, add Convolver and
+   choose **Choose Filter › Try an Example › Echo**. Play: each click comes
+   back three times, 0.3 s apart and fading. From the top the window shows
+   the filter's name with its status and **Bypass**, the filter's
+   description, the **Show** bar, the workspace, and Gain, Mix and Latency.
+   Note the window's size and where Bypass, the **Show** bar and the Gain
+   row are.
+   **Q1.** Is that order easy to follow, and does anything look out of line
+   or cut off?
+2. With the echo playing, choose **Choose Filter › Choose File…** and open
+   the file to refuse. Then load Echo again using only the keyboard, on
+   macOS with *System Settings › Keyboard › Keyboard navigation* on: Tab to
+   Choose Filter, open its menu and choose it.
+   **Q2.** Did the refusal appear under the **Show** bar with a line below
+   it, naming the refused file, what still plays and the fix, while the
+   echo played on? Did the window, Bypass, the bar and the Gain row stay
+   where they were as it came and went? Could you recover without the mouse,
+   and did the focus stay on Choose Filter?
+3. Choose **Details** and open **Technical details** (on Windows, tick
+   **Show technical details**). Scroll to the end, choose **Speakers**,
+   then **Details** again. In the Gain mode menu choose Auto (Estimated), then Manual. Drag Mix to 0% and back to 100%.
+   **Q3.** Could you tell, before scrolling, that more lay below? Was
+   Details where you left it? Did you hear the dry track alone at 0%, and
+   did every note show whole without moving a control?
+4. Click the Gain box, type `-12` and press Return. Press **Clear Peaks**
+   on **Speakers**, then type `-3` in the Gain box and press Escape. Choose
+   the host's Undo, where it has one for plug-in settings.
+   **Q4.** Was the echo clearly quieter on Return, did Escape put −12 back
+   and leave the window open, and did you hear the level return on Undo?
+5. Press Tab from Choose Filter through the whole window, then Shift-Tab.
+   Press Space on **Technical details** and on **Copy Diagnostics**.
+   **Q5.** Did each control come into view as the focus reached it, in an
+   order that made sense, and where did the focus leave the window? Did
+   Space work the control, or start the host playing? (On 1.4.53 REAPER
+   took Space on macOS, and Return and Escape on Windows: VST3-47.)
+6. On **Response**, drag the window's corner wider and taller, then as
+   narrow and as short as the host allows (in GarageBand, if it lets you).
+   Do this on a laptop screen, a desktop screen and an ultrawide one, if you
+   have them.
+   **Q6.** Wide, did the plot take the room while text and the settings'
+   rows stayed easy to read? Small, was Bypass still at the top right and
+   everything else within reach by scrolling? Is the workspace at the
+   opening size (560 × 640) comfortable to use, with and without a refusal
+   showing?
+7. Drag the window to a size you will recognise, then close and open it.
+   Quit the host and do the same in a new project.
+   **Q7.** Did it open at your size both times?
 
 ### The macOS window with VoiceOver
 
-About 25 minutes, in REAPER (VST3) and then GarageBand (the Audio Unit).
-The audio is the smoke test's `transients-48000-stereo.wav` and
-`transients-44100-stereo.wav` (in the package's `examples/host-audio/`);
-the filters are Convolver's installed examples.
+In REAPER, then in GarageBand. Step 2 is in REAPER only.
 
-1. Check that both installed plug-ins are the release the smoke test
-   tested. The smoke test leaves the candidate installed unless your own
-   copy is newer; in that case move your copies aside and install the
-   candidate's package for your user, as the smoke test does. Make a
-   folder for the pictures:
+1. Turn on VoiceOver (Command-F5). Click the filter's name, then move from
+   the top to the Latency menu with Control-Option-Right Arrow, once on
+   **Response** and once on **Speakers**. Then open the file to refuse
+   again, and press **Copy Diagnostics** in Details. Turn VoiceOver off.
+   **M1.** Was anything read with no name of its own, such as just "text"?
+   On Response, what did it say for the View menu, the legend, the plot,
+   Plot options, the finding under the plot and Speaker, and did it reach
+   the plot at all (EDGE-2)? Did it announce the refusal once, as it
+   appeared, without moving the focus, and did it say "Diagnostics copied"?
+2. Turn on *System Settings › Appearance › Dark* and REAPER's own *Allow
+   10.14+ dark mode* preference, and restart REAPER. Load Echo and take a
+   picture on Response, on Speakers, and in Details with Technical details
+   open, then one with the refusal showing. After pasting each command,
+   click Convolver's window:
 
    ```sh
-   defaults read ~/Library/Audio/Plug-Ins/VST3/Convolver.vst3/Contents/Info.plist CFBundleShortVersionString
-   defaults read ~/Library/Audio/Plug-Ins/Components/Convolver.component/Contents/Info.plist CFBundleShortVersionString
    mkdir -p ~/convolver-window-check
+   screencapture -i -W -o ~/convolver-window-check/dark-response.png
+   screencapture -i -W -o ~/convolver-window-check/dark-speakers.png
+   screencapture -i -W -o ~/convolver-window-check/dark-details.png
+   screencapture -i -W -o ~/convolver-window-check/dark-refused.png
    ```
 
-   Each picture in step 9 is one `screencapture` command: after pasting
-   it, click Convolver's window.
-
-2. In REAPER at 48000 Hz, put the 48 kHz file on a stereo track, insert
-   Convolver (VST3) and choose **Choose Filter › Try an Example › Echo**.
-   Turn on repeat (**R**) and play: each click comes back three times,
-   0.3 s apart and fading. Choose **Show: Speakers**: its lines move.
-   **W1.** What does each output's line say (its name, speaker and level)?
-3. Type `-12` in the Gain box and press Return: the echo is clearly
-   quieter. Before pressing it, say what you expect **Clear Peaks** (at the
-   end of the peak line) to clear; then press it.
-   **W2.** Did the peak line start again from the new, lower level, and
-   did the button do what its name led you to expect?
-4. Drag the Gain slider from −12 to about −6 dB and let go. Choose REAPER's
-   *Edit › Undo*.
-   **W3.** Did Gain go back to −12 dB in one step, in the window and in
-   the sound (VST3-11)?
-5. Choose **Show: Details** and open **Technical details**.
-   **W4.** Without scrolling, could you tell that more lies below? Scroll
-   to **Processing time**: was it reachable, and does the window's bottom
-   edge cut a line in half?
-6. Turn on *System Settings › Keyboard › Keyboard navigation*. Click the
-   filter's name in Convolver's window, then press Tab repeatedly, then
-   Shift-Tab.
-   **W5.** In which order did the focus move, and where did it stop,
-   jump or leave the window? Did Space on a focused button press it, or
-   start REAPER playing?
-7. Turn on VoiceOver (Command-F5). Click the filter's name, then move
-   through the window with Control-Option-Right Arrow from the top to the
-   Latency menu.
-   **W6.** What did VoiceOver say for each part: the filter's name, the
-   status, Bypass, the **Show** bar, the peak line, the output levels,
-   Clear Peaks, Gain mode, the Gain slider (it should say "-12 dB" or the
-   value you set), the Gain box, the Mix slider ("100% wet"), the Mix box
-   and Latency? Record anything read with no name of its own, such as
-   just "text" or "edit text". Where the bar offers **Response**, choose
-   it and record too what VoiceOver says for the View menu, the legend,
-   the plot, Plot shows, the finding under the plot and Speaker, and
-   whether the plot is reached at all (EDGE-2).
-8. Still with VoiceOver on, choose **Choose Filter › Choose File…** and
-   open `examples/echo-44100-stereo/filter.cfg` from the smoke test's
-   work folder (a 44.1 kHz filter at 48 kHz). Then press **Copy
-   Diagnostics** (in Details).
-   **W7.** Did VoiceOver announce the refusal once, as it appeared,
-   without moving the focus? Did it say "Diagnostics copied"? Turn
-   VoiceOver off (Command-F5).
-9. Turn on *System Settings › Appearance › Dark*, and REAPER's own *Allow
-   10.14+ dark mode* preference, then restart REAPER, as the 1.4.53
-   check did. Take four or five pictures, pasting each
-   command with the window as it says:
-   - the refusal from step 8 still showing:
-     `screencapture -i -W -o ~/convolver-window-check/dark-refused.png`
-   - Details, with Technical details open:
-     `screencapture -i -W -o ~/convolver-window-check/dark-details.png`
-   - where the bar offers Response, Echo's Frequency view after
-     **Choose Filter › Try an Example › Echo**:
-     `screencapture -i -W -o ~/convolver-window-check/dark-response.png`
-   - after **Choose Filter › Try an Example › Echo**, on Speakers, with the
-     echo playing:
-     `screencapture -i -W -o ~/convolver-window-check/dark-speakers.png`
-   - after opening the smoke test's `work/list-follows-format.rpp` and
-     setting REAPER to 44100 Hz (*File › Project settings* and the audio
-     device, as in the smoke test), the badge **Mismatch**:
-     `screencapture -i -W -o ~/convolver-window-check/dark-mismatch.png`
-
-   **W8.** In Dark, is any text hard to read (faint grey, coloured words,
-   the boxes' colours), or anything drawn in a light-only colour?
-   Turn Light back on and quit REAPER without saving.
-10. In GarageBand, create an empty project with a stereo audio track, drag
-    the 44.1 kHz file onto it, add Convolver (*Audio Units › Convolver*),
-    open its window and choose **Choose Filter › Try an Example › Echo**.
-    Play: the echo, and the badge **Loaded** (the Audio Unit's word for
-    Active, since GarageBand can bypass it without telling it).
-    **W9.** With Keyboard navigation on, does Tab move through the window
-    as in REAPER (W5)? With VoiceOver on, does it reach the window's
-    controls (GarageBand runs the Audio Unit in another process) and read
-    the same names as in W6 (AU-6)? Turn VoiceOver and Keyboard navigation back
-    to how you had them, and quit GarageBand without saving.
+   **M2.** Is any text hard to read, or anything drawn in a colour meant
+   for Light? Put the appearance, Keyboard navigation and REAPER's
+   preference back as you had them, and quit without saving.
 
 ### The Windows window in a host
 
-CI opens the Windows window in a test host and works its controls with
-window messages (`vst3.editor`), which shows that they are wired up but not
-that a person meets them as intended: where the keyboard focus goes, whether
-tooltips appear, what a real mouse click on a trackbar does to typing not
-yet set (PLUG-68), and what Narrator and NVDA say (VST3-33). These steps
-check those in REAPER 7 for Windows, with the echo example, which is easy
-to hear and shows on the meters, then open the window in a second host
-(VST3-12). They take about 25 minutes. A Windows 11 on Arm virtual machine
-will do: it runs the x64 REAPER and plug-in under emulation. Answer each
-numbered question (N1, N2, …) in a line, with the details in
-[every report](#every-report).
+A Windows 11 on Arm virtual machine will do: it runs the x64 REAPER and
+plug-in under emulation. Install the release with its x64 setup as the
+[install guide](../use/install.md) says. After the steps in every host, in REAPER:
 
-1. Install the release with its x64 setup as the
-   [install guide](../use/install.md) says, set REAPER (x64) and its audio
-   device to 48000 Hz, put `examples\host-audio\transients-48000-stereo.wav`
-   from the folder the setup installed (`C:\Program Files\Convolver` by
-   default) on a stereo track and add Convolver to it.
-   **N1.** Does the window read **No filter loaded**, with a blue box that
-   says where the filters to try are?
-2. Click the arrow on **Choose Filter** and choose **Try an Example ›
-   Echo**. Play: each click comes back three times, 0.3 s apart and
-   fading. The status reads **Active** beside a filled green dot. Choose
-   **Show: Speakers**: its lines move.
-3. Hold the pointer still for a second over each of these: the filter's
-   name, the line describing the filter, the status word, **Bypass**,
-   **Choose Filter**, the peak line, **Clear Peaks**, the Gain and Mix
-   trackbars and boxes, and the Gain mode and Latency lists; then, in
-   **Details**, each **Host and signal** line, **Copy Diagnostics** and
-   **Show Log in Explorer**.
-   **N2.** Which showed no tooltip, cut its text off, or stayed after the
-   pointer left?
-4. Click the Gain box, type `-12` and press Return: the echo is clearly
-   quieter, and REAPER's *Edit › Undo history* gains one entry. Type `-3`
-   and press Escape: the box shows −12 again and nothing changes.
-   **N3.** While the box has the focus, does Space start REAPER playing or
-   go into the box?
-5. Back on **Speakers**, press Tab repeatedly, then Shift+Tab.
-   **N4.** In which order did the focus move, and where did it stop, jump
-   or leave the window?
-6. Type `-24` in the Gain box without pressing Return, then click the Gain
-   trackbar away from its thumb: Gain moves by the click alone, never to
-   −24, the undo history gains one entry, and the box shows the new value.
-   Type `-24` again and Ctrl-click the trackbar: Gain goes back to 0 dB,
-   again as one entry.
-7. Tick **Bypass**: the echo stops, and the status reads **Bypassed** beside
-   a grey ring. Untick it.
-8. Click **Choose Filter** (its main part, Choose File…) and open
-   `examples\echo-44100-stereo\filter.cfg` from the same folder (a
-   44.1 kHz filter at 48 kHz).
-   **N5.** Does the echo keep playing with the status still **Active**,
-   and does a red box name the refused file under **Could not load** and
-   the echo under **Still playing**, with the fix to choose a filter made
-   for 48000 Hz?
-9. Choose **Show: Details** and tick **Show technical details**.
-   **N6.** Could you tell that the details scroll, and read the
-   Processing time lines?
-10. Take two pictures with Windows logo key + Shift + S (window mode), one
-    on Speakers with the echo playing and one of the refusal, and record
-    the display scaling (*Settings › System › Display › Scale*).
-11. Turn on Narrator (Windows logo key + Ctrl + Enter). Tab to the Gain
-    trackbar, then press the Right arrow key twice; do the same for the Mix
-    trackbar. Choose **Try an Example › Echo** to clear step 8's refusal
-    (the same refusal shown again is not announced), then choose the
-    44.1 kHz file again, and press **Copy Diagnostics**. Turn Narrator off.
-    **N7.** What did Narrator say when each trackbar took the focus (CI
-    checks that it is given the setting, such as "-12 dB" and "100% wet")
-    and after each key; did it announce the refusal once; and what did it
-    say for Copy Diagnostics? Record the exact words, and anything said
-    instead of the setting, such as a bare number or a percentage of the
-    trackbar's travel. Where the bar offers **Response**, record too what
-    Narrator says as Tab reaches its controls and the plot (EDGE-2). With
-    NVDA installed, repeat this step with NVDA, clearing the refusal with
-    Echo first again.
-12. In a second host that shows plug-in windows, such as foobar2000 with
-    its VST adapter, add Convolver, open its window, choose **Try an
-    Example › Echo** and play.
-    **N8.** Which host and version? Did the window open whole, and did the
-    echo play with Speakers' lines moving?
+1. In **Details**, tick **Show technical details** and scroll to its end. Click
+   a line near the bottom: nothing should scroll under the pointer. Hold
+   the Down arrow, then Page Down: the view should follow to the end. Hold
+   the pointer for a second over a **Host and signal** line, **Copy
+   Diagnostics**, the Gain slider and the Latency list.
+   **P1.** Did it behave so, and did each show its tooltip whole and only
+   while the pointer was there?
+2. Record the display scaling (*Settings › System › Display › Scale*) and
+   take two pictures with Windows logo key + Shift + S: Response with the
+   echo playing, and the refusal. If a second screen has another scale,
+   drag the FX window onto it and back.
+   **P2.** Did the window keep its proportions and lay itself out again?
+3. Turn on Narrator (Windows logo key + Ctrl + Enter). Tab through
+   **Response**. On the Gain slider, then on the Mix slider, press the
+   Right arrow twice. Load Echo, so that the next refusal is new, open the
+   file to refuse and press **Copy Diagnostics**. Turn Narrator off. With
+   NVDA installed, repeat with NVDA.
+   **P3.** What were the exact words for each slider on focus and after
+   each key (the setting, such as "-12 dB", or a percentage of its travel:
+   VST3-33), for Response's controls and the plot (EDGE-2), and for Copy
+   Diagnostics? Was the refusal announced once (VST3-48)?
+4. In a second host, such as Audacity (**Realtime Effects › Add effect ›
+   VST3 › Convolver**), open the window, choose **Try an Example › Echo**
+   and play.
+   **P4.** Which host and version? Did the window open whole, and did the
+   echo play with Speakers' lines moving?
 
 ### A newcomer's walkthrough of the window
 
@@ -1428,44 +1384,6 @@ the Response view they meet first answers it, and task 7 whether they can
 tell they can scroll to Technical details. Afterwards, ask what
 was confusing and what they expected to find that was missing. Record the
 tester's experience in a line (no name), with the host and version.
-
-## The stable window in a host
-
-Since PLUG-110 the window's size changes only when you or the host resize
-it: nothing it shows changes its size, and the top line and playback (Gain,
-Gain mode, Mix and Latency) never move. These steps check that in REAPER on
-macOS and Windows and in GarageBand, with the echo example at the host's
-rate, about ten minutes a host. Do them on a laptop screen, a desktop
-screen and, if you have one, an ultrawide one, and record the result under
-PLUG-110 in [TODO](../../TODO.md), with the details in
-[every report](#every-report).
-
-1. Open Convolver's window and load the echo. Note the window's size and
-   where the **Show** bar, the Gain row and **Bypass** are; each step below
-   should leave all four where they are.
-2. Load the preset at the other rate (44.1 kHz in REAPER, 48 kHz in
-   GarageBand): the refusal appears under the **Show** bar, the echo plays
-   on, and the window does not change size. Load the echo again.
-3. Choose **Details**, open **Technical details** and play: the details
-   scroll inside the workspace, with a scroll bar in view. Choose Auto
-   (Estimated) and then Manual in the Gain mode menu, and set Mix to 0% and
-   back. Each note under Gain and Mix and beside **Latency** shows
-   whole, and none moves a control as it comes or goes.
-4. Scroll Details to the end, choose **Speakers**, then **Details** again:
-   Details is where you left it. On Windows, click a line near the bottom
-   of Technical details: nothing scrolls under the pointer. Then press Tab
-   until Technical details has the focus and hold the Down arrow, then Page
-   Down: the workspace follows to the end.
-5. Drag the window's corner (in GarageBand, if it lets you): wider widens
-   the plot while the text and the settings' rows keep a readable width,
-   taller gives the plot the height. Make it as
-   narrow and as short as the host allows: **Bypass** stays in sight at the
-   top right, and everything else can be scrolled to.
-6. Close the window and open it again: it opens at the size you dragged it
-   to. Quit and reopen the host: the same.
-7. On Windows, if there is a second screen at another scale (Settings ›
-   Display › Scale), drag REAPER's FX window onto it: the window keeps its
-   size in proportion and lays itself out again.
 
 ## Equalizer APO on a real device
 
