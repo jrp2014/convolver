@@ -560,11 +560,13 @@ relevant to a convolver unless the product changes.
 - [ ] **VST3-48 — Announce a new refusal once with Narrator.** In
   [N7 on 1.4.53](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows),
   neither fresh refusal appeared automatically in Speech Recap. Moving
-  to the message exposed the details. The window announced it as a UI
-  Automation live region set through MSAA, which Narrator did not take
-  up; it now raises a UI Automation notification, which `vst3.editor`
-  hears once for a new refusal and not again for the same one. What
-  remains jrp's [Windows step 3](docs/develop/host-testing.md#the-windows-window-in-a-host)
+  to the message exposed the details. Opening a file made the window take
+  the new report for its first, which it shows without an announcement,
+  and its announcements were live regions set through MSAA, which
+  Narrator does not take up. It now announces a refusal of a file it
+  opened, as a UI Automation notification, which `vst3.editor` hears once
+  for a new refusal, not again for the same one, and again after a
+  recovery, without the focus moving. What remains jrp's [Windows step 3](docs/develop/host-testing.md#the-windows-window-in-a-host)
   (P3) in the next release's smoke test. **Done when** a
   new refusal is announced once there without taking focus, an unchanged
   message stays quiet and clearing with Echo allows the next refusal to be

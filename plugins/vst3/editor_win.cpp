@@ -642,6 +642,10 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     WindowContent content_; // What the window shows.
     std::optional<WindowContent>
         shown_; // What the controls show, so equal content keeps a selection.
+    // VST3-48: nothing shown yet since the window opened, so what it shows
+    // is not announced. Apart from shown_, which a load clears to show the
+    // new report whatever it is, and whose refusal is then announced.
+    bool opening_ = true;
     // The report shown_ was made from (PERF-33): an unchanged report is not
     // made into text again.
     std::optional<HostReport> read_;
@@ -828,6 +832,7 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) try {
     scale_to(GetDpiForWindow(hwnd_) / 96.0);
     attaching_ = false;
     shown_.reset();
+    opening_ = true;
     refresh();
     ShowWindow(hwnd_, SW_SHOWNA);
     // PERF-33: a tenth of each interval's leeway, so Windows can wake for
@@ -909,6 +914,7 @@ void Editor::forget_controls() {
     icon_rect_ = {};
     reference_shown_ = false;
     shown_.reset();
+    opening_ = true;
     message_shown_.reset();
     fix_action_ = WindowAction::none;
     speakers_shown_.reset();
@@ -3624,7 +3630,8 @@ void Editor::set_rows_tabs(const std::vector<SpeakerRow>& rows) {
 }
 
 void Editor::show(const WindowContent& c) {
-    const bool opened = !shown_; // What a window opens with is not announced.
+    const bool opened = opening_; // What a window opens with is not announced.
+    opening_ = false;
     content_ = c;
     shown_ = c;
     // One layout for all the parts a new report changes.
@@ -3700,10 +3707,6 @@ void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) 
     make_tint();
     // A new problem while the window is open is said once, as it is shown;
     // a notice, or the same problem again, is not.
-    std::fprintf(stderr, "TEMPORARY show_message %lu announce_it %d before %d kind %d\n",
-                 static_cast<unsigned long>(GetTickCount()), announce_it, before.has_value(),
-                 static_cast<int>(m->kind));
-    std::fflush(stderr);
     if (message_announced(before, *m, !announce_it))
         screen_readers_.announce(headline_, said);
 }
