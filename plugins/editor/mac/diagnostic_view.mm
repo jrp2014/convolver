@@ -620,13 +620,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // Bypass stays in sight in a window the host keeps narrower than the
     // least width (the body then scrolls sideways): the name gives way
     // first, then the status (the problems area says it too), then Choose
-    // Filter, each back as the window widens (fitTopLine:). The line gives
-    // way to the view's edge (required) rather than hold the host's window
-    // wider than it set it; above its wanted width (DefaultHigh), so it is
-    // never clipped while there is room.
+    // Filter, each back as the window widens (fitTopLine:), so the line
+    // never holds the host's window wider than it set it. (A stack view's
+    // own detaching, or a clipping resistance below required, crashed
+    // AppKit's layout engine here.)
     statusBadge_ = badge;
-    [top_line setClippingResistancePriority:NSLayoutPriorityDefaultHigh + 1
-                             forOrientation:NSLayoutConstraintOrientationHorizontal];
     top_line.translatesAutoresizingMaskIntoConstraints = NO;
     NSLayoutConstraint* top_wide = [top_line.widthAnchor constraintEqualToConstant:inner];
     top_wide.priority = NSLayoutPriorityDefaultHigh;
