@@ -1267,9 +1267,9 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
 5. Click in the Gain box and press Tab until the focus is back there, then
    Shift-Tab. On macOS do it with Keyboard navigation on, as step 2 left
    it, then off (Tab then reaches only the plot and the text), then turn it
-   on again. On macOS 27 this step is the check of Tab: in the editor
-   test's window, which is not the active one, most Tabs left the focus
-   where it was and the test moved it on itself. Then press Space on **Technical details** and on **Copy
+   on again. On macOS 27 this step is the check of Tab: that system acts
+   on it only in the active window, which the editor test's is not, so the
+   test moves the focus on itself. Then press Space on **Technical details** and on **Copy
    Diagnostics**.
    **Q5.** Did each control come into view as the focus reached it, in an
    order that made sense? Did the focus stick anywhere, and where did it

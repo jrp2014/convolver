@@ -496,8 +496,8 @@ pause "Set System Settings > Appearance > Show scroll bars to When scrolling. In
 ask "F7. Did the window keep its size, with a scroll bar beside Details before you scroll? Scrolling, do you reach the Log line, with About these figures ending in a full sentence?"
 pause "Close Technical details. Drag the corner of REAPER's window holding Convolver to make it wider and taller, then close Convolver's window and open it again."
 ask "F8. Did Convolver's window follow the drag, with the plot taking the extra room and nothing cut off? Did it reopen at the size you gave it?"
-# PLUG-110: in the editor test on macOS 27 most Tabs leave the focus where it
-# is and the test moves it on, so a host has to show Tab at work.
+# PLUG-110: macOS 27 acts on Tab only in the active window, which the editor
+# test's is not, so a host has to show Tab at work there.
 pause "Turn System Settings > Keyboard > Keyboard navigation on. In Convolver's window choose Show: Response, click in the Gain box and press Tab until the focus is back in the Gain box. Then turn Keyboard navigation off and do the same again."
 ask "F9. With Keyboard navigation on, did Tab reach the menus, buttons and sliders too, each scrolled into view? With it off, did it still go between the Gain box, the plot and the Mix box? Did it stick anywhere, or leave Convolver's window for REAPER's?"
 pause "Set Keyboard navigation and Show scroll bars back as you had them, and quit REAPER (don't save)."

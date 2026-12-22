@@ -211,10 +211,12 @@ void keep_picture(NSView* view, const std::filesystem::path& file) {
 // last back to the first. Tab reaches buttons and menus only with Keyboard
 // navigation on in System Settings, as the VST3 workflow has it; without it,
 // the plot and the typed boxes: CI runs both. The key is sent as the
-// application takes one from its queue. On macOS 27 this window, not the key
-// one, left the focus where it was for most Tabs (jrp's Mac, 22 December
-// 2026: 68 of 80 with the setting on, 20 with it off); the test then moves it
-// as the window does for Tab, and says how often and from which controls.
+// application takes one from its queue. macOS 27 acts on Tab only in the
+// active window (found on jrp's Mac, 22 December 2026), and this one never
+// takes the desktop's focus: where a Tab leaves the focus, the test moves it
+// as the window would, and says how often and from which controls. CI's
+// macOS 26 needs no help, and its workflow fails if it does, so a control
+// that swallows Tab is still caught there.
 void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown, NSScrollView* scrolled) {
     NSWindow* window = shown.window;
     NSScrollView* workspace = shown.responseWorkspace.enclosingScrollView;
