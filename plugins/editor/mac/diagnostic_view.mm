@@ -626,6 +626,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (loader_)
         [top_line setVisibilityPriority:NSStackViewVisibilityPriorityDetachOnlyIfNecessary
                                 forView:_chooseButton];
+    // The line gives way to the view's edge (required) rather than holding
+    // the view wider; above its wanted width (DefaultHigh), so it is never
+    // clipped while there is room.
+    [top_line setClippingResistancePriority:NSLayoutPriorityDefaultHigh + 1
+                             forOrientation:NSLayoutConstraintOrientationHorizontal];
     top_line.translatesAutoresizingMaskIntoConstraints = NO;
     NSLayoutConstraint* top_wide = [top_line.widthAnchor constraintEqualToConstant:inner];
     top_wide.priority = NSLayoutPriorityDefaultHigh;
