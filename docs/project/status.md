@@ -297,7 +297,7 @@ describe it:
   layer's Auto-Reload of the whole list. The first-use list
   (`examples/first-use/formats/`) is the one to try.
 - In Ardour: a mono filter on a Flexible-I/O track's VST3 plug-in (checked
-  with Ardour 9 by automated tests, not in Ardour's window); Convolver's
+  with Ardour 9.12 by automated tests, not in Ardour's window); Convolver's
   window in Ardour on macOS or Windows; the Audio Unit in Ardour on macOS.
 - The [1.4.53 window checks](../archive/reviews/2026-12-21-window-check-1.4.53.md)
   used scripted input. On macOS, recheck Space in REAPER and VoiceOver's

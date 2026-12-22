@@ -238,8 +238,9 @@ and another, whenever
 `scripts/fuzz_campaigns.sh` or its test changes, the
 [fuzz scheduler](docs/develop/testing.md#fuzz-smoke-tests-and-longer-campaigns)'s
 failure paths (it needs bash 4.3 or later and is skipped on macOS's bash 3.2),
-and another, whenever the Ardour test changes, how it
-[creates sessions and reports failures](docs/develop/plugin-testing.md#ardour-headless).
+and another, whenever the Ardour test or its build of the newest Ardour
+changes, how it
+[creates sessions, exports and builds Ardour](docs/develop/plugin-testing.md#ardour-headless).
 They use only Python's standard library and can be run independently:
 
 ```sh

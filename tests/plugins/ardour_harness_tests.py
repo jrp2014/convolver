@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Check how the LV2 and VST3 tests create Ardour sessions without running Ardour."""
+"""Check the Ardour test's session creation and export, and the newest Ardour's build, without Ardour."""
 
 import contextlib
 import importlib.util
@@ -18,6 +18,9 @@ HERE = pathlib.Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location('ardour_tests', HERE / 'ardour_tests.py')
 ardour_tests = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(ardour_tests)
+BUILD_SPEC = importlib.util.spec_from_file_location('ardour_build', HERE / 'ardour_build.py')
+ardour_build = importlib.util.module_from_spec(BUILD_SPEC)
+BUILD_SPEC.loader.exec_module(ardour_build)
 
 
 class NewSession(unittest.TestCase):
@@ -49,6 +52,74 @@ class NewSession(unittest.TestCase):
     def test_fatal_diagnostic_can_race_with_normal_exit(self):
         with self.assertRaisesRegex(SystemExit, 'FATAL'):
             self.create(0, 'FATAL: exception not rethrown\n')
+
+
+class Export(unittest.TestCase):
+    def export(self, outcome):
+        with patch.object(subprocess, 'run', side_effect=[outcome]) as launch, contextlib.redirect_stdout(
+            io.StringIO()
+        ):
+            ardour_tests.export('ardour9-export', {}, pathlib.Path('out.wav'), pathlib.Path('session'), 'mono')
+        return launch
+
+    def test_one_attempt_that_succeeds(self):
+        self.assertEqual(self.export(subprocess.CompletedProcess([], 0, '', '')).call_count, 1)
+
+    def test_a_crash_fails_at_once(self):
+        with self.assertRaisesRegex(SystemExit, f'exit code {-signal.SIGABRT}'):
+            self.export(subprocess.CompletedProcess([], -signal.SIGABRT, '', 'double free or corruption'))
+
+    def test_a_hang_fails(self):
+        with self.assertRaisesRegex(SystemExit, 'did not finish in 120 s'):
+            self.export(subprocess.TimeoutExpired('ardour9-export', 120))
+
+
+class Build(unittest.TestCase):
+    def test_fixes_for_older_releases_are_named_for_deletion(self):
+        fixes = {'9.12': [], '9.13': []}
+        self.assertEqual(ardour_build.stale_fixes('9.12', fixes), [])
+        self.assertEqual(ardour_build.stale_fixes('9.13', fixes), ['9.12'])
+        self.assertEqual(ardour_build.stale_fixes('10.0', fixes), ['9.12', '9.13'])
+
+    def test_a_fix_for_a_file_the_tag_has_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (pathlib.Path(folder) / 'present.h').touch()
+            with self.assertRaisesRegex(SystemExit, 'already has present.h'):
+                ardour_build.apply_fixes(folder, '9.12', {'9.12': [('present.h', '0' * 40)]})
+
+    def test_newest_release_ignores_other_tags(self):
+        listing = ''.join(
+            f'{commit}\trefs/tags/{tag}\n'
+            for commit, tag in [('a' * 40, '9.11'), ('b' * 40, '9.12'), ('c' * 40, 'sae-1'), ('d' * 40, '2.0beta11.1')]
+        )
+        self.assertEqual(ardour_build.newest(lambda remote: listing), ('9.12', '9.12', 'b' * 40))
+
+    def test_runtime_packages_name_what_the_prefix_loads(self):
+        with tempfile.TemporaryDirectory() as folder:
+            prefix = pathlib.Path(folder)
+            (prefix / 'lib').mkdir()
+            (prefix / 'lib' / 'libpbd.so.4').write_bytes(b'\x7fELF')
+            (prefix / 'bin').mkdir()
+            (prefix / 'bin' / 'ardour9-lua').write_text('#!/bin/sh\n', encoding='utf-8')
+            ldd = '\tlibpbd.so.4 => not found\n\tlibglib-2.0.so.0 => /usr/lib/libglib-2.0.so.0 (0x1)\n'
+            dpkg = (
+                'libglib2.0-0t64:amd64: /usr/lib/libglib-2.0.so.0\ndiversion by libc6 from: /usr/lib/libglib-2.0.so.0\n'
+            )
+
+            def run(command, **_):
+                return subprocess.CompletedProcess(command, 0, ldd if command[0] == 'ldd' else dpkg, '')
+
+            self.assertEqual(ardour_build.runtime_packages(prefix, run), ['libglib2.0-0t64:amd64'])
+
+    def test_a_library_nobody_built_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (pathlib.Path(folder) / 'tool').write_bytes(b'\x7fELF')
+
+            def run(command, **_):
+                return subprocess.CompletedProcess(command, 0, '\tlibmissing.so.1 => not found\n', '')
+
+            with self.assertRaisesRegex(SystemExit, 'needs libmissing.so.1'):
+                ardour_build.runtime_packages(folder, run)
 
 
 if __name__ == '__main__':

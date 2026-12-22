@@ -1035,119 +1035,56 @@ than reporting the refusal).
 A job of the LV2 workflow and one of the VST3 workflow play the plug-in in
 Ardour, a full DAW whose LV2 and VST3 hosts are its own code rather than
 lilv's, Steinberg's or JUCE's (HOST-5, HOST-9). Each is a job of its own,
-not a CTest test, because it needs Ardour, a large package that the other
-jobs do not install.
-[`tests/plugins/ardour_tests.py`](../../tests/plugins/ardour_tests.py) uses Ardour's
-headless tools from Ubuntu's `ardour` package (Ardour 9 on Ubuntu 26.04
-in CI; it also finds Ardour 8's tools, which CI used until 20 November
-2026); the bundle it is given, `convolver.lv2` or `Convolver.vst3`, chooses
-the format. Its cases are [first-use fixtures](#plug-in-comparisons)
-at a Latency:
+not a CTest test, because it needs Ardour.
+[`tests/plugins/ardour_tests.py`](../../tests/plugins/ardour_tests.py) runs
+Ardour 9's headless tools from `PATH` (`ardour9-lua`, `ardour9-new_session`,
+`ardour9-export`, and `ardour-vst3-scanner` from Ardour's library folder);
+the bundle it is given, `convolver.lv2` or `Convolver.vst3`, chooses the
+format. Its cases are [first-use fixtures](#plug-in-comparisons) at a
+Latency:
 
 | Format | Cases |
 | --- | --- |
 | LV2 | Mono (1 in, 1 out) at Latency 0 on both kinds of track; the stereo cross-feed (2 in, 2 out) at Latency 0 on a Strict-I/O track; the crossover (2 in, 6 out) at Latency 0; the stereo cross-feed at 1024 and the crossover at 256 |
-| VST3 | The stereo cross-feed at Latency 0 on a Strict-I/O track and at 1024; mono at Latency 0 on a Strict-I/O track, on a Flexible-I/O track as Ardour sets it up (Convolver's 2 in, 2 out, the mono filter on each channel; EDGE-3), and with the plug-in's channels set by hand, outputs only and outputs with input pins |
+| VST3 | The stereo cross-feed at Latency 0 on a Strict-I/O track and at 1024; mono at Latency 0 on both kinds of track |
+
+**Which Ardour.** The jobs test Ardour's newest release (HOST-25), as users
+who download Ardour get it, because no distribution packages it: Ubuntu
+26.04 has 9.0, and Debian and Fedora had 9.8 when 9.12 came out. The
+[`ardour` action](../../.github/actions/ardour/action.yml) names the newest
+release tag of Ardour's repository
+([`ardour_build.py newest`](../../tests/plugins/ardour_build.py), from the
+release policy's `test_sources`), restores its build from the Actions
+cache, or else builds it with `ardour_build.py build` (Ubuntu's build
+dependencies for its own `ardour` package, then Ardour's `waf` with the
+Dummy backend; about 20 minutes) and caches the installed folder. A
+restored build installs only the Ubuntu packages its build recorded
+(`runtime-packages.txt`). The job summary names the release and commit.
+When a release tag lacks a file, `FIXES` in `ardour_build.py` adds it from
+the Ardour commit that has it, for that tag only, and the build names an
+entry for an older release as one to delete: 9.12's tag lacks
+`pbd/serializable_list.h`, which its `types.h` includes.
 
 A track the script adds is Flexible-I/O unless the case asks for
 Strict-I/O (`Route::set_strict_io`), which is what Ardour's window gives a
 new track by default (the `strict-io` preference) and which keeps the
-track's channel count through its plug-ins. On a Strict-I/O track, both
-formats play mono and stereo as they are: for the VST3, Ardour then gives
-the plug-in as many outputs as the track has channels (`enable_io`, which
-does not mask the request). On a mono track the Convolver log said 1 in,
-1 out on Ardour 8.4. On 9.0 it first said "Refused the host's channel
-layout: it has 0 input and 0 output channels", from the masked
-`request_bus_layout` described below, which 9.0 makes on every kind of
-track before `enable_io`; then 2 in, 1 out, the second input ignored
-([run 44931897154](https://github.com/jrp2014/convolver/actions/runs/44931897154)
-at `28dec71`, which prints those lines for every case). The Strict-I/O cases played on
-Ardour 8.4 locally and on 9.0 in the Ardour jobs at `3627960` on
-21 November 2026: the VST3's stereo within 2.6e-8 and mono within 2.05e-8
-of the oracle ([run 44928692792](https://github.com/jrp2014/convolver/actions/runs/44928692792)),
-the LV2's stereo within 2.9e-8 and mono within 2.06e-8
-([run 44928692781](https://github.com/jrp2014/convolver/actions/runs/44928692781)).
-A crossover cannot play on one in
-either format, since the insert keeps 2 outputs (tried on Ardour 8.4: both
-exports differed from the oracle by about the output peak), so the
-crossover cases run on Flexible-I/O tracks. On a Flexible-I/O track, with
-its automatic pin configuration, Ardour runs Convolver's VST3 with 2 in
-and 2 out (HOST-10): on a mono track it feeds the one input to both, so a
-crossover filter plays silence, and a mono filter plays on each of the two
-channels (EDGE-3; the `mono` case without a Pin Mode checks it). Ardour 8 keeps a VST3 plug-in's
-default buses. Ardour 9 asks for the track's inputs and, unless they are set
-by hand, as many outputs (`request_bus_layout` in its `vst3_plugin.cc`, which
-8.12 lacks), but 9.0 masks each request with the bus's default width, 2 for
-Convolver (the function is unchanged in 9.1, 9.5 and 9.10 and on Ardour's
-master branch, read on 21 November 2026): a mono request (`kMono`, bit 19) arrives as an arrangement with
-no channels, which Convolver refuses, and a wider one as stereo. The Ardour
-job showed the mono case so at `4a7d4f0` on 21 November 2026
-([run 44910071468](https://github.com/jrp2014/convolver/actions/runs/44910071468)):
-"it has 0 input and 0 output channels" in the Convolver log, then 2 in, 2 out
-and silence. Set by hand, as the Pin Connections window's Manual Config
-does (`Route::customize_plugin_insert`, which the script calls for the two
-mono VST3 cases), Ardour gives the plug-in a mono output and the mono
-example plays. Ardour 8's window can set only the outputs for a VST3 (its
-"Audio Input Pins" setting is for plug-ins whose inputs can change, which
-9.0 extends to VST3), so one case sets the outputs to 1 and leaves the
-input pins as Ardour has them (2), and the other sets the input pins to 1
-as well. Ardour 8.4 restarts the plug-in with the new outputs a little
-after `customize_plugin_insert` returns, and runs it with the old ones
-meanwhile. Until PLUG-42, a preset loaded in between was judged against
-2 in, 2 out and refused (the log said "Not loaded"); it was not tried again
-when the plug-in restarted at 2 in, 1 out, so the session saved the refusal
-and the export was silent. Before the script waited for the restart, this
-happened locally on 21 November 2026:
-
-- in 5 of 9 runs with the input pins set as well;
-- in 2 of 3 runs with the outputs only, on this branch at `d7a217b`
-  (main at `e71e77f` merged in);
-- in 2 of 4 runs with the outputs only, with #252's changes (`4ba9673`).
-
-A user sees the change in the window before choosing a filter. So the
-script now waits, after setting the channels, until the Convolver log says
-the plug-in started with the new outputs (by the first 50 ms poll each
-time on 8.4). With the
-wait, both cases played within 2.6e-8 of the oracle, locally on 8.4:
-
-- in five runs on `d7a217b`'s VST3;
-- in three runs of every VST3 case with #252's changes (`4ba9673`).
-
-The log said 2 in, 1 out with the second input ignored (outputs only), or
-1 in, 1 out. The guide asks only for the outputs: that is all Ardour 8's
-window can set for a VST3, and on Ardour 9 the input pins make no
-difference to what plays. On Ardour 9.0 both played, within 2.1e-8 (outputs only)
-and 1.9e-8 (input pins as well) in the Ardour job at `75b615b`
-([run 44915756335](https://github.com/jrp2014/convolver/actions/runs/44915756335))
-and within 2.14e-8 and 2.05e-8 at `3627960`
-([run 44928692792](https://github.com/jrp2014/convolver/actions/runs/44928692792)),
-and again at `28dec71`
-([run 44931897154](https://github.com/jrp2014/convolver/actions/runs/44931897154)),
-whose log lines show, in both, the refused request, then 2 in, 2 out, then
-1 in, 1 out.
-
-PLUG-42 keeps such a preset when no other filter plays, and plays it at
-the restart. To check that, the wait was switched off in a local copy of
-the script and the whole VST3 test run four times on 8.4 with PLUG-42's
-VST3 (`42c2f2a`, 21 November 2026): every case of every run matched the
-oracle (worst 5.96e-8; the two hand-set mono cases within 2.75e-8). In
-one run the outputs-only case met the race: the log says "Request 1:
-Loaded a filter for 48000 Hz, 1 in, 1 out. It does not suit the host's
-present configuration, so it is kept until it does", then "Started at
-48000 Hz, 2 in, 1 out ... Playing a filter for 48000 Hz, 1 in, 1 out",
-and the export matched within 2.17e-8. The script keeps the wait, since a
-user sees the change before choosing a filter.
-The crossover set by hand (2 in, 6 out) still got 2 outputs on Ardour 8.4
-and played silence, so the VST3 crossover is not run; for Ardour 9 that
-it gets 2 outputs too comes from reading `request_bus_layout`, not from a
-run. The script prints
-Ardour's natural streams, its count of the plug-in's pins (2 in, 2 out in
-every VST3 case, even when the plug-in runs 2 in, 1 out), and the insert's
-channels on the track side, for the record; the export, checked against
-the oracle, is what the test asserts. For every case it prints the layout
-lines the Convolver log gained while recording and while exporting (`Started at`, and any
-declined offer, `The host offered ...`), which say what the plug-in was given, and the whole log
-when the export fails. Ardour, 8.4 and 9.0 alike, names every VST3
+track's channel count through its plug-ins. A crossover cannot play on a
+Strict-I/O track in either format, since the insert keeps 2 outputs, so
+the crossover cases run on Flexible-I/O tracks. Since Ardour 9.11, a mono
+track gives the VST3 1 in, 1 out on either kind of track (Ardour's
+`41cddfe`; until then its mono request reached Convolver as no channels,
+HOST-10). A VST3 crossover is not run: Ardour cuts a request for more
+channels than the plug-in's default bus (2) to that width
+(`VST3PI::request_bus_layout`), even when the outputs are set by hand in
+Pin Connections. On Ardour 9.12, a stereo track with the outputs set to 6
+by hand still ran Convolver at 2 in, 2 out; jrp reported it to Ardour on
+22 December 2026. The script prints Ardour's natural streams, its count of
+the plug-in's pins, and the insert's channels on the track side, for the
+record; the export, checked against the oracle, is what the test asserts.
+For every case it prints the layout lines the Convolver log gained while
+recording and while exporting (`Started at`, and any declined offer,
+`The host offered ...`), which say what the plug-in was given, and the
+whole log when the export fails. Ardour (9.0 to 9.12) names every VST3
 parameter that cannot be automated (Gain mode and Latency) "hidden" and
 leaves it out of its generic controls, while its LV2 host lists all four
 settings by name; the script prints each input parameter's name, and finds
@@ -1180,56 +1117,51 @@ as the Latency menu. For each case:
    default, this shows nothing; the 256 and 1024 cases test the restore.
 4. `ardour9-export`, a third process, restores the session, plug-in state
    and Latency included, and exports it offline with Ardour's latency
-   compensation.
+   compensation. Any failure, or no end within 2 minutes, fails the test.
 5. The export must match the direct double-precision oracle applied to the
    recorded take within 1e-5, with no offset (Ardour compensates the latency
    the restored plug-in reports, so a session saved at Latency 1024 plays in
    time) and with the whole tail.
 
-The worst error was 4.7e-8 when the test was written (Linux, Ardour 8.4)
-and at most 3.42e-8 in three runs with Ardour 9.0 on 20 November 2026. With
-the Latency cases and the VST3, in CI with Ardour 9.0 on 21 November 2026
-(`9fe6333`), it was 5.05e-8 for LV2 and 4.68e-8 for VST3.
+On Ardour 9.12, built from source on Ubuntu 24.04 on 22 December 2026
+(HOST-25), every case passed, the worst error 5.41e-8 for LV2 and 6.28e-8
+for VST3. A failing comparison prints the shift at which the export matches
+best and the region's position in the session file.
 
-Ardour 9 takes the new track's route group as an empty `ARDOUR.RouteGroup()`,
-as its own scripts pass, where Ardour 8 took `nil`; given `nil`, Ardour 9's
-Lua tool crashed (HOST-7), so the script passes each version its form.
+The script gives the new track's route group as an empty
+`ARDOUR.RouteGroup()`, as Ardour's own scripts do; given `nil`, Ardour 9's
+Lua tool crashed (HOST-7).
 
-The LV2 and VST3 tests set `ARDOUR_NO_PATCHFILES=1` only for
-`ardourN-new_session` (HOST-8). These audio sessions need no MIDI instrument
-names. Ardour 9.0 can abort while shutting down its MIDI patch loader after
-writing the session, before loading Convolver. This happened for 7 of 11
-sessions in five CI runs on 20 November 2026. Session creation must now
-exit successfully. The test also fails if glibc prints
-`FATAL: exception not rethrown` on standard error even when the main thread
-exits with status zero.
-[`ardour_harness_tests.py`](../../tests/plugins/ardour_harness_tests.py)
-checks these rules in pre-commit. Scanning, recording, reopening and
+The tests set `ARDOUR_NO_PATCHFILES=1` only for `ardour9-new_session`
+(HOST-8). These audio sessions need no MIDI instrument names, and Ardour
+can abort while shutting down its MIDI patch loader after writing the
+session ("FATAL: exception not rethrown"): 7 of 11 sessions in five CI runs
+on 9.0, and 27 of 30 on 9.12, none of 30 with the setting. Session
+creation must exit successfully, and the test also fails if glibc prints
+that message on standard error even when the main thread exits with status
+zero. [`ardour_harness_tests.py`](../../tests/plugins/ardour_harness_tests.py)
+checks these rules, the export's single attempt and the build script's
+fixes and package list in pre-commit. Scanning, recording, reopening and
 exporting keep their usual environment.
 
-Ardour 8.4's export sometimes corrupts its heap and aborts at the end
-("double free or corruption") when a track has a plug-in, whichever plug-in
-it is. On 2026-11-06, with the mono session, this happened in 4 of 40
-exports with Convolver, 3 of 30 with Ardour's own a-delay plug-in instead
-and 3 of 30 with Convolver and no filter loaded, and in none of 40 with no
-plug-in; valgrind found no error in Convolver. The corrupted heap can also
-leave the export hung (once in about 100 exports). So an export that Ardour
-kills by a signal, or that has not finished after 2 minutes, is tried again,
-up to three attempts in all, and each retry is a warning in the log and, in
-CI, an annotation on the run. Any other failure, and any difference from the
-oracle, fails at once. A failing comparison prints the shift at which the
-export matches best and the region's position in the session file; one
-local export came out 16 frames early, unexplained so far (HOST-6).
+Older Ardour releases needed more: Ardour 8's Lua tool took `nil` for the
+route group, Ardour 8.4's export sometimes corrupted its heap and aborted
+or hung (so the test tried it again), and before 9.11 the VST3 mono cases
+set the plug-in's channels by hand and waited for Ardour 8.4's restart.
+None of that is needed on 9.12; the evidence is
+[archived](../archive/test-results/2026-12-22-ardour-9.12/README.md).
 
 Ardour's configuration and home folder go to a temporary folder;
 `CONVOLVER_ARDOUR_KEEP=DIR` keeps the sessions and exports in `DIR`, a new
-or empty folder, to inspect. To run it on the LV2 bundle, then on the VST3
-bundle of a [VST3 build](build.md#vst3):
+or empty folder, to inspect. To build the newest Ardour into a folder (with
+its build dependencies installed: on Ubuntu, enable `deb-src` and run
+`sudo apt-get build-dep ardour`), then run the test on the LV2 bundle and on
+the VST3 bundle of a [VST3 build](build.md#vst3):
 
 ```sh
-sudo apt-get install --no-install-recommends ardour
-python3 tests/plugins/ardour_tests.py build/lv2/convolver.lv2 build/convolver-preset
-python3 tests/plugins/ardour_tests.py build-vst3/VST3/Release/Convolver.vst3 build-vst3/convolver-preset
+python3 tests/plugins/ardour_build.py build --prefix "$HOME/.cache/convolver-ardour"
+PATH="$HOME/.cache/convolver-ardour/bin:$PATH" python3 tests/plugins/ardour_tests.py build/lv2/convolver.lv2 build/convolver-preset
+PATH="$HOME/.cache/convolver-ardour/bin:$PATH" python3 tests/plugins/ardour_tests.py build-vst3/VST3/Release/Convolver.vst3 build-vst3/convolver-preset
 ```
 
 ### Jalv, headless

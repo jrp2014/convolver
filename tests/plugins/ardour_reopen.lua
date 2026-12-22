@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: GPL-2.0-or-later
--- Reopens a session that ardour_session.lua saved, in a new ardourN-lua
+-- Reopens a session that ardour_session.lua saved, in a new ardour9-lua
 -- process, and checks the latency the restored plug-in reports to Ardour:
 -- the Latency the session was saved with (HOST-9). tests/plugins/ardour_tests.py
 -- runs it before the export, which then checks that the audio is in time.

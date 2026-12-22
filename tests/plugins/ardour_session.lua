@@ -1,10 +1,10 @@
 -- SPDX-License-Identifier: GPL-2.0-or-later
 -- Builds an Ardour session around Convolver's LV2 or VST3 plug-in for
 -- tests/plugins/ardour_tests.py, which runs it with Ardour's headless Lua
--- interpreter (ardourN-lua, Ardour 9 or 8) and then exports the session with
--- ardourN-export.
+-- interpreter (ardour9-lua) and then exports the session with
+-- ardour9-export.
 --
--- It opens a session made by ardourN-new_session (master bus with one
+-- It opens a session made by ardour9-new_session (master bus with one
 -- channel per plug-in output) on Ardour's Dummy audio backend, adds a track
 -- with the plug-in, loads a preset made by convolver-preset from the host's
 -- preset list, sets the plug-in's Latency through the host's parameter,
@@ -21,19 +21,6 @@
 --   CONVOLVER_FRAMES  how much to record
 --   CONVOLVER_TAIL    frames to add after the recording
 --   CONVOLVER_LEAD    frames of silence before it
---   CONVOLVER_ARDOUR_MAJOR  Ardour's major version (8 or 9)
---   CONVOLVER_PINS    optional, sets the plug-in's channels by hand, as the
---                     Pin Connections window's Manual Config does:
---                     "outputs" sets its outputs to the track's and leaves
---                     its inputs as Ardour has them (as in Ardour 8's window,
---                     which has no input-pin setting for a VST3); "all"
---                     sets its inputs to the track's too (Ardour 9's window
---                     has an Audio Input Pins setting)
---   CONVOLVER_LOG     Convolver's log file, which the plug-in also reads to
---                     know where to write it (the test passes the same path
---                     as XDG_STATE_HOME gives); with CONVOLVER_PINS the
---                     script waits for the plug-in to start with those
---                     outputs before it loads the preset (see below)
 --   CONVOLVER_STRICT_IO  optional; 1 makes the track Strict-I/O, as a track
 --                     added in Ardour's window is by default (a track the
 --                     script adds is otherwise Flexible-I/O)
@@ -87,13 +74,9 @@ assert(session, "cannot open the session")
 print("Ardour engine running: " .. tostring(AudioEngine:running()) .. " on " .. AudioEngine:current_backend_name())
 
 step("add a track")
--- No route group: Ardour 9 takes an empty RouteGroup, as its own scripts
--- pass, where Ardour 8 takes nil (Ardour 9 crashes on nil).
-local no_group = nil
-if tonumber(setting("CONVOLVER_ARDOUR_MAJOR")) >= 9 then
-	no_group = ARDOUR.RouteGroup()
-end
-local track = session:new_audio_track(inputs, outputs, no_group, 1, "Convolver",
+-- No route group: an empty one, as Ardour's own scripts pass (its Lua tool
+-- crashes given nil, HOST-7).
+local track = session:new_audio_track(inputs, outputs, ARDOUR.RouteGroup(), 1, "Convolver",
 	ARDOUR.PresentationInfo.max_order, ARDOUR.TrackMode.Normal, true):front()
 assert(track, "cannot add a track")
 if os.getenv("CONVOLVER_STRICT_IO") == "1" then
@@ -124,51 +107,6 @@ if processor:isnil() then
 	error("Ardour cannot find the " .. format .. " plug-in " .. identifier .. " among the " .. listed .. " it lists")
 end
 assert(track:add_processor_by_index(processor, 0, nil, true) == 0, "cannot add the plug-in to the track")
-local pins = os.getenv("CONVOLVER_PINS") or ""
-if pins ~= "" then
-	assert(pins == "outputs" or pins == "all", "CONVOLVER_PINS is neither outputs nor all")
-	local sinks = inputs
-	if pins == "outputs" then
-		sinks = processor:to_insert():natural_input_streams():n_audio()
-	end
-	step("set the plug-in's channels by hand: " .. sinks .. " input pins, " .. outputs .. " outputs")
-	local log_path = assert(os.getenv("CONVOLVER_LOG"), "CONVOLVER_PINS needs CONVOLVER_LOG")
-	local function log_text()
-		local file = io.open(log_path, "rb")
-		if not file then
-			return ""
-		end
-		local text = file:read("a")
-		file:close()
-		return text
-	end
-	local before = #log_text()
-	local audio = ARDOUR.DataType("audio")
-	assert(track:customize_plugin_insert(processor, 1, ARDOUR.ChanCount(audio, outputs), ARDOUR.ChanCount(audio, sinks)),
-		"Ardour refused " .. sinks .. " input pins, " .. outputs .. " outputs for the plug-in")
-	-- Ardour 8.4 restarts the plug-in with the new outputs a little after
-	-- customize_plugin_insert returns, while it goes on running it with the
-	-- old ones. A filter chosen in between is judged against those: until
-	-- PLUG-42 it was refused and not tried again (HOST-10), and the session
-	-- saved the refusal; now it is kept and plays at the restart.
-	-- A user sees the change in the window before choosing a filter: wait,
-	-- as they do, until the log says the plug-in started with these outputs.
-	local started = "Started at %d+ Hz, %d+ in, " .. outputs .. " out"
-	local waited = 0
-	while true do
-		local text = log_text()
-		if #text < before then
-			before = 0 -- The log was rotated to convolver.log.old.
-		end
-		if text:sub(before + 1):find(started) then
-			break
-		end
-		assert(waited < 10000, "the plug-in did not start with " .. outputs .. " outputs within 10 s of setting them")
-		ARDOUR.LuaAPI.usleep(50000)
-		waited = waited + 50
-	end
-	step("the plug-in started with " .. outputs .. " outputs after " .. waited .. " ms")
-end
 local plugin = processor:to_insert():plugin(0)
 local preset = plugin:preset_by_label(label)
 assert(preset, "Ardour does not list the preset " .. label)
@@ -193,7 +131,7 @@ for n = 0, plugin:parameter_count() - 1 do
 end
 
 -- Latency, as a user chooses it from the host's controls after the preset.
--- Ardour lists the LV2 port as Latency, in frames. Ardour (8.4 and 9.0) names every
+-- Ardour lists the LV2 port as Latency, in frames. Ardour (9.0 to 9.12) names every
 -- VST3 parameter that cannot be automated "hidden", so the VST3 one is found
 -- by its shape instead: the one input whose steps are the menu's entries
 -- (Gain mode has three). Its value is the entry's index.

@@ -26,6 +26,7 @@ and limits of each observation.
 | [20 December · EDGE-2 response analysis cost](2026-12-20-edge-2-response-cost/README.md) | `--inspect` and `--inspect --response` on PERF-3's workloads at 48 and 96 kHz: plain inspection no slower, the analysis's time and memory. |
 | [20 December · EDGE-27 decay times](2026-12-20-edge-27-decay-times/README.md) | How the rule for giving EDT, T20 and T30 was chosen on synthetic and measured responses, frozen, and checked once on 644 held-out responses from four published datasets. |
 | [21 December · 1.4.53 window checks](2026-12-21-window-check-1.4.53/) | Logs, keyboard and parameter readings, and selected pictures from the [Mac and Windows sessions](../reviews/2026-12-21-window-check-1.4.53.md). |
+| [22 December · Ardour 9.12](2026-12-22-ardour-9.12/README.md) | The headless Ardour test on Ardour 9.12 built from source, the old releases' workarounds checked one by one (export retry, hand-set pins, MIDI patch files), and the test's description for Ardour 8.4 and 9.0. |
 
 In the host files, `~` stands for the tester's home directory and
 `<scratch>` for the temporary build directory. Where several render

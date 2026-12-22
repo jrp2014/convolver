@@ -427,7 +427,7 @@ of their own.
 | `plugins/editor/mac/` (the macOS window, CI-26) | VST3, Audio Unit and the candidates: only those builds compile it, and their `editor_tests.mm` test it |
 | `scripts/release/`, `tests/release/`, `packaging/`, apart from the files other workflows use (CI-34) | the [candidates](testing.md#plug-in-candidate-checks) |
 | `tests/upgrade/`, the [files kept from releases](../../tests/upgrade/README.md) and their checks (CI-42) | native, VST3, LV2 and Audio Unit, whose `upgrade.cli`, `vst3.upgrade`, `lv2.upgrade` and Audio Unit state check read them |
-| `tests/plugins/ardour_*`, the [headless Ardour test](plugin-testing.md#ardour-headless) (HOST-9) | VST3 and LV2, the only workflows that run it (`ARDOUR_WORKFLOWS`); the fixtures it imports count as shared |
+| `tests/plugins/ardour_*` and `.github/actions/ardour/`, the [headless Ardour test](plugin-testing.md#ardour-headless) and its build of the newest Ardour (HOST-9, HOST-25) | VST3 and LV2, the only workflows that run it (`ARDOUR_WORKFLOWS`); the fixtures it imports count as shared |
 | `scripts/reaper_check.py`, its ReaScripts and Selene settings in `scripts/reaper/`, and its tests, the [REAPER check](host-testing.md#reaper-from-one-command) jrp runs by hand (HOST-11) | none: Lint's pre-commit runs `tests/reaper_check_tests.py` (`MANUAL`) |
 | `scripts/mac_smoke.sh` and `tests/mac_smoke_tests.py`, the [release smoke test](host-testing.md#smoke-test-for-a-release) jrp runs by hand (HOST-15) | none: Lint's pre-commit runs `tests/mac_smoke_tests.py` (`MANUAL`) |
 | `scripts/maintenance/`, the [maintenance scripts](../../scripts/maintenance/README.md) jrp runs by hand, and `tests/maintenance_tests.py` (CI-56, CI-57) | none: Lint's pre-commit runs `tests/maintenance_tests.py` (`MANUAL`) |
