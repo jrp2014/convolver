@@ -30,55 +30,49 @@ pre-commit runs it whenever the file changes.
 
 ## Previous preview
 
-1.4.31
+1.4.53
 
 ## What changed
 
-- **Fixed: a burst up to about 16 dB too loud.** In every plug-in format,
-  a filter that took over within 1.3 ms of choosing Manual Gain mode,
-  while the gain was still fading from the previous filter's Clip-safe or
-  Auto figure, could start with that figure's boost: in a test, a peak
-  about 16 dB above the most the new filter can play, and more after a
-  larger boost. The burst lasted under 1.3 ms and needed a Latency shorter
-  than 1.3 ms, which the default of 0 is. Releases 1.0.0 to 1.4.31
-  have it, so update if you switch Gain mode while changing filters. The
-  new filter now starts at its own gain in every mode. Convolver's
-  overnight tests found it; it has not been reported in a host
-  ([Gain mode]({docs}/plugin-settings.md#gain-mode)).
-- The window, after the first host look at 1.4.31's: in the Audio Unit a
-  ready filter shows **Loaded**, as a host can bypass an Audio Unit
-  without telling it (check the host's power button), and **Bypassed** when
-  Convolver is told; a crossover without speaker names shows **Outputs**
-  and Out 1 to Out 6 even on a 5.1 track; when the sample rate rules out
-  every entry of a list, the message suggests up to three rates that fit;
-  with Auto or Clip-safe, the Gain box shows the gain that plays at full
-  contrast; and **Reset Peaks** is now **Clear Peaks**, with a tooltip
-  saying what it clears
-  ([what the window shows]({docs}/plugin-window.md#what-the-window-shows)).
-- In the Audio Unit, switching bypass, and the window's report while a
-  filter loads, no longer wait for that load to finish.
-- Restoring and saving a project with a configuration list is quicker
-  (each filter is checked once rather than up to five times: 103 ms
-  rather than 133 ms for six 10-second stereo filters on a Linux test
-  machine), and mixing takes 4–8% less time with short filters while no
-  setting or filter is changing, with the same output bit for bit.
-- In VST3, the log now gives the frames and block size of the call
-  Convolver refused, not an earlier call's.
-- **What a filter does**, on the command line: `convolver --inspect FILTER
-  --response` reports, for each input and output pair, the impulse's
-  first arrival and peak, the frequency response, phase and group delay,
-  the energy decay in octave bands with its decay times (EDT, T20 and
-  T30), and the routing; `--json` gives the same as data. A decay time is
-  given only when its curve supports one; otherwise the report says which
-  check it failed and why
-  ([what a filter does]({docs}/command-line-checks.md#what-a-filter-does),
-  [decay times]({docs}/command-line-checks.md#decay-times)).
-  Every package now carries `licenses/Ooura.txt` for the transform it uses.
-- The [PipeWire guide]({docs}/pipewire.md#choose-which-programs-to-filter)
-  shows how to send the whole desktop or one program through Convolver
-  and check the filter and the crossover outputs, and a
-  [host compatibility]({base}/blob/{tag}/docs/project/host-compatibility.md)
-  page lists the hosts and versions tested, what failed and the workarounds.
+- **New: Response, what the filter does, in the window.** On macOS and
+  Windows the window opens on **Show: Response**, which draws what the
+  playing filter does from each input to each speaker: its impulse,
+  frequency response, phase and group delay, decay, and a table of its
+  routing, with the finding about the selected speaker in words, a
+  suggestion where there is one, and that speaker's level. **Plot options**
+  holds the smoothing, a cursor that reads each curve's value, and
+  **Copy Data**, which copies the curves for a spreadsheet. With **Plot
+  shows: Filter only** it draws the same numbers as `convolver --inspect
+  --response` ([Convolver's window]({docs}/plugin-window.md#what-the-window-shows)).
+- **The window keeps its size.** Nothing it shows makes it grow, shrink or
+  move a control under the pointer: the filter's name, Bypass and the
+  **Show** bar stay at the top, a problem appears under them, Gain, Mix
+  and Latency stay at the bottom, and Response, Speakers or Details
+  scrolls between them. Where the host allows, drag its corner to make it
+  larger (from 560 points wide): the plot and tables take the room while
+  text stays easy to read, and it opens at the size you last gave it, or
+  560 × 640 ([opening the
+  window]({docs}/plugin-window.md#opening-the-window)).
+- In REAPER, a key that the focused control in the VST3 window uses stays
+  with it: Space presses a focused button on macOS instead of starting
+  playback, and on Windows Return sets and Escape cancels what you typed
+  in the Gain or Mix box without closing the window
+  ([REAPER]({docs}/plugin-hosts.md#reaper)).
+- On Windows, Narrator reads the Gain and Mix sliders as their settings,
+  such as "−12 dB" and "100% wet", rather than a percentage of the
+  slider's travel, and announces a file the window refuses, once, as it
+  appears ([on Windows]({docs}/plugin-window.md#on-windows)).
+- In hosts that show a plug-in's gain reduction, such as Studio One, the
+  VST3 plug-in now reports how far its Gain turns the filtered sound down.
+  Nothing changes in other hosts; it has not been seen in Studio One yet
+  ([plug-in settings]({docs}/plugin-settings.md)).
+- On macOS, Technical details shows when there is more to read below.
+  The Software line in Technical details and Copy Diagnostics now says
+  that the commit it names is the plug-in SDK's, not Convolver's.
+- The [Carla guide]({docs}/plugin-hosts.md#carla) warns that Carla 2.5.10
+  can lose VST3 Latency and Gain mode edits made with the rack slot off,
+  and [Troubleshooting]({docs}/troubleshooting.md#a-plug-in-plays-silence)
+  shows how to read the Mismatch warning for a list.
 
 ## Known limitations
 
@@ -132,7 +126,8 @@ pre-commit runs it whenever the file changes.
   VoiceOver on macOS and a screen reader on Windows; Audacity; the stereo and crossover journeys in a host;
   a 7.1.4 or 9.1.6 track in a host (12 or 16 channels, checked only by
   automated tests); the window's Processing time figures in a host;
-  the rearranged window in a Windows host; foobar2000, Pedalboard and
+  the window's Response view, resizing and keys in a host, on macOS and
+  on Windows; the gain reduction meter in Studio One; foobar2000, Pedalboard and
   Qtractor with this release's packages, as their fixes were checked on
   test builds; and GarageBand's Latency changes and recent files ([checks
   left]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication)).
@@ -160,18 +155,17 @@ pre-commit runs it whenever the file changes.
 
 ## Checks and earlier versions
 
-- Checks of the changes since 1.4.31 include automated tests, on GitHub's
-  test machines for macOS, Windows and Linux: a new filter taking over
-  during Manual's gain fade, at 48 kHz with Latency 0 and at 96 kHz with a
-  64-frame Latency, and nightly soak tests of filter changes while
-  playing; the window's Loaded and Bypassed states in the Audio Unit,
-  unnamed crossover outputs in both VST3 windows, the rates suggested for
-  a list and the Gain box in each mode; switching the Audio Unit's bypass
-  and its stream formats while a filter loads; a list restored with each
-  filter checked once; mixing that matches the earlier output bit for bit;
-  and `--inspect --response` against a direct calculation in double
-  precision, its decay times against a fixed set of 152 responses whose
-  times are known.
+- Checks of the changes since 1.4.53 include automated tests, on GitHub's
+  test machines for macOS, Windows and Linux: the Response view's curves,
+  taken from the analysis `--inspect --response` gives, its views, legend,
+  cursor and Plot options menu, with the keyboard, and the names and
+  values the window gives VoiceOver and Windows' UI Automation;
+  the window's frame, Show bar and settings staying put through loads,
+  refusals, workspaces and Gain modes, every note whole at the smallest
+  width, and resizing at laptop, desktop and ultrawide widths; the keys
+  REAPER passes to the VST3 window; Narrator's slider values and refusal
+  announcement; and the gain reduction a host is told, with six deliberate
+  faults that each fail that test.
 - Opening a project in an earlier version: a project
   or preset that holds a configuration list of two or more entries, saved
   with this version, is refused by 1.0.0 and earlier as saved by a newer
@@ -188,7 +182,8 @@ pre-commit runs it whenever the file changes.
   versions]({docs}/plugins.md#projects-from-earlier-versions)).
 - Coming from an earlier version: what was checked
   on which version, and what changes for projects saved with earlier
-  versions, is in [1.4.31's notes]({base}/releases/tag/v1.4.31),
+  versions, is in [1.4.53's notes]({base}/releases/tag/v1.4.53),
+  [1.4.31's notes]({base}/releases/tag/v1.4.31),
   [1.4.14's notes]({base}/releases/tag/v1.4.14),
   [1.3.32's notes]({base}/releases/tag/v1.3.32),
   [1.3.22's notes]({base}/releases/tag/v1.3.22),

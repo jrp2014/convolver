@@ -1109,3 +1109,33 @@ move to the archive. Each line arrives in the **Done** section of its pull
 request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
+
+- [x] **PLUG-113 — A speaker's level bar empty with "no audio yet".**
+  22 December 2026, PR #781 ([window](docs/use/plugin-window.md)).
+- [x] **PLUG-111 — Make Plot options a pull-down menu.** 22 December 2026,
+  PR #781 ([window](docs/use/plugin-window.md)).
+- [x] **HOST-25 — Test the newest Ardour, without old releases' workarounds.**
+  22 December 2026, PR #778 ([Ardour, headless](docs/develop/plugin-testing.md#ardour-headless)).
+- [x] **ROBUST-26 — End the stream player however soon its input ends.**
+  22 December 2026, PR #779: the control thread waits on a stop pipe as
+  well as the socket, as a missed `shutdown()` left it blocked on macOS
+  ([stream pump](portable/stream_main.cpp)).
+- [x] **PLUG-108 — Open the Windows window at the height it then shows
+  (low priority).** 21 December 2026, PR #772, by PLUG-110: every window
+  opens at the size the user last gave one, or 560 × 640, whatever it
+  shows, and never asks the host for another height
+  ([window](docs/use/plugin-window.md#opening-the-window)).
+- [x] **PLUG-109 — Make Technical details scrolling visible and keep the
+  expanded window on screen.** 21 December 2026, PR #768
+  ([window](docs/use/plugin-window.md#opening-the-window)).
+- [x] **DOC-104 — Document VST3 project saves in Carla 2.5.10.**
+  21 December 2026
+  ([host and JUCE comparisons](docs/archive/test-results/2026-12-19-carla-vst3-save/README.md)).
+- [x] **VST3-43 — Log a refused block size while active.** 21 December
+  2026, PR #776 ([plug-in contract](docs/develop/plugin-contract.md#vst3-setup-and-transport-host-24)).
+- [x] **DIAG-49 — Say whose commit the Software line names.** 21 December
+  2026, PR #776 ([supporting libraries](docs/develop/build.md#supporting-libraries)).
+- [x] **VST3-45 — PreSonus gain reduction for the VST3 plug-in.**
+  21 December 2026, PR #765 ([plug-in contract](docs/develop/plugin-contract.md#settings)).
+- [x] **DOC-103 — Tidy the repository for newcomers.** 21 December 2026
+  ([repository layout](CONTRIBUTING.md#repository-layout)).
