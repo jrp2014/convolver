@@ -14,11 +14,13 @@
 #include "editor.hpp"
 #include "linux_host.hpp"
 #include "pluginterfaces/gui/iplugview.h"
+#include "program.hpp"
 #include "recent_files.hpp"
 #include "scripted.hpp"
 #include "view_host.hpp"
 #include <algorithm>
 #include <chrono>
+#include <csignal>
 #include <filesystem>
 #include <iostream>
 #include <map>
@@ -26,6 +28,7 @@
 #include <spawn.h>
 #include <string>
 #include <sys/wait.h>
+#include <thread>
 #include <vector>
 
 extern char**
@@ -76,6 +79,32 @@ std::vector<std::string> children() {
 
 bool logged(PlugIn& plug, const std::string& text) {
     return plug.c.diagnostics().find(text) != std::string::npos;
+}
+
+// Whether Status tells the user to choose a filter in the window.
+bool names_chooser(PlugIn& plug) {
+    const auto report = plug.c.report();
+    require(report.has_value(), "the plug-in has no report");
+    return report->status.text.find("Choose a filter") != std::string::npos;
+}
+
+// The window cannot be shown in this host: the log says why, the view is
+// not offered again, to this instance or another, and Status no longer
+// names the window's chooser.
+void given_up(PlugIn& plug, const std::string& why) {
+    require(logged(plug, "Convolver's window cannot be shown: " + why) &&
+                logged(plug, ". The host's own controls still work; the window is not offered "
+                             "again until the host is restarted."),
+            plug.c.diagnostics());
+    require(!has_editor() && plug.view() == nullptr, "the view was offered again");
+    PlugIn other;
+    require(other.view() == nullptr, "the view was offered to another instance");
+    require(!names_chooser(plug) && !names_chooser(other),
+            "Status still tells the user to choose a filter in a window that cannot be shown");
+    require(plug.c.report()->status.text ==
+                "No filter: audio passes unchanged. Load a Convolver preset.",
+            plug.c.report()->status.text);
+    require(children().empty(), "a program was left");
 }
 
 struct Files {
@@ -343,9 +372,122 @@ void ends_early() {
                        "host is restarted."),
             plug.c.diagnostics());
     shut(view, host);
-    require(plug.view() == nullptr, "the view was offered again");
-    PlugIn other;
-    require(other.view() == nullptr, "the view was offered to another instance");
+    given_up(plug, "the window program ");
+}
+
+// A host whose run loop does not take the view's timer or the program's
+// socket: a window that could not follow the plug-in or answer its controls
+// is not shown, and nothing is left running or registered.
+void loop_refuses(bool timer) {
+    PlugIn plug;
+    Host host;
+    host.refuses_timer = timer;
+    host.refuses_socket = !timer;
+    Scripted script("hello\nshown\n");
+    require(names_chooser(plug), "Status does not name the window's chooser to begin with");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent, kPlatformTypeX11EmbedWindowID) == kResultFalse,
+            "attached to a run loop that refused the view");
+    require(host.events.empty() && host.timers.empty(), "the view stayed in the host's run loop");
+    // Refused its socket, the program is stopped at once, perhaps before
+    // it has recorded its start; given_up() checks that none is left.
+    require(!timer || script.lines().empty(), "a program was started without a timer");
+    view->setFrame(nullptr);
+    require(view->release() == 0, "release");
+    given_up(plug, timer ? "this host's run loop did not take the window's timer"
+                         : "this host's run loop did not take the socket of the window program ");
+    if (!timer)
+        require(logged(plug, ", which was stopped."), plug.c.diagnostics());
+}
+
+// The host gives the window another size straight after attaching, before
+// the program has read anything: the program gets that size, and what its
+// controls need does not take the host's window back to the opening size.
+void resized_at_once() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("sleep 200\nhello\nexpect size\nshown\nexpect bypass\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent, kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    ViewRect larger(0, 0, 800, 300);
+    require(view->onSize(&larger) == kResultOk, "onSize");
+    script.wait_for("size 800 300", 1, turn);
+    const auto until = Clock::now() + std::chrono::milliseconds(400);
+    while (Clock::now() < until)
+        host.turn();
+    ViewRect size;
+    require(host.asked.empty() && view->getSize(&size) == kResultOk && size.getWidth() == 800 &&
+                size.getHeight() == 300,
+            "the view asked the host to undo its resize");
+    shut(view, host);
+}
+
+// A program that something else holds after it is killed, as a debugger
+// attached to it does: closing the window gives the host's thread back
+// within the limit, the log says what was left, and it is collected later.
+void held() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nheld\nshown\nignore\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent, kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("ignore", 1, turn);
+    const std::string holder = script.last("held ");
+    if (holder.empty()) {
+        // A system that lets no process attach to another: not testable here.
+        std::cerr << "held: not tested: " << script.last("not-held ") << '\n';
+        shut(view, host);
+        return;
+    }
+    const auto before = Clock::now();
+    const tresult removed = view->removed();
+    const auto took = Clock::now() - before;
+    ::kill(static_cast<pid_t>(std::stol(holder.substr(5))), SIGKILL);
+    require(removed == kResultOk && host.events.empty() && host.timers.empty(), "removed");
+    require(took < convolver::window::most_stop + std::chrono::seconds(1),
+            "closing the window took too long");
+    require(logged(plug, "Convolver's window closed, but the window program ") &&
+                logged(plug, " was stopped, but cannot be collected yet"),
+            plug.c.diagnostics());
+    view->setFrame(nullptr);
+    require(view->release() == 0, "release");
+    const auto until = Clock::now() + std::chrono::seconds(10);
+    while (convolver::window::Program::collect() != 0) {
+        require(Clock::now() < until, "the held program was never collected");
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    require(children().empty(), "a program was left");
+}
+
+// A program that sends many messages at once: each call from the host's
+// run loop handles only some and comes back, so the host's own work goes on
+// between them, and every message is still handled.
+void bursts() {
+    PlugIn plug;
+    Host host;
+    // After the burst the program reads to the end, as a window does.
+    Scripted script("hello\nshown\nburst 100\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent, kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("burst", 1, [] {}); // All of them wait in the socket, unread.
+    const auto handled = [&] {
+        return static_cast<std::size_t>(std::count_if(
+            plug.handler.edits.begin(), plug.handler.edits.end(),
+            [](const auto& edit) { return edit.kind == 'p' && edit.id == bypass_id; }));
+    };
+    std::size_t before = 0, turns = 0;
+    while (handled() < 100) {
+        host.turn();
+        const std::size_t now = handled();
+        require(now - before <= 16,
+                "one call handled " + std::to_string(now - before) + " of the program's messages");
+        before = now;
+        require(++turns < 1000, "the program's messages were not all handled");
+    }
+    require(turns >= 7, "the messages were handled in fewer calls than the limit allows");
+    shut(view, host);
     require(children().empty(), "a program was left");
 }
 
@@ -384,8 +526,27 @@ void hangs() {
     shut(view, host);
 }
 
-// A host without the run loop, and a build with no window program.
+// What is no window to attach to, and a build with no window program.
 void unsupported() {
+    PlugIn plug;
+    Host host;
+    Scripted script("hello\nshown\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(nullptr, kPlatformTypeX11EmbedWindowID) == kResultFalse &&
+                view->attached(parent, kPlatformTypeHWND) == kResultFalse,
+            "attached to no window, or to another system's");
+    require(script.lines().empty() && children().empty(), "a program was started");
+    view->setFrame(nullptr);
+    require(view->release() == 0, "release");
+    IPlugView* again = plug.view();
+    require(has_editor() && again != nullptr, "a refused window was held against the view");
+    require(again->release() == 0, "release");
+    ::setenv("CONVOLVER_WINDOW_FACE", "nosuchface", 1);
+    require(plug.view() == nullptr, "a view was offered without a window program");
+}
+
+// A host without the run loop.
+void no_loop() {
     PlugIn plug;
     Host host;
     host.offers_loop = false;
@@ -393,15 +554,10 @@ void unsupported() {
     IPlugView* view = open(plug, host);
     require(view->attached(parent, kPlatformTypeX11EmbedWindowID) == kResultFalse,
             "attached without a run loop");
-    require(logged(plug, "this host gives plug-ins no run loop"), plug.c.diagnostics());
-    require(view->attached(nullptr, kPlatformTypeX11EmbedWindowID) == kResultFalse &&
-                view->attached(parent, kPlatformTypeHWND) == kResultFalse,
-            "attached to no window, or to another system's");
-    require(script.lines().empty() && children().empty(), "a program was started");
+    require(script.lines().empty(), "a program was started");
     view->setFrame(nullptr);
     require(view->release() == 0, "release");
-    ::setenv("CONVOLVER_WINDOW_FACE", "nosuchface", 1);
-    require(plug.view() == nullptr, "a view was offered without a window program");
+    given_up(plug, "this host gives plug-ins no run loop (VST3's Linux::IRunLoop)");
 }
 
 const std::map<std::string, void (*)()> cases{
@@ -431,6 +587,12 @@ const std::map<std::string, void (*)()> cases{
      }},
     {"closes-socket", [] { broken("hello\nclose\n", "closed its connection and was stopped"); }},
     {"hangs", hangs},
+    {"held", held},
+    {"bursts", bursts},
+    {"resized-at-once", resized_at_once},
+    {"refuses-timer", [] { loop_refuses(true); }},
+    {"refuses-socket", [] { loop_refuses(false); }},
+    {"no-loop", no_loop},
     {"unsupported", unsupported},
 };
 } // namespace

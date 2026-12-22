@@ -17,15 +17,22 @@
 //   sleep MS
 //   exit STATUS       exit at once
 //   die               end by a signal (SIGTERM), as a crash would
+//   burst N           send N Bypass changes at once (on, off, on, ...)
+//   held              have another process attach to this one as a debugger
+//                     does, and record "held PID" (that process's), or
+//                     "not-held REASON" where the system does not allow it
 //   ignore            stop reading and never exit
 //   close             close the socket and never exit
 // After the last command it reads until the plug-in closes the socket.
 #include "host_report.hpp"
 #include "messages.hpp"
 #include <algorithm>
+#include <array>
+#include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
+#include <cstring>
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
@@ -33,6 +40,8 @@
 #include <poll.h>
 #include <sstream>
 #include <string>
+#include <sys/prctl.h>
+#include <sys/ptrace.h>
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -197,6 +206,34 @@ int main(int argc, char** argv) {
         } else if (command == "die") {
             note("die");
             std::raise(SIGTERM);
+        } else if (command == "burst") {
+            const long count = std::stol(rest);
+            for (long i = 0; i < count; ++i)
+                send(fd, Kind::set_bypass, flag(i % 2 == 0), Wait::for_room);
+            note("burst");
+        } else if (command == "held") {
+            // Another process attaches to this one as a debugger does and
+            // never lets go: once this program is killed, the plug-in cannot
+            // collect it until that process has gone.
+            ::prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY);
+            std::array<int, 2> said{-1, -1};
+            const pid_t self = ::getpid();
+            pid_t holder = -1;
+            int error = EPIPE;
+            if (::pipe2(said.data(), O_CLOEXEC) == 0 && (holder = ::fork()) == 0) {
+                ::close(fd);
+                ::close(said[0]);
+                error = ::ptrace(PTRACE_SEIZE, self, nullptr, nullptr) == 0 ? 0 : errno;
+                static_cast<void>(::write(said[1], &error, sizeof error));
+                for (;;)
+                    ::pause();
+            }
+            ::close(said[1]);
+            if (holder < 0 || ::read(said[0], &error, sizeof error) != sizeof error)
+                error = holder < 0 ? errno : EPIPE;
+            ::close(said[0]);
+            note(error == 0 ? "held " + std::to_string(holder)
+                            : std::string("not-held ") + std::strerror(error));
         } else if (command == "close") {
             note("close");
             ::close(fd);

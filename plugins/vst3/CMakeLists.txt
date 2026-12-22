@@ -135,14 +135,24 @@ target_link_libraries(convolver_vst3 PRIVATE Convolver::host sdk ${vst3_file_lib
     ${vst3_editor_libraries})
 add_dependencies(convolver_vst3 convolver_build_version)
 # PLUG-112, a prototype: the window programs beside the plug-in's library,
-# where the view looks for them.
+# where the view looks for them. Each copy follows its own program and the
+# bundle (a rule that ran only when the plug-in was linked left an older
+# program in the bundle after the program alone was rebuilt), and is part of
+# every build.
 if(CONVOLVER_BUILD_LINUX_WINDOW AND convolver_window_faces)
-    add_dependencies(convolver_vst3 ${convolver_window_faces})
+    set(vst3_window_copies)
     foreach(face IN LISTS convolver_window_faces)
-        add_custom_command(TARGET convolver_vst3 POST_BUILD
+        set(copied "${CMAKE_CURRENT_BINARY_DIR}/${face}.copied")
+        add_custom_command(OUTPUT "${copied}"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:${face}>"
-                "$<TARGET_FILE_DIR:convolver_vst3>/$<TARGET_FILE_NAME:${face}>")
+                "$<TARGET_FILE_DIR:convolver_vst3>/$<TARGET_FILE_NAME:${face}>"
+            COMMAND "${CMAKE_COMMAND}" -E touch "${copied}"
+            DEPENDS ${face} convolver_vst3
+            COMMENT "Copying ${face} into the VST3 bundle"
+            VERBATIM)
+        list(APPEND vst3_window_copies "${copied}")
     endforeach()
+    add_custom_target(convolver_vst3_window_programs ALL DEPENDS ${vst3_window_copies})
 endif()
 # VST3-12: on Linux the module exports only its entry points, as the LV2
 # library does, so the libsndfile built into a package cannot clash with a

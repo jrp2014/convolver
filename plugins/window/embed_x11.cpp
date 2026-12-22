@@ -58,6 +58,30 @@ void resize_in_host(Display* display, Window own, unsigned width, unsigned heigh
         accepted(display, [&] { XMoveResizeWindow(display, own, 0, 0, width, height); });
 }
 
+void tell_place(Display* display, Window own) {
+    accepted(display, [&] {
+        XWindowAttributes attributes{};
+        Window child = 0;
+        int x = 0, y = 0;
+        if (!XGetWindowAttributes(display, own, &attributes) ||
+            !XTranslateCoordinates(display, own, attributes.root, 0, 0, &x, &y, &child))
+            return;
+        XEvent event{};
+        event.xconfigure.type = ConfigureNotify;
+        event.xconfigure.display = display;
+        event.xconfigure.event = own;
+        event.xconfigure.window = own;
+        event.xconfigure.x = x;
+        event.xconfigure.y = y;
+        event.xconfigure.width = attributes.width;
+        event.xconfigure.height = attributes.height;
+        event.xconfigure.border_width = 0;
+        event.xconfigure.above = 0;
+        event.xconfigure.override_redirect = attributes.override_redirect;
+        XSendEvent(display, own, False, StructureNotifyMask, &event);
+    });
+}
+
 void make_transient(Display* display, Window dialog, Window host) {
     accepted(display, [&] { XSetTransientForHint(display, dialog, host); });
 }

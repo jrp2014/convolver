@@ -30,6 +30,8 @@ class Host final : public IPlugFrame, public Linux::IRunLoop {
                                             Linux::FileDescriptor fd) override {
         if (!handler)
             return kInvalidArgument;
+        if (refuses_socket)
+            return kResultFalse;
         events.push_back({handler, fd});
         return kResultOk;
     }
@@ -42,6 +44,8 @@ class Host final : public IPlugFrame, public Linux::IRunLoop {
                                      Linux::TimerInterval milliseconds) override {
         if (!handler)
             return kInvalidArgument;
+        if (refuses_timer)
+            return kResultFalse;
         timers.push_back({handler, std::chrono::milliseconds(milliseconds), Clock::now()});
         return kResultOk;
     }
@@ -92,6 +96,8 @@ class Host final : public IPlugFrame, public Linux::IRunLoop {
     std::vector<std::pair<Linux::IEventHandler*, Linux::FileDescriptor>> events;
     std::vector<Timer> timers;
     bool offers_loop = true;
+    bool refuses_socket = false; // A run loop that takes no descriptor to watch.
+    bool refuses_timer = false;  // A run loop that takes no timer.
     std::vector<ViewRect> asked; // The sizes the view asked for.
     bool refuses = false;        // A host that keeps its window's size.
     bool tells = true;           // Whether the host calls onSize when it resizes.

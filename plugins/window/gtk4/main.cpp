@@ -199,6 +199,8 @@ int main(int argc, char** argv) {
     // needs no graphics driver in this process; a user's own choice stands.
     ::setenv("GDK_BACKEND", "x11", 1);
     ::setenv("GSK_RENDERER", "cairo", 0);
+    // What a screen reader calls the program.
+    g_set_application_name("Convolver");
     if (!gtk_init_check()) {
         session.fail("GTK could not start on the X11 display");
         return 1;
@@ -244,14 +246,16 @@ int main(int argc, char** argv) {
     g_signal_connect(click, "pressed", G_CALLBACK(clicked), &face);
     gtk_widget_add_controller(face.window, GTK_EVENT_CONTROLLER(click));
 
-    // What the plug-in sent before the window existed.
-    if (session.read().ended)
+    // What the plug-in sent before the window existed: what to show, and
+    // the host's size if it has changed since the program was started.
+    const Session::Update first = session.read();
+    if (first.ended)
         return 0;
     refresh(face);
+    const convolver::window::Size size = first.size.value_or(arguments->size);
     const int scale = std::max(1, gtk_widget_get_scale_factor(face.window));
-    gtk_window_set_default_size(GTK_WINDOW(face.window),
-                                static_cast<int>(arguments->size.width) / scale,
-                                static_cast<int>(arguments->size.height) / scale);
+    gtk_window_set_default_size(GTK_WINDOW(face.window), static_cast<int>(size.width) / scale,
+                                static_cast<int>(size.height) / scale);
     gtk_widget_realize(face.window);
     if (!convolver::window::place_in_host(display_of(face.window), window_of(face.window),
                                           arguments->parent)) {

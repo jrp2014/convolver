@@ -5,10 +5,12 @@
 // of a socket pair (messages.hpp), and stops and collects it when the window
 // closes. No toolkit or desktop library enters the host's process: this
 // file needs only the C library. Every call is made on the host's UI thread
-// and none waits for the program, except stop(), which waits only for the
-// kernel to end a process it has killed.
+// and none waits for the program, except stop(), which waits at most
+// `most_stop` for the kernel to end a process it has killed.
 #pragma once
 #include "messages.hpp"
+#include <chrono>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -25,6 +27,11 @@ std::string module_folder(const void* address);
 // without it, the first of qt6, gtk4 and web that is there. Empty when the
 // folder has no such program.
 std::string face_program(const std::string& folder);
+
+// The longest stop() keeps the host's UI thread: a killed process ends in
+// well under a millisecond, unless something holds it (a debugger attached
+// to it, a file system that does not answer).
+constexpr auto most_stop = std::chrono::milliseconds(1000);
 
 class Program {
   public:
@@ -50,8 +57,21 @@ class Program {
     // Closes the socket, ends the program if it still runs, collects it and
     // says how it ended: "exited with status 0", "was ended by signal 11
     // (Segmentation fault)", or "was stopped" when this call had to end it.
+    // Never waits longer than `most_stop`: a program that has not ended by
+    // then, or that could not be signalled, is left (collected() is false,
+    // and the answer says which) and collected by a later collect().
     // The first call's answer is kept for later ones.
     const std::string& stop();
+    // After stop(): whether the program has ended and been collected, by
+    // this object or by the host.
+    bool collected() const noexcept {
+        return collected_;
+    }
+    // Collects the programs that stop() left and that have ended since, so
+    // that none stays in the process table for the rest of the host's run.
+    // Every start() and stop() does this; the answer is how many are still
+    // left.
+    static std::size_t collect() noexcept;
 
   private:
     Program() = default;
@@ -59,6 +79,7 @@ class Program {
     int handle_ = -1; // A pidfd for pid_, where the kernel gives one.
     int socket_ = -1;
     bool stopped_ = false;
+    bool collected_ = false;
     std::string ending_;
 };
 } // namespace convolver::window

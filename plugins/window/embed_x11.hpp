@@ -34,6 +34,15 @@ void take_keyboard(XDisplay* display, XWindow own);
 // Gives `own`, placed in the host's window, the size the host gave. The
 // window manager has no say, so the size is set on the window itself.
 void resize_in_host(XDisplay* display, XWindow own, unsigned width, unsigned height);
+// Tells the toolkit where on the screen `own` now is, as a window manager
+// tells the windows it manages: with a ConfigureNotify event of its own
+// making. X11 reports only the place inside the host's window (0, 0), so
+// without this a toolkit that works in screen positions (Qt) puts tooltips
+// and pop-ups, and the positions it gives screen readers and magnifiers, at
+// the screen's top left. Called when the pointer enters the window and when
+// the window gets the keyboard, as nothing tells it that the host's window
+// has moved.
+void tell_place(XDisplay* display, XWindow own);
 // Says that the dialog window `dialog` belongs to `host` (host_window()).
 void make_transient(XDisplay* display, XWindow dialog, XWindow host);
 // The host's own top-level window above `parent`: what a dialog is

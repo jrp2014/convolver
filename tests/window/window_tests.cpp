@@ -9,10 +9,12 @@
 #include <array>
 #include <cerrno>
 #include <chrono>
+#include <csignal>
 #include <fcntl.h>
 #include <iostream>
 #include <string>
 #include <sys/socket.h>
+#include <thread>
 #include <unistd.h>
 
 namespace {
@@ -192,6 +194,39 @@ void starts_and_stops() {
     }
 }
 
+// A program that something else holds after it is killed, as a debugger
+// attached to it does: stop() gives the host's thread back within its limit
+// and says what happened, and the program is collected once it can be.
+void held_by_another() {
+    Scripted script("hello\nheld\nignore\n");
+    std::string error;
+    auto program = Program::start(program_path(), 1, {560, 220}, error);
+    require(program != nullptr, error);
+    script.wait_for("ignore");
+    const std::string held = script.last("held ");
+    if (held.empty()) {
+        // A system that lets no process attach to another (a container's
+        // rules, or Yama's): the case cannot be made here.
+        std::cerr << "window tests: the held program was not tested: " << script.last("not-held ")
+                  << '\n';
+        return;
+    }
+    const auto holder = static_cast<pid_t>(std::stol(held.substr(5)));
+    const auto before = std::chrono::steady_clock::now();
+    const std::string how = program->stop();
+    const auto took = std::chrono::steady_clock::now() - before;
+    ::kill(holder, SIGKILL); // Before any check can fail: it is not this test's child to collect.
+    require(!program->collected() && how.starts_with("was stopped, but cannot be collected yet"),
+            how);
+    require(took < most_stop + std::chrono::seconds(1), "stopping a held program took too long");
+    program.reset();
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (Program::collect() != 0) {
+        require(std::chrono::steady_clock::now() < until, "the held program was never collected");
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+}
+
 // Nothing started above is left, running or waiting to be collected.
 void none_left() {
     for (const auto& entry : std::filesystem::directory_iterator("/proc")) {
@@ -216,6 +251,7 @@ int main() {
         sockets();
         faces();
         starts_and_stops();
+        held_by_another();
         none_left();
     } catch (const std::exception& error) {
         std::cerr << "window tests failed: " << error.what() << '\n';

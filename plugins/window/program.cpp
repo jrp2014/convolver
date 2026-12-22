@@ -2,16 +2,21 @@
 #include "program.hpp"
 #include <array>
 #include <cerrno>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
+#include <mutex>
+#include <poll.h>
 #include <signal.h>
 #include <spawn.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
+#include <vector>
 
 extern char**
     environ; // NOLINT(readability-redundant-declaration): POSIX leaves declaring it to the program.
@@ -38,7 +43,57 @@ std::string described(const siginfo_t& info) {
     return "was ended by signal " + std::to_string(info.si_status) +
            (name ? " (" + std::string(name) + ")" : std::string());
 }
+
+// The programs stop() left running or uncollected (Program::collect()).
+struct Left {
+    int handle; // A pidfd, or -1.
+    pid_t pid;
+};
+class LeftList {
+  public:
+    ~LeftList() {
+        for (const Left& one : list_)
+            if (one.handle >= 0)
+                ::close(one.handle);
+    }
+    void add(Left one) {
+        const std::lock_guard lock(mutex_);
+        list_.push_back(one);
+    }
+    std::size_t collect() noexcept {
+        const std::lock_guard lock(mutex_);
+        std::erase_if(list_, [](const Left& one) {
+            siginfo_t info{};
+            const int waited =
+                one.handle >= 0
+                    ? ::waitid(P_PIDFD, static_cast<id_t>(one.handle), &info, WEXITED | WNOHANG)
+                    : ::waitid(P_PID, static_cast<id_t>(one.pid), &info, WEXITED | WNOHANG);
+            // Collected now, or no longer this process's to collect.
+            const bool gone = waited != 0 || info.si_pid != 0;
+            if (gone && one.handle >= 0)
+                ::close(one.handle);
+            return gone;
+        });
+        return list_.size();
+    }
+
+  private:
+    std::mutex mutex_;
+    std::vector<Left> list_;
+};
+LeftList& left() {
+    static LeftList list;
+    return list;
+}
 } // namespace
+
+std::size_t Program::collect() noexcept {
+    try {
+        return left().collect();
+    } catch (...) { // A lock that cannot be taken: nothing is collected now.
+        return 0;
+    }
+}
 
 std::string module_folder(const void* address) {
     Dl_info info{};
@@ -68,6 +123,7 @@ std::string face_program(const std::string& folder) {
 
 std::unique_ptr<Program> Program::start(const std::string& path, unsigned long parent, Size size,
                                         std::string& error) {
+    collect();
     std::array<int, 2> ends{-1, -1};
     if (::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends.data()) != 0) {
         error = std::string("no socket pair: ") + std::strerror(errno);
@@ -78,12 +134,17 @@ std::unique_ptr<Program> Program::start(const std::string& path, unsigned long p
     // again.
     posix_spawn_file_actions_t actions;
     posix_spawnattr_t attributes;
-    ::posix_spawn_file_actions_init(&actions);
-    ::posix_spawnattr_init(&attributes);
     sigset_t none, all;
     ::sigemptyset(&none);
     ::sigfillset(&all);
-    int failed = ::posix_spawn_file_actions_adddup2(&actions, ends[1], program_socket);
+    // Each may fail for want of memory, and only what was made is destroyed.
+    int failed = ::posix_spawn_file_actions_init(&actions);
+    const bool have_actions = !failed;
+    if (!failed)
+        failed = ::posix_spawnattr_init(&attributes);
+    const bool have_attributes = have_actions && !failed;
+    if (!failed)
+        failed = ::posix_spawn_file_actions_adddup2(&actions, ends[1], program_socket);
     if (!failed)
         failed = ::posix_spawn_file_actions_addclosefrom_np(&actions, program_socket + 1);
     if (!failed)
@@ -109,8 +170,10 @@ std::unique_ptr<Program> Program::start(const std::string& path, unsigned long p
     if (!failed)
         failed =
             ::posix_spawn(&pid, path.c_str(), &actions, &attributes, arguments.data(), environ);
-    ::posix_spawn_file_actions_destroy(&actions);
-    ::posix_spawnattr_destroy(&attributes);
+    if (have_actions)
+        ::posix_spawn_file_actions_destroy(&actions);
+    if (have_attributes)
+        ::posix_spawnattr_destroy(&attributes);
     ::close(ends[1]);
     if (failed) {
         ::close(ends[0]);
@@ -144,6 +207,7 @@ const std::string& Program::stop() {
     if (stopped_)
         return ending_;
     stopped_ = true;
+    collect();
     if (socket_ >= 0)
         ::close(socket_);
     socket_ = -1;
@@ -152,22 +216,61 @@ const std::string& Program::stop() {
     siginfo_t info{};
     // Had it ended by itself? Then say how.
     int waited = ::waitid(type, id, &info, WEXITED | WNOHANG);
+    int unsignalled = 0; // Why it could not be told to end, if it could not.
+    bool ended = false;  // The kernel said it ended, though it cannot be collected yet.
     if (waited == 0 && info.si_pid == 0) {
-        if (handle_ >= 0)
-            ::syscall(SYS_pidfd_send_signal, handle_, SIGKILL, nullptr, 0);
-        else
-            ::kill(pid_, SIGKILL);
-        do
-            waited = ::waitid(type, id, &info, WEXITED);
-        while (waited != 0 && errno == EINTR);
+        const long sent = handle_ >= 0
+                              ? ::syscall(SYS_pidfd_send_signal, handle_, SIGKILL, nullptr, 0)
+                              : ::kill(pid_, SIGKILL);
+        // ESRCH: it ended, or the host collected it, a moment ago; the wait
+        // below says which.
+        if (sent != 0 && errno != ESRCH)
+            unsignalled = errno;
+        // The host's UI thread waits here, so never without a limit, and
+        // not at all for a program that was not told to end.
+        const auto until = std::chrono::steady_clock::now() + most_stop;
+        for (;;) {
+            waited = ::waitid(type, id, &info, WEXITED | WNOHANG);
+            if (waited != 0 || info.si_pid != 0)
+                break;
+            const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+                until - std::chrono::steady_clock::now());
+            if (unsignalled || remaining.count() <= 0)
+                break;
+            if (handle_ >= 0 && !ended) {
+                pollfd end{handle_, POLLIN, 0};
+                ended = ::poll(&end, 1, static_cast<int>(remaining.count())) > 0;
+            } else {
+                const timespec nap{0, 2'000'000};
+                ::nanosleep(&nap, nullptr);
+            }
+        }
     }
-    // A program that was already on its way out keeps its own ending: its
-    // socket closes a moment before it can be collected.
-    if (waited == 0)
+    if (waited != 0) {
+        ending_ = "ended, and the host collected it"; // ECHILD: the host waits for every child.
+        collected_ = true;
+    } else if (info.si_pid != 0) {
+        // A program that was already on its way out keeps its own ending:
+        // its socket closes a moment before it can be collected.
         ending_ = info.si_code == CLD_KILLED && info.si_status == SIGKILL ? "was stopped"
                                                                           : described(info);
-    if (waited != 0)
-        ending_ = "ended, and the host collected it"; // ECHILD: the host waits for every child.
+        collected_ = true;
+    } else {
+        if (unsignalled)
+            ending_ = std::string("could not be stopped (") + std::strerror(unsignalled) +
+                      ") and is still running";
+        else if (ended)
+            ending_ = "was stopped, but cannot be collected yet (a debugger attached to it holds "
+                      "it, for one)";
+        else
+            ending_ = "was told to stop and had not ended after " +
+                      std::to_string(most_stop.count()) + " ms";
+        try {
+            left().add({handle_, pid_});
+            handle_ = -1; // The list's now.
+        } catch (...) {   // No memory for the list: it stays uncollected.
+        }
+    }
     if (handle_ >= 0)
         ::close(handle_);
     handle_ = -1;

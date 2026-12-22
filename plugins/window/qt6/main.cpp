@@ -7,6 +7,7 @@
 // into this process only, never the host's.
 #include "../embed_x11.hpp"
 #include "../face.hpp"
+#include <QAbstractNativeEventFilter>
 #include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
@@ -22,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <xcb/xcb.h>
 
 namespace {
 using convolver::window::Session;
@@ -71,8 +73,13 @@ class Window final : public QWidget {
         column->addWidget(message_);
         column->addStretch(1);
         connect(choose_, &QPushButton::clicked, this, [this] { choose(); });
-        // clicked(), not toggled(): only the user's own change is sent.
-        connect(bypass_, &QCheckBox::clicked, this, [this](bool on) { session_.set_bypass(on); });
+        // toggled(), not clicked(): a screen reader's toggle changes the box
+        // without a click. refresh() shows the plug-in's value without
+        // sending it back.
+        connect(bypass_, &QCheckBox::toggled, this, [this](bool on) {
+            if (!showing_)
+                session_.set_bypass(on);
+        });
         refresh();
     }
 
@@ -83,7 +90,9 @@ class Window final : public QWidget {
         filter_->setToolTip(text(shown.filter));
         status_->setText(text(shown.status));
         status_->setToolTip(text(shown.status_help));
+        showing_ = true;
         bypass_->setChecked(shown.bypass);
+        showing_ = false;
         bypass_->setToolTip(text(shown.bypass_help));
         description_->setText(text(shown.description));
         description_->setVisible(!shown.description.empty());
@@ -149,11 +158,13 @@ class Window final : public QWidget {
     QLabel* description_ = nullptr;
     QLabel* headline_ = nullptr;
     QLabel* message_ = nullptr;
+    bool showing_ = false; // refresh() is setting Bypass: not the user's change.
     QPointer<QFileDialog> dialog_;
     QPointer<QWindow> host_;
 };
 
-// A click in the window takes the keyboard for it (embed_x11.hpp).
+// A click in the window takes the keyboard for it, and the pointer coming
+// in or the keyboard arriving tells Qt where the window is (embed_x11.hpp).
 class Clicks final : public QObject {
   public:
     explicit Clicks(Window& window) : window_(window) {}
@@ -165,12 +176,42 @@ class Clicks final : public QObject {
             if (widget && widget->window() == &window_)
                 if (auto* x = display())
                     convolver::window::take_keyboard(x, window_.winId());
+        } else if (watched == &window_ &&
+                   (event->type() == QEvent::Enter || event->type() == QEvent::WindowActivate)) {
+            if (auto* x = display())
+                convolver::window::tell_place(x, window_.winId());
         }
         return QObject::eventFilter(watched, event);
     }
 
   private:
     Window& window_;
+};
+
+// The host destroyed its window, and this one with it, before telling the
+// plug-in. Qt's own close event for it does not always come (not after the
+// window was resized, in Qt 6.4), so the X server's own notice is read.
+class Gone final : public QAbstractNativeEventFilter {
+  public:
+    Gone(Session& session, WId own) : session_(session), own_(own) {}
+    bool nativeEventFilter(const QByteArray& type, void* message, qintptr* /*result*/) override {
+        if (type != "xcb_generic_event_t")
+            return false;
+        const auto* event = static_cast<const xcb_generic_event_t*>(message);
+        if ((event->response_type & 0x7f) != XCB_DESTROY_NOTIFY)
+            return false;
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): xcb's own way to read an
+        // event.
+        if (reinterpret_cast<const xcb_destroy_notify_event_t*>(event)->window != own_)
+            return false;
+        session_.closed_by_host();
+        QApplication::quit();
+        return false;
+    }
+
+  private:
+    Session& session_;
+    WId own_;
 };
 } // namespace
 
@@ -188,6 +229,8 @@ int main(int argc, char** argv) {
     // The host's window is an X11 window, on a Wayland desktop too (XWayland).
     qputenv("QT_QPA_PLATFORM", "xcb");
     QApplication application(argc, argv);
+    // What a screen reader calls the program.
+    QApplication::setApplicationName(QStringLiteral("Convolver"));
     auto* x = display();
     if (!x) {
         session.fail("Qt gave no X11 connection");
@@ -195,13 +238,25 @@ int main(int argc, char** argv) {
     }
     Window window(session, arguments->parent);
     window.setWindowFlags(Qt::FramelessWindowHint | Qt::BypassWindowManagerHint);
-    window.take(arguments->size);
+    // What the plug-in sent before the window existed: what to show, and
+    // the host's size if it has changed since the program was started.
+    const Session::Update first = session.read();
+    if (first.ended)
+        return 0;
+    window.refresh();
+    window.take(first.size.value_or(arguments->size));
     if (!convolver::window::place_in_host(x, window.winId(), arguments->parent)) {
         session.fail("the host's window is not there");
         return 1;
     }
     window.move(0, 0);
+    // The window is never the desktop's active window, which Qt otherwise
+    // waits for before it shows a tooltip.
+    window.setAttribute(Qt::WA_AlwaysShowToolTips);
     window.show();
+    convolver::window::tell_place(x, window.winId());
+    Gone gone(session, window.winId());
+    application.installNativeEventFilter(&gone);
     Clicks clicks(window);
     application.installEventFilter(&clicks);
     QSocketNotifier readable(arguments->socket, QSocketNotifier::Read);
@@ -217,10 +272,6 @@ int main(int argc, char** argv) {
         if (update.size)
             window.take(*update.size);
     });
-    // What the plug-in sent before the window existed.
-    if (session.read().ended)
-        return 0;
-    window.refresh();
     session.shown_in_host(window.needs());
     return QApplication::exec();
 }
