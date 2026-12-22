@@ -97,7 +97,7 @@ using namespace convolver::view;
 using namespace convolver::vst3::resources;
 
 // The layout, in units of 1/96 inch, as the macOS window's points (the
-// AppKit window VST3 and the Audio Unit share): a width from 560 to 1,600
+// AppKit window VST3 and the Audio Unit share): a width of 560 or more
 // and the height the window has (PLUG-110: frame_layout()), one column top
 // to bottom in reading and Tab order,
 // the form's labels right-aligned with a colon. PLUG-73: the sizes both
@@ -2039,12 +2039,22 @@ int Editor::arrange(bool place_controls, bool defer) {
     const int body_full = full;
     const int workspace_full = workspace_width();
     const int top_full = std::clamp(client_w - 2 * left, 0, full);
+    // EDGE-2 (jrp, 21 December 2026): the plot, the tables and the file
+    // names take a wider window's width; prose and the settings' rows keep
+    // to about line_characters a line (reading_width()): in the body, and
+    // in the workspace beside its scroll bar.
+    const double character = extent(body_, L"abcdefghijklmnopqrstuvwxyz").cx / 26.0;
+    const auto reading = [&, extra = body_full - px(inner)](int wide) {
+        return static_cast<int>(std::floor(reading_width(wide, extra, character)));
+    };
+    const int body_prose = reading(body_full);
+    const int prose = reading(workspace_full);
     const int line = extent(body_, L"Xg").cy;
     const int small_line = extent(small_, L"Xg").cy;
     const int heading_line = extent(heading_, L"Xg").cy;
     const int button = std::max(px(button_height), line + px(8));
     const int form = px(form_label), gap = px(form_gap);
-    const int content_left = left + form + gap, content_wide = full - form - gap;
+    const int content_left = left + form + gap, content_wide = body_prose - form - gap;
     const auto button_wide = [&](const std::wstring& text) {
         return std::max(extent(body_, text).cx + px(24), px(75));
     };
@@ -2064,7 +2074,8 @@ int Editor::arrange(bool place_controls, bool defer) {
     const int fix_wide =
         std::max(button_wide(wide(words::copy_diagnostics)), button_wide(wide(words::choose_file)));
     const int words_left = left + 1 + inset + symbol + px(8);
-    const int words_wide = full - 2 - 2 * inset - symbol - px(8) - fix_wide - px(8);
+    // The box, its words and its fix keep to the readable width together.
+    const int words_wide = body_prose - 2 - 2 * inset - symbol - px(8) - fix_wide - px(8);
     const std::wstring headline = top ? crlf(wide(top->headline)) : std::wstring();
     const std::wstring explanation = top ? message_text(*top) : std::wstring();
     const int headline_h = top ? std::max(line, wrapped_height(strong_, headline, words_wide)) : 0;
@@ -2092,13 +2103,12 @@ int Editor::arrange(bool place_controls, bool defer) {
         on_speakers && !speakers.rows.empty()
             ? static_cast<int>(text_lines(speaker_rows_text(speakers.rows))) * line + px(4)
             : 0;
-    const int slot =
-        std::max(wrapped_height(small_, wide(meter_note()), workspace_full),
-                 wrapped_height(small_, L"\u26A0 " + wide(clip_note()), workspace_full));
+    const int slot = std::max(wrapped_height(small_, wide(meter_note()), prose),
+                              wrapped_height(small_, L"\u26A0 " + wide(clip_note()), prose));
     // Technical details, when shown, whole.
     const bool details_shown = on_details && reference_shown_;
     const int details_h =
-        details_shown ? wrapped_height(small_, details_text(), workspace_full - px(4)) + px(4) : 0;
+        details_shown ? wrapped_height(small_, details_text(), prose - px(4)) + px(4) : 0;
     // The explanation's and the plot's (or the Routing table's) heights,
     // which frame_layout() sets.
     int explanation_h = keep_needs;
@@ -2212,12 +2222,12 @@ int Editor::arrange(bool place_controls, bool defer) {
                 put(message_, 0, 0, 0, 0, false);
             }
             const bool fixable = top->action != WindowAction::none;
-            put(problem_fix_, left + full - 1 - inset - fix_wide, inside, fix_wide, button,
+            put(problem_fix_, left + body_prose - 1 - inset - fix_wide, inside, fix_wide, button,
                 fixable);
             const int bottom =
                 std::max({words_end, inside + symbol, fixable ? inside + button : 0}) + inset + 1;
             if (placing)
-                box_ = RECT{left, box_top, left + full, bottom};
+                box_ = RECT{left, box_top, left + body_prose, bottom};
             y = bottom + px(layout::under_part);
         } else {
             for (HWND control : {headline_, message_, problem_fix_})
@@ -2418,8 +2428,9 @@ int Editor::arrange(bool place_controls, bool defer) {
             // The caption, then the finding about the selected speaker.
             const auto measured = [&](HWND control, HFONT font, const std::wstring& text,
                                       bool wanted, int after) {
-                const int h = wanted && !text.empty() ? wrapped_height(font, text, full) : 0;
-                put(control, left, y, full, h, on && h > 0);
+                const int across = control == r_.decay ? full : prose; // A table, or prose.
+                const int h = wanted && !text.empty() ? wrapped_height(font, text, across) : 0;
+                put(control, left, y, across, h, on && h > 0);
                 if (on && h > 0)
                     y += h + after;
             };
@@ -2430,9 +2441,9 @@ int Editor::arrange(bool place_controls, bool defer) {
                 const int h =
                     caption.empty()
                         ? 0
-                        : std::max(wrapped_height(small_, caption, full),
-                                   wrapped_height(small_, crlf(wide(rc.caption_room)), full));
-                put(r_.caption, left, y, full, h, on && h > 0);
+                        : std::max(wrapped_height(small_, caption, prose),
+                                   wrapped_height(small_, crlf(wide(rc.caption_room)), prose));
+                put(r_.caption, left, y, prose, h, on && h > 0);
                 if (on && h > 0)
                     y += h + px(10);
             }
@@ -2500,7 +2511,7 @@ int Editor::arrange(bool place_controls, bool defer) {
             } else {
                 put(output_rows_, 0, 0, 0, 0, false);
             }
-            put(output_advice_, left, y, full, slot, on_speakers);
+            put(output_advice_, left, y, prose, slot, on_speakers);
             if (on_speakers)
                 y += slot;
         }
@@ -2524,11 +2535,11 @@ int Editor::arrange(bool place_controls, bool defer) {
                     continue;
                 }
                 const auto& fact = c.audio[i];
-                const int value_left = left + facts + gap, value_wide = full - facts - gap;
+                const int value_left = left + facts + gap, value_wide = prose - facts - gap;
                 const int value = std::min(extent(body_, wide(fact.value)).cx + px(2), value_wide);
                 const std::wstring note_text = window_text(row.note);
                 const int note_left = value_left + value + px(6);
-                const int note_wide = std::max(left + full - note_left, 0);
+                const int note_wide = std::max(left + prose - note_left, 0);
                 const int note_h = wrapped_height(body_, note_text, note_wide);
                 put(row.label, left, y, facts, line);
                 put(row.value, value_left, y, value, line);
@@ -2542,11 +2553,12 @@ int Editor::arrange(bool place_controls, bool defer) {
             const std::wstring toggle = L"Show technical details";
             put(reference_toggle_, left, y + (button - px(check_height)) / 2, check_wide(toggle),
                 px(check_height), d);
-            put(diagnostics_, left + full - log_wide - px(12) - copy_wide, y, copy_wide, button, d);
-            put(log_, left + full - log_wide, y, log_wide, button, d);
+            put(diagnostics_, left + prose - log_wide - px(12) - copy_wide, y, copy_wide, button,
+                d);
+            put(log_, left + prose - log_wide, y, log_wide, button, d);
             if (d)
                 y += button + px(8);
-            put(reference_, left, y, full, details_h, details_shown);
+            put(reference_, left, y, prose, details_h, details_shown);
             if (details_shown)
                 y += details_h;
         }

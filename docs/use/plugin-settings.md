@@ -173,8 +173,11 @@ block boundaries:
   from then on. Without that thread, it plays only from the next time the
   host starts the plug-in.
 - **VST3 hosts** mark Mix as the plug-in's dry/wet control where they have
-  one. A new Latency plays at once, and Convolver tells the host the new
-  delay. A
+  one. Convolver also tells hosts that read PreSonus's gain reduction
+  interface, such as Studio One, how far the Gain that plays (yours in
+  Manual, or the Gain mode's) turns the filtered sound down, for their gain
+  reduction meter; a boost, bypass and Mix at 0% report none. A new Latency plays at once, and Convolver tells
+  the host the new delay. A
   project saves its settings even at the defaults, so it reopens with them
   whatever later versions choose as their defaults.
 

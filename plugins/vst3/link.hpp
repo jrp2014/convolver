@@ -124,6 +124,10 @@ class ProcessorLink {
     // the window never waits for it (as the Audio Unit's window).
     virtual std::optional<ResponseAnalysis::Answer> response() = 0;
     virtual void stop_response() = 0;
+    // VST3-45: gain_reduction_db() (processor.hpp) for what plays now; the
+    // last value while a load holds the control lock, so the host's poll
+    // never waits for it.
+    virtual double gain_reduction_db() = 0;
 
   protected:
     ~ProcessorLink() = default;

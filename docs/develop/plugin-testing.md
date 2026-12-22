@@ -435,12 +435,17 @@ for the file), a change to the file reloaded on the second check (not with
 Auto-Reload While Window Is Open unticked, and not when the file is gone), Copy Diagnostics, the folded
 lines opening with no resize request (PLUG-110: the frame and Gain unmoved, the workspace
 scrolling with its scrollbar in sight), and `removed()`. EDGE-2: it resizes the window as a host does
-(`checkSizeConstraint`, then `onSize`): sizes too narrow, too wide and too
-short brought within 560 to 1,600 points and the least height;
-at 760 points the plot 200 points wider and taller and Show Cursor and Copy
-Data beside Plot shows; at the least height the plot at its least; the plot
-never narrower as the window widens; the size remembered for the next
-view, and a size the host gives without asking first taken but not
+(`checkSizeConstraint`, then `onSize`): sizes too narrow and too short
+brought to 560 points and the least height, and 5,000 points taken; at 560
+points every note under Gain and Mix and beside Latency whole in its slot;
+at 760 points the plot 200 points wider and taller, Show Cursor and Copy
+Data beside Plot shows, and neither Show Cursor nor the focus on the plot
+moving anything; at the least height the plot at its least; at 560, 760,
+1,280, 1,920 and 3,440 points (laptop, desktop and ultrawide) the plot as
+wide as the window allows, Gain's slider and the Response headline's lines
+at a readable width, the slider and its value together, the buttons at
+their own size and nothing outside the window; the size remembered for the
+next view, and a size the host gives without asking first taken but not
 remembered. The Windows test does the same in its own function, with a drag
 that changes only the width (the window and the host's frame the same
 height after it), the size remembered after the host destroys its window

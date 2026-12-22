@@ -351,8 +351,15 @@ void size_tests() {
                 window_width(std::nan("")) == layout::width,
             "no width given: the smallest");
     require(window_width(300) == layout::width && window_width(760) == 760 &&
-                window_width(5000) == layout::most_width,
-            "a given width within the least and most");
+                window_width(3440) == 3440 && window_width(7680) == 7680 &&
+                window_width(1e9) == layout::most_width,
+            "a given width: no less than the least, and no design limit above");
+    // Prose keeps to about 75 characters a line, or its least width.
+    require(reading_width(520, 0, 7) == 520, "at the least width, the width it has");
+    require(reading_width(1720, 1200, 7) == 525, "wider: a line of 75 characters");
+    require(reading_width(1720, 1200, 6) == 520 && reading_width(700, 180, 8) == 600,
+            "never narrower than at the least, nor wider than the window gives");
+    require(reading_width(600, 80, 0) == 520, "no character width: the least width");
 }
 
 // PLUG-110: the stable frame. The window's height is given; the top line

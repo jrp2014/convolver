@@ -779,7 +779,7 @@ NSString* legend_title(const LegendEntry& e) {
     // What the plot shows, with Mix and Bypass, and what the view leaves out.
     _captionField = wrapping(small_font(), secondary_text(), wide);
     _captionField.accessibilityLabel = @"About the plot";
-    widths_.text(_captionField);
+    widths_.prose_text(_captionField);
     // The room its longest Mix or Bypass sentence needs (apply sets it), so
     // a change of either moves nothing under it.
     captionRoom_ = [_captionField.heightAnchor constraintGreaterThanOrEqualToConstant:0];
@@ -791,16 +791,16 @@ NSString* legend_title(const LegendEntry& e) {
                                                 weight:NSFontWeightSemibold],
                               [NSColor labelColor], wide);
     _headlineField.accessibilityLabel = @"Measured";
-    widths_.text(_headlineField);
+    widths_.prose_text(_headlineField);
     [self add:_headlineField after:3];
     _tryField = wrapping(body_font(), [NSColor labelColor], wide);
     _tryField.allowsEditingTextAttributes = YES; // Keeps "Try:" in its colour when selected.
     _tryField.accessibilityLabel = @"Try";
-    widths_.text(_tryField);
+    widths_.prose_text(_tryField);
     [self add:_tryField after:4];
     _advisoryField = wrapping(body_font(), warning_colour(), wide);
     _advisoryField.accessibilityLabel = @"Advisory";
-    widths_.text(_advisoryField);
+    widths_.prose_text(_advisoryField);
     [self add:_advisoryField after:4];
     _moreButton = [self disclosure:@selector(moreToggled:) name:words::more_about_filter];
     moreRow_ = stack(@[ _moreButton, [self smallCaption:words::more_about_filter] ],
@@ -808,7 +808,7 @@ NSString* legend_title(const LegendEntry& e) {
     [self add:moreRow_ after:2];
     _moreField = wrapping(small_font(), [NSColor labelColor], wide);
     _moreField.accessibilityLabel = @(words::more_about_filter);
-    widths_.text(_moreField);
+    widths_.prose_text(_moreField);
     [self add:_moreField after:4];
     _decayButton = [self disclosure:@selector(decayToggled:) name:words::decay_times_by_band];
     decayRow_ = stack(@[ _decayButton, [self smallCaption:words::decay_times_by_band] ],

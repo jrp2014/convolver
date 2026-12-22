@@ -11,8 +11,10 @@ text of those [cut back on 12 December 2026](docs/archive/todo/2026-12-12-open-i
 and finished items are listed under [done](#done).
 
 **In short:** jrp published
-[1.4.31](https://github.com/jrp2014/convolver/releases/tag/v1.4.31) on
-20 December 2026, after
+[1.4.53](https://github.com/jrp2014/convolver/releases/tag/v1.4.53) on
+21 December 2026, after
+[1.4.31](https://github.com/jrp2014/convolver/releases/tag/v1.4.31)
+(20 December),
 [1.4.14](https://github.com/jrp2014/convolver/releases/tag/v1.4.14)
 (19 December), the
 [1.3.32](https://github.com/jrp2014/convolver/releases/tag/v1.3.32) preview
@@ -84,7 +86,8 @@ Check the open pull requests for an ID before starting anything.
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published releases | No code |
 | **PLUG-99** | Make the two diagnostic buttons less prominent than Choose Filter on macOS | Check REAPER and GarageBand |
-| **VST3-43** | Log the VST3 plug-in's refusal of a new largest block size while active | From jrp's outside review of the 1.4.31 release |
+| **VST3-47** | Keep Space, Return and Escape with the focused control in REAPER | [Mac W5 and Windows N3](docs/archive/reviews/2026-12-21-window-check-1.4.53.md) |
+| **VST3-48** | Check why Narrator misses a new refusal in REAPER | [Windows N7](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows) |
 
 ### Order after 1.0
 
@@ -123,11 +126,12 @@ goes first whenever one is found.
 | **VST3-13**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
 | **VST3-44** | Status at once after a lifecycle message delivered off the UI thread | A host shown to deliver it that way |
+| **VST3-46** | The gain reduction meter (VST3-45) seen in Studio One | Studio One, with jrp or a tester |
 | **HOST-17** | A host's exported tail (the deadlines at 64 and 128 frames passed on jrp's Mac, 13 December 2026) | jrp's Mac session after the checks left |
 | **PERF-68** | Recheck the PFFFT short filter and eight-channel timings | A quiet Intel Mac |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
 | **PERF-29** | A quicker start for long filters in Audacity: Audacity's start timed again on the current release (the restore benchmark on jrp's Mac, 13 December 2026, put Convolver's part of a 120 s restore at 53 ms), then, if preparation still dominates, shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
-| **PLUG-110** | The stable window frame, built on the resizing of #767 and #768 | #767 and #768 merged; then jrp's checks in REAPER, GarageBand and a Windows host |
+| **PLUG-110** | The stable window frame, built on the resizing of #767 and #768 | jrp's checks in REAPER, GarageBand and a Windows host |
 | **PLUG-111** | Plot options as a pull-down menu | PLUG-110 merged; jrp's word on the proposal |
 | **PLUG-76** | The new window layout, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
@@ -201,9 +205,15 @@ Media Foundation items are parked by owner decision instead.
   then Windows hosts. **Done when** each check
   passes or jrp narrows it, recorded as
   [every report](docs/develop/host-testing.md#every-report) asks.
-- [ ] **HOST-2 — Additional formats.** CLAP, only on request: every CLAP
-  host found also loads VST3. **Done when** a CLAP adapter passes the PLUG-2
-  harness and the lifecycle tests.
+- [ ] **HOST-2 — Additional formats.** CLAP, only on request. The October
+  comparison found no extra target DAW. On 21 December 2026 jrp asked what it would
+  need; the [CLAP plan](docs/project/plans/2026-12-21-clap-adapter.md) gives
+  the reuse, six steps, the risks and [his decisions](docs/project/plans/2026-12-21-clap-adapter.md#jrps-decisions)
+  (draft adapter: #766). **Worth doing when** EDGE-2 and EDGE-4 are done
+  and it is to be carried through the windows, packages and REAPER checks.
+  **Done when** a CLAP plug-in passes the PLUG-2 harness, the lifecycle
+  tests and clap-validator, ships in the macOS and Windows packages, and
+  passes REAPER checks on macOS and Windows.
 - [ ] **HOST-3 — Windows Media Foundation transform (parked).** Name the
   target users first; for system-wide correction the Equalizer APO export
   is cheaper ([plan](docs/project/plans/2026-10-21-media-foundation-transform.md)).
@@ -308,10 +318,22 @@ done once for all three formats:
   the window's bottom with no scroll cue, the rate under the warning read
   as the host's, a faint Auto (Estimated) Gain figure, and a Reset Peaks
   button whose name does not say what it clears (Processing time too).
-  In the remaining host checks, screenshots and walkthrough, recheck the
-  crossover labels, Audio Unit bypass, list rates and automatic Gain (#732)
+  The host checks cover the crossover labels, Audio Unit bypass,
+  list rates and automatic Gain (#732)
   and the Clear Peaks label (#733). Check whether users can tell they
-  can scroll to see Technical details. **Done when** both
+  can scroll to see Technical details. The 1.4.53 smoke test (21 December
+  2026) found the first four fixed in REAPER and GarageBand, with
+  Technical details still showing no scroll bar at rest
+  ([findings](docs/archive/reviews/2026-12-21-release-evidence-1.4.53.md#host-smoke-test)),
+  and took the Light pictures; the
+  [steps for the rest](docs/develop/host-testing.md#the-window-in-a-host)
+  include the [1.4.53 Mac and Windows checks](docs/archive/reviews/2026-12-21-window-check-1.4.53.md).
+  Clear Peaks restarted the measurement. In Dark, Technical details
+  still lacked a scroll cue on macOS (#768). Recheck that fix, the
+  keyboard and screen reader findings (VST3-11, VST3-12, VST3-33,
+  VST3-47, VST3-48) and the later Response controls. The newcomer's
+  walkthrough waits for Response as the default in step 7 (jrp, 21
+  December 2026). **Done when** both
   windows follow the agreed layout at its sizes, with their tests,
   accessible names, the keyboard order, Light and Dark screenshots checked against
   [the agreed design](docs/archive/test-results/2026-12-19-option-e-design/README.md),
@@ -392,7 +414,10 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   listening to the Latency gap. On 1.2.19, 13 December 2026
   ([record](docs/archive/reviews/2026-12-13-mac-todo-session.md)): typed boxes and both appearances worked, a simulated Mix
   drag did not move Mix, and VoiceOver's speech followed another window, so
-  that check was not done. **Done when** VoiceOver passes or jrp
+  that check was not done. On 1.4.53, [W9](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#mac)
+  reached the Audio Unit with Tab and VoiceOver, including both labelled
+  boxes and the slider values. The manual drag and listening remain.
+  **Done when** VoiceOver passes or jrp
   narrows it, and the rest are recorded.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
   there is something to say.** Built in PR #421
@@ -405,14 +430,20 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   place and recovered from the menu; with it off, Tab never reaches Choose
   Filter, [record](docs/archive/reviews/2026-12-13-mac-todo-session.md)).
   The guide's `docs/use/images/window-refused-rate.jpg` was retaken on
-  1.3.22, 13 December 2026, before DIAG-44 changed the refusal. Retake it
-  with both file names visible. **Done
+  1.4.53, 21 December 2026, with both file names visible. **Done
   when** loading a valid filter, refusing a replacement and loading a valid
   one again keeps the name and Choose Filter in place, says what is audible
   after the refusal and leaves no empty space; ordinary stereo bypass shows
   no message and a 2-in/6-out crossover's bypass says the outputs are
   silent; and the host makes room for the taller window, with Choose Filter
   keeping focus and the controls below it reachable.
+- [ ] **VST3-46 — The gain reduction meter in Studio One.** VST3-45 offers
+  PreSonus's `IGainReductionInfo`, checked only by `vst3.adapter`'s
+  `gain_reduction_meter`. **Done when** Studio One shows Clip-safe's cut
+  and a Manual cut on its gain reduction meter, and none for a boost or
+  bypassed, or the
+  [contract](docs/develop/plugin-contract.md#settings) says what it
+  shows instead.
 
 ## FFmpeg integration
 
@@ -496,18 +527,42 @@ relevant to a convolver unless the product changes.
   Audacity, keyboard isolation and VoiceOver (checks 1 and 4). Recorded on
   1.2.19, 13 December 2026 ([record](docs/archive/reviews/2026-12-13-mac-todo-session.md)): both hosts' window steps, with
   a Space typed in the Gain box going into the box while REAPER played on.
-  **Remains:** REAPER's *Edit › Undo* after a Gain drag, and VoiceOver.
-  **Done when** they pass or jrp narrows them.
-- [ ] **VST3-12 — Editor window on Windows.** **Done when** a tester has
-  used it in REAPER ([steps](docs/develop/host-testing.md#the-windows-window-in-a-host)),
-  another Windows host and a screen reader, and the
-  release notes drop the limitation.
-- [ ] **VST3-33 — The Windows window level with macOS.** Its remaining
-  differences, most useful first (parity check of 28 November 2026): focus,
-  tooltips and the trackbar click not yet checked by a person in a real
-  host, nor what Narrator and NVDA announce for the Gain and Mix trackbars
-  (step 9 of the [steps](docs/develop/host-testing.md#the-windows-window-in-a-host);
-  CI's window messages are not evidence for them, jrp, 28 November 2026);
+  [W3 and W5–W7 on 1.4.53](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#mac)
+  recorded one REAPER undo after a Gain drag via ReaScript, the restored
+  peak and VoiceOver's control names. **Remains:** listen after *Edit ›
+  Undo*, recheck Space (VST3-47) and verify that VoiceOver announces
+  refusal once without moving focus and confirms a copy. **Done when**
+  they pass or jrp narrows them.
+- [ ] **VST3-12 — Editor window on Windows.** The scripted
+  [1.4.53 checks](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows)
+  reached REAPER and Audacity, including Tab, tooltips, trackbar clicks
+  and Narrator in REAPER. **Done when** a tester has used it in REAPER
+  ([steps](docs/develop/host-testing.md#the-windows-window-in-a-host)),
+  another Windows host and a screen reader, and the release notes drop
+  the limitation.
+- [ ] **VST3-47 — Keep keys with the focused control in REAPER.** On 1.4.53 in REAPER 7.86, Space started playback on Technical
+  details and Copy Diagnostics on macOS. On Windows Return left Gain
+  pending and Escape closed the window and applied the edit. Switching
+  keyboard routing on and back off [isolated the Windows dependency](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#reaper-keyboard-routing-on-windows).
+  Check which keys reach the plug-in. **Done when** W5 and N3 cover
+  activation, commit and cancel without taking shortcuts elsewhere,
+  with a regression test for keys the plug-in handles and a verified
+  workaround for any keys the host keeps.
+- [ ] **VST3-48 — Announce a new refusal once with Narrator.** In
+  [N7 on 1.4.53](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows),
+  neither fresh refusal appeared automatically in Speech Recap. Moving
+  to the message exposed the details. Check the notification and spoken
+  result in REAPER. **Done when** a new refusal is announced once without
+  taking focus, an unchanged message stays quiet and clearing with Echo
+  allows the next refusal to be announced.
+- [ ] **VST3-33 — The Windows window level with macOS.** In
+  [N7 on 1.4.53](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows)
+  Narrator gave 48% for −12 dB and omitted “wet” for Mix. Make the
+  sliders announce the actual dB and % wet on focus and on changes.
+  Check whether repeated entries in Speech Recap are spoken twice.
+  Still to check with a person are focus, tooltips, trackbar clicks
+  and both Narrator and NVDA ([N7](docs/develop/host-testing.md#the-windows-window-in-a-host)).
+  Other differences from the 28 November 2026 parity check include
   no tooltips on Reload, Reload When the File Changes or the recent files
   (Win32 menus take none); Cause and Fix as plain lines (needs a rich edit
   control); a dot or ring, not a symbol, for each status; no document
@@ -651,8 +706,9 @@ and the owner's decision its row names, and keeps its
   with the decay times that EDGE-27 added, and the displays in both
   windows (steps 7 and 8,
   [Response](docs/use/plugin-window.md#what-the-window-shows)) are built,
-  and the window resizes from 560 to 1,600 points wide where the host
-  allows it, the plot taking the room ([opening the
+  and the window resizes from 560 points wide, with no widest, where the
+  host allows it, the plot taking the room and prose keeping a readable
+  width ([opening the
   window](docs/use/plugin-window.md#opening-the-window)). Still open:
   Speakers beside Response where both fit (decision 21); the other
   speakers' annotations a larger window adds; checking each host's
@@ -892,15 +948,9 @@ and weaker atomics without a measurement and a correctness argument.
   import, so tests cannot import them. **Done when** each has one home, and
   both scripts a `main()`, with focused tests.
 
-Two smaller notes from jrp's outside review of the 1.4.31 release
+A smaller note from jrp's outside review of the 1.4.31 release
 (20 December 2026), which found nothing to hold it back:
 
-- [ ] **VST3-43 — Log a refused block size while active.** When a host
-  changes only the largest block size of an active VST3 instance and
-  `set_max_frames` refuses it, `setupProcessing` returns
-  `kInvalidArgument` without a log line, unlike every other refusal there.
-  **Done when** that refusal adds a plain line naming the size and why,
-  and an adapter test reads it.
 - [ ] **VST3-44 — Status after a lifecycle message off the UI thread.**
   The controller reloads Status at once for a lifecycle message only on
   the UI thread (VST3-42); one that a proxy or bridge delivers on another

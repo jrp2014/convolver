@@ -26,13 +26,21 @@ namespace convolver::view {
 // units of 1/96 inch (each window scales them to its screen): one column
 // top to bottom, the form's labels right-aligned with a colon. `width` is
 // the smallest width and the one the window opens at until it is given
-// another (EDGE-2: up to most_width where the host lets the user resize
-// it); the height is the one it is given (frame_layout()). `inner` and the widths
-// made from it are at the smallest width: a wider window adds its extra
-// width to each.
+// another (EDGE-2: as wide as the user makes it where the host lets them
+// resize it); the height is the one it is given (frame_layout()). `inner`
+// and the widths made from it are at the smallest width: a wider window
+// adds its extra width to the plot, the tables and the file names, while
+// prose and the settings keep to a readable width (reading_width()).
 namespace layout {
 inline constexpr double width = 560;
-inline constexpr double most_width = 1600;
+// No limit of design (jrp, 21 December 2026, removing the 1,600 of the
+// plan's test range): only beyond any screen (an 8K display is 7,680 pixels
+// wide), so that a size in pixels at 400% scaling still fits the 16-bit
+// sizes Windows messages carry.
+inline constexpr double most_width = 8000;
+// EDGE-2 (jrp, 21 December 2026): "readability the constraint on the
+// contents": a line of prose holds about this many characters at most.
+inline constexpr double line_characters = 75;
 // EDGE-2: from this width, where Plot shows' line has room for them, Show
 // Cursor and Copy Data stand on it (the plan's 760-point size); narrower,
 // they stay under Plot options however they would fit, so the smallest
@@ -144,8 +152,17 @@ double gain_at_position(double position);
 double message_height(double text, double most);
 
 // EDGE-2: the width the window takes when it is given `given` (0 or less:
-// none given), within layout::width and layout::most_width.
+// none given), no less than layout::width (and within layout::most_width).
 double window_width(double given);
+
+// EDGE-2: the readable width: of the window's content (`wide`), the part
+// that prose (messages, notes, Technical details) and the settings' rows,
+// which keep their controls together, take: at most a line of
+// layout::line_characters characters of `character` average width, but
+// never narrower than at the least width (`wide` less the window's `extra`
+// width over it), so in practice the width they have in the smallest
+// window. Each part inside keeps its fixed amount less than it.
+double reading_width(double wide, double extra, double character);
 
 // PLUG-110: the stable frame (the plan's layout policy, jrp's decisions of
 // 21 December 2026). The window's size is given by the user or the host and

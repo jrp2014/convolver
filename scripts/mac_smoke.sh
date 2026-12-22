@@ -39,8 +39,8 @@
 # GarageBand, with Reservoir saved and reopened; (H) the Intel installer and REAPER
 # under Rosetta; (I) corner cases: no entry for 44.1 kHz shows Mismatch, and
 # a file that does not fit is refused while the list plays; (J) your own
-# copies back and the session's Convolver log saved. Three steps (in C, F
-# and I) capture a window for the user guides into FOLDER/screenshots.
+# copies back and the session's Convolver log saved. Four steps (in C, F
+# and twice in I) capture a window for the user guides into FOLDER/screenshots.
 #
 # Every installer installs for you only, in ~/Library, which needs no
 # password (HOST-19). Hosts would also load a copy installed for all users
@@ -490,7 +490,13 @@ pause "Stop. Mute the six-channel track from F5 (its M button). On the FIRST tra
 run ls -l "$RESERVOIR_PROJECT"
 pause "Open REAPER, open $RESERVOIR_PROJECT, note roughly how long opening took, open Convolver's window on the first track and play the first 10 s."
 ask "F6. Reservoir (Try an Example): after each click a long, dark wash that keeps ringing, before and after reopening? Window after reopening: reservoir.txt, badge Active? Did saving and opening each take a few seconds at most (say how long)?"
-pause "Quit REAPER (don't save)."
+# PLUG-109, PLUG-110 and EDGE-2 (21 December 2026): Details shows that it
+# scrolls even where macOS hides scroll bars, and the window resizes.
+pause "Set System Settings > Appearance > Show scroll bars to When scrolling. In Convolver's window open Technical details, without scrolling it yet."
+ask "F7. Did the window keep its size, with a scroll bar beside Details before you scroll? Scrolling, do you reach the Log line, with About these figures ending in a full sentence?"
+pause "Close Technical details. Drag the corner of REAPER's window holding Convolver to make it wider and taller, then close Convolver's window and open it again."
+ask "F8. Did Convolver's window follow the drag, with the plot taking the extra room and nothing cut off? Did it reopen at the size you gave it?"
+pause "Set Show scroll bars back as you had it, and quit REAPER (don't save)."
 
 say ""
 say "== G. Audio Unit on Apple silicon: GarageBand (about 9 minutes)"
@@ -508,6 +514,12 @@ ask "G2. Window: badge Loaded, Sample rate 44100 Hz? Each click back 3 times, a 
 if DOWNLOADS_COPY=$(mktemp -d "$HOME/Downloads/convolver-g3.XXXXXX") && run cp -R "$WORK/echo-44100-stereo" "$DOWNLOADS_COPY/"; then
   pause "Turn the plug-in's bypass off. In the window, Choose File..., press Command-Shift-G and open $DOWNLOADS_COPY/echo-44100-stereo/filter.cfg. Then play the first 7 s again."
   ask "G3. Does Could not load identify the copy in Downloads and Still playing the installed example? Does the red box say macOS prevents this Audio Unit from reading Downloads and suggest copying the folder to Music/Convolver? Badge still Loaded and each click back 3 times on the meter? Open Technical details and record the reason under Failed load details."
+  # PLUG-109, PLUG-110: opening the details never grows the window, so near
+  # the bottom of the screen it stays on it.
+  pause "Close Technical details. Move GarageBand's Convolver window down until its bottom edge is near the bottom of the screen, then open Technical details again."
+  ask "G3a. Does the window keep its size and stay on the screen, playback at its foot included, with a scroll bar beside Details?"
+  pause "Close Technical details and try to drag the corner of GarageBand's Convolver window wider."
+  ask "G3b. Could you resize it? If so, did Convolver's window follow, the plot taking the room, with nothing cut off?"
   run rm -rf "$DOWNLOADS_COPY"
 else
   say "Could not copy the example into a new folder in $HOME/Downloads: G3 skipped."
@@ -572,6 +584,7 @@ say ""
 say "== I. Corner cases: a rate the list has no entry for, and a file that does not fit (about 5 minutes)"
 pause "Open REAPER (Apple silicon), open $LIST_PROJECT (saved at 96 kHz), then $(rate_steps 48000). Play 5 s: the staircase. Stop, $(rate_steps 44100), and play 7 s."
 ask "I1. At 44.1 kHz: silence on the meter, the badge Mismatch (orange), and usable rates visible before the entry names, without scrolling?"
+shot window-rate-mismatch "Keep Mismatch showing in Convolver's window (the orange box and the badge)."
 pause "Stop, $(rate_steps 48000), and play 7 s."
 ask "I2. Back at 48 kHz: the staircase again and the badge Active, without choosing the list again?"
 pause "While the staircase plays, Choose File... > $WORK/echo-44100-stereo/filter.cfg in Convolver's window (a 44.1 kHz filter)."

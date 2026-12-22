@@ -313,6 +313,11 @@ double window_width(double given) {
     return std::clamp(given, layout::width, layout::most_width);
 }
 
+double reading_width(double wide, double extra, double character) {
+    const double least = wide - std::max(extra, 0.0);
+    return std::min(wide, std::max(least, layout::line_characters * std::max(character, 0.0)));
+}
+
 FrameLayout frame_layout(const FrameNeeds& n) {
     FrameLayout f;
     const double whole_keep = std::clamp(n.keep, 0.0, std::max(0.0, n.explanation));

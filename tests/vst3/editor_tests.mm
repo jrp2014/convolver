@@ -692,7 +692,7 @@ void window() {
 
     // EDGE-2: the user resizes the window. The host asks
     // checkSizeConstraint() for each size while the edge is dragged, then
-    // gives it (onSize): a width from 560 to 1,600 points and a height no
+    // gives it (onSize): a width of 560 points or more and a height no
     // shorter than the least the controls need (PLUG-110: never the
     // content's); the plot takes the extra height and width; where the line
     // has room, Show Cursor and Copy Data stand beside Plot shows; the
@@ -732,10 +732,10 @@ void window() {
                     narrow.getHeight() > 100 && narrow.getHeight() < NSHeight(opened_frame),
                 "resizing: too small became " + std::to_string(narrow.getWidth()) + " x " +
                     std::to_string(narrow.getHeight()));
-        ViewRect huge(0, 0, 5000, 900);
-        require(view->checkSizeConstraint(&huge) == kResultTrue && huge.getWidth() == 1600 &&
+        ViewRect huge(0, 0, 5000, 900); // No widest (jrp, 21 December 2026).
+        require(view->checkSizeConstraint(&huge) == kResultTrue && huge.getWidth() == 5000 &&
                     huge.getHeight() == 900,
-                "resizing: too wide became " + std::to_string(huge.getWidth()));
+                "resizing: 5,000 points became " + std::to_string(huge.getWidth()));
         ViewRect larger(0, 0, 760, static_cast<int32>(NSHeight(opened_frame)) + 200);
         require(view->checkSizeConstraint(&larger) == kResultTrue && larger.getWidth() == 760,
                 "resizing: 760 refused");
@@ -794,16 +794,67 @@ void window() {
                     std::abs(NSHeight(shown.frame) - shortest.getHeight()) < 1,
                 "resizing: at the least height, view " + text(NSStringFromRect(shown.frame)) +
                     ", plot " + text(NSStringFromRect(response.plot.frame)));
-        // A wider window never narrows the plot.
-        CGFloat plot_width = 0;
-        for (const int32 w : {560, 700, 760, 900, 960, 1200, 1600}) {
+        // Wider, as on a laptop, a desktop and an ultrawide screen: never
+        // harder to read or operate (jrp, 21 December 2026). The plot takes
+        // the width; prose and the Gain row keep a readable width, its
+        // slider and value together; buttons keep their own size; nothing
+        // leaves the window.
+        const auto in_view = [&](NSView* v) { return [v convertRect:v.bounds toView:shown]; };
+        CGFloat plot_width = 0, least_slider = 0, least_prose = 0, least_choose = 0,
+                least_bypass = 0;
+        for (const int32 w : {560, 760, 1280, 1920, 3440}) {
             ViewRect at(0, 0, w, 900);
             require(view->checkSizeConstraint(&at) == kResultTrue &&
                         view->onSize(&at) == kResultTrue,
                     "resizing: to " + std::to_string(w));
-            require(NSWidth(response.plot.frame) > plot_width,
-                    "resizing: the plot narrowed at " + std::to_string(w));
-            plot_width = NSWidth(response.plot.frame);
+            [shown layoutSubtreeIfNeeded];
+            const NSRect slider = in_view(shown.settingSliders[0]);
+            const NSRect value = in_view(shown.settingValues[0]);
+            const CGFloat prose = response.headlineField.preferredMaxLayoutWidth;
+            const CGFloat choose = NSWidth(shown.chooseButton.frame);
+            const CGFloat bypass = NSWidth(shown.bypassButton.frame);
+            if (w == 560) {
+                least_slider = NSWidth(slider);
+                least_prose = prose;
+                least_choose = choose;
+                least_bypass = bypass;
+            }
+            const std::string at_w = " at " + std::to_string(w);
+            const CGFloat plot_now = NSWidth(response.plot.frame);
+            require(std::abs(plot_now - NSWidth(plot_opened) - (w - 560)) < 1 &&
+                        plot_now > plot_width,
+                    "resizing: the plot " + std::to_string(plot_now) + " wide" + at_w);
+            require(NSWidth(slider) <= least_slider + 100 && NSMinX(value) - NSMaxX(slider) <= 16 &&
+                        prose <= std::max<CGFloat>(least_prose, 640),
+                    "resizing: Gain's slider " + std::to_string(NSWidth(slider)) +
+                        ", the headline wraps at " + std::to_string(prose) + at_w);
+            require(std::abs(choose - least_choose) < 1 && std::abs(bypass - least_bypass) < 1,
+                    "resizing: buttons resized" + at_w);
+            for (NSView* v in @[
+                     response.plot, shown.chooseButton, shown.bypassButton, shown.settingValues[0],
+                     response.optionsButton, shown.workspaceBar
+                 ])
+                require(v.hidden || NSMaxX(in_view(v)) <= NSWidth(shown.frame) + 0.5,
+                        "resizing: " + text(v.className) + " outside the window" + at_w);
+            // Prose and the settings' notes: within a readable width, and
+            // none cut off (each as tall as its text at the width it has).
+            NSMutableArray<NSTextField*>* readable = [NSMutableArray arrayWithArray:@[
+                response.headlineField, response.captionField, shown.mixNoteField
+            ]];
+            [readable addObjectsFromArray:shown.settingValues];
+            for (NSTextField* field in readable) {
+                if (field.hidden || field.window == nil || field.editable ||
+                    field.stringValue.length == 0)
+                    continue; // The Gain box is a typed value, not a note.
+                const NSRect r = in_view(field);
+                const CGFloat needs =
+                    [field.cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(r), CGFLOAT_MAX)].height;
+                require(NSMaxX(r) <= 20 + 660 && needs <= NSHeight(r) + 1,
+                        "resizing: \"" + text(field.stringValue) + "\" in " +
+                            text(NSStringFromRect(r)) + ", needing " + std::to_string(needs) +
+                            " high" + at_w);
+            }
+            plot_width = plot_now;
         }
         ViewRect kept_size(0, 0, 960, 800);
         require(view->checkSizeConstraint(&kept_size) == kResultTrue &&

@@ -49,7 +49,7 @@ bool host_log_written() noexcept;
 // adapter has said), the process ID and the host program.
 std::string execution_line();
 // The format SDK the adapter was built with, such as "VST3 SDK
-// 3.8.1_build_84, commit 3cdf9ca5d1f5" (CONVOLVER_SDK_DESCRIPTION from the
+// 3.8.1_build_84 (SDK commit 3cdf9ca5d1f5)" (CONVOLVER_SDK_DESCRIPTION from the
 // build, CI-6), for execution_line(). Call it before the first host_log();
 // `description` must live as long as the process (a string literal).
 void set_host_log_sdk(const char* description) noexcept;

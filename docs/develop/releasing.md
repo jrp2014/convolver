@@ -652,7 +652,8 @@ full releases only. Its merge makes the tag.
    49007051135; 1.3.22's likewise at commit f5f7a428, #664, run
    49155586999; 1.4.14's likewise at commit 941a105d, #711, run
    50423102626; 1.4.31's likewise at commit a5c28220, #734, run
-   50661388049). On a draft, start the workflow by hand ("Run workflow" on
+   50661388049; 1.4.53's likewise at commit 314766b4, #774, run
+   50910179652). On a draft, start the workflow by hand ("Run workflow" on
    the branch), remove the job before the pull request is marked ready, and
    leave any scratch branches for the fortnightly deletion of merged
    branches.
