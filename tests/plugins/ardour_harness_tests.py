@@ -44,8 +44,11 @@ class Run(unittest.TestCase):
 
     def test_without_check_the_caller_decides(self):
         result = self.run_tool(-signal.SIGABRT, 'FATAL: exception not rethrown\n', check=False)
-        with self.assertRaisesRegex(SystemExit, 'ardour9-lua: FATAL'):
-            ardour_tests.fail_on_abort(['ardour9-lua'], result)
+        with self.assertRaisesRegex(SystemExit, 'mono-0: ardour9-lua: FATAL'):
+            ardour_tests.fail_on_abort(['ardour9-lua'], result, 'mono-0')
+        result.stderr = ''
+        with self.assertRaisesRegex(SystemExit, f'mono-0: ardour9-lua failed with exit code {-signal.SIGABRT}'):
+            ardour_tests.fail_on_abort(['ardour9-lua'], result, 'mono-0')
 
 
 class Tool(unittest.TestCase):

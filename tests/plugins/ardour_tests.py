@@ -228,12 +228,13 @@ def run(command, environment, timeout=300, *, check=True):
     return result
 
 
-def fail_on_abort(command, result):
+def fail_on_abort(command, result, case=None):
     """Fails the test if the process failed or printed glibc's abort message."""
+    program = f'{case}: {pathlib.Path(command[0]).name}' if case else pathlib.Path(command[0]).name
     if FATAL in result.stderr:
-        sys.exit(f'{pathlib.Path(command[0]).name}: {FATAL} (exit code {result.returncode})')
+        sys.exit(f'{program}: {FATAL} (exit code {result.returncode})')
     if result.returncode != 0:
-        sys.exit(f'{pathlib.Path(command[0]).name} failed with exit code {result.returncode}')
+        sys.exit(f'{program} failed with exit code {result.returncode}')
 
 
 # An export takes a few seconds; a hung one fails the test.
@@ -327,7 +328,7 @@ def check(tools, environment, directory, plugin_tool, format_name, fixture_name,
     result = run(command, {**environment, **settings}, check=False)
     if (result.returncode != 0 or FATAL in result.stderr) and format_name == 'VST3':
         explain_vst3_discovery(directory)
-    fail_on_abort(command, result)
+    fail_on_abort(command, result, name)
     log = result.stdout
     # HOST-10: the channels Ardour gives the plug-in are printed, not
     # asserted: what users hear is the export, checked against the oracle
