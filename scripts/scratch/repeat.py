@@ -12,7 +12,7 @@ import time
 import winreg
 
 build = sys.argv[1]
-loaded = os.environ['LOAD'] == 'loaded'
+loaded = os.environ['LOAD'].startswith('loaded')
 dumps = os.path.abspath('dumps')
 os.makedirs(dumps, exist_ok=True)
 exe = 'convolver_vst3_editor_tests.exe'
@@ -56,7 +56,10 @@ def run(env):
     steps = re.findall(r'(?:SCRATCH step|step:) (\w+)', out)
     result = result.group(1).strip('* .') if result else f'no result, exit {done.returncode}'
     print(f'{time.time() - from_:6.1f} s  {result:40} listener {ms} last step {steps[-1:]}', flush=True)
-    print('\n'.join(line for line in out.splitlines() if 'SCRATCH calls' in line), flush=True)
+    print(
+        '\n'.join(line for line in out.splitlines() if 'SCRATCH calls' in line or 'the notification' in line),
+        flush=True,
+    )
     if 'Passed' not in result:
         print('\n'.join(out.splitlines()[-25:]), flush=True)
         time.sleep(3)

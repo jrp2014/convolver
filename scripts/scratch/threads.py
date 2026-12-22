@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# ruff: noqa: S101, PTH123
+# ruff: noqa: S101, PTH123, ISC004
 """Scratch: count which of the plug-in element's COM calls come from a thread other than its window's."""
 
 import re
@@ -21,6 +21,18 @@ def count(match):
 
 
 element = re.sub(r'STDMETHODCALLTYPE (\w+)\([^)]*\) override \{', count, element)
+for old, new in (
+    ('window_(window), kind_(kind) {}', 'window_(window), kind_(kind) { ++scratch_live; }'),
+    ('~Element() = default;', '~Element() { --scratch_live; }'),
+    (
+        'UiaDisconnectProvider(this);',
+        'const HRESULT gone = UiaDisconnectProvider(this);\n'
+        '        std::fprintf(stderr, "SCRATCH calls disconnect 0x%lx, %lu references left\\n",\n'
+        '                     static_cast<unsigned long>(gone), static_cast<unsigned long>(references_));',
+    ),
+):
+    assert element.count(old) == 1, old
+    element = element.replace(old, new)
 names = ', '.join(f'"{n}"' for n in seen)
 counts = f"""  private:
     static constexpr const char* scratch_names[] = {{{names}}};
@@ -31,7 +43,9 @@ counts = f"""  private:
     }}
 
   public:
+    inline static std::atomic<int> scratch_live{{0}};
     static void scratch_report() {{
+        std::fprintf(stderr, "SCRATCH calls %d elements never freed\\n", scratch_live.load());
         for (int i = 0; i < {len(seen)}; ++i)
             std::fprintf(stderr, "SCRATCH calls %s: %d on the window's thread, %d on others\\n", scratch_names[i],
                          scratch_here[i].load(), scratch_else[i].load());
