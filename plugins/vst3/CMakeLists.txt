@@ -85,7 +85,7 @@ if(APPLE)
     set(vst3_editor_sources "${CMAKE_CURRENT_SOURCE_DIR}/editor.mm"
         "${mac_editor}/diagnostic_view.mm" "${mac_editor}/setting_rows.mm"
         "${mac_editor}/response_workspace.mm")
-    set(vst3_view_classes "CONVOLVER_DIAGNOSTIC_VIEW=ConvolverVST3View_${vst3_class_version};CONVOLVER_SETTING_ROWS=ConvolverVST3SettingRows_${vst3_class_version};CONVOLVER_SETTING=ConvolverVST3Setting_${vst3_class_version};CONVOLVER_RESPONSE_PLOT=ConvolverVST3ResponsePlot_${vst3_class_version};CONVOLVER_RESPONSE_WORKSPACE=ConvolverVST3ResponseWorkspace_${vst3_class_version}")
+    set(vst3_view_classes "CONVOLVER_DIAGNOSTIC_VIEW=ConvolverVST3View_${vst3_class_version};CONVOLVER_SETTING_ROWS=ConvolverVST3SettingRows_${vst3_class_version};CONVOLVER_SETTING=ConvolverVST3Setting_${vst3_class_version};CONVOLVER_RESPONSE_PLOT=ConvolverVST3ResponsePlot_${vst3_class_version};CONVOLVER_RESPONSE_WORKSPACE=ConvolverVST3ResponseWorkspace_${vst3_class_version};CONVOLVER_FLIPPED_VIEW=ConvolverVST3FlippedView_${vst3_class_version}")
     set_source_files_properties(${vst3_editor_sources} PROPERTIES
         COMPILE_OPTIONS "-fobjc-arc"
         COMPILE_DEFINITIONS "${vst3_view_classes}"
@@ -100,7 +100,7 @@ elseif(WIN32)
     else()
         list(APPEND vst3_editor_sources "${CMAKE_CURRENT_SOURCE_DIR}/editor_win.rc")
     endif()
-    set(vst3_editor_libraries comctl32 oleacc shell32 ole32 uuid)
+    set(vst3_editor_libraries comctl32 oleacc oleaut32 shell32 ole32 uuid uiautomationcore)
 elseif(CONVOLVER_BUILD_LINUX_WINDOW)
     # PLUG-112, a prototype: the view starts a window program (plugins/window).
     set(vst3_editor_sources "${CMAKE_CURRENT_SOURCE_DIR}/editor_linux.cpp")
@@ -262,7 +262,8 @@ if(CONVOLVER_BUILD_TESTS)
         add_test(NAME vst3.signature COMMAND codesign --verify --deep --strict "${bundle}")
         set_tests_properties(vst3.signature PROPERTIES LABELS "vst3;real-libraries")
         # VST3-11: the window, created, attached to an off-screen window and
-        # removed as a host does.
+        # removed as a host does, and kept as pictures (vst3-editor.png and
+        # vst3-editor-refused.png in the build folder) for CI to keep.
         convolver_vst3_test_program(convolver_vst3_editor_tests
             "${PROJECT_SOURCE_DIR}/tests/vst3/editor_tests.mm")
         set_source_files_properties("${PROJECT_SOURCE_DIR}/tests/vst3/editor_tests.mm" PROPERTIES
@@ -274,7 +275,8 @@ if(CONVOLVER_BUILD_TESTS)
         target_compile_definitions(convolver_vst3_editor_tests PRIVATE
             "CONVOLVER_TRY_EXAMPLES_DIR=\"${CONVOLVER_TRY_EXAMPLES_DIR}\"")
         add_dependencies(convolver_vst3_editor_tests convolver_try_examples)
-        add_test(NAME vst3.editor COMMAND convolver_vst3_editor_tests)
+        add_test(NAME vst3.editor COMMAND convolver_vst3_editor_tests
+            "${CMAKE_CURRENT_BINARY_DIR}/vst3-editor.png")
         set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 180)
     elseif(WIN32)
         # VST3-12: the window, attached to a host's window on the desktop,

@@ -239,24 +239,27 @@ jobs:
   # the session, reopens it and exports it in separate processes with
   # latency compensation; the export must match the oracle in time
   # (tests/plugins/ardour_tests.py, which the VST3 workflow runs on the VST3
-  # bundle). Ardour is the image's Ubuntu package (Ardour 9 on Ubuntu 26.04).
+  # bundle). Ardour is its newest release, built from source and cached
+  # (HOST-25): a build takes 20 to 33 minutes of the limit.
   ardour:
     needs: scope
     if: needs.scope.outputs.build == 'true'
     name: Ardour (headless)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
-      - name: Ardour, lilv and lv2 packages
+      - name: lilv and lv2 packages
         run: |
           read -ra packages <<< "$LV2_PACKAGES"
-          scripts/apt_install.sh --no-install-recommends "${packages[@]}" ardour \
+          scripts/apt_install.sh --no-install-recommends "${packages[@]}" \
             ninja-build pkg-config libsndfile1-dev
-          python scripts/release/resolve.py packages ardour "${packages[@]}"
+          python scripts/release/resolve.py packages "${packages[@]}"
+      - name: Newest Ardour
+        uses: ./.github/actions/ardour
       # The newest compiler on this image (docs/develop/build.md#compilers-and-ci-machines).
       - uses: ./.github/actions/newest-compiler
         with:

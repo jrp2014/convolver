@@ -20,8 +20,8 @@ for the versions tested, failures and successful retests.
   a crossover reads the first inputs and ignores the rest.
 - In Ardour, the channels Convolver gets depend on the track's Pin Mode. On
   Linux, use the LV2 plug-in for a crossover.
-- Carla runs the VST3 plug-in with 2 inputs and 2 outputs, so use the LV2
-  plug-in there for a crossover, and Carla tells JACK no latency.
+- In [Carla 2.5.10](#carla), keep the VST3 rack slot on while editing and
+  saving. Use LV2 for a crossover. Carla tells JACK no latency.
 - In [32-bit VSTHost 1.57](#vsthost), Convolver's own **Bypass** and **Mix**
   don't change the sound: use the host's **PlugIn › Bypass**, or switch
   to 1.58.
@@ -99,19 +99,26 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
   channels, and offers every instance 64 channels each way first; the log
   lists that offer as declined, not as a problem
   ([status and the Convolver log](plugin-status.md)).
-- In [REAPER 7.86 with Convolver 1.4.53](../project/host-compatibility.md#windows-hosts)
-  on Windows, Return can leave a typed Gain value pending. Escape can
-  close the window and **apply** the value you meant to cancel.
-  Right-click the floating FX window's title bar and turn on **Send all
-  keyboard input to plug-in**. Return then applies the edit and Escape
-  cancels it without closing the window.
-- On [macOS with the same versions](../project/host-compatibility.md#mac-hosts),
-  click **Technical details** or **Copy Diagnostics**. Pressing Space
-  with either control in focus can start playback.
+- REAPER offers each key to the VST3 plug-in's window before using it as
+  a shortcut. Convolver keeps a key that the control with the focus uses:
+  Space presses a focused button, and on Windows Return sets and Escape
+  cancels what you typed in the Gain or Mix box. Other keys still reach
+  REAPER: Space on a slider starts playback, and Escape in a box with
+  nothing typed in it closes the window. The Audio Unit's window is not offered keys this way, so there
+  Space can still start playback with a button focused.
+- With Convolver 1.4.53 and earlier, in
+  [REAPER 7.86 on Windows](../project/host-compatibility.md#windows-hosts),
+  Return can leave a typed Gain value pending, and Escape can close the
+  window and **apply** the value you meant to cancel. Right-click the
+  floating FX window's title bar and turn on **Send all keyboard input to
+  plug-in**. Return then applies the edit and Escape cancels it without
+  closing the window. On [macOS](../project/host-compatibility.md#mac-hosts),
+  click **Technical details** or **Copy Diagnostics** there: pressing
+  Space with either control in focus can start playback.
 
 ## Ardour
 
-Tried with Ardour 8.4 and 9.0. What Convolver gets in Ardour depends on the
+Tried with Ardour 8.4, 9.0 and 9.11. What Convolver gets in Ardour depends on the
 track's **Pin Mode**. A track added in Ardour's window is **Strict-I/O**
 by default (the preference **Use 'Strict-I/O' for new tracks or busses**)
 unless you choose **Flexible-I/O** as its Pin Mode in the Add Track
@@ -124,26 +131,27 @@ names the channels Ardour gave it
   count through its plug-ins, so Convolver gets as many outputs as the
   track has inputs. A mono filter on a mono track and a stereo filter on a
   stereo track play, in the VST3 and the LV2 plug-in, and so does a mono
-  filter on a stereo track, on each channel. On a mono track, Ardour 9's
-  first request reaches the VST3 plug-in as an empty layout. Convolver
-  logs `The host offered 0 input and 0 output channels; Convolver takes
-  1 to 16 of each, so it declined.` The next `Started at` line ends with
-  `1 out`, the layout that plays. For a filter with more outputs than
+  filter on a stereo track, on each channel. On a mono track, Ardour 9.0
+  to 9.10's first request reaches the VST3 plug-in as an empty layout.
+  Convolver logs `The host offered 0 input and 0 output channels;
+  Convolver takes 1 to 16 of each, so it declined.` The next `Started at`
+  line ends with `1 out`, the layout that plays. Ardour 9.11 and later ask
+  for the mono layout at once. For a filter with more outputs than
   inputs, such as a 2→6 crossover, use a Flexible-I/O track and LV2.
 - **Flexible-I/O track, LV2 plug-in.** Add the
   [layout](plugin-lv2.md#lv2-channel-layouts) that matches the filter, such as 1→1 for
   mono or 2→6 for a crossover, and choose the filter with its
   [Filter parameter](plugin-lv2.md#lv2-filter-files). The mono, stereo and 2→6 layouts
   play as they do elsewhere.
-- **Flexible-I/O track, VST3 plug-in.** Ardour gives the VST3 plug-in 2
-  inputs and 2 outputs whatever the track has, feeding a mono track's
-  channel to both inputs. A mono filter plays on each of the two channels,
-  so it filters a mono track's audio too. On a mono track,
-  Ardour 9 first asks for one channel, but the request reaches Convolver as
-  a layout with no channels. Look for the same declined offer as on a
-  Strict-I/O track. The next `Started at` line names the channels that play.
-  A 2→6 crossover plays silence because Convolver still gets only 2
-  outputs. Use the LV2 plug-in for it.
+- **Flexible-I/O track, VST3 plug-in.** Ardour gives the VST3 plug-in at
+  most 2 inputs and 2 outputs, even when you set more outputs in its Pin
+  Connections window, so a 2→6 crossover plays silence. Use the LV2
+  plug-in for it. On a mono track, Ardour 9.11 and later give Convolver
+  1 input and 1 output, and a mono filter plays. Ardour 9.0 to 9.10 give it
+  2 inputs and 2 outputs, feeding the track's channel to both, after the
+  same declined offer as on a Strict-I/O track; a mono filter then plays
+  on each of the two channels, so it filters the track's audio too. The
+  `Started at` line names the channels that play.
 - **Settings.** Ardour leaves Gain mode and Latency out of its own controls
   for the VST3 plug-in, because they cannot be automated; Gain and Mix are
   there. On macOS and Windows, Convolver's window has all four. On Linux the VST3 plug-in has no window, so Ardour's
@@ -156,8 +164,14 @@ names the channels Ardour gave it
 
 ## Carla
 
-Tried with Carla 2.5.10 on Linux, through its engine on JACK without its
-window, in CI.
+**In Carla 2.5.10 on Linux, keep the VST3 rack slot switched on while
+editing and saving.** If you change **Latency** or **Gain mode** while
+the slot is off, Carla can show the new settings but save the old ones.
+Waiting with the slot off does not help.
+
+If you have already made changes, switch the slot back on and let Carla
+process audio before saving again. To hear the unfiltered sound while you
+edit, leave the slot on and use **Bypass** in **Parameters** if available.
 
 - **VST3 plug-in.** Carla shows 16 inputs and 16 outputs for Convolver's
   VST3 plug-in but runs it with 2 of each, so a stereo filter plays, a
@@ -172,8 +186,9 @@ window, in CI.
   connected after it are not delayed to match: keep Latency at 0 when
   Carla's outputs meet other JACK programs.
 - **VST3 controls.** On Linux, Convolver has no VST3 window. Look for
-  **Gain** and **Mix** in Carla's plug-in parameters. Carla 2.5.10's
-  native VST3 host leaves **Bypass** out of that list. We have not tested
+  **Gain** and **Mix** in Carla's plug-in parameters. Carla 2.5.10 shows
+  **Bypass** when it hosts VST3 through JUCE. Its native VST3 host leaves
+  **Bypass** out of that list. We have not tested
   Convolver's window in Carla on Windows or macOS.
 
 ## VSTHost

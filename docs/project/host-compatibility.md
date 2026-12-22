@@ -70,14 +70,16 @@ Parallels, using x64 and x86 emulation respectively.
 | --- | --- | --- | --- |
 | Ardour 8.4 · LV2 and VST3 | [Headless Linux exports](../develop/plugin-testing.md#ardour-headless), November 2026 (build unspecified) | **Partial.** Mono and stereo worked with Strict I/O. Exports sometimes aborted or hung, also with Ardour's own effect. A VST3 crossover got only two outputs. | Use LV2 on a Flexible I/O track for the crossover. The harness retries a signal or timeout, never a wrong render. |
 | Ardour 9.0 · LV2 and VST3 | [Ubuntu 26.04, headless](../develop/plugin-testing.md#ardour-headless), including `9fe6333` | **Passed** record, reopen and export for mono and stereo, LV2 crossover and saved Latency cases (256 and 1024 for LV2, 1024 for VST3). | [Pin mode matters](../use/plugin-hosts.md#ardour). The harness skips MIDI patch loading during session creation to avoid an abort before Convolver loads. |
+| Ardour 9.11 · LV2 and VST3 | [Built from source, headless](../archive/test-results/2026-12-22-ardour-9.11/README.md), `980aae6` with HOST-25 | **Passed** every case of both tests. The VST3 got 1 in, 1 out on a mono Flexible-I/O track. A VST3 crossover still got 2 outputs, even with 6 set by hand. 100 exports, none failed. | Use LV2 for the crossover. Session creation and reopening still need MIDI patch loading skipped (24 to 27 of 30 creations and 4 to 12 of 20 reopenings failed without). |
 | Qtractor 1.5.11 · LV2 | [1.4.14 source](../use/plugin-hosts.md#qtractor), Ubuntu 26.04 ARM64 virtual machine | **Passed.** Stereo played from the properties chooser and after reopening without the original files. | This is the working format for that pair of versions. |
 | Qtractor 1.5.11 · VST3 | [1.4.14 source](../archive/reviews/2026-12-19-qtractor-vst3-crash.md), same machine, manual insertion | **Failed.** Qtractor crashed during setup even without a filter. | [PR #724](https://github.com/jrp2014/convolver/pull/724) passed insertion, reopening both sessions and the audio comparison. |
 | Qtractor 1.5.11 and 1.7.1 · VST3 | [Ubuntu 24.04 x86-64, headless](../archive/reviews/2026-12-19-qtractor-vst3-crash.md#qtractor-171-20-december-2026), session startup | **1.4.14** crashed in 1.5.11 and loaded in 1.7.1. **`ed86b83` and `f1cfa89`** loaded in both. | The test builds bypassed the ALSA sequencer requirement. This checked startup and the log only, without manual insertion or audio measurement. |
 
 ### Carla
 
-The [Linux runs](../develop/host-testing.md#jalv-and-carla) used Carla's
-Python backend and JACK's dummy driver. The window remains untested.
+The [headless Linux runs](../develop/host-testing.md#jalv-and-carla) used
+Carla's Python backend and JACK's dummy driver. The separate VST3 save
+test used Carla's window on a virtual display with the same dummy driver.
 [PR #677](https://github.com/jrp2014/convolver/pull/677) used Ubuntu 24.04
 locally and Ubuntu 26.04 in continuous integration (CI).
 
@@ -85,7 +87,8 @@ locally and Ubuntu 26.04 in continuous integration (CI).
 | --- | --- | --- | --- |
 | Carla 2.5.8 · LV2 | [Ubuntu 24.04, PR #641](https://github.com/jrp2014/convolver/pull/641), project load | **Failed before the fix.** Carla linked the configuration into its project directory. Convolver could no longer find the impulse responses named by relative paths. | Resolving paths beside the original file fixed stereo and crossover playback. Status and Output peak updated. |
 | Carla 2.5.10 · LV2 | [PR #677](https://github.com/jrp2014/convolver/pull/677), headless load, save and reopen | **Passed.** Mono, stereo and crossover matched the reference. Stereo also passed at Latency 256. | [Carla reports no latency to JACK](../use/plugin-hosts.md#carla). Keep Latency at 0 when mixing with other JACK paths. |
-| Carla 2.5.10 · VST3 | [PR #677](https://github.com/jrp2014/convolver/pull/677), same method | **Partial.** Stereo and mono played before and after reopening. The crossover was silent. Carla used only two outputs despite showing 16. | Use LV2 for six outputs. [Carla also omits VST3 Bypass](../use/plugin-hosts.md#carla) from its parameter list. |
+| Carla 2.5.10 · VST3 | [PR #677](https://github.com/jrp2014/convolver/pull/677), same method | **Partial.** Stereo and mono played before and after reopening. The crossover was silent. Carla used only two outputs despite showing 16. | Use LV2 for six outputs. [Bypass availability](../use/plugin-hosts.md#carla) depends on Carla's VST3 host. |
+| Carla 2.5.10 · VST3 via JUCE 7.0.1 | [1.4.13 source build, rack controls and project playback](../archive/test-results/2026-12-19-carla-vst3-save/README.md) | **Failed with the slot off.** The project reopened with the previous Latency and Gain mode. | [Switch the slot back on](../use/plugin-hosts.md#carla) and let audio run before saving. Both changes survived. Saving with Bypass on also worked. |
 | Carla 2.5.10 · VST3 | [1.4.30 tag, unreleased](https://github.com/jrp2014/convolver/pull/729), automated Status check | **Failed.** Carla kept showing “Waiting for host”, hiding the reason for the silent crossover. | [PR #729](https://github.com/jrp2014/convolver/pull/729) passed all six loads and showed the channel mismatch. The two-output limit remains. |
 
 ### Jalv and PipeWire

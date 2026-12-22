@@ -3,6 +3,7 @@
 #include "convolver/host.hpp"
 #include "decimal_text.hpp"
 #include "file_stamp.hpp"
+#include "host_log.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <array>
@@ -317,38 +318,134 @@ double reading_width(double wide, double extra, double character) {
     return std::min(wide, std::max(least, layout::line_characters * std::max(character, 0.0)));
 }
 
-FittedHeight fit_height(double natural, double given, double plot, std::vector<double> parts) {
-    FittedHeight f{natural, plot, std::move(parts), 0};
-    if (!(given > 0))
-        return f;
-    if (given >= natural) {
-        const double room = given - natural;
-        if (plot > 0)
-            f.plot += room;
-        else
-            f.spare = room;
-        f.height = given;
-        return f;
-    }
-    double excess = natural - given;
-    const auto give = [&](double& part, double least) {
-        const double taken = std::min(excess, std::max(0.0, part - least));
-        part -= taken;
-        excess -= taken;
+FrameLayout frame_layout(const FrameNeeds& n) {
+    FrameLayout f;
+    const double whole_keep = std::clamp(n.keep, 0.0, std::max(0.0, n.explanation));
+    const double room = n.height - n.top_line - n.top - n.playback;
+    // What it keeps beats the workspace's least, down to the shortest
+    // workspace; a reason longer than that leaves room keeps only its
+    // least, and the rest scrolls in the explanation.
+    const double keep = n.height > 0
+                            ? std::clamp(room - shortest_workspace,
+                                         std::clamp(n.least_keep, 0.0, whole_keep), whole_keep)
+                            : whole_keep;
+    const double wanted = std::max(message_height(n.explanation, layout::most_text), keep);
+    // The plot's height for a visible workspace `shown` high, and the
+    // workspace's whole height with it.
+    const auto fill = [&](double shown) {
+        if (n.plot > 0)
+            f.plot = std::max(least_plot, n.plot + shown - n.workspace);
+        f.content = n.workspace - n.plot + f.plot;
     };
-    if (plot > 0)
-        give(f.plot, least_plot);
-    while (excess > 0) {
-        double* tallest = nullptr;
-        for (double& part : f.parts)
-            if (part > least_part && (!tallest || part > *tallest))
-                tallest = &part;
-        if (!tallest)
-            break;
-        give(*tallest, least_part);
+    if (n.held && !n.held->forced && n.height > 0 && room - keep >= shortest_workspace) {
+        // Only the workspace's content changed: what is in view stays.
+        f.explanation = std::clamp(n.held->explanation, keep,
+                                   std::max(keep, std::min(wanted, room - shortest_workspace)));
+        f.workspace = room - f.explanation;
+        if (n.refill) {
+            fill(f.workspace);
+        } else {
+            if (n.plot > 0)
+                f.plot = std::max(least_plot, n.held->plot > 0 ? n.held->plot : n.plot);
+            f.content = n.workspace - n.plot + f.plot;
+        }
+        f.body = n.height - n.top_line;
+        return f;
     }
-    f.height = given + excess;
+    if (!(n.height > 0) || room - keep >= shortest_workspace) {
+        // The explanation gives up height first, down to what it keeps, so
+        // the workspace shows whole with its plot at the plot's own height
+        // while the explanation still holds more; then the plot gives up
+        // height, then the workspace scrolls (the plan's overflow order).
+        f.explanation = n.height > 0 ? std::clamp(room - n.workspace, keep, wanted) : wanted;
+        f.workspace = n.height > 0 ? room - f.explanation : n.workspace;
+        fill(f.workspace);
+        f.body =
+            n.height > 0 ? n.height - n.top_line : n.top + f.explanation + f.workspace + n.playback;
+        return f;
+    }
+    // Below the least: everything under the top line scrolls as one, with
+    // the plot at its least and the workspace whole.
+    f.forced = true;
+    f.explanation = wanted;
+    fill(0);
+    f.workspace = f.content;
+    f.body = n.top + f.explanation + f.content + n.playback;
     return f;
+}
+
+std::vector<std::string> gain_note_texts() {
+    std::vector<std::string> texts;
+    const auto add = [&](GainMode mode, const FilterGains& gains, bool has_filter) {
+        HostSettings s;
+        s.gain_mode = mode;
+        if (auto note = gain_note(s, gains, has_filter); !note.empty())
+            texts.push_back(std::move(note));
+    };
+    add(GainMode::estimate, {}, false);
+    add(GainMode::estimate, {.estimate_db = std::nullopt, .estimate_failed = true}, true);
+    // The longest figure a filter's gain shows.
+    add(GainMode::no_clipping,
+        {.estimate_db = -199.9, .no_clipping_db = -199.9, .bound_far_above_music = true}, true);
+    add(GainMode::no_clipping,
+        {.estimate_db = std::nullopt, .no_clipping_db = -199.9, .bound_far_above_music = true},
+        true);
+    return texts;
+}
+
+std::vector<std::string> mix_note_texts() {
+    std::vector<std::string> texts;
+    for (const auto dry : {HostDrySignal::filter_counts, HostDrySignal::failed_load,
+                           HostDrySignal::host_counts, HostDrySignal::mismatch})
+        texts.push_back(mix_note(dry));
+    return texts;
+}
+
+std::vector<std::string> latency_note_texts() {
+    std::vector<std::string> texts;
+    // The most frames at the lowest rate a host runs at (the longest time),
+    // at a rate not known, and none ("No added delay", longer still).
+    const auto most = static_cast<double>(host_latencies.back());
+    for (const auto& [frames, rate] :
+         {std::pair{most, 8000}, std::pair{most, 0}, std::pair{0.0, 8000}})
+        for (const auto& [waits, next_start] :
+             {std::pair{false, false}, std::pair{true, false}, std::pair{false, true}})
+            texts.push_back(latency_note(frames, rate, waits, next_start));
+    return texts;
+}
+
+ExplanationHeights explanation_heights(double whole, double through_fix, double three_lines) {
+    if (!(whole > 0))
+        return {};
+    const double keep = std::min(whole, std::max(through_fix, three_lines));
+    return {whole, keep, std::min(keep, three_lines)};
+}
+
+double least_height(const LeastParts& p) {
+    const double top = p.description + layout::under_description + p.bar + layout::under_bar +
+                       p.box + 2 * p.headline + layout::under_problem + layout::problem_line +
+                       layout::above_workspace;
+    return p.top_line + top + p.three_lines + least_workspace + p.playback;
+}
+
+TopLineFit top_line_fit(double room, double choose, double status, double bypass) {
+    const double end = bypass > 0 ? layout::before_bypass + bypass : 0;
+    TopLineFit f;
+    f.choose = choose > 0 && choose + end <= room;
+    const double start = f.choose ? choose + layout::after_choose : 0;
+    f.status = status > 0 && (f.choose || !(choose > 0)) && start + status + end <= room;
+    return f;
+}
+
+FrameSize opening_size(FrameSize remembered, FrameSize screen, double least) {
+    FrameSize s{window_width(remembered.width),
+                remembered.height > 0 ? remembered.height : opening_height};
+    if (screen.width > 0)
+        s.width = std::max(layout::width, std::min(s.width, screen.width));
+    if (screen.height > 0)
+        s.height = std::min(s.height, screen.height);
+    s.height = std::max(s.height, least);
+    return s;
 }
 
 const char* const bypass_help = "Lets the audio through without the filter, as the host's own "
@@ -991,6 +1088,12 @@ std::optional<TopMessage> top_message(const WindowContent& c) {
         m.plays.clear();
     }
     return m;
+}
+
+TopMessage kept_message(TopMessage message) {
+    message.cause.clear();
+    message.note.clear();
+    return message;
 }
 
 const char* kind_word(TopKind kind) {

@@ -6,9 +6,9 @@
 // words and figures; this file only lays it out in AppKit and draws it.
 // Top to bottom: View and Input (with Scale for Impulse and Show Bands for
 // Decay); the legend, whose radio buttons select the speaker; the plot (a
-// native table for Routing); the cursor readout; Plot shows, with ▸ Plot
-// options (Smoothing, Show Cursor, Show Paths, Copy Data; where the line
-// has room, Show Cursor and Copy Data stand on it instead); the caption; the
+// native table for Routing); the cursor readout; Plot shows, with the Plot
+// options menu at the end of its line (Smoothing, Show Cursor, Show Paths,
+// Copy Data; PLUG-111); the caption; the
 // finding about the selected speaker with its Try line, the bass advisory
 // and ▸ More about this filter; ▸ Decay times by band in Decay; and the
 // selected speaker with its live level. The window's main thread only.
@@ -48,9 +48,13 @@ typedef void (^ConvolverResponseStop)(void);
 - (void)showContent:(const convolver::view::ResponseContent&)content;
 // Show Cursor, or the plot focused.
 @property(nonatomic) BOOL showsCursor;
+// Whether it is drawn: Show Cursor, or the plot focused.
+@property(readonly, nonatomic) BOOL cursorShown;
 // Where the cursor is, in the first panel's x units (Hz or seconds); NaN
 // for the middle of the axis.
 @property(nonatomic) double cursorX;
+// The labels drawn under the plot: those with room (axis_label_places()).
+@property(readonly, nonatomic) NSArray<NSString*>* axisLabels;
 // A click on a speaker's curve.
 @property(copy, nonatomic, nullable) void (^selected)(std::size_t output);
 // The cursor moved or was shown or hidden.
@@ -77,12 +81,9 @@ typedef void (^ConvolverResponseStop)(void);
 @property(copy, nonatomic, nullable) void (^heightChanged)(void);
 // EDGE-2: the workspace's width, as the window's changes (the width made at
 // is the smallest), and the plot's height (or the Routing table's), as the
-// window shares out its height (fit_height()).
+// window shares out its height (frame_layout()).
 - (void)setWidth:(CGFloat)wide;
 @property(nonatomic) CGFloat plotHeight;
-// Whether Show Cursor and Copy Data stand beside Plot shows, as they do
-// where the line has room for them; otherwise they are Plot options'.
-@property(readonly, nonatomic) BOOL optionsBeside;
 // Where Copy Data puts its text: the general pasteboard unless a test
 // gives another.
 @property(strong, nonatomic) NSPasteboard* pasteboard;
@@ -97,11 +98,13 @@ typedef void (^ConvolverResponseStop)(void);
 @property(readonly, nonatomic) NSTableView* routingTable;
 @property(readonly, nonatomic) NSTextField* cursorField;
 @property(readonly, nonatomic) NSPopUpButton* plotShowsMenu;
-@property(readonly, nonatomic) NSButton* optionsButton;
-@property(readonly, nonatomic) NSPopUpButton* smoothingMenu;
-@property(readonly, nonatomic) NSButton* cursorButton;
-@property(readonly, nonatomic) NSButton* pathsButton;
-@property(readonly, nonatomic) NSButton* dataCopyButton;
+// PLUG-111: Plot options, a pull-down menu, and its items; Smoothing's
+// submenu holds the smoothings in smoothings order.
+@property(readonly, nonatomic) NSPopUpButton* optionsMenu;
+@property(readonly, nonatomic) NSMenuItem* smoothingItem;
+@property(readonly, nonatomic) NSMenuItem* cursorItem;
+@property(readonly, nonatomic) NSMenuItem* pathsItem;
+@property(readonly, nonatomic) NSMenuItem* dataCopyItem;
 @property(readonly, nonatomic) NSTextField* captionField;
 @property(readonly, nonatomic) NSTextField* headlineField;
 @property(readonly, nonatomic) NSTextField* tryField;
@@ -114,9 +117,11 @@ typedef void (^ConvolverResponseStop)(void);
 @property(readonly, nonatomic) NSLevelIndicator* levelBar;
 @property(readonly, nonatomic) NSTextField* levelField;
 // What the controls do, for the tests: the view menu's index (in
-// response_views order), the legend's output, a disclosure.
+// response_views order), the legend's output, a disclosure; an item of
+// Plot options, as the menu chooses it (nothing when it is greyed).
 - (void)chooseView:(convolver::view::ResponseView)view;
 - (void)chooseOutput:(std::size_t)output;
+- (void)chooseOption:(NSMenuItem*)item;
 - (void)copyData:(nullable id)sender;
 @end
 

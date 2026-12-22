@@ -967,6 +967,15 @@ std::uint64_t HostReportCount::operator()(const HostFilter& filter, const HostRe
     return count_;
 }
 
+std::string mix_note(HostDrySignal dry) {
+    if (dry == HostDrySignal::present)
+        return {};
+    std::string note = std::string(no_dry_reason(dry)) +
+                       ", so there is no dry signal: Mix has no effect, and bypass plays silence.";
+    note[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(note[0])));
+    return note;
+}
+
 HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     reports_built.fetch_add(1, std::memory_order_relaxed);
     // PLUG-27: a chosen filter awaiting validation is not judged against a
@@ -1141,11 +1150,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     r.gain_played = gain_played(facts.settings, filter.gains(), gains != nullptr);
     if (!r.gain_played.empty())
         r.gain_played_db = applied_gain_db(facts.settings, filter.gains());
-    if (dry != HostDrySignal::present) { // PLUG-23 (dry_signal_rule()).
-        r.mix_note = std::string(no_dry_reason(dry)) +
-                     ", so there is no dry signal: Mix has no effect, and bypass plays silence.";
-        r.mix_note[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(r.mix_note[0])));
-    }
+    r.mix_note = mix_note(dry); // PLUG-23 (dry_signal_rule()).
     r.sample_rate = host ? host->sample_rate : 0;
     r.latency_waits = latency_waits(facts);
     r.latency_next_start = !facts.running && !r.latency_waits;

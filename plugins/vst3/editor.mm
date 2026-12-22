@@ -4,10 +4,11 @@
 // reached the way the VST3 SDK documents for an editor without VSTGUI: the
 // controller's createView(ViewType::kEditor) returns an IPlugView, here the
 // SDK's EditorView (CPluginView) for kPlatformTypeNSView. The host asks its
-// size (getSize), then attaches it to an NSView of its own (attached); the
-// view asks the host to resize the window when its content changes height
-// (IPlugFrame::resizeView, after which the host calls onSize). EDGE-2: the
-// user can resize it where the host lets them (canResize,
+// size (getSize), then attaches it to an NSView of its own (attached).
+// PLUG-110 (the stable frame): the view opens at the size the user last gave
+// a window, or 560 by 640, and never asks the host for another
+// (no IPlugFrame::resizeView): what it shows never changes its size. EDGE-2:
+// the user can resize it where the host lets them (canResize,
 // checkSizeConstraint, onSize). The view talks only to the
 // edit controller, on the host's main thread: settings as parameter edits
 // (beginEdit, performEdit, endEdit, with setParamNormalized for the
@@ -125,22 +126,24 @@ class Editor final : public EditorView {
         return kResultTrue;
     }
     tresult PLUGIN_API checkSizeConstraint(ViewRect* size) override;
+    // VST3-47: a key the host offers before using it as its own shortcut,
+    // as REAPER does (Space starts playback): kept when the focused control
+    // uses it. The key is the event being dispatched, not the arguments,
+    // which REAPER fills in its own way.
+    tresult PLUGIN_API onKeyDown(char16, int16, int16) override {
+        return view_ && [view_ takeHostKey:NSApp.currentEvent] ? kResultTrue : kResultFalse;
+    }
+    tresult PLUGIN_API onKeyUp(char16, int16, int16) override {
+        return view_ && [view_ tookHostKeyUp:NSApp.currentEvent] ? kResultTrue : kResultFalse;
+    }
 
   private:
-    // Asks the host for the view's own size, when it differs from the last
-    // size the host gave (rect). PLUG-102: a host that refuses, or gives
-    // less, keeps the window smaller than the content: the view then fits
-    // that height (availableHeight), its long parts scrolling.
-    void follow_size();
     // Keeps the view's top at the top of the host's view, whichever way up
     // that is, so the top line stays in sight in a window kept too short.
     void place();
-    void stop_following();
     SharedLink link_;
     CONVOLVER_DIAGNOSTIC_VIEW* view_ = nil;
-    id observer_ = nil;   // The view's frame-change observer while attached.
-    ViewRect checked_;    // The size checkSizeConstraint() last gave.
-    bool asking_ = false; // follow_size() is asking the host for a size.
+    ViewRect checked_; // The size checkSizeConstraint() last gave.
 };
 
 Editor::Editor(Controller& controller) : EditorView(&controller), link_(std::make_shared<Link>()) {
@@ -202,15 +205,14 @@ Editor::Editor(Controller& controller) : EditorView(&controller), link_(std::mak
           c->stop_response();
     };
     [view_ refresh];
-    // The view has fitted itself to its content: the size the host asks for
-    // before attaching it.
+    // The view's opening size: the size the host asks for before attaching
+    // it, and the one it keeps until the user or the host changes it.
     const NSSize size = view_.frame.size;
     rect = ViewRect(0, 0, static_cast<int32>(std::lround(size.width)),
                     static_cast<int32>(std::lround(size.height)));
 }
 
 Editor::~Editor() {
-    stop_following();
     [view_ removeFromSuperview];
     view_ = nil;
     link_->controller = nullptr;
@@ -219,43 +221,32 @@ Editor::~Editor() {
 tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
     if (!parent || !view_ || isPlatformTypeSupported(type) != kResultTrue)
         return kResultFalse;
-    stop_following(); // A host that attaches again without removing first.
     const tresult result = EditorView::attached(parent, type);
     NSView* host = (__bridge NSView*)parent;
     [host addSubview:view_];
     place();
-    view_.postsFrameChangedNotifications = YES;
-    Editor* editor = this;
-    observer_ =
-        [[NSNotificationCenter defaultCenter] addObserverForName:NSViewFrameDidChangeNotification
-                                                          object:view_
-                                                           queue:nil
-                                                      usingBlock:^(NSNotification* note) {
-                                                        static_cast<void>(note);
-                                                        editor->follow_size();
-                                                      }];
-    follow_size(); // The view rereads the report as it joins the window.
     return result;
 }
 
 tresult PLUGIN_API Editor::removed() {
-    stop_following();
     [view_ removeFromSuperview];
     return EditorView::removed();
 }
 
-// The host's size for the view: one shorter than the view keeps it to that
-// height (availableHeight); one taller than a kept height gives it that
-// room. EDGE-2: one the host passed to checkSizeConstraint() first is the
-// user's, which the view keeps and remembers; the view takes the width.
+// The host's size for the view, which the view takes and lays itself out
+// for (PLUG-110). EDGE-2: one the host passed to checkSizeConstraint() first
+// is the user's, which the view remembers.
 tresult PLUGIN_API Editor::onSize(ViewRect* size) {
     const tresult result = EditorView::onSize(size);
     if (size && view_ && size->getWidth() > 0 && size->getHeight() > 0) {
         const NSSize own = view_.frame.size;
-        const bool user =
-            size->getWidth() == checked_.getWidth() && size->getHeight() == checked_.getHeight();
-        if (user || size->getWidth() != std::lround(own.width) ||
-            size->getHeight() != std::lround(own.height))
+        const bool changed = size->getWidth() != std::lround(own.width) ||
+                             size->getHeight() != std::lround(own.height);
+        // A host that checks the size it already gave (some do as they
+        // open the window) has not had it from the user.
+        const bool user = changed && size->getWidth() == checked_.getWidth() &&
+                          size->getHeight() == checked_.getHeight();
+        if (changed)
             [view_ takeSize:NSMakeSize(size->getWidth(), size->getHeight()) user:user];
     }
     if (view_.superview)
@@ -264,8 +255,8 @@ tresult PLUGIN_API Editor::onSize(ViewRect* size) {
 }
 
 // EDGE-2: while the user drags the window's edge, the host asks what size
-// it may take: a width of 560 points or more, and at least the height
-// the content takes with its plot and scrolling parts at their least.
+// it may take: a width from 560 points, and at least the least height,
+// which never depends on what the window shows (PLUG-110).
 tresult PLUGIN_API Editor::checkSizeConstraint(ViewRect* size) {
     if (!size)
         return kInvalidArgument;
@@ -274,8 +265,7 @@ tresult PLUGIN_API Editor::checkSizeConstraint(ViewRect* size) {
         size->right = size->left + static_cast<int32>(std::lround(within.width));
         size->bottom = size->top + static_cast<int32>(std::ceil(within.height));
     }
-    if (!asking_)
-        checked_ = *size;
+    checked_ = *size;
     return kResultTrue;
 }
 
@@ -285,28 +275,6 @@ void Editor::place() {
     [view_ setFrameOrigin:NSMakePoint(0, y)];
 }
 
-void Editor::follow_size() {
-    if (!isAttached() || !plugFrame || !view_)
-        return;
-    const NSSize size = view_.frame.size;
-    ViewRect wanted(0, 0, static_cast<int32>(std::lround(size.width)),
-                    static_cast<int32>(std::lround(size.height)));
-    if (wanted.getWidth() == rect.getWidth() && wanted.getHeight() == rect.getHeight())
-        return;
-    asking_ = true; // A host may check the size it gives: not the user's.
-    const bool granted = plugFrame->resizeView(this, &wanted) == kResultTrue;
-    asking_ = false;
-    if (!granted && wanted.getHeight() > rect.getHeight())
-        view_.availableHeight = rect.getHeight(); // Until the content fits it again.
-    if (view_.superview)
-        place();
-}
-
-void Editor::stop_following() {
-    if (observer_)
-        [[NSNotificationCenter defaultCenter] removeObserver:observer_];
-    observer_ = nil;
-}
 } // namespace
 
 IPlugView* create_editor(Controller& controller) {

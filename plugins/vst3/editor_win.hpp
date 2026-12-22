@@ -9,6 +9,10 @@ namespace convolver::vst3::win {
 inline constexpr wchar_t window_class[] = L"ConvolverVST3Window";
 // EDGE-2 step 7: the Response workspace's plot (editor_win_plot.hpp).
 inline constexpr wchar_t plot_class[] = L"ConvolverVST3ResponsePlot";
+// PLUG-110: the panes in it, which scroll: the body under the top line
+// (only while the host keeps the window shorter than its least height) and,
+// in the body, the workspace shown (whenever it is taller than its room).
+inline constexpr wchar_t pane_class[] = L"ConvolverVST3Pane";
 
 // The controls. PLUG-102: in the Option E layout (step 1 of the filter
 // banks plan), top to bottom and in Tab order, as the macOS window: the top
@@ -41,8 +45,8 @@ enum Control : int {
     title = 150,
     // EDGE-2 step 7: Response (portable/response_view.hpp): View and Input,
     // Scale (Impulse) and Show Bands (Decay); the plot, or the Routing
-    // table in its place, and the cursor's line; Plot shows and the plot's
-    // options (Smoothing, Show Cursor, Show Paths, Copy Data); the caption;
+    // table in its place, and the cursor's line; Plot shows and the Plot
+    // options menu's button (PLUG-111: its items are PlotCommand); the caption;
     // the finding (its headline, Try, the advisory, More about this filter);
     // Decay times by band; the selected speaker with its level. The legend's
     // radio buttons are response_legend_first + i, in the legend's order.
@@ -59,11 +63,6 @@ enum Control : int {
     response_shows_label,
     response_shows,
     response_options,
-    response_smoothing_label,
-    response_smoothing,
-    response_cursor_toggle,
-    response_paths,
-    response_copy,
     response_caption,
     response_headline,
     response_try,
@@ -75,6 +74,14 @@ enum Control : int {
     response_speaker_label,
     response_speaker,
     response_level,
+    // PLUG-110: the panes (pane_class): the body, holding everything under
+    // the top line, and the workspace in it, holding Response, Speakers
+    // and Details; each holds a sheet with its controls, which scrolling
+    // moves.
+    body_pane = 195,
+    workspace_pane,
+    body_sheet,
+    workspace_sheet,
     // The settings: Gain, Gain mode, Mix and Latency, each with
     // setting_stride identifiers from settings + setting_stride * i: its
     // label, its trackbar or list, its value (a typed box, the note under
@@ -106,6 +113,17 @@ enum MenuCommand : int {
     menu_clear_recent,
     menu_recent_first = 1000,
     menu_example_first = 1100,
+};
+
+// PLUG-111: Plot options' menu's commands, which the window also takes as
+// WM_COMMAND (so a test need not open the menu): the smoothings from
+// plot_smoothing_first in smoothings order, Show Cursor, Show Paths and
+// Copy Data. A greyed item's command does nothing.
+enum PlotCommand : int {
+    plot_smoothing_first = 1200,
+    plot_cursor = 1210,
+    plot_paths,
+    plot_copy,
 };
 
 // Timers: the report twice a second while the window is on screen, and the

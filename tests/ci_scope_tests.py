@@ -131,6 +131,9 @@ class Classification(unittest.TestCase):
             # code (below).
             'tests/plugins/ardour_tests.py': 'ardour',
             'tests/plugins/ardour_session.lua': 'ardour',
+            # The newest Ardour's build for it (HOST-25).
+            'tests/plugins/ardour_build.py': 'ardour',
+            '.github/actions/ardour/action.yml': 'ardour',
             # The REAPER script jrp runs by hand, and its tests (HOST-11).
             'scripts/reaper_check.py': 'manual',
             'tests/reaper_check_tests.py': 'manual',
@@ -1024,6 +1027,7 @@ FORMAT_REFERENCES = {
         'plugins/au/CMakeLists.txt': 'compiles the window; editor changes run the Audio Unit',
         'plugins/au/view_factory.mm': 'shows the window; Audio Unit code',
         'tests/au/editor_tests.mm': 'tests the window; Audio Unit code',
+        'tests/native/freed_window.h': 'only those two tests include it',
         'scripts/check_repository.py': 'a comment',
         'tests/repository_checks_tests.py': 'made-up paths in its own test repository',
     },
@@ -1182,7 +1186,7 @@ class UpgradeIsolation(unittest.TestCase):
     run may read them (CI-42)."""
 
     def test_only_the_vst3_and_lv2_workflows_run_the_ardour_test(self):
-        pattern = re.compile(r'\bardour_(?:tests|session|reopen|harness_tests)\b')
+        pattern = re.compile(r'\bardour_(?:tests|session|reopen|harness_tests|build)\b|actions/ardour\b')
         own = (*ci_scope.ARDOUR, 'scripts/ci_scope.py', 'tests/ci_scope_tests.py')
         found = {path for path, contents in tracked() if not path.startswith(own) and pattern.search(contents)}
         # Lint runs the harness tests through pre-commit for every pull request.

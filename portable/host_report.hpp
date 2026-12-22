@@ -219,6 +219,8 @@ struct HostReport : HostWindowFacts {
     bool operator==(const HostReport&) const = default;
 };
 
+// PLUG-23: the Mix row's note for `dry` (HostReport::mix_note).
+std::string mix_note(HostDrySignal dry);
 HostReport host_report(const HostFilter&, const HostReportFacts&);
 // PERF-64: how many reports host_report() has built in this process, so
 // tests can tell that an unchanged report was not built again.

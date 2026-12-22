@@ -364,6 +364,10 @@ const char* smoothing_name(Smoothing s) {
     return "1/6 octave";
 }
 
+std::string smoothing_title(Smoothing s) {
+    return std::string(words::smoothing) + " " + smoothing_name(s);
+}
+
 std::vector<double> dash_pattern(LineDash d) {
     switch (d) {
     case LineDash::solid:
@@ -422,8 +426,6 @@ ResponsePreferences read_response_preferences(const std::filesystem::path& file)
             p.bands = flag(value);
         } else if (key == "decay times") {
             p.decay_times = flag(value);
-        } else if (key == "options") {
-            p.options = flag(value);
         } else if (key == "width" || key == "height") {
             int number = 0;
             const auto [end, error] =
@@ -457,8 +459,7 @@ bool write_response_preferences(const std::filesystem::path& file, const Respons
             << "cursor=" << flag(p.cursor) << '\n'
             << "paths=" << flag(p.paths) << '\n'
             << "bands=" << flag(p.bands) << '\n'
-            << "decay times=" << flag(p.decay_times) << '\n'
-            << "options=" << flag(p.options) << '\n';
+            << "decay times=" << flag(p.decay_times) << '\n';
         if (p.window_width > 0)
             out << "width=" << p.window_width << '\n';
         if (p.window_height > 0)
@@ -677,6 +678,7 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
     case ResponseView::frequency: {
         PlotPanel panel;
         panel.x = frequency_axis(cells.top_hz);
+        c.note = smoothing_title(prefs.smoothing) + "."; // PLUG-111.
         double high = -std::numeric_limits<double>::infinity(), low = -high;
         for (const auto* p : drawn) {
             auto k = curve(*p);
@@ -1125,6 +1127,21 @@ std::vector<double> spread_labels(const std::vector<double>& wanted, double gap,
     return at;
 }
 
+std::vector<std::optional<double>> axis_label_places(const std::vector<double>& centres,
+                                                     const std::vector<double>& widths, double gap,
+                                                     double low, double high) {
+    std::vector<std::optional<double>> at(centres.size());
+    double next = std::numeric_limits<double>::infinity();
+    for (std::size_t i = centres.size(); i-- > 0;) {
+        const double left = std::max(low, std::min(centres[i] - widths[i] / 2, high - widths[i]));
+        if (left + widths[i] + gap > next)
+            continue;
+        at[i] = left;
+        next = left;
+    }
+    return at;
+}
+
 std::optional<std::size_t> curve_at(const PlotPanel& panel, double x, double y_fraction,
                                     double tolerance) {
     std::optional<std::size_t> nearest;
@@ -1149,6 +1166,10 @@ double level_fraction(float magnitude) {
         return 0;
     const double db = 20 * std::log10(static_cast<double>(magnitude));
     return std::clamp(1 - db / level_floor_db, 0.0, 1.0);
+}
+
+double level_fraction(const HostOutputMeter& meter) {
+    return meter.peak > 0 ? level_fraction(meter.level) : 0;
 }
 
 std::string speaker_level(const OutputMeterContent& meters, std::size_t output) {
@@ -1207,5 +1228,20 @@ std::string copy_data(const ResponseContent& c) {
             out += line + "\n";
     }
     return out;
+}
+
+bool plot_options_shown(const ResponseContent& c) {
+    return c.message.empty();
+}
+
+std::vector<PlotMenuItem> plot_menu(const ResponseContent& c, const ResponsePreferences& p) {
+    const bool plot = c.message.empty();
+    const bool frequency = plot && c.view == ResponseView::frequency;
+    return {
+        {PlotOption::smoothing, smoothing_title(p.smoothing), false, frequency},
+        {PlotOption::cursor, words::show_cursor, p.cursor, plot && c.view != ResponseView::routing},
+        {PlotOption::paths, words::show_paths, p.paths, frequency && c.paths_available},
+        {PlotOption::copy, words::copy_data, false, plot},
+    };
 }
 } // namespace convolver::view

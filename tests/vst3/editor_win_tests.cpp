@@ -21,6 +21,7 @@
 #endif
 #include "editor_win.hpp"
 #include "host_log.hpp"
+#include "pluginterfaces/base/keycodes.h"
 #include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
 #include "processor.hpp"
 #include "public.sdk/source/common/memorystream.h"
@@ -32,20 +33,27 @@
 #include <windows.h>
 
 #include <commctrl.h>
+#include <oleacc.h>
 #include <shlobj.h>
 #include <uiautomation.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
+#include <mutex>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace Steinberg;
@@ -88,10 +96,53 @@ void pump() {
         DispatchMessageW(&message);
     }
 }
+// The control with identifier `id` in the window, or null: PLUG-110, in
+// the window itself (the top line), or in its body or workspace pane.
+HWND find_item(HWND view, int id) {
+    if (HWND control = GetDlgItem(view, id))
+        return control;
+    struct Search {
+        int id;
+        HWND found;
+    } search{id, nullptr};
+    EnumChildWindows(
+        view,
+        [](HWND child, LPARAM l) -> BOOL {
+            auto* s = reinterpret_cast<Search*>(l);
+            if (GetDlgCtrlID(child) != s->id)
+                return TRUE;
+            s->found = child;
+            return FALSE;
+        },
+        reinterpret_cast<LPARAM>(&search));
+    return search.found;
+}
 HWND item(HWND view, int id) {
-    HWND control = GetDlgItem(view, id);
+    HWND control = find_item(view, id);
     require(control != nullptr, "no control " + std::to_string(id));
     return control;
+}
+// PLUG-110: a pane's vertical (or sideways) scroll bar: whether it has
+// more than it shows, and where it is.
+SCROLLINFO scroll_of(HWND pane, int bar = SB_VERT) {
+    SCROLLINFO info{};
+    info.cbSize = sizeof info;
+    info.fMask = SIF_ALL;
+    GetScrollInfo(pane, bar, &info);
+    return info;
+}
+bool scrolls(HWND pane, int bar = SB_VERT) {
+    const auto info = scroll_of(pane, bar);
+    return info.nPage > 0 && info.nMax + 1 > static_cast<int>(info.nPage);
+}
+// Whether `control` lies inside `pane`'s client area, as scrolled.
+bool in_view(HWND control, HWND pane) {
+    RECT r{}, room{};
+    GetWindowRect(control, &r);
+    MapWindowPoints(nullptr, pane, reinterpret_cast<POINT*>(&r), 2);
+    GetClientRect(pane, &room);
+    return r.top >= room.top && r.bottom <= room.bottom && r.left >= room.left &&
+           r.right <= room.right;
 }
 HWND setting(HWND view, int row, int part) {
     return item(view, win::settings + win::setting_stride * row + part);
@@ -149,15 +200,18 @@ void show_workspace(HWND view, convolver::view::Workspace workspace) {
 // Plays `blocks` blocks of 512 frames at `level` through the mono
 // processor, as a host's audio thread does, so the meters move. With the
 // Latency of 1024 the window sets, a level reaches the outputs two blocks
-// later: three blocks show it.
-void play(Processor& p, float level, int blocks = 1) {
-    std::vector<float> in(512, level), out(512, 0.f);
-    float* ins[] = {in.data()};
-    float* outs[] = {out.data()};
+// later: three blocks show it. `channels`: those of a wider processor, each
+// at `level`.
+void play(Processor& p, float level, int blocks = 1, int channels = 1) {
+    const auto n = static_cast<std::size_t>(channels);
+    std::vector<float> in(512, level), out(512 * n, 0.f);
+    std::vector<float*> ins(n, in.data()), outs(n);
+    for (std::size_t i = 0; i < n; ++i)
+        outs[i] = out.data() + 512 * i;
     AudioBusBuffers input{}, output{};
-    input.numChannels = output.numChannels = 1;
-    input.channelBuffers32 = ins;
-    output.channelBuffers32 = outs;
+    input.numChannels = output.numChannels = channels;
+    input.channelBuffers32 = ins.data();
+    output.channelBuffers32 = outs.data();
     ProcessData data{};
     data.processMode = kRealtime;
     data.symbolicSampleSize = kSample32;
@@ -224,9 +278,9 @@ bool checked(HWND box) {
 HFONT font_of(HWND control) {
     return reinterpret_cast<HFONT>(SendMessageW(control, WM_GETFONT, 0, 0));
 }
-// Whether a static control's text, wrapped at its width in its own font,
-// fits its height, so no line is cut off.
-bool fits(HWND control) {
+// The size a static control's text needs, wrapped at its width in its own
+// font.
+SIZE needs(HWND control) {
     RECT client{};
     GetClientRect(control, &client);
     const auto words = text(control);
@@ -237,7 +291,39 @@ bool fits(HWND control) {
               DT_CALCRECT | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);
     SelectObject(dc, old);
     ReleaseDC(control, dc);
-    return need.bottom - need.top <= client.bottom - client.top;
+    return {need.right, words.empty() ? 0 : need.bottom - need.top};
+}
+// Whether a static control's text fits its height and width, so no line is
+// cut off, nor any end given an ellipsis.
+bool fits(HWND control) {
+    RECT client{};
+    GetClientRect(control, &client);
+    const SIZE need = needs(control);
+    return !(GetWindowLongPtrW(control, GWL_STYLE) & SS_ELLIPSISMASK) && need.cx <= client.right &&
+           need.cy <= client.bottom - client.top;
+}
+
+// PLUG-110: what of the window's height each part takes, in the test's log
+// for jrp's question of 22 December 2026, what the notes' full-height slots
+// cost: playback, each slot with what of it stands blank, the workspace,
+// the plot and the problem's explanation.
+void print_heights(HWND shown, const std::string& when) {
+    const auto height = [](HWND control) {
+        const RECT r = own_rect(control);
+        return IsWindowVisible(control) ? r.bottom - r.top : 0;
+    };
+    HWND workspace = item(shown, win::workspace_pane);
+    std::cout << "window heights, " << when << ": window " << height(shown) << ", explanation "
+              << height(item(shown, win::message)) << ", workspace " << height(workspace)
+              << " (holds " << height(item(shown, win::workspace_sheet)) << "), plot "
+              << height(item(shown, win::response_plot)) << ", playback "
+              << own_rect(shown).bottom - own_rect(workspace).bottom;
+    for (const auto& [name, note] : {std::pair{"Gain", setting(shown, 1, win::value)},
+                                     std::pair{"Mix", item(shown, win::mix_note)},
+                                     std::pair{"Latency", setting(shown, 3, win::value)}})
+        std::cout << ", " << name << " note " << height(note) << " ("
+                  << height(note) - std::min<LONG>(height(note), needs(note).cy) << " blank)";
+    std::cout << '\n';
 }
 
 // A file dropped on the window from File Explorer.
@@ -290,9 +376,12 @@ std::wstring spoken_name(HWND control) {
     return name;
 }
 
-// VST3-33: the value UI Automation gives a trackbar, as Narrator reads it,
-// and the one through its MSAA bridge, as NVDA reads it, joined as "value |
-// MSAA value", so a failure shows both; "(none)" for one that gives no text.
+// VST3-33: the value UI Automation gives a trackbar, as Narrator reads it
+// (its Value pattern: Narrator reads a RangeValue, the trackbar's own, as a
+// percentage of its travel), and its value through MSAA, as NVDA may read
+// it, joined as "value | MSAA value", so a failure shows both; "(none)"
+// for one that gives no text, and "(not a slider)" for an element that is
+// not one.
 std::wstring spoken_value(HWND control) {
     IUIAutomation* automation = nullptr;
     if (FAILED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
@@ -301,35 +390,345 @@ std::wstring spoken_value(HWND control) {
     std::wstring spoken;
     IUIAutomationElement* element = nullptr;
     if (SUCCEEDED(automation->ElementFromHandle(control, &element)) && element) {
-        for (const PROPERTYID id :
-             {UIA_ValueValuePropertyId, UIA_LegacyIAccessibleValuePropertyId}) {
-            VARIANT value;
-            VariantInit(&value);
-            if (id != UIA_ValueValuePropertyId)
-                spoken += L" | ";
-            if (SUCCEEDED(element->GetCurrentPropertyValue(id, &value)) && value.vt == VT_BSTR &&
-                value.bstrVal)
-                spoken += value.bstrVal;
-            else
-                spoken += L"(none)";
-            VariantClear(&value);
-        }
+        CONTROLTYPEID type = 0;
+        IUIAutomationValuePattern* value = nullptr;
+        BSTR text = nullptr;
+        if (FAILED(element->get_CurrentControlType(&type)) || type != UIA_SliderControlTypeId)
+            spoken += L"(not a slider) ";
+        if (SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId,
+                                                   __uuidof(IUIAutomationValuePattern),
+                                                   reinterpret_cast<void**>(&value))) &&
+            value && SUCCEEDED(value->get_CurrentValue(&text)) && text)
+            spoken += text;
+        else
+            spoken += L"(none)";
+        SysFreeString(text);
+        if (value)
+            value->Release();
+        element->Release();
+    }
+    automation->Release();
+    spoken += L" | ";
+    IAccessible* msaa = nullptr;
+    VARIANT self;
+    VariantInit(&self);
+    self.vt = VT_I4;
+    self.lVal = CHILDID_SELF;
+    BSTR text = nullptr;
+    if (SUCCEEDED(AccessibleObjectFromWindow(control, static_cast<DWORD>(OBJID_CLIENT),
+                                             IID_IAccessible, reinterpret_cast<void**>(&msaa))) &&
+        msaa && SUCCEEDED(msaa->get_accValue(self, &text)) && text)
+        spoken += text;
+    else
+        spoken += L"(none)";
+    SysFreeString(text);
+    if (msaa)
+        msaa->Release();
+    return spoken;
+}
+
+// PLUG-111: what UI Automation gives a screen reader for a button: its
+// name, its kind as Narrator says it, and whether what it opens is open,
+// as "name, kind, open" or "name, kind, closed". `ask`: what a screen
+// reader then asks of it.
+enum class Ask { nothing, open, close };
+std::wstring spoken_button(HWND control, Ask ask = Ask::nothing) {
+    IUIAutomation* automation = nullptr;
+    if (FAILED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
+                                __uuidof(IUIAutomation), reinterpret_cast<void**>(&automation))))
+        return L"(no UI Automation)";
+    std::wstring spoken = L"(no element)";
+    IUIAutomationElement* element = nullptr;
+    if (SUCCEEDED(automation->ElementFromHandle(control, &element)) && element) {
+        const auto words = [](HRESULT got, BSTR text) {
+            const std::wstring said = SUCCEEDED(got) && text ? text : L"(none)";
+            SysFreeString(text);
+            return said;
+        };
+        BSTR text = nullptr;
+        const HRESULT named = element->get_CurrentName(&text);
+        spoken = words(named, text) + L", ";
+        text = nullptr;
+        const HRESULT kind = element->get_CurrentLocalizedControlType(&text);
+        spoken += words(kind, text);
+        CONTROLTYPEID type = 0;
+        if (FAILED(element->get_CurrentControlType(&type)) || type != UIA_ButtonControlTypeId)
+            spoken += L" (not a button)";
+        IUIAutomationExpandCollapsePattern* menu = nullptr;
+        ExpandCollapseState state = ExpandCollapseState_LeafNode;
+        if (SUCCEEDED(element->GetCurrentPatternAs(UIA_ExpandCollapsePatternId,
+                                                   __uuidof(IUIAutomationExpandCollapsePattern),
+                                                   reinterpret_cast<void**>(&menu))) &&
+            menu && SUCCEEDED(menu->get_CurrentExpandCollapseState(&state)))
+            spoken += state == ExpandCollapseState_Expanded    ? L", open"
+                      : state == ExpandCollapseState_Collapsed ? L", closed"
+                                                               : L", (another state)";
+        else
+            spoken += L", (opens nothing)";
+        if (ask != Ask::nothing)
+            require(menu && SUCCEEDED(ask == Ask::open ? menu->Expand() : menu->Collapse()),
+                    "a screen reader could not open or close the menu");
+        if (menu)
+            menu->Release();
         element->Release();
     }
     automation->Release();
     return spoken;
 }
 
+// PLUG-111: a menu's items as a screen reader reads them, one a line: each
+// name, with "submenu", "checked" and "unavailable" where they apply. A
+// separator is "-".
+std::wstring spoken_items(HWND menu) {
+    IAccessible* items = nullptr;
+    if (FAILED(AccessibleObjectFromWindow(menu, static_cast<DWORD>(OBJID_CLIENT), IID_IAccessible,
+                                          reinterpret_cast<void**>(&items))) ||
+        !items)
+        return L"(no menu)";
+    std::wstring spoken;
+    long count = 0;
+    items->get_accChildCount(&count);
+    for (long i = 1; i <= count; ++i) {
+        VARIANT child, role, state;
+        VariantInit(&child);
+        VariantInit(&role);
+        VariantInit(&state);
+        child.vt = VT_I4;
+        child.lVal = i;
+        BSTR name = nullptr;
+        items->get_accName(child, &name);
+        items->get_accRole(child, &role);
+        items->get_accState(child, &state);
+        if (role.vt == VT_I4 && role.lVal == ROLE_SYSTEM_SEPARATOR)
+            spoken += L"-";
+        else
+            spoken += name ? name : L"(no name)";
+        SysFreeString(name);
+        const long is = state.vt == VT_I4 ? state.lVal : 0;
+        if (is & STATE_SYSTEM_HASPOPUP)
+            spoken += L", submenu";
+        if (is & STATE_SYSTEM_CHECKED)
+            spoken += L", checked";
+        if ((is & STATE_SYSTEM_UNAVAILABLE) && role.lVal != ROLE_SYSTEM_SEPARATOR)
+            spoken += L", unavailable";
+        spoken += L"\n";
+        VariantClear(&role);
+        VariantClear(&state);
+    }
+    items->Release();
+    return spoken;
+}
+
+// PLUG-111: does what opens a menu, which runs the menu's own loop until it
+// closes, and calls `seen` with the menu's window once it is open; then
+// `keys` go to it, as a person presses them. A timer does both, since its
+// messages reach the loop. A menu not seen, or still open, after five
+// seconds is closed, and fails the test.
+class OpenMenu {
+  public:
+    OpenMenu(std::function<void(HWND)> seen, std::vector<WPARAM> keys)
+        : seen_(std::move(seen)), keys_(std::move(keys)) {
+        current_ = this;
+        timer_ = SetTimer(nullptr, 0, 20, look);
+    }
+    ~OpenMenu() {
+        KillTimer(nullptr, timer_);
+        current_ = nullptr;
+    }
+    OpenMenu(const OpenMenu&) = delete;
+    OpenMenu& operator=(const OpenMenu&) = delete;
+
+    // After what opens the menu returns, or is asked for.
+    void check(const std::string& what) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (!opened_ && std::chrono::steady_clock::now() < until) {
+            pump();
+            Sleep(5);
+        }
+        require(opened_, what + " did not open the menu");
+        require(failed_.empty(), what + ": " + failed_);
+    }
+
+  private:
+    static void CALLBACK look(HWND, UINT, UINT_PTR, DWORD) {
+        OpenMenu* open = current_;
+        if (!open)
+            return;
+        HWND menu = nullptr;
+        EnumThreadWindows(
+            GetCurrentThreadId(),
+            [](HWND window, LPARAM found) -> BOOL {
+                wchar_t kind[16] = {};
+                GetClassNameW(window, kind, 16);
+                if (std::wstring(kind) != L"#32768" || !IsWindowVisible(window))
+                    return TRUE;
+                *reinterpret_cast<HWND*>(found) = window;
+                return FALSE;
+            },
+            reinterpret_cast<LPARAM>(&menu));
+        if (!menu || open->opened_) {
+            if (std::chrono::steady_clock::now() - open->since_ > std::chrono::seconds(5)) {
+                if (menu && open->failed_.empty())
+                    open->failed_ = "the menu stayed open";
+                EndMenu();
+            }
+            return;
+        }
+        open->opened_ = true;
+        open->since_ = std::chrono::steady_clock::now();
+        try { // Nothing may be thrown through the menu's loop.
+            open->seen_(menu);
+            for (const WPARAM key : open->keys_)
+                PostMessageW(menu, WM_KEYDOWN, key, 1);
+        } catch (const std::exception& e) {
+            open->failed_ = e.what();
+            EndMenu();
+        }
+    }
+
+    static inline OpenMenu* current_ = nullptr;
+    std::function<void(HWND)> seen_;
+    std::vector<WPARAM> keys_;
+    std::string failed_;
+    std::chrono::steady_clock::time_point since_ = std::chrono::steady_clock::now();
+    UINT_PTR timer_ = 0;
+    bool opened_ = false;
+};
+
+// VST3-48: the UI Automation notifications the window raises, as Narrator
+// hears them. The handler runs on a thread of its own, as a screen
+// reader's would: UI Automation's client asks the window's thread for its
+// elements, which the test keeps pumping meanwhile (wait()).
+class Heard final : public IUIAutomationNotificationEventHandler {
+  public:
+    explicit Heard(HWND window) {
+        worker_ = std::thread([this, window] { listen(window); });
+        wait([&] { return started_.load(); }, "the notification listener did not start");
+    }
+    ~Heard() {
+        {
+            std::lock_guard lock(mutex_);
+            stopping_ = true;
+        }
+        stop_.notify_one();
+        while (!stopped_.load()) // It asks the window's thread to let go.
+            pump();
+        worker_.join();
+    }
+    Heard(const Heard&) = delete;
+    Heard& operator=(const Heard&) = delete;
+
+    // What was said, each announcement once.
+    std::vector<std::wstring> said() {
+        std::lock_guard lock(mutex_);
+        return said_;
+    }
+    bool listening() const {
+        return listening_;
+    }
+    // Pumps the window's messages until `done` or two seconds pass.
+    template <typename Done> static bool wait(Done done, const char* what = nullptr) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (!done()) {
+            if (std::chrono::steady_clock::now() > until) {
+                require(what == nullptr, what ? what : "");
+                return false;
+            }
+            pump();
+            Sleep(10);
+        }
+        return true;
+    }
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override {
+        if (!out)
+            return E_INVALIDARG;
+        if (id == __uuidof(IUnknown) || id == __uuidof(IUIAutomationNotificationEventHandler)) {
+            *out = static_cast<IUIAutomationNotificationEventHandler*>(this);
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override {
+        return 1; // It outlives its registration.
+    }
+    ULONG STDMETHODCALLTYPE Release() override {
+        return 1;
+    }
+    HRESULT STDMETHODCALLTYPE HandleNotificationEvent(IUIAutomationElement*, NotificationKind,
+                                                      NotificationProcessing, BSTR words,
+                                                      BSTR) override {
+        std::lock_guard lock(mutex_);
+        said_.emplace_back(words ? words : L"");
+        return S_OK;
+    }
+
+  private:
+    void listen(HWND window) {
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        IUIAutomation5* automation = nullptr;
+        IUIAutomationElement* element = nullptr;
+        IUIAutomationCacheRequest* cache = nullptr;
+        IUIAutomationCondition* raw = nullptr;
+        // In the raw view: the default (the control view) leaves out an
+        // element that only announces.
+        if (SUCCEEDED(CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER,
+                                       __uuidof(IUIAutomation5),
+                                       reinterpret_cast<void**>(&automation))) &&
+            SUCCEEDED(automation->CreateCacheRequest(&cache)) &&
+            SUCCEEDED(automation->get_RawViewCondition(&raw)) &&
+            SUCCEEDED(cache->put_TreeFilter(raw)) &&
+            SUCCEEDED(automation->ElementFromHandle(window, &element)) && element)
+            listening_ = SUCCEEDED(automation->AddNotificationEventHandler(
+                element, static_cast<TreeScope>(TreeScope_Element | TreeScope_Descendants), cache,
+                this));
+        started_ = true;
+        {
+            std::unique_lock lock(mutex_);
+            stop_.wait(lock, [&] { return stopping_; });
+        }
+        if (listening_)
+            automation->RemoveNotificationEventHandler(element, this);
+        if (element)
+            element->Release();
+        if (raw)
+            raw->Release();
+        if (cache)
+            cache->Release();
+        if (automation)
+            automation->Release();
+        if (SUCCEEDED(com))
+            CoUninitialize();
+        stopped_ = true;
+    }
+
+    std::thread worker_;
+    std::mutex mutex_;
+    std::condition_variable stop_;
+    bool stopping_ = false;
+    std::atomic<bool> started_ = false, stopped_ = false;
+    bool listening_ = false; // Set before started_.
+    std::vector<std::wstring> said_;
+};
+
 bool under_wine() {
     const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
     return ntdll && GetProcAddress(ntdll, "wine_get_version");
 }
 
-// The host's window as it is on screen, as a 32-bit .bmp.
-void keep_picture(HWND host, const fs::path& file) {
+// The host's window as it is on screen, as a 32-bit .bmp; with `menu`, the
+// part of the screen that holds both, as only the screen shows an open menu
+// over the window.
+void keep_picture(HWND host, const fs::path& file, HWND menu = nullptr) {
     RECT r;
     GetClientRect(host, &r);
-    const int w = r.right, h = r.bottom;
+    if (menu) {
+        MapWindowPoints(host, nullptr, reinterpret_cast<POINT*>(&r), 2);
+        const RECT window = r, over = own_rect(menu);
+        UnionRect(&r, &window, &over);
+    }
+    const int w = r.right - r.left, h = r.bottom - r.top;
     const HDC screen = GetDC(nullptr);
     const HDC dc = CreateCompatibleDC(screen);
     BITMAPINFO info{};
@@ -345,7 +744,9 @@ void keep_picture(HWND host, const fs::path& file) {
     // Windows draws the window and its controls even when it is covered;
     // Wine's PrintWindow draws no child windows, so there it is copied from
     // the screen.
-    if (under_wine()) {
+    if (menu) {
+        BitBlt(dc, 0, 0, w, h, screen, r.left, r.top, SRCCOPY | CAPTUREBLT);
+    } else if (under_wine()) {
         const HDC window_dc = GetDC(host);
         BitBlt(dc, 0, 0, w, h, window_dc, 0, 0, SRCCOPY);
         ReleaseDC(host, window_dc);
@@ -507,6 +908,9 @@ void window(const fs::path& picture) {
     require(!no_filter_tip.empty(), "the status word has no tooltip");
     require(text(item(shown, win::title)).find(L"VST3 #") != std::wstring::npos,
             "title " + utf8(text(item(shown, win::title))));
+    // PLUG-110: the description's line keeps its room with no filter, so
+    // the first one loaded moves the bar not at all (below).
+    const RECT bar_opened = own_rect(item(shown, win::workspace_first));
     // EDGE-2 step 7: the window opens on Response (decision 24), which
     // says what will appear while no filter plays.
     require(checked(item(shown, win::workspace_first)) &&
@@ -593,9 +997,9 @@ void window(const fs::path& picture) {
                 fits(setting(shown, 1, win::value)),
             "the note under the Gain row is not in the notes' small type, or is cut off");
     reads(gain, L"Each filter gets its own gain when it loads.", "Gain in No clipping");
-    // The host's Manual (its generic controls, or a preset): the note goes
-    // and the rows below close up over it, as on macOS; the host's No
-    // clipping brings both back.
+    // The host's Manual (its generic controls, or a preset): the note goes,
+    // and (PLUG-110) its slot stays, so nothing under it moves; the host's
+    // No clipping brings it back.
     HWND gain_note = setting(shown, 1, win::value);
     const auto mix_top = [&] {
         RECT r{};
@@ -605,8 +1009,8 @@ void window(const fs::path& picture) {
     const LONG with_note = mix_top();
     c.setParamNormalized(gain_mode_id, 0.0);
     tick(shown, win::refresh_timer);
-    require(text(gain_note).empty() && !IsWindowVisible(gain_note) && mix_top() < with_note,
-            "the host's Manual left the note's space: " + utf8(text(gain_note)));
+    require(text(gain_note).empty() && mix_top() == with_note,
+            "the host's Manual moved Mix: " + utf8(text(gain_note)));
     c.setParamNormalized(gain_mode_id, 1.0);
     tick(shown, win::refresh_timer);
     require(text(gain_note) == L"Each filter gets its own gain when it loads." &&
@@ -615,20 +1019,17 @@ void window(const fs::path& picture) {
     const auto check_delay = [&](convolver::GainMode next) {
         const auto refresh = [&] { tick(shown, win::refresh_timer); };
         const auto current = delayed_gain_report(p, c, next, refresh, [&] {
-            const bool had_note = IsWindowVisible(gain_note) != FALSE;
             const LONG before = mix_top();
             refresh();
             require(SendMessageW(mode, CB_GETCURSEL, 0, 0) == static_cast<LRESULT>(next) &&
                         text(gain_box) == L"\u2026" &&
                         (GetWindowLongPtrW(gain_box, GWL_STYLE) & ES_READONLY) &&
-                        !IsWindowEnabled(gain) && text(gain_note).empty() &&
-                        !IsWindowVisible(gain_note) && (!had_note || mix_top() < before),
+                        !IsWindowEnabled(gain) && text(gain_note).empty() && mix_top() == before,
                     "pending Gain: " + utf8(text(gain_box)) + " | " + utf8(text(gain_note)));
             reads(gain, wide(convolver::view::pending_gain_help), "pending Gain");
         });
         require(utf8(text(gain_box)) == current.gain_played &&
-                    utf8(text(gain_note)) == current.gain_note &&
-                    (IsWindowVisible(gain_note) != FALSE) == !current.gain_note.empty(),
+                    utf8(text(gain_note)) == current.gain_note && fits(gain_note),
                 "Gain did not follow the matching report: " + utf8(text(gain_box)));
     };
     check_delay(convolver::GainMode::estimate); // Hide the old note until the report arrives.
@@ -825,6 +1226,8 @@ void window(const fs::path& picture) {
             "after loading: " + utf8(text(item(shown, win::status))) + ", " +
                 utf8(text(item(shown, win::filter_name))) + ", " +
                 utf8(text(item(shown, win::description))));
+    require(same_rect(own_rect(item(shown, win::workspace_first)), bar_opened),
+            "the first filter moved the bar");
     require(convolver::recent_files().size() == 1, "not in the recent files");
     // EDGE-2 step 7: Response shows the dropped filter's analysis, which
     // runs on its own thread: its plot and the finding about the selected
@@ -854,21 +1257,40 @@ void window(const fs::path& picture) {
         SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
                      reinterpret_cast<LPARAM>(views));
         require(IsWindowVisible(item(shown, win::response_plot)), "Frequency again");
-        // Plot options and Show Cursor change no content, but each shows its
-        // controls at once.
-        require(!checked(item(shown, win::response_options)) &&
-                    !IsWindowVisible(item(shown, win::response_copy)),
-                "options start closed");
-        click(item(shown, win::response_options));
-        require(IsWindowVisible(item(shown, win::response_copy)) &&
-                    IsWindowVisible(item(shown, win::response_smoothing)),
-                "Plot options did not open");
-        click(item(shown, win::response_cursor_toggle));
-        require(IsWindowVisible(item(shown, win::response_cursor)), "Show Cursor");
-        click(item(shown, win::response_cursor_toggle));
-        require(!IsWindowVisible(item(shown, win::response_cursor)), "Show Cursor off");
-        click(item(shown, win::response_options));
-        require(!IsWindowVisible(item(shown, win::response_copy)), "Plot options did not close");
+        // PLUG-111: Plot options is a button that drops a menu; its
+        // commands come as WM_COMMAND, as the menu sends them.
+        HWND options = item(shown, win::response_options);
+        require(IsWindowVisible(options) &&
+                    (GetWindowLongW(options, GWL_STYLE) & BS_TYPEMASK) == BS_PUSHBUTTON,
+                "Plot options' button");
+        const auto plot_command = [&](int id) {
+            SendMessageW(shown, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), 0);
+        };
+        // A smoothing chosen there is named in the plot's note.
+        plot_command(win::plot_smoothing_first + 3);
+        require(text(item(shown, win::response_caption)).find(L"Smoothing: 1/3 octave.") !=
+                    std::wstring::npos,
+                "Smoothing: " + utf8(text(item(shown, win::response_caption))));
+        plot_command(win::plot_smoothing_first + 2);
+        // PLUG-110: Show Cursor moves neither Plot options nor the plot: the
+        // readout's line keeps its room while it is hidden.
+        const RECT options_then = own_rect(options);
+        const RECT plot_then = own_rect(item(shown, win::response_plot));
+        for (const bool on : {true, false}) {
+            plot_command(win::plot_cursor);
+            require((IsWindowVisible(item(shown, win::response_cursor)) != FALSE) == on &&
+                        same_rect(own_rect(options), options_then) &&
+                        same_rect(own_rect(item(shown, win::response_plot)), plot_then),
+                    on ? "Show Cursor, or it moved Plot options or the plot"
+                       : "Show Cursor off, or it moved Plot options or the plot");
+        }
+        // Copy Data's answer stands in the button, which keeps its place.
+        plot_command(win::plot_copy);
+        require((text(options) == L"Copied" || text(options) == L"Copy failed") &&
+                    same_rect(own_rect(options), options_then),
+                "Copy Data: " + utf8(text(options)));
+        tick(shown, win::data_copied_timer);
+        require(text(options).starts_with(L"Plot options"), "Copy Data's answer stayed");
         // PLUG-76: Mix and Bypass add a sentence to the caption and move
         // nothing, in a view with a note under it (Impulse) and without.
         const auto mix_before = c.getParamNormalized(mix_id);
@@ -1136,72 +1558,253 @@ void window(const fs::path& picture) {
 
     SendMessageW(shown, WM_KEYDOWN, VK_TAB, 0);
     require(GetFocus() == GetNextDlgTabItem(shown, nullptr, FALSE), "Tab from the background");
-    require(GetWindowLongW(item(shown, win::reference), GWL_STYLE) & WS_VSCROLL,
-            "Technical details need a scrollbar");
+    // PLUG-110: Technical details are whole, with no scroll bar of their
+    // own: the workspace scrolls as one.
+    require(!(GetWindowLongW(item(shown, win::reference), GWL_STYLE) & WS_VSCROLL),
+            "Technical details scroll on their own");
 
-    // Showing the file, software and log lines (in Details) makes the
-    // window taller: it asks the host for the new size.
+    // Showing the file, software and log lines (in Details) never changes
+    // the window's size or asks the host for another; the workspace
+    // scrolls, its scroll bar in sight (PLUG-109), and nothing outside it
+    // moves.
     show_workspace(shown, convolver::view::Workspace::details);
     frame.asked.clear();
+    HWND workspace = item(shown, win::workspace_pane);
+    HWND body = item(shown, win::body_pane);
+    const RECT window_before = own_rect(shown);
+    const RECT gain_before = own_rect(setting(shown, 0, win::control));
+    const RECT bypass_before = own_rect(item(shown, win::bypass));
+    const auto workspace_text = [&] {
+        const auto info = scroll_of(workspace);
+        return "workspace " + std::to_string(info.nMax + 1) + " in " + std::to_string(info.nPage) +
+               " at " + std::to_string(info.nPos);
+    };
     click(item(shown, win::reference_toggle));
-    RECT own;
-    GetWindowRect(shown, &own);
-    require(IsWindowVisible(item(shown, win::reference)) && !frame.asked.empty() &&
-                frame.asked.back().getHeight() == own.bottom - own.top &&
-                frame.asked.back().getWidth() == 560,
-            "no resize request for a taller window");
+    require(
+        IsWindowVisible(item(shown, win::reference)) && frame.asked.empty() &&
+            same_rect(own_rect(shown), window_before) &&
+            same_rect(own_rect(setting(shown, 0, win::control)), gain_before) &&
+            same_rect(own_rect(item(shown, win::bypass)), bypass_before) && !scrolls(body),
+        "Technical details moved the window: " + std::to_string(frame.asked.size()) +
+            " resize requests, window " +
+            (same_rect(own_rect(shown), window_before) ? "kept" : "moved") + ", Gain " +
+            (same_rect(own_rect(setting(shown, 0, win::control)), gain_before) ? "kept" : "moved") +
+            ", Bypass " +
+            (same_rect(own_rect(item(shown, win::bypass)), bypass_before) ? "kept" : "moved") +
+            ", " + workspace_text() + ", details " +
+            (IsWindowVisible(item(shown, win::reference)) ? "shown" : "hidden") +
+            (scrolls(body) ? ", the body scrolls" : ""));
+    // A host size a little above the least height, so Details is longer
+    // than the workspace whatever the runner's fonts: it scrolls, with its
+    // scroll bar in sight (PLUG-109).
+    ViewRect least_size(0, 0, window_before.right - window_before.left, 10);
+    require(view->checkSizeConstraint(&least_size) == kResultTrue, "the least height");
+    ViewRect shorter(0, 0, least_size.getWidth(), least_size.getHeight() + 20);
+    require(view->onSize(&shorter) == kResultTrue && scrolls(workspace) && !scrolls(body),
+            "Technical details in a short window: " + workspace_text());
+    // Scrolling moves the workspace's sheet, as the Mac's scroll view
+    // moves its document: each control keeps its place in the sheet and
+    // moves on screen by just the scroll, and nothing outside it moves.
+    HWND sheet = item(shown, win::workspace_sheet);
+    HWND toggle = item(shown, win::reference_toggle);
+    require(GetParent(sheet) == workspace && GetParent(toggle) == sheet &&
+                GetParent(workspace) == item(shown, win::body_sheet),
+            "the workspace's controls are not in its sheet");
+    const auto in_sheet = [&](HWND control) {
+        RECT r = own_rect(control);
+        MapWindowPoints(nullptr, sheet, reinterpret_cast<POINT*>(&r), 2);
+        return r;
+    };
+    const RECT toggle_in_sheet = in_sheet(toggle);
+    const RECT toggle_before = own_rect(toggle);
+    const RECT gain_now = own_rect(setting(shown, 0, win::control));
+    const int from = scroll_of(workspace).nPos;
+    // Scrolled to the end, then Details shown again from elsewhere: each
+    // workspace keeps its place.
+    SendMessageW(workspace, WM_VSCROLL, SB_BOTTOM, 0);
+    pump();
+    const int place = scroll_of(workspace).nPos;
+    require(place > 0, "the workspace did not scroll: " + std::to_string(place));
+    require(same_rect(in_sheet(toggle), toggle_in_sheet) &&
+                own_rect(toggle).top == toggle_before.top - (place - from) &&
+                same_rect(own_rect(setting(shown, 0, win::control)), gain_now),
+            "scrolling did more than move the sheet: the toggle at " +
+                std::to_string(own_rect(toggle).top) + ", was " +
+                std::to_string(toggle_before.top) + ", scrolled " + std::to_string(place - from));
+    show_workspace(shown, convolver::view::Workspace::speakers);
+    require(scroll_of(workspace).nPos == 0, "Speakers did not open at its own top");
+    show_workspace(shown, convolver::view::Workspace::details);
+    require(scroll_of(workspace).nPos == place,
+            "Details lost its place: " + std::to_string(scroll_of(workspace).nPos));
+    // A control out of sight that takes the focus (Tab) comes into view.
+    if (!in_view(item(shown, win::reference_toggle), workspace)) {
+        SetFocus(item(shown, win::reference_toggle));
+        pump();
+        require(in_view(item(shown, win::reference_toggle), workspace),
+                "the focused control is out of sight");
+    }
+    // A click in Technical details, its top out of sight, scrolls nothing
+    // under the pointer (only a focus from the keyboard brings a control
+    // into view).
+    HWND reference = item(shown, win::reference);
+    SetFocus(item(shown, win::bypass));
+    SendMessageW(workspace, WM_VSCROLL, SB_BOTTOM, 0);
+    pump();
+    {
+        RECT box{}, room{};
+        GetWindowRect(reference, &box);
+        MapWindowPoints(nullptr, workspace, reinterpret_cast<POINT*>(&box), 2);
+        GetClientRect(workspace, &room);
+        if (box.top < 0 && box.bottom > room.bottom / 2) {
+            const int at = scroll_of(workspace).nPos;
+            POINT inside{12, room.bottom - 8};
+            MapWindowPoints(workspace, reference, &inside, 1);
+            SendMessageW(reference, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(inside.x, inside.y));
+            SendMessageW(reference, WM_LBUTTONUP, 0, MAKELPARAM(inside.x, inside.y));
+            pump();
+            require(GetFocus() == reference && scroll_of(workspace).nPos == at,
+                    "a click scrolled the workspace from " + std::to_string(at) + " to " +
+                        std::to_string(scroll_of(workspace).nPos));
+        }
+    }
+    // A click on the bar, whose button takes the focus as the mouse goes
+    // down, gives each workspace the control it had focused, at its place.
+    SetFocus(reference);
+    SendMessageW(workspace, WM_VSCROLL, SB_BOTTOM, 0);
+    pump();
+    {
+        const auto press = [&](convolver::view::Workspace w) {
+            const auto& all = convolver::view::workspaces;
+            HWND button =
+                item(shown, win::workspace_first +
+                                static_cast<int>(std::ranges::find(all, w) - all.begin()));
+            RECT r{};
+            GetClientRect(button, &r);
+            const LPARAM middle = MAKELPARAM(r.right / 2, r.bottom / 2);
+            SendMessageW(button, WM_LBUTTONDOWN, MK_LBUTTON, middle);
+            const bool took = GetFocus() == button;
+            SendMessageW(button, WM_LBUTTONUP, 0, middle);
+            pump();
+            return took;
+        };
+        const int at = scroll_of(workspace).nPos;
+        require(press(convolver::view::Workspace::speakers) && !IsWindowVisible(reference) &&
+                    !IsChild(workspace, GetFocus()),
+                "a click on Speakers");
+        require(press(convolver::view::Workspace::details) && GetFocus() == reference &&
+                    scroll_of(workspace).nPos == at,
+                "Details did not get its focus back at " + std::to_string(at) + ": " +
+                    std::to_string(scroll_of(workspace).nPos));
+    }
+    // From the keyboard the workspace follows Technical details' caret, and
+    // Page Down and Page Up scroll it a page.
+    SetFocus(reference);
+    SendMessageW(workspace, WM_VSCROLL, SB_TOP, 0);
+    pump();
+    SendMessageW(reference, EM_SETSEL, GetWindowTextLengthW(reference),
+                 GetWindowTextLengthW(reference));
+    SendMessageW(reference, WM_KEYDOWN, VK_DOWN, 0);
+    pump();
+    {
+        // The caret on the last line: the box's bottom edge in view, but
+        // for its border and margin.
+        RECT box = own_rect(reference), room{};
+        MapWindowPoints(nullptr, workspace, reinterpret_cast<POINT*>(&box), 2);
+        GetClientRect(workspace, &room);
+        require(scroll_of(workspace).nPos > 0 && box.bottom > 0 && box.bottom - 8 <= room.bottom,
+                "the caret at the end of Technical details is out of sight: the box ends at " +
+                    std::to_string(box.bottom) + " in " + std::to_string(room.bottom) + ", " +
+                    workspace_text());
+    }
+    SendMessageW(workspace, WM_VSCROLL, SB_TOP, 0);
+    pump();
+    SendMessageW(reference, WM_KEYDOWN, VK_NEXT, 0);
+    pump();
+    const int paged = scroll_of(workspace).nPos;
+    // The caret came along: the next arrow key goes on from the page shown
+    // rather than taking the pane back.
+    SendMessageW(reference, WM_KEYDOWN, VK_DOWN, 0);
+    pump();
+    require(scroll_of(workspace).nPos == paged, "an arrow key after Page Down took the pane from " +
+                                                    std::to_string(paged) + " to " +
+                                                    std::to_string(scroll_of(workspace).nPos));
+    SendMessageW(reference, WM_KEYDOWN, VK_PRIOR, 0);
+    pump();
+    require(paged > 0 && scroll_of(workspace).nPos == 0,
+            "Page Down and Page Up: " + std::to_string(paged) + ", then " +
+                std::to_string(scroll_of(workspace).nPos));
+    // The wheel over a list not in use scrolls (or passes on) and never
+    // changes the list's choice.
+    {
+        HWND latency_list = setting(shown, 3, win::control);
+        SetFocus(item(shown, win::bypass));
+        const LRESULT chosen = SendMessageW(latency_list, CB_GETCURSEL, 0, 0);
+        RECT list_box{};
+        GetWindowRect(latency_list, &list_box);
+        SendMessageW(latency_list, WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<WORD>(-WHEEL_DELTA)),
+                     MAKELPARAM(list_box.left + 4, list_box.top + 4));
+        pump();
+        require(SendMessageW(latency_list, CB_GETCURSEL, 0, 0) == chosen,
+                "the wheel changed Latency's choice");
+    }
+    ViewRect opened_size(0, 0, window_before.right - window_before.left,
+                         window_before.bottom - window_before.top);
+    require(view->onSize(&opened_size) == kResultTrue &&
+                same_rect(own_rect(setting(shown, 0, win::control)), gain_before),
+            "the opening size given back");
     ViewRect now_size;
     require(view->getSize(&now_size) == kResultTrue &&
-                now_size.getHeight() == frame.asked.back().getHeight(),
-            "the host's size was not kept");
-    // PLUG-102: Processing time lines arriving with audio (EDGE-23) scroll
-    // in the details' height rather than resize the window (decision 25).
+                now_size.getHeight() == window_before.bottom - window_before.top,
+            "the view's size changed");
+    // PLUG-102: Processing time lines arriving with audio (EDGE-23) never
+    // resize the window (decision 25).
     {
         const RECT before = own_rect(shown);
-        const auto asks = frame.asked.size();
         play(p, 0.25f, 4);
         tick(shown, win::refresh_timer);
-        require(same_rect(own_rect(shown), before) && frame.asked.size() == asks &&
+        require(same_rect(own_rect(shown), before) && frame.asked.empty() &&
                     text(item(shown, win::reference)).find(L"Average block") != std::wstring::npos,
                 "Processing time resized the window or was not shown: " +
                     utf8(text(item(shown, win::reference))));
     }
-    // PLUG-102: a host that keeps the window shorter than it asks. The
-    // window gives way: Technical details scroll in less height, down to
-    // a few lines (least_part in window_model.hpp, 48 at 96 DPI), and the top
-    // line stays at the top of the host's window. A host that then gives
-    // more room has it taken.
+    // PLUG-110: a host that forces the window far below its least height
+    // (half of it: the least height allows for a two-line problem this
+    // window does not show, so a little under it still fits with the
+    // workspace scrolling). Everything stays reachable: the body scrolls
+    // under the top line, Bypass in sight; given its size back, the body
+    // no longer scrolls.
     {
         const auto height = [](const RECT& r) { return r.bottom - r.top; };
-        click(item(shown, win::reference_toggle)); // Folded again.
-        const RECT folded = own_rect(shown);
-        const double scale = (folded.right - folded.left) / 560.0;
-        const auto least = static_cast<int>(std::lround(48 * scale));
-        frame.refuse = true;
-        frame.asked.clear();
-        click(item(shown, win::reference_toggle));
-        const RECT kept = own_rect(shown);
-        const int details = height(own_rect(item(shown, win::reference)));
+        const RECT given = own_rect(shown);
+        ViewRect least(0, 0, given.right - given.left, 10);
+        require(view->checkSizeConstraint(&least) == kResultTrue, "the least height");
+        ViewRect squeezed(0, 0, given.right - given.left, least.getHeight() / 2);
+        require(view->onSize(&squeezed) == kResultTrue, "onSize short");
+        pump();
         RECT area{};
         GetClientRect(host, &area);
         MapWindowPoints(host, nullptr, reinterpret_cast<POINT*>(&area), 2);
-        const int asked = frame.asked.empty() ? 0 : frame.asked.back().getHeight();
-        require(asked > height(folded) && height(kept) < asked &&
-                    IsWindowVisible(item(shown, win::reference)) && details >= least - 1 &&
-                    (details <= least + 1 || height(kept) <= height(folded)) &&
-                    own_rect(item(shown, win::choose)).top >= area.top &&
-                    own_rect(item(shown, win::bypass)).right <= area.right,
-                "a host that keeps the window short: " + std::to_string(height(kept)) +
-                    " high, asked " + std::to_string(asked) + ", the host's " +
-                    std::to_string(height(folded)) + ", Technical details " +
-                    std::to_string(details));
-        ViewRect roomier(0, 0, 560, asked + 400);
-        require(view->onSize(&roomier) == kResultTrue, "onSize");
-        require(height(own_rect(shown)) == asked &&
-                    height(own_rect(item(shown, win::reference))) > details,
-                "more room from the host was not taken: " +
-                    std::to_string(height(own_rect(shown))) + ", asked " + std::to_string(asked));
-        frame.refuse = false;
+        require(height(own_rect(shown)) == squeezed.getHeight() && scrolls(body) &&
+                    !scrolls(workspace) && in_view(item(shown, win::bypass), shown) &&
+                    own_rect(item(shown, win::bypass)).bottom <= area.bottom,
+                "a host that forces the window short: " + std::to_string(height(own_rect(shown))) +
+                    " of least " + std::to_string(least.getHeight()) +
+                    (scrolls(body) ? ", the body scrolls" : ", the body does not scroll") +
+                    (scrolls(workspace) ? ", the workspace scrolls" : "") +
+                    (in_view(item(shown, win::bypass), shown) ? "" : ", Bypass out of view") +
+                    (own_rect(item(shown, win::bypass)).bottom <= area.bottom
+                         ? ""
+                         : ", Bypass below the host"));
+        SendMessageW(body, WM_VSCROLL, SB_BOTTOM, 0);
+        pump();
+        require(in_view(setting(shown, 3, win::control), body) &&
+                    in_view(item(shown, win::bypass), shown),
+                "Latency out of reach in a short window");
+        ViewRect back(0, 0, given.right - given.left, height(given));
+        require(view->onSize(&back) == kResultTrue && !scrolls(body) &&
+                    same_rect(own_rect(setting(shown, 0, win::control)), gain_before),
+                "the size given back");
+        require(frame.asked.empty(), "the window asked the host for a size");
     }
     RedrawWindow(host, nullptr, nullptr,
                  RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
@@ -1218,6 +1821,32 @@ void window(const fs::path& picture) {
     show_workspace(shown, convolver::view::Workspace::speakers);
     const auto broken = folder / "broken.wav";
     std::ofstream(broken) << "not a sound file";
+    // VST3-48: Narrator hears a UI Automation notification (Wine has none),
+    // here from anything in the host's window, which outlasts the view's
+    // window as it is closed and opened again below.
+    std::optional<Heard> heard;
+    if (!under_wine()) {
+        heard.emplace(host);
+        require(heard->listening(), "could not listen for UI Automation's notifications");
+    }
+    // How many times the refusal was said, and all that was said.
+    const auto refusals = [&] {
+        return heard
+                   ? std::ranges::count_if(heard->said(),
+                                           [](const std::wstring& words) {
+                                               return words.find(L"Could not load “broken.wav”.") !=
+                                                      std::wstring::npos;
+                                           })
+                   : 0;
+    };
+    const auto all_heard = [&] {
+        std::string all;
+        if (heard)
+            for (const auto& words : heard->said())
+                all += " \"" + utf8(words) + "\"";
+        return all;
+    };
+    HWND focus = GetFocus();
     drop(shown, broken);
     HWND message = item(shown, win::message);
     HWND headline = item(shown, win::problem_headline);
@@ -1230,6 +1859,16 @@ void window(const fs::path& picture) {
                 own_rect(fix).right <= own_rect(shown).right,
             "a refused file: " + utf8(text(item(shown, win::status))) + ", " +
                 utf8(text(headline)) + " | " + utf8(text(message)) + " | " + utf8(text(fix)));
+    // The new refusal is said once, as it is shown, and the focus stays
+    // where it was; refreshing the same message says nothing more.
+    if (heard) {
+        Heard::wait([&] { return refusals() > 0; });
+        tick(shown, win::refresh_timer);
+        Heard::wait([] { return false; }); // Two seconds for any second one.
+        require(refusals() == 1 && GetFocus() == focus,
+                "Narrator heard the refusal " + std::to_string(refusals()) +
+                    " times, or the focus moved; all it heard:" + all_heard());
+    }
     // A meter refresh keeps a selection in the problem's text.
     SendMessageW(message, EM_SETSEL, 0, 5);
     const RECT before_ticks = own_rect(shown);
@@ -1316,34 +1955,35 @@ void window(const fs::path& picture) {
     require(text(item(shown, win::watch_note)) == L"Reloads when room.wav changes." &&
                 IsWindowVisible(item(shown, win::watch_note)),
             "watch note while refused: " + utf8(text(item(shown, win::watch_note))));
-    // PLUG-102: the top line (Choose Filter, then the filter's name), the
-    // problems area under it, then the description with the watch note at
-    // the end of its line; on recovery the problems area goes and the top
-    // line stays put.
+    // PLUG-102, PLUG-110: the top line (Choose Filter, then the filter's
+    // name), the description under it with the watch note at the end of its
+    // line, the bar, then the problems area; on recovery the problems area
+    // goes and everything above it stays put.
     const RECT window_then = own_rect(shown), name_then = own_rect(item(shown, win::filter_name)),
                choose_then = own_rect(item(shown, win::choose)),
                watch_then = own_rect(item(shown, win::watch_note)),
                description_then = own_rect(item(shown, win::description)),
                headline_then = own_rect(item(shown, win::problem_headline)),
-               message_then = own_rect(item(shown, win::message));
+               message_then = own_rect(item(shown, win::message)),
+               bar_then = own_rect(item(shown, win::workspace_first));
     require(name_then.left > choose_then.right && name_then.top < choose_then.bottom &&
-                headline_then.top > choose_then.bottom && message_then.top > headline_then.top &&
-                description_then.top > message_then.bottom &&
-                watch_then.left > description_then.right &&
+                description_then.top > choose_then.bottom &&
+                bar_then.top > description_then.bottom && headline_then.top > bar_then.bottom &&
+                message_then.top > headline_then.top && watch_then.left > description_then.right &&
                 watch_then.bottom >= description_then.top &&
                 watch_then.top <= description_then.bottom,
             "PLUG-102 order and alignment");
     menu(win::menu_reload);
     tick(shown, win::refresh_timer);
     const RECT window_now = own_rect(shown), choose_now = own_rect(item(shown, win::choose));
-    require(text(item(shown, win::status)) == L"Active" &&
-                window_now.bottom - window_now.top < window_then.bottom - window_then.top &&
+    require(text(item(shown, win::status)) == L"Active" && same_rect(window_now, window_then) &&
                 choose_now.top - window_now.top == choose_then.top - window_then.top &&
+                same_rect(own_rect(item(shown, win::description)), description_then) &&
+                same_rect(own_rect(item(shown, win::workspace_first)), bar_then) &&
                 !IsWindowVisible(item(shown, win::problem_headline)) &&
                 !IsWindowVisible(item(shown, win::message)),
-            "recovery did not collapse message space or moved Choose Filter: " +
-                utf8(text(item(shown, win::status))) + ", height " +
-                std::to_string(window_now.bottom - window_now.top) + ", was " +
+            "recovery moved the window or Choose Filter: " + utf8(text(item(shown, win::status))) +
+                ", height " + std::to_string(window_now.bottom - window_now.top) + ", was " +
                 std::to_string(window_then.bottom - window_then.top));
     require(text(item(shown, win::watch_note)) == L"Reloads when room.wav changes." &&
                 IsWindowVisible(item(shown, win::watch_note)),
@@ -1364,10 +2004,25 @@ void window(const fs::path& picture) {
     c.setParamNormalized(bypass_id, 0.0);
     tick(shown, win::refresh_timer);
     // PLUG-67: a window closed while it showed a refusal, whose filter was
-    // fixed while it was closed, opens as tall as a new window showing what
-    // plays now, without the refusal's height as a blank gap.
+    // fixed while it was closed, opens showing what plays now, without the
+    // refusal's room as a blank gap; PLUG-110: at the host's size.
+    focus = GetFocus();
     drop(shown, broken);
-    require(text(item(shown, win::status)) == L"Active", "the refusal again");
+    require(text(item(shown, win::status)) == L"Active" &&
+                IsWindowVisible(item(shown, win::problem_headline)) &&
+                text(item(shown, win::problem_headline)) == L"Could not load “broken.wav”.",
+            "the refusal again: " + utf8(text(item(shown, win::status))) + ", " +
+                utf8(text(item(shown, win::problem_headline))) +
+                (IsWindowVisible(item(shown, win::problem_headline)) ? "" : " (hidden)"));
+    // VST3-48: once the filter loaded again (Reload, above), the same file
+    // refused again is new, and said once more, without moving the focus.
+    if (heard) {
+        Heard::wait([&] { return refusals() > 1; });
+        require(refusals() == 2 && GetFocus() == focus,
+                "after a recovery Narrator heard the refusal " + std::to_string(refusals()) +
+                    " times in all, or the focus moved; all it heard:" + all_heard());
+        heard.reset();
+    }
     const RECT refused_window = own_rect(shown);
     require(view->removed() == kResultOk, "remove while refused");
     require(c.load_file(file.string()), "the filter fixed while the window was closed");
@@ -1377,8 +2032,11 @@ void window(const fs::path& picture) {
     require(shown != nullptr && text(item(shown, win::status)) == L"Active",
             "not Active when attached after the fix");
     const RECT fixed_window = own_rect(shown);
-    require(fixed_window.bottom - fixed_window.top < refused_window.bottom - refused_window.top,
-            "the window opened with the closed refusal's height: " +
+    require(same_rect(fixed_window, refused_window) &&
+                !IsWindowVisible(item(shown, win::problem_headline)) &&
+                same_rect(own_rect(item(shown, win::workspace_first)), bar_then) &&
+                own_rect(item(shown, win::workspace_pane)).top < headline_then.bottom,
+            "the window opened with the closed refusal's room: " +
                 std::to_string(fixed_window.bottom - fixed_window.top) + ", refused " +
                 std::to_string(refused_window.bottom - refused_window.top));
     // PLUG-45: an example from Try an Example loads its list, which plays
@@ -1395,6 +2053,36 @@ void window(const fs::path& picture) {
             "an example is watched: " + utf8(text(item(shown, win::watch_note))));
     menu(win::menu_example_first + 100);
     require(handler.dirty == tried + 1, "an example the menu lacks loaded");
+    // PLUG-110: the size the window opens at, on Response with that example,
+    // playing and then with a file refused: what each part of the height
+    // gets, and their pictures.
+    show_workspace(shown, convolver::view::Workspace::response);
+    for (int i = 0; i < 200 && !IsWindowVisible(item(shown, win::response_headline)); ++i) {
+        Sleep(50);
+        tick(shown, win::refresh_timer);
+    }
+    const auto keep_response = [&](const char* name) {
+        if (picture.empty())
+            return;
+        RedrawWindow(host, nullptr, nullptr,
+                     RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+        pump();
+        auto file_name = picture;
+        file_name.replace_filename(picture.stem().string() + name + picture.extension().string());
+        keep_picture(host, file_name);
+    };
+    require(!IsWindowVisible(item(shown, win::message)), "a problem with the example");
+    print_heights(shown, "no problem");
+    keep_response("-response");
+    const RECT bar_playing = own_rect(item(shown, win::workspace_first));
+    drop(shown, broken);
+    require(IsWindowVisible(item(shown, win::message)) &&
+                same_rect(own_rect(item(shown, win::workspace_first)), bar_playing) &&
+                IsWindowVisible(item(shown, win::response_plot)),
+            "a refusal moved the bar on Response");
+    print_heights(shown, "a refused file");
+    keep_response("-response-refused");
+    show_workspace(shown, convolver::view::Workspace::details);
     // A host that destroys its window before removing the view.
     DestroyWindow(host);
     pump();
@@ -1414,11 +2102,10 @@ void window(const fs::path& picture) {
     p.terminate();
 }
 
-// PLUG-50: the note under the Gain row is in the size a view asks for
-// before it is attached, before any control holds its text: a project
-// restored in No clipping, with no filter, opens taller than one in Manual.
-// (Other parts, such as Details' Audio facts, still arrive after opening,
-// so the opening size is not compared with the size the window then asks.)
+// PLUG-50: the note under the Gain row has room in the window as it opens,
+// before any control holds its text. PLUG-110: in a slot of its own, so a
+// project restored in No clipping, with no filter, opens at the same size
+// as one in Manual, and the note fits.
 void gain_note_in_opening_size() {
     HostApplication context;
     Handler handler; // Outlive the controller and the view, which hold them.
@@ -1446,8 +2133,8 @@ void gain_note_in_opening_size() {
     const int32 manual = opening_height();
     c.setParamNormalized(gain_mode_id, 1.0); // No clipping, with no filter.
     const int32 with_note = opening_height();
-    require(with_note > manual,
-            "the opening size has no room for the Gain note: " + std::to_string(with_note) +
+    require(with_note == manual,
+            "the Gain note changed the opening size: " + std::to_string(with_note) +
                 " in No clipping, " + std::to_string(manual) + " in Manual");
     IPlugView* view = c.createView(ViewType::kEditor);
     ViewRect size;
@@ -1501,7 +2188,7 @@ void mix_note() {
     }
     bool ignored = false;
     for (int id = win::audio_rows; id < win::audio_rows + 60; ++id)
-        if (HWND fact = GetDlgItem(shown, id))
+        if (HWND fact = find_item(shown, id))
             ignored = ignored || text(fact).find(L"inputs 3\u20136 ignored") != std::wstring::npos;
     require(ignored, "Host channels does not name the ignored inputs");
     // PLUG-76: bypassing a crossover with no dry signal shows the visible
@@ -1529,13 +2216,350 @@ void mix_note() {
     session.close();
 }
 
+// VST3-47: REAPER offers keys to the view first (IPlugView::onKeyDown) and
+// routes the rest as a dialog does, so Space started playback from a focused
+// button, Return left a typed Gain pending and Escape closed the window,
+// setting it. The view keeps a key the focused control uses and passes it
+// on, once even where a host sends it to the control as well; it leaves
+// every other key, and any with Ctrl or Alt, to the host.
+void host_keys() {
+    SurroundCrossover session;
+    Controller& c = session.c;
+    Handler& handler = session.handler;
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "keys view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "keys attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "keys: no window");
+    tick(shown, win::refresh_timer);
+    HWND box = setting(shown, 0, win::value), slider = setting(shown, 0, win::control);
+    HWND bypass = item(shown, win::bypass);
+    const std::wstring before = text(box);
+    const auto key_down = [&](char16 key, int16 code, int16 modifiers = 0) {
+        return view->onKeyDown(key, code, modifiers);
+    };
+    const auto key_up = [&](char16 key, int16 code, int16 modifiers = 0) {
+        return view->onKeyUp(key, code, modifiers);
+    };
+    const auto typed = [&](const wchar_t* value) {
+        SetFocus(box);
+        SetWindowTextW(box, value); // EN_CHANGE: typed, not yet set.
+        pump();
+        handler.edits.clear();
+    };
+    // Escape puts the setting back in the box and sets nothing, the press
+    // the host also sends the box included.
+    typed(L"-3");
+    require(key_down(0x1b, KEY_ESCAPE) == kResultTrue, "Escape in the Gain box is not kept");
+    SendMessageW(box, WM_KEYDOWN, VK_ESCAPE, 1);
+    SendMessageW(box, WM_CHAR, 0x1b, 1);
+    require(key_up(0x1b, KEY_ESCAPE) == kResultTrue, "Escape's release is not kept");
+    pump();
+    require(text(box) == before && handler.kinds(gain_id).empty(),
+            "Escape: the box shows " + utf8(text(box)) + ", edits " + handler.kinds(gain_id));
+    // Return sets what was typed, as one edit.
+    typed(L"-3");
+    require(key_down(u'\r', KEY_RETURN) == kResultTrue, "Return in the Gain box is not kept");
+    SendMessageW(box, WM_KEYDOWN, VK_RETURN, 1);
+    require(key_up(u'\r', KEY_RETURN) == kResultTrue, "Return's release is not kept");
+    pump();
+    require(handler.kinds(gain_id) == "bpe" && text(box) == L"-3",
+            "Return: edits " + handler.kinds(gain_id) + ", the box shows " + utf8(text(box)));
+    // Leaving the box sets what was typed, for the host (a click in its
+    // window, another program) as for another control of the window, and
+    // a refresh keeps it.
+    typed(L"-4");
+    SetFocus(host);
+    pump();
+    tick(shown, win::refresh_timer);
+    require(handler.kinds(gain_id) == "bpe" && text(box) == L"-4",
+            "the focus going to the host: edits " + handler.kinds(gain_id) + ", the box shows " +
+                utf8(text(box)));
+    typed(L"-6");
+    SetFocus(bypass);
+    pump();
+    require(handler.kinds(gain_id) == "bpe" && text(box) == L"-6",
+            "leaving the box for Bypass did not set the typed Gain: " + handler.kinds(gain_id));
+    // A host that routes keys as a dialog does gives the box Escape, which
+    // would otherwise close its window (IDCANCEL), and the box every other
+    // key; a button gets Space, and a trackbar nothing more.
+    typed(L"-9");
+    MSG escape{box, WM_KEYDOWN, VK_ESCAPE, 1, 0, {}};
+    require(IsDialogMessageW(host, &escape) && text(box) == L"-6" && handler.kinds(gain_id).empty(),
+            "Escape through a dialog's keys: the box shows " + utf8(text(box)));
+    const auto wants = [](HWND control, UINT key) {
+        MSG pressed{control, WM_KEYDOWN, key, 1, 0, {}};
+        return SendMessageW(control, WM_GETDLGCODE, key, reinterpret_cast<LPARAM>(&pressed));
+    };
+    require((wants(box, VK_TAB) & DLGC_WANTALLKEYS) &&
+                (wants(bypass, VK_SPACE) & DLGC_WANTALLKEYS) &&
+                !(wants(bypass, VK_RETURN) & DLGC_WANTALLKEYS) &&
+                !(wants(slider, VK_SPACE) & DLGC_WANTALLKEYS),
+            "the controls' dialog codes");
+    // Space presses a focused button once, on its release.
+    SetFocus(bypass);
+    const bool was = checked(bypass);
+    handler.edits.clear();
+    require(key_down(u' ', KEY_SPACE) == kResultTrue && checked(bypass) == was,
+            "Space on Bypass is not kept, or acted before its release");
+    require(key_up(u' ', KEY_SPACE) == kResultTrue && checked(bypass) != was &&
+                handler.kinds(bypass_id) == "bpe",
+            "Space on Bypass: edits " + handler.kinds(bypass_id));
+    require(key_down(u' ', KEY_SPACE) == kResultTrue, "Space on Bypass, again");
+    SendMessageW(bypass, WM_KEYDOWN, VK_SPACE, 1);
+    SendMessageW(bypass, WM_KEYUP, VK_SPACE, static_cast<LPARAM>(0xC0000001u));
+    require(key_up(u' ', KEY_SPACE) == kResultTrue && checked(bypass) == was &&
+                handler.kinds(bypass_id) == "bpebpe",
+            "Space on Bypass that the host also sent it: edits " + handler.kinds(bypass_id));
+    pump();
+    // The host keeps the keys no focused control uses, and shortcuts.
+    require(key_down(u' ', KEY_SPACE, kCommandKey) == kResultFalse &&
+                key_down(0x1b, KEY_ESCAPE) == kResultFalse &&
+                key_down(u'\r', KEY_RETURN) == kResultFalse,
+            "a key Bypass does not use was kept");
+    SetFocus(slider);
+    require(key_down(u' ', KEY_SPACE) == kResultFalse && key_up(u' ', KEY_SPACE) == kResultFalse,
+            "Space on the Gain trackbar was kept");
+    SetFocus(box);
+    require(key_down(u'a', 0) == kResultFalse, "a letter in the Gain box was kept");
+    // With nothing typed, Escape is the host's: a second one closes its window.
+    require(key_down(0x1b, KEY_ESCAPE) == kResultFalse &&
+                !(wants(box, VK_ESCAPE) & DLGC_WANTALLKEYS),
+            "Escape in the Gain box with nothing typed was kept");
+    SetFocus(host);
+    require(key_down(u' ', KEY_SPACE) == kResultFalse, "Space outside the window was kept");
+    // The window closed with the focus still in a box drops what was typed.
+    typed(L"-2");
+    require(view->removed() == kResultOk && handler.kinds(gain_id).empty(),
+            "closing the window with a typed Gain set it: edits " + handler.kinds(gain_id));
+    view->release();
+    DestroyWindow(host);
+    session.close();
+}
+
+// PLUG-111: Plot options' own menu, opened as people open it: with Return and
+// Space as REAPER offers them (IPlugView::onKeyDown, onKeyUp), with a key a
+// host sends the button, and by a screen reader. It hears a menu button,
+// open or closed, each item with its state, and Copy Data's answer; what is
+// chosen with the menu's keys takes effect. PLUG-113: a level's bar shrinks
+// with it. `picture`: where to keep the window with its menu open.
+void plot_options(const fs::path& picture) {
+    std::error_code ignored;
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    SurroundCrossover session;
+    IPlugView* view = session.c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "options: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "options: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "options: no window");
+    show_workspace(shown, convolver::view::Workspace::response);
+    for (int i = 0; i < 200 && !IsWindowVisible(item(shown, win::response_headline)); ++i) {
+        Sleep(50);
+        tick(shown, win::refresh_timer);
+    }
+    HWND options = item(shown, win::response_options);
+    require(IsWindowVisible(options), "options: no Plot options");
+    SetFocus(options);
+    require(GetFocus() == options, "options: Plot options took no focus");
+
+    // Return and Space are the button's, however a host routes keys; every
+    // other key stays the host's.
+    const auto wants = [&](UINT key) {
+        MSG pressed{options, WM_KEYDOWN, key, 1, 0, {}};
+        return (SendMessageW(options, WM_GETDLGCODE, key, reinterpret_cast<LPARAM>(&pressed)) &
+                DLGC_WANTALLKEYS) != 0;
+    };
+    require(wants(VK_RETURN) && wants(VK_SPACE) && !wants(VK_TAB) && !wants(VK_ESCAPE) &&
+                !wants(VK_DOWN),
+            "options: the button's dialog codes");
+    require(view->onKeyDown(0x1b, KEY_ESCAPE, 0) == kResultFalse &&
+                view->onKeyDown(u'\r', KEY_RETURN, kCommandKey) == kResultFalse,
+            "options: a key Plot options does not use was kept");
+
+    // Wine has UI Automation's interfaces, not enough of it to ask.
+    const auto closed = [&](const char* when) {
+        if (under_wine())
+            return;
+        const auto spoken = spoken_button(options);
+        require(spoken == L"Plot options, menu button, closed",
+                std::string("options, ") + when + ": a screen reader hears " + utf8(spoken));
+    };
+    // The menu, as a screen reader reads it once it is open.
+    const auto reads = [&](const std::wstring& items) {
+        return [&, items](HWND menu) {
+            if (under_wine()) // Nor does it give a menu's items through MSAA.
+                return;
+            const auto spoken = spoken_button(options);
+            require(spoken == L"Plot options, menu button, open",
+                    "a screen reader hears " + utf8(spoken) + " while the menu is open");
+            require(spoken_items(menu) == items,
+                    "a screen reader reads " + utf8(spoken_items(menu)) + "not " + utf8(items));
+        };
+    };
+    const auto caption = [&] { return text(item(shown, win::response_caption)); };
+    closed("at first");
+
+    // Return, as REAPER offers it: Smoothing's submenu, its last choice.
+    {
+        const auto items = reads(L"Smoothing: 1/6 octave, submenu\nShow Cursor\n"
+                                 L"Show Paths, unavailable\n-\nCopy Data\n");
+        OpenMenu menu(
+            [&](HWND window) {
+                items(window);
+                if (!picture.empty()) {
+                    auto file = picture;
+                    file.replace_filename(picture.stem().string() + "-plot-options" +
+                                          picture.extension().string());
+                    keep_picture(host, file, window);
+                }
+            },
+            {VK_DOWN, VK_RIGHT, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});
+        require(view->onKeyDown(u'\r', KEY_RETURN, 0) == kResultTrue,
+                "options: Return was left to the host");
+        require(view->onKeyUp(u'\r', KEY_RETURN, 0) == kResultTrue,
+                "options: Return's release was left to the host");
+        menu.check("Return");
+    }
+    pump();
+    require(caption().find(L"Smoothing: 1/3 octave.") != std::wstring::npos &&
+                GetFocus() == options,
+            "options: a smoothing chosen with the keys: " + utf8(caption()));
+    closed("after a choice");
+
+    // Space, as REAPER offers it: Show Cursor.
+    {
+        OpenMenu menu(reads(L"Smoothing: 1/3 octave, submenu\nShow Cursor\n"
+                            L"Show Paths, unavailable\n-\nCopy Data\n"),
+                      {VK_DOWN, VK_DOWN, VK_RETURN});
+        require(view->onKeyDown(u' ', KEY_SPACE, 0) == kResultTrue &&
+                    view->onKeyUp(u' ', KEY_SPACE, 0) == kResultTrue,
+                "options: Space was left to the host");
+        menu.check("Space");
+    }
+    pump();
+    require(IsWindowVisible(item(shown, win::response_cursor)), "options: Show Cursor, by keys");
+
+    // Return sent to the button by the host: Escape closes the menu and
+    // changes nothing.
+    const std::wstring ticked = L"Smoothing: 1/3 octave, submenu\nShow Cursor, checked\n"
+                                L"Show Paths, unavailable\n-\nCopy Data\n";
+    {
+        OpenMenu menu(reads(ticked), {VK_ESCAPE});
+        SendMessageW(options, WM_KEYDOWN, VK_RETURN, 1);
+        SendMessageW(options, WM_KEYUP, VK_RETURN, static_cast<LPARAM>(0xC0000001u));
+        menu.check("Return sent to the button");
+    }
+    // A screen reader opens it, and closes it.
+    if (!under_wine()) {
+        const auto items = reads(ticked);
+        OpenMenu menu(
+            [&](HWND window) {
+                items(window);
+                spoken_button(options, Ask::close);
+            },
+            {});
+        spoken_button(options, Ask::open);
+        menu.check("a screen reader");
+        pump();
+    }
+    closed("after a screen reader closed it");
+    require(IsWindowVisible(item(shown, win::response_cursor)) &&
+                caption().find(L"Smoothing: 1/3 octave.") != std::wstring::npos,
+            "options: a menu closed without a choice changed something");
+
+    // Routing greys all but Copy Data, whose answer is spoken; the button
+    // keeps its name while it shows it.
+    HWND views = item(shown, win::response_view);
+    const auto choose_view = [&](const wchar_t* name) {
+        const auto at = SendMessageW(views, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1),
+                                     reinterpret_cast<LPARAM>(name));
+        require(at != CB_ERR, "options: no view " + utf8(name));
+        SendMessageW(views, CB_SETCURSEL, static_cast<WPARAM>(at), 0);
+        SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
+                     reinterpret_cast<LPARAM>(views));
+        pump();
+    };
+    choose_view(L"Routing");
+    std::optional<Heard> heard;
+    if (!under_wine()) {
+        heard.emplace(host);
+        require(heard->listening(), "options: could not listen for notifications");
+    }
+    {
+        OpenMenu menu(reads(L"Smoothing: 1/3 octave, submenu, unavailable\n"
+                            L"Show Cursor, checked, unavailable\nShow Paths, unavailable\n-\n"
+                            L"Copy Data\n"),
+                      {VK_UP, VK_RETURN});
+        click(options);
+        menu.check("a click");
+    }
+    const bool copied = text(options) == L"Copied";
+    require(copied || text(options) == L"Copy failed",
+            "options: Copy Data, by keys: " + utf8(text(options)));
+    closed("showing Copy Data's answer");
+    if (heard) {
+        const std::wstring answer =
+            copied ? L"Data copied" : L"Could not copy the data. Try again.";
+        Heard::wait([&] { return !heard->said().empty(); });
+        const auto said = heard->said();
+        require(said.size() == 1 && said.front() == answer,
+                "options: Copy Data's answer was said " + std::to_string(said.size()) +
+                    " times: " + (said.empty() ? "" : utf8(said.front())));
+        heard.reset();
+    }
+    choose_view(L"Frequency");
+
+    // PLUG-113: the speaker's level bar shrinks as the level falls, and is
+    // empty after Clear Peaks: only the bar is painted again, over the last.
+    HWND speaker = item(shown, win::response_speaker), level = item(shown, win::response_level);
+    HWND sheet = item(shown, win::workspace_sheet);
+    SetFocus(speaker); // Scrolled into view.
+    const auto filled = [&] {
+        tick(shown, win::refresh_timer);
+        UpdateWindow(sheet);
+        RECT menu = own_rect(speaker), words = own_rect(level);
+        MapWindowPoints(nullptr, sheet, reinterpret_cast<POINT*>(&menu), 2);
+        MapWindowPoints(nullptr, sheet, reinterpret_cast<POINT*>(&words), 2);
+        const HDC dc = GetDC(sheet);
+        int count = 0;
+        for (LONG x = menu.right; x < words.left; ++x)
+            count += GetPixel(dc, x, (menu.top + menu.bottom) / 2) == GetSysColor(COLOR_HIGHLIGHT);
+        ReleaseDC(sheet, dc);
+        return count;
+    };
+    play(session.p, 0.5f, 100, 6);
+    const int loud = filled();
+    play(session.p, 0.01f, 200, 6);
+    const int quiet = filled();
+    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::clear_peaks, BN_CLICKED), 0);
+    const int cleared = filled();
+    require(loud > quiet && quiet > 0 && cleared == 0,
+            "the level bar's fill, loud " + std::to_string(loud) + ", quiet " +
+                std::to_string(quiet) + ", after Clear Peaks " + std::to_string(cleared) + ": " +
+                utf8(text(level)));
+
+    require(view->removed() == kResultOk, "options: remove");
+    view->release();
+    DestroyWindow(host);
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    session.close();
+}
+
 // EDGE-2: the user resizes the window where the host lets them. The host
 // asks checkSizeConstraint() for each size while the edge is dragged, then
 // gives it (onSize): the window takes a width of 560 units or more and
-// a height no shorter than its content at its least; the plot takes the
-// extra height and width, and gives up height first, down to its least;
-// where the window is wide enough, Show Cursor and Copy Data stand beside
-// Plot shows; the size is remembered for the next window.
+// a height no shorter than its least (PLUG-110: from its controls, never
+// from what they show); the plot takes the extra height and width, and
+// gives up height first, down to its least; the user's size is remembered for the next window, a
+// host's is not.
 void window_resizing() {
     std::error_code ignored;
     std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
@@ -1565,15 +2589,35 @@ void window_resizing() {
     const double scale = width_of(opened) / 560.0;
     const auto units = [&](double u) { return static_cast<int>(std::lround(u * scale)); };
     const RECT plot_opened = own_rect(plot);
+    // PLUG-110: the plot as tall as the opening size leaves it, no shorter
+    // than its least.
     require(width_of(opened) == units(560) &&
-                std::abs(height_of(plot_opened) - units(convolver::view::plot_height)) <= 1,
+                height_of(plot_opened) >= units(convolver::view::least_plot) - 1,
             "resizing: opened " + std::to_string(width_of(opened)) + " wide, plot " +
                 std::to_string(height_of(plot_opened)) + " high");
-    // At the smallest width, Show Cursor and Copy Data are Plot options'.
-    require(!IsWindowVisible(item(shown, win::response_cursor_toggle)) &&
-                !IsWindowVisible(item(shown, win::response_copy)) &&
-                IsWindowVisible(item(shown, win::response_options)),
-            "resizing: the options at 560 units");
+    // PLUG-110 (jrp, 22 December 2026): at the smallest width, every note
+    // under Gain and Mix and beside Latency shows whole in its slot.
+    for (const auto& [note, texts] :
+         {std::pair{setting(shown, 1, win::value), convolver::view::gain_note_texts()},
+          std::pair{item(shown, win::mix_note), convolver::view::mix_note_texts()},
+          std::pair{setting(shown, 3, win::value), convolver::view::latency_note_texts()}}) {
+        const auto before = text(note);
+        for (const auto& words : texts) {
+            SetWindowTextW(note, wide(words).c_str());
+            require(IsWindowVisible(note) && fits(note), "a note is cut at 560 units: " + words);
+        }
+        SetWindowTextW(note, before.c_str());
+    }
+    // PLUG-111: Plot options at the end of Plot shows' line, at every width.
+    const auto options_at_end = [&](const char* at) {
+        HWND options = item(shown, win::response_options);
+        const RECT o = own_rect(options), shows = own_rect(item(shown, win::response_shows));
+        require(IsWindowVisible(options) && o.left >= shows.right && o.top < shows.bottom &&
+                    std::abs(o.right - own_rect(plot).right) <= 1 &&
+                    GetNextDlgTabItem(shown, item(shown, win::response_shows), FALSE) == options,
+                std::string("resizing: Plot options at ") + at);
+    };
+    options_at_end("560 units");
 
     // The host asks; the view gives the nearest size it can take.
     ViewRect narrow(0, 0, units(300), 100);
@@ -1588,8 +2632,8 @@ void window_resizing() {
                 huge.getHeight() == units(900),
             "resizing: 5,000 units became " + std::to_string(huge.getWidth()));
 
-    // A drag that changes only the width: the window asks the host for
-    // the height its content then takes, so the two never differ.
+    // A drag that changes only the width: the window keeps the height it
+    // has (PLUG-110: it never asks the host for another).
     ViewRect wider(0, 0, units(760), height_of(opened));
     require(view->checkSizeConstraint(&wider) == kResultTrue &&
                 wider.getHeight() == height_of(opened) && view->onSize(&wider) == kResultTrue,
@@ -1601,8 +2645,7 @@ void window_resizing() {
             "resizing: after a width alone, window " + std::to_string(height_of(own_rect(shown))) +
                 " high in a frame " + std::to_string(given.getHeight()) + " high");
 
-    // Wider and taller: the plot takes all of it, and the controls join
-    // Plot shows' line, in the order they stand on screen.
+    // Wider and taller: the plot takes all of it.
     ViewRect larger(0, 0, units(760), height_of(opened) + units(200));
     require(view->checkSizeConstraint(&larger) == kResultTrue && larger.getWidth() == units(760) &&
                 larger.getHeight() == height_of(opened) + units(200),
@@ -1610,37 +2653,69 @@ void window_resizing() {
     require(view->onSize(&larger) == kResultTrue, "resizing: onSize");
     pump();
     const RECT wide = own_rect(shown), plot_wide = own_rect(plot);
-    HWND cursor_toggle = item(shown, win::response_cursor_toggle);
-    HWND copy = item(shown, win::response_copy);
     HWND options = item(shown, win::response_options);
     require(width_of(wide) == units(760) && height_of(wide) == larger.getHeight() &&
                 std::abs(width_of(plot_wide) - width_of(plot_opened) - units(200)) <= 1 &&
-                height_of(plot_wide) >= height_of(plot_opened) + units(200) - 2,
+                (height_of(plot_wide) >= height_of(plot_opened) + units(200) - 2 ||
+                 (height_of(plot_opened) <= units(convolver::view::least_plot) + 1 &&
+                  height_of(plot_wide) > height_of(plot_opened))),
             "resizing: at 760, window " + std::to_string(width_of(wide)) + " x " +
                 std::to_string(height_of(wide)) + ", plot " + std::to_string(width_of(plot_wide)) +
                 " x " + std::to_string(height_of(plot_wide)));
-    require(!checked(options) && IsWindowVisible(cursor_toggle) && IsWindowVisible(copy) &&
-                IsWindowVisible(options) &&
-                own_rect(cursor_toggle).top < own_rect(item(shown, win::response_shows)).bottom &&
-                own_rect(cursor_toggle).right <= own_rect(copy).left &&
-                own_rect(copy).right <= own_rect(options).left &&
-                own_rect(options).right <= wide.right,
-            "resizing: Show Cursor and Copy Data beside Plot shows");
-    require(GetNextDlgTabItem(shown, item(shown, win::response_shows), FALSE) == cursor_toggle &&
-                GetNextDlgTabItem(shown, cursor_toggle, FALSE) == copy &&
-                GetNextDlgTabItem(shown, copy, FALSE) == options,
-            "resizing: Tab does not follow Plot shows' line");
-    click(cursor_toggle);
-    require(IsWindowVisible(item(shown, win::response_cursor)) && same_rect(own_rect(shown), wide),
-            "resizing: Show Cursor beside Plot shows");
-    click(cursor_toggle);
-    // Impulse has no options left to show: the toggle goes.
+    options_at_end("760 units");
+    // PLUG-110: Show Cursor, and the focus on the plot, move neither the plot
+    // nor Plot options: the readout's line keeps its room.
+    const RECT options_then = own_rect(options);
+    const auto cursor_line = [&](const char* what, bool reads) {
+        require((IsWindowVisible(item(shown, win::response_cursor)) != FALSE) == reads &&
+                    same_rect(own_rect(shown), wide) && same_rect(own_rect(plot), plot_wide) &&
+                    same_rect(own_rect(options), options_then),
+                std::string("resizing: ") + what + ": the readout, or the plot or Plot " +
+                    "options moved: " + std::to_string(own_rect(options).top) + " from " +
+                    std::to_string(options_then.top));
+    };
+    const auto plot_command = [&](int id) {
+        SendMessageW(shown, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), 0);
+    };
+    plot_command(win::plot_cursor);
+    cursor_line("Show Cursor on", true);
+    plot_command(win::plot_cursor);
+    cursor_line("Show Cursor off", false);
+    SetFocus(plot);
+    cursor_line("the focus on the plot", true);
+    SetFocus(shown);
+    cursor_line("the focus off the plot", false);
+    // PLUG-111: Impulse keeps Plot options at the end of its line (which
+    // moves with the plot's height as a view chosen above it fills the room);
+    // a greyed item's command (here Smoothing) does nothing.
     HWND views = item(shown, win::response_view);
     SendMessageW(views, CB_SETCURSEL, 0, 0);
     SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
                  reinterpret_cast<LPARAM>(views));
-    require(!IsWindowVisible(options) && IsWindowVisible(copy) && same_rect(own_rect(shown), wide),
-            "resizing: Impulse kept the options' toggle");
+    options_at_end("760 units, in Impulse");
+    require(width_of(own_rect(options)) == width_of(options_then) &&
+                same_rect(own_rect(shown), wide),
+            "resizing: Impulse resized Plot options or the window");
+    const auto caption_before = text(item(shown, win::response_caption));
+    plot_command(win::plot_smoothing_first);
+    SendMessageW(views, CB_SETCURSEL, 1, 0);
+    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
+                 reinterpret_cast<LPARAM>(views));
+    require(text(item(shown, win::response_caption)).find(L"Smoothing: 1/6 octave.") !=
+                std::wstring::npos,
+            "a greyed Smoothing acted: " + utf8(text(item(shown, win::response_caption))) +
+                " after " + utf8(caption_before));
+    SendMessageW(views, CB_SETCURSEL, 0, 0);
+    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
+                 reinterpret_cast<LPARAM>(views));
+    // PLUG-110: another view, chosen above the plot, fills the plot's room
+    // again: no blank under Response, and nothing to scroll.
+    {
+        const auto info = scroll_of(item(shown, win::workspace_pane));
+        require(std::abs(info.nMax + 1 - static_cast<int>(info.nPage)) <= 1,
+                "resizing: Impulse is " + std::to_string(info.nMax + 1) + " high in " +
+                    std::to_string(info.nPage));
+    }
     // Routing's output columns share the width the window has.
     SendMessageW(views, CB_SETCURSEL, 4, 0);
     SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
@@ -1748,6 +2823,13 @@ void window_resizing() {
     ViewRect kept(0, 0, units(960), units(800));
     require(view->checkSizeConstraint(&kept) == kResultTrue && view->onSize(&kept) == kResultTrue,
             "resizing: 960");
+    // PLUG-110: a size the host gives without asking first (a host or a
+    // screen limit) is taken, never remembered.
+    ViewRect hosts(0, 0, units(1000), units(700));
+    require(view->onSize(&hosts) == kResultTrue && width_of(own_rect(shown)) == units(1000) &&
+                height_of(own_rect(shown)) == units(700),
+            "resizing: the host's size");
+    require(frame.asked.empty(), "resizing asked the host for a size");
     // Remembered even where the host destroys its window first.
     DestroyWindow(host);
     require(view->removed() == kResultOk, "resizing: remove");
@@ -1759,8 +2841,14 @@ void window_resizing() {
                 std::to_string(remembered.window_height));
     IPlugView* next = c.createView(ViewType::kEditor);
     ViewRect next_size;
+    // Within the main screen's work area, as the window opens.
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    const auto expected = convolver::view::opening_size(
+        {960, 800}, {(work.right - work.left) / scale, (work.bottom - work.top) / scale}, 0);
     require(next && next->getSize(&next_size) == kResultTrue &&
-                next_size.getWidth() == units(960) && next_size.getHeight() >= units(800) - 1,
+                std::abs(next_size.getWidth() - units(expected.width)) <= 1 &&
+                std::abs(next_size.getHeight() - units(expected.height)) <= 1,
             "resizing: the next window opens at " + std::to_string(next_size.getWidth()) + " x " +
                 std::to_string(next_size.getHeight()));
     next->release();
@@ -1775,6 +2863,8 @@ int main(int argc, char** argv) {
     try {
         window(argc > 1 ? fs::path(argv[1]) : fs::path());
         mix_note();
+        host_keys();
+        plot_options(argc > 1 ? fs::path(argv[1]) : fs::path());
         gain_note_in_opening_size();
         window_resizing();
         std::cout << "VST3 window checks passed\n";

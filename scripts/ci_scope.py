@@ -204,6 +204,7 @@ PLATFORM_FILES = (
     'plugins/vst3/editor_win_resources.hpp',
     'tests/vst3/editor_win_tests.cpp',
     'tests/native/audio_toolbox_tests.cpp',  # macOS: tests audio_toolbox.cpp.
+    'tests/native/freed_window.h',  # macOS: a case both window tests there share.
     'tests/vst3/view_host.hpp',  # Only the macOS and Windows window tests include it.
 )
 PLATFORM_SUFFIXES = ('.mm', '.m', '.ps1', '.bat', '.cmd', '.rc', '.manifest', '.plist', '.in', '.map', '.def')
@@ -254,6 +255,8 @@ UPGRADE_WORKFLOWS = {'regression', 'vst3', 'lv2', 'au'}
 # run. It sits in the shared tests/plugins/ because both use it, but it is
 # no other build's code; the fixtures it imports count as code as usual.
 ARDOUR = (
+    '.github/actions/ardour/',  # Builds the newest Ardour for it (HOST-25).
+    'tests/plugins/ardour_build.py',
     'tests/plugins/ardour_harness_tests.py',
     'tests/plugins/ardour_reopen.lua',
     'tests/plugins/ardour_session.lua',

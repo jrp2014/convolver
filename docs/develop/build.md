@@ -457,7 +457,11 @@ escapes. Each line gets one reply, in order.
   after the last complete frame. Supply zeros to drain the tail. Input
   that ends part way through a frame still plays its complete frames,
   then the player exits with status 1 and says how many bytes it did not
-  play. Closing the controller leaves streaming active.
+  play. Closing the controller leaves streaming active. When the stream
+  ends, the player closes the control channel at once, even while a
+  request is unanswered or a reply is unread. It exits then too, unless a
+  `load` is still waiting on file I/O (a slow disk or a named pipe): then
+  it exits once that read returns.
 - Input samples that are not finite (NaN or infinity) play as silence, as
   in the plug-ins' [processing boundary](plugin-contract.md#replacement-and-threads);
   the status reply does not count them yet.
@@ -676,6 +680,7 @@ releases, and where its archive is downloaded.
 | `lv2lint` | Its own Git host; when that does not answer, the newest version FreeBSD's ports list | LV2 validation | Job summary |
 | `lilv` (test host) and its libraries | The newest Ubuntu runner image's packages, with updates; the newest upstream releases in an advisory job, and in the Jalv job | LV2 tests | Job summary |
 | Jalv (test host) | `drobilla/jalv` tags on GitLab, built from source, and the newest Ubuntu runner image's package | The [headless Jalv job](plugin-testing.md#jalv-headless) | Job summary |
+| Ardour (test host) | The release ardour.org's release page announces (9.11 on 22 December 2026), built from its tag in Ardour's repository and cached, as Ubuntu packages only 9.0 | The [headless Ardour jobs](plugin-testing.md#ardour-headless) | Job summary |
 | Carla (test host) | The newest Ubuntu runner image's package (2.5.10, Carla's newest release, on Ubuntu 26.04) | The [headless Carla jobs](plugin-testing.md#carla-headless) | Job summary |
 | Pedalboard (test host) and numpy | PyPI's newest wheels, installed by the Linux VST3 job | [`vst3.pedalboard`](plugin-testing.md#pedalboard) | The test's first line in the CTest log, and the job's pip log |
 | `auval` | Ships with macOS on the `macos-26` image | AU validation | Each run logs the macOS and Xcode versions |

@@ -111,28 +111,24 @@ constexpr CGFloat unit_field = layout::unit_width;
                 // PLUG-50: the Gain mode menu leads the Gain row, so one row
                 // says which gain plays and no "Gain mode:" label is cut
                 // short (jrp's run of 0.18.10). What the box cannot say
-                // goes under the row, hidden while empty.
+                // goes under the row, in a slot the window keeps whether
+                // or not there is a note and places there (PLUG-110), as
+                // Mix's: the row alone, its label lines up with its menu.
                 joined_ = i;
                 [before insertArrangedSubview:menu atIndex:0];
                 [before setCustomSpacing:8 afterView:menu];
                 // The form's content width, as for the note under Mix.
                 value = wrapping(small_font(), secondary_text(), layout::form_content);
-                value.hidden = YES;
-                NSStackView* column =
-                    stack(@[ before, value ], NSUserInterfaceLayoutOrientationVertical, 4);
-                column.alignment = NSLayoutAttributeLeading;
-                [NSLayoutConstraint
-                    activateConstraints:@[ [before.widthAnchor
-                                            constraintEqualToAnchor:column.widthAnchor] ]];
-                stretches(column);
-                rows[rows.count - 1] = column;
-                content = column;
+                _gainNoteField = value;
+                content = before;
             } else {
                 // DIAG-28: the Latency note ("Adds 21.3 ms; applies when the
                 // host next starts the plug-in") wraps beside the menu
                 // rather than losing its end.
                 value = wrapping(body_font(), secondary_text(),
                                  layout::form_content - 12 - menu.fittingSize.width);
+                if (setting.kind == ConvolverSettingKind::latency)
+                    _latencyNoteField = value;
                 stretches(value);
                 NSStackView* row =
                     stack(@[ menu, value ], NSUserInterfaceLayoutOrientationHorizontal, 12);
@@ -273,7 +269,7 @@ constexpr CGFloat unit_field = layout::unit_width;
         // PLUG-50: under the Gain row, what its box cannot say.
         if (i == joined_) {
             _values[i].stringValue = gainNote_ ? gainNote_ : @"";
-            _values[i].hidden = _values[i].stringValue.length == 0;
+            _values[i].accessibilityElement = _values[i].stringValue.length > 0;
         } else {
             _values[i].stringValue = [self latencyNote:menu];
         }

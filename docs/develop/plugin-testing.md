@@ -432,20 +432,32 @@ project marked changed, the Gain mode menu leading the Gain row (the Gain
 slider disabled and its value read-only outside Manual, with the note under the row), the
 Choose Filter menu's items with the file under Recent, its Reload (named
 for the file), a change to the file reloaded on the second check (not with
-Auto-Reload While Window Is Open unticked, and not when the file is gone), Copy Diagnostics, a resize request when the folded
-lines open, and `removed()`. EDGE-2: it resizes the window as a host does
+Auto-Reload While Window Is Open unticked, and not when the file is gone), Copy Diagnostics, the folded
+lines opening with no resize request (PLUG-110: the frame and Gain unmoved, the workspace
+scrolling with its scrollbar in sight), and `removed()`. EDGE-2: it resizes the window as a host does
 (`checkSizeConstraint`, then `onSize`): sizes too narrow and too short
-brought to 560 points and the content's least height, and 5,000 points
-taken; at 760 points the plot 200 points wider and taller and Show Cursor
-and Copy Data beside Plot shows; at the least height the plot at its
-least; at 560, 760, 1,280, 1,920 and 3,440 points (laptop, desktop and
-ultrawide) the plot as wide as the window allows, Gain's slider and the
-Response headline's lines at a readable width, the slider and its value
-together, the buttons at their own size and nothing outside the window;
-and the size remembered for the next view. The Windows test does the same in its own function, with a drag
+brought to 560 points and the least height, and 5,000 points taken; at 560
+points every note under Gain and Mix and beside Latency whole in its slot;
+at 760 points the plot 200 points wider and taller, Plot options still at
+the end of Plot shows' line, and neither Show Cursor (chosen in Plot
+options) nor the focus on the plot moving anything; at the least height the
+plot at its least, and Tab bringing each control it reaches into view, twice round
+(buttons and menus too where macOS's Keyboard navigation is on; the
+workflow runs the test with it on, then off), the same below that height,
+where the body scrolls, and a focus no key moved scrolling nothing; a refusal at 560 × 640
+with scroll bars beside what is cut short; every frequency label under the
+plot at 560; a host's window freed with the
+view still in it (`tests/native/freed_window.h`, in the Audio Unit's test
+too); at 560, 760,
+1,280, 1,920 and 3,440 points (laptop, desktop and ultrawide) the plot as
+wide as the window allows, Gain's slider and the Response headline's lines
+at a readable width, the slider and its value together, the buttons at
+their own size and nothing outside the window; the size remembered for the
+next view, and a size the host gives without asking first taken but not
+remembered. The Windows test does the same in its own function, with a drag
 that changes only the width (the window and the host's frame the same
 height after it), the size remembered after the host destroys its window
-first, the Tab order along Plot shows' line, Impulse hiding Plot options and Speakers
+first, the next window opening at it within the screen's work area, Plot options at the end of Plot shows' line and next in Tab order at 560 and 760 units, its commands (a smoothing named in the plot's note, Show Cursor moving nothing, Copy Data's answer in the button, a greyed item's command doing nothing in Impulse) and Speakers
 keeping the height and playback's place. With a 2→6 crossover on a six-channel bus
 (PLUG-22 and PLUG-23) it checks that Mix is dimmed with the mix note under
 it over three refreshes, while Gain stays enabled, and that Host channels
@@ -454,7 +466,21 @@ names the ignored inputs. Both windows' tests check that the button says
 speaker names. They take that case's host side,
 the six-channel track with the saved crossover restored and activated, from
 `SurroundCrossover` in `tests/vst3/view_host.hpp` (CI-67); each attaches its
-own view and checks its own controls and note. PLUG-67: the secondary text
+own view and checks its own controls and note. On the same session,
+`host_keys()` checks the keys a host offers the view first (VST3-47): Space
+presses Bypass once even when the host also dispatches it, Return in the
+Gain box sets one edit (on Windows Escape puts it back, and the focus
+going to the host sets nothing), and Space on a slider, a shortcut and a
+key with nothing focused stay the host's; on macOS, Space and Return each
+open Plot options' menu once (PLUG-111).
+On Windows `plot_options()` opens that menu itself with Return and Space as
+REAPER offers them, with Return sent to the button, with a click and as a
+screen reader does. It reads through UI Automation that the button is a
+menu button, open or closed, and through MSAA each item with its submenu,
+tick and greying; chooses a smoothing, Show Cursor and Copy Data with the
+menu's keys; hears Copy Data's answer; and counts the level bar's coloured
+pixels as the level falls and after Clear Peaks (PLUG-113). It keeps a
+picture of the open menu, `vst3-editor-plot-options.bmp`. PLUG-67: the secondary text
 follows the appearance it is drawn in rather than the one it was made in,
 and the filter facts' headings have tooltips only while a filter is loaded.
 
@@ -482,10 +508,13 @@ recent file loaded, Copy
 Diagnostics on the clipboard, the names UI Automation gives the controls
 (what Narrator and NVDA read), the values they read for the Gain and Mix
 trackbars after a Gain the host set, a typed Gain, a key and a Mix the host
-set (VST3-33: "-6 dB", "50% wet", through UI Automation and its MSAA
-bridge), Tab from control to control, a resize request
+set (VST3-33: "-6 dB", "50% wet", as a slider's Value through UI
+Automation, which Narrator reads, and through MSAA), Tab from control to
+control, a resize request
 when the folded lines open, a refused file shown in its box with Choose
-Filter drawn as the fix, the tooltips of the filter's name, its length (the
+Filter drawn as the fix and announced once as a UI Automation
+notification, heard by a listener on another thread as Narrator would
+hear it (VST3-48), the tooltips of the filter's name, its length (the
 taps) and an Audio fact (PLUG-73), and `removed()`; then the same mix-note
 check as on macOS. The opening-size test compares two unattached views
 in Manual and Clip-safe, then checks that the note fits after attachment.
@@ -501,10 +530,15 @@ was fixed meanwhile opens without the refusal's height. PLUG-68: a plain
 click on the Gain track after typing without Return sets nothing for the
 typing: the only edit is the click's own, when the trackbar pages for a sent
 click, and the box then shows the setting.
-It keeps two pictures of the window, `vst3-editor.bmp` and
-`vst3-editor-refused.bmp` in the build's `plugins/vst3` folder, which the VST3
-workflow keeps with the run. Under Wine, where a Linux session can run it
-cross-compiled with MinGW, it skips the UI Automation names and values, which
+It keeps pictures of the window in the build's `plugins/vst3` folder:
+`vst3-editor.bmp` and `vst3-editor-refused.bmp`, and Response at the opening
+size as `vst3-editor-response.bmp` and `vst3-editor-response-refused.bmp`.
+On macOS the test keeps those last two as `vst3-editor.png` and
+`vst3-editor-refused.png`. The VST3 workflow keeps them with the run. For the
+same two states both tests print what each part of the window's height gets
+(`window heights`, in the job's **Window heights** step), the blank part of
+each note's slot included. Under Wine, where a Linux session can run it
+cross-compiled with MinGW, it skips the UI Automation names and values and the menu's items as spoken, which
 Wine does not give.
 
 The SDK validator runs in default and extensive (`-e`) modes. Extensive mode
@@ -783,20 +817,28 @@ Five CTest tests run when the adapter is built (label `au`):
   sanitizer report does, and after it is killed (CI-27). Each run starts
   with a log past 1 MiB, so the line it writes rotates the earlier text to
   `.old`, and both files must be collected.
-- `au.editor`: the window (AU-6). The report and diagnostics properties
+- `au.editor`: the window (AU-6). `details_scroll` checks that the
+  workspace keeps its place across refreshes and new details, that each
+  workspace keeps its own place, and that with a refusal showing, opening
+  Technical details leaves the frame and the host window as they were with
+  the workspace's scrollbar in sight (PLUG-109, PLUG-110). PLUG-110's
+  regression test is in `files()`: loading filters, a refused file and its
+  recovery, watching, bypass, every workspace in turn, Technical details
+  opened and closed and each Gain mode leave the frame and every playback
+  control where they were. The report and diagnostics properties
   (types, read-only, change notifications; the report decodes whole) for a stereo preset on a mono
   track (and a preset restored again and again, whose identical failure is
   logged once), then the view the factory makes, attached to an off-screen
-  window: its size fitted to the content whatever size the host offers
-  (between 300 and 680 points high), four idle refreshes building no
+  window: its opening size, 560 by 640 points with no size remembered,
+  whatever size the host offers, four idle refreshes building no
   report and a Gain the host changed building exactly one at the next
   refresh and none at the one after (PERF-64; the unit runs in the test's
   process, so a host's cross-process transport is not covered), the message (problem, what plays, and
   the Cause and Fix rows), Choose Filter highlighted as the fix's button (no
   second button in the message), the note's row, the Host and signal facts, and Copy Diagnostics and
-  Show Log in Finder at the right of the disclosure row, in that order, the view
-  ending just under that row, the folded technical details making it taller
-  when opened and closing back to the same height, the Audio facts (the mono track's Channels line marked
+  Show Log in Finder at the right of the disclosure row, in that order, the folded
+  technical details, opened, scrolling the workspace without moving the
+  frame, the disclosure or Gain, and closed again, the Audio facts (the mono track's Channels line marked
   as a problem in words), the heading (the filter's name and status), the Gain and Mix sliders (ranges,
   a slider setting its parameter, a value typed through the field editor
   setting it and keeping the box's focus after Return, clamped at the
@@ -809,11 +851,12 @@ Five CTest tests run when the adapter is built (label `au`):
   in the field, and a restored preset updating that field after Return
   while it still has focus), the window following the
   host window's light and dark appearance, EDGE-2's view resizing with its
-  host's window (a frame set outside a live resize kept as the view's own,
-  a size taken for its width, Show Cursor and Copy Data beside Plot shows
-  at 760 points and back under Plot options at the least width, nothing
+  host's window (PLUG-110: every frame the host sets taken and laid out
+  for, the plot taking the extra width and height, Plot options at the end
+  of Plot shows' line at 760 points and at the least width, its items
+  greyed where they do not apply and a greyed one doing nothing, Bypass inside a window narrower than that, nothing
   remembered for a size that is not the user's, and a size set during a
-  live resize taken and remembered as the user's), the Gain mode menu leading the
+  live resize remembered as the user's and the next window opening at it), the Gain mode menu leading the
   Gain row (a choice setting the parameter, the Gain slider dimmed while
   its box or the note under the row says what plays, and a host change
   back to Manual re-enabling the Gain slider). A separate check (PLUG-102)
@@ -1034,119 +1077,64 @@ than reporting the refusal).
 A job of the LV2 workflow and one of the VST3 workflow play the plug-in in
 Ardour, a full DAW whose LV2 and VST3 hosts are its own code rather than
 lilv's, Steinberg's or JUCE's (HOST-5, HOST-9). Each is a job of its own,
-not a CTest test, because it needs Ardour, a large package that the other
-jobs do not install.
-[`tests/plugins/ardour_tests.py`](../../tests/plugins/ardour_tests.py) uses Ardour's
-headless tools from Ubuntu's `ardour` package (Ardour 9 on Ubuntu 26.04
-in CI; it also finds Ardour 8's tools, which CI used until 20 November
-2026); the bundle it is given, `convolver.lv2` or `Convolver.vst3`, chooses
-the format. Its cases are [first-use fixtures](#plug-in-comparisons)
-at a Latency:
+not a CTest test, because it needs Ardour.
+[`tests/plugins/ardour_tests.py`](../../tests/plugins/ardour_tests.py) runs
+Ardour 9's headless tools from `PATH` (`ardour9-lua`, `ardour9-new_session`,
+`ardour9-export`, and `ardour-vst3-scanner` from Ardour's library folder);
+the bundle it is given, `convolver.lv2` or `Convolver.vst3`, chooses the
+format. Its cases are [first-use fixtures](#plug-in-comparisons) at a
+Latency:
 
 | Format | Cases |
 | --- | --- |
 | LV2 | Mono (1 in, 1 out) at Latency 0 on both kinds of track; the stereo cross-feed (2 in, 2 out) at Latency 0 on a Strict-I/O track; the crossover (2 in, 6 out) at Latency 0; the stereo cross-feed at 1024 and the crossover at 256 |
-| VST3 | The stereo cross-feed at Latency 0 on a Strict-I/O track and at 1024; mono at Latency 0 on a Strict-I/O track, on a Flexible-I/O track as Ardour sets it up (Convolver's 2 in, 2 out, the mono filter on each channel; EDGE-3), and with the plug-in's channels set by hand, outputs only and outputs with input pins |
+| VST3 | The stereo cross-feed at Latency 0 on a Strict-I/O track and at 1024; mono at Latency 0 on both kinds of track |
+
+**Which Ardour.** The jobs test Ardour's newest release (HOST-25), as users
+who download Ardour get it, because Ubuntu 26.04, which CI runs on,
+packages 9.0. The newest release is the one Ardour's release page,
+`https://ardour.org/whatsnew.html`, announces in its title (the page
+Ardour's update notice links to), not the newest tag: Ardour tagged 9.12
+on 20 December 2026 and withdrew it, and on 22 December its tag was still
+listed in Ardour's repository and the GitHub mirror. The
+[`ardour` action](../../.github/actions/ardour/action.yml) names that
+release and its tag's commit in Ardour's repository, git.ardour.org
+([`ardour_build.py newest`](../../tests/plugins/ardour_build.py); it fails,
+saying why, if the page names no release or one without a tag, and lists
+any newer tag it passes over), restores its build from the Actions
+cache, or else builds it with `ardour_build.py build` (Ubuntu's build
+dependencies for its own `ardour` package, then Ardour's `waf` with the
+Dummy backend; 20 to 33 minutes) and caches the installed folder. A job
+builds only when no cache entry it can see has the key (the release's
+commit, the runner image and the build script): the first run of a new
+release, where both workflows can build at once, again after a change to
+`ardour_build.py` or 7 days unused, and in a pull request whose own
+entries do not have it yet, as GitHub keeps a pull request's entries to
+that pull request. A restored build installs only the Ubuntu packages its
+build recorded (`runtime-packages.txt`). The job summary names the release and commit.
 
 A track the script adds is Flexible-I/O unless the case asks for
 Strict-I/O (`Route::set_strict_io`), which is what Ardour's window gives a
 new track by default (the `strict-io` preference) and which keeps the
-track's channel count through its plug-ins. On a Strict-I/O track, both
-formats play mono and stereo as they are: for the VST3, Ardour then gives
-the plug-in as many outputs as the track has channels (`enable_io`, which
-does not mask the request). On a mono track the Convolver log said 1 in,
-1 out on Ardour 8.4. On 9.0 it first said "Refused the host's channel
-layout: it has 0 input and 0 output channels", from the masked
-`request_bus_layout` described below, which 9.0 makes on every kind of
-track before `enable_io`; then 2 in, 1 out, the second input ignored
-([run 44931897154](https://github.com/jrp2014/convolver/actions/runs/44931897154)
-at `28dec71`, which prints those lines for every case). The Strict-I/O cases played on
-Ardour 8.4 locally and on 9.0 in the Ardour jobs at `3627960` on
-21 November 2026: the VST3's stereo within 2.6e-8 and mono within 2.05e-8
-of the oracle ([run 44928692792](https://github.com/jrp2014/convolver/actions/runs/44928692792)),
-the LV2's stereo within 2.9e-8 and mono within 2.06e-8
-([run 44928692781](https://github.com/jrp2014/convolver/actions/runs/44928692781)).
-A crossover cannot play on one in
-either format, since the insert keeps 2 outputs (tried on Ardour 8.4: both
-exports differed from the oracle by about the output peak), so the
-crossover cases run on Flexible-I/O tracks. On a Flexible-I/O track, with
-its automatic pin configuration, Ardour runs Convolver's VST3 with 2 in
-and 2 out (HOST-10): on a mono track it feeds the one input to both, so a
-crossover filter plays silence, and a mono filter plays on each of the two
-channels (EDGE-3; the `mono` case without a Pin Mode checks it). Ardour 8 keeps a VST3 plug-in's
-default buses. Ardour 9 asks for the track's inputs and, unless they are set
-by hand, as many outputs (`request_bus_layout` in its `vst3_plugin.cc`, which
-8.12 lacks), but 9.0 masks each request with the bus's default width, 2 for
-Convolver (the function is unchanged in 9.1, 9.5 and 9.10 and on Ardour's
-master branch, read on 21 November 2026): a mono request (`kMono`, bit 19) arrives as an arrangement with
-no channels, which Convolver refuses, and a wider one as stereo. The Ardour
-job showed the mono case so at `4a7d4f0` on 21 November 2026
-([run 44910071468](https://github.com/jrp2014/convolver/actions/runs/44910071468)):
-"it has 0 input and 0 output channels" in the Convolver log, then 2 in, 2 out
-and silence. Set by hand, as the Pin Connections window's Manual Config
-does (`Route::customize_plugin_insert`, which the script calls for the two
-mono VST3 cases), Ardour gives the plug-in a mono output and the mono
-example plays. Ardour 8's window can set only the outputs for a VST3 (its
-"Audio Input Pins" setting is for plug-ins whose inputs can change, which
-9.0 extends to VST3), so one case sets the outputs to 1 and leaves the
-input pins as Ardour has them (2), and the other sets the input pins to 1
-as well. Ardour 8.4 restarts the plug-in with the new outputs a little
-after `customize_plugin_insert` returns, and runs it with the old ones
-meanwhile. Until PLUG-42, a preset loaded in between was judged against
-2 in, 2 out and refused (the log said "Not loaded"); it was not tried again
-when the plug-in restarted at 2 in, 1 out, so the session saved the refusal
-and the export was silent. Before the script waited for the restart, this
-happened locally on 21 November 2026:
-
-- in 5 of 9 runs with the input pins set as well;
-- in 2 of 3 runs with the outputs only, on this branch at `d7a217b`
-  (main at `e71e77f` merged in);
-- in 2 of 4 runs with the outputs only, with #252's changes (`4ba9673`).
-
-A user sees the change in the window before choosing a filter. So the
-script now waits, after setting the channels, until the Convolver log says
-the plug-in started with the new outputs (by the first 50 ms poll each
-time on 8.4). With the
-wait, both cases played within 2.6e-8 of the oracle, locally on 8.4:
-
-- in five runs on `d7a217b`'s VST3;
-- in three runs of every VST3 case with #252's changes (`4ba9673`).
-
-The log said 2 in, 1 out with the second input ignored (outputs only), or
-1 in, 1 out. The guide asks only for the outputs: that is all Ardour 8's
-window can set for a VST3, and on Ardour 9 the input pins make no
-difference to what plays. On Ardour 9.0 both played, within 2.1e-8 (outputs only)
-and 1.9e-8 (input pins as well) in the Ardour job at `75b615b`
-([run 44915756335](https://github.com/jrp2014/convolver/actions/runs/44915756335))
-and within 2.14e-8 and 2.05e-8 at `3627960`
-([run 44928692792](https://github.com/jrp2014/convolver/actions/runs/44928692792)),
-and again at `28dec71`
-([run 44931897154](https://github.com/jrp2014/convolver/actions/runs/44931897154)),
-whose log lines show, in both, the refused request, then 2 in, 2 out, then
-1 in, 1 out.
-
-PLUG-42 keeps such a preset when no other filter plays, and plays it at
-the restart. To check that, the wait was switched off in a local copy of
-the script and the whole VST3 test run four times on 8.4 with PLUG-42's
-VST3 (`42c2f2a`, 21 November 2026): every case of every run matched the
-oracle (worst 5.96e-8; the two hand-set mono cases within 2.75e-8). In
-one run the outputs-only case met the race: the log says "Request 1:
-Loaded a filter for 48000 Hz, 1 in, 1 out. It does not suit the host's
-present configuration, so it is kept until it does", then "Started at
-48000 Hz, 2 in, 1 out ... Playing a filter for 48000 Hz, 1 in, 1 out",
-and the export matched within 2.17e-8. The script keeps the wait, since a
-user sees the change before choosing a filter.
-The crossover set by hand (2 in, 6 out) still got 2 outputs on Ardour 8.4
-and played silence, so the VST3 crossover is not run; for Ardour 9 that
-it gets 2 outputs too comes from reading `request_bus_layout`, not from a
-run. The script prints
-Ardour's natural streams, its count of the plug-in's pins (2 in, 2 out in
-every VST3 case, even when the plug-in runs 2 in, 1 out), and the insert's
-channels on the track side, for the record; the export, checked against
-the oracle, is what the test asserts. For every case it prints the layout
-lines the Convolver log gained while recording and while exporting (`Started at`, and any
-declined offer, `The host offered ...`), which say what the plug-in was given, and the whole log
-when the export fails. Ardour, 8.4 and 9.0 alike, names every VST3
+track's channel count through its plug-ins. A crossover cannot play on a
+Strict-I/O track in either format, since the insert keeps 2 outputs, so
+the crossover cases run on Flexible-I/O tracks. Since Ardour 9.11, a mono
+track gives the VST3 1 in, 1 out on either kind of track (Ardour's
+`41cddfe`; until then its mono request reached Convolver as no channels,
+HOST-10), so the VST3 `mono` case on a Flexible-I/O track checks what the
+retired cases that set its channels by hand checked. A VST3 crossover is
+not run: Ardour cuts a request for more channels than the plug-in's
+default bus (2) to that width (`VST3PI::request_bus_layout`), even when the
+outputs are set by hand in Pin Connections. On Ardour 9.11 (and on the
+withdrawn 9.12 tag), a stereo track with the outputs set to 6 by hand still
+ran Convolver at 2 in, 2 out; jrp reported it to Ardour on 22 December
+2026. The script prints Ardour's natural streams, its count of
+the plug-in's pins, and the insert's channels on the track side, for the
+record; the export, checked against the oracle, is what the test asserts.
+For every case it prints the layout lines the Convolver log gained while
+recording and while exporting (`Started at`, and any declined offer,
+`The host offered ...`), which say what the plug-in was given, and the
+whole log when the export fails. Ardour (9.0 to 9.11) names every VST3
 parameter that cannot be automated (Gain mode and Latency) "hidden" and
 leaves it out of its generic controls, while its LV2 host lists all four
 settings by name; the script prints each input parameter's name, and finds
@@ -1179,56 +1167,52 @@ as the Latency menu. For each case:
    default, this shows nothing; the 256 and 1024 cases test the restore.
 4. `ardour9-export`, a third process, restores the session, plug-in state
    and Latency included, and exports it offline with Ardour's latency
-   compensation.
+   compensation. Any failure, or no end within 2 minutes, fails the test.
 5. The export must match the direct double-precision oracle applied to the
    recorded take within 1e-5, with no offset (Ardour compensates the latency
    the restored plug-in reports, so a session saved at Latency 1024 plays in
    time) and with the whole tail.
 
-The worst error was 4.7e-8 when the test was written (Linux, Ardour 8.4)
-and at most 3.42e-8 in three runs with Ardour 9.0 on 20 November 2026. With
-the Latency cases and the VST3, in CI with Ardour 9.0 on 21 November 2026
-(`9fe6333`), it was 5.05e-8 for LV2 and 4.68e-8 for VST3.
+On Ardour 9.11, built from source on Ubuntu 24.04 on 22 December 2026
+(HOST-25), every case passed, the worst error 5.17e-8 for LV2 and 5.68e-8
+for VST3. A failing comparison prints the shift at which the export matches
+best and the region's position in the session file.
 
-Ardour 9 takes the new track's route group as an empty `ARDOUR.RouteGroup()`,
-as its own scripts pass, where Ardour 8 took `nil`; given `nil`, Ardour 9's
-Lua tool crashed (HOST-7), so the script passes each version its form.
+The script gives the new track's route group as an empty
+`ARDOUR.RouteGroup()`, as Ardour's own scripts do; given `nil`, Ardour 9's
+Lua tool crashed (HOST-7).
 
-The LV2 and VST3 tests set `ARDOUR_NO_PATCHFILES=1` only for
-`ardourN-new_session` (HOST-8). These audio sessions need no MIDI instrument
-names. Ardour 9.0 can abort while shutting down its MIDI patch loader after
-writing the session, before loading Convolver. This happened for 7 of 11
-sessions in five CI runs on 20 November 2026. Session creation must now
-exit successfully. The test also fails if glibc prints
-`FATAL: exception not rethrown` on standard error even when the main thread
-exits with status zero.
+The tests run every Ardour process with `ARDOUR_NO_PATCHFILES=1` (HOST-8).
+These audio sessions need no MIDI instrument names, and a short-lived
+Ardour tool can abort while shutting down its MIDI patch loader
+("FATAL: exception not rethrown"): 7 of 11 session creations in five CI
+runs on 9.0; on 9.11, 24 and 27 of 30 session creations and 4 and 12 of
+20 reopenings in two series, none with the setting. Every Ardour process must exit successfully, and
+the test also fails if glibc prints that message on standard error even
+when the process exits with status zero.
 [`ardour_harness_tests.py`](../../tests/plugins/ardour_harness_tests.py)
-checks these rules in pre-commit. Scanning, recording, reopening and
-exporting keep their usual environment.
+checks these rules, the tool lookup, the export's single attempt and the
+build script's choice of release and package list in pre-commit.
 
-Ardour 8.4's export sometimes corrupts its heap and aborts at the end
-("double free or corruption") when a track has a plug-in, whichever plug-in
-it is. On 2026-11-06, with the mono session, this happened in 4 of 40
-exports with Convolver, 3 of 30 with Ardour's own a-delay plug-in instead
-and 3 of 30 with Convolver and no filter loaded, and in none of 40 with no
-plug-in; valgrind found no error in Convolver. The corrupted heap can also
-leave the export hung (once in about 100 exports). So an export that Ardour
-kills by a signal, or that has not finished after 2 minutes, is tried again,
-up to three attempts in all, and each retry is a warning in the log and, in
-CI, an annotation on the run. Any other failure, and any difference from the
-oracle, fails at once. A failing comparison prints the shift at which the
-export matches best and the region's position in the session file; one
-local export came out 16 frames early, unexplained so far (HOST-6).
+Older Ardour releases needed more: Ardour 8's Lua tool took `nil` for the
+route group, Ardour 8.4's export sometimes corrupted its heap and aborted
+or hung (so the test tried it again), and before 9.11 the VST3 mono cases
+set the plug-in's channels by hand and waited for Ardour 8.4's restart.
+None of that is needed on 9.11 (100 exports, none failed); the evidence is
+[archived](../archive/test-results/2026-12-22-ardour-9.11/README.md).
 
 Ardour's configuration and home folder go to a temporary folder;
 `CONVOLVER_ARDOUR_KEEP=DIR` keeps the sessions and exports in `DIR`, a new
-or empty folder, to inspect. To run it on the LV2 bundle, then on the VST3
-bundle of a [VST3 build](build.md#vst3):
+or empty folder, to inspect. To build the newest Ardour into a folder (with
+its build dependencies installed: on Ubuntu, enable `deb-src`, then run
+`sudo apt-get build-dep ardour` and `sudo apt-get install libjpeg-dev`, which
+Ardour's bundled toolkit needs), then run the test on the LV2 bundle and on
+the VST3 bundle of a [VST3 build](build.md#vst3):
 
 ```sh
-sudo apt-get install --no-install-recommends ardour
-python3 tests/plugins/ardour_tests.py build/lv2/convolver.lv2 build/convolver-preset
-python3 tests/plugins/ardour_tests.py build-vst3/VST3/Release/Convolver.vst3 build-vst3/convolver-preset
+python3 tests/plugins/ardour_build.py build --prefix "$HOME/.cache/convolver-ardour"
+PATH="$HOME/.cache/convolver-ardour/bin:$PATH" python3 tests/plugins/ardour_tests.py build/lv2/convolver.lv2 build/convolver-preset
+PATH="$HOME/.cache/convolver-ardour/bin:$PATH" python3 tests/plugins/ardour_tests.py build-vst3/VST3/Release/Convolver.vst3 build-vst3/convolver-preset
 ```
 
 ### Jalv, headless

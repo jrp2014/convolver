@@ -88,6 +88,8 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-99** | Make the two diagnostic buttons less prominent than Choose Filter on macOS | Check REAPER and GarageBand |
 | **VST3-47** | Keep Space, Return and Escape with the focused control in REAPER | [Mac W5 and Windows N3](docs/archive/reviews/2026-12-21-window-check-1.4.53.md) |
 | **VST3-48** | Check why Narrator misses a new refusal in REAPER | [Windows N7](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows) |
+| **PLUG-115** | Escape puts a Mac setting back, as on Windows | Found with VST3-47 |
+| **AU-25** | Keys in the Audio Unit window in REAPER | A REAPER check on a Mac first |
 
 ### Order after 1.0
 
@@ -132,7 +134,8 @@ goes first whenever one is found.
 | **PERF-68** | Recheck the PFFFT short filter and eight-channel timings | A quiet Intel Mac |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
 | **PERF-29** | A quicker start for long filters in Audacity: Audacity's start timed again on the current release (the restore benchmark on jrp's Mac, 13 December 2026, put Convolver's part of a 120 s restore at 53 ms), then, if preparation still dominates, shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
-| **PLUG-76** | The new window layout, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
+| **PLUG-110**, with **PLUG-76** and **PLUG-102**'s host checks | The plug-in window, built: one pass of the [window steps](docs/develop/host-testing.md#the-window-in-a-host) in REAPER, GarageBand and Windows | jrp's session, on a package that has the stable frame |
+| **VST3-49** | The Mac window test's Tab check on macOS 27 | CI's `macos-latest` becoming macOS 27, unless fixed before |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **CI-85** | What the portable scope saves (CI-84, CI-115) | A few weeks of pull requests under it, from 6 December 2026 |
 | **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
@@ -167,8 +170,8 @@ Media Foundation items are parked by owner decision instead.
 | **PERF-17** | Profiling and measurement-only work |
 | **PERF-75** | Compare [caller CPU time and stages](docs/develop/load-timing.md#later-loads) if a warm 10 s hold recurs |
 | **PERF-80** | Compare partition choices at different routing densities |
+| **PLUG-114** | Shift+Page Down drops the selection in Technical details; minor |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
-| **PLUG-108** | The Windows window's opening height, short until its first report; low priority (jrp, 20 December 2026), with other Windows window work |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
 ## User experience and distribution
@@ -336,20 +339,19 @@ done once for all three formats:
   the window's bottom with no scroll cue, the rate under the warning read
   as the host's, a faint Auto (Estimated) Gain figure, and a Reset Peaks
   button whose name does not say what it clears (Processing time too).
-  The host checks cover the crossover labels, Audio Unit bypass,
-  list rates and automatic Gain (#732)
-  and the Clear Peaks label (#733). Check whether users can tell they
-  can scroll to see Technical details. The 1.4.53 smoke test (21 December
-  2026) found the first four fixed in REAPER and GarageBand, with
-  Technical details still showing no scroll bar at rest
+  The 1.4.53 smoke test (21 December 2026) found the first four fixed in
+  REAPER and GarageBand
   ([findings](docs/archive/reviews/2026-12-21-release-evidence-1.4.53.md#host-smoke-test)),
-  and took the Light pictures; the
-  [steps for the rest](docs/develop/host-testing.md#the-window-in-a-host)
-  include the [1.4.53 Mac and Windows checks](docs/archive/reviews/2026-12-21-window-check-1.4.53.md).
-  Clear Peaks restarted the measurement. In Dark, Technical details
-  still lacked a scroll cue on macOS (#768). Recheck that fix, the
-  keyboard and screen reader findings (VST3-11, VST3-12, VST3-33,
-  VST3-47, VST3-48) and the later Response controls. The newcomer's
+  and the [1.4.53 Mac and Windows checks](docs/archive/reviews/2026-12-21-window-check-1.4.53.md)
+  found that Clear Peaks restarts the measurement and that Technical
+  details lacked a scroll cue on macOS (fixed in #768). **Remains:** the
+  host checks, which are PLUG-110's one pass of the
+  [window steps](docs/develop/host-testing.md#the-window-in-a-host)
+  (scroll cue, keyboard, screen readers, Response's controls and the Dark
+  pictures included), and the
+  [newcomer's walkthrough](docs/develop/host-testing.md#a-newcomers-walkthrough-of-the-window).
+  The keyboard and screen reader faults found on 1.4.53 are VST3-33,
+  VST3-47 and VST3-48. The
   walkthrough waits for Response as the default in step 7 (jrp, 21
   December 2026). **Done when** both
   windows follow the agreed layout at its sizes, with their tests,
@@ -365,20 +367,39 @@ done once for all three formats:
   out, both buttons remain easy to read and click, and keyboard focus and
   VoiceOver still work in REAPER (VST3) and GarageBand (Audio Unit). Check
   both appearances and the Copied confirmation.
-- [ ] **PLUG-108 — Open the Windows window at the height it then shows
-  (low priority).** The size the Windows window asks for before the host
-  attaches it is measured partly from controls that are still empty, so the
-  window asks to grow once its first report fills them. In the Windows
-  editor test on 32d5841, a window opening on Speakers asked for 329 pixels
-  before it was attached, then 342 and 369 once the Mix labels and meter
-  rows appeared. On Details, the Audio facts and their notes come later
-  still. The chosen workspace carries over to the next window in the same
-  session, so a window left on Details makes the next one open short and
-  then jump. A host that refuses resizes after attaching can cut off the
-  bottom. **Done when** the size asked for before attaching comes from the
-  report, as the Gain note's does since #732, so a window on either
-  workspace asks for no other height once it shows its first report. A
-  Windows editor test covers both workspaces.
+- [ ] **PLUG-110 — Keep the plug-in window's frame stable.** Once
+  opened, the window changes size only when the user or the host resizes
+  it; what it shows never changes its outside dimensions (jrp, 21 December
+  2026). From the top: the top line (Choose Filter, the filter's name, the
+  status and Bypass), the filter's description, the workspace bar, a
+  problem when there is one, with a line under it, then the workspace,
+  which takes the height left and scrolls inside it, and playback (Gain,
+  Gain mode, Mix and Latency) at the bottom at a fixed height. A problem
+  keeps its headline and what still plays in view; its explanation gives
+  up height to the workspace, down to a few lines, and scrolls. Replaces
+  the automatic growth in the
+  [layout policy](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-policy),
+  with the content-driven host resize requests, the screen-room limit for
+  Technical details and the height a refused request left. Shared C++
+  decides the arrangement; each system measures and draws its controls.
+  Built, with the test, in #772. **Remains:** jrp's one pass of the
+  [window steps](docs/develop/host-testing.md#the-window-in-a-host), which
+  also closes PLUG-76 and PLUG-102's host checks. **Done when** a test on
+  macOS (VST3 and Audio Unit) and on Windows loads filters, refuses files,
+  changes workspaces, opens the disclosures and changes Gain mode, and the window's frame and every playback control
+  stay where they were; and jrp has used it in REAPER, GarageBand and a
+  Windows host at a laptop, a desktop and an ultrawide size.
+- [ ] **PLUG-115 — Escape puts a Mac setting back.** In the macOS
+  windows (VST3 and Audio Unit), Escape in the Gain or Mix box does not
+  put the setting back as it does on Windows: AppKit's field editor takes
+  it as completion (`complete:`). Noticed during VST3-47 (22 December
+  2026). **Done when** Escape there shows the setting again and sets
+  nothing, with a test in `vst3.editor` and `au.editor`.
+- [ ] **PLUG-114 — Shift+Page Down keeps the selection in Technical
+  details.** Pressing Shift with Page Down in Technical details drops the
+  text selection instead of extending it. Minor; noticed during #772
+  (22 December 2026). **Done when** Shift with Page Down and Page Up
+  extend the selection there on macOS and Windows.
 
 LV2 (Linux first; also PipeWire system audio):
 
@@ -429,21 +450,16 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
   there is something to say.** Built in PR #421
   ([decision](docs/project/decisions.md#plug-in-behaviour);
-  [Convolver's window](docs/use/plugin-window.md)). **Remains:** jrp's
-  checks in REAPER (VST3), GarageBand (the Audio Unit) and the Windows VST3,
-  with the window near the bottom of a laptop display and the recovery done
-  from the keyboard with macOS's *Keyboard navigation* on (on 1.2.19, 13
-  December 2026, REAPER and GarageBand kept the name and Choose Filter in
-  place and recovered from the menu; with it off, Tab never reaches Choose
-  Filter, [record](docs/archive/reviews/2026-12-13-mac-todo-session.md)).
-  The guide's `docs/use/images/window-refused-rate.jpg` was retaken on
-  1.4.53, 21 December 2026, with both file names visible. **Done
-  when** loading a valid filter, refusing a replacement and loading a valid
-  one again keeps the name and Choose Filter in place, says what is audible
-  after the refusal and leaves no empty space; ordinary stereo bypass shows
-  no message and a 2-in/6-out crossover's bypass says the outputs are
-  silent; and the host makes room for the taller window, with Choose Filter
-  keeping focus and the controls below it reachable.
+  [Convolver's window](docs/use/plugin-window.md)). The stable frame
+  (PLUG-110) replaced its layout: the window no longer asks the host for
+  room, and a refusal takes height from the workspace. The bypass messages
+  are tested on both systems, and on 1.2.19 REAPER and GarageBand kept the
+  name and Choose Filter in place and recovered from the menu
+  ([record](docs/archive/reviews/2026-12-13-mac-todo-session.md)).
+  **Done when** step 2 of the
+  [window steps](docs/develop/host-testing.md#steps-in-every-host), a
+  refusal and a recovery from the keyboard, passes in REAPER, GarageBand
+  and on Windows in PLUG-110's pass.
 - [ ] **VST3-46 — The gain reduction meter in Studio One.** VST3-45 offers
   PreSonus's `IGainReductionInfo`, checked only by `vst3.adapter`'s
   `gain_reduction_meter`. **Done when** Studio One shows Clip-safe's cut
@@ -551,24 +567,52 @@ relevant to a convolver unless the product changes.
   details and Copy Diagnostics on macOS. On Windows Return left Gain
   pending and Escape closed the window and applied the edit. Switching
   keyboard routing on and back off [isolated the Windows dependency](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#reaper-keyboard-routing-on-windows).
-  Check which keys reach the plug-in. **Done when** W5 and N3 cover
-  activation, commit and cancel without taking shortcuts elsewhere,
-  with a regression test for keys the plug-in handles and a verified
-  workaround for any keys the host keeps.
+  The view now keeps a key the focused control uses (`onKeyDown`), and
+  on Windows a box asks for Return and Escape (`WM_GETDLGCODE`) and no
+  longer sets what was typed when the window closes; `vst3.editor`
+  (`host_keys()`) checks both systems
+  ([contract](docs/develop/plugin-contract.md)). What remains is jrp's
+  recheck of [window steps](docs/develop/host-testing.md#steps-in-every-host)
+  4 and 5 in REAPER, with keyboard routing off, in the next release's
+  smoke test. **Done when** Q4 and Q5 pass there without taking
+  shortcuts elsewhere, or a verified workaround covers any key REAPER
+  still keeps.
 - [ ] **VST3-48 — Announce a new refusal once with Narrator.** In
   [N7 on 1.4.53](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows),
   neither fresh refusal appeared automatically in Speech Recap. Moving
-  to the message exposed the details. Check the notification and spoken
-  result in REAPER. **Done when** a new refusal is announced once without
-  taking focus, an unchanged message stays quiet and clearing with Echo
-  allows the next refusal to be announced.
+  to the message exposed the details. Opening a file made the window take
+  the new report for its first, which it shows without an announcement,
+  and its announcements were live regions set through MSAA, which
+  Narrator does not take up. It now announces a refusal of a file it
+  opened, as a UI Automation notification, which `vst3.editor` hears once
+  for a new refusal, not again for the same one, and again after a
+  recovery, without the focus moving. What remains jrp's [Windows step 3](docs/develop/host-testing.md#the-windows-window-in-a-host)
+  (P3) in the next release's smoke test. **Done when** a
+  new refusal is announced once there without taking focus, an unchanged
+  message stays quiet and clearing with Echo allows the next refusal to be
+  announced.
+- [ ] **VST3-49 — Keep the Mac window test's Tab check on macOS 27.**
+  vst3.yml fails when `vst3.editor`'s Tab check (`tab_reveals()` in
+  `tests/vst3/editor_tests.mm`) had to move the focus itself ("moved by
+  the test"). It passes on CI's macOS 26.7, but macOS 27 acts on Tab only
+  in the active window, and the test's window is not active: on jrp's Mac
+  20 of 80 stops moved with Keyboard navigation off and 68 with it on,
+  none with the window activated ([#772](https://github.com/jrp2014/convolver/pull/772)).
+  Activating the test's window is the likely fix; jrp has preferred tests
+  that do not take the desktop's focus, so weigh activating it only for
+  the Tab check, or accepting the test's own moves on macOS 27 with
+  window step 5 as the check of Tab. **Done when** vst3.yml passes on a
+  macOS 27 runner and still shows that Tab reaches every control.
 - [ ] **VST3-33 — The Windows window level with macOS.** In
   [N7 on 1.4.53](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows)
-  Narrator gave 48% for −12 dB and omitted “wet” for Mix. Make the
-  sliders announce the actual dB and % wet on focus and on changes.
-  Check whether repeated entries in Speech Recap are spoken twice.
+  Narrator gave 48% for −12 dB and omitted “wet” for Mix: it read the
+  trackbars' own UI Automation element, which gives their position, and
+  not the value given through MSAA. Each trackbar now has an element of
+  its own, a slider whose Value is its setting, which `vst3.editor`
+  reads. Check in Windows step 3 (P3) that Narrator says the dB and % wet on focus and on
+  changes, and whether repeated entries in Speech Recap are spoken twice.
   Still to check with a person are focus, tooltips, trackbar clicks
-  and both Narrator and NVDA ([N7](docs/develop/host-testing.md#the-windows-window-in-a-host)).
+  and both Narrator and NVDA ([Windows step 3](docs/develop/host-testing.md#the-windows-window-in-a-host)).
   Other differences from the 28 November 2026 parity check include
   no tooltips on Reload, Reload When the File Changes or the recent files
   (Win32 menus take none); Cause and Fix as plain lines (needs a rich edit
@@ -937,6 +981,13 @@ and weaker atomics without a measurement and a correctness argument.
   control-plane code by design ([implementation map](docs/develop/architecture.md#components-and-source-of-truth)).
   **Done when** a study says whether `HostInstance` can serve it while
   keeping its worker and lifecycle, and jrp decides.
+- [ ] **AU-25 — Keys in the Audio Unit window in REAPER.** REAPER offers
+  keys to a VST3 view first (`IPlugView::onKeyDown`, VST3-47) but has no
+  such offer for an Audio Unit's view, so in REAPER on macOS Space on a
+  focused button in the Audio Unit's window can still start playback.
+  Noticed during VST3-47 (22 December 2026); not checked in REAPER yet.
+  **Done when** REAPER is checked, and either the window keeps the keys
+  its focused control uses or the guide names REAPER's own setting for it.
 - [ ] **AU-24 — Audio Unit refusal figures read whole.** Found with
   DIAG-47: `observe_faults()` reads the refusal count, then the figures,
   without checking the count again, so a render refused meanwhile can mix

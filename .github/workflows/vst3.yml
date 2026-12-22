@@ -235,6 +235,11 @@ jobs:
           "-DCONVOLVER_PLUGINVAL=$env:PLUGINVAL"
       - name: Build actual plugin, preset tool and SDK validator
         run: cmake --build build-vst3 --config Release ${{ matrix.targets }}
+      # PLUG-110: Tab reaches buttons and menus too, so vst3.editor can check
+      # that each one scrolls into view (Keyboard navigation in System Settings).
+      - name: Keyboard navigation for the window's Tab test
+        if: runner.os == 'macOS'
+        run: defaults write -g AppleKeyboardUIMode -int 2
       - name: VST3 validator, pluginval and the VST3 tests
         run: >-
           ctest --test-dir build-vst3 -C Release --output-on-failure --output-junit junit.xml
@@ -298,6 +303,24 @@ jobs:
         run: >-
           sed -n '/load timing (/,/load timing: /p'
           build-vst3/Testing/Temporary/LastTest.log || true
+      # PLUG-110: how the plug-in window shares its opening height out, and
+      # how many controls the Mac's Tab test reached.
+      - name: Window heights
+        if: always() && runner.os != 'Linux'
+        shell: bash
+        run: grep -E '^(window heights|Tab brought)' build-vst3/Testing/Temporary/LastTest.log || true
+      # PLUG-110: as most Macs have it, where Tab reaches the plot and the
+      # typed boxes only. After the tests, whose log it replaces. Either way
+      # this system's window takes every Tab itself.
+      - name: The window without Keyboard navigation
+        if: runner.os == 'macOS'
+        run: |
+          log=build-vst3/Testing/Temporary/LastTest.log
+          taken() { grep '^Tab brought' "$log" && ! grep 'moved by the test' "$log"; }
+          taken
+          defaults write -g AppleKeyboardUIMode -int 0
+          ctest --test-dir build-vst3 -C Release -R '^vst3\.editor$' --no-tests=error --output-on-failure
+          taken
       # PERF-13: every callback's record, with the build and machine.
       - name: Keep the load-timing records
         if: always()
@@ -310,11 +333,15 @@ jobs:
       # VST3-12: the Windows window as vst3.editor drew it, with a filter
       # playing and with one refused (docs/develop/plugin-testing.md#vst3-tests).
       - name: Keep the window's pictures
-        if: always() && runner.os == 'Windows'
+        if: always() && runner.os != 'Linux'
         uses: actions/upload-artifact@v7
         with:
-          name: vst3-window-windows${{ matrix.arch && '-Win32' || '' }}-attempt-${{ github.run_attempt }}
-          path: build-vst3/plugins/vst3/vst3-editor*.bmp
+          name: >-
+            vst3-window-${{ runner.os == 'macOS' && 'macos' || 'windows'
+            }}${{ matrix.arch && '-Win32' || '' }}-attempt-${{ github.run_attempt }}
+          path: |
+            build-vst3/plugins/vst3/vst3-editor*.bmp
+            build-vst3/plugins/vst3/vst3-editor*.png
           retention-days: 14
           if-no-files-found: ignore
       # The newest pluginval beta or release candidate, when one is newer than
@@ -452,14 +479,15 @@ jobs:
   # from its preset list, takes a Latency through its parameter, saves,
   # reopens and exports the session in separate processes, and the export
   # must match the oracle in time (tests/plugins/ardour_tests.py, which the
-  # LV2 workflow runs on the LV2 bundle). Ardour is the image's Ubuntu
-  # package (Ardour 9 on Ubuntu 26.04).
+  # LV2 workflow runs on the LV2 bundle). Ardour is its newest release, built
+  # from source and cached (HOST-25): a build takes 20 to 33 minutes of the
+  # limit.
   ardour:
     # Skipped with the sdk job when the scope job finds nothing to build.
     needs: sdk
     name: Ardour (headless)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -471,10 +499,10 @@ jobs:
         with:
           lock: vst3-sdk-lock
           sources: vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk
-      - name: Ardour and libraries
-        run: |
-          scripts/apt_install.sh --no-install-recommends ardour ninja-build libsndfile1-dev
-          python scripts/release/resolve.py packages ardour
+      - name: Build tools and libraries
+        run: scripts/apt_install.sh --no-install-recommends ninja-build libsndfile1-dev
+      - name: Newest Ardour
+        uses: ./.github/actions/ardour
       # The newest compiler on this image (docs/develop/build.md#compilers-and-ci-machines).
       - uses: ./.github/actions/newest-compiler
         with:

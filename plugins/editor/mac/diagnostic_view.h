@@ -17,8 +17,9 @@
 // files, and reloaded, by hand or when it changes while the window is open
 // (VST3-11). Native AppKit controls in stack views (auto layout), so screen
 // readers, keyboard use, dark mode and text scaling come from the system;
-// the window fits its content, and a meter refresh changes only Speakers'
-// words, never its size. It reads and sets everything through blocks a
+// PLUG-110: the window keeps the size it is given, the top and playback
+// at its edges and the workspace scrolling between them, and a meter
+// refresh changes only Speakers' words. It reads and sets everything through blocks a
 // format supplies (the Audio Unit's custom properties and parameters;
 // VST3's edit controller), on the main thread, and never touches the
 // processor or the audio thread
@@ -165,25 +166,33 @@ typedef BOOL (^ConvolverMeterReset)(void);
 @property(readonly, nonatomic) NSView* detailsWorkspace;
 // Shows the bar's `segment`, as clicking it does.
 - (void)showWorkspace:(NSInteger)segment;
-// The height the host gives the window when it keeps it smaller than its
-// content (VST3: a host that refuses or cuts a resize); 0, as at first,
-// when it does not. The problems area's text, Speakers' rows and Technical
-// details then give up height, down to a few lines each, and scroll, so
-// everything stays in reach.
-@property(nonatomic) CGFloat availableHeight;
-// EDGE-2: a size the host gave the view other than its own: the user
-// resized the window (`user`: kept as the window's least height and
-// remembered for the next window), or the host kept it to this size. The
-// view takes the width, 560 points or more, and fits its height to
-// the content and the height given (fit_height() in window_model.hpp). An
+// EDGE-2, PLUG-110 (the stable frame): a size the host gave the view other
+// than its own: the user resized the window (`user`: remembered for the next
+// window), or the host gave it this size. The view takes it, whatever it
+// is, and lays itself out for it (frame_layout() in window_model.hpp); it
+// never asks for another size, and nothing it shows changes its frame. An
 // Audio Unit's host gives it by setting the view's frame.
 - (void)takeSize:(NSSize)size user:(BOOL)user;
-// The nearest size to `size` the view can take: its width 560 points or
-// more, and at least the height its content takes at the view's
-// width with the plot and the scrolling parts at their least.
+// The nearest size to `size` the view gives a host: its width from 560
+// points, and at least the least height, measured from the controls at the
+// system's text size and never from what shows (least_height()).
 - (NSSize)sizeWithin:(NSSize)size;
-// How many times the view has laid itself out and fitted its height, for
-// the tests: a meter refresh must not.
+// VST3-47: a key the host offers the view before using it as its own
+// shortcut (IPlugView::onKeyDown, as REAPER does, which otherwise starts
+// playback on Space): the control with the focus in this view gets
+// `event`, as AppKit would have given it. YES if that control (or a view
+// between it and this one) used it; NO, for the host to keep, if it went
+// unused, if no control here has the focus, if the focus is in text no one
+// types in (which takes every key), or for a shortcut with Command or
+// Control. A press passed on here is not given to the control again by
+// a host that dispatches it as well.
+- (BOOL)takeHostKey:(NSEvent*)event;
+// The release of a key takeHostKey: kept, given to the control with the
+// focus as the press was (a button acts on Space's release), and not
+// again by a host that dispatches it as well.
+- (BOOL)tookHostKeyUp:(NSEvent*)event;
+// How many times the view has laid itself out, for the tests: a meter
+// refresh must not.
 @property(readonly, nonatomic) NSUInteger fitCount;
 // PLUG-50, PLUG-76: Choose Filter, a pull-down (its first item is its title): Choose File…, Reload
 // (named for the file, as "Reload room.cfg"), Auto-Reload While Window Is Open (ticked by default),
@@ -204,8 +213,9 @@ typedef BOOL (^ConvolverMeterReset)(void);
 @property(readonly, nonatomic) NSArray<NSSlider*>* settingSliders;
 @property(readonly, nonatomic) NSArray<NSPopUpButton*>* settingMenus;
 @property(readonly, nonatomic) NSArray<NSTextField*>* settingValues;
-// PLUG-23: under Mix, why it has no effect (the report's mix note); hidden
-// while Mix applies. The Mix slider and its value are disabled meanwhile.
+// PLUG-23: under Mix, why it has no effect (the report's mix note); empty
+// while Mix applies, in a slot of fixed height (PLUG-110). The Mix slider and its value are
+// disabled meanwhile.
 @property(readonly, nonatomic) NSTextField* mixNoteField;
 // In Details, Host and signal: one label and one value (value and note) per fact.
 @property(readonly, nonatomic) NSArray<NSTextField*>* audioLabels;

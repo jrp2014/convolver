@@ -2,10 +2,14 @@
 """Drive a live child, stopping the PCM clock between blocks."""
 
 import array
+import contextlib
+import errno
 import faulthandler
 import http.client
 import json
 import math
+import os
+import select
 import signal
 import socket
 import struct
@@ -13,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import wave
 from pathlib import Path
@@ -227,6 +232,82 @@ class Stream(unittest.TestCase):
         self.player.stdout.close()
         self.player.stderr.close()
         self.player = None
+
+    def test_quick_exits(self):
+        # ROBUST-26: the player ends as soon as its input does, however soon
+        # that is after its control thread starts. The pump used to shut the
+        # socket down while the control thread entered recv(), which macOS
+        # can miss: 25 of 3,600 such exits hung on a GitHub macOS runner
+        # loaded with two busy processes per CPU, none on an idle one, and
+        # Linux never misses it. So this guards the exit everywhere but
+        # catches that regression only sometimes, on a loaded Mac.
+        for i in range(100):
+            sock, child = socket.socketpair()
+            player = subprocess.Popen(
+                [ENGINE, '--control-fd', str(child.fileno()), *self.args],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                pass_fds=(child.fileno(),),
+            )
+            child.close()
+            partial = i % 2
+            try:
+                out, err = player.communicate(struct.pack('<f', 0.5) + b'\0' * partial, timeout=10)
+            except subprocess.TimeoutExpired:
+                player.kill()
+                player.communicate()
+                self.fail(f'exit {i} hung after its input ended')
+            finally:
+                sock.close()
+            self.assertEqual((player.returncode, out), (partial, struct.pack('<f', 0.25)), err)
+
+    def test_exit_while_replies_wait(self):
+        # A controller that sends requests and never reads the replies fills
+        # both directions of the channel, so the control thread waits to
+        # send. The end of the input still ends the player. This guards the
+        # wait in reply(); before ROBUST-26 a shutdown() ended a blocked
+        # send() instead.
+        self.start()
+        self.sock.settimeout(0)
+        requests, sent = b'{"status":true}\n' * 64, 0
+        while select.select([], [self.sock], [], 0.5)[1]:
+            with contextlib.suppress(BlockingIOError):
+                sent += self.sock.send(requests)
+        self.assertGreater(sent, len(requests))
+        self.player.stdin.close()
+
+    def test_exit_during_a_slow_load(self):
+        # A load that waits on file I/O (here a named pipe with a writer that
+        # sends nothing) holds the control thread. When the input ends, the
+        # controller still sees the channel close at once; the player exits
+        # once the load returns.
+        fifo = self.files[0].with_name('slow.wav')
+        os.mkfifo(fifo)
+        self.args.append(fifo)
+        self.start()
+        self.sock.sendall(b'{"load":3}\n')
+        for _ in range(500):
+            try:
+                writer = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+                break
+            except OSError as error:
+                self.assertEqual(error.errno, errno.ENXIO)
+                time.sleep(0.01)
+        else:
+            self.fail('the player never opened the named pipe')
+        try:
+            self.player.stdin.close()
+            self.assertEqual(self.reader.read(), b'')
+        finally:
+            os.close(writer)
+            # The loader may open the file again: let each open see a writer
+            # come and go until the player has ended.
+            deadline = time.monotonic() + 10
+            while self.player.poll() is None and time.monotonic() < deadline:
+                with contextlib.suppress(OSError):
+                    os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+                time.sleep(0.01)
 
     def test_extended_stream_with_changes(self):
         # Ten seconds of audio pass while 160 groups are queued, refused while
