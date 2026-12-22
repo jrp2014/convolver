@@ -120,6 +120,7 @@ goes first whenever one is found.
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
 | **LV2-4** | The Jalv and Carla windows, REAPER on Linux and PipeWire on a real sound card | A Linux tester |
+| **PLUG-112** | The Linux window prototype, step 1 of the [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps): built and checked in CI, then seen in REAPER, Ardour, Qtractor and Carla on a Linux desktop | A Linux desktop (a virtual machine on jrp's Mac, or a tester); then jrp's choice of face |
 | **HOST-20**, **HOST-21**, **HOST-22** | Convolver without a plug-in host: a JACK client, a PipeWire device, then ALSA alone | A user whom Jalv and PipeWire's `filter-chain` do not serve; for HOST-22, a user with a dedicated ALSA installation |
 | **CFG-1**, then **CFG-2** | Other `.cfg` readers, then importing and exporting their formats | Access to Roon, JRiver or Audiolense workflows |
 | **VST3-5** | Progress for slow filter preparation | A workload that needs it; PERF-3's [measurements](docs/develop/fft-measurements.md#supported-workloads) showed none, though 60 s and large 96 kHz multichannel filters may |
@@ -302,6 +303,20 @@ done once for all three formats:
   pairs its halves. **Done when** jrp has the report and has decided, and
   the plan is archived; a plug-in identity or saved state changes only by
   his decision.
+- [ ] **PLUG-112 — Prototype the Linux window as a separate window
+  program.** Step 1 of the
+  [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps):
+  an opt-in build of a window program that the VST3 plug-in starts and the
+  host shows inside its plug-in window, with the window's top line only
+  (what plays, **Choose Filter…**, **Bypass** and a refusal's text) in
+  three faces, Qt 6, GTK 4 and a web page. It ships nothing. **Done when**
+  CI has opened, used, closed and reopened each face under a virtual
+  display, with two instances, with the host closing first and with the
+  program killed, and kept pictures and the list a screen reader is
+  offered; the record says what REAPER, Ardour, Qtractor and Carla did on
+  a Linux desktop with keyboard focus, resizing, a scaled display, the file
+  dialog and XWayland; and jrp has chosen the face, or the fallback, for
+  VST3-13 and LV2-6.
 - [ ] **PLUG-102 — Today's window in the Option E layout.** Step 1 of the
   [filter banks plan](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery),
   after PLUG-101: both windows rebuilt to the agreed layout with today's
