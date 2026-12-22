@@ -248,6 +248,13 @@ std::string copy_data(const ResponseContent&);
 // allows. Returned in the order given.
 std::vector<double> spread_labels(const std::vector<double>& wanted, double gap, double low,
                                   double high);
+// Where each label under an axis starts: centred on `centres` (in the
+// window's units, left to right), `widths` wide, within `low` to `high`.
+// One that would come within `gap` of the next is left out, so the last
+// always shows. Returned in the order given.
+std::vector<std::optional<double>> axis_label_places(const std::vector<double>& centres,
+                                                     const std::vector<double>& widths, double gap,
+                                                     double low, double high);
 // The speaker whose curve passes nearest a click: `x` in the panel's units,
 // `y_fraction` from the panel's bottom (0) to its top (1). None when no
 // speaker's curve lies within `tolerance` (a fraction of the height).

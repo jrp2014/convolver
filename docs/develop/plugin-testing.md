@@ -432,20 +432,32 @@ project marked changed, the Gain mode menu leading the Gain row (the Gain
 slider disabled and its value read-only outside Manual, with the note under the row), the
 Choose Filter menu's items with the file under Recent, its Reload (named
 for the file), a change to the file reloaded on the second check (not with
-Auto-Reload While Window Is Open unticked, and not when the file is gone), Copy Diagnostics, a resize request when the folded
-lines open, and `removed()`. EDGE-2: it resizes the window as a host does
+Auto-Reload While Window Is Open unticked, and not when the file is gone), Copy Diagnostics, the folded
+lines opening with no resize request (PLUG-110: the frame and Gain unmoved, the workspace
+scrolling with its scrollbar in sight), and `removed()`. EDGE-2: it resizes the window as a host does
 (`checkSizeConstraint`, then `onSize`): sizes too narrow and too short
-brought to 560 points and the content's least height, and 5,000 points
-taken; at 760 points the plot 200 points wider and taller and Show Cursor
-and Copy Data beside Plot shows; at the least height the plot at its
-least; at 560, 760, 1,280, 1,920 and 3,440 points (laptop, desktop and
-ultrawide) the plot as wide as the window allows, Gain's slider and the
-Response headline's lines at a readable width, the slider and its value
-together, the buttons at their own size and nothing outside the window;
-and the size remembered for the next view. The Windows test does the same in its own function, with a drag
+brought to 560 points and the least height, and 5,000 points taken; at 560
+points every note under Gain and Mix and beside Latency whole in its slot;
+at 760 points the plot 200 points wider and taller, Show Cursor and Copy
+Data beside Plot shows, and neither Show Cursor nor the focus on the plot
+moving anything; at the least height the plot at its least, and with Plot
+options open Tab bringing each control it reaches into view, twice round
+(buttons and menus too where macOS's Keyboard navigation is on; the
+workflow runs the test with it on, then off), the same below that height,
+where the body scrolls, and a focus no key moved scrolling nothing; a refusal at 560 × 640
+with scroll bars beside what is cut short; every frequency label under the
+plot at 560; a host's window freed with the
+view still in it (`tests/native/freed_window.h`, in the Audio Unit's test
+too); at 560, 760,
+1,280, 1,920 and 3,440 points (laptop, desktop and ultrawide) the plot as
+wide as the window allows, Gain's slider and the Response headline's lines
+at a readable width, the slider and its value together, the buttons at
+their own size and nothing outside the window; the size remembered for the
+next view, and a size the host gives without asking first taken but not
+remembered. The Windows test does the same in its own function, with a drag
 that changes only the width (the window and the host's frame the same
 height after it), the size remembered after the host destroys its window
-first, the Tab order along Plot shows' line, Impulse hiding Plot options and Speakers
+first, the next window opening at it within the screen's work area, the Tab order along Plot shows' line, Impulse hiding Plot options and Speakers
 keeping the height and playback's place. With a 2→6 crossover on a six-channel bus
 (PLUG-22 and PLUG-23) it checks that Mix is dimmed with the mix note under
 it over three refreshes, while Gain stays enabled, and that Host channels
@@ -501,9 +513,14 @@ was fixed meanwhile opens without the refusal's height. PLUG-68: a plain
 click on the Gain track after typing without Return sets nothing for the
 typing: the only edit is the click's own, when the trackbar pages for a sent
 click, and the box then shows the setting.
-It keeps two pictures of the window, `vst3-editor.bmp` and
-`vst3-editor-refused.bmp` in the build's `plugins/vst3` folder, which the VST3
-workflow keeps with the run. Under Wine, where a Linux session can run it
+It keeps pictures of the window in the build's `plugins/vst3` folder:
+`vst3-editor.bmp` and `vst3-editor-refused.bmp`, and Response at the opening
+size as `vst3-editor-response.bmp` and `vst3-editor-response-refused.bmp`.
+On macOS the test keeps those last two as `vst3-editor.png` and
+`vst3-editor-refused.png`. The VST3 workflow keeps them with the run. For the
+same two states both tests print what each part of the window's height gets
+(`window heights`, in the job's **Window heights** step), the blank part of
+each note's slot included. Under Wine, where a Linux session can run it
 cross-compiled with MinGW, it skips the UI Automation names and values, which
 Wine does not give.
 
@@ -781,23 +798,28 @@ Five CTest tests run when the adapter is built (label `au`):
   sanitizer report does, and after it is killed (CI-27). Each run starts
   with a log past 1 MiB, so the line it writes rotates the earlier text to
   `.old`, and both files must be collected.
-- `au.editor`: the window (AU-6). With a refusal showing, `details_scroll`
-  leaves 150 points below the host window, opens Technical details, then
-  checks a second expansion with more space. Both Mac editor tests check
-  the scrollbar on a long report (PLUG-109). The report and diagnostics properties
+- `au.editor`: the window (AU-6). `details_scroll` checks that the
+  workspace keeps its place across refreshes and new details, that each
+  workspace keeps its own place, and that with a refusal showing, opening
+  Technical details leaves the frame and the host window as they were with
+  the workspace's scrollbar in sight (PLUG-109, PLUG-110). PLUG-110's
+  regression test is in `files()`: loading filters, a refused file and its
+  recovery, watching, bypass, every workspace in turn, Technical details
+  opened and closed and each Gain mode leave the frame and every playback
+  control where they were. The report and diagnostics properties
   (types, read-only, change notifications; the report decodes whole) for a stereo preset on a mono
   track (and a preset restored again and again, whose identical failure is
   logged once), then the view the factory makes, attached to an off-screen
-  window: its size fitted to the content whatever size the host offers
-  (between 300 and 680 points high), four idle refreshes building no
+  window: its opening size, 560 by 640 points with no size remembered,
+  whatever size the host offers, four idle refreshes building no
   report and a Gain the host changed building exactly one at the next
   refresh and none at the one after (PERF-64; the unit runs in the test's
   process, so a host's cross-process transport is not covered), the message (problem, what plays, and
   the Cause and Fix rows), Choose Filter highlighted as the fix's button (no
   second button in the message), the note's row, the Host and signal facts, and Copy Diagnostics and
-  Show Log in Finder at the right of the disclosure row, in that order, the view
-  ending just under that row, the folded technical details making it taller
-  when opened and closing back to the same height, the Audio facts (the mono track's Channels line marked
+  Show Log in Finder at the right of the disclosure row, in that order, the folded
+  technical details, opened, scrolling the workspace without moving the
+  frame, the disclosure or Gain, and closed again, the Audio facts (the mono track's Channels line marked
   as a problem in words), the heading (the filter's name and status), the Gain and Mix sliders (ranges,
   a slider setting its parameter, a value typed through the field editor
   setting it and keeping the box's focus after Return, clamped at the
@@ -810,11 +832,12 @@ Five CTest tests run when the adapter is built (label `au`):
   in the field, and a restored preset updating that field after Return
   while it still has focus), the window following the
   host window's light and dark appearance, EDGE-2's view resizing with its
-  host's window (a frame set outside a live resize kept as the view's own,
-  a size taken for its width, Show Cursor and Copy Data beside Plot shows
-  at 760 points and back under Plot options at the least width, nothing
+  host's window (PLUG-110: every frame the host sets taken and laid out
+  for, the plot taking the extra width and height, Show Cursor and Copy
+  Data beside Plot shows at 760 points and back under Plot options at the
+  least width, Bypass inside a window narrower than that, nothing
   remembered for a size that is not the user's, and a size set during a
-  live resize taken and remembered as the user's), the Gain mode menu leading the
+  live resize remembered as the user's and the next window opening at it), the Gain mode menu leading the
   Gain row (a choice setting the parameter, the Gain slider dimmed while
   its box or the note under the row says what plays, and a host change
   back to Manual re-enabling the Gain slider). A separate check (PLUG-102)

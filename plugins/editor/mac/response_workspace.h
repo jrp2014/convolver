@@ -48,9 +48,13 @@ typedef void (^ConvolverResponseStop)(void);
 - (void)showContent:(const convolver::view::ResponseContent&)content;
 // Show Cursor, or the plot focused.
 @property(nonatomic) BOOL showsCursor;
+// Whether it is drawn: Show Cursor, or the plot focused.
+@property(readonly, nonatomic) BOOL cursorShown;
 // Where the cursor is, in the first panel's x units (Hz or seconds); NaN
 // for the middle of the axis.
 @property(nonatomic) double cursorX;
+// The labels drawn under the plot: those with room (axis_label_places()).
+@property(readonly, nonatomic) NSArray<NSString*>* axisLabels;
 // A click on a speaker's curve.
 @property(copy, nonatomic, nullable) void (^selected)(std::size_t output);
 // The cursor moved or was shown or hidden.
@@ -77,7 +81,7 @@ typedef void (^ConvolverResponseStop)(void);
 @property(copy, nonatomic, nullable) void (^heightChanged)(void);
 // EDGE-2: the workspace's width, as the window's changes (the width made at
 // is the smallest), and the plot's height (or the Routing table's), as the
-// window shares out its height (fit_height()).
+// window shares out its height (frame_layout()).
 - (void)setWidth:(CGFloat)wide;
 @property(nonatomic) CGFloat plotHeight;
 // Whether Show Cursor and Copy Data stand beside Plot shows, as they do

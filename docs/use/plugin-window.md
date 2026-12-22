@@ -38,26 +38,33 @@ mode, Mix and Latency, and show the Status parameter, but not the filter's
 description, the problems area or Choose Filter: switch to the plug-in's own
 view to choose a filter.
 
-The first window opens 560 points wide (on Windows, 560 units of 1/96
-inch, larger at higher display scaling) and as tall as its content. Where
-the host lets you resize a plug-in's window, drag its edge to make it as
-wide and as tall as you like. The plot, the Routing table and file names
+The first window opens 560 points wide and 640 tall (on Windows, units of
+1/96 inch, larger at higher display scaling); later windows open at the
+size you last dragged one to, within the main screen. After that the window
+changes size only when you or the host resize it: nothing it shows makes
+it grow or shrink. The top line, with **Bypass**, stays at the top, and
+Gain, Gain mode, Mix and Latency stay at the bottom. Between them,
+Response, Speakers or Details scrolls when it holds more than fits, with a
+scrollbar in view, and each keeps its place when you switch to another.
+
+Where the host lets you resize a plug-in's window, drag its edge to make it
+as wide and as tall as you like. The plot, the Routing table and file names
 take the extra width. Messages, notes and Technical details, with the
 buttons beside them, stay as wide as in the smallest window (lines of
 about 75 characters), and the Gain, Mix and Latency rows keep their
 controls and values together, so a wider window is never harder to read.
-Buttons keep their size. A taller window gives the room to the plot. A shorter window takes height from the
-plot first, then from the parts that scroll. In a VST3 host the window
-cannot be made narrower than 560 or shorter than that least. The next
-window opens at the width you gave the last one, and at least at the
-height. Everything is in the window at its smallest size, so a host that
-does not let you resize it loses nothing.
-
-On macOS, **Technical details** keeps a scrollbar visible when there is
-more to read. Scroll inside the report to reach the Log line. Near the
-bottom of the screen, the window uses the room left below it. The problem
-text and the report can each shrink to a few lines. If there is less
-room than that, move the host's window up and reopen the details.
+Buttons keep their size. A taller window gives the room to the plot. A shorter window takes height
+from a problem's explanation first, which keeps what still plays and the
+fix in view (a reason too long for the window keeps three lines, and you
+scroll the explanation for the rest), then from the plot. In a VST3 host the window cannot
+be made narrower than 560 or shorter than its least height, which depends
+on the system's text size, not on what the window shows. A host that keeps
+the window smaller than that still lets you reach everything: the window
+scrolls under the top line, and sideways when it is narrower, with Bypass
+always in view. In a very narrow window the filter's name, then the status
+(which the problems area also gives), then Choose Filter make way for
+Bypass, and come back as the window widens. A size the host or the screen limits the window to is not
+remembered for the next one.
 
 ## What the window shows
 
@@ -241,7 +248,26 @@ top, the window has:
   the project and plays once the host's sample rate and channels call for
   it, and an entry that plays and has not changed plays on, its tail
   unbroken.
-- **The problems area**, under the top line, shown only when there is
+- **The filter in one line**, under the top line (blank with no filter):
+  `2 in → 2 out · 48000 Hz · 1.37 s long`, then the speakers its outputs
+  are labelled for, when the filter names them. Hold the pointer over it
+  for the length in taps. These are the filter's values; Host and signal
+  (in Details) gives the host's, which need not be the same: a filter made
+  for 2 inputs on a host track with 6, say. On **Mismatch**, the line starts
+  with **Filter**. When the sample rate rules out every entry in a list,
+  the problems area suggests up to three rates that fit the track's channels
+  before listing the entries. Convolver keeps the list and tries it again
+  when the host next starts the plug-in. The watch note, while
+  Auto-Reload is on, sits at the end of the same line, so turning it on or
+  off moves nothing.
+- **Show: Response · Speakers · Details**, a bar under the
+  filter's line that chooses what the lower part of the window shows; a
+  problem arriving or clearing never moves it. The first window opens on Response; after that,
+  each window opens on the one shown last, in any Convolver window the
+  host has open. While samples have gone over full scale, Speakers'
+  button carries a warning sign, so it shows from the others too.
+- **The problems area**, under the Show bar, with a line below it to set it
+  apart from Response, Speakers or Details, shown only when there is
   something to say and gone again once resolved, so normal playback leaves
   no empty gap. It shows the problem whole, in a box with a symbol: red with
   a cross for a refused file, Load failed or a plug-in that gives the window
@@ -257,7 +283,8 @@ top, the window has:
   dry-path bypass uses the Bypass checkbox and Bypassed status alone, while
   Status and Copy Diagnostics still say that the input plays unfiltered; see
   [bypass](plugin-settings.md#bypass)). The text under the first line
-  scrolls when it is longer than about a dozen lines, and can be selected
+  scrolls, with a scroll bar in view, when it is longer than about a dozen
+  lines or than the window has room for, and can be selected
   and copied; the window refreshing as audio plays never changes it, nor
   the box's size. It explains as the log does, in parts:
 
@@ -326,23 +353,6 @@ top, the window has:
   Windows, “click the arrow on Choose Filter”, since the button itself opens
   the file dialog). Without examples, the window leaves out this
   sentence. Windows also hides the submenu.
-- **The filter in one line**, under the problems area:
-  `2 in → 2 out · 48000 Hz · 1.37 s long`, then the speakers its outputs
-  are labelled for, when the filter names them. Hold the pointer over it
-  for the length in taps. These are the filter's values; Host and signal
-  (in Details) gives the host's, which need not be the same: a filter made
-  for 2 inputs on a host track with 6, say. On **Mismatch**, the line starts
-  with **Filter**. When the sample rate rules out every entry in a list,
-  the message above suggests up to three rates that fit the track's channels
-  before listing the entries. Convolver keeps the list and tries it again
-  when the host next starts the plug-in. The watch note, while
-  Auto-Reload is on, sits at the end of the same line, so turning it on or
-  off moves nothing.
-- **Show: Response · Speakers · Details**, a bar that chooses what the
-  space under it shows. The first window opens on Response; after that,
-  each window opens on the one shown last, in any Convolver window the
-  host has open. While samples have gone over full scale, Speakers'
-  button carries a warning sign, so it shows from the others too.
 - **Response**: a plot of what the playing filter does, from the chosen
   input to each output it reaches, and one finding about the selected
   speaker under it. Convolver analyses the filter in the background while
@@ -387,7 +397,8 @@ top, the window has:
     the view has Smoothing.
   - With **Show Cursor** on, a line under the plot reads each curve's
     value where the cursor stands, such as `Cursor at 63.0 Hz: Out 1
-    −1.8 dB · Out 2 −28.4 dB`. Click or drag on the plot to move it; with
+    −1.8 dB · Out 2 −28.4 dB`. The line's room is always there, so
+    showing it moves nothing. Click or drag on the plot to move it; with
     the plot focused, Left and Right move it one step (Shift for ten),
     Home and End go to the ends.
   - Under the caption, the finding about the selected speaker, in bold,
@@ -559,7 +570,8 @@ top, the window has:
     shows does not replace a more exact one, or one the host has set since.
     Mix is labelled Dry and Wet at its ends. When there is no dry signal
     (a crossover, say: see [bypass](plugin-settings.md#bypass)) Mix has no effect, so its
-    label and slider are dimmed and a note under them says why. A host that shows
+    label and slider are dimmed and a note under them says why. Each note
+    has room kept for it, so one coming or going moves nothing. A host that shows
     Convolver's window shows it instead of its generic controls, so the
     settings are here. Moving a slider changes the setting and tells the
     host, and the sliders follow changes the host makes (automation, its own
@@ -610,12 +622,8 @@ above, except:
 - **Bypassed** can appear before the next audio block. If the sound seems
   unchanged, [copy diagnostics](report-a-problem.md#2-collect-convolvers-messages)
   while playing to compare the window with the last audio processed.
-- The window grows when you show the technical details. You can scroll
-  through long reports. The plug-in asks the host to fit the window
-  to the contents. A host that keeps the window shorter gets the top line at
-  its top, and the problem's text, Speakers' lines and the technical
-  details scroll in less room, down to a few lines each; one that then
-  gives more room has it used.
+- The plug-in never asks the host to resize its window once it is open:
+  showing the technical details scrolls Details instead.
 - The software line names macOS AudioToolbox as the reader of sound files,
   as in the Audio Unit.
 
@@ -629,7 +637,10 @@ as the VST3 window above, except:
   travel a step: 1% wet for Mix) and Page Up and Page Down (10%). A drag
   is one change for the host's undo; each key press is one change.
   Ctrl-click a trackbar to put it back to its default (0 dB, 100% wet), as
-  Option-click does on macOS.
+  Option-click does on macOS. The mouse wheel changes Gain, Mix, Gain mode
+  or Latency only once you have clicked it or reached it with Tab;
+  otherwise it scrolls the window, so scrolling past them changes
+  nothing.
 - Choose Filter is a split button: its main part is Choose File…, and its
   arrow opens the menu. The file dialog is Windows' own, and the host's
   window waits while it is open.
@@ -647,7 +658,7 @@ as the VST3 window above, except:
   can be selected and copied; other labels cannot. Speakers' lines are all
   in the ordinary text colour (`no audio now` is not grey); the words say it.
 - The technical details fold away under a **Show technical details**
-  checkbox. Scroll inside the details to read a long report.
+  checkbox. Scroll down to read a long report.
 - Tab and Shift+Tab move between the window's controls, unless the host
   takes those keys for itself first.
 - The window gives screen readers control names and slider values through

@@ -1020,6 +1020,7 @@ FORMAT_REFERENCES = {
         'plugins/au/CMakeLists.txt': 'compiles the window; editor changes run the Audio Unit',
         'plugins/au/view_factory.mm': 'shows the window; Audio Unit code',
         'tests/au/editor_tests.mm': 'tests the window; Audio Unit code',
+        'tests/native/freed_window.h': 'only those two tests include it',
         'scripts/check_repository.py': 'a comment',
         'tests/repository_checks_tests.py': 'made-up paths in its own test repository',
     },

@@ -465,7 +465,7 @@ ask "E2. Did the Gain box show Estimated's figure at once, and the level on the 
 pause "Quit REAPER (don't save)."
 
 say ""
-say "== F. A list that follows the host's format, and Reservoir saved, in REAPER (about 13 minutes)"
+say "== F. A list that follows the host's format, and Reservoir saved, in REAPER (about 14 minutes)"
 LIST_PROJECT="$WORK/list-follows-format.rpp"
 pause "Open REAPER and $(rate_steps 48000). New project; put $WORK/transients-48000-stereo.wav on a stereo track, insert Convolver (VST3), and in its window Choose Filter > Choose File... > $LIST. Play the first 7 s, and open Technical details in the window."
 ask "F1. Each click back 3 times, a falling staircase on the meter? Window: badge Active, Sample rate 48000 Hz, Channels 2 in -> 2 out? List entry names echo-48000-stereo?"
@@ -490,13 +490,17 @@ pause "Stop. Mute the six-channel track from F5 (its M button). On the FIRST tra
 run ls -l "$RESERVOIR_PROJECT"
 pause "Open REAPER, open $RESERVOIR_PROJECT, note roughly how long opening took, open Convolver's window on the first track and play the first 10 s."
 ask "F6. Reservoir (Try an Example): after each click a long, dark wash that keeps ringing, before and after reopening? Window after reopening: reservoir.txt, badge Active? Did saving and opening each take a few seconds at most (say how long)?"
-# PLUG-109 and EDGE-2 (21 December 2026): Technical details shows that it
+# PLUG-109, PLUG-110 and EDGE-2 (21 December 2026): Details shows that it
 # scrolls even where macOS hides scroll bars, and the window resizes.
 pause "Set System Settings > Appearance > Show scroll bars to When scrolling. In Convolver's window open Technical details, without scrolling it yet."
-ask "F7. Before you scroll, does Technical details show a scroll bar? Scrolling inside it, do you reach the Log line, with About these figures ending in a full sentence?"
+ask "F7. Did the window keep its size, with a scroll bar beside Details before you scroll? Scrolling, do you reach the Log line, with About these figures ending in a full sentence?"
 pause "Close Technical details. Drag the corner of REAPER's window holding Convolver to make it wider and taller, then close Convolver's window and open it again."
 ask "F8. Did Convolver's window follow the drag, with the plot taking the extra room and nothing cut off? Did it reopen at the size you gave it?"
-pause "Set Show scroll bars back as you had it, and quit REAPER (don't save)."
+# PLUG-110: macOS 27 acts on Tab only in the active window, which the editor
+# test's is not, so a host has to show Tab at work there.
+pause "Turn System Settings > Keyboard > Keyboard navigation on. In Convolver's window choose Show: Response, click in the Gain box and press Tab until the focus is back in the Gain box. Then turn Keyboard navigation off and do the same again."
+ask "F9. With Keyboard navigation on, did Tab reach the menus, buttons and sliders too, each scrolled into view? With it off, did it still go between the Gain box, the plot and the Mix box? Did it stick anywhere, or leave Convolver's window for REAPER's?"
+pause "Set Keyboard navigation and Show scroll bars back as you had them, and quit REAPER (don't save)."
 
 say ""
 say "== G. Audio Unit on Apple silicon: GarageBand (about 9 minutes)"
@@ -514,9 +518,10 @@ ask "G2. Window: badge Loaded, Sample rate 44100 Hz? Each click back 3 times, a 
 if DOWNLOADS_COPY=$(mktemp -d "$HOME/Downloads/convolver-g3.XXXXXX") && run cp -R "$WORK/echo-44100-stereo" "$DOWNLOADS_COPY/"; then
   pause "Turn the plug-in's bypass off. In the window, Choose File..., press Command-Shift-G and open $DOWNLOADS_COPY/echo-44100-stereo/filter.cfg. Then play the first 7 s again."
   ask "G3. Does Could not load identify the copy in Downloads and Still playing the installed example? Does the red box say macOS prevents this Audio Unit from reading Downloads and suggest copying the folder to Music/Convolver? Badge still Loaded and each click back 3 times on the meter? Open Technical details and record the reason under Failed load details."
-  # PLUG-109: expanded details near the bottom of the screen stay on it.
+  # PLUG-109, PLUG-110: opening the details never grows the window, so near
+  # the bottom of the screen it stays on it.
   pause "Close Technical details. Move GarageBand's Convolver window down until its bottom edge is near the bottom of the screen, then open Technical details again."
-  ask "G3a. Does the whole window, playback at its foot included, stay on the screen, with Technical details shorter and scrolling (a scroll bar showing)?"
+  ask "G3a. Does the window keep its size and stay on the screen, playback at its foot included, with a scroll bar beside Details?"
   pause "Close Technical details and try to drag the corner of GarageBand's Convolver window wider."
   ask "G3b. Could you resize it? If so, did Convolver's window follow, the plot taking the room, with nothing cut off?"
   run rm -rf "$DOWNLOADS_COPY"

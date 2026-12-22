@@ -109,8 +109,9 @@ CONVOLVER_SETTING* choice(AudioUnit unit, AudioUnitParameterID parameter_id,
     return 0;
 }
 
-// The view sizes itself to its text; the host's preferred size is not used
-// (GarageBand offers a large one, which left most of the window blank).
+// The view opens at its own size (PLUG-110: the user's last, or 560 by
+// 640); the host's preferred size is not used (GarageBand offers a large
+// one, which left most of the window blank).
 - (NSView*)uiViewForAudioUnit:(AudioUnit)unit withSize:(NSSize)size {
     static_cast<void>(size);
     if (!unit)
@@ -182,9 +183,11 @@ CONVOLVER_SETTING* choice(AudioUnit unit, AudioUnitParameterID parameter_id,
                                                                               settings:settings
                                                                                 bypass:nil
                                                                                 loader:loader];
-    // EDGE-2: a host that lets the user resize its window resizes the view
-    // with it; the view takes the size the user drags it to and otherwise
-    // keeps its own, which the host's window follows (setFrameSize:).
+    // EDGE-2, PLUG-110: the host's window follows the view's opening size;
+    // a host that lets the user resize its window resizes the view with it,
+    // and the view lays itself out for whatever size it is given, never
+    // setting its own frame again (setFrameSize:), so a host that follows
+    // the view's frame gets nothing back from it.
     view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     // PLUG-10: the Output section reads the meters property each refresh;
     // while a load holds the unit (an error), it shows what it read last.

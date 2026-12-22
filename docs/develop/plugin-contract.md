@@ -1280,33 +1280,59 @@ How each adapter meets the contract where its format differs:
   log and the unified log.
 - **VST3 window on macOS (VST3-11).** Reached as the SDK documents an
   editor without VSTGUI: `Controller::createView(ViewType::kEditor)` returns
-  the SDK's `EditorView` for `kPlatformTypeNSView` only, sized to the shared
-  view's fitted content (`getSize`), which `attached()` adds to the host's
-  view and `removed()` takes away. When its content changes height (the
-  folded lines) it asks the host with `IPlugFrame::resizeView`, and the
-  host's `onSize` keeps it in place. EDGE-2: the user can resize it where
-  the host allows (`canResize` is true): `checkSizeConstraint` keeps a
-  size to 560 points wide or more (no widest, jrp's rule of 21 December
-  2026; the plot, tables and file names take the width while prose and
-  the settings' rows keep to `reading_width()`) and at least the
-  content's least height, and a size `onSize` gives after that check is the user's, which
-  the view keeps as its least height and remembers for the next window
-  (`ResponsePreferences` in `portable/response_view.hpp`). A size checked
-  while the view's own `resizeView` is under way is the host's, not the
-  user's, and a drag that changes only the width takes no new height: the
-  view asks the host for the height its content then takes, no less than
-  a height the user gave before. Show Cursor and
-  Copy Data stand beside Plot shows from 760 points
-  (`layout::options_beside_width`) where the line has room. The Windows
-  view does the same in units of 1/96 inch, and the Audio Unit's view
-  resizes with its host's window (`autoresizingMask`) while the user
-  drags the window's edge (a live resize), and at any other time keeps
-  its own size, which the host's window follows: a host whose window
-  follows the view would otherwise feed each change back to it. With Technical
-  details open, the shared Mac view also limits automatic growth to the space
-  below the host window on its screen, subject to the same minimum heights
-  (PLUG-109). This temporary limit leaves the host frame and the user's
-  size preference alone. Everything goes through the edit controller on
+  the SDK's `EditorView` for `kPlatformTypeNSView` only, sized to the
+  shared view's opening size (`getSize`), which `attached()` adds to the
+  host's view and `removed()` takes away. PLUG-110 (the stable frame): the
+  view opens at the size the user last gave a window, or 560 by 640 points,
+  within the screen and no shorter than its least height
+  (`opening_size()` in `portable/window_model.hpp`), and never asks the
+  host for another size after that (no `IPlugFrame::resizeView`): what it
+  shows never changes its size. It lays itself out for the size it has
+  (`frame_layout()`): the top line keeps the top edge and playback the
+  bottom edge, the notes under Gain and Mix and beside Latency in slots as
+  tall as their longest texts at the window's width (`gain_note_texts()`,
+  `mix_note_texts()`, `latency_note_texts()`), so every note shows whole
+  and none moves a control; under the top line come the filter's
+  description (one line, its room kept with no filter), the workspace bar,
+  then the problem with a separator under it, so neither a filter nor a
+  problem coming or going moves the bar; which
+  parts of the top line give way, the least height and what of a message
+  stays in view come from `top_line_fit()`, `least_height()` and
+  `kept_message()`; the problem's explanation gives up height
+  down to what it keeps (what still plays, why, the Fix, at least three
+  lines; a reason too long to leave the shortest workspace keeps only
+  the three lines, so content never forces the window), then the plot down to its least, then the workspace scrolls as
+  one, with no scroll view inside it and its scroller in sight (PLUG-109);
+  the height is shared out so when the size, the problem or the workspace
+  shown changes, or Response first draws an analysis, and any other change
+  inside the workspace keeps those heights and scrolls it
+  (`FrameNeeds::held`), so a disclosure never moves, except that another
+  View or Input, chosen above the plot, lets the plot fill its room again;
+  the cursor's readout keeps its line under the plot while it is hidden, so
+  neither Show Cursor nor the focus on the plot moves anything;
+  below the least height the body under the top line scrolls, and
+  narrower than the least width it scrolls sideways, a control the keyboard
+  moves the focus to scrolling into view (AppKit does not do it, so the view
+  follows its window's `firstResponder`; a click scrolls nothing), the top line keeping
+  Bypass in the window (the name gives way first, then the status, then
+  Choose Filter: never widening the window the host set). Each workspace keeps its scroll position and the
+  control it had focused. EDGE-2: the user can resize it where the host
+  allows (`canResize` is true): `checkSizeConstraint` keeps a size to 560
+  points wide or more (no widest, jrp's rule of 21 December 2026; the plot,
+  tables and file names take the width while prose and the settings' rows
+  keep to `reading_width()`) and at least the least height, which comes from the
+  controls' measured sizes, never from what they show (`least_height()`);
+  a size `onSize` gives after that check is the user's, which the view
+  remembers for the next window (`ResponsePreferences` in
+  `portable/response_view.hpp`); any other size is the host's, taken but
+  never remembered. Show Cursor and Copy Data stand beside Plot shows from
+  760 points (`layout::options_beside_width`) where the line has room. The
+  Windows view does the same in units of 1/96 inch, and the Audio Unit's
+  view resizes with its host's window (`autoresizingMask`), taking every
+  frame the host sets and remembering only one set during a live resize
+  (the user dragging the window's edge); since the view never sets its own
+  frame, a host whose window follows the view gets nothing fed back.
+  Everything goes through the edit controller on
   the host's main thread: settings as `beginEdit`, `performEdit` and
   `endEdit` (a drag is one edit; a click, a typed value, a menu choice or a
   reset is one each), with `setParamNormalized` for the controller's own
@@ -1339,8 +1365,22 @@ How each adapter meets the contract where its format differs:
   Latency choice, a trackbar drag as one edit; the same report, load and
   bypass messages), and does not touch the processor or the audio thread.
   Sizes follow the window's DPI (`WM_DPICHANGED_AFTERPARENT`); before
-  attachment, `IPlugViewContentScaleSupport` gives the host's scale; a
-  taller content asks the host with `IPlugFrame::resizeView`, as on macOS.
+  attachment, `IPlugViewContentScaleSupport` gives the host's scale, and
+  `attached()` asks the host once (`IPlugFrame::resizeView`) for the
+  opening size at the window's own DPI if that scale gave another; after
+  that, as on macOS, the window keeps the size the host gives it, except
+  that a later change of DPI asks once for the same size in units at the
+  new scale (the SDK's `IPlugViewContentScaleSupport` contract; never a
+  size the user gave). The
+  layout is the macOS view's (`frame_layout()`): the top line in the
+  window, everything under it in a body pane, and the workspace in a pane
+  in the body that scrolls as one. Each pane holds a sheet with its
+  controls, laid out once for what they show; scrolling moves the sheet,
+  as an `NSScrollView` moves its document, and lays nothing out. A control that takes the focus from the
+  keyboard is scrolled into view, never one clicked (nothing moves under
+  the pointer); in Technical details and Speakers' rows the pane follows
+  the caret, and Page Up and Page Down scroll it. The wheel over a list or
+  a trackbar not in use scrolls the pane instead of changing the setting.
   Unlike the macOS sheet, the file dialog (`IFileOpenDialog`) and the
   Choose Filter menu (`TrackPopupMenu`) are Windows' own modal loops, owned by the
   host's top-level window, as Windows applications expect. During either

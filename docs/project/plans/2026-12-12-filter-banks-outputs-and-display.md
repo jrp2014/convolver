@@ -865,10 +865,10 @@ It follows this section except in these details:
   delays, mute and solo wait for the Outputs panel (EDGE-20), and the
   overlay for banks in the window (EDGE-4).
 - The window resizes where the host allows it (the follow-up pull
-  request, #767): from 560 points wide with no widest, the plot taking the extra
-  height and width and giving up height first, down to its least, when
-  the window is shorter than its content (`fit_height()` in
-  `portable/window_model.hpp`); Show Cursor and Copy Data move beside Plot
+  request, #767): from 560 points wide with no widest, the plot taking the
+  extra height and width; PLUG-110 (#772) then made the frame stable, the
+  height shared out by `frame_layout()` in `portable/window_model.hpp`
+  (see the layout policy above); Show Cursor and Copy Data move beside Plot
   shows where that line has room; prose (messages, notes, Technical
   details) keeps to lines of about 75 characters and the settings' rows
   keep their controls together, while the plot, tables and file names
@@ -1454,8 +1454,8 @@ Anything that deserves attention appears as an **exception**: a
 headline that says what happened and what still plays, a line of detail,
 and at most one fix that says what it will change. Every exception,
 a refusal or one about the candidate included, belongs to the
-**problems area** directly under Choose Filter (decision 19), described
-below.
+**problems area** near the top (decision 19), under the workspace bar
+since PLUG-110, described below.
 
 **What was chosen, what plays and what was refused are never confused.**
 A refusal names the choice (**Could not load** and the file or preset),
@@ -1562,18 +1562,22 @@ place says what will appear there once a filter plays.
 
 ### Layout and sizes
 
-Top to bottom, at every size (decision 19):
+Top to bottom, at every size (decision 19; PLUG-110 moved the description
+and the bar above the problem, so one arriving or clearing moves neither):
 
 1. **Choose Filter**, the filter's name, the Status and **Bypass** on one
    line (decision 20): Bypass sits with the Status that says whether the
    filter is processing, and stays in view however the window scrolls.
-2. **The problems area**, when there is a problem ([exceptions](#exceptions)).
-3. **The comparison** (or, with one filter, its description), then **the
-   quiet line** when there is no problem.
-4. **The workspace bar**: **Show:** then **Response**, **Speakers** and
+2. **The filter's description**, one line whose room is kept while there
+   is no filter. A comparison takes its place; since its height can change,
+   whether it stays above the bar is settled when it is built.
+3. **The workspace bar**: **Show:** then **Response**, **Speakers** and
    **Details**, a native segmented control (decision 22). Response is the
    default; the label says the bar chooses what the lower part shows, so
    someone who only wants a reverb sees there is nothing to pick.
+4. **The problems area**, when there is a problem
+   ([exceptions](#exceptions)), with a line across the window under it, or
+   **the quiet line** when there is none.
 5. **The workspace**, which takes the height left:
    - **Response**: view, input, the legend that selects the speaker, the
      plot, the **difference strip** under a Frequency comparison (about
@@ -1655,7 +1659,7 @@ margins (577b44f, jrp's decision 20), the comparison needs 640
 and 659 on macOS and at most 634 and 656 on Windows, so it fits all three
 sizes; Before and Now, several problems, a sample rate that does not
 suit the filter, a problem too long for its area, long names, Details and
-every disclosure open grow the window or scroll, as the policy allows.
+every disclosure open scroll the workspace, as the policy says.
 
 - **State survives resizing**: the selected speaker, the comparison pair,
   the view, the input and the cursor position. Thresholds follow the
@@ -1675,9 +1679,13 @@ One policy, owned by shared C++ and followed by both systems (decision
 available; each system measures its own controls and draws. It replaces
 rules tuned to fit a set of examples.
 
-- **Regions.** The top (Choose Filter, the problems area, the comparison
-  or description, the quiet line, the workspace bar) and playback stay in
-  view; the workspace takes the height between them.
+- **Regions.** The top (Choose Filter, the comparison or description, the
+  workspace bar, the problems area or the quiet line) and playback stay
+  in view; the workspace takes the height between them. Which parts of
+  the top line give way in a narrow window, how the least height is
+  composed and what of a message stays in view are decided once, in
+  `portable/window_model` (`top_line_fit()`, `least_height()`,
+  `kept_message()` and `explanation_heights()`).
 - **Bounded content.** The top's height has a ceiling whatever the
   content: the filter's name takes one line, cut short in the middle with
   the whole in its tooltip and accessible name; the problems area at most
@@ -1689,36 +1697,62 @@ rules tuned to fit a set of examples.
   points of curves), the difference strip, the finding's headline and Try,
   and the speaker row; Speakers with three table rows and the Adjust
   box; Details with three lines of its text.
-- **Overflow, in order of priority.** (1) The plot gives up height down
-  to its least, the Speakers table down to three rows, Details' text down
-  to three lines. (2) Where the host lets a plug-in resize its window,
-  the window grows to fit, up to the screen's available height. (3) The
-  workspace scrolls, the top and playback staying in view, with a cue
-  that does not depend on the scroll bar, which macOS hides with a
-  trackpad: while more lies below, the workspace's last visible lines
-  fade into the window's background above playback, so a line cut at the
-  edge reads as continuing; the fade goes at the end, and the scroll bar
-  flashes when a new state opens with more below (the second walkthrough
-  of 19 December 2026 read a cut workspace as complete). With Speakers
-  beside Response the window keeps the height it was given as well, and
-  Response's workspace scrolls the same way. (4) Where even
-  the bounded top, the workspace's least and playback exceed the height
-  (a host that refuses to resize a short window), the whole window
-  scrolls as one, opening at the top so the problems area is the first
-  thing seen; the line with **Bypass** never scrolls out of view, so
-  the listener can always stop what they hear. Words are never cut off: a
-  name is cut short with an ellipsis and read whole by its tooltip and
+- **A stable frame** (PLUG-110, jrp's decisions of 21 December 2026).
+  Nothing moves under the user's pointer unless the user moves or
+  resizes it. Once opened, the window changes size only when the user or
+  the host resizes it; what it shows never changes its outside
+  dimensions. It opens at the size the user last gave a window, or
+  560 × 640 the first time, within the screen's visible area; a host's
+  or a screen's limit never replaces the size the user chose. It never
+  asks the host for another size after opening. The window's size is an
+  input to the layout, not something the layout negotiates with the
+  host: the top keeps the top edge, playback the bottom edge, and the
+  workspace takes the height between them.
+- **The least size** the window gives the host (VST3
+  `checkSizeConstraint`) is measured from the system's own controls, at
+  the display's scaling and text size, and never from what is showing:
+  the top with a problem at its least (a two-line headline and three
+  lines of explanation), a workspace of a few lines and playback.
+- **Overflow, in order of priority.** (1) The problems area's
+  explanation gives up height, down to its least, and scrolls; its least
+  keeps what was refused (the headline), what still plays and the fix in
+  view, and is never less than three lines; a reason too long for the
+  window keeps only the three lines, the rest scrolling, so content never
+  forces a window at its least height or taller. (2) In the workspace, the
+  plot gives up height down to its least. (3) The workspace scrolls as
+  one inside its height, under the top, whose workspace bar stays where
+  it is, and above playback, with a scroll bar that stays visible while
+  there is more to read (as PLUG-109 does for Technical details). Parts
+  inside it, such as Speakers' rows and Technical details, take their
+  whole height rather than scrolling inside a scrolling workspace. Each
+  workspace keeps its scroll position and the keyboard focus when the
+  user switches away and back. Space a problem or a disclosure gives back
+  goes to the workspace. The height is shared out in this order when the
+  window's size, the problem or the workspace shown changes, or Response
+  first draws an analysis; any other change inside the workspace (a
+  disclosure opening, Speakers' rows, a new answer) keeps the
+  explanation's and the plot's heights and scrolls the workspace, so the
+  disclosure clicked never moves; another View or Input, chosen above the
+  plot, lets the plot fill its room again. (4) A host that forces the window below its
+  least height: everything under the line with **Bypass** scrolls as one,
+  the workspace at its whole height inside it, so everything stays
+  reachable and Bypass stays in view. Words are never cut off: a name is
+  cut short with an ellipsis and read whole by its tooltip and
   accessible name, and nothing lies past the window's edge.
+- **Playback has a fixed height.** The notes under Gain and Mix and
+  beside Latency wrap in full, in slots as tall as the longest of their
+  texts at the window's width, so a change of Gain mode, of the dry
+  signal or of Latency moves no control and no note is cut; a little
+  space is better than either.
 - **The host decides the size.** A host may refuse a resize, grant part
-  of it, or grant it later. So the window measures its content with the
-  system's own controls, works out the height it would like, asks the
-  host once, and lays itself out for the size the host actually gives,
-  scrolling as above when that is short; it never assumes the request
-  succeeded. The window grows only for something the user did (opening
-  the window, a workspace, a disclosure, a filter); a problem arriving or
-  clearing, or a changing level, never resizes it while audio plays, and
-  it never shrinks by itself: the space a problem needs comes from the
-  workspace, which scrolls.
+  of it, or grant it later; the window lays itself out for the size it
+  is given, whatever that is, and remembers only a size the user gave
+  it. Problems arriving or clearing, a workspace, a disclosure, a filter
+  and a changing level never resize it.
+- **Readability is a test.** Making the window wider never makes it
+  harder to read or operate: plots and tables take the extra width,
+  prose keeps a comfortable line length, and related controls stay
+  together.
 - **Responsive width.** Thresholds follow the content's measured needs,
   not fixed sizes: the cursor readout appears where the plot is wide
   enough for it; Speakers can go beside Response where both columns'
