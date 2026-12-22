@@ -1298,8 +1298,8 @@ In REAPER, then in GarageBand. Step 2 is in REAPER only.
 2. Turn on *System Settings › Appearance › Dark* and REAPER's own *Allow
    10.14+ dark mode* preference, and restart REAPER. Load Echo and take a
    picture on Response, on Speakers, and in Details with Technical details
-   open, then one with the refusal showing. After pasting each command,
-   click Convolver's window:
+   open, then one with the refusal showing. Paste one line at a time, with
+   the window as its name says, and click Convolver's window:
 
    ```sh
    mkdir -p ~/convolver-window-check
@@ -1317,12 +1317,13 @@ In REAPER, then in GarageBand. Step 2 is in REAPER only.
 
 A Windows 11 on Arm virtual machine will do: it runs the x64 REAPER and
 plug-in under emulation. Install the release with its x64 setup as the
-[install guide](../use/install.md) says. After the steps in every host, in REAPER:
+[install guide](../use/install.md) says. After the steps in every host, in
+REAPER:
 
-1. In **Details**, tick **Show technical details** and scroll to its end. Click
-   a line near the bottom: nothing should scroll under the pointer. Hold
-   the Down arrow, then Page Down: the view should follow to the end. Hold
-   the pointer for a second over a **Host and signal** line, **Copy
+1. In **Details**, tick **Show technical details** and scroll to its end.
+   Click a line near the bottom: nothing should scroll under the pointer.
+   Hold the Down arrow, then Page Down: the view should follow to the end.
+   Hold the pointer for a second over a **Host and signal** line, **Copy
    Diagnostics**, the Gain slider and the Latency list.
    **P1.** Did it behave so, and did each show its tooltip whole and only
    while the pointer was there?

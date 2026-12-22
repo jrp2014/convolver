@@ -14,16 +14,21 @@ namespace convolver::test {
 // frees its window with the view still in it leaves nothing behind that a
 // later focus could reach: the view, kept, works in another window.
 inline void window_freed_with_the_view_in_it() {
-    auto* view = [[CONVOLVER_DIAGNOSTIC_VIEW alloc] initWithFrame:NSZeroRect
-        report:^std::optional<convolver::HostReport> {
-          return convolver::HostReport{};
-        }
-        diagnostics:^NSString* {
-          return @"";
-        }
-        settings:@[]
-        bypass:nil
-        loader:nil];
+    CONVOLVER_DIAGNOSTIC_VIEW* view = nil;
+    // In a pool of its own: what AppKit autoreleases while the view is made
+    // would keep it until the test ends.
+    @autoreleasepool {
+        view = [[CONVOLVER_DIAGNOSTIC_VIEW alloc] initWithFrame:NSZeroRect
+            report:^std::optional<convolver::HostReport> {
+              return convolver::HostReport{};
+            }
+            diagnostics:^NSString* {
+              return @"";
+            }
+            settings:@[]
+            bypass:nil
+            loader:nil];
+    }
     const auto open = [&] {
         NSWindow* made = [[NSWindow alloc] initWithContentRect:view.frame
                                                      styleMask:NSWindowStyleMaskTitled
@@ -66,6 +71,7 @@ inline void window_freed_with_the_view_in_it() {
         @autoreleasepool {
             CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
         }
-    require(freed == nil && gone == nil, "the window or its view was not freed");
+    require(freed == nil, "the window was not freed with its view");
+    require(gone == nil, "the view was not freed with its window");
 }
 } // namespace convolver::test
