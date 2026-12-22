@@ -497,12 +497,19 @@ class Heard final : public IUIAutomationNotificationEventHandler {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         IUIAutomation5* automation = nullptr;
         IUIAutomationElement* element = nullptr;
+        IUIAutomationCacheRequest* cache = nullptr;
+        IUIAutomationCondition* raw = nullptr;
+        // In the raw view, as a screen reader listens: the default (the
+        // control view) leaves out an element that only announces.
         if (SUCCEEDED(CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER,
                                        __uuidof(IUIAutomation5),
                                        reinterpret_cast<void**>(&automation))) &&
+            SUCCEEDED(automation->CreateCacheRequest(&cache)) &&
+            SUCCEEDED(automation->get_RawViewCondition(&raw)) &&
+            SUCCEEDED(cache->put_TreeFilter(raw)) &&
             SUCCEEDED(automation->ElementFromHandle(window, &element)) && element)
             listening_ = SUCCEEDED(automation->AddNotificationEventHandler(
-                element, static_cast<TreeScope>(TreeScope_Element | TreeScope_Descendants), nullptr,
+                element, static_cast<TreeScope>(TreeScope_Element | TreeScope_Descendants), cache,
                 this));
         started_ = true;
         {
@@ -513,6 +520,10 @@ class Heard final : public IUIAutomationNotificationEventHandler {
             automation->RemoveNotificationEventHandler(element, this);
         if (element)
             element->Release();
+        if (raw)
+            raw->Release();
+        if (cache)
+            cache->Release();
         if (automation)
             automation->Release();
         if (SUCCEEDED(com))
