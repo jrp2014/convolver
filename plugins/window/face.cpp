@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "face.hpp"
+#include <cerrno>
 #include <charconv>
 #include <cstring>
 #include <fcntl.h>
+#include <poll.h>
 #include <string_view>
 
 namespace convolver::window {
@@ -26,7 +28,9 @@ void add_line(std::string& text, const char* label, const std::string& words) {
 std::optional<Arguments> arguments(int argc, const char* const* argv) {
     Arguments found;
     bool parent = false, socket = false;
-    for (int i = 1; i + 1 < argc; i += 2) {
+    found.wait = argc == 6 && std::string_view(argv[5]) == "--wait";
+    const int paired = found.wait ? 5 : argc;
+    for (int i = 1; i + 1 < paired; i += 2) {
         const std::string_view name = argv[i];
         const char* value = argv[i + 1];
         if (name == "--parent")
@@ -36,7 +40,7 @@ std::optional<Arguments> arguments(int argc, const char* const* argv) {
         else
             return std::nullopt;
     }
-    if (argc != 5 || !parent || !socket || found.parent == 0 || found.socket < 0)
+    if (paired != 5 || !parent || !socket || found.parent == 0 || found.socket < 0)
         return std::nullopt;
     return found;
 }
@@ -48,6 +52,26 @@ Session::Session(int socket) : socket_(socket) {
     // program end.
     ::fcntl(socket_, F_SETFD, FD_CLOEXEC);
     send(socket_, Kind::hello, number(protocol_version), Wait::for_room);
+}
+
+bool Session::woken(std::chrono::milliseconds limit) {
+    send(socket_, Kind::woken, {}, Wait::for_room);
+    const auto until = std::chrono::steady_clock::now() + limit;
+    while (!told_) {
+        const auto left =
+            std::chrono::ceil<std::chrono::milliseconds>(until - std::chrono::steady_clock::now());
+        if (left.count() <= 0)
+            return false;
+        pollfd readable{socket_, POLLIN, 0};
+        const int ready = ::poll(&readable, 1, static_cast<int>(left.count()));
+        if (ready < 0 && errno == EINTR)
+            continue; // A signal: the time left is worked out again.
+        if (ready <= 0)
+            return false;
+        if (read().ended)
+            return false;
+    }
+    return true;
 }
 
 Session::Update Session::read() {
@@ -77,6 +101,7 @@ Session::Update Session::read() {
             update.ended = true;
             return update;
         }
+        told_ = true;
         const Shown before = shown_;
         shown_ = Shown{};
         shown_.bypass = summary->bypass;

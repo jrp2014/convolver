@@ -54,6 +54,12 @@ constexpr auto slow_reader = std::chrono::seconds(10);
 // The most messages from the program that one call from the host's run loop
 // handles.
 constexpr int most_messages = 16;
+// For the log, when a stopped opening has no watcher (any more).
+constexpr const char* no_return =
+    "Convolver's window cannot come back when the host shows it again: ";
+constexpr const char* until_new_window =
+    "It comes back when the host makes a new plug-in window (in Ardour, when the session is "
+    "opened again); the host's own controls work meanwhile.";
 
 // The host process's facts.
 void anchor() {}
@@ -130,7 +136,9 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
         detached, // No opening: not in the host's window.
         starting, // The program runs and has the summary; no window yet.
         active,   // Its window is shown.
-        stopped,  // No program; the host's window is empty until it is closed.
+        // No window, and the host's window is empty. A watcher may wait
+        // for the host to show its window again (Opening::waiting).
+        stopped,
     };
     // What belongs to one opening, from attached() to removed(): made fresh
     // each time, so nothing of an earlier opening (what its controls
@@ -138,10 +146,14 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     // reach a later one.
     struct Opening {
         IPtr<Linux::IRunLoop> loop;
-        bool timed = false;   // The host's loop took the timer.
-        bool watched = false; // The host's loop took the program's socket.
+        bool timed = false;       // The host's loop took the timer.
+        bool watched = false;     // The host's loop took the program's socket.
+        unsigned long parent = 0; // The host's X11 window.
         std::unique_ptr<window::Program> program;
         std::string path;
+        // The program is a watcher that has not woken: it shows nothing
+        // and is sent nothing until the host shows its window again.
+        bool waiting = false;
         bool greeted = false;
         // What the program's controls need, in the screen's pixels: the
         // opening size until the program says.
@@ -169,13 +181,21 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
 
     // Ends the opening: stops the program, leaves the host's run loop.
     void detach();
-    // Leaves the host's run loop and stops the program, if any; says how the
-    // program ended and whether it could be collected.
+    // Stops the program, if any, and no longer listens to it; says how it
+    // ended and whether it could be collected.
     struct Ending {
         std::string how;
         bool collected = true;
     };
+    Ending end_program();
+    // end_program(), and leaves the host's run loop.
     Ending halt();
+    // Starts the opening's program, as the window or (`wait`) as a watcher,
+    // listens to it and says hello. Why it could not, or nothing.
+    std::string launch(bool wait);
+    // Starts a watcher for a stopped opening, so that the user reopening
+    // the window brings it back in a host that only hides it.
+    void watch();
     // The program ended, or did what only a broken one does (`fault`, empty
     // for none): the opening is Stopped, the log says why, and the failure
     // goes no further than its evidence.
@@ -222,35 +242,15 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
         return not_now("this host's run loop did not take the window's timer");
     }
     o.timed = true;
-    o.path = program_path();
-    std::string error = "no window program is installed beside the plug-in";
-    if (!o.path.empty())
-        o.program = window::Program::start(
-            o.path, static_cast<unsigned long>(reinterpret_cast<std::uintptr_t>(parent)), error);
-    if (!o.program) {
+    o.parent = static_cast<unsigned long>(reinterpret_cast<std::uintptr_t>(parent));
+    if (const std::string why = launch(false); !why.empty()) {
         detach();
-        return not_now(error);
+        return not_now(why);
     }
-    const std::string name = "the window program " + o.path;
-    // A window nobody listens to would show and answer nothing.
-    if (o.loop->registerEventHandler(this, o.program->socket()) != kResultOk) {
-        const std::string how = halt().how;
-        detach();
-        return not_now("this host's run loop did not take the socket of " + name + ", which " +
-                       how);
-    }
-    o.watched = true;
-    o.started = Clock::now();
     o.restored_at = controller_.restored_at();
     state_ = State::starting;
     // Queued for the program before it reads: it shows the summary as it
     // opens.
-    if (o.program->send(window::Kind::hello, window::number(window::protocol_version)) !=
-        window::Sent::sent) {
-        const std::string how = halt().how;
-        detach();
-        return not_now(name + " did not take its first message and " + how);
-    }
     tell();
     if (!opening_) // The report's own callbacks closed the window.
         return kResultFalse;
@@ -260,22 +260,67 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
     return result;
 }
 
-Editor::Ending Editor::halt() {
+Editor::Ending Editor::end_program() {
     if (!opening_)
         return {};
     Opening& o = *opening_;
     if (o.loop && o.watched)
         o.loop->unregisterEventHandler(this);
     o.watched = false;
-    if (o.loop && o.timed)
-        o.loop->unregisterTimer(this);
-    o.timed = false;
-    o.loop = nullptr;
     if (!o.program)
         return {};
     Ending ending{o.program->stop(), o.program->collected()};
     o.program.reset();
     return ending;
+}
+
+Editor::Ending Editor::halt() {
+    if (!opening_)
+        return {};
+    const Ending ending = end_program();
+    Opening& o = *opening_;
+    if (o.loop && o.timed)
+        o.loop->unregisterTimer(this);
+    o.timed = false;
+    o.loop = nullptr;
+    return ending;
+}
+
+std::string Editor::launch(bool wait) {
+    Opening& o = *opening_;
+    // Nothing of an earlier program of this opening reaches this one.
+    o.waiting = wait;
+    o.greeted = o.cannot_run = o.this_time = o.host_closed = o.gone = o.slow_logged = false;
+    o.said.clear();
+    o.sent.reset();
+    o.no_room_since.reset();
+    o.path = program_path();
+    std::string error = "no window program is installed beside the plug-in";
+    if (!o.path.empty())
+        o.program = window::Program::start(o.path, o.parent, wait, error);
+    if (!o.program)
+        return error;
+    const std::string name = "the window program " + o.path;
+    // A window nobody listens to would show and answer nothing.
+    if (!o.loop || o.loop->registerEventHandler(this, o.program->socket()) != kResultOk)
+        return "this host's run loop did not take the socket of " + name + ", which " +
+               end_program().how;
+    o.watched = true;
+    o.started = Clock::now();
+    if (o.program->send(window::Kind::hello, window::number(window::protocol_version)) !=
+        window::Sent::sent)
+        return name + " did not take its first message and " + end_program().how;
+    return {};
+}
+
+void Editor::watch() {
+    if (!opening_ || opening_->program || !opening_->loop)
+        return;
+    const std::string why = launch(true);
+    if (why.empty())
+        return;
+    halt();
+    controller_.log(std::string(no_return) + why + ". " + until_new_window);
 }
 
 void Editor::detach() {
@@ -319,11 +364,15 @@ void Editor::stop(const std::string& fault) {
     const Opening& o = *opening_;
     const std::string path = o.path, said = o.said;
     const bool cannot_run = o.cannot_run, this_time = o.this_time, host_closed = o.host_closed;
-    const Ending ending = halt();
+    const bool waited = o.waiting;
+    const Ending ending = end_program();
     state_ = State::stopped;
-    // The host closed its window before telling the view: nothing is wrong.
-    if (host_closed)
+    // The host closed its window before telling the view: nothing is wrong,
+    // and there is no window to wait for.
+    if (host_closed) {
+        halt();
         return;
+    }
     std::string text = "the window program " + path + " ";
     if (fault.empty())
         // Still running with its end of the socket closed.
@@ -332,22 +381,36 @@ void Editor::stop(const std::string& fault) {
         text += fault + (ending.collected ? " and was stopped" : "; it " + ending.how);
     if (!said.empty())
         text += " (" + said + ")";
+    if (waited) {
+        // The watcher itself: it is not replaced, or a program that cannot
+        // run would be started over and over.
+        halt();
+        controller_.log(std::string(no_return) + text + ". " + until_new_window);
+        return;
+    }
     if (was == State::active) {
         controller_.log("Convolver's window closed: " + text +
                         ". Close and reopen the plug-in's window to start it again.");
-        return;
+    } else {
+        // Before any window. Evidence about the whole process: the program
+        // says it cannot run here, ends by itself without a word (a desktop
+        // library it needs is missing), or is another version's. Anything
+        // else (a crash, a hang, a broken message, the host's window gone)
+        // is this opening's.
+        const bool by_itself = fault.empty() && ending.how.starts_with("exited with status");
+        const bool other_version = fault == "is from another version of Convolver";
+        if (!this_time && (cannot_run || by_itself || other_version))
+            cannot_here(text);
+        else
+            not_now(text);
     }
-    // Before any window. Evidence about the whole process: the program
-    // says it cannot run here, ends by itself without a word (a desktop
-    // library it needs is missing), or is another version's. Anything
-    // else (a crash, a hang, a broken message, the host's window gone)
-    // is this opening's.
-    const bool by_itself = fault.empty() && ending.how.starts_with("exited with status");
-    const bool other_version = fault == "is from another version of Convolver";
-    if (!this_time && (cannot_run || by_itself || other_version))
-        cannot_here(text);
-    else
-        not_now(text);
+    // The user reopening the window is the retry. A host that only hides
+    // its window tells the view nothing when it shows it again, so a
+    // watcher waits for X11 to say so; not where no window can be shown.
+    if (opening_ && !unavailable.load())
+        watch();
+    else if (opening_)
+        halt();
 }
 
 void Editor::note_restore() {
@@ -361,11 +424,12 @@ void Editor::note_restore() {
 }
 
 void Editor::send_summary() {
-    if (!opening_ || !opening_->program)
+    // A watcher is sent nothing until it has woken.
+    if (!opening_ || !opening_->program || opening_->waiting)
         return;
     const auto report = controller_.report();
     // The report's own callbacks may have closed the window.
-    if (!opening_ || !opening_->program)
+    if (!opening_ || !opening_->program || opening_->waiting)
         return;
     note_restore();
     Opening& o = *opening_;
@@ -410,6 +474,26 @@ void Editor::handle(const window::Message& message) {
     }
     if (!o.greeted)
         return stop("sent a message before its hello");
+    if (o.waiting) {
+        // A watcher says one of three things.
+        switch (message.kind) {
+        case Kind::woken:
+            // The host has shown its window again: from here a start as
+            // any other, with what is true now.
+            o.waiting = false;
+            o.started = Clock::now();
+            state_ = State::starting;
+            return tell();
+        case Kind::closed:
+            o.host_closed = true;
+            return;
+        case Kind::failed:
+            o.said = message.payload;
+            return;
+        default:
+            return stop("sent a message that a waiting program does not send");
+        }
+    }
     switch (message.kind) {
     case Kind::shown: {
         const auto needs = window::read_size(message.payload);
@@ -496,6 +580,8 @@ void Editor::handle(const window::Message& message) {
         o.said = message.payload;
         o.this_time = true;
         return;
+    case Kind::woken:
+        return stop("said it had waited for the host's window, and had not");
     case Kind::hello:
     case Kind::summary:
         return stop("sent a message only the plug-in sends");

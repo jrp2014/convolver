@@ -187,7 +187,7 @@ std::string face_program(const std::string& folder) {
     return {};
 }
 
-std::unique_ptr<Program> Program::start(const std::string& path, unsigned long parent,
+std::unique_ptr<Program> Program::start(const std::string& path, unsigned long parent, bool wait,
                                         std::string& error) {
     collect();
     std::array<int, 2> ends{-1, -1};
@@ -220,10 +220,11 @@ std::unique_ptr<Program> Program::start(const std::string& path, unsigned long p
     if (!failed)
         failed =
             ::posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
-    std::array<std::string, 5> words{path, "--parent", std::to_string(parent), "--socket",
-                                     std::to_string(program_socket)};
-    std::array<char*, 6> arguments{};
-    for (std::size_t i = 0; i < words.size(); ++i)
+    std::array<std::string, 6> words{
+        path,    "--parent", std::to_string(parent), "--socket", std::to_string(program_socket),
+        "--wait"};
+    std::array<char*, 7> arguments{};
+    for (std::size_t i = 0; i < words.size() - (wait ? 0 : 1); ++i)
         arguments[i] = words[i].data();
     pid_t pid = -1;
     if (!failed)

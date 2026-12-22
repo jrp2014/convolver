@@ -58,6 +58,10 @@ enum class Kind : std::uint32_t {
     // program was starting). Payload: text for the log. Unlike `failed`,
     // nothing is held against the next opening.
     missed = 21,
+    // From a program started to wait (a watcher, the plan's "One
+    // opening"): the host has shown its window again, so the program is
+    // now starting its own and wants the summary. No payload.
+    woken = 22,
 };
 
 struct Message {

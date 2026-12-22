@@ -24,6 +24,7 @@
 #include <QVBoxLayout>
 #include <QWindow>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <xcb/xcb.h>
@@ -41,6 +42,8 @@ convolver::window::XDisplay* display() {
 // windows' least width and a height for the top line and a short message.
 constexpr int least_width = 560;
 constexpr int least_height = 220;
+// How long a watcher that has woken waits for the plug-in's summary.
+constexpr std::chrono::seconds wake_limit{10};
 // How long after its file dialog closes the window takes the keyboard back.
 constexpr int keyboard_back = 100; // ms
 
@@ -300,6 +303,24 @@ int main(int argc, char** argv) {
         return 64;
     }
     Session session(arguments->socket);
+    if (arguments->wait) {
+        // A watcher: nothing of Qt until the host has shown its window
+        // again, then a start as any other.
+        using convolver::window::Waited;
+        switch (convolver::window::wait_until_shown(arguments->parent, arguments->socket)) {
+        case Waited::shown:
+            if (!session.woken(wake_limit))
+                return 0;
+            break;
+        case Waited::gone:
+            session.closed_by_host();
+            return 0;
+        case Waited::left:
+            return 0;
+        case Waited::no_display:
+            break; // Said below.
+        }
+    }
     if (const std::string problem = convolver::window::display_problem(); !problem.empty()) {
         session.fail(problem);
         return 1;

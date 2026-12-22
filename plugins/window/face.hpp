@@ -10,15 +10,20 @@
 // host's.
 #pragma once
 #include "messages.hpp"
+#include <chrono>
 #include <optional>
 #include <string>
 
 namespace convolver::window {
-// "--parent ID --socket FD", as the plug-in starts the program
-// (program.cpp); nothing when they are not both there and sensible.
+// "--parent ID --socket FD", and "--wait" after them for a watcher, as the
+// plug-in starts the program (program.cpp); nothing when the first two are
+// not both there and sensible, or anything else is.
 struct Arguments {
     unsigned long parent = 0; // The host's X11 window.
     int socket = -1;
+    // A watcher: show nothing until the host has shown its window again
+    // (the plan's "One opening").
+    bool wait = false;
 };
 std::optional<Arguments> arguments(int argc, const char* const* argv);
 // For a program started by hand or with other arguments.
@@ -60,6 +65,10 @@ class Session {
     const Shown& shown() const noexcept {
         return shown_;
     }
+    // A watcher, once the host has shown its window again: tells the
+    // plug-in, and waits for the summary it sends in answer, for at most
+    // `limit`. False when none came or the plug-in has gone.
+    bool woken(std::chrono::milliseconds limit);
     // The face's messages to the plug-in. Each waits while the plug-in is
     // busy; once the plug-in has gone they do nothing.
     // `needs`: the size the window needs for what it shows now, in the
@@ -82,6 +91,7 @@ class Session {
   private:
     int socket_;
     bool greeted_ = false;
+    bool told_ = false; // A summary has been read.
     Shown shown_;
     std::uint64_t request_ = 0;          // The newest summary's.
     std::optional<std::uint64_t> asked_; // The open dialog's.

@@ -14,6 +14,9 @@
 //   size W H   resize the plug-in's area and tell the view, as most hosts
 //              do when a user drags the window
 //   area W H   resize the plug-in's area and tell the view nothing
+//   hide       unmap the host's window and the plug-in's area, telling the
+//              view nothing: how Ardour closes a plug-in window
+//   show       map them again, telling the view nothing
 //   destroy    destroy the host's window without telling the view first
 //   remove     tell the view its window is going, then destroy the window
 //   attach     make the window again and attach the view
@@ -69,6 +72,18 @@ struct HostWindow {
             return;
         XResizeWindow(x, top, static_cast<unsigned>(width), static_cast<unsigned>(height + strip));
         XResizeWindow(x, area, static_cast<unsigned>(width), static_cast<unsigned>(height));
+        XSync(x, False);
+    }
+    void show(bool shown) {
+        if (!top)
+            return;
+        if (shown) {
+            XMapWindow(x, area);
+            XMapWindow(x, top);
+        } else {
+            XUnmapWindow(x, top);
+            XUnmapWindow(x, area);
+        }
         XSync(x, False);
     }
     void destroy() {
@@ -159,6 +174,9 @@ struct Instance {
                 view->onSize(&wanted);
             std::cout << prefix << "sized " << wanted.getWidth() << ' ' << wanted.getHeight()
                       << std::endl;
+        } else if (command == "hide" || command == "show") {
+            window.show(command == "show");
+            std::cout << prefix << (command == "show" ? "unhidden" : "hidden") << std::endl;
         } else if (command == "destroy") {
             window.destroy();
             std::cout << prefix << "destroyed" << std::endl;

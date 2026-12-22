@@ -27,6 +27,7 @@ bool known(std::uint32_t kind) {
     case Kind::failed:
     case Kind::closed:
     case Kind::missed:
+    case Kind::woken:
         return true;
     }
     return false;

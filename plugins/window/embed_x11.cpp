@@ -2,7 +2,10 @@
 #include "embed_x11.hpp"
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
+#include <array>
+#include <cerrno>
 #include <cstdlib>
+#include <poll.h>
 
 namespace convolver::window {
 namespace {
@@ -143,5 +146,51 @@ Window host_window(Display* display, Window parent) {
         current = above;
     }
     return found;
+}
+
+Waited wait_until_shown(Window parent, int socket) {
+    Display* display = XOpenDisplay(nullptr);
+    if (!display)
+        return Waited::no_display;
+    const Window host = host_window(display, parent);
+    const bool there = accepted(display, [&] {
+        XSelectInput(display, parent, StructureNotifyMask);
+        if (host != parent)
+            XSelectInput(display, host, StructureNotifyMask);
+    });
+    Waited result = there ? Waited::shown : Waited::gone;
+    for (bool waiting = there; waiting;) {
+        while (waiting && XPending(display) > 0) {
+            XEvent event;
+            XNextEvent(display, &event);
+            if (event.type == MapNotify &&
+                (event.xmap.window == parent || event.xmap.window == host)) {
+                waiting = false;
+            } else if (event.type == DestroyNotify && event.xdestroywindow.window == parent) {
+                result = Waited::gone;
+                waiting = false;
+            }
+        }
+        if (!waiting)
+            break;
+        // The socket is not read here (the plug-in's hello waits in it):
+        // only its other end closing is looked for, which poll() reports
+        // whatever is asked.
+        std::array<pollfd, 2> ready{{{ConnectionNumber(display), POLLIN, 0}, {socket, 0, 0}}};
+        if (::poll(ready.data(), ready.size(), -1) < 0 && errno != EINTR) {
+            result = Waited::left;
+            break;
+        }
+        if (ready[1].revents & (POLLHUP | POLLERR | POLLNVAL)) {
+            result = Waited::left;
+            break;
+        }
+        if (ready[0].revents & (POLLHUP | POLLERR | POLLNVAL)) {
+            result = Waited::gone; // The X server has gone, and every window with it.
+            break;
+        }
+    }
+    XCloseDisplay(display);
+    return result;
 }
 } // namespace convolver::window

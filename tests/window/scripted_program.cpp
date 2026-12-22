@@ -79,6 +79,8 @@ const char* name(Kind kind) {
         return "closed";
     case Kind::missed:
         return "missed";
+    case Kind::woken:
+        return "woken";
     }
     return "unknown";
 }
@@ -161,10 +163,32 @@ int main(int argc, char** argv) {
     if (fd < 0)
         return 64;
 
-    std::ifstream script(script_path);
+    // Started as a watcher ("--wait" last), it first does what
+    // "<script>.wait" says, or without that file what a watcher does: says
+    // hello, waits for the test to "show the host's window again" (the
+    // gate "reopened", which it then closes behind it) and says it has
+    // woken. Then the script as it is at that moment, as any start.
+    const bool watcher = argc > 1 && std::string(argv[argc - 1]) == "--wait";
+    const auto all_of = [](const std::string& path) {
+        std::ifstream file(path);
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    };
+    std::string before = "hello\ngate reopened\nungate reopened\nwoken\n";
+    if (std::filesystem::exists(std::string(script_path) + ".wait"))
+        before = all_of(std::string(script_path) + ".wait");
+    std::istringstream script(watcher ? before : all_of(script_path));
+    bool at_script = !watcher;
     std::string line;
     Message message;
-    while (std::getline(script, line)) {
+    for (;;) {
+        if (!std::getline(script, line)) {
+            if (at_script)
+                break;
+            at_script = true;
+            script.clear();
+            script.str(all_of(script_path));
+            continue;
+        }
         std::istringstream words(line);
         std::string command, rest;
         words >> command;
@@ -185,9 +209,18 @@ int main(int argc, char** argv) {
         } else if (command == "bypass") {
             send(fd, Kind::set_bypass, request(latest, flag(rest == "1")), Wait::for_room);
         } else if (command == "gate") {
+            // Until the test opens it, or the plug-in has gone.
             const auto gate = std::filesystem::path(record_path).parent_path() / rest;
-            while (!std::filesystem::exists(gate))
-                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            while (!std::filesystem::exists(gate)) {
+                pollfd other{fd, 0, 0};
+                if (::poll(&other, 1, 2) > 0 && (other.revents & (POLLHUP | POLLERR)))
+                    return 0;
+            }
+        } else if (command == "ungate") {
+            std::filesystem::remove(std::filesystem::path(record_path).parent_path() / rest);
+        } else if (command == "woken") {
+            note("woke");
+            send(fd, Kind::woken, {}, Wait::for_room);
         } else if (command == "note") {
             note("noted " + rest);
         } else if (command == "failed") {

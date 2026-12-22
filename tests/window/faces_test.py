@@ -620,17 +620,27 @@ def check(args, env, scratch, notes):
         # The second window's program crashes while the first is in use:
         # the log says so, the first goes on, and the second reopens.
         os.kill(second, signal.SIGKILL)
-        wait_for(lambda: programs() == [first], 'the killed program to be collected')
+        wait_for(lambda: second not in programs(), 'the killed program to be collected')
         wait_for(lambda: logged('was ended by signal 9 (Killed). ' + REOPEN), 'the log line for the killed program')
         click(bypass)
         wait_for(lambda: one.state('bypass') == '0', "a click on the first window's Bypass after the other's crash")
         require(two.state('bypass') == '1', "the first window's Bypass changed the second instance")
         choose(third)
         wait_for(lambda: one.state('filter') == 'hall.wav', "the first window's file dialog after the other's crash")
-        two.say('attach')
-        wait_for(lambda: len(programs()) == 2, "the second instance's window to reopen")
+        # No window comes back by itself: a watcher waits, and shows nothing.
+        time.sleep(1.0)
+        require(len(screen.faces()) == 1, 'the killed window came back by itself')
+        require(geometry(env, two.windows()[1])[1] == [], "the second instance's area is not empty")
         (second,) = set(programs()) - {first}
+        # The user closes and reopens the second plug-in window, in a host
+        # that only hides it and tells the view nothing (Ardour): the
+        # window comes back.
+        two.done('hide', 'hidden')
+        time.sleep(0.5)
+        require(len(screen.faces()) == 1, 'hiding the host window started a window')
+        two.done('show', 'unhidden')
         other = wait_for(lambda: face_of(second), "the reopened second window's controls")
+        require(sorted(programs()) == sorted([first, second]), 'the window that came back is not the watcher')
         wait_for(
             lambda: screen.checked(screen.find(other, CHECKS, 'Bypass')), 'the reopened second window to show Bypass on'
         )
@@ -693,18 +703,30 @@ def check(args, env, scratch, notes):
         click(bypass, by)
         wait_for(lambda: one.state('bypass') == '1', 'a click on Bypass at the new scale')
 
+        # A host that hides its window and shows it again (Ardour's way of
+        # closing it) finds the same window there, from the same program.
+        (program,) = programs()
+        one.done('hide', 'hidden')
+        one.done('show', 'unhidden')
+        time.sleep(0.5)
+        require(programs() == [program] and len(screen.faces()) == 1, 'hiding and showing changed the program')
+
         # The program ended from outside: the log says so and how to get
         # the window back, the plug-in goes on, and the window is not
         # started again behind the user's back.
         (program,) = programs()
         os.kill(program, signal.SIGTERM)
         wait_for(lambda: logged('was ended by signal 15 (Terminated). ' + REOPEN), 'the log line')
-        wait_for(lambda: not programs(), 'the ended program to be collected')
+        wait_for(lambda: program not in programs(), 'the ended program to be collected')
         time.sleep(1.0)
-        require(not programs(), 'the window program was started again by itself')
+        require(not screen.faces(), 'the window was started again by itself')
         require(one.state('filter') == 'hall.wav' and one.state('bypass') == '1', 'the plug-in lost its state')
+        # A host that removes the view and attaches it again on reopening:
+        # a new opening, and the old one's watcher goes.
+        (watcher,) = programs()
         one.say('attach')
         wait_for(lambda: len(programs()) == 1 and screen.faces(), 'the window to come back when reopened')
+        require(watcher not in programs(), "the old opening's watcher stayed")
         face = screen.faces()[0]
         wait_for(lambda: screen.find(face, LABELS, 'hall.wav'), "the filter's name after reopening")
 

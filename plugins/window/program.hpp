@@ -45,7 +45,9 @@ class Program {
     // `error` saying why, when it could not be started. A program that
     // starts and then fails (a missing desktop library, no display) is
     // seen later, as its socket ending.
-    static std::unique_ptr<Program> start(const std::string& path, unsigned long parent,
+    // `wait`: as a watcher (the plan's "One opening"), which shows nothing
+    // until the host has shown its window again.
+    static std::unique_ptr<Program> start(const std::string& path, unsigned long parent, bool wait,
                                           std::string& error);
     ~Program(); // stop().
     Program(const Program&) = delete;

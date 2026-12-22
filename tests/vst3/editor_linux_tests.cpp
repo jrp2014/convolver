@@ -131,6 +131,23 @@ struct Files {
     fs::path folder, good, bad;
 };
 
+// What a stopped opening leaves: no window, the view still in the host's
+// run loop, and one program more than `others`, a watcher, which waits for
+// the host to show its window again.
+void watcher_waits(const Scripted& script, Host& host, std::size_t others = 0,
+                   std::size_t starts = 2) {
+    script.wait([&] { return script.count("start ") >= starts; }, "the watcher to start",
+                [&] { host.turn(); });
+    require(script.last("start ").find(" --wait ") != std::string::npos &&
+                script.count("start ") == starts,
+            "the program started after a failure is not a watcher: " + script.last("start "));
+    require(
+        children().size() == others + 1 && host.events.size() == 1 && host.timers.size() == 1,
+        "a stopped opening does not have just its watcher: " + std::to_string(children().size()) +
+            " programs, " + std::to_string(host.events.size()) + " sockets and " +
+            std::to_string(host.timers.size()) + " timers in the run loop");
+}
+
 // A failure that is this opening's own: the window is still offered, to
 // this instance and to others, and Status still names its chooser.
 void still_offered(PlugIn& plug, const std::string& after) {
@@ -395,9 +412,9 @@ void host_closes_first() {
 }
 
 // A program that ends after showing its window, by itself or by a crash:
-// the opening is stopped, the log says how and what to do, nothing is
-// started in its place, the view still answers the host, and the same view
-// opens again.
+// the opening is stopped, the log says how and what to do, no window is
+// started in its place (a watcher waits, and shows nothing), the view
+// still answers the host, and the same view opens again.
 void ends_later() {
     PlugIn plug;
     Host host;
@@ -413,12 +430,14 @@ void ends_later() {
                     logged(plug, "/convolver-window-scripted " + how +
                                      ". Close and reopen the plug-in's window to start it again."),
                 plug.c.diagnostics());
-        require(children().empty() && host.events.empty() && host.timers.empty(),
-                "the ended program was not collected, or the view stayed in the run loop");
+        watcher_waits(script, host);
         const auto until = Clock::now() + std::chrono::milliseconds(700);
         while (Clock::now() < until)
             host.turn();
-        require(script.count("start ") == 1, "a program was started in the ended one's place");
+        require(script.count("start ") == 2 && script.count("woke") == 0 &&
+                    script.count("summary ") == (crash ? 1U : 0U),
+                "a window was started in the ended one's place, or the watcher was sent a "
+                "summary");
         // The view still answers the host.
         ViewRect wanted(0, 0, 600, 240), size;
         require(view->onSize(&wanted) == kResultOk && view->getSize(&size) == kResultOk &&
@@ -431,6 +450,103 @@ void ends_later() {
     require(view->attached(parent, kPlatformTypeX11EmbedWindowID) == kResultOk,
             "the view does not open again after a program ended");
     script.wait_for("summary ", 1, turn);
+    shut(view, host);
+    require(children().empty(), "a program was left");
+}
+
+// A host that only hides its plug-in window when the user closes it
+// (Ardour) tells the view nothing when it shows the window again. After a
+// program has ended, the watcher learns of it from X11 (here from the
+// test), and the window comes back with what is true then: the user's
+// reopening is the retry, and nothing comes back by itself. A second
+// ending is watched for as the first was. A watcher that ends is not
+// replaced, and the log says what brings the window back.
+void comes_back() {
+    PlugIn plug;
+    Host host;
+    Files files;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\ndie\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent, kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait([&] { return logged(plug, "was ended by signal 15 (Terminated)"); }, "the log line",
+                turn);
+    watcher_waits(script, host);
+    // Meanwhile the host loads a filter and the user sets Bypass there.
+    plug.c.load_file(files.good.string());
+    plug.c.setParamNormalized(bypass_id, 1.0);
+    for (int i = 0; i < 20; ++i)
+        host.turn();
+    require(script.count("summary ") == 1 && script.count("woke") == 0,
+            "the watcher was sent a summary, or woke by itself");
+    // The host shows its window again.
+    script.rewrite("hello\nshown 700 300\nexpect summary\nnote back\ngate again\ndie\n");
+    const auto asked = host.asked.size();
+    script.open("reopened");
+    script.wait_for("noted back", 1, turn);
+    require(script.count("start ") == 2 && children().size() == 1,
+            "the window that came back is not the watcher itself");
+    require(script.last_has("summary ", "|room one.wav|") &&
+                script.last_has("summary ", "bypass=1"),
+            "the window came back with an old summary: " + script.last("summary "));
+    // Room is asked of the host once an opening, and this is the same one.
+    script.wait([&] { return true; }, "", turn);
+    require(host.asked.size() == asked, "the host was asked for room again in the same opening");
+    require(!logged(plug, "could not be shown") && !logged(plug, "cannot"), plug.c.diagnostics());
+    // It ends again: watched for again, and back again.
+    script.rewrite("hello\nshown\nexpect summary\nnote third\ngate stay\n");
+    script.open("again");
+    watcher_waits(script, host, 0, 3);
+    script.open("reopened");
+    script.wait_for("noted third", 1, turn);
+    require(children().size() == 1 && script.count("start ") == 3, "the third window");
+    // The view closed and opened by the host in the ordinary way meanwhile
+    // is a new opening, with no watcher left from the old one.
+    require(view->removed() == kResultOk, "removed");
+    require(children().empty() && host.events.empty() && host.timers.empty(),
+            "removing the view left a program or the run loop");
+    // A watcher that ends is not replaced.
+    script.rewrite("hello\nshown\nexpect summary\ndie\n");
+    script.waiting("hello\nnote waiting\ngate killed\nexit 7\n");
+    require(view->attached(parent, kPlatformTypeX11EmbedWindowID) == kResultOk, "attached again");
+    script.wait_for("noted waiting", 1, turn);
+    script.open("killed");
+    const std::string gone = "Convolver's window cannot come back when the host shows it again: "
+                             "the window program ";
+    script.wait([&] { return logged(plug, gone); }, gone, turn);
+    require(logged(plug, "exited with status 7. It comes back when the host makes a new "
+                         "plug-in window (in Ardour, when the session is opened again); the "
+                         "host's own controls work meanwhile."),
+            plug.c.diagnostics());
+    const auto starts = script.count("start ");
+    const auto until = Clock::now() + std::chrono::milliseconds(500);
+    while (Clock::now() < until)
+        host.turn();
+    require(children().empty() && host.events.empty() && host.timers.empty() &&
+                script.count("start ") == starts,
+            "a watcher that ended was replaced, or the view stayed in the run loop");
+    require(has_editor() && !logged(plug, "Convolver's window cannot be shown"),
+            "a watcher that ended was held against the whole host");
+    // A watcher that sees the host's window destroyed says so and goes:
+    // nothing is wrong, and nothing is logged.
+    require(view->removed() == kResultOk, "removed again");
+    script.waiting("hello\nnote waiting\nclosed\n");
+    const std::string log_before = plug.c.diagnostics();
+    require(view->attached(parent, kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attached once more");
+    script.wait_for("noted waiting", 2, turn);
+    script.wait([&] { return children().empty(); }, "the watcher to go", turn);
+    for (int i = 0; i < 20; ++i)
+        host.turn();
+    require(host.events.empty() && host.timers.empty() && !logged(plug, "exited with status 0"),
+            "a watcher that went with the host's window was treated as a fault");
+    // A watcher that says anything else is stopped, and not replaced.
+    require(view->removed() == kResultOk, "removed a third time");
+    script.waiting("hello\nnote waiting\nshown\nsleep 5000\n");
+    require(view->attached(parent, kPlatformTypeX11EmbedWindowID) == kResultOk, "attached last");
+    script.wait([&] { return logged(plug, "sent a message that a waiting program does not send"); },
+                "the log line for a watcher that speaks out of turn", turn);
+    require(children().empty() && host.events.empty(), "the broken watcher was not stopped");
     shut(view, host);
     require(children().empty(), "a program was left");
 }
@@ -655,9 +771,13 @@ void broken(const std::string& commands, const std::string& expected, bool shows
                                      : "Convolver's window could not be shown this time: the "
                                        "window program "),
             plug.c.diagnostics());
-    require(children().empty() && host.events.empty() && host.timers.empty(),
-            "the broken program was not stopped");
+    if (host_wide)
+        require(children().empty() && host.events.empty() && host.timers.empty(),
+                "the broken program was not stopped");
+    else
+        watcher_waits(script, host);
     shut(view, host);
+    require(children().empty(), "a program was left");
     if (host_wide)
         given_up(plug, "the window program ");
     else
@@ -679,12 +799,13 @@ void hangs() {
         require(Clock::now() - before < std::chrono::seconds(2),
                 "a stuck program held up the host");
         const auto limit = Clock::now() + std::chrono::seconds(20);
-        while (children().size() == 1) {
+        while (script.count("start ") < 2) { // The watcher's, once the stuck one is stopped.
             require(Clock::now() < limit,
                     "a stuck program was not stopped: " + plug.c.diagnostics());
             host.turn();
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
+        watcher_waits(script, host);
         require(logged(plug, "Convolver's window could not be shown this time: the window "
                              "program ") &&
                     logged(plug, "did not show its window within 10 seconds and was stopped"),
@@ -849,10 +970,14 @@ void second_fails() {
         bad.wait([&] { return logged(second, expected); }, expected, turn);
         require(logged(second, "exited with status 3 (its toolkit found no display)"),
                 second.c.diagnostics());
-        require(!logged(first, "Convolver's window c") && children().size() == 1,
-                "the first instance was told of, or lost its program to, the second's failure");
-        require(host.events.size() == 1 && host.timers.size() == 1,
-                "the failed program's socket or timer stayed in the host's run loop");
+        require(!logged(first, "Convolver's window c"),
+                "the first instance was told of the second's failure");
+        // The first's program, and the second's watcher. (One frame for
+        // both views here.)
+        bad.wait([&] { return bad.count("start ") == 2; }, "the second's watcher", turn);
+        require(children().size() == 2 && host.events.size() == 2 && host.timers.size() == 2,
+                "the first instance lost its program to the second's failure, or the second "
+                "has no watcher");
         still_offered(second, "a second instance's program failed");
         // The first window still works.
         good.open("later");
@@ -1095,9 +1220,8 @@ void together() {
         require(b->attached(parent, kPlatformTypeX11EmbedWindowID) == kResultOk, "attach two");
         crashes.wait([&] { return logged(two, "was ended by signal 15 (Terminated)"); },
                      "two's program to crash", turn);
-        require(filter_of(two) == "second.wav" && host_two.events.empty() &&
-                    host_two.timers.empty() && children().size() == 1,
-                "two's crash left its filter, its handlers or one's program wrong");
+        require(filter_of(two) == "second.wav", "two's crash lost its filter");
+        watcher_waits(crashes, host_two, 1); // One's program, and two's watcher.
     }
     // One's choice is on its way while its project is restored.
     first.open("late");
@@ -1142,6 +1266,7 @@ const std::map<std::string, void (*)()> cases{
     {"reopens-scaled", reopens_scaled},
     {"host-closes-first", host_closes_first},
     {"ends-later", ends_later},
+    {"comes-back", comes_back},
     {"ends-early", [] { ends_early(true); }},
     {"ends-silently", [] { ends_early(false); }},
     {"crashes-early", crashes_early},

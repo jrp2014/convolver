@@ -64,6 +64,19 @@ struct Area {
 };
 std::optional<Area> area_of(XDisplay* display, XWindow parent);
 void follow(XDisplay* display, XWindow parent);
+// For a watcher (the plan's "One opening"): waits, on an X11 connection of
+// its own and without a toolkit, until the X server says that the host has
+// shown its window again: that `parent`, or the host's top-level window
+// above it, has been mapped. A host that only hides its plug-in window on
+// closing it (Ardour) tells the plug-in nothing when it shows the window
+// again, and this is how the plug-in learns of it.
+enum class Waited {
+    shown,      // The host has shown its window again.
+    gone,       // `parent` was destroyed, or is not there.
+    left,       // The other end of `socket` closed: the plug-in has gone.
+    no_display, // No X11 display can be opened.
+};
+Waited wait_until_shown(XWindow parent, int socket);
 // Says that the dialog window `dialog` belongs to `host` (host_window()).
 void make_transient(XDisplay* display, XWindow dialog, XWindow host);
 // The host's own top-level window above `parent`: what a dialog is
