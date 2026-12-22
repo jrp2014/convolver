@@ -1298,7 +1298,8 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
    Quit the host and do the same in a new project.
    **Q7.** Did it open at your size both times?
 8. On **Response** with the echo playing, choose **View › Frequency**,
-   click **Plot options** and choose **Smoothing › 1/3 octave**. Tab to
+   click **Plot options** and choose **Smoothing › 1/3 octave**; if **Show
+   Cursor** is ticked in that menu, choose it to turn it off. Tab to
    Plot options (on macOS with Keyboard navigation on), open it with Space
    and choose **Show Cursor** with the arrow keys and Return, then open it
    with Return and choose **Copy Data**. Paste into a text editor. Choose **View › Routing** and open
