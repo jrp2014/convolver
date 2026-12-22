@@ -31,9 +31,10 @@ int positive(std::string_view arg) {
 // `stop`, a pipe whose write end the pump closes when the stream ends, and
 // never blocks in recv() or send(). The pump's shutdown() of the socket used
 // to end those calls, but macOS can miss it while the thread is entering
-// recv(), and the pump's join then waited for ever. A closed pipe stays
-// readable, so the stop cannot be missed. False once the stream has ended
-// or the wait failed.
+// recv(), and the pump's join then waited for ever. poll() reports a pipe
+// whose write end is closed (POLLIN or POLLHUP) for as long as it stays
+// closed, so the stop cannot be missed. False once the stream has ended or
+// the wait failed.
 bool wait_for(int fd, short events, int stop) {
     std::array<pollfd, 2> fds{{{fd, events, 0}, {stop, POLLIN, 0}}};
     while (poll(fds.data(), fds.size(), -1) < 0)

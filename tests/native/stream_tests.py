@@ -232,28 +232,39 @@ class Stream(unittest.TestCase):
 
     def test_quick_exits(self):
         # ROBUST-26: the player ends as soon as its input does, however soon
-        # that is after its control thread starts. On a loaded macOS runner
-        # about one exit in 150 used to hang (the pump shut the socket down
-        # while the control thread entered recv()); repeating makes a
-        # regression likely to show.
+        # that is after its control thread starts. The pump used to shut the
+        # socket down while the control thread entered recv(), which macOS
+        # can miss: 25 of 3,600 such exits hung on a GitHub macOS runner
+        # loaded with two busy processes per CPU, none on an idle one, and
+        # Linux never misses it. So this guards the exit everywhere but
+        # catches that regression only sometimes, on a loaded Mac.
         for i in range(100):
             sock, child = socket.socketpair()
-            with sock, subprocess.Popen(
+            player = subprocess.Popen(
                 [ENGINE, '--control-fd', str(child.fileno()), *self.args],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 pass_fds=(child.fileno(),),
-            ) as player:
-                child.close()
-                partial = i % 2
+            )
+            child.close()
+            partial = i % 2
+            try:
                 out, err = player.communicate(struct.pack('<f', 0.5) + b'\0' * partial, timeout=10)
-                self.assertEqual((player.returncode, out), (partial, struct.pack('<f', 0.25)), err)
+            except subprocess.TimeoutExpired:
+                player.kill()
+                player.communicate()
+                self.fail(f'exit {i} hung after its input ended')
+            finally:
+                sock.close()
+            self.assertEqual((player.returncode, out), (partial, struct.pack('<f', 0.25)), err)
 
     def test_exit_while_replies_wait(self):
         # A controller that sends requests and never reads the replies fills
         # both directions of the channel, so the control thread waits to
-        # send. The end of the input still ends the player.
+        # send. The end of the input still ends the player. This guards the
+        # wait in reply(); before ROBUST-26 a shutdown() ended a blocked
+        # send() instead.
         self.start()
         self.sock.settimeout(0)
         requests, sent = b'{"status":true}\n' * 64, 0
