@@ -457,6 +457,11 @@ def check(args, env, scratch, notes):
 
         # Choose Filter: the dialog belongs to the host's window and gets
         # the keyboard.
+        def dialog_since(before):
+            for window in shown('Choose Filter') - before:
+                return int(window)
+            return None
+
         def dialog_for(path):
             """Opens the file dialog with the pointer and types a path into it. Returns its window."""
             before = shown('.')
@@ -464,13 +469,7 @@ def check(args, env, scratch, notes):
             # dialog is the user's doing, so the dialog must get the
             # keyboard without more ado.
             click(screen.find(face, BUTTONS, CHOOSE))
-
-            def dialog():
-                for window in shown('Choose Filter') - before:
-                    return int(window)
-                return None
-
-            window = wait_for(dialog, 'the file dialog')
+            window = wait_for(lambda: dialog_since(before), 'the file dialog')
             owner = run(['xprop', '-id', str(window), 'WM_TRANSIENT_FOR'], env).stdout
             require(f'{top:#x}' in owner, f"the file dialog is not the host window's: {owner.strip()}")
             wait_for(
@@ -520,7 +519,29 @@ def check(args, env, scratch, notes):
         if args.keep and shutil.which('import'):
             run(['import', '-window', 'root', str(Path(args.keep) / f'{args.face}-scale-{scale:g}.png')], env)
 
-        # After the dialog, one click in the window and keys reach it again.
+        # After the dialog the keyboard is the window's again, without a
+        # click, and with the control that had it: Space on Choose Filter
+        # opens the dialog again. (Left with the host, Space would start
+        # its transport.)
+        (inside,) = geometry(env, area)[1]
+
+        def keyboard():
+            # -f: the window itself, not the top-level window it is in.
+            return run(['xdotool', 'getwindowfocus', '-f'], env).stdout.strip()
+
+        try:
+            wait_for(lambda: keyboard() == str(inside[0]), 'the keyboard', limit=5)
+        except Failure:
+            raise Failure(
+                f'after the dialog the keyboard is with window {keyboard()}, not the '
+                f"plug-in's window {inside[0]} (the host's are {top} and {area})"
+            ) from None
+        before = shown('.')
+        xdo('key', 'space')
+        window = wait_for(lambda: dialog_since(before), 'Space after the dialog to reach Choose Filter')
+        require(host.count('host-key') == 0, "the host got the window's keys after the dialog")
+        screen.press(wait_for(lambda: screen.find(face, BUTTONS, 'Cancel'), "the file dialog's Cancel button"))
+        gone(window, 'after Cancel')
         click(bypass)
         wait_for(lambda: one.state('bypass') == '0', 'a click on Bypass after the dialog')
         xdo('key', 'space')

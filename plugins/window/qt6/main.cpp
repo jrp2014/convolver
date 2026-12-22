@@ -20,6 +20,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSocketNotifier>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QWindow>
 #include <algorithm>
@@ -40,6 +41,8 @@ convolver::window::XDisplay* display() {
 // windows' least width and a height for the top line and a short message.
 constexpr int least_width = 560;
 constexpr int least_height = 220;
+// How long after its file dialog closes the window takes the keyboard back.
+constexpr int keyboard_back = 100; // ms
 
 class Window final : public QWidget {
   public:
@@ -174,6 +177,22 @@ class Window final : public QWidget {
         connect(dialog_, &QFileDialog::fileSelected, this,
                 [this](const QString& path) { session_.choose(path.toStdString()); });
         connect(dialog_, &QDialog::rejected, this, [this] { session_.choose({}); });
+        // The keyboard was the dialog's; when the user closes it the
+        // window manager hands the keyboard to a window of the host's
+        // choosing (Ardour's editor, in Ardour 8.4), and the next Space
+        // would start the transport. It comes back to this window, where
+        // the user was. After the window manager has had its turn, or its
+        // choice would follow this one. Not when the dialog was closed for
+        // them (end_choice): they may be anywhere.
+        closed_for_user_ = false;
+        connect(dialog_, &QDialog::finished, this, [this] {
+            if (closed_for_user_)
+                return;
+            QTimer::singleShot(keyboard_back, this, [this] {
+                if (auto* x = display())
+                    convolver::window::take_keyboard(x, winId(), 0 /* CurrentTime */);
+            });
+        });
         dialog_->open();
     }
 
@@ -181,8 +200,10 @@ class Window final : public QWidget {
     // The project the open dialog was for has been replaced: the dialog
     // goes, since its answer would be discarded.
     void end_choice() {
-        if (dialog_)
-            dialog_->reject();
+        if (!dialog_)
+            return;
+        closed_for_user_ = true;
+        dialog_->reject();
     }
 
   private:
@@ -198,6 +219,7 @@ class Window final : public QWidget {
     QScrollArea* scroll_ = nullptr; // Around message_.
     bool showing_ = false;          // refresh() is setting Bypass: not the user's change.
     QPointer<QFileDialog> dialog_;
+    bool closed_for_user_ = false; // end_choice() closed the dialog, not the user.
     QPointer<QWindow> host_;
 };
 
