@@ -6,8 +6,9 @@
 // SDK's EditorView (CPluginView) for kPlatformTypeNSView. The host asks its
 // size (getSize), then attaches it to an NSView of its own (attached); the
 // view asks the host to resize the window when its content changes height
-// (IPlugFrame::resizeView, after which the host calls onSize), and is not
-// resizable by the user (canResize is false). The view talks only to the
+// (IPlugFrame::resizeView, after which the host calls onSize). EDGE-2: the
+// user can resize it where the host lets them (canResize,
+// checkSizeConstraint, onSize). The view talks only to the
 // edit controller, on the host's main thread: settings as parameter edits
 // (beginEdit, performEdit, endEdit, with setParamNormalized for the
 // controller's own copy; Bypass too), the report read from the processor,
@@ -119,6 +120,11 @@ class Editor final : public EditorView {
     tresult PLUGIN_API attached(void* parent, FIDString type) override;
     tresult PLUGIN_API removed() override;
     tresult PLUGIN_API onSize(ViewRect* size) override;
+    // EDGE-2: the user can resize the window where the host lets them.
+    tresult PLUGIN_API canResize() override {
+        return kResultTrue;
+    }
+    tresult PLUGIN_API checkSizeConstraint(ViewRect* size) override;
 
   private:
     // Asks the host for the view's own size, when it differs from the last
@@ -132,7 +138,9 @@ class Editor final : public EditorView {
     void stop_following();
     SharedLink link_;
     CONVOLVER_DIAGNOSTIC_VIEW* view_ = nil;
-    id observer_ = nil; // The view's frame-change observer while attached.
+    id observer_ = nil;   // The view's frame-change observer while attached.
+    ViewRect checked_;    // The size checkSizeConstraint() last gave.
+    bool asking_ = false; // follow_size() is asking the host for a size.
 };
 
 Editor::Editor(Controller& controller) : EditorView(&controller), link_(std::make_shared<Link>()) {
@@ -183,6 +191,16 @@ Editor::Editor(Controller& controller) : EditorView(&controller), link_(std::mak
           c->reset_meters();
       return YES; // The processor waits for its lock.
     };
+    // EDGE-2 step 7: Response asks the processor's analysis of its filter
+    // through the controller, in-process, and stops it when not shown.
+    view_.responseSource = ^convolver::ResponseAnalysis::Answer(void) {
+        Controller* c = held->controller;
+        return c ? c->response() : convolver::ResponseAnalysis::Answer{};
+    };
+    view_.responseStop = ^{
+      if (Controller* c = held->controller)
+          c->stop_response();
+    };
     [view_ refresh];
     // The view has fitted itself to its content: the size the host asks for
     // before attaching it.
@@ -226,17 +244,39 @@ tresult PLUGIN_API Editor::removed() {
     return EditorView::removed();
 }
 
+// The host's size for the view: one shorter than the view keeps it to that
+// height (availableHeight); one taller than a kept height gives it that
+// room. EDGE-2: one the host passed to checkSizeConstraint() first is the
+// user's, which the view keeps and remembers; the view takes the width.
 tresult PLUGIN_API Editor::onSize(ViewRect* size) {
     const tresult result = EditorView::onSize(size);
-    if (size && view_) {
-        if (size->getHeight() < std::lround(NSHeight(view_.frame)))
-            view_.availableHeight = size->getHeight(); // Kept shorter than asked.
-        else if (view_.availableHeight > 0 && size->getHeight() > view_.availableHeight)
-            view_.availableHeight = size->getHeight(); // More room: the view takes it.
+    if (size && view_ && size->getWidth() > 0 && size->getHeight() > 0) {
+        const NSSize own = view_.frame.size;
+        const bool user =
+            size->getWidth() == checked_.getWidth() && size->getHeight() == checked_.getHeight();
+        if (user || size->getWidth() != std::lround(own.width) ||
+            size->getHeight() != std::lround(own.height))
+            [view_ takeSize:NSMakeSize(size->getWidth(), size->getHeight()) user:user];
     }
     if (view_.superview)
         place();
     return result;
+}
+
+// EDGE-2: while the user drags the window's edge, the host asks what size
+// it may take: a width of 560 points or more, and at least the height
+// the content takes with its plot and scrolling parts at their least.
+tresult PLUGIN_API Editor::checkSizeConstraint(ViewRect* size) {
+    if (!size)
+        return kInvalidArgument;
+    if (view_) {
+        const NSSize within = [view_ sizeWithin:NSMakeSize(size->getWidth(), size->getHeight())];
+        size->right = size->left + static_cast<int32>(std::lround(within.width));
+        size->bottom = size->top + static_cast<int32>(std::ceil(within.height));
+    }
+    if (!asking_)
+        checked_ = *size;
+    return kResultTrue;
 }
 
 void Editor::place() {
@@ -253,8 +293,10 @@ void Editor::follow_size() {
                     static_cast<int32>(std::lround(size.height)));
     if (wanted.getWidth() == rect.getWidth() && wanted.getHeight() == rect.getHeight())
         return;
-    if (plugFrame->resizeView(this, &wanted) != kResultTrue &&
-        wanted.getHeight() > rect.getHeight())
+    asking_ = true; // A host may check the size it gives: not the user's.
+    const bool granted = plugFrame->resizeView(this, &wanted) == kResultTrue;
+    asking_ = false;
+    if (!granted && wanted.getHeight() > rect.getHeight())
         view_.availableHeight = rect.getHeight(); // Until the content fits it again.
     if (view_.superview)
         place();

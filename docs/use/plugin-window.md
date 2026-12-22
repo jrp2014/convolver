@@ -4,17 +4,17 @@
 [Using Convolver](README.md) · [How the plug-ins behave](plugins.md)
 
 On macOS and in VST® 3 on Windows, the window shows the active filter, any
-problem with it, each output's speaker and level, and the current
+problem with it, what the filter does to the sound (**Show: Response**),
+each output's speaker and level, and the current
 [settings](plugin-settings.md). After a failed change, check **Still
 playing** before adjusting the filter. **Fix** tells you what to try next.
 **Show: Details** has the host's values; expand **Technical details** there
 for paths and routing.
 
 On Linux, use the [host's controls](first-sound-in-a-host.md#on-linux).
-On Windows, the [VSTHost checks](../project/host-compatibility.md#windows-hosts)
-covered Bypass and Mix in the earlier layout. The
-[rearranged window](../project/status.md#what-the-tests-do-not-establish)
-still needs a check in a Windows host.
+On Windows, the [REAPER and Audacity checks](../project/host-compatibility.md#windows-hosts)
+covered the rearranged window in 1.4.53. See the [REAPER notes](plugin-hosts.md#reaper)
+before using Escape to cancel an edit.
 
 Contents: [opening it](#opening-the-window) · [what it shows](#what-the-window-shows) ·
 [in VST3](#in-vst3) · [on Windows](#on-windows)
@@ -38,12 +38,34 @@ mode, Mix and Latency, and show the Status parameter, but not the filter's
 description, the problems area or Choose Filter: switch to the plug-in's own
 view to choose a filter.
 
+The first window opens 560 points wide (on Windows, 560 units of 1/96
+inch, larger at higher display scaling) and as tall as its content. Where
+the host lets you resize a plug-in's window, drag its edge to make it as
+wide and as tall as you like. The plot, the Routing table and file names
+take the extra width. Messages, notes and Technical details, with the
+buttons beside them, stay as wide as in the smallest window (lines of
+about 75 characters), and the Gain, Mix and Latency rows keep their
+controls and values together, so a wider window is never harder to read.
+Buttons keep their size. A taller window gives the room to the plot. A shorter window takes height from the
+plot first, then from the parts that scroll. In a VST3 host the window
+cannot be made narrower than 560 or shorter than that least. The next
+window opens at the width you gave the last one, and at least at the
+height. Everything is in the window at its smallest size, so a host that
+does not let you resize it loses nothing.
+
+On macOS, **Technical details** keeps a scrollbar visible when there is
+more to read. Scroll inside the report to reach the Log line. Near the
+bottom of the screen, the window uses the room left below it. The problem
+text and the report can each shrink to a few lines. If there is less
+room than that, move the host's window up and reopen the details.
+
 ## What the window shows
 
-<img src="images/window-reaper-stereo.jpg" alt="Convolver 1.3.22's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz, in its earlier layout: Active, the filter's facts, Host audio settings 48000 Hz, 2 in to 2 out, matching the filter, and in the Output section a peak of −24.1 dBFS on Out 1 with no samples over full scale" width="560">
+<img src="images/window-reaper-stereo.jpg" alt="Convolver 1.4.53's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz: on the top line Choose Filter, the list's name, Active with a green tick, and Bypass; under it 2 in to 2 out, 48000 Hz, 900.0 ms long; Show: Speakers selected, with Peak −24.1 dBFS on Out 1 in 11 s; no samples over full scale, and Clear Peaks; Out 1, Front left, fed by In 1, and Out 2, Front right, fed by In 2, each at −24.8 dBFS now, peak −24.1 dBFS; then Gain Manual at 0 dB, Mix at 100% wet, and Latency 0 frames with no added delay" width="560">
 
-The picture shows the window before its current layout, which has the same
-parts in a different order. From the top, the window has:
+The picture shows 1.4.53's window, before **Response** joined the bar
+under the filter's name; otherwise it has the current layout. From the
+top, the window has:
 
 - **The top line**: **Choose Filter** (below), the filter's name, the
   status, and in VST3 the **Bypass** checkbox at the end. The name: for a named preset, such as one
@@ -286,10 +308,9 @@ parts in a different order. From the top, the window has:
   details** line) and routing alternatives, or use **Copy Diagnostics**. Accepting another filter clears the refusal in
   that window. Other instances keep their own selection and messages.
 
-  <img src="images/window-refused-rate.jpg" alt="Convolver 1.3.22's window, in its earlier layout, in REAPER after choosing a 44100 Hz filter.cfg at 48000 Hz while the configuration list echo-48k-repeat-96k.txt plays: the note reads Could not load filter.cfg, and the red box says filter.cfg cannot be used with this host: its sample rate is 44100 Hz, not 48000 Hz. The filter echo-48k-repeat-96k.txt keeps playing. Cause: filter.cfg is a configuration for 44100 Hz audio with 2 input channels and 2 output channels. Fix: Choose a filter made for 48000 Hz. The badge stays Active, and Host sample rate is flagged: the refused file is for 44100 Hz" width="560">
+  <img src="images/window-refused-rate.jpg" alt="Convolver 1.4.53's window in REAPER after choosing a 44100 Hz filter.cfg at 48000 Hz while the configuration list echo-48k-repeat-96k.txt plays: the badge stays Active, and a red box reads Could not load “echo-44100-stereo/filter.cfg”. Still playing “echo-48000-stereo/filter.cfg” From “echo-48k-repeat-96k.txt”. The new filter is for 44100 Hz. REAPER is running at 48000 Hz. Fix: Choose a filter made for 48000 Hz, with a Choose File… button; Speakers shows both outputs with their peaks" width="560">
 
-  The picture shows the earlier wording and layout of 1.3.22. The badge stays Active
-  because the list’s 48 kHz entry keeps playing.
+  The badge stays Active because the list’s 48 kHz entry keeps playing.
 
   On a mono track in GarageBand, a stereo preset needs two channels but
   gets one. Convolver stays silent and offers **Choose File…**.
@@ -317,10 +338,74 @@ parts in a different order. From the top, the window has:
   when the host next starts the plug-in. The watch note, while
   Auto-Reload is on, sits at the end of the same line, so turning it on or
   off moves nothing.
-- **Show: Speakers · Details**, a bar that chooses what the space under it
-  shows. The window opens on the one shown last, in any Convolver window
-  the host has open. While samples have gone over full scale, Speakers'
-  button carries a warning sign, so it shows from Details too.
+- **Show: Response · Speakers · Details**, a bar that chooses what the
+  space under it shows. The first window opens on Response; after that,
+  each window opens on the one shown last, in any Convolver window the
+  host has open. While samples have gone over full scale, Speakers'
+  button carries a warning sign, so it shows from the others too.
+- **Response**: a plot of what the playing filter does, from the chosen
+  input to each output it reaches, and one finding about the selected
+  speaker under it. Convolver analyses the filter in the background while
+  Response is shown, at low priority and never on the audio thread, so
+  the plot reads "Analysing …" for a moment after a filter loads; the
+  sound is not affected, and leaving Response stops the analysis. With
+  **Plot shows: Filter only** (below), the plot draws the same numbers as
+  [`--inspect --response`](command-line-checks.md#what-a-filter-does);
+  the default, Effective response, adds the gain the filter plays at.
+  - **View:** chooses what the plot shows. **Impulse** is the response to
+    a single click: when each speaker first sounds, its polarity and what
+    follows; **Start** shows its first milliseconds and **Whole** all of
+    it. **Frequency** is how much the filter boosts or cuts each
+    frequency, in dB. **Phase** is the filter's timing at each frequency,
+    with group delay. **Decay** is the energy left after each moment, in
+    dB; **Show Bands** adds the octave bands. **Routing** replaces the plot
+    with a table of which inputs feed which outputs, with each route's
+    gain and delay as the filter sets them (the window's Gain is not a
+    route's). Hold the pointer over the menu for what each view is
+    for. Until you choose a view, the window opens on Decay for a filter
+    that sounds for more than half a second after its first arrival, such
+    as a reverb, and on Frequency otherwise.
+  - **Input:**, shown when more than one input reaches an output, chooses
+    the input whose responses are drawn.
+  - The legend above the plot names each speaker beside the colour and
+    line pattern of its curve; choose one, or click its curve, to select
+    it. Each curve also carries its speaker's name at its end, so the plot
+    reads without colour. The selected speaker's curve is drawn on top and
+    the others fainter.
+  - **Plot shows:** **Effective response** (the default) is the filter as
+    each speaker receives it, at the gain it plays at with the current
+    Gain and Gain mode; **Filter only** is the filter as designed, with its
+    routing but nothing after it. The caption under the plot says which,
+    and what Mix and Bypass change about what you hear.
+  - **Plot options** shows a row with **Smoothing:** (Frequency only;
+    1/6 octave unless you choose otherwise), **Show Cursor**, **Show
+    Paths** (Frequency, when the filter has several paths to a speaker)
+    and **Copy Data**, which copies the curves shown as tab-separated
+    values with their units, for a spreadsheet. In a window 760 points
+    wide or wider, where the line has room for them, Show Cursor and
+    Copy Data stand on the Plot shows line instead, and Plot options appears only where
+    the view has Smoothing.
+  - With **Show Cursor** on, a line under the plot reads each curve's
+    value where the cursor stands, such as `Cursor at 63.0 Hz: Out 1
+    −1.8 dB · Out 2 −28.4 dB`. Click or drag on the plot to move it; with
+    the plot focused, Left and Right move it one step (Shift for ten),
+    Home and End go to the ends.
+  - Under the caption, the finding about the selected speaker, in bold,
+    with a suggestion after **Try:** where there is one, and a warning
+    where the filter boosts the bass by more than 6 dB above its level
+    between 200 Hz and 2 kHz. **More about this filter** opens the rest
+    of what the analysis found, and **Decay times by band** the decay
+    times (EDT, T20, T30) for each octave band, or why one is not given.
+  - **Speaker:** at the bottom chooses the selected speaker too, with its
+    level now as a bar and in words.
+
+  The view, Plot shows, the smoothing and the other plot options, and
+  whether Plot options and Decay times by band are open, are remembered
+  for the next window, in a file beside the recent files. More about this
+  filter opens closed in each new window. For
+  a screen reader the plot is a chart (an audio graph on macOS) named
+  with its view and speakers, whose value is the summary of every curve
+  and the cursor line.
 - **Speakers** (named **Outputs** while no output has a speaker's name,
   from the filter or the host): a line for each of the filter's outputs with the speaker it
   is labelled for (from the filter's own channel layout, or the host's when
@@ -565,12 +650,14 @@ as the VST3 window above, except:
   checkbox. Scroll inside the details to read a long report.
 - Tab and Shift+Tab move between the window's controls, unless the host
   takes those keys for itself first.
-- Each control has a name that screen readers (Narrator, NVDA) read
-  through UI Automation, and the Gain and Mix sliders give their settings
-  as their values ("-6 dB", "50% wet"), also after a key, a drag or the
-  host's automation moves them. A new problem, and samples going over full
-  scale, are announced once through UI Automation. What Narrator and NVDA
-  announce from any of these has not yet been checked in a host. The window follows the screen's scaling, and uses only the
+- The window gives screen readers control names and slider values through
+  UI Automation. In [REAPER on Windows with Convolver 1.4.53](../project/host-compatibility.md#windows-hosts),
+  Narrator reported Gain as a percentage of the slider's travel (48% at
+  −12 dB). Tab to the Gain box to read the value in dB. Mix is the
+  percentage of wet sound. If a file fails to load, move to the message
+  to read the reason. Narrator may skip the warning when it appears.
+  NVDA still needs checking.
+- The window follows the screen's scaling and uses only the
   system's colours in high-contrast mode; it stays light in a dark host,
   since Windows' standard controls have no dark style.
 - **Show Log in Explorer** selects the log in File Explorer. The software line names

@@ -509,7 +509,7 @@ struct HostProcessor::Impl {
     } registration{this};
     bool set_max_frames(std::size_t frames) noexcept {
         if (rate <= 0 || !frames || frames > max_block_frames ||
-            std::max(inputs, outputs) * frames > (1U << 24))
+            std::max(inputs, outputs) * frames > HostProcessor::max_block_samples)
             return false;
         budget_ns.store(static_cast<std::uint64_t>(std::llround(static_cast<double>(frames) * 1e9 /
                                                                 static_cast<double>(rate))),

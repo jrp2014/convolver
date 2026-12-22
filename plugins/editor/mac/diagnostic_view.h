@@ -6,8 +6,9 @@
 // name, the Status and Bypass on one line; the problems area, which shows
 // the report's problem whole with its fix or, with none, what the window
 // has to say instead; the filter described, with the reload-watch note
-// beside it; the workspace bar ("Show: Speakers · Details" until the plot
-// arrives, decision 24) and the workspace it chooses: Speakers, with each
+// beside it; the workspace bar ("Show: Response · Speakers · Details",
+// decision 24) and the workspace it chooses: Response, the filter's plot
+// and what it shows (response_workspace.h, EDGE-2 step 7); Speakers, with each
 // output's speaker, route and level and Clear Peaks, or Details, with Host
 // and signal and the folded Technical details (the instance, file,
 // software and log lines, Processing time, Copy Diagnostics and Show Log);
@@ -30,6 +31,7 @@
 // view, each supplying the blocks.
 #pragma once
 #include "host_report.hpp"
+#import "response_workspace.h"
 #import "setting_rows.h"
 #import <AppKit/AppKit.h>
 #include <optional>
@@ -85,6 +87,12 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // alone; a format sets both after init.
 @property(copy, nonatomic, nullable) ConvolverMeterSource meterSource;
 @property(copy, nonatomic, nullable) ConvolverMeterReset meterReset;
+// EDGE-2 step 7: where Response reads the analysis of the playing filter,
+// at each refresh while it is shown, and what stops an analysis once it is
+// not (another workspace, the window closing). Without `responseSource`
+// Response says what will appear; a format sets both after init.
+@property(copy, nonatomic, nullable) ConvolverResponseSource responseSource;
+@property(copy, nonatomic, nullable) ConvolverResponseStop responseStop;
 // Clear Peaks, as its button does: resets the meters and reads them again.
 - (void)clearPeaks:(nullable id)sender;
 // What the view does twice a second while it is in a window, which catches
@@ -146,11 +154,13 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // speakers), with the single-line watch note at the end of the same line.
 @property(readonly, nonatomic) NSTextField* descriptionField;
 @property(readonly, nonatomic) NSTextField* watchNoteField;
-// The workspace bar: a segmented control after "Show:", Speakers and
-// Details (decision 24), and the two workspaces, one shown at a time. The
-// workspace chosen is remembered for the library's session. Speakers'
-// segment carries a warning symbol while samples have gone over full scale.
+// The workspace bar: a segmented control after "Show:", Response, Speakers
+// and Details (decision 24), and the three workspaces, one shown at a time.
+// The window opens on Response; the workspace chosen is remembered for the
+// library's session. Speakers' segment carries a warning symbol while
+// samples have gone over full scale.
 @property(readonly, nonatomic) NSSegmentedControl* workspaceBar;
+@property(readonly, nonatomic) CONVOLVER_RESPONSE_WORKSPACE* responseWorkspace;
 @property(readonly, nonatomic) NSView* speakersWorkspace;
 @property(readonly, nonatomic) NSView* detailsWorkspace;
 // Shows the bar's `segment`, as clicking it does.
@@ -161,6 +171,17 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // details then give up height, down to a few lines each, and scroll, so
 // everything stays in reach.
 @property(nonatomic) CGFloat availableHeight;
+// EDGE-2: a size the host gave the view other than its own: the user
+// resized the window (`user`: kept as the window's least height and
+// remembered for the next window), or the host kept it to this size. The
+// view takes the width, 560 points or more, and fits its height to
+// the content and the height given (fit_height() in window_model.hpp). An
+// Audio Unit's host gives it by setting the view's frame.
+- (void)takeSize:(NSSize)size user:(BOOL)user;
+// The nearest size to `size` the view can take: its width 560 points or
+// more, and at least the height its content takes at the view's
+// width with the plot and the scrolling parts at their least.
+- (NSSize)sizeWithin:(NSSize)size;
 // How many times the view has laid itself out and fitted its height, for
 // the tests: a meter refresh must not.
 @property(readonly, nonatomic) NSUInteger fitCount;

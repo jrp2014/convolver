@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+// EDGE-2 step 7: what the window's Response workspace shows, apart from how
+// a system draws it, so the macOS and Windows windows show the same plot,
+// words and figures (docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md,
+// "The filter display" and "What the window says"). Each window draws the
+// panels, curves and marks given here in its own controls, measuring its own
+// text. Control thread only (a window's main thread).
+//
+// Filter banks (EDGE-4) and the Outputs panel (EDGE-20) are not in the
+// window yet, so the effective response is the filter with its routing and
+// the gain it plays at; the overlay, matching and each speaker's trim,
+// delay, polarity, mute and solo join with those steps.
+#include "host_report.hpp"
+#include "response.hpp"
+#include "response_worker.hpp"
+#include "window_model.hpp"
+#include <array>
+#include <cstddef>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace convolver::view {
+
+// The views, in the order the view menu lists them.
+enum class ResponseView { impulse, frequency, phase, decay, routing };
+inline constexpr std::array<ResponseView, 5> response_views{
+    ResponseView::impulse, ResponseView::frequency, ResponseView::phase, ResponseView::decay,
+    ResponseView::routing};
+const char* response_view_name(ResponseView);
+// What the view is for, as its tooltip.
+const char* response_view_help(ResponseView);
+
+// The Frequency view's smoothing: power averages over the cells within half
+// the width of each cell's centre.
+enum class Smoothing { none, twenty_fourth, sixth, third };
+inline constexpr std::array<Smoothing, 4> smoothings{Smoothing::none, Smoothing::twenty_fourth,
+                                                     Smoothing::sixth, Smoothing::third};
+const char* smoothing_name(Smoothing); // "None", "1/24 octave", …
+// The Impulse view's two scales: the waveform around the first arrival, or
+// the whole response's envelope in dB.
+enum class ImpulseScale { start, whole };
+
+// What the user chose, remembered across sessions and hosts beside the
+// Recent Filters list and never in a project.
+struct ResponsePreferences {
+    std::optional<ResponseView> view; // None until the user chooses one.
+    Smoothing smoothing = Smoothing::sixth;
+    ImpulseScale impulse = ImpulseScale::start;
+    bool filter_only = false; // Plot shows: Filter only.
+    bool cursor = false;      // Show Cursor.
+    bool paths = false;       // Show Paths.
+    bool bands = false;       // Show Bands (Decay).
+    bool decay_times = false; // ▸ Decay times by band, open.
+    bool options = false;     // ▸ Plot options, open.
+    // EDGE-2: the window's width and height when the user last resized it,
+    // in points (1/96 inch on Windows); 0 for none (a drag that changed
+    // only the width keeps no height). Windows open at them, the height as
+    // their least.
+    int window_width = 0, window_height = 0;
+    bool operator==(const ResponsePreferences&) const = default;
+};
+// The file beside recent_files_path(): response-view.txt; empty when that is.
+std::filesystem::path response_preferences_path();
+// Unknown or missing lines keep their defaults, so a file from another
+// version reads.
+ResponsePreferences read_response_preferences(const std::filesystem::path& file);
+// Returns whether it was saved.
+bool write_response_preferences(const std::filesystem::path& file, const ResponsePreferences&);
+// `p` with the window size `file` holds now, so a window saving its other
+// choices keeps the size another window saved since it opened.
+ResponsePreferences with_remembered_size(const std::filesystem::path& file, ResponsePreferences p);
+// The view the window opens on until the user chooses one (decision 14):
+// Frequency for a filter whose decay ends within 0.5 s, Decay for a longer one.
+ResponseView default_view(const FilterResponse&);
+
+// --- The plot -------------------------------------------------------------
+
+struct PlotTick {
+    double value = 0;
+    std::string label;  // "1 kHz", "−6", "0.5 s"; empty for an unlabelled line.
+    bool heavy = false; // The 0 dB line.
+    bool operator==(const PlotTick&) const = default;
+};
+struct PlotAxis {
+    double from = 0, to = 1; // The values at the start (left, bottom) and the end.
+    bool logarithmic = false;
+    std::vector<PlotTick> ticks;
+    std::string title; // "Level (dB, relative to the input)".
+    // Where `value` lies, 0 at `from` and 1 at `to`.
+    double fraction(double value) const;
+    // The value at `fraction` (the cursor).
+    double value_at(double fraction) const;
+    bool operator==(const PlotAxis&) const = default;
+};
+// Each curve keeps its colour and line pattern, so curves are told apart by
+// more than colour; each has a label at its end as well as in the legend.
+enum class LineDash {
+    solid,
+    dashed,
+    dotted,
+    dash_dot,
+    long_dash,
+    dash_dot_dot,
+    short_dash,
+    sparse
+};
+// The pattern in points, on then off, repeating; empty for solid.
+std::vector<double> dash_pattern(LineDash);
+// Curve colours, each window's system colours in this order. The Decay
+// view's bands are shades of one blue, lightest for the highest band.
+enum class CurveColour { accent, orange, green, purple, pink, teal, brown, grey, band };
+inline constexpr std::size_t curve_colours = 8;
+struct PlotCurve {
+    std::string label;
+    CurveColour colour = CurveColour::accent;
+    std::size_t shade = 0; // Bands: 0 (125 Hz) to 6 (8 kHz).
+    LineDash dash = LineDash::solid;
+    double width = 1.5;                // Points.
+    bool faint = false;                // Another speaker is selected: drawn at 40% opacity.
+    std::optional<std::size_t> output; // The output it is, for a click on it.
+    std::vector<double> x, y;          // A NaN y breaks the line.
+    bool operator==(const PlotCurve&) const = default;
+};
+// A landmark: a vertical dashed line with its words at the top when `y` is
+// empty (a crossover), otherwise a point with its words beside it.
+struct PlotMark {
+    double x = 0;
+    std::optional<double> y;
+    std::string text;
+    bool operator==(const PlotMark&) const = default;
+};
+struct PlotPanel {
+    PlotAxis x, y;
+    std::vector<PlotCurve> curves; // Drawn in order: the selected one last, on top.
+    std::vector<PlotMark> marks;
+    double share = 1; // Of the plot's height, with the other panels.
+    bool operator==(const PlotPanel&) const = default;
+};
+
+// --- The workspace --------------------------------------------------------
+
+// The outputs the chosen input reaches, in the legend: each selects its
+// speaker, and says when it is not drawn.
+struct LegendEntry {
+    std::size_t output = 0; // 0-based.
+    std::string label;      // The speaker's name, or "Out 3".
+    CurveColour colour = CurveColour::accent;
+    LineDash dash = LineDash::solid;
+    bool selected = false;
+    std::string note; // "silent"; empty when drawn.
+    bool operator==(const LegendEntry&) const = default;
+};
+// One finding about the selected speaker (decision 13's three parts): the
+// Measured line as a headline, the Try line, and behind ▸ More about this
+// filter the Might mean line and the other speakers' lines.
+struct Finding {
+    std::string headline, try_line, might_mean;
+    std::vector<std::string> more;
+    std::string advisory; // The large bass boost; empty without one.
+    bool operator==(const Finding&) const = default;
+};
+// The Routing view: inputs by outputs, each cell the paths that make the pair.
+struct RoutingTable {
+    std::vector<std::string> rows, columns;      // "In 1"; "Out 1" or the speaker's name.
+    std::vector<std::vector<std::string>> cells; // rows × columns; empty when nothing routes.
+    bool operator==(const RoutingTable&) const = default;
+};
+
+// What the window knows when it asks: the analysis and the playing state.
+struct ResponseSource {
+    ResponseAnalysis::State state = ResponseAnalysis::State::none;
+    const FilterResponse* response = nullptr; // When ready.
+    std::string failure;
+    std::string filter_name;         // As the window's heading gives it.
+    std::vector<HostOutput> outputs; // The report's, for speakers' names.
+    double gain_db = 0;              // The gain the filter plays at.
+    bool gain_known = true;          // False while a Gain mode's figure is pending.
+    double mix = 1;                  // 0 to 1.
+    bool mix_applies = true;         // False without a dry signal (mix_note).
+    bool bypass = false;
+};
+// What both windows pass: the analysis's answer, the report (null without
+// one) and the settings as the window's controls hold them: the Gain
+// setting in dB, the Gain mode's menu index and Mix in percent (NaN when
+// unknown). The gain the filter plays at follows gain_display(): Manual's
+// setting, or the mode's figure once the report has it for that mode.
+ResponseSource response_source(const ResponseAnalysis::Answer& answer, const HostReport* report,
+                               double gain_db, double gain_mode, double mix_percent);
+// What the user has chosen in the workspace.
+struct ResponseChoices {
+    ResponseView view = ResponseView::frequency;
+    std::size_t input = 0;  // 0-based.
+    std::size_t output = 0; // The selected speaker, 0-based.
+    ResponsePreferences preferences;
+};
+struct ResponseContent {
+    // Instead of the plot, when there is nothing to draw yet: "Analysing
+    // room.cfg…", why the analysis failed, what will appear once a filter
+    // plays. Empty when the plot is drawn.
+    std::string message;
+    ResponseView view = ResponseView::frequency;
+    std::vector<std::string> inputs;        // The input menu, shown with more than one.
+    std::vector<std::size_t> input_numbers; // Each entry's input, 0-based.
+    std::size_t input = 0;
+    std::size_t output = 0; // The selected speaker, possibly corrected.
+    std::vector<LegendEntry> legend;
+    std::vector<PlotPanel> panels; // Empty for Routing and with a message.
+    RoutingTable routing;          // For Routing.
+    std::string accessible_name;   // "Frequency response, In 1 to Out 1 and Out 2".
+    std::string summary;           // Every drawn pair's Measured line, one a line.
+    std::string note;              // What the view leaves out ("Start window only…").
+    std::string caption;           // What the plot shows, with Mix and Bypass.
+    // The words the caption keeps room for (caption_text() with the longest
+    // Mix or Bypass sentence), so a change of Mix or Bypass moves nothing.
+    std::string caption_room;
+    bool paths_available = false; // Show Paths applies.
+    bool bands_available = false; // Show Bands applies.
+    Finding finding;
+    std::vector<std::string> decay_times; // ▸ Decay times by band, for the selected speaker.
+    std::string left_out;                 // Pairs beyond the analysis's limit.
+    bool operator==(const ResponseContent&) const = default;
+};
+// The words "Plot shows:" offers, and what each caption says.
+inline constexpr const char* effective_response = "Effective response";
+inline constexpr const char* filter_only = "Filter only";
+ResponseContent response_content(const ResponseSource&, const ResponseChoices&);
+// Under the plot: the caption, then what the view leaves out (note, left_out).
+std::string caption_text(const ResponseContent&);
+
+// The cursor readout at `x` in `panel` units: "Cursor at 63.0 Hz: Out 1
+// −1.8 dB · Out 2 −28.4 dB", in the mode shown; and the value of x where
+// the keyboard moves it, one cell (or one point) at a time: `steps`
+// forward or back from `x`, held to the curves' ends.
+std::string cursor_text(const ResponseContent&, double x);
+double cursor_step(const ResponseContent&, double x, int steps);
+// Copy Data: the shown curves as tab-separated values with units, first a
+// line naming the mode; for Decay the decay times by band after them.
+std::string copy_data(const ResponseContent&);
+
+// --- What both windows lay out alike ---------------------------------------
+
+// Where each curve's end label goes: its curve ends at `wanted` (in the
+// window's units, growing downwards); labels keep `gap` apart and within
+// `low` to `high`, in the same order, as close to their curves as that
+// allows. Returned in the order given.
+std::vector<double> spread_labels(const std::vector<double>& wanted, double gap, double low,
+                                  double high);
+// The speaker whose curve passes nearest a click: `x` in the panel's units,
+// `y_fraction` from the panel's bottom (0) to its top (1). None when no
+// speaker's curve lies within `tolerance` (a fraction of the height).
+std::optional<std::size_t> curve_at(const PlotPanel&, double x, double y_fraction,
+                                    double tolerance);
+// The selected speaker's live level under the plot: the bar's fill, 0 at
+// level_floor_db or below and 1 at full scale; and the meters' words for
+// it ("−10.1 dBFS now, peak −3.2 dBFS"), empty while there are none.
+inline constexpr double level_floor_db = -60;
+double level_fraction(float magnitude);
+std::string speaker_level(const OutputMeterContent&, std::size_t output);
+// What the plot's keyboard keys do (the plan's Accessibility): Left and
+// Right one cell or point, Shift for ten, Home and End to the ends.
+enum class CursorKey { left, right, home, end };
+double cursor_key(const ResponseContent&, double x, CursorKey, bool shift);
+// The help the plot gives a screen reader and as its tooltip.
+inline constexpr const char* plot_help =
+    "Click a curve to select its speaker. With the plot focused, Left and Right move the "
+    "cursor (Shift for ten steps), Home and End go to the ends.";
+
+// A boost below this frequency of more than this many dB above the filter's
+// level between 200 Hz and 2 kHz (their median) is an advisory.
+inline constexpr double bass_advisory_hz = 100;
+inline constexpr double bass_advisory_db = 6;
+
+namespace words {
+inline constexpr const char* view = "View:";
+inline constexpr const char* input = "Input:";
+inline constexpr const char* plot_shows = "Plot shows:";
+inline constexpr const char* plot_options = "Plot options";
+inline constexpr const char* smoothing = "Smoothing:";
+inline constexpr const char* show_cursor = "Show Cursor";
+inline constexpr const char* show_paths = "Show Paths";
+inline constexpr const char* show_bands = "Show Bands";
+inline constexpr const char* copy_data = "Copy Data";
+inline constexpr const char* more_about_filter = "More about this filter";
+inline constexpr const char* decay_times_by_band = "Decay times by band";
+inline constexpr const char* try_label = "Try:";
+inline constexpr const char* scale = "Scale:";
+inline constexpr const char* start = "Start";
+inline constexpr const char* whole = "Whole";
+inline constexpr const char* speaker = "Speaker:";
+} // namespace words
+// The plot's height at the window's smallest size, in points (pixels at
+// 100% on Windows): its curves keep more than the plan's least of 110
+// points beside the axes' labels.
+inline constexpr double plot_height = 180;
+} // namespace convolver::view

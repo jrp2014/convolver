@@ -8,6 +8,7 @@
 #include "effect.hpp"
 #include "host_log.hpp"
 #include "recent_files.hpp"
+#include "response_codec.hpp"
 #include <AudioToolbox/AudioUnitUtilities.h>
 #include <algorithm>
 #include <array>
@@ -419,6 +420,18 @@ bool Effect::reset_meters() {
     return true;
 }
 
+std::optional<ResponseAnalysis::Answer> Effect::response() {
+    // As meters(): a load or the Latency work may hold the lock for a while.
+    const HostInstance::TryLocked lock(core_);
+    if (!lock.owns())
+        return std::nullopt;
+    return core_.response();
+}
+
+void Effect::stop_response() {
+    core_.stop_response();
+}
+
 OSStatus Effect::GetParameterList(AudioUnitScope scope, AudioUnitParameterID* list, UInt32& count) {
     if (scope != kAudioUnitScope_Global)
         return AUBase::GetParameterList(scope, list, count);
@@ -590,9 +603,14 @@ OSStatus Effect::GetPropertyInfo(AudioUnitPropertyID id, AudioUnitScope scope,
         writable = false;
         return noErr;
     }
-    if (id == reset_meters_property) {
+    if (id == reset_meters_property || id == stop_response_property) {
         size = sizeof(UInt32);
         writable = true;
+        return noErr;
+    }
+    if (id == response_state_property || id == response_property) {
+        size = sizeof(CFDataRef);
+        writable = false;
         return noErr;
     }
     if (id == kAudioUnitProperty_CocoaUI) {
@@ -665,6 +683,25 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
             const auto m = meters(busy);
             const auto bytes = m ? encode_meters(*m) : std::string();
             if (!busy)
+                value = CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(bytes.data()),
+                                     static_cast<CFIndex>(bytes.size()));
+        } catch (...) { // Out of memory.
+        }
+        if (!value)
+            return kAudioUnitErr_InvalidPropertyValue;
+        std::memcpy(data, &value, sizeof value); // The caller releases it.
+        return noErr;
+    }
+    if (id == response_state_property || id == response_property) {
+        CFDataRef value = nullptr;
+        try {
+            const auto answer = response();
+            std::string bytes;
+            if (answer && id == response_state_property)
+                bytes = encode_response_state(*answer);
+            else if (answer && answer->response)
+                bytes = encode_response(*answer->response, answer->identity);
+            if (!bytes.empty())
                 value = CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(bytes.data()),
                                      static_cast<CFIndex>(bytes.size()));
         } catch (...) { // Out of memory.
@@ -837,6 +874,15 @@ OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         if (!data || size < sizeof(UInt32))
             return kAudioUnitErr_InvalidPropertyValue;
         return reset_meters() ? noErr : OSStatus{kAudioUnitErr_CannotDoInCurrentContext};
+    }
+    if (id == stop_response_property) {
+        if (!data || size < sizeof(UInt32))
+            return kAudioUnitErr_InvalidPropertyValue;
+        try {
+            stop_response();
+        } catch (...) { // The analysis's own mutex failed: it finishes and is kept.
+        }
+        return noErr;
     }
     if (id == load_property) {
         CFStringRef path = nullptr;

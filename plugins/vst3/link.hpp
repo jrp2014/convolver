@@ -23,6 +23,7 @@
 // changed_message only says "read me again".
 #include "convolver/host.hpp"
 #include "host_report.hpp"
+#include "response_worker.hpp"
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
@@ -116,6 +117,17 @@ class ProcessorLink {
     // has the plug-in stopped), and the window's Clear Peaks.
     virtual std::optional<HostMeters> meters() = 0;
     virtual void reset_meters() = 0;
+    // EDGE-2 step 7: the playing filter's response while the window shows
+    // Response (HostInstance::response()), and when it stops showing it.
+    // The response is shared, not copied: both halves are in one process.
+    // Nothing while a load holds the control lock preparing a filter, so
+    // the window never waits for it (as the Audio Unit's window).
+    virtual std::optional<ResponseAnalysis::Answer> response() = 0;
+    virtual void stop_response() = 0;
+    // VST3-45: gain_reduction_db() (processor.hpp) for what plays now; the
+    // last value while a load holds the control lock, so the host's poll
+    // never waits for it.
+    virtual double gain_reduction_db() = 0;
 
   protected:
     ~ProcessorLink() = default;

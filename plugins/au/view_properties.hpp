@@ -44,4 +44,18 @@ inline constexpr AudioUnitPropertyID meters_property = 64004;
 // starts the meters' peaks and counts afresh. Returns an error while a load
 // or a Latency change holds the unit (an accepted load resets them anyway).
 inline constexpr AudioUnitPropertyID reset_meters_property = 64005;
+// EDGE-2 step 7: read-only, global. A CFDataRef the caller releases, holding
+// encode_response_state() (portable/response_codec.hpp): whether the
+// playing filter's response is ready, being analysed or failed, and the
+// filter's identity. Reading it asks for the analysis: the window reads it
+// only while it shows Response. Returns an error while a load or a Latency
+// change holds the unit, which the window waits out.
+inline constexpr AudioUnitPropertyID response_state_property = 64006;
+// EDGE-2 step 7: read-only, global. A CFDataRef the caller releases, holding
+// encode_response() of the playing filter's response once it is ready; an
+// error before. The window reads it only when the state names a new identity.
+inline constexpr AudioUnitPropertyID response_property = 64007;
+// EDGE-2 step 7: write-only, global. A UInt32 of any value: the window
+// stopped showing Response or closed, so the analysis in progress stops.
+inline constexpr AudioUnitPropertyID stop_response_property = 64008;
 } // namespace convolver::au

@@ -17,6 +17,10 @@
 #include <utility>
 #include <vector>
 
+namespace Presonus {
+DEF_CLASS_IID(IGainReductionInfo) // presonus.hpp, VST3-45.
+} // namespace Presonus
+
 namespace convolver::vst3 {
 using namespace Steinberg;
 using namespace Steinberg::Vst;
@@ -934,6 +938,17 @@ std::optional<HostMeters> Controller::meters() {
 void Controller::reset_meters() {
     with_processor([](ProcessorLink& p) { p.reset_meters(); });
 }
+ResponseAnalysis::Answer Controller::response() {
+    std::optional<ResponseAnalysis::Answer> a;
+    if (!with_processor([&](ProcessorLink& p) { a = p.response(); }))
+        response_read_ = {}; // Unpaired: nothing to show.
+    else if (a)
+        response_read_ = std::move(*a);
+    return response_read_;
+}
+void Controller::stop_response() {
+    with_processor([](ProcessorLink& p) { p.stop_response(); });
+}
 bool Controller::load_file(const std::string& path) {
     if (path.empty())
         return false;
@@ -994,6 +1009,13 @@ void Controller::accepted_file(const LoadAnswer& answer) {
         performEdit(latency_id, latency);
         endEdit(latency_id);
     }
+}
+double PLUGIN_API Controller::getGainReductionValueInDb() try {
+    double db = 0;
+    with_processor([&](ProcessorLink& p) { db = p.gain_reduction_db(); });
+    return db;
+} catch (...) {
+    return 0;
 }
 tresult PLUGIN_API Controller::getParameterIDFromFunctionName(UnitID unit, FIDString name,
                                                               ParamID& id) {

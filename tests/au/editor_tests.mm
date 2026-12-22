@@ -62,6 +62,8 @@ using au_test::Unit;
 
 namespace {
 using ::convolver::test::require;
+using ::convolver::view::response_view_name;
+using ::convolver::view::ResponseView;
 std::string text(NSString* s) {
     return s ? std::string(s.UTF8String) : std::string();
 }
@@ -443,22 +445,27 @@ void window() {
             "Filter row: " + text(view.filterNameField.stringValue));
     require(contains(view.titleField.stringValue, "Audio Unit #"),
             "window title " + text(view.titleField.stringValue));
-    // PLUG-102: the window opens on Speakers (decision 24), a row for each
-    // of the filter's outputs before anything plays; Details hold the Audio
-    // facts and Technical details. The problem is in the problems area
-    // only, not repeated in Details. The bar says Outputs while no output
-    // has a speaker's name (jrp's review of #675).
+    // PLUG-102, EDGE-2: the window opens on Response (decision 24);
+    // Speakers has a row for each of the filter's outputs before anything
+    // plays; Details hold the Audio facts and Technical details. The
+    // problem is in the problems area only, not repeated in Details. The
+    // bar says Outputs while no output has a speaker's name (jrp's review
+    // of #675).
     const bool named = std::ranges::any_of(
         report(unit).outputs, [](const convolver::HostOutput& o) { return !o.speaker.empty(); });
-    require(view.workspaceBar.segmentCount == 2 &&
-                [[view.workspaceBar labelForSegment:0]
+    require(view.workspaceBar.segmentCount == 3 &&
+                [[view.workspaceBar labelForSegment:0] isEqualToString:@"Response"] &&
+                [[view.workspaceBar labelForSegment:1]
                     isEqualToString:named ? @"Speakers" : @"Outputs"] &&
-                [[view.workspaceBar labelForSegment:1] isEqualToString:@"Details"] &&
+                [[view.workspaceBar labelForSegment:2] isEqualToString:@"Details"] &&
                 [view.workspaceBar widthForSegment:0] == [view.workspaceBar widthForSegment:1] &&
-                [view.workspaceBar widthForSegment:0] > 0,
+                [view.workspaceBar widthForSegment:1] == [view.workspaceBar widthForSegment:2] &&
+                [view.workspaceBar widthForSegment:0] > 0 &&
+                view.workspaceBar.selectedSegment == 0 && !view.responseWorkspace.hidden &&
+                view.speakersWorkspace.hidden && view.detailsWorkspace.hidden,
             "the workspace bar");
-    [view showWorkspace:0];
-    require(view.workspaceBar.selectedSegment == 0 && !view.speakersWorkspace.hidden &&
+    [view showWorkspace:1];
+    require(view.workspaceBar.selectedSegment == 1 && !view.speakersWorkspace.hidden &&
                 view.detailsWorkspace.hidden &&
                 contains(view.outputRowsField.stringValue, "Out 1") &&
                 contains(view.outputRowsField.stringValue, "Out 2") &&
@@ -478,9 +485,10 @@ void window() {
     };
     bottom_inside("Speakers");
     const auto on_speakers = NSHeight(view.frame);
-    [view showWorkspace:1];
+    [view showWorkspace:2];
     require(view.detailsWorkspace.superview && !view.detailsWorkspace.hidden &&
-                view.speakersWorkspace.hidden && NSHeight(view.frame) != on_speakers,
+                view.speakersWorkspace.hidden && view.responseWorkspace.hidden &&
+                NSHeight(view.frame) != on_speakers,
             "Details replace Speakers and the window fits them");
     bottom_inside("Details");
     // Everything sits inside the view, top to bottom: the top line, the
@@ -1012,7 +1020,7 @@ void details_scroll() {
         settings:@[]
         bypass:nil
         loader:nil];
-    [view showWorkspace:1]; // PLUG-102: Technical details are in Details.
+    [view showWorkspace:2]; // PLUG-102: Technical details are in Details.
     [view showReference:YES];
     NSTextField* field = view.referenceField;
     const auto at_top = [&] {
@@ -1031,6 +1039,46 @@ void details_scroll() {
     [view refresh];
     require(at_top() && [field.stringValue hasPrefix:@"Refused file"],
             "new details did not start at the top");
+
+    // PLUG-109: leave 150 points below the refusal, 50 short of the
+    // usual expansion. Include space for the host's own footer.
+    [view showReference:NO];
+    current.status.status = HostStatus::load_failed;
+    current.filter_refused = "Could not load “Downloads/filter.cfg”.";
+    current.filter_playing = "Still playing “Music/filter.cfg”.";
+    current.problem = "macOS prevents this Audio Unit from reading Downloads.";
+    current.fix = "Copy the whole filter folder, including its audio files, to Music/Convolver.";
+    [view refresh];
+    const NSSize closed = view.frame.size;
+    const NSRect screen = NSScreen.mainScreen.visibleFrame;
+    auto* host =
+        [[NSWindow alloc] initWithContentRect:NSMakeRect(NSMinX(screen) + 10, NSMinY(screen) + 150,
+                                                         closed.width, closed.height + 32)
+                                    styleMask:NSWindowStyleMaskTitled
+                                      backing:NSBackingStoreBuffered
+                                        defer:NO];
+    host.releasedWhenClosed = NO;
+    [host.contentView addSubview:view];
+    [view setFrameOrigin:NSMakePoint(0, 32)];
+    [host orderFrontRegardless];
+    const NSRect frame = host.frame;
+    [view showReference:YES];
+    const CGFloat growth = NSHeight(view.frame) - closed.height;
+    require(growth > 100 && growth <= NSMinY(frame) - NSMinY(screen) &&
+                NSEqualRects(frame, host.frame) && view.availableHeight == 0,
+            "expanded details ran off screen or changed the host window: growth " +
+                std::to_string(growth));
+    NSScrollView* scroll = field.enclosingScrollView;
+    require(scroll.scrollerStyle == NSScrollerStyleLegacy && scroll.verticalScroller &&
+                !scroll.verticalScroller.hidden,
+            "long details have no visible scroll cue at rest");
+    [view showReference:NO];
+    [host setFrameOrigin:NSMakePoint(NSMinX(frame), NSMinY(screen) + 220)];
+    [view showReference:YES];
+    require(NSHeight(view.frame) > closed.height + growth,
+            "the temporary screen limit survived a move to more space");
+    [view removeFromSuperview];
+    [host close];
 }
 
 // PLUG-102 (jrp's review of #675, 19 December 2026): the meters change
@@ -1085,7 +1133,7 @@ void meters_never_move_the_window() {
                                                      defer:NO];
     host.releasedWhenClosed = NO;
     [host.contentView addSubview:view];
-    [view showWorkspace:0];
+    [view showWorkspace:1];
     [view refresh];
     const auto in_view = [&](NSView* v) { return [view convertRect:v.bounds fromView:v]; };
     const auto all_inside = [&](const char* where) {
@@ -1148,8 +1196,8 @@ void meters_never_move_the_window() {
     require(view.fitCount == fits && NSEqualRects(view.frame, frame) &&
                 [view.outputSummaryField.stringValue hasPrefix:@"⚠︎"] &&
                 contains(view.outputAdviceField.stringValue, "Clip-safe") &&
-                [view.workspaceBar imageForSegment:0] != nil &&
-                [view.workspaceBar imageForSegment:1] == nil,
+                [view.workspaceBar imageForSegment:1] != nil &&
+                [view.workspaceBar imageForSegment:2] == nil,
             "clipping moved the window to " + text(NSStringFromRect(view.frame)) +
                 " or was not shown: " + text(view.outputSummaryField.stringValue));
     // Long words on a row are cut, not wrapped: still no move.
@@ -1158,7 +1206,7 @@ void meters_never_move_the_window() {
             "a long level wrapped: " + text(NSStringFromRect(view.frame)));
     // A selection in Technical details stays too (EDGE-23 holds its
     // Processing time lines back meanwhile), and nothing is fitted.
-    [view showWorkspace:1];
+    [view showWorkspace:2];
     [view showReference:YES];
     // On screen, as in a host: AppKit gave a selectable (not editable)
     // field the focus but no field editor in a window that was never shown.
@@ -1196,8 +1244,8 @@ void meters_never_move_the_window() {
                  .height);
     require(view.fitCount == details_fits && NSEqualRects(view.frame, details_frame) &&
                 contains(view.referenceField.stringValue, "Average block") &&
-                NSHeight(view.referenceField.frame) >= details_needs,
-            "Processing time after the selection fitted the window or was not shown: " +
+                NSHeight(view.referenceField.frame) >= details_needs + 4,
+            "Processing time after the selection moved the window or lost its bottom margin: " +
                 text(view.referenceField.stringValue));
     // Its last line can be scrolled to (jrp's and Codex's review of
     // 10e6c7d7: the frame stayed 294 points while the text needed 342).
@@ -1222,18 +1270,18 @@ void meters_never_move_the_window() {
                 text(view.diagnosticsButton.title));
     [host makeFirstResponder:nil];
     [view showReference:NO];
-    [view showWorkspace:0];
     [view showWorkspace:1];
+    [view showWorkspace:2];
     const NSRect on_details = view.frame;
     [view clearPeaks:nil];
     tick(.25f, 0);
     tick(2.f, 2);
-    require(NSEqualRects(view.frame, on_details) && [view.workspaceBar imageForSegment:0] != nil,
+    require(NSEqualRects(view.frame, on_details) && [view.workspaceBar imageForSegment:1] != nil,
             "clipping seen from Details moved the window");
-    [view showWorkspace:0];
+    [view showWorkspace:1];
     [view clearPeaks:nil];
     tick(.25f, 0);
-    require(NSEqualRects(view.frame, frame) && [view.workspaceBar imageForSegment:0] == nil &&
+    require(NSEqualRects(view.frame, frame) && [view.workspaceBar imageForSegment:1] == nil &&
                 [view.outputAdviceField.stringValue isEqualToString:help],
             "after Clear Peaks: " + text(view.outputAdviceField.stringValue));
     // A selection in Speakers' rows holds their words back; once it goes,
@@ -1701,7 +1749,7 @@ void files() {
                 "crossover bypass message: " + text(wide_view.problemHeadlineField.stringValue));
         // PLUG-102: Speakers lists all six outputs, each with its route,
         // the unfed one too, inside the view.
-        [wide_view showWorkspace:0];
+        [wide_view showWorkspace:1];
         NSString* rows = wide_view.outputRowsField.stringValue;
         const NSRect rows_frame =
             [wide_view convertRect:wide_view.outputRowsField.enclosingScrollView.bounds
@@ -1917,6 +1965,183 @@ void responsive() {
     unit.uninitialize();
 }
 
+// EDGE-2 step 7: Response, the workspace the window opens on, reads the
+// unit's analysis through its properties (64006 to 64008) and shows the
+// plot, the legend, the finding and the Routing table from the shared
+// model; the plot gives VoiceOver its audio graph; Copy Data copies what is
+// shown.
+void response_workspace() {
+    Unit unit;
+    check(unit.load(state_of(identity(44100, 2))), "stereo preset");
+    check(unit.configure(44100, 2, 2, 512), "stereo formats");
+    check(unit.initialize(), "stereo initialization");
+    Class factory_class = NSClassFromString(@CONVOLVER_TEXT(CONVOLVER_AU_VIEW_FACTORY));
+    id<AUCocoaUIBase> factory = [[factory_class alloc] init];
+    auto* view =
+        static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>([factory uiViewForAudioUnit:unit.get()
+                                                                   withSize:NSMakeSize(0, 0)]);
+    NSWindow* host = [[NSWindow alloc] initWithContentRect:view.frame
+                                                 styleMask:NSWindowStyleMaskTitled
+                                                   backing:NSBackingStoreBuffered
+                                                     defer:NO];
+    host.releasedWhenClosed = NO;
+    [host.contentView addSubview:view];
+    [view showWorkspace:0];
+    CONVOLVER_RESPONSE_WORKSPACE* response = view.responseWorkspace;
+    // The analysis runs on its own thread: up to 10 s for it.
+    for (int i = 0; i < 200 && !response.content.message.empty(); ++i) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        [view refresh];
+    }
+    const auto c = response.content;
+    require(c.message.empty() && !c.panels.empty() && c.view == ResponseView::frequency &&
+                c.legend.size() == 1 && c.inputs.size() == 2,
+            "Response after the analysis: '" + c.message + "', " + std::to_string(c.panels.size()) +
+                " panels");
+    require(!response.plot.hidden && response.routingTable.enclosingScrollView.hidden &&
+                [response.plot.accessibilityLabel hasPrefix:@"Frequency response, In 1 to"] &&
+                [response.headlineField.stringValue hasPrefix:@"Out 1: "] &&
+                response.captionField.stringValue.length > 0 &&
+                !response.speakerMenu.superview.hidden,
+            "the plot and its words: " + text(response.plot.accessibilityLabel) + " / " +
+                text(response.headlineField.stringValue));
+    // VoiceOver's audio graph: one series a drawn curve.
+    AXChartDescriptor* chart = response.plot.accessibilityChartDescriptor;
+    require(chart != nil && chart.series.count == c.panels.front().curves.size() &&
+                chart.series.firstObject.dataPoints.count > 100,
+            "the audio graph");
+    // In 2 reaches Out 2 only: the input menu chooses it, and the speaker follows.
+    [response.inputMenu selectItemAtIndex:1];
+    [response.inputMenu sendAction:response.inputMenu.action to:response.inputMenu.target];
+    require(response.content.input == 1 && response.content.output == 1 &&
+                [response.headlineField.stringValue hasPrefix:@"Out 2: "],
+            "Input 2: " + text(response.headlineField.stringValue));
+    // Routing is a table of inputs by outputs, in the plot's place.
+    [response chooseView:ResponseView::routing];
+    require(response.plot.hidden && !response.routingTable.enclosingScrollView.hidden &&
+                response.routingTable.numberOfRows == 2 &&
+                response.routingTable.numberOfColumns == 3,
+            "the Routing table");
+    // Every view draws, or says why not.
+    for (const auto v : {ResponseView::impulse, ResponseView::phase, ResponseView::decay,
+                         ResponseView::frequency}) {
+        [response chooseView:v];
+        require(response.content.view == v && !response.content.panels.empty() &&
+                    !response.plot.hidden,
+                std::string("the ") + response_view_name(v) + " view");
+    }
+    // Plot options, Show Cursor and Decay times by band change no content,
+    // but each shows its controls at once.
+    require(response.optionsButton.state == NSControlStateValueOff, "options start closed");
+    [response.optionsButton performClick:nil];
+    require(!response.smoothingMenu.hidden && !response.smoothingMenu.superview.hidden &&
+                !response.dataCopyButton.superview.hidden,
+            "Plot options did not open");
+    [response.cursorButton performClick:nil];
+    require(response.plot.showsCursor && !response.cursorField.hidden, "Show Cursor");
+    [response.cursorButton performClick:nil];
+    require(!response.plot.showsCursor, "Show Cursor off");
+    [response.optionsButton performClick:nil];
+    require(response.dataCopyButton.superview.hidden, "Plot options did not close");
+    // Copy Data names the mode first, then the curves with their units.
+    NSPasteboard* board = [NSPasteboard pasteboardWithUniqueName];
+    response.pasteboard = board;
+    [response copyData:nil];
+    NSString* copied = [board stringForType:NSPasteboardTypeString];
+    require([copied hasPrefix:@(response.content.caption.c_str())] &&
+                contains(copied, "Frequency (Hz)\t") &&
+                [response.dataCopyButton.title isEqualToString:@"Copied"],
+            "Copy Data: " + text(copied.length > 80 ? [copied substringToIndex:80] : copied));
+    [board releaseGlobally];
+    // Another workspace stops reading; Response comes back as it was.
+    [view showWorkspace:2];
+    require(response.hidden, "Response hidden in Details");
+    [view showWorkspace:0];
+    require(!response.hidden && response.content.view == ResponseView::frequency, "Response again");
+    // EDGE-2: the view resizes with its host's window while the user drags
+    // its edge, and otherwise keeps its own size, which the host follows
+    // (pluginval's host follows the view's frame: taking its frames fed
+    // each change back). A size taken gives the view its width, and where
+    // Plot shows' line has room, Show Cursor and Copy Data stand on it. A
+    // size that is not the user's leaves the height to the content, and
+    // nothing is remembered.
+    {
+        require(view.autoresizingMask == (NSViewWidthSizable | NSViewHeightSizable),
+                "the view does not resize with the host's window");
+        const NSRect opened = view.frame;
+        const NSRect plot_opened = response.plot.frame;
+        require(!response.optionsBeside && NSWidth(opened) == 560, "resizing: at 560 points");
+        [view setFrameSize:NSMakeSize(900, NSHeight(opened) + 300)];
+        require(NSEqualSizes(view.frame.size, opened.size),
+                "resizing: a frame set outside a live resize became " +
+                    text(NSStringFromRect(view.frame)));
+        [view takeSize:NSMakeSize(760, NSHeight(opened) + 200) user:NO];
+        require(NSWidth(view.frame) == 760 && NSHeight(view.frame) <= NSHeight(opened) &&
+                    std::abs(NSWidth(response.plot.frame) - NSWidth(plot_opened) - 200) < 1 &&
+                    response.optionsBeside &&
+                    response.cursorButton.superview == response.plotShowsMenu.superview &&
+                    !response.cursorButton.hidden && !response.dataCopyButton.hidden,
+                "resizing: at 760, view " + text(NSStringFromRect(view.frame)) + ", plot " +
+                    text(NSStringFromRect(response.plot.frame)));
+        // Impulse has nothing left for Plot options: its toggle goes.
+        [response chooseView:ResponseView::impulse];
+        require(response.optionsButton.hidden && !response.dataCopyButton.hidden,
+                "resizing: Impulse kept Plot options");
+        [response chooseView:ResponseView::frequency];
+        // Narrower than the least: 560 points, the controls back in Plot options.
+        [view takeSize:NSMakeSize(300, NSHeight(view.frame)) user:NO];
+        require(NSWidth(view.frame) == 560 && !response.optionsBeside &&
+                    response.cursorButton.superview != response.plotShowsMenu.superview,
+                "resizing: at 300 points, view " + text(NSStringFromRect(view.frame)));
+    }
+    [host close];
+    {
+        const auto remembered = convolver::view::read_response_preferences(
+            convolver::view::response_preferences_path());
+        require(remembered.window_width == 0 && remembered.window_height == 0,
+                "resizing: the host's size was remembered as the user's");
+    }
+    // The user drags the edge of the next window the host opens: AppKit
+    // tells each view in the window when the live resize starts and ends,
+    // and the view takes the sizes between as the user's: its width, the
+    // plot the extra height, and the size remembered for the next window.
+    {
+        NSWindow* resized = [[NSWindow alloc]
+            initWithContentRect:view.frame
+                      styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable
+                        backing:NSBackingStoreBuffered
+                          defer:NO];
+        resized.releasedWhenClosed = NO;
+        [resized.contentView addSubview:view];
+        const NSRect before = view.frame;
+        [view viewWillStartLiveResize];
+        [view setFrameSize:NSMakeSize(760, NSHeight(before) + 200)];
+        [view viewDidEndLiveResize];
+        require(NSWidth(view.frame) == 760 &&
+                    NSHeight(view.frame) >= NSHeight(before) + 200 - 0.5 && response.optionsBeside,
+                "resizing: the user's drag to 760 gave " + text(NSStringFromRect(view.frame)));
+        // After the drag, a frame is the host's again: kept as the view's own.
+        const NSSize dragged = view.frame.size;
+        [view setFrameSize:NSMakeSize(900, NSHeight(before))];
+        require(NSEqualSizes(view.frame.size, dragged),
+                "resizing: a frame after the drag became " + text(NSStringFromRect(view.frame)));
+        [resized close];
+        auto remembered = convolver::view::read_response_preferences(
+            convolver::view::response_preferences_path());
+        require(remembered.window_width == 760 &&
+                    std::abs(remembered.window_height - (NSHeight(before) + 200)) <= 1,
+                "resizing: the user's size remembered as " +
+                    std::to_string(remembered.window_width) + " x " +
+                    std::to_string(remembered.window_height));
+        // The next tests open the window at its least size.
+        remembered.window_width = remembered.window_height = 0;
+        require(convolver::view::write_response_preferences(
+                    convolver::view::response_preferences_path(), remembered),
+                "resizing: the preferences were not put back");
+    }
+    unit.uninitialize();
+}
+
 AudioUnitParameterValue status_value(Unit& unit) {
     AudioUnitParameterValue value = -1;
     check(
@@ -1985,6 +2210,12 @@ int main() {
             [NSApplication sharedApplication];
             // CI-27: the log CTest names, set once, kept as evidence.
             const au_test::LogSince log(au_test::use_test_log("convolver-editor-tests.log"));
+            // EDGE-2: the Response view's remembered choices start afresh, whatever
+            // an earlier run left.
+            {
+                std::error_code ignored;
+                std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+            }
             properties(log);
             window();
             delayed_gain_report(false);
@@ -1995,6 +2226,7 @@ int main() {
             chosen_before_rendering();
             list_follows_host();
             responsive();
+            response_workspace();
             faults(log);
         } catch (const std::exception& e) {
             std::cerr << e.what() << '\n';

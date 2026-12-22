@@ -1,0 +1,1383 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#import "response_workspace.h"
+#include "response.hpp"
+#import "view_layout.h"
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <string>
+#include <vector>
+
+using namespace convolver::view;
+using convolver::ResponseAnalysis;
+
+namespace {
+constexpr double no_value = std::numeric_limits<double>::quiet_NaN();
+
+NSString* ns(const std::string& text) {
+    NSString* value = [NSString stringWithUTF8String:text.c_str()];
+    return value ? value : @"";
+}
+
+// The plot's figures: tick labels, end labels and landmarks, in the
+// caption font with digits of one width.
+NSFont* plot_font() {
+    return [NSFont monospacedDigitSystemFontOfSize:[NSFont labelFontSize]
+                                            weight:NSFontWeightRegular];
+}
+
+// `colour`, 35% darker in Light so it keeps 3:1 against the plot's
+// background (the plan's Visual style); as it is in Dark.
+NSColor* darker_in_light(NSColor* colour) {
+    return [NSColor colorWithName:nil
+                  dynamicProvider:^NSColor*(NSAppearance* appearance) {
+                    NSAppearanceName best = [appearance bestMatchFromAppearancesWithNames:@[
+                        NSAppearanceNameAqua, NSAppearanceNameDarkAqua
+                    ]];
+                    __block NSColor* resolved = colour;
+                    [appearance performAsCurrentDrawingAppearance:^{
+                      NSColor* rgb = [colour colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+                      if (rgb && ![best isEqualToString:NSAppearanceNameDarkAqua])
+                          resolved = [rgb blendedColorWithFraction:0.35
+                                                           ofColor:[NSColor blackColor]];
+                      else if (rgb)
+                          resolved = rgb;
+                    }];
+                    return resolved;
+                  }];
+}
+
+// The system colours in CurveColour's order; the Decay view's bands are
+// shades of one blue, lightest for the highest band.
+NSColor* curve_colour(CurveColour colour, std::size_t shade) {
+    switch (colour) {
+    case CurveColour::accent:
+        return [NSColor controlAccentColor];
+    case CurveColour::orange:
+        return darker_in_light([NSColor systemOrangeColor]);
+    case CurveColour::green:
+        return darker_in_light([NSColor systemGreenColor]);
+    case CurveColour::purple:
+        return [NSColor systemPurpleColor];
+    case CurveColour::pink:
+        return [NSColor systemPinkColor];
+    case CurveColour::teal:
+        return darker_in_light([NSColor systemTealColor]);
+    case CurveColour::brown:
+        return [NSColor systemBrownColor];
+    case CurveColour::grey:
+        return [NSColor systemGrayColor];
+    case CurveColour::band:
+        break;
+    }
+    const CGFloat lighter = std::min<CGFloat>(0.1 * static_cast<CGFloat>(shade), 0.6);
+    return [NSColor colorWithName:nil
+                  dynamicProvider:^NSColor*(NSAppearance* appearance) {
+                    __block NSColor* resolved = [NSColor systemBlueColor];
+                    [appearance performAsCurrentDrawingAppearance:^{
+                      NSColor* blue = [[NSColor systemBlueColor]
+                          colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+                      NSColor* back = [[NSColor textBackgroundColor]
+                          colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+                      if (blue && back)
+                          resolved = [blue blendedColorWithFraction:lighter ofColor:back];
+                    }];
+                    return resolved;
+                  }];
+}
+
+// A small swatch of a curve's colour and line pattern, for its legend entry.
+NSImage* swatch(CurveColour colour, std::size_t shade, LineDash dash) {
+    const auto pattern = dash_pattern(dash);
+    return [NSImage imageWithSize:NSMakeSize(22, 10)
+                          flipped:NO
+                   drawingHandler:^BOOL(NSRect rect) {
+                     NSBezierPath* line = [NSBezierPath bezierPath];
+                     [line moveToPoint:NSMakePoint(1, NSMidY(rect))];
+                     [line lineToPoint:NSMakePoint(NSMaxX(rect) - 1, NSMidY(rect))];
+                     line.lineWidth = 2;
+                     if (!pattern.empty()) {
+                         std::vector<CGFloat> p(pattern.begin(), pattern.end());
+                         [line setLineDash:p.data() count:static_cast<NSInteger>(p.size()) phase:0];
+                     }
+                     [curve_colour(colour, shade) setStroke];
+                     [line stroke];
+                     return YES;
+                   }];
+}
+
+// A label in the plot's font with a halo of the plot's background, so it
+// reads over the grid and the curves.
+void draw_label(NSString* text, NSPoint at, NSColor* colour, BOOL halo) {
+    NSDictionary* style =
+        @{NSFontAttributeName : plot_font(), NSForegroundColorAttributeName : colour};
+    const NSSize size = [text sizeWithAttributes:style];
+    if (halo) {
+        [with_alpha([NSColor textBackgroundColor], 0.85) setFill];
+        NSRectFillUsingOperation(NSMakeRect(at.x - 2, at.y, size.width + 4, size.height),
+                                 NSCompositingOperationSourceOver);
+    }
+    [text drawAtPoint:at withAttributes:style];
+}
+
+CGFloat text_width(const std::string& text) {
+    return ceil([ns(text) sizeWithAttributes:@{NSFontAttributeName : plot_font()}].width);
+}
+
+// The radio buttons' and menus' words.
+NSString* legend_title(const LegendEntry& e) {
+    return ns(e.note.empty() ? e.label : e.label + " (" + e.note + ")");
+}
+} // namespace
+
+// --- The plot ---------------------------------------------------------------
+
+@implementation CONVOLVER_RESPONSE_PLOT {
+    ResponseContent content_;
+    BOOL focused_;
+}
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self)
+        return nil;
+    _cursorX = no_value;
+    self.accessibilityElement = YES;
+    self.accessibilityRole = NSAccessibilityImageRole;
+    self.toolTip = @(plot_help);
+    self.accessibilityHelp = @(plot_help);
+    return self;
+}
+
+- (BOOL)isFlipped {
+    return YES;
+}
+
+- (BOOL)acceptsFirstResponder {
+    return !content_.panels.empty();
+}
+
+- (BOOL)becomeFirstResponder {
+    focused_ = YES;
+    [self cursorUpdated];
+    return YES;
+}
+
+- (BOOL)resignFirstResponder {
+    focused_ = NO;
+    [self cursorUpdated];
+    return YES;
+}
+
+- (void)drawFocusRingMask {
+    NSRectFill(self.bounds);
+}
+
+- (NSRect)focusRingMaskBounds {
+    return self.bounds;
+}
+
+- (void)setShowsCursor:(BOOL)shows {
+    _showsCursor = shows;
+    [self cursorUpdated];
+}
+
+- (void)setCursorX:(double)x {
+    _cursorX = x;
+    [self cursorUpdated];
+}
+
+// Whether the cursor is drawn: Show Cursor, or the plot focused.
+- (BOOL)cursorShown {
+    return (_showsCursor || focused_) && !content_.panels.empty();
+}
+
+// The cursor's position, on a point of the selected speaker's curve.
+- (double)cursorPosition {
+    if (content_.panels.empty())
+        return no_value;
+    const auto& x = content_.panels.front().x;
+    const double at = std::isfinite(_cursorX) ? _cursorX : x.value_at(0.5);
+    return cursor_step(content_, at, 0);
+}
+
+- (void)cursorUpdated {
+    self.needsDisplay = YES;
+    self.accessibilityValue =
+        [self cursorShown]
+            ? ns(cursor_text(content_, [self cursorPosition]) + "\n" + content_.summary)
+            : ns(content_.summary);
+    if (_cursorChanged)
+        _cursorChanged();
+}
+
+- (void)showContent:(const ResponseContent&)content {
+    const bool same_axes = !content_.panels.empty() && !content.panels.empty() &&
+                           content_.view == content.view &&
+                           content_.panels.front().x == content.panels.front().x;
+    content_ = content;
+    if (!same_axes)
+        _cursorX = no_value; // A new axis: the cursor starts in the middle.
+    self.accessibilityLabel =
+        ns(content.message.empty() ? content.accessible_name : content.message);
+    self.accessibilityChartDescriptor = [self chartDescriptor];
+    if (content.panels.empty() && self.window.firstResponder == self)
+        [self.window makeFirstResponder:nil];
+    [self cursorUpdated];
+}
+
+// The audio graph: the first panel's curves (the second, Phase's group
+// delay, is in the summary), each a continuous series.
+- (nullable AXChartDescriptor*)chartDescriptor {
+    if (content_.panels.empty())
+        return nil;
+    const auto& panel = content_.panels.front();
+    const bool logarithmic = panel.x.logarithmic;
+    NSMutableArray<NSNumber*>* x_lines = [NSMutableArray array];
+    for (const auto& t : panel.x.ticks)
+        [x_lines addObject:@(t.value)];
+    NSMutableArray<NSNumber*>* y_lines = [NSMutableArray array];
+    for (const auto& t : panel.y.ticks)
+        [y_lines addObject:@(t.value)];
+    AXNumericDataAxisDescriptor* x_axis = [[AXNumericDataAxisDescriptor alloc]
+                   initWithTitle:ns(panel.x.title)
+                      lowerBound:panel.x.from
+                      upperBound:panel.x.to
+               gridlinePositions:x_lines
+        valueDescriptionProvider:^NSString*(double value) {
+          return ns(logarithmic ? convolver::hertz_text(value) : convolver::seconds_text(value));
+        }];
+    x_axis.scaleType = logarithmic ? AXScaleTypeLog10 : AXScaleTypeLinear;
+    const std::string unit = panel.y.title;
+    AXNumericDataAxisDescriptor* y_axis =
+        [[AXNumericDataAxisDescriptor alloc] initWithTitle:ns(panel.y.title)
+                                                lowerBound:panel.y.from
+                                                upperBound:panel.y.to
+                                         gridlinePositions:y_lines
+                                  valueDescriptionProvider:^NSString*(double value) {
+                                    if (unit.starts_with("Phase"))
+                                        return [NSString stringWithFormat:@"%.0f degrees", value];
+                                    if (unit.starts_with("Amplitude"))
+                                        return [NSString stringWithFormat:@"%.3f", value];
+                                    return ns(convolver::level_text(value));
+                                  }];
+    NSMutableArray<AXDataSeriesDescriptor*>* series = [NSMutableArray array];
+    for (const auto& k : panel.curves) {
+        if (!k.output && k.colour != CurveColour::band)
+            continue; // Paths: their pair is the one heard.
+        NSMutableArray<AXDataPoint*>* points = [NSMutableArray array];
+        for (std::size_t i = 0; i < k.x.size(); ++i)
+            if (std::isfinite(k.y[i]))
+                [points addObject:[[AXDataPoint alloc]
+                                      initWithX:[AXDataPointValue valueWithNumber:k.x[i]]
+                                              y:[AXDataPointValue valueWithNumber:k.y[i]]]];
+        if (points.count)
+            [series addObject:[[AXDataSeriesDescriptor alloc] initWithName:ns(k.label)
+                                                              isContinuous:YES
+                                                                dataPoints:points]];
+    }
+    return [[AXChartDescriptor alloc] initWithTitle:ns(content_.accessible_name)
+                                            summary:ns(content_.summary)
+                                    xAxisDescriptor:x_axis
+                                    yAxisDescriptor:y_axis
+                                             series:series];
+}
+
+// Where each panel's curves go: the room the axes' labels and the curves'
+// end labels leave, split by each panel's share.
+- (std::vector<NSRect>)panelRects {
+    std::vector<NSRect> rects;
+    if (content_.panels.empty())
+        return rects;
+    const CGFloat line = ceil(plot_font().ascender - plot_font().descender + plot_font().leading);
+    CGFloat left = 0, right = 0;
+    for (const auto& p : content_.panels) {
+        for (const auto& t : p.y.ticks)
+            left = std::max(left, text_width(t.label));
+        for (const auto& k : p.curves)
+            if (k.output || k.colour == CurveColour::band)
+                right = std::max(right, text_width(k.label));
+    }
+    left += 12;
+    right = std::min<CGFloat>(right, 110) + 12;
+    const CGFloat gap = 10, top = 4, bottom = line + 6;
+    const NSRect inside = NSMakeRect(left, top, NSWidth(self.bounds) - left - right,
+                                     NSHeight(self.bounds) - top - bottom);
+    double shares = 0;
+    for (const auto& p : content_.panels)
+        shares += p.share;
+    const CGFloat gaps = gap * static_cast<CGFloat>(content_.panels.size() - 1);
+    CGFloat y = NSMinY(inside);
+    for (const auto& p : content_.panels) {
+        const CGFloat h = (NSHeight(inside) - gaps) * static_cast<CGFloat>(p.share / shares);
+        // Each panel's title on the line above its curves.
+        rects.push_back(NSMakeRect(NSMinX(inside), y + line, NSWidth(inside), h - line));
+        y += h + gap;
+    }
+    return rects;
+}
+
+- (void)drawRect:(NSRect)dirty {
+    static_cast<void>(dirty);
+    [[NSColor textBackgroundColor] setFill];
+    NSRectFill(self.bounds);
+    [[NSColor separatorColor] setStroke];
+    NSFrameRectWithWidth(self.bounds, 1);
+    if (!content_.message.empty() || content_.panels.empty()) {
+        NSMutableParagraphStyle* centred = [[NSMutableParagraphStyle alloc] init];
+        centred.alignment = NSTextAlignmentCenter;
+        NSDictionary* style = @{
+            NSFontAttributeName : small_font(),
+            NSForegroundColorAttributeName : secondary_text(),
+            NSParagraphStyleAttributeName : centred
+        };
+        NSString* text = ns(content_.message);
+        const NSRect room = NSInsetRect(self.bounds, 24, 0);
+        const NSRect used = [text boundingRectWithSize:room.size
+                                               options:NSStringDrawingUsesLineFragmentOrigin
+                                            attributes:style];
+        [text drawWithRect:NSMakeRect(NSMinX(room), NSMidY(room) - NSHeight(used) / 2,
+                                      NSWidth(room), NSHeight(used))
+                   options:NSStringDrawingUsesLineFragmentOrigin
+                attributes:style];
+        return;
+    }
+    const auto rects = [self panelRects];
+    const CGFloat hairline = 1 / std::max<CGFloat>(self.window.backingScaleFactor, 1);
+    const CGFloat line = ceil(plot_font().ascender - plot_font().descender + plot_font().leading);
+    for (std::size_t n = 0; n < content_.panels.size(); ++n) {
+        const auto& p = content_.panels[n];
+        const NSRect r = rects[n];
+        const auto px = [&](double x) { return NSMinX(r) + p.x.fraction(x) * NSWidth(r); };
+        const auto py = [&](double y) { return NSMaxY(r) - p.y.fraction(y) * NSHeight(r); };
+        draw_label(ns(p.y.title), NSMakePoint(NSMinX(r), NSMinY(r) - line - 1), secondary_text(),
+                   NO);
+        // The grid: hairlines, heavier at 0 dB.
+        for (const auto& t : p.y.ticks) {
+            const CGFloat y = py(t.value);
+            NSBezierPath* g = [NSBezierPath bezierPath];
+            [g moveToPoint:NSMakePoint(NSMinX(r), y)];
+            [g lineToPoint:NSMakePoint(NSMaxX(r), y)];
+            g.lineWidth = t.heavy ? 1 : hairline;
+            [(t.heavy ? [NSColor tertiaryLabelColor] : [NSColor separatorColor]) setStroke];
+            [g stroke];
+            if (!t.label.empty()) {
+                const CGFloat w = text_width(t.label);
+                draw_label(ns(t.label), NSMakePoint(NSMinX(r) - 6 - w, y - line / 2),
+                           secondary_text(), NO);
+            }
+        }
+        for (const auto& t : p.x.ticks) {
+            const CGFloat x = px(t.value);
+            NSBezierPath* g = [NSBezierPath bezierPath];
+            [g moveToPoint:NSMakePoint(x, NSMinY(r))];
+            [g lineToPoint:NSMakePoint(x, NSMaxY(r))];
+            g.lineWidth = hairline;
+            [[NSColor separatorColor] setStroke];
+            [g stroke];
+            if (n + 1 == content_.panels.size() && !t.label.empty()) {
+                const CGFloat w = text_width(t.label);
+                const CGFloat at = std::clamp<CGFloat>(x - w / 2, NSMinX(r) - 4, NSMaxX(r) + 4 - w);
+                draw_label(ns(t.label), NSMakePoint(at, NSMaxY(r) + 3), secondary_text(), NO);
+            }
+        }
+        [[NSColor separatorColor] setStroke];
+        NSFrameRectWithWidth(r, hairline);
+        // The curves, clipped to the panel; a NaN breaks the line.
+        [NSGraphicsContext saveGraphicsState];
+        NSRectClip(r);
+        std::vector<double> ends;
+        std::vector<const PlotCurve*> labelled;
+        for (const auto& k : p.curves) {
+            NSBezierPath* path = [NSBezierPath bezierPath];
+            bool drawing = false;
+            std::optional<double> end;
+            for (std::size_t i = 0; i < k.x.size(); ++i) {
+                if (!std::isfinite(k.y[i])) {
+                    drawing = false;
+                    continue;
+                }
+                const NSPoint at = NSMakePoint(
+                    px(k.x[i]), std::clamp<CGFloat>(py(k.y[i]), NSMinY(r) - 2, NSMaxY(r) + 2));
+                if (drawing)
+                    [path lineToPoint:at];
+                else
+                    [path moveToPoint:at];
+                drawing = true;
+                end = at.y;
+            }
+            path.lineWidth = k.width;
+            path.lineJoinStyle = NSLineJoinStyleRound;
+            const auto pattern = dash_pattern(k.dash);
+            if (!pattern.empty()) {
+                std::vector<CGFloat> d(pattern.begin(), pattern.end());
+                [path setLineDash:d.data() count:static_cast<NSInteger>(d.size()) phase:0];
+            }
+            NSColor* colour = curve_colour(k.colour, k.shade);
+            [(k.faint ? with_alpha(colour, 0.4) : colour) setStroke];
+            [path stroke];
+            if (end && !k.label.empty() && (k.output || k.colour == CurveColour::band)) {
+                ends.push_back(*end - line / 2);
+                labelled.push_back(&k);
+            }
+        }
+        [NSGraphicsContext restoreGraphicsState];
+        // Each curve's label at its end, kept apart.
+        const auto at = spread_labels(ends, line, NSMinY(r) - line / 2, NSMaxY(r) - line / 2);
+        for (std::size_t i = 0; i < labelled.size(); ++i) {
+            const auto& k = *labelled[i];
+            NSColor* colour = curve_colour(k.colour, k.shade);
+            draw_label(ns(k.label), NSMakePoint(NSMaxX(r) + 6, at[i]),
+                       k.faint ? with_alpha(colour, 0.6) : colour, NO);
+        }
+        // The landmarks: a dashed line with its words at the top for a
+        // crossover; a ring at the point with its words beside it.
+        CGFloat mark_row = NSMinY(r) + 2;
+        for (const auto& m : p.marks) {
+            const CGFloat x = px(m.x);
+            NSString* said = ns(m.text);
+            const CGFloat w = text_width(m.text);
+            if (!m.y) {
+                NSBezierPath* d = [NSBezierPath bezierPath];
+                [d moveToPoint:NSMakePoint(x, NSMinY(r))];
+                [d lineToPoint:NSMakePoint(x, NSMaxY(r))];
+                const CGFloat dash[] = {3, 3};
+                [d setLineDash:dash count:2 phase:0];
+                d.lineWidth = 1;
+                [[NSColor secondaryLabelColor] setStroke];
+                [d stroke];
+                const CGFloat left = x + 4 + w > NSMaxX(r) ? x - 4 - w : x + 4;
+                draw_label(said, NSMakePoint(left, mark_row), [NSColor labelColor], YES);
+                mark_row += line;
+                continue;
+            }
+            const CGFloat y = std::clamp<CGFloat>(py(*m.y), NSMinY(r), NSMaxY(r));
+            NSBezierPath* ring =
+                [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x - 3, y - 3, 6, 6)];
+            ring.lineWidth = 1.5;
+            [[NSColor labelColor] setStroke];
+            [ring stroke];
+            const CGFloat left = x + 6 + w > NSMaxX(r) ? x - 6 - w : x + 6;
+            const CGFloat top = std::clamp<CGFloat>(y - line - 2, NSMinY(r), NSMaxY(r) - line);
+            draw_label(said, NSMakePoint(left, top), [NSColor labelColor], YES);
+        }
+    }
+    // The cursor, across every panel, with a dot on each speaker's curve.
+    if ([self cursorShown]) {
+        const double x = [self cursorPosition];
+        for (std::size_t n = 0; n < content_.panels.size(); ++n) {
+            const auto& p = content_.panels[n];
+            const NSRect r = rects[n];
+            const CGFloat cx = NSMinX(r) + p.x.fraction(x) * NSWidth(r);
+            NSBezierPath* c = [NSBezierPath bezierPath];
+            [c moveToPoint:NSMakePoint(cx, NSMinY(r))];
+            [c lineToPoint:NSMakePoint(cx, NSMaxY(r))];
+            c.lineWidth = 1;
+            [[NSColor labelColor] setStroke];
+            [c stroke];
+        }
+    }
+    if (self.window.firstResponder == self)
+        NSSetFocusRingStyle(NSFocusRingOnly);
+}
+
+// The panel and its position under `point`, in its own units.
+- (std::optional<std::pair<std::size_t, NSPoint>>)panelAt:(NSPoint)point {
+    const auto rects = [self panelRects];
+    for (std::size_t n = 0; n < rects.size(); ++n) {
+        const NSRect r = NSInsetRect(rects[n], -4, -4);
+        if (!NSPointInRect(point, r))
+            continue;
+        const auto& p = content_.panels[n];
+        const double fx = std::clamp((point.x - NSMinX(rects[n])) / NSWidth(rects[n]), 0.0, 1.0);
+        const double fy = std::clamp((NSMaxY(rects[n]) - point.y) / NSHeight(rects[n]), 0.0, 1.0);
+        return std::pair{n, NSMakePoint(p.x.value_at(fx), fy)};
+    }
+    return std::nullopt;
+}
+
+- (void)mouseDown:(NSEvent*)event {
+    const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    const auto at = [self panelAt:point];
+    if (!at)
+        return;
+    const auto& panel = content_.panels[at->first];
+    const double tolerance = 6 / std::max<CGFloat>(NSHeight([self panelRects][at->first]), 1);
+    if (const auto output = curve_at(panel, at->second.x, at->second.y, tolerance);
+        output && _selected)
+        _selected(*output);
+    if ([self cursorShown])
+        self.cursorX = at->second.x;
+}
+
+- (void)mouseDragged:(NSEvent*)event {
+    if (![self cursorShown])
+        return;
+    const auto at = [self panelAt:[self convertPoint:event.locationInWindow fromView:nil]];
+    if (at)
+        self.cursorX = at->second.x;
+}
+
+- (void)keyDown:(NSEvent*)event {
+    NSString* keys = event.charactersIgnoringModifiers;
+    if (keys.length != 1 || content_.panels.empty()) {
+        [super keyDown:event];
+        return;
+    }
+    const bool shift = (event.modifierFlags & NSEventModifierFlagShift) != 0;
+    std::optional<CursorKey> key;
+    switch ([keys characterAtIndex:0]) {
+    case NSLeftArrowFunctionKey:
+        key = CursorKey::left;
+        break;
+    case NSRightArrowFunctionKey:
+        key = CursorKey::right;
+        break;
+    case NSHomeFunctionKey:
+        key = CursorKey::home;
+        break;
+    case NSEndFunctionKey:
+        key = CursorKey::end;
+        break;
+    default:
+        break;
+    }
+    if (!key) {
+        [super keyDown:event];
+        return;
+    }
+    self.cursorX = cursor_key(content_, [self cursorPosition], *key, shift);
+    // VoiceOver says where the cursor is now, as it changes.
+    NSAccessibilityPostNotificationWithUserInfo(
+        self, NSAccessibilityAnnouncementRequestedNotification, @{
+            NSAccessibilityAnnouncementKey : ns(cursor_text(content_, [self cursorPosition])),
+            NSAccessibilityPriorityKey : @(NSAccessibilityPriorityMedium)
+        });
+}
+
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    self.needsDisplay = YES;
+}
+@end
+
+// --- The workspace ------------------------------------------------------------
+
+@implementation CONVOLVER_RESPONSE_WORKSPACE {
+    Widths widths_; // EDGE-2: what follows the workspace's width.
+    NSLayoutConstraint* plotHeight_;
+    NSLayoutConstraint* routingHeight_;
+    // Plot shows' line, its caption and Plot options' caption; whether Show
+    // Cursor and Copy Data stand on it (placeOptions), and whether they
+    // have been placed yet.
+    NSStackView* shows_;
+    NSTextField* showsCaption_;
+    NSTextField* optionsCaption_;
+    BOOL beside_;
+    BOOL placed_;
+    BOOL relayout_; // The width changed: apply shows the options' places again.
+    NSStackView* stack_;
+    ResponsePreferences preferences_;
+    std::optional<ResponseView> chosenView_; // As chosen this session, or remembered.
+    std::size_t input_;
+    std::size_t output_;
+    ResponseAnalysis::Answer answer_; // Holds the response the source points into.
+    ResponseSource source_;
+    bool sourced_;
+    ResponseContent content_;
+    bool shown_;
+    NSStackView* inputRow_;
+    NSStackView* legend_;
+    NSScrollView* routingScroll_;
+    NSStackView* optionsRow_;
+    NSLayoutConstraint* captionRoom_;      // The caption's least height.
+    ResponsePreferences shownPreferences_; // Those the controls show.
+    NSStackView* smoothingRow_;
+    NSStackView* moreRow_;
+    NSStackView* decayRow_;
+    NSStackView* speakerRow_;
+    NSUInteger copies_;
+}
+
+- (instancetype)initWithWidth:(CGFloat)wide {
+    self = [super initWithFrame:NSMakeRect(0, 0, wide, 400)];
+    if (!self)
+        return nil;
+    widths_.start(wide);
+    _pasteboard = [NSPasteboard generalPasteboard];
+    self.translatesAutoresizingMaskIntoConstraints = NO;
+    if (const auto file = response_preferences_path(); !file.empty())
+        preferences_ = read_response_preferences(file);
+    chosenView_ = preferences_.view;
+    stack_ = stack(@[], NSUserInterfaceLayoutOrientationVertical, 6);
+    [self addSubview:stack_];
+    [NSLayoutConstraint activateConstraints:@[
+        [stack_.topAnchor constraintEqualToAnchor:self.topAnchor],
+        [stack_.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+        [stack_.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+    ]];
+    widths_.view(stack_, wide);
+    widths_.view(self, wide);
+
+    // View and Input, then the view's own choice at the end of the line.
+    _viewMenu = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    for (const auto v : response_views) {
+        [_viewMenu addItemWithTitle:@(response_view_name(v))];
+        _viewMenu.lastItem.toolTip = @(response_view_help(v));
+    }
+    _viewMenu.target = self;
+    _viewMenu.action = @selector(viewChosen:);
+    _viewMenu.accessibilityLabel = @"View";
+    _inputMenu = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    _inputMenu.target = self;
+    _inputMenu.action = @selector(inputChosen:);
+    _inputMenu.accessibilityLabel = @"Input";
+    _scaleControl =
+        [NSSegmentedControl segmentedControlWithLabels:@[ @(words::start), @(words::whole) ]
+                                          trackingMode:NSSegmentSwitchTrackingSelectOne
+                                                target:self
+                                                action:@selector(scaleChosen:)];
+    _scaleControl.controlSize = NSControlSizeSmall;
+    _scaleControl.font = small_font();
+    _scaleControl.accessibilityLabel = @"Scale";
+    [_scaleControl setToolTip:@"The waveform from 5 ms before the first arrival to 50 ms after it."
+                   forSegment:0];
+    [_scaleControl setToolTip:@"The whole response's envelope, in dB below its peak." forSegment:1];
+    _bandsButton = [NSButton checkboxWithTitle:@(words::show_bands)
+                                        target:self
+                                        action:@selector(bandsToggled:)];
+    _bandsButton.toolTip = @"Draws the selected speaker's decay in octave bands from 125 Hz to "
+                           @"8 kHz, each labelled with its decay time.";
+    NSStackView* top = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 6);
+    [top addView:[self caption:words::view] inGravity:NSStackViewGravityLeading];
+    [top addView:_viewMenu inGravity:NSStackViewGravityLeading];
+    inputRow_ = stack(@[ [self caption:words::input], _inputMenu ],
+                      NSUserInterfaceLayoutOrientationHorizontal, 6);
+    [top addView:inputRow_ inGravity:NSStackViewGravityLeading];
+    [top setCustomSpacing:14 afterView:_viewMenu];
+    [top addView:_scaleControl inGravity:NSStackViewGravityTrailing];
+    [top addView:_bandsButton inGravity:NSStackViewGravityTrailing];
+    widths_.view(top, wide);
+    [self add:top after:6];
+
+    // The legend: one radio button for each output the input reaches,
+    // after its curve's swatch.
+    legend_ = stack(@[], NSUserInterfaceLayoutOrientationVertical, 2);
+    widths_.view(legend_, wide);
+    _legendButtons = @[];
+    [self add:legend_ after:6];
+
+    // The plot, or the Routing view's table in its place.
+    _plot = [[CONVOLVER_RESPONSE_PLOT alloc] initWithFrame:NSMakeRect(0, 0, wide, plot_height)];
+    _plot.translatesAutoresizingMaskIntoConstraints = NO;
+    widths_.view(_plot, wide);
+    plotHeight_ = [_plot.heightAnchor constraintEqualToConstant:plot_height];
+    plotHeight_.active = YES;
+    __weak CONVOLVER_RESPONSE_WORKSPACE* weakSelf = self;
+    _plot.selected = ^(std::size_t output) {
+      [weakSelf chooseOutput:output];
+    };
+    _plot.cursorChanged = ^{
+      [weakSelf showCursor];
+    };
+    [self add:_plot after:4];
+    _routingTable = [[NSTableView alloc] initWithFrame:NSMakeRect(0, 0, wide, plot_height)];
+    _routingTable.dataSource = self;
+    _routingTable.delegate = self;
+    _routingTable.usesAutomaticRowHeights = YES;
+    _routingTable.gridStyleMask =
+        NSTableViewSolidVerticalGridLineMask | NSTableViewSolidHorizontalGridLineMask;
+    _routingTable.allowsColumnReordering = NO;
+    _routingTable.allowsColumnSelection = NO;
+    _routingTable.accessibilityLabel = @"Routing";
+    routingScroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, wide, plot_height)];
+    routingScroll_.documentView = _routingTable;
+    routingScroll_.hasVerticalScroller = YES;
+    routingScroll_.hasHorizontalScroller = YES;
+    routingScroll_.autohidesScrollers = YES;
+    routingScroll_.borderType = NSLineBorder;
+    widths_.view(routingScroll_, wide);
+    routingHeight_ = [routingScroll_.heightAnchor constraintEqualToConstant:plot_height];
+    routingHeight_.active = YES;
+    routingScroll_.hidden = YES;
+    [self add:routingScroll_ after:4];
+
+    // The cursor readout, while the cursor shows.
+    _cursorField = label([NSFont monospacedDigitSystemFontOfSize:[NSFont smallSystemFontSize]
+                                                          weight:NSFontWeightRegular],
+                         [NSColor labelColor]);
+    _cursorField.accessibilityLabel = @"Cursor";
+    widths_.view(_cursorField, wide);
+    _cursorField.hidden = YES;
+    [self add:_cursorField after:6];
+
+    // Plot shows, and ▸ Plot options at the end of the line.
+    _plotShowsMenu = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    [_plotShowsMenu addItemsWithTitles:@[ @(effective_response), @(filter_only) ]];
+    _plotShowsMenu.controlSize = NSControlSizeSmall;
+    _plotShowsMenu.font = small_font();
+    _plotShowsMenu.target = self;
+    _plotShowsMenu.action = @selector(plotShowsChosen:);
+    _plotShowsMenu.accessibilityLabel = @"Plot shows";
+    [_plotShowsMenu itemAtIndex:0].toolTip =
+        @"What each speaker receives: the filter with its routing and the gain it plays at.";
+    [_plotShowsMenu itemAtIndex:1].toolTip =
+        @"The filter as designed, with its routing gains and delays and nothing after it, as "
+        @"convolver --inspect --response reports it.";
+    _optionsButton = [self disclosure:@selector(optionsToggled:) name:words::plot_options];
+    NSStackView* shows = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 6);
+    showsCaption_ = [self smallCaption:words::plot_shows];
+    [shows addView:showsCaption_ inGravity:NSStackViewGravityLeading];
+    [shows addView:_plotShowsMenu inGravity:NSStackViewGravityLeading];
+    optionsCaption_ = [self smallCaption:words::plot_options];
+    [shows addView:_optionsButton inGravity:NSStackViewGravityTrailing];
+    [shows addView:optionsCaption_ inGravity:NSStackViewGravityTrailing];
+    [shows setCustomSpacing:2 afterView:_optionsButton];
+    widths_.view(shows, wide);
+    shows_ = shows;
+    [self add:shows after:4];
+
+    // The options: Smoothing (Frequency), Show Cursor, Show Paths and Copy Data.
+    _smoothingMenu = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    for (const auto sm : smoothings)
+        [_smoothingMenu addItemWithTitle:@(smoothing_name(sm))];
+    _smoothingMenu.controlSize = NSControlSizeSmall;
+    _smoothingMenu.font = small_font();
+    _smoothingMenu.target = self;
+    _smoothingMenu.action = @selector(smoothingChosen:);
+    _smoothingMenu.accessibilityLabel = @"Smoothing";
+    _smoothingMenu.toolTip = @"Averages the level over this width around each frequency.";
+    smoothingRow_ = stack(@[ [self smallCaption:words::smoothing], _smoothingMenu ],
+                          NSUserInterfaceLayoutOrientationHorizontal, 4);
+    _cursorButton = [NSButton checkboxWithTitle:@(words::show_cursor)
+                                         target:self
+                                         action:@selector(cursorToggled:)];
+    _cursorButton.toolTip = @"Shows a cursor on the plot and every curve's value under it.";
+    _pathsButton = [NSButton checkboxWithTitle:@(words::show_paths)
+                                        target:self
+                                        action:@selector(pathsToggled:)];
+    _pathsButton.toolTip = @"Draws each path that makes up a speaker's curve, thinly under it.";
+    _dataCopyButton = [NSButton buttonWithTitle:@(words::copy_data)
+                                         target:self
+                                         action:@selector(copyData:)];
+    _dataCopyButton.toolTip = @"Copies the curves shown as tab-separated values with units.";
+    for (NSButton* b in @[ _cursorButton, _pathsButton, _dataCopyButton ]) {
+        b.controlSize = NSControlSizeSmall;
+        b.font = small_font();
+    }
+    optionsRow_ = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 12);
+    [optionsRow_ addView:smoothingRow_ inGravity:NSStackViewGravityLeading];
+    [optionsRow_ addView:_pathsButton inGravity:NSStackViewGravityLeading];
+    [self placeOptions]; // Show Cursor and Copy Data, where they fit.
+    widths_.view(optionsRow_, wide);
+    [self add:optionsRow_ after:4];
+
+    // What the plot shows, with Mix and Bypass, and what the view leaves out.
+    _captionField = wrapping(small_font(), secondary_text(), wide);
+    _captionField.accessibilityLabel = @"About the plot";
+    widths_.prose_text(_captionField);
+    // The room its longest Mix or Bypass sentence needs (apply sets it), so
+    // a change of either moves nothing under it.
+    captionRoom_ = [_captionField.heightAnchor constraintGreaterThanOrEqualToConstant:0];
+    captionRoom_.active = YES;
+    [self add:_captionField after:10];
+
+    // The finding about the selected speaker.
+    _headlineField = wrapping([NSFont systemFontOfSize:[NSFont systemFontSize]
+                                                weight:NSFontWeightSemibold],
+                              [NSColor labelColor], wide);
+    _headlineField.accessibilityLabel = @"Measured";
+    widths_.prose_text(_headlineField);
+    [self add:_headlineField after:3];
+    _tryField = wrapping(body_font(), [NSColor labelColor], wide);
+    _tryField.allowsEditingTextAttributes = YES; // Keeps "Try:" in its colour when selected.
+    _tryField.accessibilityLabel = @"Try";
+    widths_.prose_text(_tryField);
+    [self add:_tryField after:4];
+    _advisoryField = wrapping(body_font(), warning_colour(), wide);
+    _advisoryField.accessibilityLabel = @"Advisory";
+    widths_.prose_text(_advisoryField);
+    [self add:_advisoryField after:4];
+    _moreButton = [self disclosure:@selector(moreToggled:) name:words::more_about_filter];
+    moreRow_ = stack(@[ _moreButton, [self smallCaption:words::more_about_filter] ],
+                     NSUserInterfaceLayoutOrientationHorizontal, 2);
+    [self add:moreRow_ after:2];
+    _moreField = wrapping(small_font(), [NSColor labelColor], wide);
+    _moreField.accessibilityLabel = @(words::more_about_filter);
+    widths_.prose_text(_moreField);
+    [self add:_moreField after:4];
+    _decayButton = [self disclosure:@selector(decayToggled:) name:words::decay_times_by_band];
+    decayRow_ = stack(@[ _decayButton, [self smallCaption:words::decay_times_by_band] ],
+                      NSUserInterfaceLayoutOrientationHorizontal, 2);
+    [self add:decayRow_ after:2];
+    _decayField = wrapping([NSFont monospacedDigitSystemFontOfSize:[NSFont smallSystemFontSize]
+                                                            weight:NSFontWeightRegular],
+                           [NSColor labelColor], wide);
+    _decayField.accessibilityLabel = @(words::decay_times_by_band);
+    widths_.text(_decayField);
+    [self add:_decayField after:8];
+
+    // The selected speaker, with its live level.
+    _speakerMenu = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    _speakerMenu.target = self;
+    _speakerMenu.action = @selector(speakerChosen:);
+    _speakerMenu.accessibilityLabel = @"Selected speaker";
+    _speakerMenu.toolTip = @"The speaker the finding is about, drawn heavier on the plot.";
+    _levelBar = [[NSLevelIndicator alloc] initWithFrame:NSMakeRect(0, 0, 100, 12)];
+    _levelBar.levelIndicatorStyle = NSLevelIndicatorStyleContinuousCapacity;
+    _levelBar.minValue = 0;
+    _levelBar.maxValue = 1;
+    _levelBar.warningValue = 2; // One plain bar, no zones.
+    _levelBar.criticalValue = 2;
+    _levelBar.fillColor = [NSColor controlAccentColor];
+    _levelBar.editable = NO;
+    _levelBar.accessibilityElement = NO; // The level's words say it.
+    fixed_width(_levelBar, 100);
+    _levelField = label([NSFont monospacedDigitSystemFontOfSize:[NSFont smallSystemFontSize]
+                                                         weight:NSFontWeightRegular],
+                        [NSColor labelColor]);
+    _levelField.accessibilityLabel = @"Selected speaker's level";
+    stretches(_levelField);
+    speakerRow_ = stack(@[ [self caption:words::speaker], _speakerMenu, _levelBar, _levelField ],
+                        NSUserInterfaceLayoutOrientationHorizontal, 8);
+    widths_.view(speakerRow_, wide);
+    [self add:speakerRow_ after:0];
+
+    [self apply];
+    return self;
+}
+
+// EDGE-2: the window's width changed: every row follows it, the legend
+// and the Routing table are laid out again for it, and Show Cursor and Copy
+// Data move beside Plot shows where they fit.
+- (void)setWidth:(CGFloat)wide {
+    if (wide == widths_.now())
+        return;
+    widths_.set(wide);
+    [self placeOptions];
+    if (!shown_)
+        return;
+    [self breakLegend];
+    if (!routingScroll_.hidden)
+        [self showRouting];
+    relayout_ = YES;
+    [self apply];
+}
+
+// Puts the legend's entries in rows as wide as the workspace, moving the
+// entries already made, so a selected or focused one stays as it is.
+- (void)breakLegend {
+    NSMutableArray<NSView*>* entries = [NSMutableArray array];
+    for (NSStackView* row in legend_.arrangedSubviews)
+        [entries addObjectsFromArray:row.arrangedSubviews];
+    std::vector<std::size_t> now, wanted;
+    for (NSStackView* row in legend_.arrangedSubviews)
+        now.push_back(row.arrangedSubviews.count);
+    CGFloat used = 0;
+    for (NSView* entry in entries) {
+        const CGFloat need = ceil(entry.fittingSize.width) + 14;
+        if (wanted.empty() || used + need > widths_.now()) {
+            wanted.push_back(0);
+            used = 0;
+        }
+        ++wanted.back();
+        used += need;
+    }
+    if (wanted == now)
+        return;
+    for (NSStackView* row in [legend_.arrangedSubviews copy]) {
+        [legend_ removeArrangedSubview:row];
+        [row removeFromSuperview];
+    }
+    std::size_t next = 0;
+    for (const std::size_t count : wanted) {
+        NSStackView* row = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 14);
+        for (std::size_t i = 0; i < count; ++i)
+            [row addArrangedSubview:entries[next++]];
+        [legend_ addArrangedSubview:row];
+    }
+}
+
+- (CGFloat)plotHeight {
+    return plotHeight_.constant;
+}
+
+- (void)setPlotHeight:(CGFloat)height {
+    plotHeight_.constant = routingHeight_.constant = height;
+}
+
+// Show Cursor and Copy Data stand on Plot shows' line, before ▸ Plot
+// options, in a window options_beside_width wide or more where the line has
+// room for them all; otherwise they are Plot options'. The order they stand in is the order Tab and
+// VoiceOver take.
+- (void)placeOptions {
+    const auto wide = [](NSView* v) { return ceil(v.fittingSize.width); };
+    const CGFloat needs = wide(showsCaption_) + 6 + wide(_plotShowsMenu) + 24 +
+                          wide(_cursorButton) + 12 + wide(_dataCopyButton) + 24 +
+                          wide(_optionsButton) + 2 + wide(optionsCaption_);
+    // widths_ holds the width inside the window's margins.
+    const BOOL beside = widths_.now() + 2 * layout::margin >= layout::options_beside_width &&
+                        needs <= widths_.now();
+    if (placed_ && beside == beside_)
+        return;
+    placed_ = YES;
+    beside_ = beside;
+    for (NSView* v in @[ _cursorButton, _dataCopyButton ])
+        for (NSStackView* row in @[ shows_, optionsRow_ ])
+            if ([row.views containsObject:v])
+                [row removeView:v];
+    if (beside) {
+        [shows_ insertView:_cursorButton atIndex:0 inGravity:NSStackViewGravityTrailing];
+        [shows_ insertView:_dataCopyButton atIndex:1 inGravity:NSStackViewGravityTrailing];
+        [shows_ setCustomSpacing:12 afterView:_cursorButton];
+        [shows_ setCustomSpacing:24 afterView:_dataCopyButton];
+    } else {
+        [optionsRow_ insertView:_cursorButton atIndex:1 inGravity:NSStackViewGravityLeading];
+        [optionsRow_ addView:_dataCopyButton inGravity:NSStackViewGravityTrailing];
+    }
+}
+
+- (BOOL)optionsBeside {
+    return beside_;
+}
+
+- (BOOL)isFlipped {
+    return YES;
+}
+
+- (void)add:(NSView*)view after:(CGFloat)space {
+    [stack_ addArrangedSubview:view];
+    [stack_ setCustomSpacing:space afterView:view];
+}
+
+- (NSTextField*)caption:(const char*)name {
+    NSTextField* text = label(body_font(), [NSColor labelColor]);
+    text.stringValue = @(name);
+    text.selectable = NO;
+    text.accessibilityElement = NO; // Its control carries the name.
+    return text;
+}
+
+- (NSTextField*)smallCaption:(const char*)name {
+    NSTextField* text = [self caption:name];
+    text.font = small_font();
+    text.textColor = secondary_text();
+    return text;
+}
+
+- (NSButton*)disclosure:(SEL)action name:(const char*)name {
+    NSButton* b = [[NSButton alloc] initWithFrame:NSZeroRect];
+    b.bezelStyle = NSBezelStyleDisclosure;
+    [b setButtonType:NSButtonTypePushOnPushOff];
+    b.title = @"";
+    b.target = self;
+    b.action = action;
+    b.accessibilityLabel = @(name);
+    return b;
+}
+
+- (convolver::view::ResponseContent)content {
+    return content_;
+}
+
+- (BOOL)showAnswer:(const ResponseAnalysis::Answer&)answer
+            report:(const convolver::HostReport*)report
+              gain:(double)gain
+              mode:(double)mode
+               mix:(double)mix {
+    answer_ = answer;
+    source_ = response_source(answer_, report, gain, mode, mix);
+    sourced_ = true;
+    return [self apply];
+}
+
+// The choices as the user made them, the view defaulting by the filter's
+// length until the user chooses one (default_view()).
+- (ResponseChoices)choices {
+    ResponseChoices c;
+    c.view = chosenView_ ? *chosenView_
+             : source_.response && source_.state == ResponseAnalysis::State::ready
+                 ? default_view(*source_.response)
+                 : ResponseView::frequency;
+    c.input = input_;
+    c.output = output_;
+    c.preferences = preferences_;
+    return c;
+}
+
+// Shows the content for the source and the choices; returns whether
+// anything changed.
+- (BOOL)apply {
+    auto c = response_content(sourced_ ? source_ : ResponseSource{}, [self choices]);
+    // Plot options, Show Cursor and the disclosures change no content; a new
+    // width (setWidth:) may change where the options stand.
+    if (shown_ && !relayout_ && c == content_ && preferences_ == shownPreferences_)
+        return NO;
+    relayout_ = NO;
+    shownPreferences_ = preferences_;
+    const bool first = !shown_;
+    const auto before = content_;
+    content_ = std::move(c);
+    shown_ = true;
+    const auto& c2 = content_;
+    const bool plot = c2.message.empty();
+    const bool routing = plot && c2.view == ResponseView::routing;
+
+    [_viewMenu selectItemAtIndex:static_cast<NSInteger>(std::ranges::find(response_views, c2.view) -
+                                                        response_views.begin())];
+    if (first || before.inputs != c2.inputs) {
+        [_inputMenu removeAllItems];
+        for (const auto& name : c2.inputs)
+            [_inputMenu addItemWithTitle:ns(name)];
+    }
+    inputRow_.hidden = c2.inputs.size() < 2;
+    const auto in = std::ranges::find(c2.input_numbers, c2.input);
+    if (in != c2.input_numbers.end())
+        [_inputMenu selectItemAtIndex:in - c2.input_numbers.begin()];
+    _scaleControl.hidden = !plot || c2.view != ResponseView::impulse;
+    _scaleControl.selectedSegment = preferences_.impulse == ImpulseScale::start ? 0 : 1;
+    _bandsButton.hidden = !plot || c2.view != ResponseView::decay || !c2.bands_available;
+    _bandsButton.state = preferences_.bands ? NSControlStateValueOn : NSControlStateValueOff;
+
+    if (first || before.legend != c2.legend)
+        [self showLegend];
+    legend_.hidden = !plot || c2.legend.size() < 2 || routing;
+    [_plot showContent:c2];
+    _plot.hidden = routing;
+    routingScroll_.hidden = !routing;
+    if (routing && (first || before.routing != c2.routing))
+        [self showRouting];
+
+    [_plotShowsMenu selectItemAtIndex:preferences_.filter_only ? 1 : 0];
+    _optionsButton.state = preferences_.options ? NSControlStateValueOn : NSControlStateValueOff;
+    // EDGE-2: with Show Cursor and Copy Data beside Plot shows, Plot options
+    // holds only what the Frequency view has (Smoothing, Show Paths).
+    const bool has_options = !beside_ || c2.view == ResponseView::frequency;
+    _optionsButton.hidden = optionsCaption_.hidden = !has_options;
+    optionsRow_.hidden = !preferences_.options || !plot || !has_options;
+    _dataCopyButton.hidden = !plot;
+    smoothingRow_.hidden = c2.view != ResponseView::frequency;
+    [_smoothingMenu selectItemAtIndex:std::ranges::find(smoothings, preferences_.smoothing) -
+                                      smoothings.begin()];
+    _cursorButton.state = preferences_.cursor ? NSControlStateValueOn : NSControlStateValueOff;
+    _cursorButton.hidden = routing || !plot;
+    _pathsButton.hidden = !c2.paths_available || c2.view != ResponseView::frequency;
+    _pathsButton.state = preferences_.paths ? NSControlStateValueOn : NSControlStateValueOff;
+    _plot.showsCursor = preferences_.cursor;
+
+    const std::string caption = caption_text(c2);
+    captionRoom_.constant = 0; // Measured afresh: a shorter view's room is less.
+    _captionField.stringValue = ns(c2.caption_room);
+    captionRoom_.constant = _captionField.fittingSize.height;
+    _captionField.stringValue = ns(caption);
+    _captionField.hidden = caption.empty();
+
+    const auto& f = c2.finding;
+    _headlineField.stringValue = ns(routing ? c2.summary : f.headline);
+    _headlineField.hidden = _headlineField.stringValue.length == 0;
+    _headlineField.font = routing ? small_font()
+                                  : [NSFont systemFontOfSize:[NSFont systemFontSize]
+                                                      weight:NSFontWeightSemibold];
+    NSMutableAttributedString* try_text = [[NSMutableAttributedString alloc]
+        initWithString:[@(words::try_label) stringByAppendingString:@" "]
+            attributes:@{
+                NSFontAttributeName : body_font(),
+                NSForegroundColorAttributeName : secondary_text()
+            }];
+    [try_text
+        appendAttributedString:[[NSAttributedString alloc]
+                                   initWithString:ns(f.try_line)
+                                       attributes:@{
+                                           NSFontAttributeName : body_font(),
+                                           NSForegroundColorAttributeName : [NSColor labelColor]
+                                       }]];
+    _tryField.attributedStringValue = try_text;
+    _tryField.hidden = f.try_line.empty() || routing;
+    _advisoryField.stringValue = f.advisory.empty() ? @"" : ns("\u26a0\ufe0e " + f.advisory);
+    _advisoryField.hidden = f.advisory.empty() || routing;
+    std::string more = f.might_mean;
+    for (const auto& line : f.more)
+        more += (more.empty() ? "" : "\n") + line;
+    _moreField.stringValue = ns(more);
+    moreRow_.hidden = more.empty() || routing;
+    _moreField.hidden = moreRow_.hidden || _moreButton.state != NSControlStateValueOn;
+    std::string times;
+    for (const auto& line : c2.decay_times)
+        times += (times.empty() ? "" : "\n") + line;
+    _decayField.stringValue = ns(times);
+    decayRow_.hidden = times.empty();
+    _decayButton.state = preferences_.decay_times ? NSControlStateValueOn : NSControlStateValueOff;
+    _decayField.hidden = decayRow_.hidden || !preferences_.decay_times;
+
+    if (first || before.legend != c2.legend) {
+        [_speakerMenu removeAllItems];
+        for (const auto& e : c2.legend)
+            [_speakerMenu addItemWithTitle:legend_title(e)];
+    }
+    const auto selected = std::ranges::find(c2.legend, true, &LegendEntry::selected);
+    if (selected != c2.legend.end())
+        [_speakerMenu selectItemAtIndex:selected - c2.legend.begin()];
+    speakerRow_.hidden = !plot || routing || c2.legend.empty();
+    [self showCursor];
+    return YES;
+}
+
+- (void)showLegend {
+    for (NSView* row in [legend_.arrangedSubviews copy]) {
+        [legend_ removeArrangedSubview:row];
+        [row removeFromSuperview];
+    }
+    NSMutableArray<NSButton*>* buttons = [NSMutableArray array];
+    NSStackView* row = nil;
+    CGFloat used = 0;
+    for (const auto& e : content_.legend) {
+        NSImageView* mark = [NSImageView imageViewWithImage:swatch(e.colour, 0, e.dash)];
+        mark.accessibilityElement = NO; // The button names the speaker.
+        NSButton* b = [NSButton radioButtonWithTitle:legend_title(e)
+                                              target:self
+                                              action:@selector(legendChosen:)];
+        b.tag = static_cast<NSInteger>(e.output);
+        b.controlSize = NSControlSizeSmall;
+        b.font = small_font();
+        b.state = e.selected ? NSControlStateValueOn : NSControlStateValueOff;
+        b.toolTip =
+            @"Selects this speaker: its curve is drawn heavier and the finding is about it.";
+        NSStackView* entry = stack(@[ mark, b ], NSUserInterfaceLayoutOrientationHorizontal, 3);
+        const CGFloat need = ceil(entry.fittingSize.width) + 14;
+        if (!row || used + need > widths_.now()) {
+            row = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 14);
+            [legend_ addArrangedSubview:row];
+            used = 0;
+        }
+        [row addArrangedSubview:entry];
+        used += need;
+        [buttons addObject:b];
+    }
+    _legendButtons = buttons;
+}
+
+// The Routing view's table: a column for the inputs, then one for each output.
+- (void)showRouting {
+    for (NSTableColumn* column in [_routingTable.tableColumns copy])
+        [_routingTable removeTableColumn:column];
+    const auto& t = content_.routing;
+    const CGFloat column_width =
+        std::max<CGFloat>(90, (widths_.now() - 60) /
+                                  static_cast<CGFloat>(std::max<std::size_t>(1, t.columns.size())));
+    NSTableColumn* inputs = [[NSTableColumn alloc] initWithIdentifier:@"input"];
+    inputs.title = @"";
+    inputs.width = 50;
+    [_routingTable addTableColumn:inputs];
+    for (std::size_t i = 0; i < t.columns.size(); ++i) {
+        NSTableColumn* column =
+            [[NSTableColumn alloc] initWithIdentifier:[NSString stringWithFormat:@"%zu", i]];
+        column.title = ns(t.columns[i]);
+        column.width = column_width - 8;
+        [_routingTable addTableColumn:column];
+    }
+    _routingTable.accessibilityHelp = ns(content_.summary);
+    [_routingTable reloadData];
+}
+
+- (NSInteger)numberOfRowsInTableView:(NSTableView*)table {
+    static_cast<void>(table);
+    return static_cast<NSInteger>(content_.routing.rows.size());
+}
+
+- (nullable NSView*)tableView:(NSTableView*)table
+           viewForTableColumn:(nullable NSTableColumn*)column
+                          row:(NSInteger)row {
+    static_cast<void>(table);
+    const auto& t = content_.routing;
+    const auto r = static_cast<std::size_t>(row);
+    if (r >= t.rows.size() || !column)
+        return nil;
+    std::string text;
+    if ([column.identifier isEqualToString:@"input"]) {
+        text = t.rows[r];
+    } else {
+        const auto i = static_cast<std::size_t>(column.identifier.integerValue);
+        text = i < t.cells[r].size() ? t.cells[r][i] : std::string();
+        if (text.empty())
+            text = "\u2014"; // Nothing routes here.
+    }
+    // A wrapping label in a cell view, pinned to its edges, so the table
+    // gives each row the height its longest cell needs.
+    NSTextField* field = wrapping(small_font(), [NSColor labelColor], column.width - 6);
+    field.stringValue = ns(text);
+    NSTableCellView* cell = [[NSTableCellView alloc] initWithFrame:NSZeroRect];
+    [cell addSubview:field];
+    cell.textField = field;
+    [NSLayoutConstraint activateConstraints:@[
+        [field.topAnchor constraintEqualToAnchor:cell.topAnchor constant:2],
+        [field.bottomAnchor constraintEqualToAnchor:cell.bottomAnchor constant:-2],
+        [field.leadingAnchor constraintEqualToAnchor:cell.leadingAnchor constant:3],
+        [field.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-3]
+    ]];
+    return cell;
+}
+
+- (BOOL)tableView:(NSTableView*)table shouldSelectRow:(NSInteger)row {
+    static_cast<void>(table);
+    static_cast<void>(row);
+    return NO;
+}
+
+- (void)showCursor {
+    const BOOL shown = (_plot.showsCursor || _plot.window.firstResponder == _plot) &&
+                       !content_.panels.empty() && content_.view != ResponseView::routing;
+    if (shown) {
+        const auto& x = content_.panels.front().x;
+        const double at = std::isfinite(_plot.cursorX) ? _plot.cursorX : x.value_at(0.5);
+        NSString* text = ns(cursor_text(content_, cursor_step(content_, at, 0)));
+        _cursorField.stringValue = text;
+        _cursorField.toolTip = text;
+    }
+    if (_cursorField.hidden == shown) {
+        _cursorField.hidden = !shown;
+        if (_heightChanged)
+            _heightChanged();
+    }
+}
+
+- (void)showLevels:(const std::optional<convolver::HostMeters>&)meters
+           content:(const OutputMeterContent&)levels {
+    const std::size_t o = content_.output;
+    const bool has = meters && o < meters->outputs.size();
+    _levelBar.doubleValue = has ? level_fraction(meters->outputs[o].level) : 0;
+    NSString* text = ns(speaker_level(levels, o));
+    if (![_levelField.stringValue isEqualToString:text])
+        _levelField.stringValue = text;
+}
+
+// The user's choices, remembered across sessions and hosts.
+- (void)chose {
+    if (const auto file = response_preferences_path(); !file.empty())
+        write_response_preferences(file, with_remembered_size(file, preferences_));
+    [self apply];
+    if (_heightChanged)
+        _heightChanged();
+}
+
+- (void)chooseView:(ResponseView)view {
+    chosenView_ = view;
+    preferences_.view = view;
+    [self chose];
+}
+
+- (void)chooseOutput:(std::size_t)output {
+    output_ = output;
+    [self apply];
+    if (_heightChanged)
+        _heightChanged();
+    // Said once, as the selection changes.
+    const auto at = std::ranges::find(content_.legend, output, &LegendEntry::output);
+    if (at != content_.legend.end())
+        NSAccessibilityPostNotificationWithUserInfo(
+            _plot, NSAccessibilityAnnouncementRequestedNotification, @{
+                NSAccessibilityAnnouncementKey : ns(at->label + " selected"),
+                NSAccessibilityPriorityKey : @(NSAccessibilityPriorityMedium)
+            });
+}
+
+- (void)viewChosen:(NSPopUpButton*)menu {
+    const auto i = static_cast<std::size_t>(std::max<NSInteger>(menu.indexOfSelectedItem, 0));
+    if (i < response_views.size())
+        [self chooseView:response_views[i]];
+}
+
+- (void)inputChosen:(NSPopUpButton*)menu {
+    const auto i = static_cast<std::size_t>(std::max<NSInteger>(menu.indexOfSelectedItem, 0));
+    if (i < content_.input_numbers.size())
+        input_ = content_.input_numbers[i];
+    [self apply];
+    if (_heightChanged)
+        _heightChanged();
+}
+
+- (void)legendChosen:(NSButton*)button {
+    [self chooseOutput:static_cast<std::size_t>(button.tag)];
+}
+
+- (void)speakerChosen:(NSPopUpButton*)menu {
+    const auto i = static_cast<std::size_t>(std::max<NSInteger>(menu.indexOfSelectedItem, 0));
+    if (i < content_.legend.size())
+        [self chooseOutput:content_.legend[i].output];
+}
+
+- (void)scaleChosen:(NSSegmentedControl*)control {
+    preferences_.impulse = control.selectedSegment == 1 ? ImpulseScale::whole : ImpulseScale::start;
+    [self chose];
+}
+
+- (void)bandsToggled:(NSButton*)button {
+    preferences_.bands = button.state == NSControlStateValueOn;
+    [self chose];
+}
+
+- (void)plotShowsChosen:(NSPopUpButton*)menu {
+    preferences_.filter_only = menu.indexOfSelectedItem == 1;
+    [self chose];
+}
+
+- (void)optionsToggled:(NSButton*)button {
+    preferences_.options = button.state == NSControlStateValueOn;
+    [self chose];
+}
+
+- (void)smoothingChosen:(NSPopUpButton*)menu {
+    const auto i = static_cast<std::size_t>(std::max<NSInteger>(menu.indexOfSelectedItem, 0));
+    if (i < smoothings.size())
+        preferences_.smoothing = smoothings[i];
+    [self chose];
+}
+
+- (void)cursorToggled:(NSButton*)button {
+    preferences_.cursor = button.state == NSControlStateValueOn;
+    [self chose];
+}
+
+- (void)pathsToggled:(NSButton*)button {
+    preferences_.paths = button.state == NSControlStateValueOn;
+    [self chose];
+}
+
+- (void)moreToggled:(NSButton*)button {
+    _moreField.hidden = button.state != NSControlStateValueOn;
+    if (_heightChanged)
+        _heightChanged();
+}
+
+- (void)decayToggled:(NSButton*)button {
+    preferences_.decay_times = button.state == NSControlStateValueOn;
+    [self chose];
+}
+
+- (void)copyData:(id)sender {
+    static_cast<void>(sender);
+    const auto text = copy_data(content_);
+    BOOL copied = NO;
+    if (content_.message.empty()) {
+        [_pasteboard clearContents];
+        copied = [_pasteboard setString:ns(text) forType:NSPasteboardTypeString];
+    }
+    if (!copied)
+        NSBeep();
+    _dataCopyButton.title = @(copied ? words::copied : words::copy_failed);
+    NSAccessibilityPostNotificationWithUserInfo(
+        _dataCopyButton, NSAccessibilityAnnouncementRequestedNotification, @{
+            NSAccessibilityAnnouncementKey : copied ? @"Data copied"
+                                                    : @"Could not copy the data. Try again.",
+            NSAccessibilityPriorityKey : @(NSAccessibilityPriorityHigh)
+        });
+    const NSUInteger press = ++copies_;
+    __weak CONVOLVER_RESPONSE_WORKSPACE* weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(copied_ms) *
+                                                        static_cast<int64_t>(NSEC_PER_MSEC)),
+                   dispatch_get_main_queue(), ^{
+                     CONVOLVER_RESPONSE_WORKSPACE* view = weakSelf;
+                     if (view && view->copies_ == press)
+                         view->_dataCopyButton.title = @(words::copy_data);
+                   });
+}
+@end

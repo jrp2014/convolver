@@ -845,6 +845,39 @@ curve on the plot.
 
 ## The filter display
 
+**Built in steps 7 and 8** (EDGE-2, pull request #762) as one model,
+[`portable/response_view.hpp`](../../../portable/response_view.hpp), that
+both windows draw: AppKit with an Audio Graph on macOS, GDI with a chart
+role on Windows ([the window](../../use/plugin-window.md#what-the-window-shows)).
+It follows this section except in these details:
+
+- The analysis runs on a low-priority thread of each instance's own
+  (`portable/response_worker.hpp`), started when Response first asks for a
+  filter and stopped when the window leaves Response, not on one worker
+  for the library; it keeps the last two results, so switching back to a
+  filter shown a moment ago needs no new analysis. When the library
+  closes, every instance's analysis stops and its thread is waited for,
+  leaked instances' included (`ResponseAnalysis::close_all()`). No VST3
+  interface reaches the analysis, so `vst3.unload` cannot start one;
+  `native.response_worker`'s `closed_while_leaked` checks this instead.
+- The effective response is the routing and the gain the filter plays at,
+  with what Mix and Bypass do said in the caption: per-output trims,
+  delays, mute and solo wait for the Outputs panel (EDGE-20), and the
+  overlay for banks in the window (EDGE-4).
+- The window resizes where the host allows it (the follow-up pull
+  request, #767): from 560 points wide with no widest, the plot taking the extra
+  height and width and giving up height first, down to its least, when
+  the window is shorter than its content (`fit_height()` in
+  `portable/window_model.hpp`); Show Cursor and Copy Data move beside Plot
+  shows where that line has room; prose (messages, notes, Technical
+  details) keeps to lines of about 75 characters and the settings' rows
+  keep their controls together, while the plot, tables and file names
+  take the width (jrp, 21 December 2026: "readability the constraint on
+  the contents, and available screen space the constraint on the
+  window"); the size the user gave is remembered
+  with the display preferences. Speakers beside Response (decision 21)
+  and the other speakers' annotations a larger window adds are not built.
+
 ### What it shows
 
 Each view shows **pairs**: the response from one input to one output, the
@@ -1717,7 +1750,7 @@ rules tuned to fit a set of examples.
 
   | Test | Expected |
   | --- | --- |
-  | Every width from 560 to 1,600 points | The plot never narrows as the window widens, except where the user has put Speakers beside it; nothing cut off or lost |
+  | Laptop, desktop and ultrawide widths, from 560 points (jrp, 21 December 2026, replacing a range to 1,600) | Making the window wider never makes it harder to read or operate: the plot never narrows, except where the user has put Speakers beside it; prose keeps to about 75 characters a line; nothing cut off or lost |
   | Resizing back and forth across the width where Speakers can go beside Response | The selection, focus and scroll positions survive |
   | A host that refuses a resize, or grants part of it | Every control reachable; Bypass in view |
   | A problem arriving while the user types a value | The typed value survives |
@@ -2264,7 +2297,7 @@ figures only, with no gauge or traffic-light colours; and the mock-up's
 visual language applies throughout Convolver's window.
 
 **Still open**, for the step that needs it: the usability walkthrough
-with a listener new to Convolver (step 1, on the real window); version 7's byte-level
+with a listener new to Convolver (step 1, on the real window, run once step 7 has made Response the default view: jrp, 21 December 2026); version 7's byte-level
 specification and compatibility tests (step 2); the most a host-switched
 reset may zero (step 4); and the constants of the size rule, which step 4
 fixes by measurement and reports to jrp. TODO's EDGE-2,

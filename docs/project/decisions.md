@@ -2185,15 +2185,6 @@ were recorded in the repository; this log is their first written record.
 - **19 December 2026.** For contrast, jrp chose the normal text colour
   and semibold weight for “Could not load” on macOS, keeping the red
   explanation box.
-- **20 December 2026.** `--inspect --response` shows each band's energy
-  decay curve but no decay times (EDT, T20, T30) until EDGE-27 settles when
-  a curve supports one, amending EDGE-2's acceptance of 12 December 2026.
-  Five review rounds of #735 each found a curve that the latest acceptance
-  rule misjudged, and jrp's own study found that 2d6476e's rule accepted an
-  isolated energy step at 17 of 19 positions. jrp chose to
-  split the times out and research them against measured responses,
-  keeping the frequency response, FFT, command line and curves. See
-  [what a filter does](../use/command-line-checks.md#what-a-filter-does).
 - **20 December 2026.** Where the evidence does not support a claim, the
   decay summary says so instead of making one (jrp, reviewing #735 at
   45e53d9): a band's noise floor is `found`, `none` or `indeterminate`, an
@@ -2215,7 +2206,8 @@ were recorded in the repository; this log is their first written record.
   an octave band, bandwidth times decay time of at least 16. Offered 10 or
   a looser 20 per mille, jrp chose 10 ("10 for 752"): on held-out rooms
   the times that only 20 per mille admits were outliers about a quarter of
-  the time. See
+  the time. Replaces the 20 December 2026 entry that withheld decay times
+  until EDGE-27 settled. See
   [decay times](../use/command-line-checks.md#decay-times) and the
   [research record](../archive/test-results/2026-12-20-edge-27-decay-times/README.md).
 

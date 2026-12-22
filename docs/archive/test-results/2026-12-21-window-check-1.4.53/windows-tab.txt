@@ -1,0 +1,43 @@
+start Edit -12 1218,919,140,53
+{TAB} msctls_trackbar32  363,1008,835,65
+{TAB} Edit 100 1218,1014,140,53
+{TAB} ComboBox 0 frames 363,1141,275,49
+{TAB} ComboBox No preset 132,221,804,39
+{TAB} Button + 948,217,48,47
+{TAB} Button Param 1004,217,120,47
+{TAB} Button 2 in+out 1132,217,200,47
+{TAB} Button UI 1340,217,68,47
+{TAB} Button  1476,226,40,31
+{TAB} Button Choose Filter 178,307,274,61
+{TAB} Button Bypass 1327,316,151,43
+{TAB} Button Speakers 652,454,228,61
+{TAB} Button Clear Peaks 1267,545,211,61
+{TAB} Edit Out 1	Front left	no audio now, peak -24.1 dBFS
+	In 1
+Out 2	Front right	no audio now, peak -24.1 dBFS
+	In 2 178,621,1300,174
+{TAB} ComboBox Manual 363,915,320,49
+{TAB} msctls_trackbar32  703,913,495,65
+{TAB} Edit -12 1218,919,140,53
+{TAB} msctls_trackbar32  363,1008,835,65
++{TAB} Edit -12 1218,919,140,53
++{TAB} msctls_trackbar32  703,913,495,65
++{TAB} ComboBox Manual 363,915,320,49
++{TAB} Edit Out 1	Front left	no audio now, peak -24.1 dBFS
+	In 1
+Out 2	Front right	no audio now, peak -24.1 dBFS
+	In 2 178,621,1300,174
++{TAB} Button Clear Peaks 1267,545,211,61
++{TAB} Button Speakers 652,454,228,61
++{TAB} Button Bypass 1327,316,151,43
++{TAB} Button Choose Filter 178,307,274,61
++{TAB} Button  1476,226,40,31
++{TAB} Button UI 1340,217,68,47
++{TAB} Button 2 in+out 1132,217,200,47
++{TAB} Button Param 1004,217,120,47
++{TAB} Button + 948,217,48,47
++{TAB} ComboBox No preset 132,221,804,39
++{TAB} ComboBox 0 frames 363,1141,275,49
++{TAB} Edit 100 1218,1014,140,53
++{TAB} msctls_trackbar32  363,1008,835,65
++{TAB} Edit -12 1218,919,140,53

@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// EDGE-2 step 7: the Response workspace of Convolver's window on macOS
+// (docs/use/plugin-window.md), the default of "Show: Response · Speakers ·
+// Details" (decision 24). What it shows comes from the shared model
+// (portable/response_view.hpp), so the Windows window shows the same plot,
+// words and figures; this file only lays it out in AppKit and draws it.
+// Top to bottom: View and Input (with Scale for Impulse and Show Bands for
+// Decay); the legend, whose radio buttons select the speaker; the plot (a
+// native table for Routing); the cursor readout; Plot shows, with ▸ Plot
+// options (Smoothing, Show Cursor, Show Paths, Copy Data; where the line
+// has room, Show Cursor and Copy Data stand on it instead); the caption; the
+// finding about the selected speaker with its Try line, the bass advisory
+// and ▸ More about this filter; ▸ Decay times by band in Decay; and the
+// selected speaker with its live level. The window's main thread only.
+#pragma once
+#include "response_view.hpp"
+#import <Accessibility/Accessibility.h>
+#import <AppKit/AppKit.h>
+#include <optional>
+
+// Objective-C classes share one namespace per process, so the build names
+// these with Convolver's format and version, as it does the window.
+#ifndef CONVOLVER_RESPONSE_PLOT
+#error "CONVOLVER_RESPONSE_PLOT names the plot's class; each format's CMakeLists.txt defines it."
+#endif
+#ifndef CONVOLVER_RESPONSE_WORKSPACE
+#error                                                                                             \
+    "CONVOLVER_RESPONSE_WORKSPACE names the workspace's class; each format's CMakeLists.txt defines it."
+#endif
+
+NS_ASSUME_NONNULL_BEGIN
+
+// The analysis of the playing filter (portable/response_worker.hpp):
+// VST3 asks its controller, the Audio Unit decodes its response
+// properties. Asking starts an analysis the filter does not have yet.
+typedef convolver::ResponseAnalysis::Answer (^ConvolverResponseSource)(void);
+// Stops an analysis that is running, when the workspace is no longer shown.
+typedef void (^ConvolverResponseStop)(void);
+
+// The plot: every panel of the content, with its grid, axes, curves (each
+// in its colour and line pattern, labelled at its end), landmarks and the
+// cursor; or the message in its place. VoiceOver reads its view and pair
+// as its name, the summary as its value and the curves as an audio graph
+// (its chart descriptor). Clicking a curve selects its speaker; focused,
+// the keys move the cursor (plot_help).
+@interface CONVOLVER_RESPONSE_PLOT : NSView <AXChart>
+@property(nonatomic, strong, nullable) AXChartDescriptor* accessibilityChartDescriptor;
+- (void)showContent:(const convolver::view::ResponseContent&)content;
+// Show Cursor, or the plot focused.
+@property(nonatomic) BOOL showsCursor;
+// Where the cursor is, in the first panel's x units (Hz or seconds); NaN
+// for the middle of the axis.
+@property(nonatomic) double cursorX;
+// A click on a speaker's curve.
+@property(copy, nonatomic, nullable) void (^selected)(std::size_t output);
+// The cursor moved or was shown or hidden.
+@property(copy, nonatomic, nullable) void (^cursorChanged)(void);
+@end
+
+@interface CONVOLVER_RESPONSE_WORKSPACE : NSView <NSTableViewDataSource, NSTableViewDelegate>
+// `wide`: the window's inner width. Reads the remembered choices
+// (response_preferences_path()).
+- (instancetype)initWithWidth:(CGFloat)wide;
+// Shows the analysis's answer, with the report (null without one) and the
+// settings as the window's controls hold them (response_source()). Returns
+// whether anything shown changed, so the window can fit its height.
+- (BOOL)showAnswer:(const convolver::ResponseAnalysis::Answer&)answer
+            report:(const convolver::HostReport* _Nullable)report
+              gain:(double)gain
+              mode:(double)mode
+               mix:(double)mix;
+// The selected speaker's live level, at each meter refresh: never changes
+// the workspace's height.
+- (void)showLevels:(const std::optional<convolver::HostMeters>&)meters
+           content:(const convolver::view::OutputMeterContent&)levels;
+// Something the user chose changed the workspace's height.
+@property(copy, nonatomic, nullable) void (^heightChanged)(void);
+// EDGE-2: the workspace's width, as the window's changes (the width made at
+// is the smallest), and the plot's height (or the Routing table's), as the
+// window shares out its height (fit_height()).
+- (void)setWidth:(CGFloat)wide;
+@property(nonatomic) CGFloat plotHeight;
+// Whether Show Cursor and Copy Data stand beside Plot shows, as they do
+// where the line has room for them; otherwise they are Plot options'.
+@property(readonly, nonatomic) BOOL optionsBeside;
+// Where Copy Data puts its text: the general pasteboard unless a test
+// gives another.
+@property(strong, nonatomic) NSPasteboard* pasteboard;
+// What a user reads and presses, for the tests.
+@property(readonly, nonatomic) convolver::view::ResponseContent content;
+@property(readonly, nonatomic) NSPopUpButton* viewMenu;
+@property(readonly, nonatomic) NSPopUpButton* inputMenu;
+@property(readonly, nonatomic) NSSegmentedControl* scaleControl;
+@property(readonly, nonatomic) NSButton* bandsButton;
+@property(readonly, nonatomic) NSArray<NSButton*>* legendButtons;
+@property(readonly, nonatomic) CONVOLVER_RESPONSE_PLOT* plot;
+@property(readonly, nonatomic) NSTableView* routingTable;
+@property(readonly, nonatomic) NSTextField* cursorField;
+@property(readonly, nonatomic) NSPopUpButton* plotShowsMenu;
+@property(readonly, nonatomic) NSButton* optionsButton;
+@property(readonly, nonatomic) NSPopUpButton* smoothingMenu;
+@property(readonly, nonatomic) NSButton* cursorButton;
+@property(readonly, nonatomic) NSButton* pathsButton;
+@property(readonly, nonatomic) NSButton* dataCopyButton;
+@property(readonly, nonatomic) NSTextField* captionField;
+@property(readonly, nonatomic) NSTextField* headlineField;
+@property(readonly, nonatomic) NSTextField* tryField;
+@property(readonly, nonatomic) NSTextField* advisoryField;
+@property(readonly, nonatomic) NSButton* moreButton;
+@property(readonly, nonatomic) NSTextField* moreField;
+@property(readonly, nonatomic) NSButton* decayButton;
+@property(readonly, nonatomic) NSTextField* decayField;
+@property(readonly, nonatomic) NSPopUpButton* speakerMenu;
+@property(readonly, nonatomic) NSLevelIndicator* levelBar;
+@property(readonly, nonatomic) NSTextField* levelField;
+// What the controls do, for the tests: the view menu's index (in
+// response_views order), the legend's output, a disclosure.
+- (void)chooseView:(convolver::view::ResponseView)view;
+- (void)chooseOutput:(std::size_t)output;
+- (void)copyData:(nullable id)sender;
+@end
+
+NS_ASSUME_NONNULL_END

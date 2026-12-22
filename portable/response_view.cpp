@@ -1,0 +1,1211 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// EDGE-2 step 7: see response_view.hpp.
+#include "response_view.hpp"
+#include "decimal_text.hpp"
+#include "recent_files.hpp"
+#include "window_model.hpp"
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <cmath>
+#include <fstream>
+#include <functional>
+#include <limits>
+#include <map>
+#include <numbers>
+#include <span>
+#include <system_error>
+#include <utility>
+
+namespace convolver::view {
+namespace {
+constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+constexpr double lowest_shown_hz = 20, highest_shown_hz = 20000;
+constexpr std::size_t most_curves = 8; // Up to eight curves (the plan's "What it shows").
+constexpr double long_decay_s = 0.5;
+constexpr const char* minus = "\u2212";
+
+// "−6" with a true minus sign, as the window writes negative figures.
+std::string signed_text(const std::string& ascii) {
+    return ascii.starts_with('-') ? minus + ascii.substr(1) : ascii;
+}
+std::string number(double v, int places) {
+    return signed_text(detail::fixed_text(v, places));
+}
+std::string level(double db) {
+    return signed_text(level_text(db));
+}
+std::string hertz(double hz) {
+    return hertz_text(hz);
+}
+std::string seconds(double s) {
+    return signed_text(seconds_text(s));
+}
+// The summaries' minus signs, which are ASCII, as the window writes them.
+std::string window_text(std::string text) {
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const bool negative = text[i] == '-' && i + 1 < text.size() &&
+                              (std::isdigit(static_cast<unsigned char>(text[i + 1])) != 0) &&
+                              (i == 0 || text[i - 1] == ' ' || text[i - 1] == '(');
+        out += negative ? std::string(minus) : std::string(1, text[i]);
+    }
+    return out;
+}
+// "4.2 dB" without a sign, for a figure whose direction the words give.
+std::string level_text_plain(double db) {
+    return detail::fixed_text(std::abs(db), 1) + " dB";
+}
+
+// --- Effective response ------------------------------------------------------
+
+// The response as it plays: each output's gain applied (a scale, so a
+// change redraws without analysing again). The envelope and the decay
+// curves are relative to their own peaks and stay as they are.
+FilterResponse with_gain(const FilterResponse& r, double gain_db) {
+    FilterResponse e = r;
+    if (gain_db == 0)
+        return e;
+    const double g = std::pow(10.0, gain_db / 20);
+    const auto shift = [&](std::vector<float>& db) {
+        for (auto& v : db)
+            v = static_cast<float>(v + gain_db);
+    };
+    for (auto& p : e.pairs) {
+        shift(p.magnitude_db);
+        for (auto& v : p.start)
+            v = static_cast<float>(v * g);
+        p.peak *= g;
+        p.first_arrival *= g;
+        for (auto& path : p.paths) {
+            shift(path.magnitude_db);
+            path.gain *= g;
+        }
+    }
+    return e;
+}
+
+// --- Axes --------------------------------------------------------------------
+
+// A step of 1, 2 or 5 times a power of ten giving about `wanted` intervals.
+double nice_step(double span, double wanted) {
+    if (!(span > 0))
+        return 1;
+    const double raw = span / wanted;
+    const double power = std::pow(10.0, std::floor(std::log10(raw)));
+    for (const double m : {1.0, 2.0, 5.0, 10.0})
+        if (raw <= m * power)
+            return m * power;
+    return 10 * power;
+}
+std::vector<PlotTick> linear_ticks(double from, double to, double step,
+                                   const std::function<std::string(double)>& label) {
+    std::vector<PlotTick> ticks;
+    const auto first = static_cast<long long>(std::ceil(std::min(from, to) / step - 1e-9));
+    const auto last = static_cast<long long>(std::floor(std::max(from, to) / step + 1e-9));
+    for (auto k = first; k <= last; ++k) {
+        const double value = k == 0 ? 0 : static_cast<double>(k) * step;
+        ticks.push_back({value, label(value), false});
+    }
+    return ticks;
+}
+// A level axis from the curves' values in [lowest, highest] (dB): steps of 3,
+// 6 or 10 dB chosen from the data and whole steps at both ends, so a small
+// change of gain or smoothing keeps the axis; at most `most` dB shown.
+PlotAxis level_axis(double lowest, double highest, double most, std::string title) {
+    PlotAxis a;
+    a.title = std::move(title);
+    if (!std::isfinite(highest)) {
+        highest = 0;
+        lowest = -60;
+    }
+    if (!std::isfinite(lowest) || lowest < highest - most)
+        lowest = highest - most;
+    const double span = std::max(highest - lowest, 6.0);
+    const double step = span <= 18 ? 3 : span <= 42 ? 6 : 10;
+    a.to = std::ceil(highest / step - 1e-9) * step;
+    a.from = std::floor(lowest / step + 1e-9) * step;
+    if (a.to - a.from < 2 * step)
+        a.from = a.to - 2 * step;
+    a.ticks = linear_ticks(a.from, a.to, step, [](double v) { return number(v, 0); });
+    for (auto& t : a.ticks) {
+        t.heavy = t.value == 0;
+        // Past 60 dB, every other line is labelled, counting from 0 dB.
+        if (a.to - a.from > 60 && std::fmod(std::abs(t.value), 2 * step) != 0)
+            t.label.clear();
+    }
+    return a;
+}
+PlotAxis frequency_axis(double top_hz) {
+    PlotAxis a;
+    a.from = lowest_shown_hz;
+    a.to = top_hz;
+    a.logarithmic = true;
+    a.title = "Frequency";
+    for (const double f :
+         {20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0})
+        if (f <= top_hz * 1.0001)
+            a.ticks.push_back({f, f >= 1000 ? number(f / 1000, 0) + " kHz" : number(f, 0) + " Hz"});
+    return a;
+}
+// Time from `from` to `to` seconds, in ms below a second's span, else in s.
+PlotAxis time_axis(double from, double to) {
+    PlotAxis a;
+    a.from = from;
+    a.to = to > from ? to : from + 0.001;
+    const bool ms = a.to - a.from < 1;
+    const double scale = ms ? 1000 : 1;
+    const double step = nice_step((a.to - a.from) * scale, 6) / scale;
+    const int places = std::max(0, -static_cast<int>(std::floor(std::log10(step * scale) + 1e-9)));
+    a.ticks = linear_ticks(a.from, a.to, step, [&](double v) {
+        return number(v * scale, places) + (ms ? " ms" : " s");
+    });
+    a.title = "Time";
+    return a;
+}
+
+// --- Curves --------------------------------------------------------------------
+
+// The cells' power average over `half` cells each side (1/48 octave
+// each), as the summaries smooth.
+std::vector<double> smoothed(const std::vector<float>& db, Smoothing s) {
+    return power_smoothed(db, s == Smoothing::none            ? 0
+                              : s == Smoothing::twenty_fourth ? 1
+                              : s == Smoothing::sixth         ? 4
+                                                              : 8);
+}
+
+struct Shown {
+    std::vector<double> centre;     // Cell centres.
+    std::vector<std::size_t> cells; // Those between 20 Hz and the top.
+    double top_hz = highest_shown_hz;
+};
+Shown shown_cells(const FilterResponse& r) {
+    Shown s;
+    s.centre = cell_centres(r.cell_edges_hz);
+    s.top_hz = r.cell_edges_hz.empty() ? highest_shown_hz
+                                       : std::min(highest_shown_hz, r.cell_edges_hz.back());
+    for (std::size_t i = 0; i < s.centre.size(); ++i)
+        if (s.centre[i] >= lowest_shown_hz && s.centre[i] <= s.top_hz)
+            s.cells.push_back(i);
+    return s;
+}
+
+// The largest boost and cut beyond 1 dB within the speaker's own pass band
+// (from the first to the last cell within 6 dB of its highest), so a
+// crossover leg's stop band is not called a cut.
+struct Extremes {
+    std::optional<std::size_t> boost, cut;
+};
+Extremes extremes(const std::vector<double>& level, const Shown& s) {
+    Extremes e;
+    double high = -std::numeric_limits<double>::infinity();
+    for (const auto i : s.cells)
+        high = std::max(high, level[i]);
+    if (!std::isfinite(high))
+        return e;
+    std::size_t first = s.cells.size(), last = 0;
+    for (std::size_t k = 0; k < s.cells.size(); ++k)
+        if (level[s.cells[k]] >= high - 6) {
+            first = std::min(first, k);
+            last = k;
+        }
+    for (std::size_t k = first; k <= last && k < s.cells.size(); ++k) {
+        const auto i = s.cells[k];
+        if (level[i] > 1 && (!e.boost || level[i] > level[*e.boost]))
+            e.boost = i;
+        if (level[i] < -1 && std::isfinite(level[i]) && (!e.cut || level[i] < level[*e.cut]))
+            e.cut = i;
+    }
+    return e;
+}
+
+const PairResponse* find_pair(const FilterResponse& r, std::size_t in, std::size_t out) {
+    for (const auto& p : r.pairs)
+        if (p.input == in && p.output == out)
+            return &p;
+    return nullptr;
+}
+
+std::string output_label(const std::vector<HostOutput>& outputs, std::size_t o) {
+    if (o < outputs.size() && !outputs[o].speaker.empty())
+        return outputs[o].speaker;
+    return "Out " + std::to_string(o + 1);
+}
+
+// The summary's sentence after "In 1 to Out 2: ", headed by the speaker.
+std::string headed(const std::string& summary, const PairResponse& p, const std::string& label) {
+    const auto prefix = pair_name(p) + ": ";
+    const auto rest = summary.starts_with(prefix) ? summary.substr(prefix.size()) : summary;
+    return window_text(label + ": " + rest);
+}
+
+std::string view_summary(const ResponseSummary& s, ResponseView v) {
+    switch (v) {
+    case ResponseView::impulse:
+        return s.impulse;
+    case ResponseView::frequency:
+        return s.frequency;
+    case ResponseView::phase:
+        return s.phase;
+    case ResponseView::decay:
+    case ResponseView::routing:
+        return s.decay;
+    }
+    return s.frequency;
+}
+
+// --- Findings ------------------------------------------------------------------
+
+// One rule for each view's Try and Might mean lines (decision 13: listening
+// actions, hedged readings that name what the filter alone cannot show).
+void interpret(Finding& f, ResponseView v, const PairResponse& p, const std::vector<double>& level,
+               const Shown& s, double rate) {
+    switch (v) {
+    case ResponseView::frequency: {
+        const auto e = extremes(level, s);
+        if (e.boost && (!e.cut || level[*e.boost] >= -level[*e.cut])) {
+            const auto at = hertz(s.centre[*e.boost]);
+            f.try_line =
+                "Switch Bypass on and off during music with plenty of sound near " + at + ".";
+            f.might_mean = "Sound near " + at + " is louder than the input by up to " +
+                           level_text_plain(level[*e.boost]) +
+                           ". How much you hear it depends on your speakers and room, which "
+                           "the filter alone cannot show.";
+        } else if (e.cut) {
+            const auto at = hertz(s.centre[*e.cut]);
+            f.try_line =
+                "Switch Bypass on and off during music with plenty of sound near " + at + ".";
+            f.might_mean = "Sound near " + at + " is quieter than the input by up to " +
+                           level_text_plain(-level[*e.cut]) +
+                           ". How much you hear it depends on your speakers and room, which "
+                           "the filter alone cannot show.";
+        } else {
+            f.try_line = "Switch Bypass on and off during music you know well.";
+            f.might_mean = "Within its pass band the filter changes the level by 1 dB or less, "
+                           "so any difference you hear is more likely in timing or space.";
+        }
+        break;
+    }
+    case ResponseView::impulse:
+        f.try_line = "Listen to a short, sharp sound, such as a snare drum or a hand clap.";
+        f.might_mean = "The first arrival is when the input is first heard at this speaker; "
+                       "sound before the peak can blur the start of sharp sounds.";
+        break;
+    case ResponseView::phase:
+        f.try_line = "Switch Bypass on and off during percussive music.";
+        f.might_mean = "Group delay that differs between low and high frequencies changes the "
+                       "timing of a sound's parts; whether you hear it depends on how much "
+                       "and where.";
+        break;
+    case ResponseView::decay: {
+        const double tail = static_cast<double>(p.decay[0].limit_frames) / rate;
+        f.try_line = tail > long_decay_s
+                         ? "Listen to a short sound followed by silence, such as the end of a "
+                           "phrase."
+                         : "Listen to a short, sharp sound, such as a hand clap.";
+        f.might_mean = tail > long_decay_s
+                           ? "A longer decay sounds more spacious; a band that decays more "
+                             "slowly than the others colours the space."
+                           : "The response ends quickly, so it adds little sense of space.";
+        break;
+    }
+    case ResponseView::routing:
+        break;
+    }
+}
+} // namespace
+
+// --- Names and preferences ------------------------------------------------------
+
+const char* response_view_name(ResponseView v) {
+    switch (v) {
+    case ResponseView::impulse:
+        return "Impulse";
+    case ResponseView::frequency:
+        return "Frequency";
+    case ResponseView::phase:
+        return "Phase";
+    case ResponseView::decay:
+        return "Decay";
+    case ResponseView::routing:
+        return "Routing";
+    }
+    return "Frequency";
+}
+const char* response_view_help(ResponseView v) {
+    switch (v) {
+    case ResponseView::impulse:
+        return "The response to a single click: when each speaker first sounds, its polarity, "
+               "and what follows.";
+    case ResponseView::frequency:
+        return "How much the filter boosts or cuts each frequency, in dB relative to the input.";
+    case ResponseView::phase:
+        return "Phase and group delay: the filter's timing at each frequency.";
+    case ResponseView::decay:
+        return "How the response dies away: the energy left after each moment, in dB.";
+    case ResponseView::routing:
+        return "Which inputs feed which outputs, with each route's gain and delay.";
+    }
+    return "";
+}
+const char* smoothing_name(Smoothing s) {
+    switch (s) {
+    case Smoothing::none:
+        return "None";
+    case Smoothing::twenty_fourth:
+        return "1/24 octave";
+    case Smoothing::sixth:
+        return "1/6 octave";
+    case Smoothing::third:
+        return "1/3 octave";
+    }
+    return "1/6 octave";
+}
+
+std::vector<double> dash_pattern(LineDash d) {
+    switch (d) {
+    case LineDash::solid:
+        return {};
+    case LineDash::dashed:
+        return {6, 3};
+    case LineDash::dotted:
+        return {1.5, 2.5};
+    case LineDash::dash_dot:
+        return {6, 2.5, 1.5, 2.5};
+    case LineDash::long_dash:
+        return {12, 4};
+    case LineDash::dash_dot_dot:
+        return {6, 2.5, 1.5, 2.5, 1.5, 2.5};
+    case LineDash::short_dash:
+        return {3, 3};
+    case LineDash::sparse:
+        return {1.5, 5};
+    }
+    return {};
+}
+
+std::filesystem::path response_preferences_path() {
+    const auto recent = recent_files_path();
+    return recent.empty() ? recent : recent.parent_path() / "response-view.txt";
+}
+
+ResponsePreferences read_response_preferences(const std::filesystem::path& file) {
+    ResponsePreferences p;
+    std::ifstream in(file);
+    std::string line;
+    const auto flag = [](const std::string& v) { return v == "1"; };
+    while (std::getline(in, line)) {
+        const auto eq = line.find('=');
+        if (eq == std::string::npos)
+            continue;
+        const auto key = line.substr(0, eq), value = line.substr(eq + 1);
+        if (key == "view") {
+            for (const auto v : response_views)
+                if (value == response_view_name(v))
+                    p.view = v;
+        } else if (key == "smoothing") {
+            for (const auto s : smoothings)
+                if (value == smoothing_name(s))
+                    p.smoothing = s;
+        } else if (key == "impulse") {
+            if (value == words::start || value == words::whole)
+                p.impulse = value == words::whole ? ImpulseScale::whole : ImpulseScale::start;
+        } else if (key == "filter only") {
+            p.filter_only = flag(value);
+        } else if (key == "cursor") {
+            p.cursor = flag(value);
+        } else if (key == "paths") {
+            p.paths = flag(value);
+        } else if (key == "bands") {
+            p.bands = flag(value);
+        } else if (key == "decay times") {
+            p.decay_times = flag(value);
+        } else if (key == "options") {
+            p.options = flag(value);
+        } else if (key == "width" || key == "height") {
+            int number = 0;
+            const auto [end, error] =
+                std::from_chars(value.data(), value.data() + value.size(), number);
+            if (error == std::errc() && end == value.data() + value.size() && number >= 0 &&
+                number <= 100000)
+                (key == "width" ? p.window_width : p.window_height) = number;
+        }
+    }
+    return p;
+}
+
+bool write_response_preferences(const std::filesystem::path& file, const ResponsePreferences& p) {
+    if (file.empty())
+        return false;
+    std::error_code error;
+    std::filesystem::create_directories(file.parent_path(), error);
+    auto temporary = file;
+    temporary += ".new";
+    {
+        std::ofstream out(temporary, std::ios::trunc);
+        if (!out)
+            return false;
+        const auto flag = [](bool b) { return b ? "1" : "0"; };
+        if (p.view)
+            out << "view=" << response_view_name(*p.view) << '\n';
+        out << "smoothing=" << smoothing_name(p.smoothing) << '\n'
+            << "impulse=" << (p.impulse == ImpulseScale::whole ? words::whole : words::start)
+            << '\n'
+            << "filter only=" << flag(p.filter_only) << '\n'
+            << "cursor=" << flag(p.cursor) << '\n'
+            << "paths=" << flag(p.paths) << '\n'
+            << "bands=" << flag(p.bands) << '\n'
+            << "decay times=" << flag(p.decay_times) << '\n'
+            << "options=" << flag(p.options) << '\n';
+        if (p.window_width > 0)
+            out << "width=" << p.window_width << '\n';
+        if (p.window_height > 0)
+            out << "height=" << p.window_height << '\n';
+        if (!out.flush())
+            return false;
+    }
+    std::filesystem::rename(temporary, file, error);
+    if (error)
+        std::filesystem::remove(temporary, error);
+    return !error;
+}
+
+ResponsePreferences with_remembered_size(const std::filesystem::path& file, ResponsePreferences p) {
+    const auto now = read_response_preferences(file);
+    p.window_width = now.window_width;
+    p.window_height = now.window_height;
+    return p;
+}
+
+ResponseView default_view(const FilterResponse& r) {
+    return std::ranges::any_of(r.pairs, [](const PairResponse& p) { return p.phase_from_start; })
+               ? ResponseView::decay
+               : ResponseView::frequency;
+}
+
+double PlotAxis::fraction(double value) const {
+    if (logarithmic)
+        return std::log(value / from) / std::log(to / from);
+    return (value - from) / (to - from);
+}
+double PlotAxis::value_at(double f) const {
+    if (logarithmic)
+        return from * std::pow(to / from, f);
+    return from + f * (to - from);
+}
+
+// --- The workspace's content -----------------------------------------------------
+
+ResponseSource response_source(const ResponseAnalysis::Answer& answer, const HostReport* report,
+                               double gain_db, double gain_mode, double mix_percent) {
+    ResponseSource s;
+    s.state = answer.state;
+    s.response = answer.response.get();
+    s.failure = answer.failure;
+    if (!report)
+        return s;
+    s.filter_name = report->filter_name;
+    s.outputs = report->outputs;
+    switch (gain_display(gain_mode, report->reported_gain_mode)) {
+    case GainDisplay::manual:
+        s.gain_db = std::isfinite(gain_db) ? gain_db : 0;
+        s.gain_known = std::isfinite(gain_db);
+        break;
+    case GainDisplay::automatic:
+        s.gain_known = report->gain_played_db.has_value();
+        s.gain_db = report->gain_played_db.value_or(0);
+        break;
+    case GainDisplay::pending:
+        s.gain_known = false;
+        break;
+    }
+    s.mix = std::isfinite(mix_percent) ? std::clamp(mix_percent / 100, 0.0, 1.0) : 1;
+    s.mix_applies = report->mix_note.empty();
+    s.bypass = report->status.status == HostStatus::bypassed;
+    return s;
+}
+
+ResponseContent response_content(const ResponseSource& source, const ResponseChoices& choices) {
+    ResponseContent c;
+    c.view = choices.view;
+    const auto& prefs = choices.preferences;
+    using State = ResponseAnalysis::State;
+    switch (source.state) {
+    case State::none:
+        c.message = "The filter's response appears here once a filter plays.";
+        return c;
+    case State::analysing:
+        c.message = "Analysing " +
+                    (source.filter_name.empty() ? "the filter" : source.filter_name) + "\u2026";
+        return c;
+    case State::failed:
+        c.message = source.failure;
+        return c;
+    case State::ready:
+        break;
+    }
+    if (!source.response || source.response->pairs.empty()) {
+        c.message = "No input reaches any output: this filter's routes connect nothing, so "
+                    "it plays silence.";
+        return c;
+    }
+    // The mode shown and what the caption says of it.
+    const bool effective = !prefs.filter_only && source.gain_known;
+    const FilterResponse shown =
+        effective ? with_gain(*source.response, source.gain_db) : *source.response;
+    if (prefs.filter_only)
+        c.caption = "The filter as designed, with its routing gains and delays and nothing "
+                    "after it.";
+    else if (!source.gain_known)
+        c.caption = "The filter as designed: waiting for the gain this Gain mode plays at.";
+    else
+        c.caption =
+            "As each speaker receives it, at the gain it plays at (" + level(source.gain_db) + ").";
+    // The room the caption keeps: its words with the longest sentence Mix
+    // or Bypass can add, with figures wider than any it shows, so neither
+    // moves what is under it.
+    const std::string caption_without_mix = c.caption;
+    if (source.bypass)
+        c.caption += " Bypass is on: this is what plays when Bypass is off.";
+    else if (source.mix_applies && source.mix < 1) {
+        const auto percent = number(source.mix * 100, 0) + "%";
+        c.caption += source.mix <= 0
+                         ? " At Mix 0%, you hear only the dry signal."
+                         : " At Mix " + percent + ", you hear this at " +
+                               level(20 * std::log10(source.mix)) + " plus the dry signal at " +
+                               level(20 * std::log10(1 - source.mix)) + ".";
+    }
+    if (shown.pairs_left_out)
+        c.left_out = std::to_string(shown.pairs_left_out) +
+                     " more input and output pairs are not analysed: the window shows the "
+                     "first " +
+                     std::to_string(shown.pairs.size()) + ".";
+
+    // The inputs that reach an output, and the chosen one.
+    std::vector<std::size_t> inputs;
+    for (const auto& p : shown.pairs)
+        if (std::ranges::find(inputs, p.input) == inputs.end())
+            inputs.push_back(p.input);
+    for (const auto i : inputs)
+        c.inputs.push_back("In " + std::to_string(i + 1));
+    c.input_numbers = inputs;
+    c.input =
+        std::ranges::find(inputs, choices.input) != inputs.end() ? choices.input : inputs.front();
+    std::vector<const PairResponse*> pairs;
+    for (const auto& p : shown.pairs)
+        if (p.input == c.input)
+            pairs.push_back(&p);
+    // The selected speaker: the one chosen if this input reaches it, else
+    // the first it reaches.
+    const auto reaches = [&](std::size_t o) {
+        return std::ranges::any_of(pairs, [&](const PairResponse* p) { return p->output == o; });
+    };
+    c.output = reaches(choices.output) ? choices.output : pairs.front()->output;
+    const PairResponse& selected = *find_pair(shown, c.input, c.output);
+
+    // The legend, each output with its colour and pattern; at most eight
+    // drawn, the selected one always among them.
+    std::vector<const PairResponse*> drawn;
+    for (std::size_t k = 0; k < pairs.size(); ++k) {
+        const auto& p = *pairs[k];
+        LegendEntry e;
+        e.output = p.output;
+        e.label = output_label(source.outputs, p.output);
+        e.colour = static_cast<CurveColour>(k % curve_colours);
+        e.dash = static_cast<LineDash>(k % curve_colours);
+        e.selected = p.output == c.output;
+        if (p.silent)
+            e.note = "silent";
+        else
+            drawn.push_back(&p);
+        c.legend.push_back(std::move(e));
+    }
+    // More than eight: the first seven and the selected one.
+    if (drawn.size() > most_curves) {
+        std::vector<const PairResponse*> kept(drawn.begin(), drawn.begin() + most_curves - 1);
+        if (!selected.silent && std::ranges::find(kept, &selected) == kept.end())
+            kept.push_back(&selected);
+        else
+            kept.push_back(drawn[most_curves - 1]);
+        for (auto& e : c.legend)
+            if (e.note.empty() &&
+                !std::ranges::any_of(kept, [&](auto* d) { return d->output == e.output; }))
+                e.note = "not drawn: select it to draw it";
+        drawn = std::move(kept);
+    }
+    const auto entry = [&](std::size_t output) -> const LegendEntry& {
+        return *std::ranges::find(c.legend, output, &LegendEntry::output);
+    };
+    const auto label = [&](std::size_t output) { return entry(output).label; };
+    std::string names;
+    for (std::size_t k = 0; k < drawn.size(); ++k)
+        names += (k == 0 ? "" : k + 1 == drawn.size() ? " and " : ", ") + label(drawn[k]->output);
+    c.accessible_name = std::string(response_view_name(c.view)) + " response, In " +
+                        std::to_string(c.input + 1) + " to " + names;
+    c.paths_available =
+        std::ranges::any_of(shown.pairs, [](auto& p) { return p.paths.size() > 1; });
+    c.bands_available = true;
+
+    const auto summaries = response_summaries(shown);
+    const auto summary_of = [&](const PairResponse& p) -> const ResponseSummary& {
+        const auto index = static_cast<std::size_t>(&p - shown.pairs.data());
+        return summaries.at(index);
+    };
+    const auto curve = [&](const PairResponse& p) {
+        PlotCurve k;
+        const auto& e = entry(p.output);
+        k.label = e.label;
+        k.colour = e.colour;
+        k.dash = e.dash;
+        k.output = p.output;
+        k.width = e.selected ? 2.5 : 1.5;
+        k.faint = !e.selected && drawn.size() > 1;
+        return k;
+    };
+    // The selected speaker last, so it is drawn on top.
+    std::ranges::stable_partition(drawn, [&](auto* p) { return p->output != c.output; });
+    const Shown cells = shown_cells(shown);
+    const double rate = shown.sample_rate;
+
+    std::map<std::size_t, std::vector<double>> levels; // Smoothed, by output.
+    for (const auto* p : pairs)
+        levels[p->output] = smoothed(p->magnitude_db, prefs.smoothing);
+
+    switch (c.view) {
+    case ResponseView::frequency: {
+        PlotPanel panel;
+        panel.x = frequency_axis(cells.top_hz);
+        double high = -std::numeric_limits<double>::infinity(), low = -high;
+        for (const auto* p : drawn) {
+            auto k = curve(*p);
+            const auto& v = levels[p->output];
+            for (const auto i : cells.cells) {
+                k.x.push_back(cells.centre[i]);
+                k.y.push_back(std::isfinite(v[i]) ? v[i] : nan);
+                if (std::isfinite(v[i])) {
+                    high = std::max(high, v[i]);
+                    low = std::min(low, v[i]);
+                }
+            }
+            panel.curves.push_back(std::move(k));
+        }
+        // Each path's curve, thinly under its pair's.
+        if (prefs.paths)
+            for (const auto* p : drawn)
+                if (p->paths.size() > 1)
+                    for (std::size_t n = 0; n < p->paths.size(); ++n) {
+                        const auto& path = p->paths[n];
+                        PlotCurve k = curve(*p);
+                        k.width = 0.75;
+                        k.faint = true;
+                        k.output.reset();
+                        k.label = "Path " + std::to_string(path.index + 1);
+                        const auto v = smoothed(path.magnitude_db, prefs.smoothing);
+                        for (const auto i : cells.cells) {
+                            k.x.push_back(cells.centre[i]);
+                            k.y.push_back(std::isfinite(v[i]) ? v[i] : nan);
+                        }
+                        panel.curves.insert(panel.curves.begin(), std::move(k));
+                    }
+        panel.y = level_axis(low, high, 60, "Level (dB, relative to the input)");
+        // Landmarks: where two outputs of this input cross (a crossover),
+        // within 20 dB of the higher's top, and the selected speaker's
+        // largest boost and cut.
+        for (std::size_t a = 0; a < drawn.size(); ++a)
+            for (std::size_t b = a + 1; b < drawn.size(); ++b) {
+                const auto& va = levels[drawn[a]->output];
+                const auto& vb = levels[drawn[b]->output];
+                const double top_a = *std::ranges::max_element(va),
+                             top_b = *std::ranges::max_element(vb);
+                for (std::size_t k = 1; k < cells.cells.size(); ++k) {
+                    const auto i = cells.cells[k - 1], j = cells.cells[k];
+                    if (!std::isfinite(va[i] + vb[i] + va[j] + vb[j]))
+                        continue;
+                    if ((va[i] - vb[i]) * (va[j] - vb[j]) < 0 && va[j] > top_a - 20 &&
+                        vb[j] > top_b - 20) {
+                        panel.marks.push_back(
+                            {cells.centre[j], std::nullopt, "Crossover " + hertz(cells.centre[j])});
+                        break;
+                    }
+                }
+            }
+        const auto e = extremes(levels[c.output], cells);
+        const auto& sel = levels[c.output];
+        if (e.boost)
+            panel.marks.push_back(
+                {cells.centre[*e.boost], sel[*e.boost],
+                 "Largest boost " + level(sel[*e.boost]) + " at " + hertz(cells.centre[*e.boost])});
+        if (e.cut)
+            panel.marks.push_back(
+                {cells.centre[*e.cut], sel[*e.cut],
+                 "Largest cut " + level(sel[*e.cut]) + " at " + hertz(cells.centre[*e.cut])});
+        if (panel.marks.size() > 4)
+            panel.marks.resize(4);
+        c.panels.push_back(std::move(panel));
+        break;
+    }
+    case ResponseView::phase: {
+        PlotPanel phase, delay;
+        phase.x = delay.x = frequency_axis(cells.top_hz);
+        phase.share = 0.55;
+        delay.share = 0.45;
+        double low = std::numeric_limits<double>::infinity(), high = -low;
+        for (const auto* p : drawn) {
+            auto kp = curve(*p);
+            auto kd = curve(*p);
+            for (const auto i : cells.cells) {
+                kp.x.push_back(cells.centre[i]);
+                kd.x.push_back(cells.centre[i]);
+                const double d = p->group_delay_ms[i];
+                kp.y.push_back(std::isfinite(d) ? static_cast<double>(p->phase_deg[i]) : nan);
+                kd.y.push_back(std::isfinite(d) ? d : nan);
+                if (std::isfinite(d)) {
+                    low = std::min(low, d);
+                    high = std::max(high, d);
+                }
+            }
+            phase.curves.push_back(std::move(kp));
+            delay.curves.push_back(std::move(kd));
+        }
+        phase.y.from = -180;
+        phase.y.to = 180;
+        phase.y.title = "Phase (degrees)";
+        for (const double v : {-180.0, -90.0, 0.0, 90.0, 180.0})
+            phase.y.ticks.push_back({v, number(v, 0) + "\u00b0", v == 0});
+        if (!std::isfinite(low)) {
+            low = 0;
+            high = 1;
+        }
+        const double step = nice_step(std::max(high - low, 0.01), 4);
+        delay.y.from = std::floor(low / step) * step;
+        delay.y.to = std::max(std::ceil(high / step) * step, delay.y.from + step);
+        const int places = std::max(0, -static_cast<int>(std::floor(std::log10(step) + 1e-9)));
+        delay.y.ticks = linear_ticks(delay.y.from, delay.y.to, step,
+                                     [&](double v) { return number(v, places) + " ms"; });
+        delay.y.title = "Group delay (ms)";
+        if (selected.phase_from_start)
+            c.note = "Phase and group delay of the first 55 ms only, from 5 ms before the first "
+                     "arrival: a decay longer than 0.5 s has noise-like phase after that.";
+        else
+            c.note = "Phase after removing the first arrival's delay; blank where the level is "
+                     "more than 40 dB below its highest.";
+        c.panels.push_back(std::move(phase));
+        c.panels.push_back(std::move(delay));
+        break;
+    }
+    case ResponseView::impulse: {
+        PlotPanel panel;
+        if (prefs.impulse == ImpulseScale::start) {
+            double from = std::numeric_limits<double>::infinity(), to = 0, peak = 0;
+            for (const auto* p : drawn) {
+                auto k = curve(*p);
+                for (std::size_t n = 0; n < p->start.size(); ++n) {
+                    k.x.push_back(static_cast<double>(p->start_frame + n) / rate);
+                    k.y.push_back(p->start[n]);
+                    peak = std::max(peak, std::abs(static_cast<double>(p->start[n])));
+                }
+                if (!k.x.empty()) {
+                    from = std::min(from, k.x.front());
+                    to = std::max(to, k.x.back());
+                }
+                panel.curves.push_back(std::move(k));
+            }
+            if (!std::isfinite(from))
+                from = 0;
+            panel.x = time_axis(from, to);
+            const double step = nice_step(peak > 0 ? peak : 1, 2);
+            const double top = std::max(step, std::ceil(peak / step) * step);
+            panel.y.from = -top;
+            panel.y.to = top;
+            panel.y.title = "Amplitude (1 is the input's full scale)";
+            const int places = std::max(0, -static_cast<int>(std::floor(std::log10(step) + 1e-9)));
+            panel.y.ticks =
+                linear_ticks(-top, top, step, [&](double v) { return number(v, places); });
+            for (auto& t : panel.y.ticks)
+                t.heavy = t.value == 0;
+            panel.marks.push_back(
+                {static_cast<double>(selected.first_arrival_frame) / rate,
+                 static_cast<double>(selected.first_arrival),
+                 "First arrival " +
+                     seconds(static_cast<double>(selected.first_arrival_frame) / rate)});
+            c.note = "From 5 ms before the first arrival to 50 ms after it.";
+        } else {
+            double to = 0, low = 0;
+            for (const auto* p : drawn) {
+                auto k = curve(*p);
+                for (std::size_t n = 0; n < p->envelope_db.size(); ++n) {
+                    k.x.push_back(static_cast<double>(n) * p->envelope_frames_per_column / rate);
+                    const double v = p->envelope_db[n];
+                    k.y.push_back(std::isfinite(v) ? v : nan);
+                    if (std::isfinite(v))
+                        low = std::min(low, v);
+                }
+                if (!k.x.empty())
+                    to = std::max(to, static_cast<double>(p->frames) / rate);
+                panel.curves.push_back(std::move(k));
+            }
+            panel.x = time_axis(0, to);
+            panel.y = level_axis(low, 0, 120, "Level (dB below the peak)");
+            c.note = "The whole response's envelope.";
+        }
+        c.panels.push_back(std::move(panel));
+        break;
+    }
+    case ResponseView::decay: {
+        PlotPanel panel;
+        double to = 0, low = 0, high = 0;
+        const auto add = [&](const PairResponse& p, std::size_t band, PlotCurve k) {
+            const auto& curve_db = p.decay_db[band];
+            const auto limit = p.decay[band].limit_frames;
+            if (curve_db.empty() || !p.decay[band].analysed)
+                return;
+            for (std::size_t n = 0; n < curve_db.size(); ++n) {
+                const auto frame = static_cast<double>(
+                    static_cast<std::uint64_t>(n) * (limit > 0 ? limit - 1 : 0) /
+                    (curve_db.size() > 1 ? curve_db.size() - 1 : 1));
+                k.x.push_back(frame / rate);
+                const double v = curve_db[n];
+                k.y.push_back(std::isfinite(v) ? v : nan);
+                if (std::isfinite(v)) {
+                    low = std::min(low, v);
+                    high = std::max(high, v);
+                }
+            }
+            to = std::max(to, k.x.back());
+            panel.curves.push_back(std::move(k));
+        };
+        if (prefs.bands) {
+            // The selected speaker's bands, each labelled with its decay time.
+            for (std::size_t b = 1; b < decay_bands; ++b) {
+                PlotCurve k;
+                k.colour = CurveColour::band;
+                k.shade = b - 1;
+                k.width = 1.5;
+                const auto& t = selected.decay[b].times;
+                const auto time = t[2].seconds ? t[2].seconds : t[1].seconds;
+                k.label = hertz(decay_band_centres_hz[b]) +
+                          (time ? " " + seconds_text(*time) : std::string());
+                add(selected, b, std::move(k));
+            }
+            auto whole = curve(selected);
+            whole.label = label(c.output) + ", all frequencies";
+            add(selected, 0, std::move(whole));
+        } else {
+            for (const auto* p : drawn)
+                add(*p, 0, curve(*p));
+        }
+        if (panel.curves.empty())
+            to = 1;
+        panel.x = time_axis(0, to);
+        panel.y = level_axis(low, std::max(0.0, high), 100, "Energy left (dB)");
+        c.panels.push_back(std::move(panel));
+        // ▸ Decay times by band, for the selected speaker.
+        for (std::size_t b = 0; b < decay_bands; ++b) {
+            const auto& curve_b = selected.decay[b];
+            const std::string band = b == 0 ? "All frequencies" : hertz(decay_band_centres_hz[b]);
+            if (!curve_b.analysed) {
+                c.decay_times.push_back(band + ": above the Nyquist frequency.");
+                continue;
+            }
+            std::string line = band + ":";
+            for (std::size_t m = decay_times; m-- > 0;) {
+                const auto& t = curve_b.times[m];
+                line +=
+                    std::string(m + 1 == decay_times ? " " : "; ") + decay_intervals[m].name + " " +
+                    (t.seconds
+                         ? seconds_text(*t.seconds)
+                         : "not given: " + decay_time_reason(curve_b, m, decay_band_centres_hz[b]));
+            }
+            c.decay_times.push_back(window_text(line + "."));
+        }
+        break;
+    }
+    case ResponseView::routing: {
+        // The routes as the .cfg sets them: the Gain is no route's gain.
+        const FilterResponse& designed = *source.response;
+        const auto lines = routing_summary(designed);
+        std::vector<std::size_t> outs;
+        std::vector<std::size_t> ins = inputs;
+        for (const auto& p : designed.pairs)
+            if (std::ranges::find(outs, p.output) == outs.end())
+                outs.push_back(p.output);
+        std::ranges::sort(outs);
+        for (const auto i : ins)
+            c.routing.rows.push_back("In " + std::to_string(i + 1));
+        for (const auto o : outs)
+            c.routing.columns.push_back(output_label(source.outputs, o));
+        c.routing.cells.assign(ins.size(), std::vector<std::string>(outs.size()));
+        for (std::size_t n = 0; n < designed.pairs.size(); ++n) {
+            const auto& p = designed.pairs[n];
+            const auto row =
+                static_cast<std::size_t>(std::ranges::find(ins, p.input) - ins.begin());
+            const auto col =
+                static_cast<std::size_t>(std::ranges::find(outs, p.output) - outs.begin());
+            const auto prefix = pair_name(p) + ": ";
+            const auto& line = lines.at(n + 1);
+            auto cell = line.starts_with(prefix) ? line.substr(prefix.size()) : line;
+            if (!cell.empty())
+                cell[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(cell[0])));
+            c.routing.cells[row][col] = window_text(cell);
+        }
+        for (const auto& l : lines)
+            c.summary += window_text(l) + "\n";
+        if (!c.summary.empty())
+            c.summary.pop_back();
+        break;
+    }
+    }
+
+    // The words: each drawn pair's Measured line, and one finding about
+    // the selected speaker.
+    if (c.view != ResponseView::routing) {
+        for (const auto* p : pairs) {
+            if (p->silent)
+                continue;
+            c.summary += (c.summary.empty() ? "" : "\n") +
+                         headed(view_summary(summary_of(*p), c.view), *p, label(p->output));
+        }
+        if (selected.silent) {
+            c.finding.headline = label(c.output) + ": silent from this input.";
+        } else {
+            c.finding.headline =
+                headed(view_summary(summary_of(selected), c.view), selected, label(c.output));
+            interpret(c.finding, c.view, selected, levels[c.output], cells, rate);
+        }
+        for (const auto* p : pairs)
+            if (p->output != c.output && !p->silent)
+                c.finding.more.push_back(
+                    headed(view_summary(summary_of(*p), c.view), *p, label(p->output)));
+        // The large bass boost, with the Frequency view's finding: the
+        // filter's own, whatever gain it plays at, and relative to its own
+        // middle (the median of 200 Hz to 2 kHz), so a filter that is louder
+        // everywhere is not called a bass boost.
+        const auto* own = find_pair(*source.response, c.input, c.output);
+        if (c.view == ResponseView::frequency && own && !own->silent) {
+            const auto v = smoothed(own->magnitude_db, Smoothing::sixth);
+            std::vector<double> middle;
+            for (const auto i : cells.cells)
+                if (cells.centre[i] >= 200 && cells.centre[i] <= 2000 && std::isfinite(v[i]))
+                    middle.push_back(v[i]);
+            std::optional<std::size_t> at;
+            if (!middle.empty()) {
+                std::ranges::nth_element(
+                    middle, middle.begin() + static_cast<std::ptrdiff_t>(middle.size() / 2));
+                const double reference = middle[middle.size() / 2];
+                for (const auto i : cells.cells)
+                    if (cells.centre[i] < bass_advisory_hz && v[i] - reference > bass_advisory_db &&
+                        (!at || v[i] > v[*at]))
+                        at = i;
+                if (at)
+                    c.finding.advisory =
+                        label(c.output) + " boosts " + level_text_plain(v[*at] - reference) +
+                        " at " + hertz(cells.centre[*at]) +
+                        " above its level between 200 Hz and 2 kHz, which asks much more of the "
+                        "woofers and amplifier there.";
+            }
+        }
+    }
+    {
+        auto room = c;
+        room.caption = caption_without_mix +
+                       " At Mix 100%, you hear this at \u221240.0 dB plus the dry signal at "
+                       "\u221240.0 dB.";
+        c.caption_room = caption_text(room);
+    }
+    return c;
+}
+
+// --- The cursor and Copy Data ------------------------------------------------------
+
+namespace {
+// The value of `k` at `x`: its nearest point at or before it.
+// A curve's value at `x`: its point at or before it; none outside the
+// curve's own span (a later arrival, a shorter decay).
+double value_at(const PlotCurve& k, double x) {
+    if (k.x.empty() || x < k.x.front() || x > k.x.back())
+        return nan;
+    const auto at = std::ranges::upper_bound(k.x, x);
+    const auto i = at == k.x.begin() ? 0 : static_cast<std::size_t>(at - k.x.begin()) - 1;
+    return k.y[i];
+}
+std::string x_text(const PlotAxis& a, double x) {
+    if (a.logarithmic)
+        return hertz(x);
+    return seconds(x);
+}
+std::string y_text(const PlotAxis& a, double y) {
+    if (!std::isfinite(y))
+        return "none";
+    if (a.title.starts_with("Phase"))
+        return number(y, 0) + "\u00b0";
+    if (a.title.starts_with("Group"))
+        return seconds(y / 1000);
+    if (a.title.starts_with("Amplitude"))
+        return number(y, 3);
+    return level(y);
+}
+} // namespace
+
+std::string caption_text(const ResponseContent& c) {
+    std::string text = c.caption;
+    for (const auto* part : {&c.note, &c.left_out})
+        if (!part->empty())
+            text += (text.empty() ? "" : "\n") + *part;
+    return text;
+}
+
+std::string cursor_text(const ResponseContent& c, double x) {
+    if (c.panels.empty())
+        return "";
+    std::string text = "Cursor at " + x_text(c.panels.front().x, x) + ":";
+    bool first = true;
+    for (const auto& panel : c.panels)
+        for (auto k = panel.curves.rbegin(); k != panel.curves.rend(); ++k) {
+            if (!k->output && c.view != ResponseView::decay)
+                continue; // Paths: their pair's value is the one heard.
+            text += (first ? " " : " \u00b7 ") + k->label + " " + y_text(panel.y, value_at(*k, x));
+            first = false;
+        }
+    return text;
+}
+
+double cursor_step(const ResponseContent& c, double x, int steps) {
+    if (c.panels.empty() || c.panels.front().curves.empty())
+        return x;
+    const auto& xs = c.panels.front().curves.back().x; // The selected speaker's.
+    if (xs.empty())
+        return x;
+    auto at = std::ranges::lower_bound(xs, x);
+    auto i = static_cast<std::ptrdiff_t>(at - xs.begin());
+    if (at == xs.end())
+        i = static_cast<std::ptrdiff_t>(xs.size()) - 1;
+    i = std::clamp<std::ptrdiff_t>(i + steps, 0, static_cast<std::ptrdiff_t>(xs.size()) - 1);
+    return xs[static_cast<std::size_t>(i)];
+}
+
+double cursor_key(const ResponseContent& c, double x, CursorKey key, bool shift) {
+    const int steps = shift ? 10 : 1;
+    switch (key) {
+    case CursorKey::left:
+        return cursor_step(c, x, -steps);
+    case CursorKey::right:
+        return cursor_step(c, x, steps);
+    case CursorKey::home:
+        return cursor_step(c, x, std::numeric_limits<int>::min() / 2);
+    case CursorKey::end:
+        break;
+    }
+    return cursor_step(c, x, std::numeric_limits<int>::max() / 2);
+}
+
+std::vector<double> spread_labels(const std::vector<double>& wanted, double gap, double low,
+                                  double high) {
+    std::vector<std::size_t> order(wanted.size());
+    for (std::size_t i = 0; i < order.size(); ++i)
+        order[i] = i;
+    std::ranges::stable_sort(order, {}, [&](std::size_t i) { return wanted[i]; });
+    std::vector<double> at(wanted.size());
+    // Down from the top, each at least `gap` below the one before; then up
+    // from the bottom, each at least `gap` above the one after; then the
+    // top again, so a crowd taller than the room starts at the top.
+    double previous = -std::numeric_limits<double>::infinity();
+    for (const auto i : order) {
+        at[i] = std::max({wanted[i], low, previous + gap});
+        previous = at[i];
+    }
+    double next = std::numeric_limits<double>::infinity();
+    for (auto i = order.rbegin(); i != order.rend(); ++i) {
+        at[*i] = std::min({at[*i], high, next - gap});
+        next = at[*i];
+    }
+    for (const auto i : order)
+        at[i] = std::max(at[i], low);
+    return at;
+}
+
+std::optional<std::size_t> curve_at(const PlotPanel& panel, double x, double y_fraction,
+                                    double tolerance) {
+    std::optional<std::size_t> nearest;
+    double distance = tolerance;
+    for (const auto& k : panel.curves) {
+        if (!k.output)
+            continue;
+        const double y = value_at(k, x);
+        if (!std::isfinite(y))
+            continue;
+        const double d = std::abs(panel.y.fraction(y) - y_fraction);
+        if (d <= distance) {
+            distance = d;
+            nearest = k.output;
+        }
+    }
+    return nearest;
+}
+
+double level_fraction(float magnitude) {
+    if (!(magnitude > 0))
+        return 0;
+    const double db = 20 * std::log10(static_cast<double>(magnitude));
+    return std::clamp(1 - db / level_floor_db, 0.0, 1.0);
+}
+
+std::string speaker_level(const OutputMeterContent& meters, std::size_t output) {
+    if (output >= meters.rows.size() ||
+        meters.rows[output].name != "Out " + std::to_string(output + 1))
+        return "";
+    return meters.rows[output].level;
+}
+
+std::string copy_data(const ResponseContent& c) {
+    std::string out = c.caption + "\n";
+    if (c.view == ResponseView::routing) {
+        out += "\t";
+        for (const auto& col : c.routing.columns)
+            out += col + "\t";
+        out.back() = '\n';
+        for (std::size_t r = 0; r < c.routing.rows.size(); ++r) {
+            out += c.routing.rows[r];
+            for (const auto& cell : c.routing.cells[r])
+                out += "\t" + cell;
+            out += "\n";
+        }
+        return out;
+    }
+    for (const auto& panel : c.panels) {
+        if (panel.curves.empty())
+            continue;
+        const bool hz = panel.x.logarithmic;
+        out += std::string(hz ? "Frequency (Hz)" : "Time (s)");
+        for (const auto& k : panel.curves)
+            out +=
+                "\t" + k.label + " " + panel.y.title.substr(0, panel.y.title.find(' ')) + " (" +
+                (panel.y.title.find('(') != std::string::npos
+                     ? panel.y.title.substr(panel.y.title.find('(') + 1,
+                                            panel.y.title.find(')') - panel.y.title.find('(') - 1)
+                     : std::string("value")) +
+                ")";
+        out += "\n";
+        // Rows at the selected speaker's points (its curve is drawn last);
+        // others by their point at or before each, blank outside their span.
+        const auto& base = panel.curves.back();
+        for (const double x : base.x) {
+            out += detail::general_text(x, 6);
+            for (const auto& k : panel.curves) {
+                const double y = value_at(k, x);
+                out += '\t';
+                if (std::isfinite(y))
+                    out += detail::general_text(y, 6);
+            }
+            out += "\n";
+        }
+    }
+    if (c.view == ResponseView::decay && !c.decay_times.empty()) {
+        out += "\nDecay times by band\n";
+        for (const auto& line : c.decay_times)
+            out += line + "\n";
+    }
+    return out;
+}
+} // namespace convolver::view

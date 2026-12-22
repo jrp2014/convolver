@@ -197,6 +197,8 @@ PLATFORM_FILES = (
     'plugins/vst3/editor_win.hpp',
     'plugins/vst3/editor_win_access.cpp',
     'plugins/vst3/editor_win_access.hpp',
+    'plugins/vst3/editor_win_plot.cpp',
+    'plugins/vst3/editor_win_plot.hpp',
     'plugins/vst3/editor_win_shell.cpp',
     'plugins/vst3/editor_win_shell.hpp',
     'plugins/vst3/editor_win_resources.hpp',

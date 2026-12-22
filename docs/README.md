@@ -184,6 +184,9 @@ guides and TODO.
   kept beside the revised one), per-output trim, delay, polarity, mute and
   solo, a display of what a filter does (impulse, frequency, phase, decay
   and routing), and a processing-load line.
+- [CLAP plug-in support](project/plans/2026-12-21-clap-adapter.md): what a
+  fourth adapter would reuse and add, its latency rule, the window,
+  packages, tests and host checks, the steps and the decisions for jrp.
 - [Edges over the leading convolution plug-ins](project/plans/2026-11-06-edges-over-other-convolvers.md):
   how Convolver compares with Altiverb, Reverberate, Space Designer, Hang Loose Convolver, CamillaDSP, X-MCFX,
   the players Roon, JRiver, HQPlayer and Equalizer APO, and the convolution plug-ins on Linux,

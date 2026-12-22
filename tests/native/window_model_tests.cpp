@@ -343,6 +343,52 @@ void slot_tests() {
     require(message_height(500, 200) == 200, "the most before scrolling");
 }
 
+// EDGE-2: the window's width within its least and most, and how the
+// height it is given is shared out.
+void size_tests() {
+    require(window_width(0) == layout::width && window_width(-5) == layout::width &&
+                window_width(std::nan("")) == layout::width,
+            "no width given: the smallest");
+    require(window_width(300) == layout::width && window_width(760) == 760 &&
+                window_width(3440) == 3440 && window_width(7680) == 7680 &&
+                window_width(1e9) == layout::most_width,
+            "a given width: no less than the least, and no design limit above");
+    // Prose keeps to about 75 characters a line, or its least width.
+    require(reading_width(520, 0, 7) == 520, "at the least width, the width it has");
+    require(reading_width(1720, 1200, 7) == 525, "wider: a line of 75 characters");
+    require(reading_width(1720, 1200, 6) == 520 && reading_width(700, 180, 8) == 600,
+            "never narrower than at the least, nor wider than the window gives");
+    require(reading_width(600, 80, 0) == 520, "no character width: the least width");
+
+    // No height given: everything at its own height.
+    const FittedHeight own = fit_height(600, 0, 180, {120, 60});
+    require(own == FittedHeight{600, 180, {120, 60}, 0}, "no height given: the content's");
+    // More room: all of it to the plot, or under the workspace without one.
+    require(fit_height(600, 680, 180, {120}) == FittedHeight{680, 260, {120}, 0},
+            "the plot takes the extra height");
+    require(fit_height(600, 680, 0, {120}) == FittedHeight{680, 0, {120}, 80},
+            "no plot: the extra height is left under the workspace");
+    // Less: the plot first, down to its least, then the tallest part.
+    require(fit_height(600, 560, 180, {120, 60}) == FittedHeight{560, 140, {120, 60}, 0},
+            "the plot gives up height first");
+    const FittedHeight shorter = fit_height(600, 470, 180, {120, 60});
+    // 130 to find: 70 from the plot, then 60 from the 120 part.
+    require(shorter.height == 470 && shorter.plot == least_plot && shorter.parts[0] == 60 &&
+                shorter.parts[1] == 60,
+            "the tallest part gives next");
+    const FittedHeight tallest_first = fit_height(500, 440, 0, {90, 100});
+    // 60 to find: the taller part gives what it can, 52, then the other 8.
+    require(tallest_first == FittedHeight{440, 0, {82, least_part}, 0},
+            "the tallest part gives first");
+    // Not enough room even at the least: taller than given.
+    const FittedHeight short_window = fit_height(600, 300, 180, {120, 60});
+    require(short_window.plot == least_plot && short_window.parts[0] == least_part &&
+                short_window.parts[1] == least_part &&
+                short_window.height ==
+                    600 - (180 - least_plot) - (120 - least_part) - (60 - least_part),
+            "a window too short for the least is as tall as the least");
+}
+
 // PLUG-52, PLUG-76: the note beside Choose Filter saying a changed file reloads.
 void watch_note_tests() {
     require(watch_note((fs::path("filters") / "room.cfg").string(), true) ==
@@ -1036,9 +1082,10 @@ void top_tests() {
     require(many.rows.size() == meter_rows + 1 && many.rows.back().name == "Out 17 to Out 20" &&
                 many.rows.back().level == "4 more outputs, listed by Copy Diagnostics",
             "many outputs: " + many.rows.back().name);
-    require(workspaces.front() == Workspace::speakers &&
+    require(workspaces.front() == Workspace::response && workspaces[1] == Workspace::speakers &&
+                std::string(workspace_name(Workspace::response, true)) == "Response" &&
                 std::string(workspace_name(Workspace::details, true)) == "Details",
-            "the bar: Speakers, then Details (decision 24)");
+            "the bar: Response, Speakers, then Details (decision 24)");
     // Outputs while no output names a speaker (jrp's review of #675).
     require(!speakers_named(many.rows) &&
                 std::string(workspace_name(Workspace::speakers, false)) == "Outputs" &&
@@ -1164,6 +1211,7 @@ int main() {
         typed_tests();
         taper_tests();
         slot_tests();
+        size_tests();
         watch_note_tests();
         shared_text_tests();
         choose_tests();
