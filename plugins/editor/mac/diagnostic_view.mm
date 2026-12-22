@@ -414,6 +414,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // which scrolls as one inside the height left (workspaceScroll_), and
     // playback, which keeps the bottom edge.
     NSStackView* topLine_;
+    NSStackView* statusBadge_; // The status's symbol and word, on the top line.
     NSScrollView* body_;
     CONVOLVER_FLIPPED_VIEW* bodyDocument_;
     NSStackView* stack_; // The problems area, the description and the workspace bar.
@@ -619,16 +620,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // Bypass stays in sight in a window the host keeps narrower than the
     // least width (the body then scrolls sideways): the name gives way
     // first, then the status (the problems area says it too), then Choose
-    // Filter, each back as the window widens. Otherwise the line's own
-    // width would hold the host's window wider than it set it.
-    [top_line setVisibilityPriority:NSStackViewVisibilityPriorityDetachOnlyIfNecessary - 100
-                            forView:badge];
-    if (loader_)
-        [top_line setVisibilityPriority:NSStackViewVisibilityPriorityDetachOnlyIfNecessary
-                                forView:_chooseButton];
-    // The line gives way to the view's edge (required) rather than holding
-    // the view wider; above its wanted width (DefaultHigh), so it is never
-    // clipped while there is room.
+    // Filter, each back as the window widens (fitTopLine:). The line gives
+    // way to the view's edge (required) rather than hold the host's window
+    // wider than it set it; above its wanted width (DefaultHigh), so it is
+    // never clipped while there is room.
+    statusBadge_ = badge;
     [top_line setClippingResistancePriority:NSLayoutPriorityDefaultHigh + 1
                              forOrientation:NSLayoutConstraintOrientationHorizontal];
     top_line.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1272,7 +1268,23 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (same && _fitCount > 0)
         return;
     [self setContentWidth:window_width(size.width) - 2 * margin];
+    [self fitTopLine:size.width];
     [self fit];
+}
+
+// PLUG-110: what of the top line a window `width` wide has room for, Bypass
+// always: the status, then Choose Filter, hidden while they do not fit.
+- (void)fitTopLine:(CGFloat)width {
+    const CGFloat room = width - 2 * margin;
+    const CGFloat bypass = _bypassButton.hidden ? 0 : _bypassButton.fittingSize.width;
+    const CGFloat choose = loader_ ? _chooseButton.fittingSize.width + 10 : 0;
+    const BOOL choose_fits = choose + bypass <= room;
+    const BOOL status_fits =
+        choose_fits && choose + statusBadge_.fittingSize.width + 14 + bypass <= room;
+    if (loader_ && _chooseButton.hidden == choose_fits)
+        _chooseButton.hidden = !choose_fits;
+    if (statusBadge_.hidden == status_fits)
+        statusBadge_.hidden = !status_fits;
 }
 
 - (NSSize)sizeWithin:(NSSize)size {
