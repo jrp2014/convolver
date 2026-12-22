@@ -1311,7 +1311,9 @@ How each adapter meets the contract where its format differs:
   the cursor's readout keeps its line under the plot while it is hidden, so
   neither Show Cursor nor the focus on the plot moves anything;
   below the least height the body under the top line scrolls, and
-  narrower than the least width it scrolls sideways, the top line keeping
+  narrower than the least width it scrolls sideways, a control the keyboard
+  moves the focus to scrolling into view (AppKit does not do it, so the view
+  follows its window's `firstResponder`; a click scrolls nothing), the top line keeping
   Bypass in the window (the name gives way first, then the status, then
   Choose Filter: never widening the window the host set). Each workspace keeps its scroll position and the
   control it had focused. EDGE-2: the user can resize it where the host

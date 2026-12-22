@@ -112,22 +112,15 @@ constexpr CGFloat unit_field = layout::unit_width;
                 // says which gain plays and no "Gain mode:" label is cut
                 // short (jrp's run of 0.18.10). What the box cannot say
                 // goes under the row, in a slot the window keeps whether
-                // or not there is a note (PLUG-110).
+                // or not there is a note and places there (PLUG-110), as
+                // Mix's: the row alone, its label lines up with its menu.
                 joined_ = i;
                 [before insertArrangedSubview:menu atIndex:0];
                 [before setCustomSpacing:8 afterView:menu];
                 // The form's content width, as for the note under Mix.
                 value = wrapping(small_font(), secondary_text(), layout::form_content);
                 _gainNoteField = value;
-                NSStackView* column =
-                    stack(@[ before, value ], NSUserInterfaceLayoutOrientationVertical, 4);
-                column.alignment = NSLayoutAttributeLeading;
-                [NSLayoutConstraint
-                    activateConstraints:@[ [before.widthAnchor
-                                            constraintEqualToAnchor:column.widthAnchor] ]];
-                stretches(column);
-                rows[rows.count - 1] = column;
-                content = column;
+                content = before;
             } else {
                 // DIAG-28: the Latency note ("Adds 21.3 ms; applies when the
                 // host next starts the plug-in") wraps beside the menu

@@ -16,6 +16,9 @@
 using namespace convolver::view;
 
 namespace {
+// What the view's observation of its window's focus is known by.
+char focus_changes[] = "focus";
+
 // The usual macOS panel layout: one column, 560 points wide at least.
 // PLUG-110 (the stable frame): the window opens at the size the user last
 // gave one, or 560 by 640, and keeps the size it is given; the plot and the
@@ -447,6 +450,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // the description's line, and Speakers as shown.
     NSImageView* problemSymbol_;
     std::optional<TopMessage> messageShown_;
+    __weak NSWindow* followed_; // Whose focus revealFocus follows.
     WindowAction fix_;
     NSBox* problemLine_;
     NSStackView* descriptionRow_;
@@ -1004,23 +1008,26 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
             mixSlot_.active = YES;
             [playback_ setCustomSpacing:4 afterView:row];
             [playback_ addArrangedSubview:mixNoteRow_];
+        } else if (settings[i].kind == ConvolverSettingKind::gain && settings_.gainNoteField) {
+            // PLUG-110: the note under the Gain row the same, in its own slot.
+            gainNoteField_ = settings_.gainNoteField;
+            gainSlot_ = [gainNoteField_.heightAnchor constraintEqualToConstant:0];
+            gainSlot_.active = YES;
+            [playback_ setCustomSpacing:4 afterView:row];
+            [playback_ addArrangedSubview:[self formRow:@"" content:gainNoteField_]];
         }
     }
-    // PLUG-110: the note under the Gain row the same, in its own slot.
-    gainNoteField_ = settings_.gainNoteField;
-    if (gainNoteField_) {
-        gainSlot_ = [gainNoteField_.heightAnchor constraintEqualToConstant:0];
-        gainSlot_.active = YES;
-    }
+    // Beside Latency the slot is the row's height, so a note of one line
+    // stands level with the menu, which stays still.
     latencyNoteField_ = settings_.latencyNoteField;
     if (latencyNoteField_) {
-        latencySlot_ = [latencyNoteField_.heightAnchor constraintEqualToConstant:0];
+        latencySlot_ = [latencyNoteField_.superview.heightAnchor constraintEqualToConstant:0];
         latencySlot_.active = YES;
     }
-    [self measureSlot];
     _settingSliders = settings_.sliders;
     _settingMenus = settings_.menus;
     _settingValues = settings_.values;
+    [self measureSlot];
     for (NSTextField* value in settings_.values)
         if (value.preferredMaxLayoutWidth > 0)
             widths_.prose_text(value); // The notes under Gain and beside Latency.
@@ -1264,7 +1271,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (mixSlot_)
         mixSlot_.constant = tallest(_mixNoteField, mix_note_texts());
     if (latencySlot_)
-        latencySlot_.constant = tallest(latencyNoteField_, latency_note_texts());
+        latencySlot_.constant = std::max(tallest(latencyNoteField_, latency_note_texts()),
+                                         ceil(_settingMenus.lastObject.fittingSize.height));
 }
 
 // EDGE-2: a size the host gave the view other than its own: the user
@@ -1370,15 +1378,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         NSView* leaving = [self workspaceView:workspaces[before]];
         scrolled_[before] = NSMinY(workspaceScroll_.contentView.bounds);
         focused_[before] = nil;
-        NSResponder* focus = self.window.firstResponder;
-        if ([focus isKindOfClass:[NSText class]]) { // A field being typed in.
-            id typing = static_cast<NSText*>(focus).delegate;
-            if ([typing isKindOfClass:[NSView class]])
-                focus = typing;
-        }
-        if ([focus isKindOfClass:[NSView class]] &&
-            [static_cast<NSView*>(focus) isDescendantOf:leaving]) {
-            focused_[before] = static_cast<NSView*>(focus);
+        NSView* focus = [self focusedView];
+        if ([focus isDescendantOf:leaving]) {
+            focused_[before] = focus;
             [self.window makeFirstResponder:_workspaceBar];
         }
     }
@@ -1484,6 +1486,57 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self stopChoosing];
     [settings_ endGesture];
     [settings_ dropAllTyping]; // ROBUST-21, as the Windows view drops it.
+}
+
+// The control with the keyboard focus: a field being typed in, not the text
+// view that edits it. Nil when no view has it.
+- (NSView*)focusedView {
+    NSResponder* focus = self.window.firstResponder;
+    if ([focus isKindOfClass:[NSText class]]) {
+        id typing = static_cast<NSText*>(focus).delegate;
+        if ([typing isKindOfClass:[NSView class]])
+            focus = typing;
+    }
+    return [focus isKindOfClass:[NSView class]] ? static_cast<NSView*>(focus) : nil;
+}
+
+// PLUG-110: a control the keyboard moved the focus to scrolls into view, as
+// on Windows: AppKit leaves it where it is, out of sight in a short window.
+// A click never scrolls what was clicked.
+- (void)revealFocus {
+    NSView* focus = [self focusedView];
+    if (NSApp.currentEvent.type != NSEventTypeKeyDown || ![focus isDescendantOf:self])
+        return;
+    NSView* shown = focus;
+    for (NSScrollView* scroll = focus.enclosingScrollView; [scroll isDescendantOf:self];
+         scroll = scroll.enclosingScrollView) {
+        if (shown == scroll.documentView) {
+            shown = scroll; // The problem's explanation, in the body.
+            continue;
+        }
+        // With room for its focus ring; the top of one taller than the room.
+        NSRect at =
+            NSInsetRect([scroll.documentView convertRect:shown.bounds fromView:shown], 0, -4);
+        at.size.height = std::min(NSHeight(at), NSHeight(scroll.contentView.bounds));
+        [scroll.documentView scrollRectToVisible:at];
+    }
+}
+
+- (void)viewWillMoveToWindow:(NSWindow*)window {
+    [super viewWillMoveToWindow:window];
+    [followed_ removeObserver:self forKeyPath:@"firstResponder" context:focus_changes];
+    followed_ = window;
+    [window addObserver:self forKeyPath:@"firstResponder" options:0 context:focus_changes];
+}
+
+- (void)observeValueForKeyPath:(NSString*)path
+                      ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey, id>*)change
+                       context:(void*)context {
+    if (context == focus_changes)
+        [self revealFocus];
+    else
+        [super observeValueForKeyPath:path ofObject:object change:change context:context];
 }
 
 // The timer runs while the view is in a window and reads only while that

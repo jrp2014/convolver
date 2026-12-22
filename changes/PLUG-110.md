@@ -13,7 +13,8 @@
   always show whole, in room kept for them, as the cursor's readout under
   the plot has. On Windows, the mouse wheel over Gain, Mix, Gain mode or
   Latency scrolls the window unless that control has the focus. It opens
-  at the size you last gave it, or 560 × 640. On macOS the cursor's
+  at the size you last gave it, or 560 × 640. On macOS a control you
+  reach with Tab scrolls into view, as on Windows, and the cursor's
   readout goes when the focus leaves the plot, unless **Show Cursor** is
   on. See
   [opening the window](../docs/use/plugin-window.md#opening-the-window).

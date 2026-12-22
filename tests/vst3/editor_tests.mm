@@ -151,9 +151,11 @@ void print_heights(CONVOLVER_DIAGNOSTIC_VIEW* shown, const std::string& when) {
               << NSHeight(workspace.documentView.frame) << "), plot "
               << NSHeight(shown.responseWorkspace.plot.frame) << ", playback "
               << NSHeight(shown.frame) - NSMaxY(room);
+    // Latency's slot is its row's height, the menu's too: only the notes
+    // under Gain and Mix can stand blank.
+    std::cout << ", Latency row " << NSHeight(shown.settingValues[3].superview.bounds);
     for (const auto& [name, note] :
-         {std::pair{"Gain", shown.settingValues[1]}, std::pair{"Mix", shown.mixNoteField},
-          std::pair{"Latency", shown.settingValues[3]}})
+         {std::pair{"Gain", shown.settingValues[1]}, std::pair{"Mix", shown.mixNoteField}})
         std::cout << ", " << name << " note " << NSHeight(note.bounds) << " (" << blank(note)
                   << " blank)";
     std::cout << '\n';
@@ -203,9 +205,9 @@ void keep_picture(NSView* view, const std::filesystem::path& file) {
 
 // PLUG-110: Tab through a window too short for its workspace: each control
 // the focus reaches there scrolls into view, twice round, so also from the
-// last back to the first. main() turns on the keyboard navigation that
-// takes Tab to buttons and menus, for this program alone. The key is sent
-// as the application takes one from its queue.
+// last back to the first. The test's application turns on the keyboard
+// navigation that takes Tab to buttons and menus. The key is sent as the
+// application takes one from its queue.
 void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown) {
     NSWindow* window = shown.window;
     NSScrollView* workspace = shown.responseWorkspace.enclosingScrollView;
@@ -216,24 +218,6 @@ void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown) {
     [window orderFrontRegardless];
     [window recalculateKeyViewLoop];
     require([window makeFirstResponder:shown.chooseButton], "Tab: Choose Filter took no focus");
-    std::cout << "tab probe: full access " << NSApp.isFullKeyboardAccessEnabled << ", visible "
-              << window.isVisible << ", key " << window.isKeyWindow << ", can "
-              << shown.chooseButton.canBecomeKeyView << ", next "
-              << text(shown.chooseButton.nextValidKeyView.className) << '\n';
-    for (int i = 0; i < 30; ++i) {
-        [window selectNextKeyView:nil];
-        NSView* f = [window.firstResponder isKindOfClass:[NSView class]]
-                        ? static_cast<NSView*>(window.firstResponder)
-                        : nil;
-        std::cout << "tab probe " << i << ": " << text(window.firstResponder.className) << " \""
-                  << (f ? text(f.accessibilityLabel) : std::string()) << "\" in document "
-                  << (f && [f isDescendantOf:workspace.documentView]) << ", at "
-                  << (f ? text(NSStringFromRect([workspace.contentView convertRect:f.bounds
-                                                                          fromView:f]))
-                        : std::string())
-                  << ", clip " << text(NSStringFromRect(workspace.contentView.bounds)) << '\n';
-    }
-    [window makeFirstResponder:shown.chooseButton];
     std::vector<NSView*> met;
     std::string lost;
     std::size_t inside = 0;
@@ -256,8 +240,6 @@ void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown) {
         require(tab != nil, "Tab: no key event");
         [window sendEvent:tab];
         NSResponder* first = window.firstResponder;
-        std::cout << "tab probe key " << i << ": " << text(first.className) << ", clip "
-                  << text(NSStringFromRect(workspace.contentView.bounds)) << '\n';
         // A box being typed in is edited by the window's field editor.
         if ([first isKindOfClass:[NSText class]] && static_cast<NSText*>(first).isFieldEditor)
             first = static_cast<NSResponder*>(static_cast<NSText*>(first).delegate);
@@ -279,7 +261,10 @@ void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown) {
     require(reached(shown.responseWorkspace.viewMenu) &&
                 reached(shown.responseWorkspace.optionsButton) &&
                 reached(shown.responseWorkspace.dataCopyButton) && reached(shown.bypassButton),
-            "Tab: " + std::to_string(met.size()) + " stops, " + std::to_string(inside) +
+            "Tab: keyboard navigation " + std::to_string(NSApp.isFullKeyboardAccessEnabled) + ", " +
+                text(shown.chooseButton.className) + " a stop " +
+                std::to_string(shown.chooseButton.canBecomeKeyView) + ", " +
+                std::to_string(met.size()) + " stops, " + std::to_string(inside) +
                 " in the workspace, not all its controls twice");
     require(lost.empty(), "Tab: the focus went out of sight:" + lost);
 }
@@ -868,22 +853,38 @@ void window(const std::filesystem::path& picture) {
                 "resizing: at 560 points, plot " + std::to_string(NSHeight(plot_opened)));
         // PLUG-110 (jrp, 22 December 2026): at the smallest width, every
         // note under Gain and Mix and beside Latency shows whole in its slot.
+        const auto in_window = [](NSView* v) { return [v convertRect:v.bounds toView:nil]; };
+        const NSRect latency_then = in_window(shown.settingMenus[1]);
         const auto whole = [&](NSTextField* note, const std::vector<std::string>& texts) {
             NSString* before = note.stringValue;
             for (const auto& words : texts) {
                 note.stringValue = @(words.c_str());
+                [shown layoutSubtreeIfNeeded];
                 const NSSize need = [note.cell
                     cellSizeForBounds:NSMakeRect(0, 0, NSWidth(note.bounds), CGFLOAT_MAX)];
                 require(note.maximumNumberOfLines == 0 &&
                             note.lineBreakMode == NSLineBreakByWordWrapping &&
                             need.width <= NSWidth(note.bounds) + 0.5 &&
-                            need.height <= NSHeight(note.bounds) + 0.5,
+                            need.height <= NSHeight(note.bounds) + 0.5 &&
+                            NSMinY(note.frame) >= -0.5 &&
+                            NSMaxY(note.frame) <= NSHeight(note.superview.bounds) + 0.5 &&
+                            NSEqualRects(in_window(shown.settingMenus[1]), latency_then),
                         "a note is cut at 560 points: " + words + ": needs " +
                             text(NSStringFromSize(need)) + " in " +
                             text(NSStringFromRect(note.bounds)));
             }
             note.stringValue = before;
+            [shown layoutSubtreeIfNeeded];
         };
+        // Gain's and Latency's labels, and Latency's note of one line, stand
+        // level with the menus, whatever room the notes have.
+        const auto level = [&](NSView* v, NSView* menu) {
+            return v && std::abs(NSMidY(in_window(v)) - NSMidY(in_window(menu))) <= 2;
+        };
+        require(level(label_reading(shown, @"Gain:"), shown.settingMenus[0]) &&
+                    level(label_reading(shown, @"Latency:"), shown.settingMenus[1]) &&
+                    level(shown.settingValues[3], shown.settingMenus[1]),
+                "Gain's or Latency's row is out of line");
         require(NSWidth(shown.frame) == 560, "the notes' width: not the smallest window");
         whole(shown.settingValues[1], convolver::view::gain_note_texts());
         whole(shown.mixNoteField, convolver::view::mix_note_texts());
@@ -1252,20 +1253,21 @@ void output_section_follows_meters() {
 }
 } // namespace
 
+// Tab reaches buttons and menus too, as with Keyboard navigation on in
+// System Settings, whatever this Mac's setting (tab_reveals).
+@interface CONVOLVER_TEST_APPLICATION : NSApplication
+@end
+@implementation CONVOLVER_TEST_APPLICATION
+- (BOOL)isFullKeyboardAccessEnabled {
+    return YES;
+}
+@end
+
 // `argv[1]`, when given, is where to keep the window's picture.
 int main(int argc, char** argv) {
     @autoreleasepool {
         try {
-            // As if started with -AppleKeyboardUIMode 2: Tab reaches buttons
-            // and menus too, as with Keyboard navigation on in System
-            // Settings (tab_reveals).
-            NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
-            NSMutableDictionary* arguments =
-                [[defaults volatileDomainForName:NSArgumentDomain] mutableCopy];
-            arguments[@"AppleKeyboardUIMode"] = @2;
-            [defaults removeVolatileDomainForName:NSArgumentDomain];
-            [defaults setVolatileDomain:arguments forName:NSArgumentDomain];
-            [NSApplication sharedApplication];
+            [CONVOLVER_TEST_APPLICATION sharedApplication];
             audio_rows_follow_report_changes();
             output_section_follows_meters();
             window(argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path());
