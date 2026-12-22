@@ -466,7 +466,12 @@ names the ignored inputs. Both windows' tests check that the button says
 speaker names. They take that case's host side,
 the six-channel track with the saved crossover restored and activated, from
 `SurroundCrossover` in `tests/vst3/view_host.hpp` (CI-67); each attaches its
-own view and checks its own controls and note. PLUG-67: the secondary text
+own view and checks its own controls and note. On the same session,
+`host_keys()` checks the keys a host offers the view first (VST3-47): Space
+presses Bypass once even when the host also dispatches it, Return in the
+Gain box sets one edit (on Windows Escape puts it back, and the focus
+going to the host sets nothing), and Space on a slider, a shortcut and a
+key with nothing focused stay the host's. PLUG-67: the secondary text
 follows the appearance it is drawn in rather than the one it was made in,
 and the filter facts' headings have tooltips only while a filter is loaded.
 
@@ -494,10 +499,13 @@ recent file loaded, Copy
 Diagnostics on the clipboard, the names UI Automation gives the controls
 (what Narrator and NVDA read), the values they read for the Gain and Mix
 trackbars after a Gain the host set, a typed Gain, a key and a Mix the host
-set (VST3-33: "-6 dB", "50% wet", through UI Automation and its MSAA
-bridge), Tab from control to control, a resize request
+set (VST3-33: "-6 dB", "50% wet", as a slider's Value through UI
+Automation, which Narrator reads, and through MSAA), Tab from control to
+control, a resize request
 when the folded lines open, a refused file shown in its box with Choose
-Filter drawn as the fix, the tooltips of the filter's name, its length (the
+Filter drawn as the fix and announced once as a UI Automation
+notification, heard by a listener on another thread as Narrator would
+hear it (VST3-48), the tooltips of the filter's name, its length (the
 taps) and an Audio fact (PLUG-73), and `removed()`; then the same mix-note
 check as on macOS. The opening-size test compares two unattached views
 in Manual and Clip-safe, then checks that the note fits after attachment.

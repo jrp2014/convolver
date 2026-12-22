@@ -51,6 +51,7 @@
 #include "editor_win_resources.hpp"
 #include "editor_win_shell.hpp"
 #include "host_log.hpp"
+#include "pluginterfaces/base/keycodes.h"
 #include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
 #include "processor.hpp"
 #include "public.sdk/source/vst/vsteditcontroller.h"
@@ -327,6 +328,12 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
         return kResultTrue;
     }
     tresult PLUGIN_API checkSizeConstraint(ViewRect* size) override;
+    // VST3-47: a key the host offers the view before its own shortcuts, as
+    // REAPER does: kept, and passed to the focused control, when that
+    // control uses it (Space on a button, Return and Escape in a setting's
+    // box); every other key stays the host's.
+    tresult PLUGIN_API onKeyDown(char16 key, int16 code, int16 modifiers) override;
+    tresult PLUGIN_API onKeyUp(char16 key, int16 code, int16 modifiers) override;
 
     OBJ_METHODS(Editor, EditorView)
     DEFINE_INTERFACES
@@ -343,6 +350,11 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void paint_sheet(HWND view, HDC dc);
     void place_sheet(HWND view); // Where the pane `view` is scrolled to.
     bool control_key(HWND control, UINT message, WPARAM key);
+    // VST3-47: whether the focused `control` uses the virtual key `key`
+    // (host_key()), and whether a message for it already came through
+    // onKeyDown() and is not to be acted on twice.
+    bool uses_key(HWND control, UINT key) const;
+    bool host_key_seen(HWND control, UINT message, WPARAM key);
 
     Controller& owner() {
         return *static_cast<Controller*>(controller.get());
@@ -553,6 +565,33 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // The control a mouse button went down on: a click's focus scrolls
     // nothing under the pointer (PLUG-110), only Tab's and the like.
     HWND pressed_ = nullptr;
+    // VST3-47: the key onKeyDown() passed to a control, until it is
+    // released: the same press arriving as the control's own messages too
+    // (a host that offers a key and then sends it anyway) is not acted on
+    // twice. `delivering` lets onKeyDown()'s and onKeyUp()'s own through.
+    struct HostKey {
+        HWND control = nullptr;
+        UINT key = 0;
+        bool down = false;
+    };
+    std::optional<HostKey> host_key_;
+    bool delivering_ = false;
+    // Held while onKeyDown() or onKeyUp() passes a key on: a button's click
+    // can run a modal loop (Choose Filter's menu, the file dialog) in which
+    // the host removes and releases the view.
+    struct Delivering {
+        explicit Delivering(Editor& e) : editor(e) {
+            editor.addRef();
+            editor.delivering_ = true;
+        }
+        ~Delivering() {
+            editor.delivering_ = false;
+            editor.release(); // May delete the view: nothing after it.
+        }
+        Delivering(const Delivering&) = delete;
+        Delivering& operator=(const Delivering&) = delete;
+        Editor& editor;
+    };
     // Whether Show Cursor and Copy Data stand beside Plot shows, as the
     // controls' order last put them.
     std::optional<bool> options_beside_;
@@ -618,6 +657,10 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     WindowContent content_; // What the window shows.
     std::optional<WindowContent>
         shown_; // What the controls show, so equal content keeps a selection.
+    // VST3-48: nothing shown yet since the window opened, so what it shows
+    // is not announced. Apart from shown_, which a load clears to show the
+    // new report whatever it is, and whose refusal is then announced.
+    bool opening_ = true;
     // The report shown_ was made from (PERF-33): an unchanged report is not
     // made into text again.
     std::optional<HostReport> read_;
@@ -795,7 +838,7 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) try {
         return kResultFalse;
     const tresult result = EditorView::attached(parent, type);
     contrast_ = high_contrast();
-    screen_readers_.start();
+    screen_readers_.start(hwnd_);
     create_controls();
     // Read before scale_to() lays it out, so the initial size matches what
     // the window shows now.
@@ -804,6 +847,7 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) try {
     scale_to(GetDpiForWindow(hwnd_) / 96.0);
     attaching_ = false;
     shown_.reset();
+    opening_ = true;
     refresh();
     ShowWindow(hwnd_, SW_SHOWNA);
     // PERF-33: a tenth of each interval's leeway, so Windows can wake for
@@ -839,6 +883,9 @@ tresult PLUGIN_API Editor::removed() try {
     if (controller)
         owner().stop_response(); // EDGE-2: nobody will see it.
     edits_.close();
+    // VST3-47: what was typed and not set goes with the window, as on macOS.
+    for (std::size_t i = 0; i < settings_.size(); ++i)
+        edits_.drop_typing(i);
     close_window();
     parent_ = nullptr;
     return EditorView::removed();
@@ -882,6 +929,8 @@ void Editor::forget_controls() {
     icon_rect_ = {};
     reference_shown_ = false;
     shown_.reset();
+    opening_ = true;
+    host_key_.reset();
     message_shown_.reset();
     fix_action_ = WindowAction::none;
     speakers_shown_.reset();
@@ -1344,6 +1393,8 @@ LRESULT CALLBACK Editor::control_proc(HWND control, UINT message, WPARAM w, LPAR
     auto* editor = reinterpret_cast<Editor*>(data);
     if (message == WM_NCDESTROY)
         RemoveWindowSubclass(control, control_proc, 1);
+    else if (editor && editor->hwnd_ && editor->host_key_seen(control, message, w))
+        return 0;
     else if (editor && editor->hwnd_ && editor->control_key(control, message, w))
         return 0;
     // PLUG-110: a control that takes the focus from the keyboard is
@@ -1353,6 +1404,10 @@ LRESULT CALLBACK Editor::control_proc(HWND control, UINT message, WPARAM w, LPAR
     // and Page Up and Page Down scroll the pane.
     if (editor && editor->hwnd_) {
         switch (message) {
+        case WM_KILLFOCUS: // VST3-47: a press passed on ends with the focus.
+            if (editor->host_key_ && editor->host_key_->control == control && !editor->delivering_)
+                editor->host_key_.reset();
+            break;
         case WM_SETFOCUS:
             if (editor->pressed_ != control)
                 editor->reveal(control);
@@ -1368,6 +1423,23 @@ LRESULT CALLBACK Editor::control_proc(HWND control, UINT message, WPARAM w, LPAR
                                       ? GetFocus()
                                       : nullptr;
             break;
+        // VST3-47: a host that routes keys as a dialog does (IsDialogMessage,
+        // and REAPER) sends a setting's box every key, Return included, as
+        // VSTGUI's text boxes ask, and Escape while something is typed in
+        // it; a button Space; it keeps the rest. The box moves the focus on
+        // Tab itself.
+        case WM_GETDLGCODE: {
+            LRESULT wants = DefSubclassProc(control, message, w, l);
+            const auto* key = reinterpret_cast<const MSG*>(l);
+            const UINT pressed = key && key->message == WM_KEYDOWN ? static_cast<UINT>(key->wParam)
+                                                                   : static_cast<UINT>(w);
+            if (pressed == VK_ESCAPE ? editor->uses_key(control, VK_ESCAPE)
+                                     : editor->uses_key(control, VK_RETURN))
+                wants |= DLGC_WANTALLKEYS;
+            else if (pressed == VK_SPACE && editor->uses_key(control, VK_SPACE))
+                wants |= DLGC_WANTALLKEYS;
+            return wants;
+        }
         case WM_MOUSEWHEEL:
             if (HWND pane = editor->wheel_pane(control)) {
                 SendMessageW(pane, message, w, l);
@@ -1443,6 +1515,88 @@ bool Editor::control_key(HWND control, UINT message, WPARAM key) {
     }
     // A single-line box beeps at these characters; the keys above did it.
     return message == WM_CHAR && (key == L'\t' || key == L'\r' || key == 0x1b);
+}
+
+// VST3-47: the Windows key for a key a host offers (IPlugView::onKeyDown)
+// that a control of the window can use, or 0. REAPER gives Space as a
+// virtual key code, and may give the character alone.
+UINT host_key(char16 key, int16 code, int16 modifiers) {
+    // A shortcut with Ctrl or Alt stays the host's.
+    if (modifiers & (kCommandKey | kAlternateKey | kControlKey))
+        return 0;
+    if (code == KEY_SPACE || (code == 0 && key == u' '))
+        return VK_SPACE;
+    if (code == KEY_RETURN || code == KEY_ENTER || (code == 0 && key == u'\r'))
+        return VK_RETURN;
+    if (code == KEY_ESCAPE || (code == 0 && key == 0x1b))
+        return VK_ESCAPE;
+    return 0;
+}
+
+// REAPER (7.86) offers a key to the view first and uses it as its own
+// shortcut unless the view keeps it: Space starts playback, and Escape
+// closes the window, whose focus leaving a box then sets what was typed in
+// it. A key the focused control uses is kept and passed to it, as if the
+// host had sent it; any other stays the host's. Its release (onKeyUp())
+// finishes the press, which is when a button acts. Escape in a box with
+// nothing typed in it stays the host's, so a second Escape closes REAPER's
+// window.
+tresult PLUGIN_API Editor::onKeyDown(char16 key, int16 code, int16 modifiers) try {
+    const UINT k = host_key(key, code, modifiers);
+    const HWND focus = GetFocus();
+    if (!k || !hwnd_ || !focus || !IsChild(hwnd_, focus) || !uses_key(focus, k))
+        return kResultFalse;
+    host_key_ = HostKey{focus, k, true};
+    {
+        const Delivering held(*this);
+        SendMessageW(focus, WM_KEYDOWN, k, 1);
+    } // May release this view: nothing after it.
+    return kResultTrue;
+} catch (...) { // ROBUST-21: the key stays the host's.
+    return kResultFalse;
+}
+
+tresult PLUGIN_API Editor::onKeyUp(char16 key, int16 code, int16 modifiers) try {
+    const UINT k = host_key(key, code, modifiers);
+    if (!k || !host_key_ || host_key_->key != k)
+        return kResultFalse;
+    const HostKey kept = *host_key_;
+    host_key_.reset();
+    if (kept.down && hwnd_ && IsWindow(kept.control)) {
+        // A button's click: Choose Filter or the fix may run a modal loop.
+        const Delivering held(*this);
+        SendMessageW(kept.control, WM_KEYUP, k, static_cast<LPARAM>(0xC0000001u));
+    } // May release this view: nothing after it.
+    return kResultTrue;
+} catch (...) { // ROBUST-21, as onKeyDown().
+    return kResultFalse;
+}
+
+bool Editor::uses_key(HWND control, UINT key) const {
+    if (key == VK_SPACE) { // A button, a check box or a radio button.
+        wchar_t type[16]{};
+        GetClassNameW(control, type, static_cast<int>(std::size(type)));
+        return CompareStringOrdinal(type, -1, WC_BUTTONW, -1, TRUE) == CSTR_EQUAL;
+    }
+    if (key != VK_RETURN && key != VK_ESCAPE)
+        return false;
+    for (std::size_t i = 0; i < settings_.size(); ++i)
+        if (!settings_[i].list && settings_[i].value == control)
+            return key == VK_RETURN || edits_.typed(i);
+    return false;
+}
+
+// The control's own messages for a press onKeyDown() already passed to it
+// are dropped (the key, and the character it makes); its release ends the
+// press.
+bool Editor::host_key_seen(HWND control, UINT message, WPARAM key) {
+    if (delivering_ || !host_key_ || host_key_->control != control || host_key_->key != key)
+        return false;
+    if (message == WM_KEYUP) {
+        host_key_->down = false;
+        return false;
+    }
+    return host_key_->down && (message == WM_KEYDOWN || message == WM_CHAR);
 }
 
 HWND Editor::make(const wchar_t* type, const std::wstring& text, DWORD style, int id,
@@ -1690,7 +1844,12 @@ void Editor::create_controls() {
                 colours_[s.low_label] = colours_[s.high_label] = grey_;
             }
         }
-        screen_readers_.name(s.control, s.name);
+        // VST3-33: a trackbar is a slider with its setting as its value for
+        // Narrator, which reads UI Automation; a list is named.
+        if (s.list)
+            screen_readers_.name(s.control, s.name);
+        else
+            screen_readers_.slider(s.control, s.name);
         if (i + 1 == gain_mode_) { // The note under the Gain row, after the row.
             Setting& m = settings_[gain_mode_];
             m.value = make(L"STATIC", L"", shown | label,
@@ -3238,7 +3397,7 @@ void Editor::show_cursor_line() {
         set_text(r_.cursor, line);
         set_tip(r_.cursor, line);
         if (plot_.focused() && !line.empty())
-            screen_readers_.announce(r_.cursor);
+            screen_readers_.announce(r_.cursor, line);
     }
     // The line comes and goes with the cursor, in the room kept for it.
     if (hwnd_ && IsWindowVisible(r_.cursor) != (shown ? TRUE : FALSE) && !arrange_held_) {
@@ -3463,7 +3622,7 @@ void Editor::show_speakers() {
     InvalidateRect(output_summary_, nullptr, TRUE);
     // Said once as it happens, as a new problem is.
     if (u->announce)
-        screen_readers_.announce(output_summary_);
+        screen_readers_.announce(output_summary_, window_text(output_summary_));
 }
 
 // Speakers' columns: the name, the speaker (where any output has one),
@@ -3493,7 +3652,8 @@ void Editor::set_rows_tabs(const std::vector<SpeakerRow>& rows) {
 }
 
 void Editor::show(const WindowContent& c) {
-    const bool opened = !shown_; // What a window opens with is not announced.
+    const bool opened = opening_; // What a window opens with is not announced.
+    opening_ = false;
     content_ = c;
     shown_ = c;
     // One layout for all the parts a new report changes.
@@ -3556,7 +3716,8 @@ void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) 
     set_text(headline_, headline);
     // Screen readers say which kind it is, as the symbol's shape and
     // colour do.
-    screen_readers_.name(headline_, wide(kind_word(m->kind)) + L": " + headline);
+    const std::wstring said = wide(kind_word(m->kind)) + L": " + headline;
+    screen_readers_.name(headline_, said);
     set_text(message_, message_text(*m));
     if (!before || before->action != m->action) {
         fix_action_ = m->action;
@@ -3569,7 +3730,7 @@ void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) 
     // A new problem while the window is open is said once, as it is shown;
     // a notice, or the same problem again, is not.
     if (message_announced(before, *m, !announce_it))
-        screen_readers_.announce(headline_);
+        screen_readers_.announce(headline_, said, true);
 }
 
 // The bar: shows `workspace`, remembered for the next window.
@@ -3900,6 +4061,9 @@ void Editor::command(int id, int code, HWND control) {
             return;
         }
         if (!s.list && control == s.value) {
+            // Leaving the box sets what was typed, wherever the focus goes;
+            // VST3-47: Escape puts the setting back (control_key()), and
+            // the window closing drops it (removed()), as on macOS.
             if (code == EN_CHANGE && !setting_text_)
                 edits_.typing(i);
             else if (code == EN_KILLFOCUS)

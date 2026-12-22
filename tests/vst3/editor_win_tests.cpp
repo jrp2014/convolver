@@ -21,6 +21,7 @@
 #endif
 #include "editor_win.hpp"
 #include "host_log.hpp"
+#include "pluginterfaces/base/keycodes.h"
 #include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
 #include "processor.hpp"
 #include "public.sdk/source/common/memorystream.h"
@@ -32,20 +33,26 @@
 #include <windows.h>
 
 #include <commctrl.h>
+#include <oleacc.h>
 #include <shlobj.h>
 #include <uiautomation.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <mutex>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace Steinberg;
@@ -365,9 +372,12 @@ std::wstring spoken_name(HWND control) {
     return name;
 }
 
-// VST3-33: the value UI Automation gives a trackbar, as Narrator reads it,
-// and the one through its MSAA bridge, as NVDA reads it, joined as "value |
-// MSAA value", so a failure shows both; "(none)" for one that gives no text.
+// VST3-33: the value UI Automation gives a trackbar, as Narrator reads it
+// (its Value pattern: Narrator reads a RangeValue, the trackbar's own, as a
+// percentage of its travel), and its value through MSAA, as NVDA may read
+// it, joined as "value | MSAA value", so a failure shows both; "(none)"
+// for one that gives no text, and "(not a slider)" for an element that is
+// not one.
 std::wstring spoken_value(HWND control) {
     IUIAutomation* automation = nullptr;
     if (FAILED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
@@ -376,24 +386,159 @@ std::wstring spoken_value(HWND control) {
     std::wstring spoken;
     IUIAutomationElement* element = nullptr;
     if (SUCCEEDED(automation->ElementFromHandle(control, &element)) && element) {
-        for (const PROPERTYID id :
-             {UIA_ValueValuePropertyId, UIA_LegacyIAccessibleValuePropertyId}) {
-            VARIANT value;
-            VariantInit(&value);
-            if (id != UIA_ValueValuePropertyId)
-                spoken += L" | ";
-            if (SUCCEEDED(element->GetCurrentPropertyValue(id, &value)) && value.vt == VT_BSTR &&
-                value.bstrVal)
-                spoken += value.bstrVal;
-            else
-                spoken += L"(none)";
-            VariantClear(&value);
-        }
+        CONTROLTYPEID type = 0;
+        IUIAutomationValuePattern* value = nullptr;
+        BSTR text = nullptr;
+        if (FAILED(element->get_CurrentControlType(&type)) || type != UIA_SliderControlTypeId)
+            spoken += L"(not a slider) ";
+        if (SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId,
+                                                   __uuidof(IUIAutomationValuePattern),
+                                                   reinterpret_cast<void**>(&value))) &&
+            value && SUCCEEDED(value->get_CurrentValue(&text)) && text)
+            spoken += text;
+        else
+            spoken += L"(none)";
+        SysFreeString(text);
+        if (value)
+            value->Release();
         element->Release();
     }
     automation->Release();
+    spoken += L" | ";
+    IAccessible* msaa = nullptr;
+    VARIANT self;
+    VariantInit(&self);
+    self.vt = VT_I4;
+    self.lVal = CHILDID_SELF;
+    BSTR text = nullptr;
+    if (SUCCEEDED(AccessibleObjectFromWindow(control, static_cast<DWORD>(OBJID_CLIENT),
+                                             IID_IAccessible, reinterpret_cast<void**>(&msaa))) &&
+        msaa && SUCCEEDED(msaa->get_accValue(self, &text)) && text)
+        spoken += text;
+    else
+        spoken += L"(none)";
+    SysFreeString(text);
+    if (msaa)
+        msaa->Release();
     return spoken;
 }
+
+// VST3-48: the UI Automation notifications the window raises, as Narrator
+// hears them. The handler runs on a thread of its own, as a screen
+// reader's would: UI Automation's client asks the window's thread for its
+// elements, which the test keeps pumping meanwhile (wait()).
+class Heard final : public IUIAutomationNotificationEventHandler {
+  public:
+    explicit Heard(HWND window) {
+        worker_ = std::thread([this, window] { listen(window); });
+        wait([&] { return started_.load(); }, "the notification listener did not start");
+    }
+    ~Heard() {
+        {
+            std::lock_guard lock(mutex_);
+            stopping_ = true;
+        }
+        stop_.notify_one();
+        while (!stopped_.load()) // It asks the window's thread to let go.
+            pump();
+        worker_.join();
+    }
+    Heard(const Heard&) = delete;
+    Heard& operator=(const Heard&) = delete;
+
+    // What was said, each announcement once.
+    std::vector<std::wstring> said() {
+        std::lock_guard lock(mutex_);
+        return said_;
+    }
+    bool listening() const {
+        return listening_;
+    }
+    // Pumps the window's messages until `done` or two seconds pass.
+    template <typename Done> static bool wait(Done done, const char* what = nullptr) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (!done()) {
+            if (std::chrono::steady_clock::now() > until) {
+                require(what == nullptr, what ? what : "");
+                return false;
+            }
+            pump();
+            Sleep(10);
+        }
+        return true;
+    }
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override {
+        if (!out)
+            return E_INVALIDARG;
+        if (id == __uuidof(IUnknown) || id == __uuidof(IUIAutomationNotificationEventHandler)) {
+            *out = static_cast<IUIAutomationNotificationEventHandler*>(this);
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override {
+        return 1; // It outlives its registration.
+    }
+    ULONG STDMETHODCALLTYPE Release() override {
+        return 1;
+    }
+    HRESULT STDMETHODCALLTYPE HandleNotificationEvent(IUIAutomationElement*, NotificationKind,
+                                                      NotificationProcessing, BSTR words,
+                                                      BSTR) override {
+        std::lock_guard lock(mutex_);
+        said_.emplace_back(words ? words : L"");
+        return S_OK;
+    }
+
+  private:
+    void listen(HWND window) {
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        IUIAutomation5* automation = nullptr;
+        IUIAutomationElement* element = nullptr;
+        IUIAutomationCacheRequest* cache = nullptr;
+        IUIAutomationCondition* raw = nullptr;
+        // In the raw view: the default (the control view) leaves out an
+        // element that only announces.
+        if (SUCCEEDED(CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER,
+                                       __uuidof(IUIAutomation5),
+                                       reinterpret_cast<void**>(&automation))) &&
+            SUCCEEDED(automation->CreateCacheRequest(&cache)) &&
+            SUCCEEDED(automation->get_RawViewCondition(&raw)) &&
+            SUCCEEDED(cache->put_TreeFilter(raw)) &&
+            SUCCEEDED(automation->ElementFromHandle(window, &element)) && element)
+            listening_ = SUCCEEDED(automation->AddNotificationEventHandler(
+                element, static_cast<TreeScope>(TreeScope_Element | TreeScope_Descendants), cache,
+                this));
+        started_ = true;
+        {
+            std::unique_lock lock(mutex_);
+            stop_.wait(lock, [&] { return stopping_; });
+        }
+        if (listening_)
+            automation->RemoveNotificationEventHandler(element, this);
+        if (element)
+            element->Release();
+        if (raw)
+            raw->Release();
+        if (cache)
+            cache->Release();
+        if (automation)
+            automation->Release();
+        if (SUCCEEDED(com))
+            CoUninitialize();
+        stopped_ = true;
+    }
+
+    std::thread worker_;
+    std::mutex mutex_;
+    std::condition_variable stop_;
+    bool stopping_ = false;
+    std::atomic<bool> started_ = false, stopped_ = false;
+    bool listening_ = false; // Set before started_.
+    std::vector<std::wstring> said_;
+};
 
 bool under_wine() {
     const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
@@ -1491,6 +1636,32 @@ void window(const fs::path& picture) {
     show_workspace(shown, convolver::view::Workspace::speakers);
     const auto broken = folder / "broken.wav";
     std::ofstream(broken) << "not a sound file";
+    // VST3-48: Narrator hears a UI Automation notification (Wine has none),
+    // here from anything in the host's window, which outlasts the view's
+    // window as it is closed and opened again below.
+    std::optional<Heard> heard;
+    if (!under_wine()) {
+        heard.emplace(host);
+        require(heard->listening(), "could not listen for UI Automation's notifications");
+    }
+    // How many times the refusal was said, and all that was said.
+    const auto refusals = [&] {
+        return heard
+                   ? std::ranges::count_if(heard->said(),
+                                           [](const std::wstring& words) {
+                                               return words.find(L"Could not load “broken.wav”.") !=
+                                                      std::wstring::npos;
+                                           })
+                   : 0;
+    };
+    const auto all_heard = [&] {
+        std::string all;
+        if (heard)
+            for (const auto& words : heard->said())
+                all += " \"" + utf8(words) + "\"";
+        return all;
+    };
+    HWND focus = GetFocus();
     drop(shown, broken);
     HWND message = item(shown, win::message);
     HWND headline = item(shown, win::problem_headline);
@@ -1503,6 +1674,16 @@ void window(const fs::path& picture) {
                 own_rect(fix).right <= own_rect(shown).right,
             "a refused file: " + utf8(text(item(shown, win::status))) + ", " +
                 utf8(text(headline)) + " | " + utf8(text(message)) + " | " + utf8(text(fix)));
+    // The new refusal is said once, as it is shown, and the focus stays
+    // where it was; refreshing the same message says nothing more.
+    if (heard) {
+        Heard::wait([&] { return refusals() > 0; });
+        tick(shown, win::refresh_timer);
+        Heard::wait([] { return false; }); // Two seconds for any second one.
+        require(refusals() == 1 && GetFocus() == focus,
+                "Narrator heard the refusal " + std::to_string(refusals()) +
+                    " times, or the focus moved; all it heard:" + all_heard());
+    }
     // A meter refresh keeps a selection in the problem's text.
     SendMessageW(message, EM_SETSEL, 0, 5);
     const RECT before_ticks = own_rect(shown);
@@ -1640,8 +1821,23 @@ void window(const fs::path& picture) {
     // PLUG-67: a window closed while it showed a refusal, whose filter was
     // fixed while it was closed, opens showing what plays now, without the
     // refusal's room as a blank gap; PLUG-110: at the host's size.
+    focus = GetFocus();
     drop(shown, broken);
-    require(text(item(shown, win::status)) == L"Active", "the refusal again");
+    require(text(item(shown, win::status)) == L"Active" &&
+                IsWindowVisible(item(shown, win::problem_headline)) &&
+                text(item(shown, win::problem_headline)) == L"Could not load “broken.wav”.",
+            "the refusal again: " + utf8(text(item(shown, win::status))) + ", " +
+                utf8(text(item(shown, win::problem_headline))) +
+                (IsWindowVisible(item(shown, win::problem_headline)) ? "" : " (hidden)"));
+    // VST3-48: once the filter loaded again (Reload, above), the same file
+    // refused again is new, and said once more, without moving the focus.
+    if (heard) {
+        Heard::wait([&] { return refusals() > 1; });
+        require(refusals() == 2 && GetFocus() == focus,
+                "after a recovery Narrator heard the refusal " + std::to_string(refusals()) +
+                    " times in all, or the focus moved; all it heard:" + all_heard());
+        heard.reset();
+    }
     const RECT refused_window = own_rect(shown);
     require(view->removed() == kResultOk, "remove while refused");
     require(c.load_file(file.string()), "the filter fixed while the window was closed");
@@ -1830,6 +2026,131 @@ void mix_note() {
     c.setParamNormalized(bypass_id, 0.0);
     tick(shown, win::refresh_timer);
     require(view->removed() == kResultOk, "mix note remove");
+    view->release();
+    DestroyWindow(host);
+    session.close();
+}
+
+// VST3-47: REAPER offers keys to the view first (IPlugView::onKeyDown) and
+// routes the rest as a dialog does, so Space started playback from a focused
+// button, Return left a typed Gain pending and Escape closed the window,
+// setting it. The view keeps a key the focused control uses and passes it
+// on, once even where a host sends it to the control as well; it leaves
+// every other key, and any with Ctrl or Alt, to the host.
+void host_keys() {
+    SurroundCrossover session;
+    Controller& c = session.c;
+    Handler& handler = session.handler;
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "keys view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "keys attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "keys: no window");
+    tick(shown, win::refresh_timer);
+    HWND box = setting(shown, 0, win::value), slider = setting(shown, 0, win::control);
+    HWND bypass = item(shown, win::bypass);
+    const std::wstring before = text(box);
+    const auto key_down = [&](char16 key, int16 code, int16 modifiers = 0) {
+        return view->onKeyDown(key, code, modifiers);
+    };
+    const auto key_up = [&](char16 key, int16 code, int16 modifiers = 0) {
+        return view->onKeyUp(key, code, modifiers);
+    };
+    const auto typed = [&](const wchar_t* value) {
+        SetFocus(box);
+        SetWindowTextW(box, value); // EN_CHANGE: typed, not yet set.
+        pump();
+        handler.edits.clear();
+    };
+    // Escape puts the setting back in the box and sets nothing, the press
+    // the host also sends the box included.
+    typed(L"-3");
+    require(key_down(0x1b, KEY_ESCAPE) == kResultTrue, "Escape in the Gain box is not kept");
+    SendMessageW(box, WM_KEYDOWN, VK_ESCAPE, 1);
+    SendMessageW(box, WM_CHAR, 0x1b, 1);
+    require(key_up(0x1b, KEY_ESCAPE) == kResultTrue, "Escape's release is not kept");
+    pump();
+    require(text(box) == before && handler.kinds(gain_id).empty(),
+            "Escape: the box shows " + utf8(text(box)) + ", edits " + handler.kinds(gain_id));
+    // Return sets what was typed, as one edit.
+    typed(L"-3");
+    require(key_down(u'\r', KEY_RETURN) == kResultTrue, "Return in the Gain box is not kept");
+    SendMessageW(box, WM_KEYDOWN, VK_RETURN, 1);
+    require(key_up(u'\r', KEY_RETURN) == kResultTrue, "Return's release is not kept");
+    pump();
+    require(handler.kinds(gain_id) == "bpe" && text(box) == L"-3",
+            "Return: edits " + handler.kinds(gain_id) + ", the box shows " + utf8(text(box)));
+    // Leaving the box sets what was typed, for the host (a click in its
+    // window, another program) as for another control of the window, and
+    // a refresh keeps it.
+    typed(L"-4");
+    SetFocus(host);
+    pump();
+    tick(shown, win::refresh_timer);
+    require(handler.kinds(gain_id) == "bpe" && text(box) == L"-4",
+            "the focus going to the host: edits " + handler.kinds(gain_id) + ", the box shows " +
+                utf8(text(box)));
+    typed(L"-6");
+    SetFocus(bypass);
+    pump();
+    require(handler.kinds(gain_id) == "bpe" && text(box) == L"-6",
+            "leaving the box for Bypass did not set the typed Gain: " + handler.kinds(gain_id));
+    // A host that routes keys as a dialog does gives the box Escape, which
+    // would otherwise close its window (IDCANCEL), and the box every other
+    // key; a button gets Space, and a trackbar nothing more.
+    typed(L"-9");
+    MSG escape{box, WM_KEYDOWN, VK_ESCAPE, 1, 0, {}};
+    require(IsDialogMessageW(host, &escape) && text(box) == L"-6" && handler.kinds(gain_id).empty(),
+            "Escape through a dialog's keys: the box shows " + utf8(text(box)));
+    const auto wants = [](HWND control, UINT key) {
+        MSG pressed{control, WM_KEYDOWN, key, 1, 0, {}};
+        return SendMessageW(control, WM_GETDLGCODE, key, reinterpret_cast<LPARAM>(&pressed));
+    };
+    require((wants(box, VK_TAB) & DLGC_WANTALLKEYS) &&
+                (wants(bypass, VK_SPACE) & DLGC_WANTALLKEYS) &&
+                !(wants(bypass, VK_RETURN) & DLGC_WANTALLKEYS) &&
+                !(wants(slider, VK_SPACE) & DLGC_WANTALLKEYS),
+            "the controls' dialog codes");
+    // Space presses a focused button once, on its release.
+    SetFocus(bypass);
+    const bool was = checked(bypass);
+    handler.edits.clear();
+    require(key_down(u' ', KEY_SPACE) == kResultTrue && checked(bypass) == was,
+            "Space on Bypass is not kept, or acted before its release");
+    require(key_up(u' ', KEY_SPACE) == kResultTrue && checked(bypass) != was &&
+                handler.kinds(bypass_id) == "bpe",
+            "Space on Bypass: edits " + handler.kinds(bypass_id));
+    require(key_down(u' ', KEY_SPACE) == kResultTrue, "Space on Bypass, again");
+    SendMessageW(bypass, WM_KEYDOWN, VK_SPACE, 1);
+    SendMessageW(bypass, WM_KEYUP, VK_SPACE, static_cast<LPARAM>(0xC0000001u));
+    require(key_up(u' ', KEY_SPACE) == kResultTrue && checked(bypass) == was &&
+                handler.kinds(bypass_id) == "bpebpe",
+            "Space on Bypass that the host also sent it: edits " + handler.kinds(bypass_id));
+    pump();
+    // The host keeps the keys no focused control uses, and shortcuts.
+    require(key_down(u' ', KEY_SPACE, kCommandKey) == kResultFalse &&
+                key_down(0x1b, KEY_ESCAPE) == kResultFalse &&
+                key_down(u'\r', KEY_RETURN) == kResultFalse,
+            "a key Bypass does not use was kept");
+    SetFocus(slider);
+    require(key_down(u' ', KEY_SPACE) == kResultFalse && key_up(u' ', KEY_SPACE) == kResultFalse,
+            "Space on the Gain trackbar was kept");
+    SetFocus(box);
+    require(key_down(u'a', 0) == kResultFalse, "a letter in the Gain box was kept");
+    // With nothing typed, Escape is the host's: a second one closes its window.
+    require(key_down(0x1b, KEY_ESCAPE) == kResultFalse &&
+                !(wants(box, VK_ESCAPE) & DLGC_WANTALLKEYS),
+            "Escape in the Gain box with nothing typed was kept");
+    SetFocus(host);
+    require(key_down(u' ', KEY_SPACE) == kResultFalse, "Space outside the window was kept");
+    // The window closed with the focus still in a box drops what was typed.
+    typed(L"-2");
+    require(view->removed() == kResultOk && handler.kinds(gain_id).empty(),
+            "closing the window with a typed Gain set it: edits " + handler.kinds(gain_id));
     view->release();
     DestroyWindow(host);
     session.close();
@@ -2135,6 +2456,7 @@ int main(int argc, char** argv) {
     try {
         window(argc > 1 ? fs::path(argv[1]) : fs::path());
         mix_note();
+        host_keys();
         gain_note_in_opening_size();
         window_resizing();
         std::cout << "VST3 window checks passed\n";
