@@ -42,7 +42,8 @@ runs:
         sudo apt-get update -qq
         sudo DEBIAN_FRONTEND=noninteractive apt-get build-dep -y -qq ardour
         scripts/apt_install.sh --no-install-recommends libjpeg-dev
-        python tests/plugins/ardour_build.py build --prefix "${{ steps.newest.outputs.prefix }}"
+        python tests/plugins/ardour_build.py build --prefix "${{ steps.newest.outputs.prefix }}" \
+          --tag "${{ steps.newest.outputs.tag }}" --revision "${{ steps.newest.outputs.revision }}"
     - name: Keep its build
       if: steps.cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6

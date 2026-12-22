@@ -111,6 +111,46 @@ class Build(unittest.TestCase):
 
             self.assertEqual(ardour_build.runtime_packages(prefix, run), ['libglib2.0-0t64:amd64'])
 
+    def test_a_library_no_package_owns_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (pathlib.Path(folder) / 'tool').write_bytes(b'\x7fELF')
+            ldd = (
+                '\tlibglib-2.0.so.0 => /usr/lib/libglib-2.0.so.0 (0x1)\n'
+                '\tliblocal.so.1 => /usr/local/lib/liblocal.so.1 (0x2)\n'
+            )
+            # dpkg -S names what it finds and fails on the rest.
+            dpkg = 'libglib2.0-0t64:amd64: /usr/lib/libglib-2.0.so.0\n'
+
+            def run(command, **_):
+                return subprocess.CompletedProcess(
+                    command, 0 if command[0] == 'ldd' else 1, ldd if command[0] == 'ldd' else dpkg, ''
+                )
+
+            with self.assertRaisesRegex(SystemExit, 'no Ubuntu package owns /usr/local/lib/liblocal.so.1'):
+                ardour_build.runtime_packages(folder, run)
+
+    def test_a_build_names_both_tag_and_commit_or_neither(self):
+        with self.assertRaisesRegex(SystemExit, 'both --tag and --revision'):
+            ardour_build.build('prefix', tag='9.12')
+
+    def test_a_moved_tag_is_refused_and_an_earlier_checkout_replaced(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = pathlib.Path(folder) / 'ardour-source'
+            source.mkdir()
+            (source / 'left-over').touch()
+            seen = []
+
+            def clone(remote, tag, directory):
+                seen.append(directory.exists())
+                return 'f' * 40
+
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(patch.dict('os.environ', {'RUNNER_TEMP': folder}))
+                stack.enter_context(patch.object(ardour_build, 'clone', clone))
+                stack.enter_context(self.assertRaisesRegex(SystemExit, 'the tag moved'))
+                ardour_build.build(pathlib.Path(folder) / 'prefix', tag='9.12', revision='e' * 40)
+            self.assertEqual(seen, [False])
+
     def test_a_library_nobody_built_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:
             (pathlib.Path(folder) / 'tool').write_bytes(b'\x7fELF')

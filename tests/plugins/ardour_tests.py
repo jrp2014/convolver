@@ -109,7 +109,7 @@ def tool(name):
     if not path:
         sys.exit(
             f"Ardour's headless tool ardour{MAJOR}-{name} is not on PATH; build the newest Ardour with "
-            'scripts/build_ardour.py (docs/develop/plugin-testing.md#ardour-headless)'
+            'tests/plugins/ardour_build.py (docs/develop/plugin-testing.md#ardour-headless)'
         )
     return path
 
