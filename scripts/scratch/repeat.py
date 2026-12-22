@@ -73,7 +73,7 @@ if loaded:
     burners = [subprocess.Popen([sys.executable, '-c', burn]) for _ in range(3 * os.cpu_count())]
 print('==== as it is,', len(burners), 'busy processes beside it', flush=True)
 seen, times = collections.Counter(), []
-until = time.time() + 35 * 60
+until = time.time() + 20 * 60
 while time.time() < until:
     result, ms = run(dict(os.environ))
     seen[result] += 1

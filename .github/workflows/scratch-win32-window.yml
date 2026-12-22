@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        commit: [1301e0d, 6e4c3d3, de461d9a3d]
+        commit: [5c1b74d74f]
         load: [idle, loaded]
     runs-on: windows-latest
     timeout-minutes: 75
