@@ -1315,10 +1315,10 @@ int main(int argc, char** argv) {
         try {
             [NSApplication sharedApplication];
             audio_rows_follow_report_changes();
-            convolver::test::window_freed_with_the_view_in_it();
             output_section_follows_meters();
             window(argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path());
             mix_note();
+            convolver::test::window_freed_with_the_view_in_it();
         } catch (const std::exception& e) {
             std::cerr << e.what() << '\n';
             return 1;
